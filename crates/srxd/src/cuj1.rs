@@ -903,6 +903,13 @@ impl DaemonRuntime {
             args.push("--history-file".to_owned());
             args.push(hp.to_string_lossy().into_owned());
         }
+        if isolated {
+            // The worktree is disposable and the Restore Point covers the workspace.
+            args.push("--ephemeral-checkpoints".to_owned());
+        } else {
+            args.push("--state-dir".to_owned());
+            args.push(self.config.state_dir.to_string_lossy().into_owned());
+        }
         let mut stdin_bytes = None;
         if let Some(proxy) = cloud_proxy.as_ref() {
             args.push("--upstream-host".to_owned());
@@ -910,7 +917,13 @@ impl DaemonRuntime {
             args.push("--receipt-stdin".to_owned());
             stdin_bytes = Some(proxy.receipt_seed_hex.as_bytes().to_vec());
         }
-        let extra_env = worktree_spawn_env(self, &run_root);
+        let mut extra_env = worktree_spawn_env(self, &run_root);
+        if !isolated {
+            extra_env.extend(crate::KEYRING_ENV.iter().filter_map(|key| {
+                let value = std::env::var(key).ok()?;
+                Some(((*key).to_owned(), value))
+            }));
+        }
         let started_at = Instant::now();
         let done = AtomicBool::new(false);
         let mut shown = 0usize;
@@ -2085,6 +2098,30 @@ mod tests {
             vec!["src/lib.rs".to_owned()]
         );
         clean(&[state, ws]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worker_env_passes_the_session_bus_and_no_other_extra_variable() {
+        let out = crate::run_worker_json_with_env(
+            std::path::Path::new("/usr/bin/env"),
+            &[],
+            None,
+            std::time::Duration::from_secs(10),
+            &[
+                (
+                    "DBUS_SESSION_BUS_ADDRESS".to_owned(),
+                    "unix:path=/x".to_owned(),
+                ),
+                ("XDG_RUNTIME_DIR".to_owned(), "/run/user/7".to_owned()),
+                ("EXTRA_TOKEN".to_owned(), "y".to_owned()),
+            ],
+        )
+        .unwrap_or_else(|e| panic!("env: {e}"));
+        let env = String::from_utf8_lossy(&out);
+        assert!(env.contains("DBUS_SESSION_BUS_ADDRESS=unix:path=/x\n"));
+        assert!(env.contains("XDG_RUNTIME_DIR=/run/user/7\n"));
+        assert!(!env.contains("EXTRA_TOKEN"));
     }
 
     #[test]

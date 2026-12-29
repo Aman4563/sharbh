@@ -1,12 +1,17 @@
 //! Lossless in-memory CAS store and `FileTurnCheckpoint` undo ledger (`V-AGT-02`).
 
-use crate::{AgentError, BlobDigest, CasStore};
+use crate::keys::ScopedKeys;
+use crate::{AgentError, BlobDigest, CasStore, prompt::cached_secret_matcher};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use srx_proto::ContentDigest;
+use srx_policy::SecretMatcher;
+use srx_proto::{ContentDigest, SessionId};
+use srx_store::{CheckpointKeyStore, TurnCheckpointStore};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::RwLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Default byte budget for in-memory CAS storage (`64 MiB`).
 pub const DEFAULT_MAX_CAS_BYTES: u64 = 64 * 1024 * 1024;
@@ -145,16 +150,114 @@ pub struct FileTurnCheckpoint {
     pub pre_image_digest: BlobDigest,
 }
 
-/// Durable ledger that maps turns to CAS pre-image checkpoints.
+#[derive(Debug)]
+struct DurableCheckpoints {
+    store: TurnCheckpointStore,
+    session_id: SessionId,
+    /// Durable turn of the current prompt. `None` until the first edit.
+    turn: Option<u64>,
+}
+
+/// Ledger that maps turns to CAS pre-image checkpoints.
+///
+/// With a durable store attached, each edit also persists for `/undo` after a restart.
 #[derive(Debug, Default)]
 pub struct CheckpointLedger {
     entries: BTreeMap<u64, Vec<FileTurnCheckpoint>>,
+    durable: Option<DurableCheckpoints>,
+}
+
+pub(crate) fn checkpoint_store_error(err: impl std::fmt::Display) -> AgentError {
+    AgentError::PolicyDenied {
+        reason: err.to_string(),
+    }
+}
+
+/// Opens the durable checkpoint store of `workspace_root` under `state_dir`.
+///
+/// Each canonical workspace has its own directory: `<state_dir>/undo/<sha256 prefix>`.
+/// `keys` holds the blob encryption key. Production passes [`crate::os_checkpoint_keys`].
+pub fn open_turn_checkpoints(
+    state_dir: &Path,
+    workspace_root: &Path,
+    keys: Arc<dyn CheckpointKeyStore>,
+) -> Result<TurnCheckpointStore, AgentError> {
+    let root = std::fs::canonicalize(workspace_root).map_err(checkpoint_store_error)?;
+    let key: String = sha256_blob(root.as_os_str().as_encoded_bytes()).0.0[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut dir: PathBuf = state_dir.join("undo");
+    dir.push(&key);
+    let keys = Arc::new(ScopedKeys { scope: key, keys });
+    TurnCheckpointStore::open(&dir, keys).map_err(checkpoint_store_error)
 }
 
 impl CheckpointLedger {
     /// Creates an empty checkpoint ledger.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Attaches a durable store. Later [`Self::record_edit`] calls persist to it.
+    pub fn attach_durable(&mut self, store: TurnCheckpointStore, session_id: SessionId) {
+        self.durable = Some(DurableCheckpoints {
+            store,
+            session_id,
+            turn: None,
+        });
+    }
+
+    /// Returns the attached durable store.
+    pub fn durable_store(&self) -> Option<&TurnCheckpointStore> {
+        self.durable.as_ref().map(|d| &d.store)
+    }
+
+    /// Starts a new durable turn. One user prompt is one turn.
+    pub fn begin_turn(&mut self) {
+        if let Some(durable) = self.durable.as_mut() {
+            durable.turn = None;
+        }
+    }
+
+    /// Checkpoints one edit before the caller writes `post_image` to `path`.
+    ///
+    /// `pre_image = None` means that the edit creates the file. An error means
+    /// that the caller must not write the file.
+    pub fn record_edit(
+        &mut self,
+        cas: &MemoryCasStore,
+        turn_id: u64,
+        path: &str,
+        pre_image: Option<&[u8]>,
+        post_image: &[u8],
+    ) -> Result<(), AgentError> {
+        if let Some(durable) = self.durable.as_mut() {
+            // The database must not hold credentials (`K-INV-12`).
+            if cached_secret_matcher().redact(path).0 != path {
+                return Err(AgentError::SecretBlocked);
+            }
+            let now_ns = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+                .unwrap_or(0);
+            let turn = durable
+                .store
+                .record(
+                    durable.session_id.0,
+                    durable.turn,
+                    path,
+                    pre_image,
+                    sha256_blob(post_image).0.0,
+                    now_ns,
+                )
+                .map_err(checkpoint_store_error)?;
+            durable.turn = Some(turn);
+        }
+        if let Some(bytes) = pre_image {
+            self.record(cas, turn_id, path, bytes)?;
+        }
+        Ok(())
     }
 
     /// Records the pre-image bytes for `(turn_id, path)` inside `cas`.

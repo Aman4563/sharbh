@@ -867,6 +867,22 @@ If `index_schema_version`, `sqlite_vec_version`, `embedding_model`, or `embeddin
 
 Mutable agent tables (`session_inbox`, `instruction_blob`, `instruction_state`, `debug_probes`) have their single canonical `STRICT` DDL inside [kernel.md](./kernel.md) Section 3.2.1. Do not maintain duplicate SQL copies here. Note: `instruction_blob` Zstd sync stays cut for `v0.1.0` per Section 5.1.
 
+**Durable turn checkpoints (`/undo [turn_id]`, `C-04`):**
+
+* `srx-agent` writes the pre-image of each file edit before it writes the file. A failed checkpoint blocks the edit.
+* `TurnCheckpointStore` (`srx-store`) keeps one `file_turn_checkpoints` database and blob directory for each workspace. The path is `<state_dir>/undo/<workspace digest>/`. `srx-kernel.db` stays under `srxd` single-writer custody.
+* One user prompt is one durable turn. Turn numbers do not repeat.
+* The store keeps at most `4096` rows and `256 MiB` of encrypted blob bytes. It fails closed at each limit.
+* `srx-agent undo [turn_id]` and the `/undo [turn_id]` prompt restore exact bytes after a restart. `srx-agent checkpoints` lists or clears turns.
+* Undo refuses to overwrite a file that changed after the turn, unless the operator sets `--force`.
+* Undo keeps the mode of an existing file. A file that undo creates again gets mode `0600`.
+* Undo deletes only the rows that it restored. An edit that another process adds to the turn stays.
+* `srxd` runs in a disposable Git worktree set `--ephemeral-checkpoints`. For these runs, `srx chat /undo` restores the on-disk Restore Point.
+* **Secrets in pre-images:** The store does not redact blobs, because redaction corrupts the restore. It encrypts each pre-image and each post-edit digest with `AES-256-GCM` and a fresh random nonce. The associated data binds each ciphertext to its checkpoint identifier, session, turn, and path. The store uses a `0700` directory, `0600` files, no-follow reads, and ciphertext digest checks. It deletes blobs after use. The database holds paths, ciphertext digests, and sealed digests (`K-INV-12`). Paths and turn times are not encrypted.
+* **Key custody:** Each workspace store has one random key in the OS keyring, under service `sharbh.checkpoints`. The account name holds the workspace digest, so a copy of a store into another workspace finds no key. macOS uses Keychain, Windows uses Credential Manager, and Linux uses `secret-tool` (Secret Service). `secret-tool` must be in `/usr/bin`, `/usr/local/bin`, or `/run/current-system/sw/bin`. `PATH` is not searched. The key does not appear in arguments, logs, or files. `srx-agent checkpoints --clear` removes the key.
+* **Fail closed:** There is no plaintext path. When the keyring is not available, `srx-agent` blocks each file edit and each undo. A missing or wrong key blocks the undo. The store does not replace a missing key while checkpoints exist. `srx-agent checkpoints` lists turns without the key.
+* **Headless hosts:** A Linux host or CI job without a session bus and a Secret Service has no keyring. A macOS session with a locked keychain (for example SSH) has the same result. File edits fail there. The operator can unlock or provide a keyring, or set `--ephemeral-checkpoints`. That flag writes no checkpoint to disk and gives no `/undo` after the process stops.
+
 ### 3.3 Wire Protocols (`ACP v2`, `MCP`, `cacheRetention`, VRAM Lease)
 
 | Channel | Protocol / Framing | Key Fields / Methods | Policy Rule |

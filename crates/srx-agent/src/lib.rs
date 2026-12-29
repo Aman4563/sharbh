@@ -18,6 +18,7 @@ pub mod goal;
 pub mod https;
 pub mod ingress;
 pub mod ipc;
+pub mod keys;
 pub mod loop_exec;
 pub mod orchestrator;
 pub mod prompt;
@@ -25,6 +26,7 @@ pub mod providers;
 pub mod runtime;
 pub mod trackers;
 pub mod types;
+pub mod undo;
 pub mod usage;
 
 pub use a2a::{
@@ -45,7 +47,7 @@ pub use acp_worker::{
 pub use ag_ui::{AgUiEvent, MAX_AG_UI_EVENT_BYTES, decode_ag_ui_sse_frame, encode_ag_ui_sse_frame};
 pub use cas::{
     CheckpointLedger, DEFAULT_MAX_CAS_BLOBS, DEFAULT_MAX_CAS_BYTES, FileTurnCheckpoint,
-    MAX_CHECKPOINT_ENTRIES, MemoryCasStore, sha256_blob,
+    MAX_CHECKPOINT_ENTRIES, MemoryCasStore, open_turn_checkpoints, sha256_blob,
 };
 pub use codemode::{
     AgentCodemodeClient, DEFAULT_PTC_OUTPUT_BYTES, MAX_PTC_RPC_PAYLOAD_BYTES, PtcDispatcher,
@@ -82,6 +84,7 @@ pub use ingress::{
     build_memory_amplification_denial_ext_jcs, canonicalize_tool_args, validate_tool_call_identity,
 };
 pub use ipc::{AgentIpcClient, default_worker_sock};
+pub use keys::{KeychainCheckpointKeys, os_checkpoint_keys};
 pub use loop_exec::{
     AgentLoopConfig, AgentLoopRunner, AgentRunOutcome, AgentToolCall, AgentTurnEvent,
     BuiltinWorkspaceTools, OsCommandRunner, extract_tool_calls,
@@ -137,6 +140,7 @@ pub use types::{
     SwarmRoleId, SwarmRoleRegistry, ToolExecRecord, ToolExecState, ToolProvider, ToolResult,
     ToolStub, UsageSource, WireProtocol,
 };
+pub use undo::{UndoReport, parse_undo_command};
 pub use usage::{
     MAX_USAGE_FIELD_BYTES, MAX_USAGE_LINE_BYTES, MAX_USAGE_LINES, MAX_USAGE_LOG_BYTES,
     MAX_USAGE_SUMMARY_BYTES, ParsedUsageEvent, UsageParseReport, UsageSourceTool, UsageTotals,

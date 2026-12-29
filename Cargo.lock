@@ -10077,11 +10077,13 @@ dependencies = [
  "srx-proto",
  "srx-sandbox",
  "srx-sandbox-sys",
+ "srx-store",
  "srx-sys",
  "subtle",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "zeroize",
 ]
 
 [[package]]

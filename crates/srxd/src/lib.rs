@@ -12978,6 +12978,9 @@ fn sanitize_worker_line(raw: &str, max_bytes: usize) -> String {
     cleaned.trim_end().to_owned()
 }
 
+/// Session bus variables that the Linux keyring needs, for `/undo` checkpoint keys.
+pub(crate) const KEYRING_ENV: [&str; 2] = ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
+
 pub(crate) fn run_worker_json(
     bin: &Path,
     args: &[String],
@@ -13032,7 +13035,10 @@ pub(crate) fn run_worker_json_with_env(
         }
     }
     for (key, val) in extra_env {
-        if key == "CARGO_TARGET_DIR" || key.starts_with("SRX_PORT_") {
+        if key == "CARGO_TARGET_DIR"
+            || key.starts_with("SRX_PORT_")
+            || KEYRING_ENV.contains(&key.as_str())
+        {
             cmd.env(key, val);
         }
     }

@@ -6,11 +6,12 @@
 mod route;
 
 use srx_agent::{
-    AccountHandle, AgentLoopConfig, AgentLoopRunner, AgentTurnEvent, BlobDigest, CacheRetention,
-    CancelToken, CompactionGuard, GrammarConstraint, LlmRequest, LlmTransport,
-    LoopbackProxyTransport, MINIMAL_HELLO_TAX_TOKENS, ModelIntent, OVERFLOW_RETRY_FACTORS,
-    PromptAssembler, PromptBudget, READ_ONLY_TOOLS, cached_secret_matcher,
-    execute_hyperplan_worker, execute_loop_tick_worker, execute_work_wave_worker, sha256_blob,
+    AccountHandle, AgentLoopConfig, AgentLoopRunner, AgentTurnEvent, BlobDigest,
+    BuiltinWorkspaceTools, CacheRetention, CancelToken, CompactionGuard, GrammarConstraint,
+    LlmRequest, LlmTransport, LoopbackProxyTransport, MINIMAL_HELLO_TAX_TOKENS, ModelIntent,
+    OVERFLOW_RETRY_FACTORS, PromptAssembler, PromptBudget, READ_ONLY_TOOLS, cached_secret_matcher,
+    execute_hyperplan_worker, execute_loop_tick_worker, execute_work_wave_worker,
+    open_turn_checkpoints, os_checkpoint_keys, parse_undo_command, sha256_blob,
 };
 use srx_policy::{
     AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PolicyContext, PolicyEngine,
@@ -24,7 +25,7 @@ use srx_proto::{
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -354,8 +355,12 @@ fn print_help() {
         "  srx-agent mode-check <build|plan|general|explore> <tool_name> [--path <rel>] [--tainted] [--json]"
     );
     println!(
-        "  srx-agent run --workspace <dir> --model <m> --prompt <text> (--port <p> [--host 127.0.0.1] [--upstream-host <host>] [--receipt-stdin] | --provider anthropic|openai|openrouter|--base-url https://... --credential keychain://service/account --egress airgap-local|lan-vpn-mesh|internet-relay [--proxy-bin <path>]) [--protocol openai|anthropic|srx] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--daemon-state-dir <path>] [--max-turns 8] [--json]"
+        "  srx-agent run --workspace <dir> --model <m> --prompt <text> (--port <p> [--host 127.0.0.1] [--upstream-host <host>] [--receipt-stdin] | --provider anthropic|openai|openrouter|--base-url https://... --credential keychain://service/account --egress airgap-local|lan-vpn-mesh|internet-relay [--proxy-bin <path>]) [--protocol openai|anthropic|srx] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--daemon-state-dir <path>] [--max-turns 8] [--json] [--state-dir <path>] [--ephemeral-checkpoints]"
     );
+    println!(
+        "  srx-agent undo [turn_id] [--workspace <dir>] [--state-dir <path>] [--force] [--json]"
+    );
+    println!("  srx-agent checkpoints [--workspace <dir>] [--state-dir <path>] [--clear] [--json]");
     println!("  srx-agent hyperplan --stdin-json [--llm-port <p> --model <m> [--host 127.0.0.1]]");
     println!("  srx-agent work-wave --stdin-json");
     println!("  srx-agent loop-tick --stdin-json");
@@ -718,8 +723,135 @@ fn load_history_file(path: &std::path::Path) -> Result<Vec<(String, String)>, St
     Ok(entries.into_iter().map(|e| (e.role, e.content)).collect())
 }
 
+/// Resolves the state directory that holds durable `/undo` checkpoints.
+///
+/// There is no temporary-directory fallback because pre-images can hold secrets.
+fn checkpoint_state_dir(args: &[String]) -> Result<PathBuf, String> {
+    for flag in ["--state-dir", "--daemon-state-dir"] {
+        if let Some(raw) = parse_flag(args, flag)? {
+            return validate_daemon_state_dir(raw);
+        }
+    }
+    let non_empty = |key: &str| env::var_os(key).filter(|v| !v.is_empty());
+    if let Some(xdg) = non_empty("XDG_STATE_HOME") {
+        return Ok(PathBuf::from(xdg).join("srx/daemon"));
+    }
+    non_empty("HOME")
+        .map(|home| PathBuf::from(home).join(".local/state/srx/daemon"))
+        .ok_or_else(|| "no state directory; pass --state-dir".to_owned())
+}
+
+fn open_undo_tools(args: &[String], workspace: &Path) -> Result<BuiltinWorkspaceTools, String> {
+    let store = open_turn_checkpoints(
+        &checkpoint_state_dir(args)?,
+        workspace,
+        os_checkpoint_keys(),
+    )
+    .map_err(|e| format!("open undo checkpoints: {e}"))?;
+    Ok(BuiltinWorkspaceTools::new(workspace)
+        .map_err(|e| e.to_string())?
+        .with_checkpoint_store(store, SessionId([0u8; 16])))
+}
+
+fn run_undo(
+    args: &[String],
+    workspace: &Path,
+    turn_id: Option<u64>,
+    force: bool,
+    as_json: bool,
+) -> Result<(), String> {
+    let report = open_undo_tools(args, workspace)?
+        .undo_turn_durable(turn_id, force)
+        .map_err(|e| e.to_string())?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
+    println!("undid turn {}", report.turn_id);
+    for path in &report.restored {
+        println!("restored {path}");
+    }
+    for path in &report.removed {
+        println!("removed {path}");
+    }
+    Ok(())
+}
+
+/// Splits `undo` and `checkpoints` arguments and rejects unknown flags.
+fn parse_undo_args<'a>(args: &'a [String], switches: &[&str]) -> Result<Vec<&'a str>, String> {
+    let mut positional = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let arg = arg.as_str();
+        if matches!(arg, "--workspace" | "--state-dir") {
+            rest.next()
+                .ok_or_else(|| format!("missing value for {arg}"))?;
+        } else if arg.starts_with("--workspace=") || arg.starts_with("--state-dir=") {
+        } else if arg.starts_with('-') {
+            if !switches.contains(&arg) {
+                return Err(format!("unknown flag '{arg}'"));
+            }
+        } else {
+            positional.push(arg);
+        }
+    }
+    Ok(positional)
+}
+
+fn run_undo_cli(args: &[String], as_json: bool) -> Result<(), String> {
+    let positional = parse_undo_args(args, &["--force", "--json"])?;
+    let turn_id = match positional.as_slice() {
+        [] => None,
+        [raw] => Some(
+            raw.parse::<u64>()
+                .map_err(|_| format!("invalid turn id '{raw}'"))?,
+        ),
+        _ => return Err("undo accepts at most one turn id".to_owned()),
+    };
+    let workspace = PathBuf::from(parse_flag(args, "--workspace")?.unwrap_or("."));
+    let force = args.iter().any(|a| a == "--force");
+    run_undo(args, &workspace, turn_id, force, as_json)
+}
+
+fn run_checkpoints_cli(args: &[String], as_json: bool) -> Result<(), String> {
+    if !parse_undo_args(args, &["--clear", "--json"])?.is_empty() {
+        return Err("checkpoints accepts no positional arguments".to_owned());
+    }
+    let workspace = PathBuf::from(parse_flag(args, "--workspace")?.unwrap_or("."));
+    let store = open_turn_checkpoints(
+        &checkpoint_state_dir(args)?,
+        &workspace,
+        os_checkpoint_keys(),
+    )
+    .map_err(|e| format!("open undo checkpoints: {e}"))?;
+    if args.iter().any(|a| a == "--clear") {
+        store.clear().map_err(|e| e.to_string())?;
+    }
+    let turns = store.turns().map_err(|e| e.to_string())?;
+    if as_json {
+        let rows: Vec<_> = turns
+            .iter()
+            .map(|t| serde_json::json!({ "turn_id": t.turn_index, "files": t.files }))
+            .collect();
+        println!("{}", serde_json::json!({ "turns": rows }));
+        return Ok(());
+    }
+    for turn in turns {
+        println!("turn {}: {}", turn.turn_index, turn.files.join(", "));
+    }
+    Ok(())
+}
+
 async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let workspace = PathBuf::from(parse_flag(args, "--workspace")?.unwrap_or("."));
+    // `/undo [turn_id]` restores files locally and needs no model endpoint.
+    if let Some(parsed) = parse_flag(args, "--prompt")?.and_then(parse_undo_command) {
+        let force = args.iter().any(|a| a == "--force");
+        return run_undo(args, &workspace, parsed?, force, as_json);
+    }
     let model = parse_flag(args, "--model")?
         .ok_or_else(|| "missing required --model".to_owned())?
         .to_owned();
@@ -754,6 +886,15 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     if let Some(path) = history_file.as_deref() {
         let history = load_history_file(path)?;
         let _ = runner.seed_history(&history);
+    }
+    if !args.iter().any(|a| a == "--ephemeral-checkpoints") {
+        let store = open_turn_checkpoints(
+            &checkpoint_state_dir(args)?,
+            &runner.config().workspace_root,
+            os_checkpoint_keys(),
+        )
+        .map_err(|e| format!("open undo checkpoints: {e}"))?;
+        runner = runner.with_checkpoint_store(store);
     }
     let cancel = CancelToken::new();
     let steer = runner.steer_handle();
@@ -1271,6 +1412,20 @@ async fn main() -> ExitCode {
             }
         },
         "run" => match run_agent_cli(rest, as_json).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "undo" => match run_undo_cli(rest, as_json) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "checkpoints" => match run_checkpoints_cli(rest, as_json) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: {err}");

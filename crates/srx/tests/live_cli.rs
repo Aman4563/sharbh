@@ -645,6 +645,8 @@ mod unix_cli_tests {
             "--cmd",
             "Update greeting.txt",
             "--cmd=--json",
+            // A test must not write to the keyring of the developer or of CI.
+            "--cmd=--ephemeral-checkpoints",
             "--state-dir",
             &state_str,
             "--json",

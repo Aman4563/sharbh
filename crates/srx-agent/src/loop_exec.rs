@@ -33,6 +33,7 @@ use srx_policy::{
 };
 use srx_proto::ptc::{PtcRunReq, PtcScriptLimits, PtcScriptOutcome};
 use srx_proto::{ContentDigest, IdempotencyKey, SessionId};
+use srx_store::TurnCheckpointStore;
 use srx_sys::ConfinedDir;
 use srx_sys::workspace_ro::{glob_files_ro, grep_search_ro, list_dir_ro, read_file_ro};
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,7 +46,7 @@ use std::time::Duration;
 use subtle::ConstantTimeEq;
 
 const MAX_READ_BYTES: usize = 256 * 1024;
-const MAX_WRITE_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_WRITE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 500;
 const MAX_GREP_MATCHES: usize = 200;
 const MAX_CMD_OUTPUT_BYTES: usize = 64 * 1024;
@@ -416,6 +417,16 @@ impl BuiltinWorkspaceTools {
     /// Attaches a sandboxed [`CommandRunner`]. Without one, `run_command` fails closed.
     pub fn with_command_runner(mut self, runner: Arc<dyn CommandRunner>) -> Self {
         self.command_runner = Some(runner);
+        self
+    }
+
+    /// Persists each edit checkpoint to `store` so that `/undo` survives a restart.
+    pub fn with_checkpoint_store(
+        mut self,
+        store: TurnCheckpointStore,
+        session_id: SessionId,
+    ) -> Self {
+        self.checkpoints.attach_durable(store, session_id);
         self
     }
 
@@ -1080,10 +1091,13 @@ impl BuiltinWorkspaceTools {
                 format!("updated file exceeds {MAX_WRITE_BYTES} byte limit: {rel}"),
             );
         }
-        if let Err(e) = self
-            .checkpoints
-            .record(&self.cas, turn, &rel_norm, raw.as_bytes())
-        {
+        if let Err(e) = self.checkpoints.record_edit(
+            &self.cas,
+            turn,
+            &rel_norm,
+            Some(raw.as_bytes()),
+            outcome.updated_content.as_bytes(),
+        ) {
             return (false, format!("checkpoint failed for {rel}: {e}"));
         }
         let (recheck_path, _) = match self.confine_path_with_rel(rel, true, true) {
@@ -1129,25 +1143,28 @@ impl BuiltinWorkspaceTools {
         if is_protected_path(&rel_norm) {
             return (false, format!("protected path write denied: {rel_norm}"));
         }
-        let mut had_pre_image = false;
-        let pre_bytes = match std::fs::symlink_metadata(&path) {
+        let pre_image = match std::fs::symlink_metadata(&path) {
             Ok(meta) => {
                 if meta.file_type().is_symlink() || !meta.is_file() {
                     return (false, format!("write target is not a regular file: {rel}"));
                 }
-                let prev = match read_regular_file_bounded(&path, MAX_WRITE_BYTES, rel) {
-                    Ok(b) => b,
+                match read_regular_file_bounded(&path, MAX_WRITE_BYTES, rel) {
+                    Ok(b) => Some(b),
                     Err(e) => return (false, e),
-                };
-                if let Err(e) = self.checkpoints.record(&self.cas, turn, &rel_norm, &prev) {
-                    return (false, format!("checkpoint failed for {rel}: {e}"));
                 }
-                had_pre_image = true;
-                prev
             }
-            Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return (false, format!("cannot inspect {rel}: {e}")),
         };
+        if let Err(e) = self.checkpoints.record_edit(
+            &self.cas,
+            turn,
+            &rel_norm,
+            pre_image.as_deref(),
+            content.as_bytes(),
+        ) {
+            return (false, format!("checkpoint failed for {rel}: {e}"));
+        }
         if let Some(parent) = path.parent()
             && let Err(e) = srx_sys::ensure_clean_dir(parent, "loop-exec-parent")
         {
@@ -1163,13 +1180,13 @@ impl BuiltinWorkspaceTools {
         if let Err(e) = atomic_write_file(&path, content.as_bytes(), false) {
             return (false, format!("write failed for {rel}: {e}"));
         }
-        if had_pre_image {
+        if pre_image.is_some() {
             self.checkpoint_count = self.checkpoint_count.saturating_add(1);
         }
         self.stale_retries_by_file.remove(&rel_norm);
         self.last_mutation_digests = Some((
             rel_norm,
-            sha256_blob(&pre_bytes),
+            sha256_blob(pre_image.as_deref().unwrap_or_default()),
             sha256_blob(content.as_bytes()),
         ));
         (true, format!("wrote {} bytes to {rel}", content.len()))
@@ -1248,10 +1265,13 @@ impl BuiltinWorkspaceTools {
                 format!("patched file exceeds {MAX_WRITE_BYTES} byte limit: {rel}"),
             );
         }
-        if let Err(e) = self
-            .checkpoints
-            .record(&self.cas, turn, &rel_norm, raw.as_bytes())
-        {
+        if let Err(e) = self.checkpoints.record_edit(
+            &self.cas,
+            turn,
+            &rel_norm,
+            Some(raw.as_bytes()),
+            updated.as_bytes(),
+        ) {
             return (false, format!("checkpoint failed for {rel}: {e}"));
         }
         let (recheck_path, _) = match self.confine_path_with_rel(rel, true, true) {
@@ -1769,7 +1789,11 @@ fn open_nofollow_regular(path: &Path, limit: u64, label: &str) -> Result<std::fs
     Ok(file)
 }
 
-fn read_regular_file_bounded(path: &Path, limit: usize, rel: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn read_regular_file_bounded(
+    path: &Path,
+    limit: usize,
+    rel: &str,
+) -> Result<Vec<u8>, String> {
     let file = open_nofollow_regular(path, limit as u64, rel)?;
     let mut buf = Vec::new();
     file.take((limit as u64).saturating_add(1))
@@ -2231,6 +2255,14 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         task_id: TaskId,
     ) -> Self {
         self.breaker = Some((ledger, campaign_id, task_id));
+        self
+    }
+
+    /// Persists edit checkpoints of this session for `/undo` after a restart.
+    pub fn with_checkpoint_store(mut self, store: TurnCheckpointStore) -> Self {
+        self.tools = self
+            .tools
+            .with_checkpoint_store(store, self.config.session_id);
         self
     }
 
@@ -3052,6 +3084,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
     {
         self.run_counter = self.run_counter.saturating_add(1);
         self.goal_round = 0;
+        self.tools.checkpoints.begin_turn();
         self.ensure_zone0_and_prompt(user_prompt)?;
 
         let mut events = Vec::new();
@@ -3192,6 +3225,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             .clamp(1, default_cap);
 
         self.run_counter = self.run_counter.saturating_add(1);
+        self.tools.checkpoints.begin_turn();
         self.ensure_zone0_and_prompt(&req.goal_prompt)?;
 
         let mut events = Vec::new();
