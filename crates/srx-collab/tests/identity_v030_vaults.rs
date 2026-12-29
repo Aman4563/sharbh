@@ -524,6 +524,18 @@ fn byok_and_rotation_checklist_reject_recovery_kit_and_oversized_providers() {
         ("openai", "primary", "srx-rk1-secret"),
         ("SRX-RK1-prov", "primary", "sk-placeholder-1234"),
         ("openai", "sRx-Rk1-label", "sk-placeholder-1234"),
+        (
+            "openai",
+            "primary",
+            " eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.bad",
+        ),
+        ("openai", "primary", "Bearer some-oauth-token"),
+        ("openai", "primary", "Set-Cookie: sid=abc"),
+        ("openai", "primary", "sk-abc\u{200B}def"),
+        ("openai", "primary", "sk-abc\ndef"),
+        ("openai", "primary", "S\u{200B}RX-RK1-SECRET"),
+        ("openai", "primary", "srx-pqc-sk1:deadbeef"),
+        ("openai", "primary", "srx-pqc-wrap1:cafebabe"),
     ] {
         let entry = ByokSecretEntry {
             provider: provider.to_owned(),
@@ -543,6 +555,8 @@ fn byok_and_rotation_checklist_reject_recovery_kit_and_oversized_providers() {
     let mut providers = vec![
         "SRX-RK1-LEAK".to_owned(),
         "srx-rk1-leak".to_owned(),
+        "S\u{200B}RX-RK1-abc".to_owned(),
+        "srx-pqc-sk1:abc".to_owned(),
         "openai`x".to_owned(),
         "a".repeat(65),
         "bad\u{E0001}tag".to_owned(),
@@ -554,11 +568,12 @@ fn byok_and_rotation_checklist_reject_recovery_kit_and_oversized_providers() {
     }
     let checklist = build_recovery_rotation_checklist(&providers);
     assert_eq!(checklist.len(), 64);
-    assert!(
-        checklist
-            .iter()
-            .all(|line| !line.to_ascii_lowercase().contains("srx-rk1-")
-                && !line.contains('\u{E0001}')
-                && !line.contains('\u{00AD}'))
-    );
+    assert!(checklist.iter().all(|line| {
+        let lower = line.to_ascii_lowercase();
+        !lower.contains("srx-rk1-")
+            && !lower.contains("srx-pqc-sk1:")
+            && !line.contains('\u{200B}')
+            && !line.contains('\u{E0001}')
+            && !line.contains('\u{00AD}')
+    }));
 }

@@ -73,7 +73,20 @@ const RECOVERY_KIT_BASE32_LEN: usize = 58;
 use srx_proto::is_invisible_or_control as is_unsafe_identity_char;
 
 fn contains_recovery_kit_prefix(value: &str) -> bool {
-    value.to_ascii_lowercase().contains("srx-rk1-")
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(value) {
+        return true;
+    }
+    let stripped: String = value
+        .chars()
+        .filter(|c| !is_unsafe_identity_char(*c))
+        .collect();
+    check(&stripped)
 }
 
 fn validate_identity_text(
@@ -1159,6 +1172,11 @@ pub fn validate_byok_secret_entry(entry: &ByokSecretEntry) -> Result<(), Identit
             "BYOK secret must be between 1 and 4096 bytes".to_owned(),
         ));
     }
+    if entry.secret_utf8.chars().any(is_unsafe_identity_char) {
+        return Err(IdentityError::InvalidInput(
+            "BYOK secret contains forbidden control or invisible characters".to_owned(),
+        ));
+    }
     if contains_recovery_kit_prefix(&entry.provider)
         || contains_recovery_kit_prefix(&entry.key_label)
         || contains_recovery_kit_prefix(&entry.secret_utf8)
@@ -1167,9 +1185,12 @@ pub fn validate_byok_secret_entry(entry: &ByokSecretEntry) -> Result<(), Identit
             "Vault 3 rejects SRX-RK1- recovery kit material".to_owned(),
         ));
     }
-    let lower = entry.secret_utf8.to_ascii_lowercase();
-    if entry.secret_utf8.starts_with("eyJ")
+    let trimmed_secret = entry.secret_utf8.trim();
+    let lower = trimmed_secret.to_ascii_lowercase();
+    if trimmed_secret.starts_with("eyJ")
+        || lower.starts_with("bearer ")
         || lower.contains("cookie:")
+        || lower.contains("set-cookie")
         || lower.contains("refresh_token")
     {
         return Err(IdentityError::InvalidInput(

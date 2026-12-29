@@ -484,6 +484,18 @@ fn identity_db_rejects_malformed_federation_zero_revoke_and_rk_profile_slug() {
             ..base.clone()
         },
         FederatedBindingRow {
+            subject: "srx-pqc-sk1:deadbeef".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            issuer: "https://idp.example.com/srx-pqc-wrap1:cafebabe".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            subject: "S\u{200B}RX-RK1-OBFUS".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
             issued_ns: 0,
             ..base.clone()
         },
@@ -596,6 +608,18 @@ fn identity_db_rejects_zero_keys_bad_parents_duplicate_wraps_and_non_positive_ti
         },
         IdLogEntry {
             payload_jcs: "{\"note\":\"srx-rk1-lower\"}".to_owned(),
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            payload_jcs: "{\"note\":\"srx-pqc-sk1:deadbeef\"}".to_owned(),
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            payload_jcs: "{\"note\":\"srx-pqc-wrap1:cafebabe\"}".to_owned(),
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            payload_jcs: "{\"note\":\"S\u{200B}RX-RK1-OBFUS\"}".to_owned(),
             ..base_entry
         },
     ];

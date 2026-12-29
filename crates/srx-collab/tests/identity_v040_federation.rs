@@ -1797,6 +1797,8 @@ fn oidc_did_web_and_rfc8628_reject_recovery_kit_material() {
     for bad_did in [
         "did:web:srx-rk1-secret.example",
         "did:web:example.com:SRX-RK1-leak",
+        "did:web:example.com:srx-pqc-sk1:deadbeef",
+        "did:web:example.com:S\u{200B}RX-RK1-obfus",
     ] {
         assert!(matches!(
             parse_and_validate_did_web(bad_did),

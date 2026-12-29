@@ -26,7 +26,20 @@ const MAX_FEDERATED_KID_BYTES: usize = 256;
 const MAX_FEDERATED_DID_WEB_BYTES: usize = 512;
 
 fn contains_recovery_kit_prefix(value: &str) -> bool {
-    value.to_ascii_lowercase().contains("srx-rk1-")
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(value) {
+        return true;
+    }
+    let stripped: String = value
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    check(&stripped)
 }
 
 fn validate_federated_field(field: &str, value: &str, max_bytes: usize) -> Result<(), KernelError> {
@@ -673,7 +686,7 @@ impl IdentityStore {
                 "id_log payload_jcs exceeds size cap".to_owned(),
             ));
         }
-        if entry.payload_jcs.to_ascii_lowercase().contains("srx-rk1-") {
+        if contains_recovery_kit_prefix(&entry.payload_jcs) {
             return Err(KernelError::Storage(
                 "id_log payload_jcs must not contain recovery-kit material".to_owned(),
             ));
