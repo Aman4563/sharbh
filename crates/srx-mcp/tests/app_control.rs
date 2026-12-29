@@ -648,3 +648,102 @@ fn cli_app_control_with_state_dir_calls_live_unix_rpc_server_and_persists_0600_s
 
     let _ = std::fs::remove_dir_all(&state_dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn daemon_app_control_backend_rejects_symlinks_and_enforces_private_modes() {
+    use srx_mcp::DaemonAppControlBackend;
+    use std::os::unix::fs::PermissionsExt;
+
+    let base = std::env::temp_dir().join(format!(
+        "srx-ac-sym-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let state_dir = base.join("state");
+    let backend = DaemonAppControlBackend::new(state_dir.clone(), "/workspace")
+        .unwrap_or_else(|e| panic!("backend new: {e}"));
+
+    // Creates state_dir with 0700 and settings file with 0600 atomically.
+    let set_res = backend
+        .set_setting("ui.density", "compact")
+        .unwrap_or_else(|e| panic!("set_setting: {e}"));
+    assert_eq!(set_res.value.as_deref(), Some("compact"));
+    let dir_mode = std::fs::metadata(&state_dir)
+        .unwrap_or_else(|e| panic!("stat state_dir: {e}"))
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(dir_mode, 0o700);
+    let file_mode = std::fs::metadata(state_dir.join("app-control-settings.json"))
+        .unwrap_or_else(|e| panic!("stat settings: {e}"))
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(file_mode, 0o600);
+
+    // Rejects symlinked settings and skills files on read and write.
+    let decoy = base.join("decoy.json");
+    std::fs::write(&decoy, b"{}").unwrap_or_else(|e| panic!("write decoy: {e}"));
+    let settings_path = state_dir.join("app-control-settings.json");
+    std::fs::remove_file(&settings_path).unwrap_or_else(|e| panic!("rm settings: {e}"));
+    std::os::unix::fs::symlink(&decoy, &settings_path)
+        .unwrap_or_else(|e| panic!("symlink settings: {e}"));
+    assert!(matches!(
+        backend.get_setting("ui.density"),
+        Err(McpError::FrameInvalid { .. })
+    ));
+    assert!(matches!(
+        backend.set_setting("ui.density", "cozy"),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    let skills_path = state_dir.join("app-control-skills.json");
+    std::os::unix::fs::symlink(&decoy, &skills_path)
+        .unwrap_or_else(|e| panic!("symlink skills: {e}"));
+    assert!(matches!(
+        backend.install_skill("review-helper", &"ab".repeat(32)),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    // Rejects symlinked client.sock before attempting connect.
+    let sock_target = base.join("fake.sock");
+    std::fs::write(&sock_target, b"").unwrap_or_else(|e| panic!("write fake sock: {e}"));
+    let sock_path = state_dir.join("client.sock");
+    std::os::unix::fs::symlink(&sock_target, &sock_path)
+        .unwrap_or_else(|e| panic!("symlink sock: {e}"));
+    assert!(matches!(
+        backend.list_sessions(),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn cli_app_control_rejects_flag_injection_traversal_and_bidi_paths() {
+    use std::process::Command;
+
+    for bad_args in [
+        vec!["app-control", "--state-dir", "--human-approved"],
+        vec!["app-control", "--state-dir", "../escape"],
+        vec!["app-control", "--repo-root", "bad\u{202e}"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_srx-mcp"))
+            .args(&bad_args)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx-mcp: {e}"));
+        assert!(
+            !out.status.success(),
+            "expected failure for args {bad_args:?}"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !stderr.contains('\u{202e}') && !stderr.contains("../escape"),
+            "stderr leaked raw value: {stderr}"
+        );
+    }
+}

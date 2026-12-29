@@ -20,8 +20,7 @@ use srx_proto::{
     TrustRank, is_invisible_format,
 };
 use std::collections::{BTreeMap, VecDeque};
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -591,6 +590,11 @@ fn validate_state_dir(state_dir: &Path) -> Result<(), McpError> {
             reason: "state_dir must be a non-empty path without control chars or '..'".to_owned(),
         });
     }
+    srx_sys::validate_clean_dir_path(state_dir, "state_dir").map_err(|e| {
+        McpError::FrameInvalid {
+            reason: format!("invalid state_dir: {e}"),
+        }
+    })?;
     match fs::symlink_metadata(state_dir) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
             Err(McpError::FrameInvalid {
@@ -612,10 +616,7 @@ where
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
             return Err(McpError::FrameInvalid {
-                reason: format!(
-                    "state file '{}' must be a regular non-symlink file",
-                    path.display()
-                ),
+                reason: "state file must be a regular non-symlink file".to_owned(),
             });
         }
         Ok(_) => {}
@@ -626,44 +627,46 @@ where
             });
         }
     }
-    let file = fs::File::open(path).map_err(|e| McpError::TransportFailed {
-        detail: format!("cannot open '{}': {e}", path.display()),
-    })?;
-    let mut buf = Vec::new();
-    let limit = u64::try_from(MAX_STATE_JSON_BYTES)
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    file.take(limit)
-        .read_to_end(&mut buf)
-        .map_err(|e| McpError::TransportFailed {
-            detail: format!("cannot read '{}': {e}", path.display()),
+    let buf =
+        srx_sys::read_regular_file_capped(path, MAX_STATE_JSON_BYTES as u64, "app-control state")
+            .map_err(|e| {
+            let msg = e.to_string();
+            let lower = msg.to_ascii_lowercase();
+            if lower.contains("symlink")
+                || lower.contains("regular")
+                || lower.contains("exceeds")
+                || lower.contains("control")
+                || lower.contains("traversal")
+                || lower.contains("invalid")
+            {
+                McpError::FrameInvalid { reason: msg }
+            } else {
+                McpError::TransportFailed { detail: msg }
+            }
         })?;
-    if buf.len() > MAX_STATE_JSON_BYTES {
-        return Err(McpError::FrameInvalid {
-            reason: format!("state file exceeds {MAX_STATE_JSON_BYTES} bytes"),
-        });
-    }
     serde_json::from_slice(&buf).map_err(|e| McpError::FrameInvalid {
         reason: format!("invalid state JSON in '{}': {e}", path.display()),
     })
 }
 
 fn write_state_json_0600<T: Serialize>(path: &Path, val: &T) -> Result<(), McpError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|e| McpError::TransportFailed {
-            detail: format!("cannot create state_dir '{}': {e}", parent.display()),
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| McpError::FrameInvalid {
+            reason: "state file path must have a parent directory".to_owned(),
         })?;
-    }
+    let file_name =
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| McpError::FrameInvalid {
+                reason: "state file path must end in a valid UTF-8 filename".to_owned(),
+            })?;
     if let Ok(meta) = fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_file())
     {
         return Err(McpError::FrameInvalid {
-            reason: format!(
-                "state file '{}' must be a regular non-symlink file",
-                path.display()
-            ),
+            reason: "state file must be a regular non-symlink file".to_owned(),
         });
     }
     let bytes = serde_json::to_vec(val).map_err(|e| McpError::FrameInvalid {
@@ -674,26 +677,15 @@ fn write_state_json_0600<T: Serialize>(path: &Path, val: &T) -> Result<(), McpEr
             reason: format!("state JSON exceeds {MAX_STATE_JSON_BYTES} bytes"),
         });
     }
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts.open(path).map_err(|e| McpError::TransportFailed {
-        detail: format!("cannot write '{}': {e}", path.display()),
-    })?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
-    }
-    file.write_all(&bytes)
-        .and_then(|()| file.flush())
-        .map_err(|e| McpError::TransportFailed {
-            detail: format!("failed flushing '{}': {e}", path.display()),
-        })
+    let confined =
+        srx_sys::ensure_private_dir(parent, "state_dir").map_err(|e| McpError::FrameInvalid {
+            reason: format!("invalid state_dir: {e}"),
+        })?;
+    srx_sys::OsFs::write_atomic_under(&srx_sys::NativeFs, &confined, file_name, &bytes).map_err(
+        |e| McpError::TransportFailed {
+            detail: format!("failed writing state file: {e}"),
+        },
+    )
 }
 
 /// Live `srxd`-backed [`AppControlBackend`] dispatching over Unix-socket RPC plus
@@ -725,6 +717,13 @@ impl DaemonAppControlBackend {
     ) -> Result<Resp, McpError> {
         validate_state_dir(&self.state_dir)?;
         let sock = self.state_dir.join("client.sock");
+        if let Ok(meta) = fs::symlink_metadata(&sock)
+            && meta.file_type().is_symlink()
+        {
+            return Err(McpError::FrameInvalid {
+                reason: "daemon socket path must not be a symlink".to_owned(),
+            });
+        }
         let mut client = srx_proto::LocalRpcClient::connect(&sock, srx_proto::SocketPlane::Client)
             .map_err(|e| McpError::TransportFailed {
                 detail: format!("cannot connect to srxd at {}: {e}", sock.display()),

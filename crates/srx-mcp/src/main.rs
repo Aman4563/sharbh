@@ -140,6 +140,20 @@ struct AppControlCliOpts {
     repo_root: String,
 }
 
+fn validate_app_control_cli_path(raw: &str, flag: &str) -> Result<(), String> {
+    if raw.is_empty()
+        || raw != raw.trim()
+        || raw.starts_with('-')
+        || raw.chars().any(srx_proto::is_invisible_or_control)
+        || std::path::Path::new(raw)
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(format!("invalid value for {flag}"));
+    }
+    Ok(())
+}
+
 fn parse_app_control_flags(flags: &[String]) -> Result<AppControlCliOpts, String> {
     let mut mode: Option<AgentMode> = None;
     let mut egress: Option<EgressTier> = None;
@@ -195,6 +209,7 @@ fn parse_app_control_flags(flags: &[String]) -> Result<AppControlCliOpts, String
                 let Some(raw) = flags.get(i).map(String::as_str) else {
                     return Err("missing value for --state-dir".to_owned());
                 };
+                validate_app_control_cli_path(raw, "--state-dir")?;
                 state_dir = Some(PathBuf::from(raw));
             }
             "--repo-root" => {
@@ -205,6 +220,7 @@ fn parse_app_control_flags(flags: &[String]) -> Result<AppControlCliOpts, String
                 let Some(raw) = flags.get(i).map(String::as_str) else {
                     return Err("missing value for --repo-root".to_owned());
                 };
+                validate_app_control_cli_path(raw, "--repo-root")?;
                 repo_root = Some(raw.to_owned());
             }
             "--human-approved" => {
