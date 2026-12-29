@@ -1271,6 +1271,50 @@ impl Default for MobileIdeSummary {
 }
 
 impl MobileIdeSummary {
+    /// Projects IDE workbench summary pages onto a [`crate::widgets::MobileTabPanelContainerView`].
+    #[must_use]
+    pub fn tab_panel_container_widget(
+        &self,
+        active_idx: usize,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTabPanelContainerView {
+        let mut model = srx_kit::TabPanelContainerModel::new(
+            1,
+            "IDE Workbench",
+            vec![
+                srx_kit::TabPanelPage::new(
+                    1,
+                    "Problems",
+                    vec![format!(
+                        "errors={} warnings={}",
+                        self.problem_errors, self.problem_warnings
+                    )],
+                ),
+                srx_kit::TabPanelPage::new(
+                    2,
+                    "Tests",
+                    vec![format!(
+                        "passed={} failed={}",
+                        self.tests_passed, self.tests_failed
+                    )],
+                ),
+                srx_kit::TabPanelPage::new(
+                    3,
+                    "Trust",
+                    vec![format!("trusted={}", self.workspace_trusted)],
+                ),
+            ],
+        );
+        let _ = model.set_active(active_idx);
+        crate::widgets::MobileTabPanelContainerView::from_model(
+            "ide-tab-panels",
+            &model,
+            max_rows,
+            form,
+        )
+    }
+
     /// Returns a fail-closed, sanitized copy with bounded labels and safe task policy.
     pub fn sanitized(&self) -> Self {
         let active_profile = sanitize_ide_label(&self.active_profile, "Default");
@@ -1560,6 +1604,45 @@ pub struct MobileMarketplaceCatalog {
 }
 
 impl MobileMarketplaceCatalog {
+    /// Projects the catalog search state onto a [`crate::widgets::MobileSearchFilterBarView`].
+    #[must_use]
+    pub fn search_filter_bar_widget(
+        &self,
+        query: &str,
+        match_count: u32,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileSearchFilterBarView {
+        let model =
+            srx_kit::SearchFilterBarModel::new(1, "Catalog Search", "Filter id, class, or SPDX")
+                .with_query(query)
+                .with_matches(u32::from(match_count > 0), match_count);
+        crate::widgets::MobileSearchFilterBarView::from_model(
+            "marketplace-search-filter",
+            &model,
+            form,
+        )
+    }
+
+    /// Projects empty catalog state onto a [`crate::widgets::MobileEmptyStateCardView`].
+    #[must_use]
+    pub fn empty_state_card_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileEmptyStateCardView {
+        let model = srx_kit::EmptyStateCardModel::new(
+            1,
+            srx_kit::ToastSeverity::Info,
+            "No Catalog Entries",
+            "No verified marketplace entries match this filter.",
+        )
+        .with_action("Reset Filter");
+        crate::widgets::MobileEmptyStateCardView::from_model(
+            "marketplace-empty-state",
+            &model,
+            form,
+        )
+    }
+
     /// Returns the verified snapshot version loaded into this catalog (`0` when empty).
     pub const fn snapshot_version(&self) -> u64 {
         self.snapshot_version
@@ -3348,6 +3431,23 @@ pub struct MobileDiffTriageState {
 }
 
 impl MobileDiffTriageState {
+    /// Projects split diff layout ratio onto a [`crate::widgets::MobileSplitDividerView`].
+    #[must_use]
+    pub fn split_divider_widget(
+        &self,
+        ratio_bp: u16,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileSplitDividerView {
+        let model = srx_kit::SplitDividerModel::new(
+            1,
+            "Diff Split",
+            srx_kit::SplitTabOrientation::Row,
+            ratio_bp,
+            4,
+        );
+        crate::widgets::MobileSplitDividerView::from_model("diff-split-divider", &model, form)
+    }
+
     /// Parses a unified diff, scrubs Lane B text, classifies risk, and auto-folds boilerplate.
     #[must_use]
     pub fn from_unified_diff(diff_utf8: &str) -> Self {
@@ -3694,6 +3794,34 @@ pub struct MobilePlanChecklistState {
 }
 
 impl MobilePlanChecklistState {
+    /// Projects plan checklist steps onto a [`crate::widgets::MobileStepperWizardView`].
+    #[must_use]
+    pub fn stepper_wizard_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileStepperWizardView {
+        let steps = self
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(idx, step)| {
+                let status = if step.selected {
+                    srx_kit::WizardStepStatus::Completed
+                } else if idx == self.cursor {
+                    srx_kit::WizardStepStatus::Active
+                } else {
+                    srx_kit::WizardStepStatus::Pending
+                };
+                srx_kit::WizardStep::new((idx + 1) as u64, &step.op_tag, &step.summary)
+                    .with_status(status)
+            })
+            .collect();
+        let model = srx_kit::StepperWizardModel::new(1, "Plan Workflow", steps)
+            .with_orientation(srx_kit::WizardOrientation::Horizontal)
+            .with_active(self.cursor);
+        crate::widgets::MobileStepperWizardView::from_model("plan-workflow-stepper", &model, form)
+    }
+
     /// Creates a bounded, sanitized checklist with declassification unconfirmed by default.
     #[must_use]
     pub fn new(steps: Vec<MobilePlanStep>, has_tainted_sources: bool) -> Self {
@@ -7098,5 +7226,54 @@ mod sse_and_escape_tests {
         let oversized = vec![b' '; MAX_MOBILE_PROTOCOL_SURFACE_BYTES + 1];
         assert!(MobileProtocolSurfaceState::from_snapshot_json(&oversized).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch6_widget_snapshots() {
+        let phone = crate::widgets::MobileSurfaceForm::Phone;
+        let tv = crate::widgets::MobileSurfaceForm::Tv10ft;
+
+        let diff = MobileDiffTriageState::default();
+        let divider = diff.split_divider_widget(6_000, phone);
+        assert_eq!(divider.ratio_bp, 6_000);
+        assert_eq!(divider.min_target_pt, 44);
+
+        let catalog = MobileMarketplaceCatalog::default();
+        let search = catalog.search_filter_bar_widget("rust", 3, phone);
+        assert!(search.visible);
+        assert_eq!(search.match_index, 1);
+        assert_eq!(search.match_count, 3);
+
+        let empty_phone = catalog.empty_state_card_widget(phone);
+        let empty_tv = catalog.empty_state_card_widget(tv);
+        assert!(empty_phone.can_activate);
+        assert!(!empty_tv.can_activate);
+        assert!(empty_tv.action_disabled);
+
+        let ide = MobileIdeSummary::default();
+        let panel = ide.tab_panel_container_widget(1, 2, phone);
+        assert_eq!(panel.active_index, 1);
+        assert_eq!(panel.pages.len(), 3);
+
+        let plan = MobilePlanChecklistState::new(
+            vec![
+                MobilePlanStep {
+                    id: "s1".to_owned(),
+                    op_tag: "Plan".to_owned(),
+                    summary: "Draft".to_owned(),
+                    selected: true,
+                },
+                MobilePlanStep {
+                    id: "s2".to_owned(),
+                    op_tag: "Apply".to_owned(),
+                    summary: "Commit".to_owned(),
+                    selected: false,
+                },
+            ],
+            false,
+        );
+        let wiz = plan.stepper_wizard_widget(phone);
+        assert_eq!(wiz.steps.len(), 2);
+        assert_eq!(wiz.steps[0].marker, "[v]");
     }
 }

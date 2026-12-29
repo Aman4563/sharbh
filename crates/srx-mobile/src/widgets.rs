@@ -3,6 +3,7 @@
 pub use crate::widgets_batch3::*;
 pub use crate::widgets_batch4::*;
 pub use crate::widgets_batch5::*;
+pub use crate::widgets_batch6::*;
 
 use serde::{Deserialize, Serialize};
 use srx_kit::{
