@@ -355,6 +355,9 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `7ebb3ba46` | Added and wired M3b Batch 4 `RangeSlider`, `RadioGroup`, `PaginationBar`, `PropertyInspector`, and `AlertBanner` presenters in `srx-tui`. |
 | `Tantrh/sharbh` | `52983bcd3` | Added and wired zero-JS M3b Batch 4 HTML presenters across eval gate, marketplace, and workbench views in `srx-web`. |
 | `Tantrh/sharbh` | `71ad8da88` | Added and wired M3b Batch 4 serializable companion widget snapshots in `srx-mobile` with frozen C-ABI intact. |
+| `Tantrh/sharbh` | `602854c00` | Added and wired M3b Batch 5 `TextArea`, `Combobox`, `SegmentedControl`, `TooltipPopover`, and `KpiStatCard` presenters in `srx-tui`. |
+| `Tantrh/sharbh` | `c2c7a52e8` | Added and wired zero-JS M3b Batch 5 HTML presenters across Antigravity workbench and OpenCode hub views in `srx-web`. |
+| `Tantrh/sharbh` | `4437ccf8b` | Added and wired M3b Batch 5 serializable companion widget snapshots in `srx-mobile` with frozen C-ABI intact. |
 
 ---
 
