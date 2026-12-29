@@ -24,6 +24,7 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
     check_gitmodules_allowlist(repo_root, &mut errors);
     check_zero_entitlement_boundary(repo_root, &mut errors);
     check_submodule_file_parity(repo_root, strict, &mut errors);
+    check_abi_counters(repo_root, &mut errors);
     check_website_propagation_triggers(repo_root, &mut errors);
     check_clippy_profiles(repo_root, &mut errors);
     check_k_inv_15_source_walls(repo_root, &mut errors);
@@ -43,6 +44,119 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
         "OK: pure-Rust layout, TOML configs, workspace hygiene, clean-room assets, WiX manifest, brand SVGs, shop catalog, hooks, and zero-entitlement boundary validated."
     );
     Ok(())
+}
+
+fn check_abi_file_markers(
+    repo_root: &Path,
+    rel: &str,
+    expected: &[&str],
+    label: &str,
+    errors: &mut Vec<String>,
+) {
+    let path = repo_root.join(rel);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            errors.push(format!("ABI counter file missing ({label}): '{rel}'."));
+            return;
+        }
+        Err(e) => {
+            errors.push(format!("Cannot inspect ABI counter file '{rel}': {e}"));
+            return;
+        }
+    };
+    if meta.file_type().is_symlink() {
+        errors.push(format!("ABI counter file '{rel}' cannot be a symlink."));
+        return;
+    }
+    if !meta.file_type().is_file() {
+        errors.push(format!("ABI counter file '{rel}' must be a regular file."));
+        return;
+    }
+    if meta.len() > MAX_SOURCE_SCAN_BYTES {
+        errors.push(format!(
+            "ABI counter file '{rel}' exceeds max scan size ({} bytes).",
+            MAX_SOURCE_SCAN_BYTES
+        ));
+        return;
+    }
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => {
+            errors.push(format!("Cannot read ABI counter file '{rel}': {e}"));
+            return;
+        }
+    };
+    for &needle in expected {
+        if !text.contains(needle) {
+            errors.push(format!(
+                "ABI counter drift ({label}): '{rel}' missing '{needle}'."
+            ));
+        }
+    }
+}
+
+fn check_abi_counters(repo_root: &Path, errors: &mut Vec<String>) {
+    if repo_root.join("crates/srx-proto/Cargo.toml").is_file() {
+        check_abi_file_markers(
+            repo_root,
+            "crates/srx-proto/src/version.rs",
+            &[
+                "pub const PROTO_MAJOR: u16 = 1;",
+                "pub const PROTO_MINOR: u16 = 0;",
+            ],
+            "PROTO_MAJOR/PROTO_MINOR",
+            errors,
+        );
+    }
+    if repo_root.join("crates/srx-mobile/Cargo.toml").is_file() {
+        check_abi_file_markers(
+            repo_root,
+            "crates/srx-mobile/src/types.rs",
+            &["pub const SRX_MOBILE_ABI_VERSION: u32 = 1;"],
+            "SRX_MOBILE_ABI_VERSION",
+            errors,
+        );
+    }
+    if repo_root.join("prangri/Cargo.toml").is_file() {
+        check_abi_file_markers(
+            repo_root,
+            "prangri/crates/pn-ffi/src/lib.rs",
+            &["pub const SRX_ABI_VERSION: u32 = 1;"],
+            "SRX_ABI_VERSION",
+            errors,
+        );
+        check_abi_file_markers(
+            repo_root,
+            "prangri/crates/pn-sbc/src/abi.rs",
+            &["pub const SRX_ABI_VERSION: u32 = 1;"],
+            "SRX_ABI_VERSION",
+            errors,
+        );
+        check_abi_file_markers(
+            repo_root,
+            "prangri/crates/pn-ffi/src/host_abi.rs",
+            &["pub const PN_HOST_ABI_VERSION: u32 = 1;"],
+            "PN_HOST_ABI_VERSION",
+            errors,
+        );
+        check_abi_file_markers(
+            repo_root,
+            "prangri/crates/pn-ffi/abi/pn_host.h",
+            &["#define PN_HOST_ABI_VERSION 1u"],
+            "PN_HOST_ABI_VERSION",
+            errors,
+        );
+    }
+    if repo_root.join("mandrh/Cargo.toml").is_file() {
+        check_abi_file_markers(
+            repo_root,
+            "mandrh/crates/mn-abi/src/lib.rs",
+            &["mn-abi-v1", "pub const MAX_RING0_OPS: usize = 12;"],
+            "mn-abi-v1",
+            errors,
+        );
+    }
 }
 
 fn check_rings_arch_strict(repo_root: &Path, errors: &mut Vec<String>) {
@@ -6011,6 +6125,118 @@ mod validate_hardening_tests {
             live_errs.is_empty(),
             "live repo must pass vendor provenance check: {live_errs:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn abi_counters_check_enforces_all_five_frozen_abi_versions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-abi-counters")?;
+        let files: &[(&str, &str)] = &[
+            (
+                "crates/srx-proto/Cargo.toml",
+                "[package]\nname = \"srx-proto\"\n",
+            ),
+            (
+                "crates/srx-proto/src/version.rs",
+                "pub const PROTO_MAJOR: u16 = 1;\npub const PROTO_MINOR: u16 = 0;\n",
+            ),
+            (
+                "crates/srx-mobile/Cargo.toml",
+                "[package]\nname = \"srx-mobile\"\n",
+            ),
+            (
+                "crates/srx-mobile/src/types.rs",
+                "pub const SRX_MOBILE_ABI_VERSION: u32 = 1;\n",
+            ),
+            ("prangri/Cargo.toml", "[workspace]\n"),
+            (
+                "prangri/crates/pn-ffi/src/lib.rs",
+                "pub const SRX_ABI_VERSION: u32 = 1;\n",
+            ),
+            (
+                "prangri/crates/pn-sbc/src/abi.rs",
+                "pub const SRX_ABI_VERSION: u32 = 1;\n",
+            ),
+            (
+                "prangri/crates/pn-ffi/src/host_abi.rs",
+                "pub const PN_HOST_ABI_VERSION: u32 = 1;\n",
+            ),
+            (
+                "prangri/crates/pn-ffi/abi/pn_host.h",
+                "#define PN_HOST_ABI_VERSION 1u\n",
+            ),
+            ("mandrh/Cargo.toml", "[workspace]\n"),
+            (
+                "mandrh/crates/mn-abi/src/lib.rs",
+                "//! mn-abi-v1\npub const MAX_RING0_OPS: usize = 12;\n",
+            ),
+        ];
+        for &(rel, body) in files {
+            let p = dir.join(rel);
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&p, body)?;
+        }
+
+        let mut ok_errs = Vec::new();
+        super::check_abi_counters(&dir, &mut ok_errs);
+        assert!(
+            ok_errs.is_empty(),
+            "expected clean 5 ABI counters: {ok_errs:?}"
+        );
+
+        let drift_cases: &[(&str, &str, &str)] = &[
+            (
+                "crates/srx-proto/src/version.rs",
+                "pub const PROTO_MAJOR: u16 = 2;\npub const PROTO_MINOR: u16 = 0;\n",
+                "PROTO_MAJOR/PROTO_MINOR",
+            ),
+            (
+                "crates/srx-mobile/src/types.rs",
+                "pub const SRX_MOBILE_ABI_VERSION: u32 = 2;\n",
+                "SRX_MOBILE_ABI_VERSION",
+            ),
+            (
+                "prangri/crates/pn-ffi/src/lib.rs",
+                "pub const SRX_ABI_VERSION: u32 = 2;\n",
+                "SRX_ABI_VERSION",
+            ),
+            (
+                "prangri/crates/pn-ffi/abi/pn_host.h",
+                "#define PN_HOST_ABI_VERSION 2u\n",
+                "PN_HOST_ABI_VERSION",
+            ),
+            (
+                "mandrh/crates/mn-abi/src/lib.rs",
+                "//! mn-abi-v1\npub const MAX_RING0_OPS: usize = 13;\n",
+                "mn-abi-v1",
+            ),
+        ];
+        for &(rel, bad_body, label) in drift_cases {
+            let orig = fs::read_to_string(dir.join(rel))?;
+            fs::write(dir.join(rel), bad_body)?;
+            let mut drift_errs = Vec::new();
+            super::check_abi_counters(&dir, &mut drift_errs);
+            assert!(
+                drift_errs.iter().any(|e| e.contains(label)),
+                "expected drift error mentioning '{label}' for {rel}: {drift_errs:?}"
+            );
+            fs::write(dir.join(rel), orig)?;
+        }
+
+        // Detached worktrees without initialized submodules still pass Track A counters.
+        fs::remove_file(dir.join("prangri/Cargo.toml"))?;
+        fs::remove_file(dir.join("mandrh/Cargo.toml"))?;
+        let mut no_sub_errs = Vec::new();
+        super::check_abi_counters(&dir, &mut no_sub_errs);
+        assert!(
+            no_sub_errs.is_empty(),
+            "expected clean check without submodules: {no_sub_errs:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
 }

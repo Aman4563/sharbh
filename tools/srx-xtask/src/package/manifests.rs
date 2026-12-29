@@ -543,10 +543,14 @@ pub(super) fn classify_artifact(name: &str) -> (&'static str, &'static str) {
         "icons-archive"
     } else if name.starts_with("sharbh-relay-") {
         "relay-archive"
-    } else if (name.starts_with("bench-hooks-") || name.starts_with("cuj1-ademark-"))
+    } else if (name.starts_with("bench-hooks-")
+        || name.starts_with("cuj1-ademark-")
+        || name.starts_with("cagebench-"))
         && name.ends_with(".json")
     {
         "bench-receipt"
+    } else if name.starts_with("hardware-cert-") && name.ends_with(".json") {
+        "hardware-cert"
     } else if name.starts_with("Containerfile") {
         "containerfile"
     } else if name.ends_with(".tar.gz") || name.ends_with(".tar.zst") || name.ends_with(".zip") {
@@ -1097,11 +1101,23 @@ pub fn render_nix_flake() -> String {
     .to_owned()
 }
 
+pub fn derive_certification_badge(artifacts: &BTreeMap<String, ArtifactEntry>) -> &'static str {
+    if artifacts
+        .values()
+        .any(|entry| entry.kind == "hardware-cert")
+    {
+        "HardwareCertified"
+    } else {
+        "SoftwareOracle"
+    }
+}
+
 pub fn render_release_manifest_yaml(
     version: &str,
     artifacts: &BTreeMap<String, ArtifactEntry>,
     manifest_paths: &[&str],
 ) -> String {
+    let badge = derive_certification_badge(artifacts);
     let mut out = String::new();
     out.push_str("schema_version: 1\n");
     out.push_str(&format!("version: \"{}\"\n", yaml_escape(version)));
@@ -1110,6 +1126,7 @@ pub fn render_release_manifest_yaml(
         yaml_escape(&release_tag_for_version(version))
     ));
     out.push_str(&format!("repository: \"{}\"\n", yaml_escape(REPO_URL)));
+    out.push_str(&format!("certification: \"{}\"\n", yaml_escape(badge)));
     out.push_str("binaries:\n");
     for bin in V01_CLI_BINS {
         out.push_str(&format!("  - \"{}\"\n", yaml_escape(bin)));
@@ -1221,12 +1238,14 @@ pub fn render_release_manifest_json(
             json_escape(&url)
         ));
     }
+    let badge = derive_certification_badge(artifacts);
     format!(
-        "{{\n  \"schema_version\": 1,\n  \"version\": \"{}\",\n  \"tag\": \"{}\",\n  \"channel\": \"{}\",\n  \"published_at\": \"{}\",\n  \"artifacts\": [\n{}\n  ]\n}}\n",
+        "{{\n  \"schema_version\": 1,\n  \"version\": \"{}\",\n  \"tag\": \"{}\",\n  \"channel\": \"{}\",\n  \"published_at\": \"{}\",\n  \"certification\": \"{}\",\n  \"artifacts\": [\n{}\n  ]\n}}\n",
         json_escape(version),
         json_escape(&tag),
         json_escape(channel),
         json_escape(published_at),
+        json_escape(badge),
         items.join(",\n")
     )
 }
@@ -1261,6 +1280,60 @@ mod tests {
             classify_artifact("cuj1-ademark-v0.0.1-x86_64-unknown-linux-gnu.json"),
             ("bench-receipt", "x86_64-unknown-linux-gnu")
         );
+        assert_eq!(
+            classify_artifact("cagebench-v0.1.0-x86_64-unknown-linux-gnu.json"),
+            ("bench-receipt", "x86_64-unknown-linux-gnu")
+        );
+        assert_eq!(
+            classify_artifact("hardware-cert-v0.1.0-aarch64-unknown-linux-gnu.json"),
+            ("hardware-cert", "aarch64-unknown-linux-gnu")
+        );
+    }
+
+    #[test]
+    fn derive_certification_badge_tracks_hardware_cert_receipts() {
+        let mut artifacts = BTreeMap::new();
+        assert_eq!(derive_certification_badge(&artifacts), "SoftwareOracle");
+        let empty_yaml = render_release_manifest_yaml("0.1.0", &artifacts, &[]);
+        let empty_json = render_release_manifest_json("0.1.0", &artifacts, "2026-12-29");
+        assert!(empty_yaml.contains("certification: \"SoftwareOracle\""));
+        assert!(empty_json.contains("\"certification\": \"SoftwareOracle\""));
+
+        for name in [
+            "cuj1-ademark-v0.1.0-x86_64-unknown-linux-gnu.json",
+            "cagebench-v0.1.0-x86_64-unknown-linux-gnu.json",
+        ] {
+            let (kind, target) = classify_artifact(name);
+            artifacts.insert(
+                name.to_owned(),
+                ArtifactEntry {
+                    name: name.to_owned(),
+                    kind: kind.to_owned(),
+                    target: target.to_owned(),
+                    bytes: 128,
+                    sha256: "0".repeat(64),
+                },
+            );
+        }
+        assert_eq!(derive_certification_badge(&artifacts), "SoftwareOracle");
+
+        let hw_name = "hardware-cert-v0.1.0-aarch64-unknown-linux-gnu.json";
+        let (hw_kind, hw_target) = classify_artifact(hw_name);
+        artifacts.insert(
+            hw_name.to_owned(),
+            ArtifactEntry {
+                name: hw_name.to_owned(),
+                kind: hw_kind.to_owned(),
+                target: hw_target.to_owned(),
+                bytes: 256,
+                sha256: "1".repeat(64),
+            },
+        );
+        assert_eq!(derive_certification_badge(&artifacts), "HardwareCertified");
+        let hw_yaml = render_release_manifest_yaml("0.1.0", &artifacts, &[]);
+        let hw_json = render_release_manifest_json("0.1.0", &artifacts, "2026-12-29");
+        assert!(hw_yaml.contains("certification: \"HardwareCertified\""));
+        assert!(hw_json.contains("\"certification\": \"HardwareCertified\""));
     }
 
     #[test]

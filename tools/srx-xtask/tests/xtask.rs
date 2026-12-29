@@ -1180,9 +1180,14 @@ fn validate_rejects_benches_scripts_cleanroom_assets_and_unsafe_drift() {
         dir.join("crates/srx-demo/Cargo.toml"),
         "[package]\nname = \"srx-demo\"\nlicense.workspace = true\n[lints]\nworkspace = true\n",
     );
+    let _ = fs::create_dir_all(dir.join("crates/srx-mobile/src"));
     let _ = fs::write(
         dir.join("crates/srx-mobile/Cargo.toml"),
         "[package]\nname = \"srx-mobile\"\nlicense.workspace = true\n[lints.rust]\nunsafe_code = \"deny\"\n",
+    );
+    let _ = fs::write(
+        dir.join("crates/srx-mobile/src/types.rs"),
+        "pub const SRX_MOBILE_ABI_VERSION: u32 = 1;\n",
     );
     assert!(validate::run(&dir).is_ok());
 
