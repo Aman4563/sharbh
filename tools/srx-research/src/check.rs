@@ -80,12 +80,12 @@ pub struct ResearchCheckOptions {
 impl ResearchCheckOptions {
     pub fn strict() -> Self {
         Self {
-            min_domain_papers: Some(35),
-            min_peer_reviewed_per_domain: Some(20),
-            min_recent_per_domain: Some(21),
+            min_domain_papers: Some(36),
+            min_peer_reviewed_per_domain: Some(21),
+            min_recent_per_domain: Some(22),
             min_adopt_per_domain: Some(10),
             min_validate_per_domain: Some(7),
-            min_baseline_per_domain: Some(6),
+            min_baseline_per_domain: Some(7),
             min_multi_claim_per_domain: Some(10),
             min_cached_pdf_per_domain: Some(10),
             min_threat_per_domain: Some(6),
