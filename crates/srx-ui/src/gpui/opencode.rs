@@ -1602,14 +1602,29 @@ fn is_confined_composer_rel_path(raw: &str) -> bool {
         && !trimmed.starts_with(['/', '\\'])
         && !trimmed.contains(':')
         && !trimmed.contains('\\')
-        && !trimmed.chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
-                )
-        })
+        && !trimmed.chars().any(srx_proto::is_invisible_or_control)
         && trimmed
             .split('/')
             .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+#[cfg(test)]
+mod adr0034_tests {
+    use super::is_confined_composer_rel_path;
+
+    #[test]
+    fn adr0034_composer_rel_path_rejects_fillers_and_tag_chars() {
+        for bad in [
+            "src/\u{3164}lib.rs",
+            "src/\u{FFA0}lib.rs",
+            "src/\u{202E}lib.rs",
+            "src/\u{E0001}lib.rs",
+        ] {
+            assert!(
+                !is_confined_composer_rel_path(bad),
+                "expected rejected composer path: {bad:?}"
+            );
+        }
+        assert!(is_confined_composer_rel_path("src/lib.rs"));
+    }
 }

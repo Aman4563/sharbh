@@ -2053,22 +2053,7 @@ impl Default for SessionHeadersV1 {
 }
 
 fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    srx_proto::is_invisible_format(c)
 }
 
 fn scrub_header_text(raw: &str, max_bytes: usize) -> String {
@@ -2346,5 +2331,21 @@ mod session_headers_tests {
         assert!(fallback.headers.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_state_header_guard_strips_interlinear_and_tag_chars() {
+        for ch in ['\u{206A}', '\u{FFF9}', '\u{FFFB}', '\u{3164}', '\u{E0001}'] {
+            assert!(
+                is_bidi_or_invisible(ch),
+                "state guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_bidi_or_invisible('a'));
+        assert_eq!(
+            scrub_header_text("ok\u{206A}\u{FFF9}\u{3164}\u{E0061}val", 64),
+            "okval"
+        );
     }
 }

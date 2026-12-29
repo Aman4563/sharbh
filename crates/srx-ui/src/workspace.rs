@@ -163,10 +163,7 @@ const UNIX_O_NONBLOCK: i32 = 0x0800;
 const UNIX_O_NONBLOCK: i32 = 0;
 
 pub(crate) fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
+    srx_proto::unicode::is_bidi_override(c)
 }
 
 fn is_sensitive_segment(lower: &str) -> bool {
@@ -346,9 +343,7 @@ fn is_skipped_scan_dir(name: &str) -> bool {
 pub fn resolve_confined_path(root: &Path, rel_path: &str) -> Result<PathBuf, SurfaceError> {
     if rel_path.is_empty()
         || rel_path.len() > MAX_WORKSPACE_PATH_BYTES
-        || rel_path
-            .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
+        || rel_path.chars().any(srx_proto::is_invisible_or_control)
         || rel_path.starts_with('/')
         || rel_path.contains('\\')
     {
@@ -4354,5 +4349,21 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_workspace_confined_path_rejects_fillers_and_tag_chars() {
+        let root = std::env::temp_dir();
+        for bad in [
+            "src/\u{3164}lib.rs",
+            "src/\u{FFA0}lib.rs",
+            "src/\u{E0001}lib.rs",
+        ] {
+            assert!(
+                resolve_confined_path(&root, bad).is_err(),
+                "expected rejected confined path: {bad:?}"
+            );
+        }
+        assert!(is_bidi_override('\u{202E}') && !is_bidi_override('a'));
     }
 }

@@ -943,12 +943,7 @@ fn validate_safe_rel_path(path: &str) -> Result<(), MediaStreamError> {
         || path.contains('?')
         || path.contains('#')
         || path.contains('%')
-        || path.chars().any(|c| {
-            c.is_control()
-                || crate::workspace::is_bidi_override(c)
-                || srx_policy::is_invisible_format(c)
-                || ('\u{E0000}'..='\u{E007F}').contains(&c)
-        })
+        || path.chars().any(srx_proto::is_invisible_or_control)
         || path.split('/').any(|seg| {
             seg.is_empty()
                 || seg == "."
@@ -1356,5 +1351,20 @@ mod tests {
             );
         }
         assert!(validate_safe_rel_path("assets/photo.png").is_ok());
+    }
+
+    #[test]
+    fn adr0034_media_path_guard_rejects_fillers_and_tag_chars() {
+        for bad in [
+            "assets/\u{3164}a.png",
+            "assets/\u{FFA0}a.png",
+            "assets/\u{E0001}a.png",
+        ] {
+            assert!(
+                validate_safe_rel_path(bad).is_err(),
+                "expected rejected media path: {bad:?}"
+            );
+        }
+        assert!(validate_safe_rel_path("assets/a.png").is_ok());
     }
 }

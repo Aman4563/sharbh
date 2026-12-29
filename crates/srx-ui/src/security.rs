@@ -1,6 +1,6 @@
 //! Desktop security guards: deep links, drop/paste, OSC 8 links, preview URLs, and safe previews.
 
-use crate::workspace::{is_bidi_override, is_sensitive_search_path};
+use crate::workspace::is_sensitive_search_path;
 use srx_kit::{SurfaceError, sanitize_mermaid_block};
 use srx_policy::{
     LinearSecretMatcher, ScrubStatus, SecretMatcher, is_invisible_format, validate_relay_authority,
@@ -334,9 +334,7 @@ impl DropPasteGuard {
     pub fn validate_path(&self, path: &str) -> Result<DropPastePayload, SurfaceError> {
         if path.is_empty()
             || path.len() > MAX_DROPPED_PATH_BYTES
-            || path
-                .chars()
-                .any(|c| c.is_control() || is_bidi_override(c) || is_invisible_format(c))
+            || path.chars().any(srx_proto::is_invisible_or_control)
         {
             return Err(SurfaceError::Platform(
                 "dropped path empty, oversized, or contains control/BiDi characters".to_owned(),
@@ -576,9 +574,9 @@ impl PreviewUrlGuard {
         if url.is_empty()
             || url.len() > MAX_DEEP_LINK_BYTES
             || url.contains('\\')
-            || url.chars().any(|c| {
-                c.is_control() || is_bidi_override(c) || is_invisible_format(c) || c.is_whitespace()
-            })
+            || url
+                .chars()
+                .any(|c| srx_proto::is_invisible_or_control(c) || c.is_whitespace())
         {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: url.to_owned(),
@@ -664,13 +662,9 @@ impl PreviewUrlGuard {
         if url.is_empty()
             || url.len() > MAX_DEEP_LINK_BYTES
             || url.contains('\\')
-            || url.chars().any(|c| {
-                c.is_control()
-                    || is_bidi_override(c)
-                    || is_invisible_format(c)
-                    || matches!(c, '\u{E0000}'..='\u{E007F}')
-                    || c.is_whitespace()
-            })
+            || url
+                .chars()
+                .any(|c| srx_proto::is_invisible_or_control(c) || c.is_whitespace())
         {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: url.to_owned(),
@@ -1025,12 +1019,7 @@ pub fn strip_bidi_controls(input: &str) -> String {
 }
 
 fn contains_bidi_control(s: &str) -> bool {
-    s.chars().any(|ch| {
-        matches!(
-            ch,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
-    })
+    s.chars().any(srx_proto::unicode::is_bidi_override)
 }
 
 fn decode_percent_lossy_bytes(raw: &str) -> Vec<u8> {
@@ -1405,5 +1394,14 @@ mod browser_url_policy_tests {
                 "expected browser URL rejection for {bad_browser:?}"
             );
         }
+    }
+
+    #[test]
+    fn adr0034_security_guards_reject_fillers_and_tag_chars() {
+        assert!(contains_bidi_control("a\u{202E}b"));
+        assert!(!contains_bidi_control("clean"));
+        let guard = DropPasteGuard::default();
+        assert!(guard.validate_path("docs/\u{3164}file.txt").is_err());
+        assert!(guard.validate_path("docs/\u{E0001}file.txt").is_err());
     }
 }
