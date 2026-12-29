@@ -2,7 +2,6 @@
 
 use crate::{DaemonError, DaemonRuntime};
 use serde::{Deserialize, Serialize};
-use srx_sys::{OsClock, SystemClock};
 use srx_policy::{
     ActionRisk, AgentMode, AutonomyMode, EgressTier, LinearSecretMatcher, PolicyContext,
     PolicyRequest, PolicyVerdict, ReviewPolicyContext, SandboxTier, SecretMatcher, SessionId,
@@ -18,6 +17,7 @@ use srx_proto::{
     is_invisible_or_control, rpc_kind,
 };
 use srx_store::ReviewUnitProofRow;
+use srx_sys::{OsClock, SystemClock};
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -780,7 +780,8 @@ impl DaemonRuntime {
 
         let wave_digest = compute_wave_digest(&recent, &unresolved);
 
-        let bundle = read_review_proof_bundle(&self.config.state_dir, &row.proof_bundle_cas_blake3)?;
+        let bundle =
+            read_review_proof_bundle(&self.config.state_dir, &row.proof_bundle_cas_blake3)?;
         let walkthrough = match row.walkthrough_cas_blake3 {
             Some(ref digest) => Some(read_walkthrough_blob(&self.config.state_dir, digest)?),
             None => bundle.walkthrough.clone(),

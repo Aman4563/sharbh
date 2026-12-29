@@ -2255,8 +2255,7 @@ impl DaemonRuntime {
         let draining_accounts =
             u32::try_from(hydrated.accounts.iter().filter(|a| a.draining).count())
                 .unwrap_or(u32::MAX);
-        let active =
-            Self::select_active_pool_account(&hydrated.accounts, &hydrated.quotas, now_ns);
+        let active = Self::select_active_pool_account(&hydrated.accounts, &hydrated.quotas, now_ns);
         Ok(srx_proto::QuotaSummaryResp {
             quota_revision: hydrated.pool_epoch,
             active_provider: active.map(|a| a.provider.clone()),

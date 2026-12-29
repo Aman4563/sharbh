@@ -11496,14 +11496,17 @@ impl KernelStore {
         let conn = self.lock()?;
         let mut stmt = conn
             .prepare("SELECT DISTINCT digest FROM cas_pins")
-            .map_err(|e| KernelError::Storage(format!("prepare list_active_cas_pin_digests: {e}")))?;
+            .map_err(|e| {
+                KernelError::Storage(format!("prepare list_active_cas_pin_digests: {e}"))
+            })?;
         let iter = stmt
             .query_map([], |r| r.get::<_, Vec<u8>>(0))
             .map_err(|e| KernelError::Storage(format!("query list_active_cas_pin_digests: {e}")))?;
         let mut out = std::collections::BTreeSet::new();
         for item in iter {
-            let blob = item
-                .map_err(|e| KernelError::Storage(format!("row list_active_cas_pin_digests: {e}")))?;
+            let blob = item.map_err(|e| {
+                KernelError::Storage(format!("row list_active_cas_pin_digests: {e}"))
+            })?;
             if let Ok(arr) = <[u8; 32]>::try_from(blob.as_slice()) {
                 out.insert(arr);
             }

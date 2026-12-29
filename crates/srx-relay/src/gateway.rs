@@ -5425,6 +5425,77 @@ fn validate_gateway_auth_provider_body(body: &[u8]) -> Result<(), &'static str> 
     Ok(())
 }
 
+fn validate_gateway_diff_comment_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::DiffCommentAddReq =
+        serde_json::from_slice(body).map_err(|_| "invalid diff comment payload")?;
+    let path = req.file_path.trim();
+    if path.is_empty()
+        || path.chars().count() > 512
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path.contains("..")
+        || has_unsafe_gateway_field_char(path)
+    {
+        return Err("diff comment file_path is invalid");
+    }
+    if req.line_start == 0 || req.line_end < req.line_start {
+        return Err("diff comment line range is invalid");
+    }
+    let text = req.body.trim();
+    if text.is_empty() || text.chars().count() > 4096 {
+        return Err("diff comment body must be 1 to 4096 characters");
+    }
+    if has_unsafe_gateway_field_char(&req.author)
+        || has_unsafe_gateway_field_char(&req.content_hash)
+    {
+        return Err("diff comment metadata contains invalid characters");
+    }
+    Ok(())
+}
+
+fn validate_gateway_session_move_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatSessionMoveReq =
+        serde_json::from_slice(body).map_err(|_| "invalid session move payload")?;
+    let sid = req.session_id.trim();
+    let repo = req.target_repo_id.trim();
+    if sid.is_empty() || has_unsafe_gateway_field_char(sid) {
+        return Err("session_id is invalid");
+    }
+    if repo.is_empty()
+        || repo.chars().count() > 96
+        || repo.starts_with('-')
+        || repo.contains("..")
+        || repo.contains('/')
+        || repo.contains('\\')
+        || repo.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(repo)
+    {
+        return Err("target_repo_id is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_session_update_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatSessionUpdateReq =
+        serde_json::from_slice(body).map_err(|_| "invalid session update payload")?;
+    let sid = req.session_id.trim();
+    if sid.is_empty() || has_unsafe_gateway_field_char(sid) {
+        return Err("session_id is invalid");
+    }
+    if let Some(title) = req.title.as_deref() {
+        let t = title.trim();
+        if t.is_empty() || t.chars().count() > 200 || has_unsafe_gateway_field_char(title) {
+            return Err("session title is invalid");
+        }
+    }
+    if let Some(mode) = req.agent_mode.as_deref()
+        && has_unsafe_gateway_field_char(mode)
+    {
+        return Err("agent_mode contains invalid characters");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod opencode_tests {
     use super::*;
@@ -7612,75 +7683,4 @@ mod opencode_tests {
             validate_gateway_session_update_body(br#"{"session_id":"s1","title":"   "}"#).is_err()
         );
     }
-}
-
-fn validate_gateway_diff_comment_body(body: &[u8]) -> Result<(), &'static str> {
-    let req: srx_proto::DiffCommentAddReq =
-        serde_json::from_slice(body).map_err(|_| "invalid diff comment payload")?;
-    let path = req.file_path.trim();
-    if path.is_empty()
-        || path.chars().count() > 512
-        || path.starts_with('/')
-        || path.contains('\\')
-        || path.contains("..")
-        || has_unsafe_gateway_field_char(path)
-    {
-        return Err("diff comment file_path is invalid");
-    }
-    if req.line_start == 0 || req.line_end < req.line_start {
-        return Err("diff comment line range is invalid");
-    }
-    let text = req.body.trim();
-    if text.is_empty() || text.chars().count() > 4096 {
-        return Err("diff comment body must be 1 to 4096 characters");
-    }
-    if has_unsafe_gateway_field_char(&req.author)
-        || has_unsafe_gateway_field_char(&req.content_hash)
-    {
-        return Err("diff comment metadata contains invalid characters");
-    }
-    Ok(())
-}
-
-fn validate_gateway_session_move_body(body: &[u8]) -> Result<(), &'static str> {
-    let req: srx_proto::ChatSessionMoveReq =
-        serde_json::from_slice(body).map_err(|_| "invalid session move payload")?;
-    let sid = req.session_id.trim();
-    let repo = req.target_repo_id.trim();
-    if sid.is_empty() || has_unsafe_gateway_field_char(sid) {
-        return Err("session_id is invalid");
-    }
-    if repo.is_empty()
-        || repo.chars().count() > 96
-        || repo.starts_with('-')
-        || repo.contains("..")
-        || repo.contains('/')
-        || repo.contains('\\')
-        || repo.chars().any(char::is_whitespace)
-        || has_unsafe_gateway_field_char(repo)
-    {
-        return Err("target_repo_id is invalid");
-    }
-    Ok(())
-}
-
-fn validate_gateway_session_update_body(body: &[u8]) -> Result<(), &'static str> {
-    let req: srx_proto::ChatSessionUpdateReq =
-        serde_json::from_slice(body).map_err(|_| "invalid session update payload")?;
-    let sid = req.session_id.trim();
-    if sid.is_empty() || has_unsafe_gateway_field_char(sid) {
-        return Err("session_id is invalid");
-    }
-    if let Some(title) = req.title.as_deref() {
-        let t = title.trim();
-        if t.is_empty() || t.chars().count() > 200 || has_unsafe_gateway_field_char(title) {
-            return Err("session title is invalid");
-        }
-    }
-    if let Some(mode) = req.agent_mode.as_deref()
-        && has_unsafe_gateway_field_char(mode)
-    {
-        return Err("agent_mode contains invalid characters");
-    }
-    Ok(())
 }

@@ -3,7 +3,6 @@
 //! End-to-end tests for `RFC-A` (`B3-Review`) Phase A1 `srxd` proof RPCs, lanes, WIP gate, and CAS GC.
 
 use rusqlite::{Connection, OpenFlags};
-use srx_sys::{OsClock, SystemClock};
 use srx_proto::{
     AUTOCLEAR_GLOBAL_SCOPE_ID, ConflictState, EvidenceRef, EvidenceRefKind, EvidenceRefStatus,
     GraphCompleteness, MAX_PENDING_HUMAN_REVIEWS, ObligationKind, ProofObligation, ReviewDecideReq,
@@ -11,6 +10,7 @@ use srx_proto::{
     ReviewQueueStatusResp, ReviewTier, ReviewUnitSummary, RpcEnvelope, SocketPlane, rpc_kind,
 };
 use srx_store::ReviewUnitProofRow;
+use srx_sys::{OsClock, SystemClock};
 use srxd::review::{
     ReviewDecideResp, ReviewFreezeResp, ReviewProofBundleV1, ReviewQueueStatusReq,
     write_review_proof_bundle,
@@ -422,7 +422,10 @@ fn accept_risk_expiry_wip_backpressure_and_queue_status() {
     )
     .unwrap_or_else(|e| panic!("fix code decide: {e}"));
 
-    assert!(rt.check_review_dispatch_gate("sharbh", None, now_ns).is_ok());
+    assert!(
+        rt.check_review_dispatch_gate("sharbh", None, now_ns)
+            .is_ok()
+    );
 
     // Re-add one open item to return to 5 pending and verify FixCode remediation exemption.
     let sixth = [0xC6; 16];

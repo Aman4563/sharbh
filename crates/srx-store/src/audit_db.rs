@@ -1329,9 +1329,12 @@ impl AuditStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| KernelError::Storage(format!("begin review_escape_fault tx: {e}")))?;
-        let (_, prev_val, prev_samples) =
-            Self::latest_breaker(&tx, scope_id, BreakerKind::SystemicFaultStreak)?
-                .unwrap_or((BreakerStatus::Closed, 0.0, 0));
+        let (_, prev_val, prev_samples) = Self::latest_breaker(
+            &tx,
+            scope_id,
+            BreakerKind::SystemicFaultStreak,
+        )?
+        .unwrap_or((BreakerStatus::Closed, 0.0, 0));
         let next = prev_val + 1.0;
         let state = Self::append_breaker_event(
             &tx,

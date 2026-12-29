@@ -1263,10 +1263,16 @@ mod pool_exhaustion_tests {
             now_ns,
         )
         .unwrap_or_else(|| panic!("expected single-account summary"));
-        assert!(single_max.contains("earliest reset in 2h 0m"), "got: {single_max}");
+        assert!(
+            single_max.contains("earliest reset in 2h 0m"),
+            "got: {single_max}"
+        );
         let pooled_min = format_pool_exhaustion_summary(&two_pool, Some(&two_sum), now_ns)
             .unwrap_or_else(|| panic!("expected two-account summary"));
-        assert!(pooled_min.contains("earliest reset in 15m 0s"), "got: {pooled_min}");
+        assert!(
+            pooled_min.contains("earliest reset in 15m 0s"),
+            "got: {pooled_min}"
+        );
 
         // Healthy account with future cooldown counts as 1 cooldown.
         let future_cd_pool = PoolStatusResp {
@@ -1282,7 +1288,10 @@ mod pool_exhaustion_tests {
         let future_cd = format_pool_exhaustion_summary(&future_cd_pool, None, now_ns)
             .unwrap_or_else(|| panic!("expected future cooldown summary"));
         assert!(future_cd.contains("1 cooldown"), "got: {future_cd}");
-        assert!(future_cd.contains("earliest reset in 5m 0s"), "got: {future_cd}");
+        assert!(
+            future_cd.contains("earliest reset in 5m 0s"),
+            "got: {future_cd}"
+        );
 
         // Cross-provider isolation: exhausted window on ("anthropic", fp1) does not exhaust ("openai", fp1).
         let cross_sum = QuotaSummaryResp {
