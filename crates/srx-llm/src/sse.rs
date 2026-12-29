@@ -1502,6 +1502,286 @@ fn json_u32(val: &serde_json::Value, key: &str) -> u32 {
         .unwrap_or(0)
 }
 
+fn is_json_ws(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\r' | b'\n')
+}
+
+fn skip_json_ws(bytes: &[u8], mut pos: usize) -> usize {
+    while let Some(&b) = bytes.get(pos) {
+        if !is_json_ws(b) {
+            break;
+        }
+        pos += 1;
+    }
+    pos
+}
+
+fn scan_json_string_end(bytes: &[u8], start: usize) -> Result<usize, LlmError> {
+    if bytes.get(start) != Some(&b'"') {
+        return Err(LlmError::TransportFailed {
+            detail: "expected JSON string opening quote".to_owned(),
+        });
+    }
+    let mut pos = start + 1;
+    let mut escaped = false;
+    while let Some(&b) = bytes.get(pos) {
+        pos += 1;
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if b == b'\\' {
+            escaped = true;
+        } else if b == b'"' {
+            return Ok(pos);
+        }
+    }
+    Err(LlmError::TransportFailed {
+        detail: "unterminated JSON string".to_owned(),
+    })
+}
+
+fn scan_json_value_end(bytes: &[u8], start: usize) -> Result<usize, LlmError> {
+    match bytes.get(start).copied() {
+        Some(b'"') => scan_json_string_end(bytes, start),
+        Some(b'{') | Some(b'[') => {
+            let mut pos = start;
+            let mut depth = 0usize;
+            while let Some(&b) = bytes.get(pos) {
+                match b {
+                    b'"' => {
+                        pos = scan_json_string_end(bytes, pos)?;
+                        continue;
+                    }
+                    b'{' | b'[' => {
+                        depth = depth
+                            .checked_add(1)
+                            .ok_or_else(|| LlmError::TransportFailed {
+                                detail: "JSON nesting depth overflow".to_owned(),
+                            })?;
+                    }
+                    b'}' | b']' => {
+                        depth = depth
+                            .checked_sub(1)
+                            .ok_or_else(|| LlmError::TransportFailed {
+                                detail: "unbalanced JSON closing delimiter".to_owned(),
+                            })?;
+                        if depth == 0 {
+                            return Ok(pos + 1);
+                        }
+                    }
+                    _ => {}
+                }
+                pos += 1;
+            }
+            Err(LlmError::TransportFailed {
+                detail: "unterminated JSON composite value".to_owned(),
+            })
+        }
+        Some(_) => {
+            let mut pos = start;
+            while let Some(&b) = bytes.get(pos) {
+                if is_json_ws(b) || matches!(b, b',' | b'}' | b']') {
+                    break;
+                }
+                pos += 1;
+            }
+            Ok(pos)
+        }
+        None => Err(LlmError::TransportFailed {
+            detail: "unexpected end of JSON value".to_owned(),
+        }),
+    }
+}
+
+/// Surgically replaces or inserts top-level JSON object fields without DOM allocation.
+///
+/// Untouched sibling fields (such as `messages` and `tools`) remain byte-for-byte identical,
+/// preserving whitespace, key order, float formatting, and Unicode escapes for KV prefix caches.
+pub fn splice_json_object_fields(
+    raw: &str,
+    overrides: &[(&str, &str)],
+) -> Result<String, LlmError> {
+    serde_json::from_str::<serde::de::IgnoredAny>(raw).map_err(|e| LlmError::TransportFailed {
+        detail: format!("invalid passthrough JSON: {e}"),
+    })?;
+
+    let mut validated: Vec<(&str, &str)> = Vec::with_capacity(overrides.len());
+    for &(key, raw_val) in overrides {
+        if validated.iter().any(|&(k, _)| k == key) {
+            return Err(LlmError::TransportFailed {
+                detail: format!("duplicate override key `{key}`"),
+            });
+        }
+        let trimmed = raw_val.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n'));
+        serde_json::from_str::<serde::de::IgnoredAny>(trimmed).map_err(|e| {
+            LlmError::TransportFailed {
+                detail: format!("invalid JSON value for override `{key}`: {e}"),
+            }
+        })?;
+        validated.push((key, trimmed));
+    }
+
+    let bytes = raw.as_bytes();
+    let open_idx = skip_json_ws(bytes, 0);
+    if bytes.get(open_idx) != Some(&b'{') {
+        return Err(LlmError::TransportFailed {
+            detail: "passthrough JSON root must be an object".to_owned(),
+        });
+    }
+
+    let mut pos = skip_json_ws(bytes, open_idx + 1);
+    let mut seen = vec![false; validated.len()];
+    let mut replacements: Vec<(usize, usize, &str)> = Vec::new();
+    let mut has_fields = false;
+    let close_brace_idx: usize;
+
+    loop {
+        if bytes.get(pos) == Some(&b'}') {
+            close_brace_idx = pos;
+            break;
+        }
+        let key_end = scan_json_string_end(bytes, pos)?;
+        let key_slice = raw
+            .get(pos..key_end)
+            .ok_or_else(|| LlmError::TransportFailed {
+                detail: "invalid UTF-8 boundary in JSON key".to_owned(),
+            })?;
+        let key_decoded: String =
+            serde_json::from_str(key_slice).map_err(|e| LlmError::TransportFailed {
+                detail: format!("invalid JSON object key: {e}"),
+            })?;
+
+        pos = skip_json_ws(bytes, key_end);
+        if bytes.get(pos) != Some(&b':') {
+            return Err(LlmError::TransportFailed {
+                detail: "expected `:` after JSON object key".to_owned(),
+            });
+        }
+        pos = skip_json_ws(bytes, pos + 1);
+        let val_start = pos;
+        let val_end = scan_json_value_end(bytes, val_start)?;
+
+        if let Some((ov_idx, &(_, trimmed_val))) = validated
+            .iter()
+            .enumerate()
+            .find(|&(_, &(k, _))| k == key_decoded.as_str())
+        {
+            if let Some(flag) = seen.get_mut(ov_idx) {
+                if *flag {
+                    return Err(LlmError::TransportFailed {
+                        detail: "duplicate top-level JSON key for override".to_owned(),
+                    });
+                }
+                *flag = true;
+            }
+            replacements.push((val_start, val_end, trimmed_val));
+        }
+
+        has_fields = true;
+        pos = skip_json_ws(bytes, val_end);
+        match bytes.get(pos).copied() {
+            Some(b',') => {
+                pos = skip_json_ws(bytes, pos + 1);
+            }
+            Some(b'}') => {
+                close_brace_idx = pos;
+                break;
+            }
+            _ => {
+                return Err(LlmError::TransportFailed {
+                    detail: "expected `,` or `}` after JSON object value".to_owned(),
+                });
+            }
+        }
+    }
+
+    let mut out = String::with_capacity(raw.len().saturating_add(64));
+    let mut cursor = 0usize;
+    for (val_start, val_end, new_val) in replacements {
+        let prefix = raw
+            .get(cursor..val_start)
+            .ok_or_else(|| LlmError::TransportFailed {
+                detail: "invalid UTF-8 boundary in JSON splice prefix".to_owned(),
+            })?;
+        out.push_str(prefix);
+        out.push_str(new_val);
+        cursor = val_end;
+    }
+
+    let middle = raw
+        .get(cursor..close_brace_idx)
+        .ok_or_else(|| LlmError::TransportFailed {
+            detail: "invalid UTF-8 boundary before JSON closing brace".to_owned(),
+        })?;
+    out.push_str(middle);
+
+    for (idx, &(key, trimmed_val)) in validated.iter().enumerate() {
+        if seen.get(idx).copied().unwrap_or(false) {
+            continue;
+        }
+        if has_fields {
+            out.push(',');
+        }
+        let encoded_key = serde_json::to_string(key).map_err(|e| LlmError::TransportFailed {
+            detail: format!("failed to encode JSON key `{key}`: {e}"),
+        })?;
+        out.push_str(&encoded_key);
+        out.push(':');
+        out.push_str(trimmed_val);
+        has_fields = true;
+    }
+
+    let tail = raw
+        .get(close_brace_idx..)
+        .ok_or_else(|| LlmError::TransportFailed {
+            detail: "invalid UTF-8 boundary at JSON closing brace".to_owned(),
+        })?;
+    out.push_str(tail);
+    Ok(out)
+}
+
+/// Applies targeted control-field overrides to a raw OpenAI chat-completions JSON payload.
+///
+/// Untouched fields such as `messages` and `tools` are preserved byte-for-byte.
+pub fn splice_openai_chat_passthrough(
+    raw: &str,
+    model: Option<&str>,
+    stream: Option<bool>,
+    id_slot: Option<u8>,
+    cache_prompt: Option<bool>,
+) -> Result<String, LlmError> {
+    let mut owned: Vec<(&str, String)> = Vec::with_capacity(4);
+    if let Some(m) = model {
+        if m.is_empty()
+            || m.chars().any(|c| {
+                c == '\0'
+                    || c.is_control()
+                    || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+            })
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "invalid model identifier for passthrough splice".to_owned(),
+            });
+        }
+        let encoded = serde_json::to_string(m).map_err(|e| LlmError::TransportFailed {
+            detail: format!("failed to encode model identifier: {e}"),
+        })?;
+        owned.push(("model", encoded));
+    }
+    if let Some(s) = stream {
+        owned.push(("stream", if s { "true" } else { "false" }.to_owned()));
+    }
+    if let Some(slot) = id_slot {
+        owned.push(("id_slot", slot.to_string()));
+    }
+    if let Some(cp) = cache_prompt {
+        owned.push(("cache_prompt", if cp { "true" } else { "false" }.to_owned()));
+    }
+    let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    splice_json_object_fields(raw, &refs)
+}
+
 #[cfg(test)]
 mod adr0035_tests {
     use super::*;
@@ -1567,5 +1847,98 @@ mod adr0035_tests {
         )?;
         assert_eq!(args.tool_call_delta.as_deref(), Some(r#"{"q":"rust"}"#));
         Ok(())
+    }
+
+    #[test]
+    fn splice_openai_chat_passthrough_preserves_prefix_bytes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let messages_raw = r#"[ { "role": "system", "content": "caf\u00e9 {not:a,brace}" }, { "role": "user", "content": "hi" } ]"#;
+        let tools_raw = r#"[ { "name": "calc", "temp": 0.00 } ]"#;
+        let raw = format!(
+            r#"  {{"model":"old-model","messages":{messages_raw},"tools":{tools_raw},"temperature":0.00}}  "#
+        );
+
+        let spliced = splice_openai_chat_passthrough(
+            &raw,
+            Some("qwen3-coder"),
+            Some(true),
+            Some(1),
+            Some(false),
+        )?;
+        assert!(spliced.contains(messages_raw));
+        assert!(spliced.contains(tools_raw));
+        assert!(spliced.contains(r#""temperature":0.00"#));
+        assert!(spliced.starts_with("  {"));
+        assert!(spliced.ends_with("}  "));
+
+        let parsed: serde_json::Value = serde_json::from_str(&spliced)?;
+        assert_eq!(parsed["model"], "qwen3-coder");
+        assert_eq!(parsed["stream"], true);
+        assert_eq!(parsed["id_slot"], 1);
+        assert_eq!(parsed["cache_prompt"], false);
+        Ok(())
+    }
+
+    #[test]
+    fn splice_json_object_fields_handles_empty_root_and_escaped_keys()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let empty = splice_json_object_fields("{}", &[("stream", "true"), ("id_slot", "0")])?;
+        let parsed_empty: serde_json::Value = serde_json::from_str(&empty)?;
+        assert_eq!(parsed_empty["stream"], true);
+        assert_eq!(parsed_empty["id_slot"], 0);
+
+        let escaped = r#"{"mo\u0064el":"a","messages":[{"role":"user","content":"x"}]}"#;
+        let replaced = splice_json_object_fields(escaped, &[("model", r#""b""#)])?;
+        assert!(replaced.contains(r#""messages":[{"role":"user","content":"x"}]"#));
+        let parsed_escaped: serde_json::Value = serde_json::from_str(&replaced)?;
+        assert_eq!(parsed_escaped["model"], "b");
+        Ok(())
+    }
+
+    #[test]
+    fn splice_json_object_fields_fails_closed_on_invalid_or_ambiguous_inputs() {
+        assert!(splice_json_object_fields("{bad", &[("stream", "true")]).is_err());
+        assert!(splice_json_object_fields("[1,2]", &[("stream", "true")]).is_err());
+        assert!(splice_json_object_fields(r#""str""#, &[("stream", "true")]).is_err());
+        assert!(splice_json_object_fields("123", &[("stream", "true")]).is_err());
+        assert!(splice_json_object_fields("null", &[("stream", "true")]).is_err());
+        assert!(
+            splice_json_object_fields(r#"{"model":"a","model":"b"}"#, &[("model", r#""c""#)],)
+                .is_err()
+        );
+        assert!(
+            splice_json_object_fields(
+                r#"{"model":"a"}"#,
+                &[("model", r#""b""#), ("model", r#""c""#)],
+            )
+            .is_err()
+        );
+        assert!(
+            splice_json_object_fields(r#"{"model":"a"}"#, &[("stream", "true false")]).is_err()
+        );
+        assert!(
+            splice_openai_chat_passthrough(
+                r#"{"model":"a"}"#,
+                Some("bad\u{202E}model"),
+                None,
+                None,
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            splice_openai_chat_passthrough(r#"{"model":"a"}"#, Some(""), None, None, None,)
+                .is_err()
+        );
+        assert!(
+            splice_openai_chat_passthrough(
+                r#"{"model":"a"}"#,
+                Some("bad\nmodel"),
+                None,
+                None,
+                None,
+            )
+            .is_err()
+        );
     }
 }

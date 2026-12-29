@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1336,4 +1337,167 @@ pub(crate) fn system_now_ns() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
         .unwrap_or(0)
+}
+
+/// Lock-free single-word Generic Cell Rate Algorithm (GCRA) bucket.
+///
+/// Stores the theoretical arrival time (`tat_ns`) in one `AtomicU64` and admits
+/// requests with a single compare-exchange loop without mutexes or heap allocation.
+#[derive(Debug, Default)]
+pub struct GcraBucket {
+    tat_ns: AtomicU64,
+}
+
+impl GcraBucket {
+    /// Creates an empty bucket with zero theoretical arrival time.
+    pub const fn new() -> Self {
+        Self {
+            tat_ns: AtomicU64::new(0),
+        }
+    }
+
+    /// Reads the current theoretical arrival time in nanoseconds.
+    pub fn tat_ns(&self) -> u64 {
+        self.tat_ns.load(Ordering::Acquire)
+    }
+
+    /// Resets the bucket back to an idle state.
+    pub fn reset(&self) {
+        self.tat_ns.store(0, Ordering::Release);
+    }
+
+    /// Attempts to admit one event with the given emission interval and burst tolerance.
+    ///
+    /// Returns `Err(wait_ns)` when the bucket denies admission.
+    pub fn admit(&self, now_ns: u64, emission_ns: u64, burst_ns: u64) -> Result<(), u64> {
+        if emission_ns == 0 {
+            return Ok(());
+        }
+        loop {
+            let tat = self.tat_ns.load(Ordering::Acquire);
+            let allow_at = tat.saturating_sub(burst_ns);
+            if now_ns < allow_at {
+                return Err(allow_at - now_ns);
+            }
+            let new_tat = tat.max(now_ns).saturating_add(emission_ns);
+            if self
+                .tat_ns
+                .compare_exchange_weak(tat, new_tat, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Attempts to admit one request under a requests-per-minute limit and burst count.
+    ///
+    /// Passing `rpm == 0` disables rate limiting and always returns `Ok(())`.
+    pub fn admit_rpm(&self, now_ns: u64, rpm: u64, burst_requests: u64) -> Result<(), u64> {
+        if rpm == 0 {
+            return Ok(());
+        }
+        let emission_ns = (60_000_000_000u64 / rpm).max(1);
+        let burst_ns = burst_requests.saturating_sub(1).saturating_mul(emission_ns);
+        self.admit(now_ns, emission_ns, burst_ns)
+    }
+
+    fn tokens_to_ns(tokens: u64, tpm: u64) -> u64 {
+        if tpm == 0 || tokens == 0 {
+            return 0;
+        }
+        let ns = (u128::from(tokens).saturating_mul(60_000_000_000u128)) / u128::from(tpm);
+        ns.clamp(1, u128::from(u64::MAX)) as u64
+    }
+
+    /// Checks whether a tokens-per-minute bucket allows starting a new request.
+    ///
+    /// Passing `tpm == 0` disables the token gate and always returns `Ok(())`.
+    pub fn tpm_open(&self, now_ns: u64, tpm: u64, burst_tokens: u64) -> Result<(), u64> {
+        if tpm == 0 {
+            return Ok(());
+        }
+        let tat = self.tat_ns.load(Ordering::Acquire);
+        let burst_ns = Self::tokens_to_ns(burst_tokens, tpm);
+        let allow_at = tat.saturating_sub(burst_ns);
+        if now_ns < allow_at {
+            Err(allow_at - now_ns)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Post-charges observed token consumption into the bucket without rejecting.
+    pub fn charge_tpm(&self, now_ns: u64, tokens: u64, tpm: u64) {
+        let cost_ns = Self::tokens_to_ns(tokens, tpm);
+        if cost_ns == 0 {
+            return;
+        }
+        loop {
+            let tat = self.tat_ns.load(Ordering::Acquire);
+            let new_tat = tat.max(now_ns).saturating_add(cost_ns);
+            if self
+                .tat_ns
+                .compare_exchange_weak(tat, new_tat, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return;
+            }
+        }
+    }
+
+    /// Converts a wait duration in nanoseconds to a ceiling millisecond `Retry-After` delay.
+    pub const fn retry_after_ms(wait_ns: u64) -> u64 {
+        wait_ns.div_ceil(1_000_000)
+    }
+}
+
+#[cfg(test)]
+mod gcra_tests {
+    use super::GcraBucket;
+
+    #[test]
+    fn admit_rpm_enforces_exact_burst_and_recovery() {
+        let bucket = GcraBucket::new();
+        let now = 10_000_000_000u64;
+        // rpm = 60 -> emission_ns = 1_000_000_000 (1 s), burst 3 -> burst_ns = 2 s.
+        assert_eq!(bucket.admit_rpm(now, 60, 3), Ok(()));
+        assert_eq!(bucket.admit_rpm(now, 60, 3), Ok(()));
+        assert_eq!(bucket.admit_rpm(now, 60, 3), Ok(()));
+        assert_eq!(bucket.admit_rpm(now, 60, 3), Err(1_000_000_000));
+        assert_eq!(bucket.admit_rpm(now + 999_999_999, 60, 3), Err(1));
+        assert_eq!(bucket.admit_rpm(now + 1_000_000_000, 60, 3), Ok(()));
+
+        bucket.reset();
+        assert_eq!(bucket.tat_ns(), 0);
+        assert_eq!(bucket.admit_rpm(now, 60, 1), Ok(()));
+    }
+
+    #[test]
+    fn unlimited_rates_and_tpm_post_charge_work() {
+        let bucket = GcraBucket::new();
+        let now = 5_000_000_000u64;
+        assert_eq!(bucket.admit_rpm(now, 0, 1), Ok(()));
+        assert_eq!(bucket.tpm_open(now, 0, 100), Ok(()));
+        bucket.charge_tpm(now, 1_000, 0);
+        assert_eq!(bucket.tat_ns(), 0);
+
+        // tpm = 60_000 -> 1_000 tokens = 1 s cost.
+        assert_eq!(bucket.tpm_open(now, 60_000, 1_000), Ok(()));
+        bucket.charge_tpm(now, 2_500, 60_000);
+        assert_eq!(bucket.tpm_open(now, 60_000, 1_000), Err(1_500_000_000));
+        assert_eq!(bucket.tpm_open(now + 1_500_000_000, 60_000, 1_000), Ok(()));
+    }
+
+    #[test]
+    fn retry_after_ms_and_saturation_are_safe() {
+        assert_eq!(GcraBucket::retry_after_ms(0), 0);
+        assert_eq!(GcraBucket::retry_after_ms(1), 1);
+        assert_eq!(GcraBucket::retry_after_ms(1_000_000), 1);
+        assert_eq!(GcraBucket::retry_after_ms(1_000_001), 2);
+
+        let bucket = GcraBucket::new();
+        assert_eq!(bucket.admit(u64::MAX - 5, 100, 0), Ok(()));
+        assert_eq!(bucket.tat_ns(), u64::MAX);
+    }
 }

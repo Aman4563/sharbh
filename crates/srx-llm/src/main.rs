@@ -1773,6 +1773,7 @@ mod serve_impl {
         trace_ctx: Option<[u8; 24]>,
         spend_lease_halts: u64,
         is_local_offload: bool,
+        usage_estimated: bool,
     }
 
     fn clear_worker_telemetry(state: &ServeState) {
@@ -2860,6 +2861,8 @@ mod serve_impl {
         };
         let started = std::time::Instant::now();
         let mut last_usage: Option<srx_llm::LlmUsage> = None;
+        let mut stream_commit = srx_llm::StreamCommitTracker::new();
+        let mut usage_estimated = false;
         let mut last_gateway_meta: Option<srx_proto::GatewayResponseMeta> = None;
         let mut last_verified_attestation: Option<srx_proto::SignedRouteAttestation> = None;
         let is_local_pipe = matches!(&transport, SupervisedTransport::LocalPipe);
@@ -2937,6 +2940,7 @@ mod serve_impl {
                 while let Some(item) = rx.recv().await {
                     match item {
                         Ok(chunk) => {
+                            stream_commit.observe_chunk(&chunk);
                             if let Some(ref u) = chunk.usage {
                                 accumulate_stream_usage(&mut last_usage, u);
                             }
@@ -3005,6 +3009,9 @@ mod serve_impl {
                             break;
                         }
                     }
+                }
+                if finalize_stream_usage(&mut last_usage, &stream_commit) {
+                    usage_estimated = true;
                 }
                 let now_ns = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -3162,6 +3169,7 @@ mod serve_impl {
                                         }
                                         break;
                                     };
+                                    stream_commit.observe_chunk(&chunk);
                                     if let Some(ref u) = chunk.usage {
                                         accumulate_stream_usage(&mut last_usage, u);
                                     }
@@ -3246,6 +3254,9 @@ mod serve_impl {
         } else {
             (None, None, None)
         };
+        if finalize_stream_usage(&mut last_usage, &stream_commit) {
+            usage_estimated = true;
+        }
         let elapsed_ms = started.elapsed().as_millis() as u64;
         let spend_lease_id = state
             .spend_lease
@@ -3259,6 +3270,7 @@ mod serve_impl {
             trace_ctx,
             spend_lease_halts: 0,
             is_local_offload: true,
+            usage_estimated,
         };
         let uses_two_slot_kv = is_local_pipe || route_uses_two_slot_kv(&decision);
         let receipt = build_compute_receipt(
@@ -3297,6 +3309,34 @@ mod serve_impl {
             srx_llm::merge_stream_usage(existing, delta);
         } else {
             *acc = Some(delta.clone());
+        }
+    }
+
+    fn finalize_stream_usage(
+        last_usage: &mut Option<srx_llm::LlmUsage>,
+        tracker: &srx_llm::StreamCommitTracker,
+    ) -> bool {
+        let est_out = tracker.estimated_output_tokens();
+        if est_out == 0 {
+            return false;
+        }
+        match last_usage {
+            Some(u) if u.output_tokens > 0 => false,
+            Some(u) => {
+                u.output_tokens = est_out;
+                true
+            }
+            None => {
+                *last_usage = Some(srx_llm::LlmUsage {
+                    input_tokens: 0,
+                    cached_input_tokens: 0,
+                    cache_creation_input_tokens: 0,
+                    output_tokens: est_out,
+                    cache_miss_reason: None,
+                    estimated_usd_micros: 0,
+                });
+                true
+            }
         }
     }
 
@@ -3469,6 +3509,12 @@ mod serve_impl {
                 serde_json::Value::String("llm".to_owned()),
             );
             seam04.insert("estimated".to_owned(), serde_json::Value::Bool(estimated));
+            let priced = finops_ctx.is_local_offload || cost_micro_usd > 0;
+            seam04.insert("priced".to_owned(), serde_json::Value::Bool(priced));
+            seam04.insert(
+                "usage_estimated".to_owned(),
+                serde_json::Value::Bool(finops_ctx.usage_estimated),
+            );
             if let Some(cc) = finops_ctx.cost_center.filter(|s| {
                 !s.is_empty()
                     && s.len() <= 64
@@ -4286,6 +4332,7 @@ mod serve_impl {
                 trace_ctx: Some(trace_bytes),
                 spend_lease_halts: 1,
                 is_local_offload: true,
+                usage_estimated: false,
             };
             let r_fin = build_compute_receipt(
                 [11u8; 16],
@@ -4329,6 +4376,131 @@ mod serve_impl {
             assert_eq!(j_fin["finops"]["spend_lease_halts"], 1);
             assert!(!r_fin.ext_jcs.contains("raw_b64_attestation_secret"));
             assert!(!r_fin.ext_jcs.contains("prompt"));
+        }
+
+        #[test]
+        fn finalize_stream_usage_and_receipt_flags_mark_cancelled_estimates_and_priced() {
+            let mut tracker = srx_llm::StreamCommitTracker::new();
+            tracker.observe_bytes(13); // ceil(13 / 4) = 4
+
+            // 1) Cancelled stream with emitted bytes and no usage frame.
+            let mut none_usage: Option<LlmUsage> = None;
+            assert!(finalize_stream_usage(&mut none_usage, &tracker));
+            let est = none_usage.unwrap_or_else(|| panic!("expected estimated usage"));
+            assert_eq!(est.output_tokens, 4);
+            assert_eq!(est.input_tokens, 0);
+
+            // 2) Partial usage with input_tokens set and output_tokens == 0.
+            let mut partial = Some(LlmUsage {
+                input_tokens: 256,
+                cached_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: 0,
+                cache_miss_reason: None,
+                estimated_usd_micros: 0,
+            });
+            assert!(finalize_stream_usage(&mut partial, &tracker));
+            let merged = partial.unwrap_or_else(|| panic!("expected merged usage"));
+            assert_eq!(merged.input_tokens, 256);
+            assert_eq!(merged.output_tokens, 4);
+
+            // 3) Complete usage with output_tokens > 0 stays untouched.
+            let mut complete = Some(LlmUsage {
+                input_tokens: 256,
+                cached_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: 19,
+                cache_miss_reason: None,
+                estimated_usd_micros: 0,
+            });
+            assert!(!finalize_stream_usage(&mut complete, &tracker));
+            assert_eq!(complete.map(|u| u.output_tokens), Some(19));
+
+            // 4) `priced` semantics across local offload ($0), priced remote, and unpriced remote.
+            let r_local_zero = build_compute_receipt(
+                [1u8; 16],
+                [2u8; 16],
+                [0x11u8; 32],
+                ModelIntent::Quick,
+                CacheRetention::Default,
+                true,
+                Some("metal"),
+                Some("native"),
+                Some("F16"),
+                Some(0),
+                Some(&est),
+                None,
+                None,
+                10,
+                20,
+                &ReceiptFinOpsCtx {
+                    is_local_offload: true,
+                    usage_estimated: true,
+                    ..ReceiptFinOpsCtx::default()
+                },
+            );
+            let j_local: serde_json::Value = serde_json::from_str(&r_local_zero.ext_jcs)
+                .unwrap_or_else(|e| panic!("invalid ext_jcs: {e}"));
+            assert_eq!(j_local["srx_finops_v1"]["priced"], true);
+            assert_eq!(j_local["srx_finops_v1"]["usage_estimated"], true);
+
+            let r_unpriced = build_compute_receipt(
+                [3u8; 16],
+                [4u8; 16],
+                [0x22u8; 32],
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                false,
+                None,
+                None,
+                None,
+                None,
+                Some(&est),
+                None,
+                None,
+                10,
+                20,
+                &ReceiptFinOpsCtx {
+                    is_local_offload: false,
+                    usage_estimated: true,
+                    ..ReceiptFinOpsCtx::default()
+                },
+            );
+            let j_unpriced: serde_json::Value = serde_json::from_str(&r_unpriced.ext_jcs)
+                .unwrap_or_else(|e| panic!("invalid ext_jcs: {e}"));
+            assert_eq!(j_unpriced["srx_finops_v1"]["priced"], false);
+            assert_eq!(j_unpriced["srx_finops_v1"]["usage_estimated"], true);
+
+            let paid_usage = LlmUsage {
+                estimated_usd_micros: 55,
+                ..est
+            };
+            let r_paid = build_compute_receipt(
+                [5u8; 16],
+                [6u8; 16],
+                [0x33u8; 32],
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                false,
+                None,
+                None,
+                None,
+                None,
+                Some(&paid_usage),
+                None,
+                None,
+                10,
+                20,
+                &ReceiptFinOpsCtx {
+                    is_local_offload: false,
+                    usage_estimated: false,
+                    ..ReceiptFinOpsCtx::default()
+                },
+            );
+            let j_paid: serde_json::Value = serde_json::from_str(&r_paid.ext_jcs)
+                .unwrap_or_else(|e| panic!("invalid ext_jcs: {e}"));
+            assert_eq!(j_paid["srx_finops_v1"]["priced"], true);
+            assert_eq!(j_paid["srx_finops_v1"]["usage_estimated"], false);
         }
 
         #[test]

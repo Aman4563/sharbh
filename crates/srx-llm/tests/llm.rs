@@ -1,10 +1,11 @@
 use async_trait::async_trait;
 use srx_llm::{
     AccountHandle, AirgapLlmGate, BlobDigest, CacheRetention, CancelToken, CredentialPool,
-    EngineKind, GrammarConstraint, GrammarValidator, HyperLocalClient, LlmError, LlmRequest,
-    LlmTransport, LlmUsage, LocalEndpointProbe, ModelCatalog, ModelIntent, ModelResidencyRequest,
-    QuarantineState, RotationStrategy, RuntimeClass, StaticModelCatalog, StickyCredentialPool,
-    StreamChunk, TokenRefresher, VramLeaseGuard,
+    EngineKind, GcraBucket, GrammarConstraint, GrammarValidator, HyperLocalClient, LlmError,
+    LlmRequest, LlmTransport, LlmUsage, LocalEndpointProbe, ModelCatalog, ModelIntent,
+    ModelResidencyRequest, QuarantineState, RotationStrategy, RuntimeClass, StaticModelCatalog,
+    StickyCredentialPool, StreamChunk, StreamCommitTracker, TokenRefresher, VramLeaseGuard,
+    splice_openai_chat_passthrough,
 };
 use srx_proto::{ContentDigest, EgressTier, IdempotencyKey, SessionId};
 use std::sync::Arc;
@@ -4947,4 +4948,102 @@ async fn hyper_local_client_maps_http_date_retry_after_on_529() {
     }
 
     srv.await.unwrap_or_else(|e| panic!("server: {e}"));
+}
+
+#[test]
+fn bloodgate_passthrough_json_splice_preserves_prefix_bytes_and_rejects_smuggling() {
+    let messages_raw = r#"[ { "role": "system", "content": "keep   exact\nbytes" }, { "role": "user", "content": "ping" } ]"#;
+    let tools_raw = r#"[ { "type": "function", "temp": 0.00 } ]"#;
+    let payload = format!(
+        r#"{{"model":"gpt-4o","messages":{messages_raw},"tools":{tools_raw},"temperature":0.00}}"#
+    );
+
+    let out = splice_openai_chat_passthrough(
+        &payload,
+        Some("qwen3-coder"),
+        Some(true),
+        Some(1),
+        Some(true),
+    )
+    .unwrap_or_else(|e| panic!("splice failed: {e}"));
+
+    assert!(out.contains(messages_raw));
+    assert!(out.contains(tools_raw));
+    assert!(out.contains(r#""temperature":0.00"#));
+    let parsed: serde_json::Value =
+        serde_json::from_str(&out).unwrap_or_else(|e| panic!("invalid json: {e}"));
+    assert_eq!(parsed["model"], "qwen3-coder");
+    assert_eq!(parsed["stream"], true);
+    assert_eq!(parsed["id_slot"], 1);
+    assert_eq!(parsed["cache_prompt"], true);
+
+    assert!(
+        splice_openai_chat_passthrough(
+            r#"{"model":"a","model":"b","messages":[]}"#,
+            Some("c"),
+            None,
+            None,
+            None,
+        )
+        .is_err()
+    );
+    assert!(splice_openai_chat_passthrough("{invalid", Some("c"), None, None, None).is_err());
+    assert!(splice_openai_chat_passthrough("[1,2,3]", Some("c"), None, None, None).is_err());
+}
+
+#[test]
+fn bloodgate_gcra_bucket_and_stream_commit_tracker_enforce_burst_and_failover_boundaries() {
+    let bucket = Arc::new(GcraBucket::new());
+    let now_ns = 100_000_000_000u64;
+    let barrier = Arc::new(std::sync::Barrier::new(4));
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let b = Arc::clone(&bucket);
+        let bar = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            bar.wait();
+            let mut ok = 0u32;
+            let mut denied_min_ms = u64::MAX;
+            for _ in 0..4 {
+                match b.admit_rpm(now_ns, 60, 5) {
+                    Ok(()) => ok += 1,
+                    Err(wait_ns) => {
+                        denied_min_ms = denied_min_ms.min(GcraBucket::retry_after_ms(wait_ns));
+                    }
+                }
+            }
+            (ok, denied_min_ms)
+        }));
+    }
+
+    let mut total_ok = 0u32;
+    let mut saw_denied = false;
+    for h in handles {
+        let (ok, min_ms) = h.join().unwrap_or_else(|_| panic!("thread panicked"));
+        total_ok += ok;
+        if min_ms != u64::MAX {
+            assert!(min_ms >= 1);
+            saw_denied = true;
+        }
+    }
+    assert_eq!(total_ok, 5);
+    assert!(saw_denied);
+
+    let mut tracker = StreamCommitTracker::new();
+    assert!(tracker.can_failover());
+    tracker.observe_chunk(&StreamChunk {
+        seq: 0,
+        text_delta: String::new(),
+        done: false,
+        usage: None,
+    });
+    assert!(tracker.can_failover());
+    tracker.observe_chunk(&StreamChunk {
+        seq: 1,
+        text_delta: "abcdefghi".to_owned(),
+        done: false,
+        usage: None,
+    });
+    assert!(!tracker.can_failover());
+    assert_eq!(tracker.estimated_output_tokens(), 3);
 }

@@ -75,7 +75,8 @@ pub use guard::{
 };
 pub use http::{
     DEFAULT_HTTP_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS, EngineKind, HyperLocalClient,
-    derive_child_traceparent, parse_gateway_headers_from_map, strip_untrusted_policy_attributes,
+    STREAM_BUF_KEEP_BYTES, StreamCommitTracker, derive_child_traceparent,
+    parse_gateway_headers_from_map, strip_untrusted_policy_attributes,
     strip_untrusted_policy_headers,
 };
 pub use ipc::{
@@ -118,9 +119,9 @@ pub use ptc_grammar::{
 pub use quota::{
     DEFAULT_FALLBACK_RESET_MS, DEFAULT_LOW_RATIO_BPS, DEFAULT_MAX_PAUSE_MS,
     DEFAULT_MAX_TRACKED_KEYS, DEFAULT_MIN_REMAINING_REQUESTS, DEFAULT_MIN_REMAINING_TOKENS,
-    MAX_HEADER_VALUE_BYTES, MAX_PARSED_DURATION_MS, MAX_QUOTA_KEY_BYTES, MAX_QUOTA_WINDOW_MS,
-    QuotaDecision, QuotaPolicy, QuotaSnapshot, QuotaSource, QuotaTracker, QuotaWindow,
-    RateLimitHeaders, parse_duration_ms, parse_limit_kind, parse_quota_window_ms,
+    GcraBucket, MAX_HEADER_VALUE_BYTES, MAX_PARSED_DURATION_MS, MAX_QUOTA_KEY_BYTES,
+    MAX_QUOTA_WINDOW_MS, QuotaDecision, QuotaPolicy, QuotaSnapshot, QuotaSource, QuotaTracker,
+    QuotaWindow, RateLimitHeaders, parse_duration_ms, parse_limit_kind, parse_quota_window_ms,
     parse_reset_delay_ms, quota_key, quota_window_kind_wire,
 };
 pub use router::{
@@ -142,7 +143,8 @@ pub use srx_proto::{HubTrustTier, WeightProvenance};
 pub use sse::{
     ChunkedDecoder, MAX_SSE_EVENT_BYTES, ParsedSseDelta, SseEvent, SseParser, WireProtocol,
     build_provider_request_body, build_provider_request_body_ext, merge_stream_usage,
-    parse_non_stream_response, parse_sse_event,
+    parse_non_stream_response, parse_sse_event, splice_json_object_fields,
+    splice_openai_chat_passthrough,
 };
 pub use types::{
     AccountHandle, AccountLeaseGuard, AuthKind, BillingClass, BlobDigest, CacheMissReason,

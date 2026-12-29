@@ -23,6 +23,75 @@ const MAX_DECLASSIFICATION_RECEIPT_BYTES: usize = 16 * 1024;
 const MAX_API_KEY_BYTES: usize = 8 * 1024;
 const MAX_ACTIVE_MODEL_BYTES: usize = 256;
 
+/// Retained capacity floor when shrinking a drained streaming line buffer (`64 KiB`).
+pub const STREAM_BUF_KEEP_BYTES: usize = 64 * 1024;
+
+fn shrink_stream_buf_if_drained(buf: &mut Vec<u8>) {
+    if buf.is_empty() && buf.capacity() > STREAM_BUF_KEEP_BYTES {
+        buf.shrink_to(STREAM_BUF_KEEP_BYTES);
+    }
+}
+
+/// Tracks the pre-first-byte failover boundary and emitted output byte count for one stream.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StreamCommitTracker {
+    committed: bool,
+    emitted_output_bytes: u64,
+}
+
+impl StreamCommitTracker {
+    /// Creates an uncommitted tracker with zero emitted output bytes.
+    pub const fn new() -> Self {
+        Self {
+            committed: false,
+            emitted_output_bytes: 0,
+        }
+    }
+
+    /// Observes one streamed chunk and commits once non-empty output text arrives.
+    pub fn observe_chunk(&mut self, chunk: &StreamChunk) {
+        if !chunk.text_delta.is_empty() {
+            self.observe_bytes(chunk.text_delta.len() as u64);
+        }
+    }
+
+    /// Observes emitted output bytes and marks the stream committed on the first positive count.
+    pub fn observe_bytes(&mut self, bytes: u64) {
+        if bytes > 0 {
+            self.committed = true;
+            self.emitted_output_bytes = self.emitted_output_bytes.saturating_add(bytes);
+        }
+    }
+
+    /// Returns `true` after at least one output byte has been emitted.
+    pub const fn is_committed(&self) -> bool {
+        self.committed
+    }
+
+    /// Returns `true` while failover remains safe before any output byte is emitted.
+    pub const fn can_failover(&self) -> bool {
+        !self.committed
+    }
+
+    /// Returns total emitted output bytes observed on this stream.
+    pub const fn emitted_output_bytes(&self) -> u64 {
+        self.emitted_output_bytes
+    }
+
+    /// Estimates output tokens as `ceil(emitted_output_bytes / 4)`, clamped to `u32::MAX`.
+    pub const fn estimated_output_tokens(&self) -> u32 {
+        if self.emitted_output_bytes == 0 {
+            return 0;
+        }
+        let est = self.emitted_output_bytes.div_ceil(4);
+        if est > u32::MAX as u64 {
+            u32::MAX
+        } else {
+            est as u32
+        }
+    }
+}
+
 fn validate_uds_path(path: &Path) -> Result<(), LlmError> {
     let lossy = path.to_string_lossy();
     if path.as_os_str().is_empty()
@@ -1302,6 +1371,7 @@ impl LlmTransport for HyperLocalClient {
                         return;
                     }
                 }
+                shrink_stream_buf_if_drained(&mut buf);
                 if buf.len() > MAX_STREAM_LINE_BYTES {
                     let _ = tx
                         .send(Err(LlmError::TransportFailed {
@@ -1924,5 +1994,59 @@ mod batch4_extras_tests {
         let anth: serde_json::Value = serde_json::from_slice(&anth_bytes)?;
         assert!(anth.get("tools").is_some());
         Ok(())
+    }
+
+    #[test]
+    fn shrink_stream_buf_if_drained_releases_oversized_capacity_only_when_empty() {
+        let mut buf = Vec::with_capacity(256 * 1024);
+        buf.push(b'x');
+        shrink_stream_buf_if_drained(&mut buf);
+        assert!(buf.capacity() >= 256 * 1024);
+
+        buf.clear();
+        shrink_stream_buf_if_drained(&mut buf);
+        assert!(buf.capacity() <= STREAM_BUF_KEEP_BYTES);
+
+        let mut small = Vec::with_capacity(1024);
+        let small_cap = small.capacity();
+        shrink_stream_buf_if_drained(&mut small);
+        assert_eq!(small.capacity(), small_cap);
+    }
+
+    #[test]
+    fn stream_commit_tracker_tracks_failover_boundary_and_estimates_tokens() {
+        let mut tracker = StreamCommitTracker::new();
+        assert!(tracker.can_failover());
+        assert!(!tracker.is_committed());
+        assert_eq!(tracker.estimated_output_tokens(), 0);
+
+        tracker.observe_chunk(&StreamChunk {
+            seq: 0,
+            text_delta: String::new(),
+            done: false,
+            usage: None,
+        });
+        assert!(tracker.can_failover());
+        assert_eq!(tracker.emitted_output_bytes(), 0);
+
+        tracker.observe_chunk(&StreamChunk {
+            seq: 1,
+            text_delta: "hello".to_owned(),
+            done: false,
+            usage: None,
+        });
+        assert!(!tracker.can_failover());
+        assert!(tracker.is_committed());
+        assert_eq!(tracker.emitted_output_bytes(), 5);
+        assert_eq!(tracker.estimated_output_tokens(), 2);
+
+        tracker.observe_chunk(&StreamChunk {
+            seq: 2,
+            text_delta: String::new(),
+            done: true,
+            usage: None,
+        });
+        assert!(tracker.is_committed());
+        assert_eq!(tracker.emitted_output_bytes(), 5);
     }
 }
