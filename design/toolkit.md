@@ -347,6 +347,8 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `768584de2` | Wired `DataTableModel` and `CrumbTrailModel` presenters into sessions and editor panes in `srx-tui`. |
 | `Tantrh/sharbh` | `13ef1aea7` | Wired `CrumbTrailModel` and `AccordionGroupModel` into diff and PTC trace SSR in `srx-web`. |
 | `Tantrh/sharbh` | `b19fa68e7` | Wired remaining `TreeView`, `CrumbTrail`, `Select`, `TextField`, `DialogSheet`, and `OverflowBar` snapshots in `srx-mobile`. |
+| `Tantrh/sharbh` | `ac72091b7` | Wired `TreeView`, `AccordionGroup`, `TextField`, `Toggle`, `Select`, and `DialogSheet` presenters for 13/13 `srx-tui` parity. |
+| `Tantrh/sharbh` | `a495012d3` | Wired `OverflowBar`, `Toggle`, `Select`, `ActionList`, `ThemePicker`, `TreeView`, `TextField`, and `DialogSheet` for 13/13 `srx-web` parity. |
 
 ---
 
