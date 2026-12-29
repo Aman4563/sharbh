@@ -1860,10 +1860,21 @@ impl SharbhDesktopView {
             ));
         };
         let mut summary = VsCodeImportUiSummary::default();
-        let settings_path = root.join(".vscode").join("settings.json");
-        if settings_path.is_file()
-            && let Ok(raw) = std::fs::read_to_string(&settings_path)
-        {
+        let vscode_dir = root.join(".vscode");
+        match std::fs::symlink_metadata(&vscode_dir) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+                return Err(SurfaceError::Platform(
+                    ".vscode must be a regular non-symlink directory".to_owned(),
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(SurfaceError::Platform(format!("stat .vscode failed: {e}")));
+            }
+        }
+        let settings_path = vscode_dir.join("settings.json");
+        if let Some(raw) = read_optional_vscode_jsonc(&settings_path, ".vscode/settings.json")? {
             let imported = srx_kit::import_vscode_settings_jsonc(&raw)?;
             summary.settings_imported = imported.imported_keys.len();
             summary.settings_ignored = imported.skipped_keys.len();
@@ -1888,10 +1899,8 @@ impl SharbhDesktopView {
                 .notes
                 .push("Parsed .vscode/settings.json passively (zero script execution).".to_owned());
         }
-        let kb_path = root.join(".vscode").join("keybindings.json");
-        if kb_path.is_file()
-            && let Ok(raw) = std::fs::read_to_string(&kb_path)
-        {
+        let kb_path = vscode_dir.join("keybindings.json");
+        if let Some(raw) = read_optional_vscode_jsonc(&kb_path, ".vscode/keybindings.json")? {
             let imported = srx_kit::import_vscode_keybindings_jsonc(&raw)?;
             summary.keybindings_imported = imported.len();
             for item in imported {
@@ -1907,7 +1916,9 @@ impl SharbhDesktopView {
                 .notes
                 .push("Parsed .vscode/keybindings.json passively.".to_owned());
         }
-        if root.join(".vscode").join("tasks.json").is_file() {
+        if std::fs::symlink_metadata(vscode_dir.join("tasks.json"))
+            .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+        {
             summary.tasks_detected = 1;
             summary.notes.push(
                 "Detected .vscode/tasks.json (auto-run denied; use srx ide import-vscode)."
@@ -1916,7 +1927,11 @@ impl SharbhDesktopView {
         }
         if let Ok(entries) = std::fs::read_dir(&root) {
             for ent in entries.flatten() {
-                if ent.path().extension().and_then(|e| e.to_str()) == Some("code-workspace") {
+                if ent
+                    .file_type()
+                    .is_ok_and(|ft| !ft.is_symlink() && ft.is_file())
+                    && ent.path().extension().and_then(|e| e.to_str()) == Some("code-workspace")
+                {
                     summary.workspace_files_detected += 1;
                 }
             }
@@ -4331,5 +4346,62 @@ impl SharbhDesktopView {
         self.push_clipboard_history(payload);
         self.status_message = format!("Copied filename {name}.");
         Ok(name)
+    }
+}
+
+fn read_optional_vscode_jsonc(path: &Path, label: &str) -> Result<Option<String>, SurfaceError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(SurfaceError::Platform(format!(
+                "{label} must be a regular non-symlink file"
+            )));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(SurfaceError::Platform(format!("stat {label} failed: {e}"))),
+    }
+    let bytes =
+        srx_sys::read_regular_file_capped(path, srx_kit::MAX_VSCODE_IMPORT_BYTES as u64, label)
+            .map_err(|e| SurfaceError::Platform(format!("read {label} failed: {e}")))?;
+    let raw = String::from_utf8(bytes)
+        .map_err(|e| SurfaceError::Platform(format!("{label} is not valid UTF-8: {e}")))?;
+    Ok(Some(raw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_optional_vscode_jsonc;
+
+    #[test]
+    fn hardening_vscode_import_rejects_symlinks_and_oversized_files() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let base = std::env::temp_dir().join(format!(
+            "srx-ui-vscode-hardening-{}-{nanos}",
+            std::process::id()
+        ));
+        let vscode = base.join(".vscode");
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(std::fs::create_dir_all(&vscode).is_ok());
+
+        let missing = read_optional_vscode_jsonc(&vscode.join("missing.json"), "missing.json");
+        assert!(matches!(missing, Ok(None)));
+
+        let big = vscode.join("settings.json");
+        let payload = vec![b' '; srx_kit::MAX_VSCODE_IMPORT_BYTES + 1];
+        assert!(std::fs::write(&big, payload).is_ok());
+        assert!(read_optional_vscode_jsonc(&big, ".vscode/settings.json").is_err());
+
+        #[cfg(unix)]
+        {
+            let target = base.join("outside.json");
+            assert!(std::fs::write(&target, b"{}").is_ok());
+            let link = vscode.join("keybindings.json");
+            assert!(std::os::unix::fs::symlink(&target, &link).is_ok());
+            assert!(read_optional_vscode_jsonc(&link, ".vscode/keybindings.json").is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

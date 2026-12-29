@@ -7408,13 +7408,9 @@ fn collect_workspace_source_texts(
                 {
                     continue;
                 }
-                let Ok(meta) = entry.metadata() else {
-                    continue;
-                };
-                if meta.len() > MAX_FILE_BYTES {
-                    continue;
-                }
-                let Ok(bytes) = std::fs::read(&path) else {
+                let Ok(bytes) =
+                    srx_sys::read_regular_file_capped(&path, MAX_FILE_BYTES, "workspace file")
+                else {
                     continue;
                 };
                 let Ok(text) = std::str::from_utf8(&bytes) else {
@@ -7699,13 +7695,9 @@ fn collect_offline_workspace_symbols(
                 {
                     continue;
                 }
-                let Ok(meta) = entry.metadata() else {
-                    continue;
-                };
-                if meta.len() > MAX_FILE_BYTES {
-                    continue;
-                }
-                let Ok(bytes) = std::fs::read(&path) else {
+                let Ok(bytes) =
+                    srx_sys::read_regular_file_capped(&path, MAX_FILE_BYTES, "workspace file")
+                else {
                     continue;
                 };
                 let Ok(text) = std::str::from_utf8(&bytes) else {

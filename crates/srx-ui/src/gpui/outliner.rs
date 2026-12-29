@@ -263,13 +263,11 @@ pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> Vault
         return settings;
     };
     let overlay_path = root.join(".srx").join("logseq.toml");
-    let Ok(meta) = std::fs::symlink_metadata(&overlay_path) else {
+    let Ok(bytes) = srx_sys::read_regular_file_capped(&overlay_path, 64 * 1024, "logseq.toml")
+    else {
         return settings;
     };
-    if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
-        return settings;
-    }
-    let Ok(text) = std::fs::read_to_string(&overlay_path) else {
+    let Ok(text) = String::from_utf8(bytes) else {
         return settings;
     };
     let mut in_outliner = false;
@@ -859,7 +857,10 @@ impl DesktopOutlinerState {
                 "file exceeds {MAX_OUTLINER_FILE_BYTES}-byte outliner limit"
             ));
         }
-        let text = std::fs::read_to_string(&candidate).map_err(|e| format!("read failed: {e}"))?;
+        let bytes =
+            srx_sys::read_regular_file_capped(&candidate, MAX_OUTLINER_FILE_BYTES, "outliner page")
+                .map_err(|e| format!("read failed: {e}"))?;
+        let text = String::from_utf8(bytes).map_err(|e| format!("read failed: {e}"))?;
         Ok(Some(text))
     }
 
@@ -4500,5 +4501,46 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         );
         assert!(st.undo_outliner_edit());
         assert!(!st.source_text.contains("alias::"));
+    }
+
+    #[test]
+    fn hardening_outliner_settings_ignores_symlink_and_oversized_logseq_toml() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let base = std::env::temp_dir().join(format!(
+            "srx-ui-outliner-hardening-{}-{nanos}",
+            std::process::id()
+        ));
+        let srx_dir = base.join(".srx");
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(std::fs::create_dir_all(&srx_dir).is_ok());
+
+        let overlay = srx_dir.join("logseq.toml");
+        let big = format!(
+            "[outliner]\nfavorites = [\"arch\"]\n# {}\n",
+            "x".repeat(64 * 1024)
+        );
+        assert!(std::fs::write(&overlay, big).is_ok());
+        assert!(
+            read_configured_vault_settings(Some(&base))
+                .favorites
+                .is_empty()
+        );
+
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(&overlay);
+            let outside = base.join("outside.toml");
+            assert!(std::fs::write(&outside, "[outliner]\nfavorites = [\"evil\"]\n").is_ok());
+            assert!(std::os::unix::fs::symlink(&outside, &overlay).is_ok());
+            assert!(
+                read_configured_vault_settings(Some(&base))
+                    .favorites
+                    .is_empty()
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

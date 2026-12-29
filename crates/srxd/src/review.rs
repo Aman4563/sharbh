@@ -215,7 +215,16 @@ pub fn read_receipt_blob(
         )));
     }
     let bytes =
-        fs::read(&path).map_err(|e| DaemonError::Io(format!("read receipt blob failed: {e}")))?;
+        srx_sys::read_regular_file_capped(&path, MAX_RECEIPT_BLOB_BYTES as u64, "receipt blob")
+            .map_err(|e| match e {
+                srx_sys::SysError::PathTraversal(msg) => {
+                    DaemonError::Policy(format!("receipt blob path rejected: {msg}"))
+                }
+                srx_sys::SysError::Io(msg) if msg.contains("exceeds") => {
+                    DaemonError::BadRequest(msg)
+                }
+                other => DaemonError::Io(format!("read receipt blob failed: {other}")),
+            })?;
     let actual = *blake3::hash(&bytes).as_bytes();
     if actual != *digest {
         return Err(DaemonError::Policy(
@@ -1261,5 +1270,66 @@ impl DaemonRuntime {
             .0;
         serde_json::from_str(&redacted_str)
             .map_err(|e| DaemonError::Io(format!("re-parse redacted incident bundle: {e}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use srx_proto::TestSummary;
+
+    #[test]
+    fn hardening_read_receipt_blob_rejects_symlink_and_oversized() {
+        let base = std::env::temp_dir().join(format!("srxd-review-hardening-{}", Uuid::now_v7()));
+        let _ = fs::remove_dir_all(&base);
+        let receipt = ReceiptBlobV1 {
+            receipt_id: [1u8; 16],
+            task_id: [2u8; 16],
+            session_id: [3u8; 16],
+            snapshot_id: [4u8; 32],
+            base_commit: [5u8; 32],
+            diff_blake3: [6u8; 32],
+            trace_ctx: None,
+            commands: Vec::new(),
+            test_summary: TestSummary {
+                passed: 1,
+                failed: 0,
+                skipped: 0,
+                duration_ms: 5,
+            },
+            semantic_conflicts: Vec::new(),
+            policy_audit_id: [7u8; 16],
+            cost_usd_micros: 0,
+        };
+        let digest = match write_receipt_blob(&base, &receipt) {
+            Ok(d) => d,
+            Err(e) => panic!("store receipt failed: {e}"),
+        };
+        let roundtrip = read_receipt_blob(&base, &digest);
+        assert!(roundtrip.is_ok());
+
+        let cas_dir = receipt_cas_dir(&base);
+        let big_digest = [0xAAu8; 32];
+        let big_path = cas_dir.join(format!("{}.json", hex_lower_32(&big_digest)));
+        assert!(fs::write(&big_path, vec![b'x'; MAX_RECEIPT_BLOB_BYTES + 1]).is_ok());
+        assert!(matches!(
+            read_receipt_blob(&base, &big_digest),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        #[cfg(unix)]
+        {
+            let target = base.join("outside.json");
+            assert!(fs::write(&target, b"{}").is_ok());
+            let sym_digest = [0xBBu8; 32];
+            let sym_path = cas_dir.join(format!("{}.json", hex_lower_32(&sym_digest)));
+            assert!(std::os::unix::fs::symlink(&target, &sym_path).is_ok());
+            assert!(matches!(
+                read_receipt_blob(&base, &sym_digest),
+                Err(DaemonError::Policy(_))
+            ));
+        }
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
