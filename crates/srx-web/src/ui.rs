@@ -1919,31 +1919,35 @@ pub fn render_ptc_trace_card_html_with_controls(
         is_operator && !view.read_only_share && !view.is_tv_readonly() && session_token.is_some();
     let dir_esc = html_escape(current_dir);
     let step_rows = if view.steps.is_empty() {
-        "<li>No host tool calls recorded.</li>".to_owned()
+        "<ul><li>No host tool calls recorded.</li></ul>".to_owned()
     } else {
-        view.steps
+        let sections: Vec<srx_kit::AccordionSection> = view
+            .steps
             .iter()
             .map(|step| {
                 let state = if step.ok { "OK" } else { "ERR" };
-                let preview = match step.span_preview.as_deref() {
-                    Some(text) => format!(
-                        "<pre class=\"mono\">{}{}</pre>",
-                        html_escape(text),
-                        if step.span_truncated { " [trunc]" } else { "" }
-                    ),
-                    None => "<span class=\"muted\">Expand step to load span preview.</span>"
-                        .to_owned(),
+                let title = format!(
+                    "[{state}] #{} {} ({} B, {})",
+                    step.index,
+                    step.tool_name,
+                    step.byte_len,
+                    srx_kit::trust_rank_label(step.trust_rank),
+                );
+                let body = match step.span_preview.as_deref() {
+                    Some(text) if step.span_truncated => format!("{text} [trunc]"),
+                    Some(text) => text.to_owned(),
+                    None => "Expand step to load span preview.".to_owned(),
                 };
-                format!(
-                    "<li><details><summary><span class=\"badge\">{state}</span> #{idx} <code>{tool}</code> ({bytes} B, {rank})</summary>{preview}</details></li>",
-                    idx = step.index,
-                    tool = html_escape(&step.tool_name),
-                    bytes = step.byte_len,
-                    rank = html_escape(srx_kit::trust_rank_label(step.trust_rank)),
+                srx_kit::AccordionSection::new(
+                    u64::from(step.index) + 1,
+                    title,
+                    body,
+                    step.expanded,
                 )
             })
-            .collect::<Vec<_>>()
-            .join("")
+            .collect();
+        let accordion = srx_kit::AccordionGroupModel::new(1, "PTC Trace Steps", sections, true);
+        crate::widgets::render_accordion_group_html("ptc-trace-steps", &accordion)
     };
     let output_html = view
         .output_preview
@@ -2068,7 +2072,7 @@ pub fn render_ptc_trace_card_html_with_controls(
 <dt>wall_ms</dt><dd>{wall_ms}</dd>\
 <dt>taint</dt><dd>{taint_in} -&gt; {taint_out}</dd>\
 </dl>\
-<ul>{step_rows}</ul>\
+{step_rows}\
 {output_html}{diag_html}{approval_html}{rollback_html}\
 </div>\n",
         readonly = view.read_only_share,
@@ -2748,8 +2752,16 @@ fn render_worktree_diff_html(wd: &WorktreeDiffResp) -> String {
         } else {
             ""
         };
+        let crumbs = {
+            let segs = vec![
+                srx_kit::CrumbSegment::new(1, "worktrees"),
+                srx_kit::CrumbSegment::new(2, wd.worktree_id.as_str()),
+            ];
+            let model = srx_kit::CrumbTrailModel::new(1, "Worktree Diff Path", segs);
+            crate::widgets::render_crumb_trail_html("worktree-diff-crumbs", &model, 72)
+        };
         return format!(
-            "<div class=\"card-spacer\"><h4>Worktree Diff: <code>{}</code>{trunc_badge}</h4>\
+            "<div class=\"card-spacer\"><h4>Worktree Diff: <code>{}</code>{trunc_badge}</h4>{crumbs}\
 <div class=\"code-view\"><table class=\"code-table\">{rows}</table></div></div>",
             html_escape(&wd.worktree_id),
         );
@@ -2820,8 +2832,21 @@ fn render_worktree_diff_html(wd: &WorktreeDiffResp) -> String {
     } else {
         ""
     };
+    let crumbs = {
+        let mut segs = vec![
+            srx_kit::CrumbSegment::new(1, "worktrees"),
+            srx_kit::CrumbSegment::new(2, wd.worktree_id.as_str()),
+        ];
+        if let Some(first) = sections.first() {
+            for (idx, part) in first.path.split('/').filter(|p| !p.is_empty()).enumerate() {
+                segs.push(srx_kit::CrumbSegment::new((idx + 3) as u64, part));
+            }
+        }
+        let model = srx_kit::CrumbTrailModel::new(1, "Worktree Diff Path", segs);
+        crate::widgets::render_crumb_trail_html("worktree-diff-crumbs", &model, 72)
+    };
     format!(
-        "<div class=\"card-spacer\"><h4>Worktree Diff: <code>{}</code>{trunc_badge}</h4>{summary}{body_html}</div>",
+        "<div class=\"card-spacer\"><h4>Worktree Diff: <code>{}</code>{trunc_badge}</h4>{crumbs}{summary}{body_html}</div>",
         html_escape(&wd.worktree_id),
     )
 }
@@ -9701,5 +9726,69 @@ mod issue_1291_ui_tests {
         assert!(opt_html.contains("srx-widget-status-toast"));
         assert!(!opt_html.contains("<script"));
         assert!(!opt_html.contains("style="));
+    }
+
+    #[test]
+    fn worktree_diff_and_ptc_trace_render_crumb_and_accordion_widgets() {
+        let wd = WorktreeDiffResp {
+            worktree_id: "wt-42".to_owned(),
+            diff_utf8: "diff --git a/crates/srx-web/src/ui.rs b/crates/srx-web/src/ui.rs\n--- a/crates/srx-web/src/ui.rs\n+++ b/crates/srx-web/src/ui.rs\n@@ -1 +1 @@\n-old\n+new\n".to_owned(),
+            truncated: false,
+        };
+        let diff_html = render_worktree_diff_html(&wd);
+        assert!(diff_html.contains("data-widget-id=\"worktree-diff-crumbs\""));
+        assert!(diff_html.contains("srx-widget-crumbs"));
+        assert!(diff_html.contains("wt-42"));
+        assert!(diff_html.contains("ui.rs"));
+        assert!(!diff_html.contains("<script"));
+        assert!(!diff_html.contains("style="));
+
+        let view = srx_kit::PtcTraceViewModel {
+            exec_id: 7,
+            script_sha256: srx_proto::ContentDigest([0x11; 32]),
+            surface: srx_proto::SurfaceKind::Web,
+            read_only_share: false,
+            status: srx_kit::PtcTraceStatus::Completed,
+            status_pill: srx_kit::PtcStatusPill {
+                status: srx_kit::PtcTraceStatus::Completed,
+                completed_steps: 1,
+                total_host_calls: 1,
+                wall_ms: 12,
+                taint_rank_out: srx_proto::TrustRank::ToolOutput,
+                badge_text: "OK".to_owned(),
+                read_only_surface: false,
+            },
+            steps: vec![srx_kit::PtcStepRow {
+                index: 0,
+                tool_name: "read<tool>".to_owned(),
+                ok: true,
+                byte_len: 64,
+                trust_rank: srx_proto::TrustRank::ToolOutput,
+                spilled_slot_id: None,
+                expanded: true,
+                span_preview: Some("hello <b>world</b>".to_owned()),
+                span_truncated: false,
+            }],
+            taint_rank_in: srx_proto::TrustRank::VerifiedArtifact,
+            taint_rank_out: srx_proto::TrustRank::ToolOutput,
+            vm_ops_used: 10,
+            host_calls_used: 1,
+            peak_heap_bytes: 512,
+            wall_ms: 12,
+            redacted_hits: 0,
+            rule_id: None,
+            rolled_back_paths: Vec::new(),
+            output_preview: None,
+            diagnostic_summary: None,
+            approval_banner: None,
+            rollback_action: None,
+        };
+        let trace_html = render_ptc_trace_card_html_with_controls(&view, None, "src", false, None);
+        assert!(trace_html.contains("data-widget-id=\"ptc-trace-steps\""));
+        assert!(trace_html.contains("srx-widget-accordion"));
+        assert!(trace_html.contains("read&lt;tool&gt;"));
+        assert!(trace_html.contains("hello &lt;b&gt;world&lt;/b&gt;"));
+        assert!(!trace_html.contains("<script"));
+        assert!(!trace_html.contains("style="));
     }
 }
