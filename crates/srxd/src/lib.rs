@@ -12,6 +12,7 @@ pub mod dap;
 pub mod delta;
 pub mod eval;
 pub mod frontier;
+pub mod handshake;
 pub mod identity;
 mod index_worker;
 pub mod mandrh_rpc;
@@ -79,7 +80,7 @@ use srx_proto::rpc_kind::{
 };
 use srx_proto::{
     ApprovalDecideReq, AutonomyMode, CapFlags, ClientHello, ComputeReceiptDto, EXT_TAG_TRACE_CTX,
-    EgressTier, GateCreateReq, GateListReq, GateResolveReq, HandshakeAuth, HyperplanWorkerRequest,
+    EgressTier, GateCreateReq, GateListReq, GateResolveReq, HyperplanWorkerRequest,
     HyperplanWorkerResponse, LlmEngineMode, LoopStartRequest, LoopStartResponse,
     LoopTickWorkerRequest, LoopTickWorkerResponse, MailboxCheckReq, MailboxSendReq, MapRpcNode,
     MapRpcRequest, MapRpcResponse, McpCallReq, McpGrantReq, McpGrantsListReq, McpProbeReq,
@@ -1200,6 +1201,7 @@ pub struct DaemonRuntime {
     wait_broker: Mutex<WaitHandleBroker>,
     org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
     org_quorum_pending: Mutex<BTreeMap<String, PendingOrgRotation>>,
+    handshake_authority: handshake::HandshakeAuthority,
     org_overlays: Mutex<BTreeMap<String, String>>,
     org_states: Mutex<BTreeMap<String, OrgPolicyStateRow>>,
     org_wall_clock: Mutex<Instant>,
@@ -1621,6 +1623,7 @@ impl DaemonRuntime {
             wait_broker: Mutex::new(WaitHandleBroker::new()),
             org_quorum_roots: Mutex::new(org_quorum_roots),
             org_quorum_pending: Mutex::new(org_quorum_pending),
+            handshake_authority: handshake::HandshakeAuthority::new(),
             org_overlays: Mutex::new(org_overlays),
             org_states: Mutex::new(org_states),
             org_wall_clock: Mutex::new(Instant::now()),
@@ -2339,9 +2342,38 @@ impl DaemonRuntime {
     }
 
     /// Evaluates the two-step greeting while intersecting client capabilities with `supported_caps`.
+    ///
+    /// Uses an empty [`handshake::HandshakeAuthority`]: token-digest and reconnect
+    /// requests fail closed. Use [`Self::authenticate_handshake`] on a live runtime.
     pub fn handshake_with_caps(
         hello: &ClientHello,
         supported_caps: CapFlags,
+    ) -> Result<(ServerHello, Ready), DaemonError> {
+        Self::handshake_with_authority(hello, supported_caps, &handshake::HandshakeAuthority::new())
+    }
+
+    /// Returns the runtime handshake authority (token digests and reconnect secret).
+    pub fn handshake_authority(&self) -> &handshake::HandshakeAuthority {
+        &self.handshake_authority
+    }
+
+    /// Evaluates the greeting against this runtime's handshake authority.
+    pub fn authenticate_handshake(
+        &self,
+        hello: &ClientHello,
+    ) -> Result<(ServerHello, Ready), DaemonError> {
+        Self::handshake_with_authority(
+            hello,
+            Self::DAEMON_SUPPORTED_CAPS,
+            &self.handshake_authority,
+        )
+    }
+
+    /// Evaluates the greeting, verifies the presented credential, and sets the reconnect-MAC policy.
+    pub fn handshake_with_authority(
+        hello: &ClientHello,
+        supported_caps: CapFlags,
+        authority: &handshake::HandshakeAuthority,
     ) -> Result<(ServerHello, Ready), DaemonError> {
         let min_pair = (hello.min_ver.major, hello.min_ver.minor);
         let max_pair = (hello.max_ver.major, hello.max_ver.minor);
@@ -2356,14 +2388,7 @@ impl DaemonRuntime {
                 "protocol version outside client supported range".to_owned(),
             ));
         }
-        if !matches!(
-            hello.auth,
-            HandshakeAuth::OsPeerCredOnly
-                | HandshakeAuth::CapabilityTokenDigest(_)
-                | HandshakeAuth::ReconnectChallenge
-        ) {
-            return Err(DaemonError::BadRequest("unsupported auth mode".to_owned()));
-        }
+        let requires_reconnect_mac = authority.verify_hello(hello)?;
         let negotiated = ProtoVersion {
             major: DAEMON_PROTO_VERSION.major,
             minor: DAEMON_PROTO_VERSION.minor,
@@ -2377,7 +2402,7 @@ impl DaemonRuntime {
         let server_hello = ServerHello {
             negotiated,
             daemon_nonce,
-            requires_reconnect_mac: false,
+            requires_reconnect_mac,
             session_caps: hello.client_caps & supported_caps.bits(),
         };
         let ready = Ready {

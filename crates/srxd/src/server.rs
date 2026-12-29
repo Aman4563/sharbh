@@ -596,7 +596,7 @@ async fn handle_client_admin_connection(
                 "ClientHello body plane mismatch".to_owned(),
             ));
         }
-        let (server_hello, _hint) = DaemonRuntime::handshake(&hello)?;
+        let (server_hello, _hint) = runtime.authenticate_handshake(&hello)?;
         let sh_bytes =
             postcard::to_allocvec(&server_hello).map_err(|e| DaemonError::Io(e.to_string()))?;
         let sh_env = RpcEnvelope {
@@ -617,11 +617,9 @@ async fn handle_client_admin_connection(
         }
         let ready: Ready = postcard::from_bytes(&ready_env.body_bytes)
             .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
-        if ready.negotiated != server_hello.negotiated {
-            return Err(DaemonError::BadRequest(
-                "Ready negotiated version mismatch".to_owned(),
-            ));
-        }
+        runtime
+            .handshake_authority()
+            .verify_ready(&hello, &server_hello, &ready)?;
         Ok::<(ProtoVersion, StreamSeqTracker), DaemonError>((server_hello.negotiated, recv_seq))
     })
     .await
@@ -724,7 +722,7 @@ async fn handle_worker_connection(
             .await;
             return Err(DaemonError::BadRequest("worker plane mismatch".to_owned()));
         }
-        let (server_hello, _hint) = match DaemonRuntime::handshake(&hello) {
+        let (server_hello, _hint) = match runtime.authenticate_handshake(&hello) {
             Ok(pair) => pair,
             Err(err) => {
                 let _ = write_handshake_msg_async(
@@ -741,11 +739,9 @@ async fn handle_worker_connection(
         write_handshake_msg_async(&mut writer, &ServerHandshakeReply::Ok(server_hello.clone()))
             .await?;
         let ready: Ready = read_handshake_msg_async(&mut reader).await?;
-        if ready.negotiated != server_hello.negotiated {
-            return Err(DaemonError::BadRequest(
-                "Ready negotiated version mismatch".to_owned(),
-            ));
-        }
+        runtime
+            .handshake_authority()
+            .verify_ready(&hello, &server_hello, &ready)?;
         Ok::<ProtoVersion, DaemonError>(server_hello.negotiated)
     })
     .await

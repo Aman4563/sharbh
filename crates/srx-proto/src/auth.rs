@@ -49,6 +49,11 @@ impl core::fmt::Debug for CapabilityToken {
     }
 }
 
+/// Compares two 32-byte values in constant time.
+pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    bool::from(a.ct_eq(b))
+}
+
 /// Sealed OS-keyring daemon-to-shim reconnect secret.
 #[derive(ZeroizeOnDrop)]
 pub struct ReconnectSecret([u8; 32]);
@@ -401,6 +406,14 @@ pub fn pqc_commitment_blake3_xof(domain: &str, data: &[u8]) -> [u8; 48] {
 #[cfg(test)]
 mod auth_hardening_tests {
     use super::*;
+
+    #[test]
+    fn ct_eq_32_matches_only_identical_values() {
+        assert!(ct_eq_32(&[7u8; 32], &[7u8; 32]));
+        let mut other = [7u8; 32];
+        other[31] = 8;
+        assert!(!ct_eq_32(&[7u8; 32], &other));
+    }
 
     #[test]
     fn rejects_untrimmed_oversized_or_invisible_peer_ids_and_invalid_shm_geometry() {
