@@ -43,9 +43,10 @@ pub use daemon::{
     LiveDaemonBackendDriver, MAX_IPC_LANE0_DEPTH, MAX_IPC_LANE1_DEPTH, MAX_IPC_LANE2_DEPTH,
     MockEchoBackendDriver, NON_REVERSIBLE_DWELL_MS, OrcaImportPreview, ProximityPairView,
     QuotaEventSubscriber, UiDaemonBridge, UiPressureSubscriber, WorkerRequestMeta,
-    WorkerResponseEnvelope, WorkerWakeupFn, check_approval_dwell, desktop_plugin_approval_plan,
-    format_approval_binding, is_non_reversible_approval, main_thread_ipc_calls_total,
-    preview_orca_yaml_import, register_ui_main_thread, set_strict_main_thread_ipc_guard,
+    WorkerResponseEnvelope, WorkerWakeupFn, check_approval_dwell, default_ui_state_dir,
+    desktop_plugin_approval_plan, ensure_desktop_daemon_running, format_approval_binding,
+    is_non_reversible_approval, main_thread_ipc_calls_total, preview_orca_yaml_import,
+    register_ui_main_thread, set_strict_main_thread_ipc_guard,
 };
 pub use fonts::{
     DesktopFontProfile, FontFallbackReason, MAX_SIDECAR_FONT_BYTES, ResolvedFontProfile,

@@ -7032,6 +7032,177 @@ impl BackendDriver for MockEchoBackendDriver {
     }
 }
 
+const UI_PROVIDER_API_KEY_ENV: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+    "XAI_API_KEY",
+    "MISTRAL_API_KEY",
+    "GROQ_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "COHERE_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "TOGETHER_API_KEY",
+    "FIREWORKS_API_KEY",
+    "HF_TOKEN",
+    "HUGGINGFACE_HUB_TOKEN",
+];
+
+/// Resolves the default `srxd` state directory matching `srx` CLI (`XDG_STATE_HOME/srx` or `~/.local/state/srx`).
+pub fn default_ui_state_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.join("srx"))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(|p| p.join(".local").join("state").join("srx"))
+        })
+}
+
+fn validate_ui_daemon_dir(path: &Path, label: &str) -> Result<(), String> {
+    let raw = path.to_string_lossy();
+    if raw.is_empty()
+        || raw
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+    {
+        return Err(format!(
+            "invalid {label}: empty or contains control/invisible characters"
+        ));
+    }
+    Ok(())
+}
+
+fn probe_ui_daemon_ready(state_dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        let sock = state_dir.join("client.sock");
+        sock.exists()
+            && LocalRpcClient::connect(&sock, SocketPlane::Client)
+                .and_then(|mut c| c.call_raw(CMD_PING, Vec::new()))
+                .is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        false
+    }
+}
+
+/// Ensures `srxd` is running for the native desktop UI via `srx-sys::daemon_boot`.
+pub fn ensure_desktop_daemon_running(
+    state_dir: &Path,
+    workspace_root: &Path,
+) -> Result<PathBuf, String> {
+    validate_ui_daemon_dir(state_dir, "state_dir")?;
+    validate_ui_daemon_dir(workspace_root, "workspace_root")?;
+    let sock = state_dir.join("client.sock");
+    let opts = srx_sys::DaemonBootOptions::for_state_dir(state_dir.to_path_buf());
+    let log = srx_sys::RotatingPrivateLog::for_state_dir(state_dir);
+    let ws = workspace_root.to_path_buf();
+    let scrub = |line: &str| {
+        use srx_policy::SecretMatcher;
+        let matcher = srx_policy::LinearSecretMatcher::new();
+        matcher.redact(line).0
+    };
+    let outcome = srx_sys::ensure_daemon_ready(&opts, probe_ui_daemon_ready, |dir| {
+        let srxd_bin = srx_sys::resolve_helper_bin("srxd")
+            .unwrap_or_else(|| PathBuf::from(srx_sys::platform_bin_name("srxd")));
+        let mut cmd = std::process::Command::new(&srxd_bin);
+        cmd.arg("--state-dir")
+            .arg(dir)
+            .arg("--workspace")
+            .arg(&ws)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        for key in UI_PROVIDER_API_KEY_ENV {
+            cmd.env_remove(key);
+        }
+        match cmd.spawn() {
+            Ok(_child) => {
+                let _ = log.append_line(
+                    &format!(
+                        "srx-ui spawned srxd workspace={} bin={}",
+                        ws.display(),
+                        srxd_bin.display()
+                    ),
+                    Some(&scrub),
+                );
+                Ok(())
+            }
+            Err(e) => {
+                let msg = format!("srx-ui failed to spawn {}: {e}", srxd_bin.display());
+                let _ = log.append_line(&msg, Some(&scrub));
+                Err(srx_sys::SysError::Io(msg))
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    if outcome == srx_sys::DaemonBootOutcome::ReapedStaleAndStarted {
+        let _ = log.append_line("srx-ui reaped stale srxd sockets before start", Some(&scrub));
+    }
+    Ok(sock)
+}
+
+#[cfg(test)]
+mod daemon_boot_tests {
+    use super::*;
+
+    #[test]
+    fn ensure_desktop_daemon_running_rejects_invisible_and_symlink_state_dir() {
+        assert!(
+            ensure_desktop_daemon_running(Path::new("/tmp/bad\u{202E}dir"), Path::new("/tmp"))
+                .is_err()
+        );
+        #[cfg(unix)]
+        {
+            let base = std::env::temp_dir().join(format!("srx-ui-boot-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&base);
+            let real = base.join("real");
+            let link = base.join("link");
+            assert!(std::fs::create_dir_all(&real).is_ok());
+            assert!(std::os::unix::fs::symlink(&real, &link).is_ok());
+            assert!(ensure_desktop_daemon_running(&link, &real).is_err());
+
+            // Stale client.sock gets reaped by ensure_daemon_ready.
+            let stale = real.join("client.sock");
+            let listener = std::os::unix::net::UnixListener::bind(&stale);
+            assert!(listener.is_ok());
+            drop(listener);
+            assert!(stale.exists());
+            let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let rp = std::sync::Arc::clone(&ready);
+            let rs = std::sync::Arc::clone(&ready);
+            let opts = srx_sys::DaemonBootOptions {
+                state_dir: real.clone(),
+                startup_timeout: std::time::Duration::from_secs(2),
+                initial_backoff: std::time::Duration::from_millis(5),
+                max_backoff: std::time::Duration::from_millis(20),
+            };
+            let out = srx_sys::ensure_daemon_ready(
+                &opts,
+                move |_| rp.load(std::sync::atomic::Ordering::Acquire),
+                move |_| {
+                    assert!(!real.join("client.sock").exists());
+                    rs.store(true, std::sync::atomic::Ordering::Release);
+                    Ok(())
+                },
+            );
+            assert_eq!(
+                out.ok(),
+                Some(srx_sys::DaemonBootOutcome::ReapedStaleAndStarted)
+            );
+            let _ = std::fs::remove_dir_all(&base);
+        }
+    }
+}
+
 #[cfg(test)]
 mod backend_driver_tests {
     use super::*;

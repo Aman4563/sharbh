@@ -363,6 +363,10 @@ fn run_with_args(args: &[String]) -> Result<(), String> {
     #[cfg(feature = "gpui-native")]
     if open_window || !explicit_headless {
         let ws = workspace_root.or_else(|| std::env::current_dir().ok());
+        let state_dir = state_dir.or_else(srx_ui::default_ui_state_dir);
+        if let (Some(dir), Some(ws_path)) = (state_dir.as_deref(), ws.as_deref()) {
+            let _ = srx_ui::ensure_desktop_daemon_running(dir, ws_path);
+        }
         return srx_ui::gpui_app::run_native_window_with_morph_level(
             state_dir,
             ws,
