@@ -1,5 +1,7 @@
 //! Zero-JS, zero-inline-style HTML presenters backed by `srx-kit` Prangri widget models.
 
+pub use crate::widgets_batch3::*;
+
 use srx_kit::{
     AccordionGroupModel, ActionListModel, CrumbTrailModel, DataTableModel, DialogSheetModel,
     MAX_PROGRESS_BPS, MAX_VISUAL_INDENT, OverflowBarItem, ProgressMeterModel, SelectModel,
@@ -7,7 +9,7 @@ use srx_kit::{
     ToggleModel, TreeViewModel, pack_overflow_bar,
 };
 
-fn escape_html(input: &str) -> String {
+pub(crate) fn escape_html(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
         match ch {

@@ -1881,6 +1881,43 @@ pub fn render_protocol_events_card_html(state: &srx_proto::ProtocolSurfaceState)
         }
         out.push_str("</ul>\n");
     }
+    {
+        let mut log_model = srx_kit::LogStreamViewerModel::new(1, "Protocol Event Stream");
+        let mut next_id = 1u64;
+        for task in &state.a2a_tasks {
+            log_model.push_entry(srx_kit::LogEntry::new(
+                next_id,
+                next_id,
+                srx_kit::LogLevel::Info,
+                "a2a",
+                format!("{} [{}] {}", task.id, task.status.as_label(), task.summary),
+            ));
+            next_id = next_id.saturating_add(1);
+        }
+        for diag in &state.lsp_diags {
+            let level = match diag.severity {
+                1 => srx_kit::LogLevel::Error,
+                2 => srx_kit::LogLevel::Warn,
+                _ => srx_kit::LogLevel::Info,
+            };
+            log_model.push_entry(srx_kit::LogEntry::new(
+                next_id,
+                next_id,
+                level,
+                "lsp",
+                format!(
+                    "{}:{}:{} {}",
+                    diag.uri, diag.line, diag.character, diag.message
+                ),
+            ));
+            next_id = next_id.saturating_add(1);
+        }
+        out.push_str(&crate::widgets::render_log_stream_html(
+            "protocol-event-log",
+            &log_model,
+            24,
+        ));
+    }
     out.push_str("</section>\n");
     out
 }
@@ -6037,6 +6074,23 @@ pub fn render_antigravity_workbench_html(
         crate::widgets::render_select_html("ade-select-preset", &preset_select),
         crate::widgets::render_select_html("ade-select-thinking", &thinking_select),
     );
+    let ade_quick_menu = crate::widgets::render_context_menu_html(
+        "ade-quick-menu",
+        &srx_kit::ContextMenuModel::new(
+            1,
+            "Workbench Quick Actions",
+            vec![
+                srx_kit::MenuItem::action(1, "Spawn Subagent"),
+                srx_kit::MenuItem::action(2, "Add Schedule"),
+                srx_kit::MenuItem::separator(3),
+                srx_kit::MenuItem::action(4, "Toggle Sandbox"),
+            ],
+            0,
+            0,
+            is_operator,
+        ),
+        !is_operator,
+    );
 
     format!(
         "<section class=\"card card-spacer\" aria-label=\"Antigravity ADE Workbench\">\
@@ -6044,6 +6098,7 @@ pub fn render_antigravity_workbench_html(
 <div class=\"audit-list\">\
 <div class=\"audit-row\">{ade_status_bar}</div>\
 <div class=\"audit-row\">{ade_toggles_html}{ade_selects_html}</div>\
+{ade_quick_menu}\
 <div class=\"audit-row\">\
 <span class=\"badge\">Model: {}</span>\
 <span class=\"badge\">Thinking: {}</span>\
@@ -6575,6 +6630,7 @@ pub fn render_opencode_hub_live(
 <a class=\"btn\" href=\"#oc-providers\">Providers (42)</a>\
 <a class=\"btn\" href=\"#oc-dx\">Slash &amp; DX (16)</a>\
 </nav>\
+{oc_section_chips}\
 <p class=\"badge\">Session Stats: Sessions {} &middot; Pins {} &middot; Diff Comments {} &middot; Machines {} &middot; Auth Refs {}</p>\
 <form class=\"btn-row\" method=\"post\" action=\"/workspace/daemon/chat/select\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
@@ -6586,6 +6642,7 @@ pub fn render_opencode_hub_live(
 <div id=\"oc-workflows\">{op_forms}</div>\
 <details id=\"oc-settings\" class=\"card card-spacer\" open><summary><strong>Settings &amp; Security Hub (14 Categories)</strong></summary>\
 {oc_theme_picker}\
+{oc_session_stepper}\
 {oc_settings_form}\
 <table class=\"code-table\"><tbody>{settings_rows}</tbody></table>\
 </details>\
@@ -6594,6 +6651,7 @@ pub fn render_opencode_hub_live(
 </details>\
 <details id=\"oc-dx\" class=\"card card-spacer\"><summary><strong>Slash Commands &amp; DX Reference (16 Commands)</strong></summary>\
 {oc_quick_actions}\
+{oc_shortcut_sheet}\
 <table class=\"code-table\"><tbody>{slash_rows}</tbody></table>\
 </details>\
 </section>\n",
@@ -6602,6 +6660,32 @@ pub fn render_opencode_hub_live(
         daemon.diff_comments.len(),
         daemon.machines.len(),
         daemon.auth_accounts.len(),
+        oc_section_chips = crate::widgets::render_chip_group_html(
+            "opencode-section-chips",
+            &srx_kit::ChipGroupModel::new(
+                1,
+                "Sections",
+                vec![
+                    srx_kit::ChipItem::new(1, "Chat").with_selected(true),
+                    srx_kit::ChipItem::new(2, "Settings"),
+                    srx_kit::ChipItem::new(3, "Providers"),
+                    srx_kit::ChipItem::new(4, "DX"),
+                ],
+                false,
+            ),
+        ),
+        oc_session_stepper = crate::widgets::render_numeric_stepper_html(
+            "opencode-session-stepper",
+            &srx_kit::NumericStepperModel::new(
+                1,
+                "Sessions",
+                0,
+                256,
+                1,
+                i64::try_from(daemon.chat_sessions.len()).unwrap_or(256),
+            )
+            .with_read_only(true),
+        ),
         oc_theme_picker = crate::widgets::render_theme_picker_html(
             "opencode-theme-picker",
             &srx_kit::ThemePickerModel::new(1, "Active Theme", ThemeId::SharbhDark, false),
@@ -6620,6 +6704,21 @@ pub fn render_opencode_hub_live(
                 ],
                 srx_kit::ActionListOrientation::Vertical,
             ),
+        ),
+        oc_shortcut_sheet = crate::widgets::render_shortcut_help_html(
+            "opencode-shortcut-sheet",
+            &srx_kit::ShortcutHelpSheetModel::new(
+                1,
+                "Workbench Shortcuts",
+                vec![
+                    srx_kit::ShortcutEntry::new(1, "Nav", "/", "Filter command list"),
+                    srx_kit::ShortcutEntry::new(2, "Chat", "Enter", "Submit prompt"),
+                    srx_kit::ShortcutEntry::new(3, "Review", "f", "Fold boilerplate diff"),
+                ],
+                true,
+            ),
+            false,
+            6,
         ),
     )
 }
@@ -10293,5 +10392,43 @@ mod issue_1291_ui_tests {
             );
         }
         assert!(!is_unsafe_iframe_char('a'));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch3_presenters_zero_js() {
+        let mut proto = srx_proto::ProtocolSurfaceState::default();
+        proto.apply_lsp_diag(srx_proto::LspDiagSummary {
+            uri: "file:///a.rs".to_owned(),
+            line: 3,
+            character: 1,
+            severity: 1,
+            code: None,
+            message: "err <script>x</script>".to_owned(),
+        });
+        let proto_html = render_protocol_events_card_html(&proto);
+        assert!(proto_html.contains("data-widget-id=\"protocol-event-log\""));
+        assert!(proto_html.contains("[ERR]"));
+        assert!(proto_html.contains("&lt;script&gt;x&lt;/script&gt;"));
+        assert!(!proto_html.contains("<script"));
+        assert!(!proto_html.contains("style="));
+
+        let daemon = DaemonSnapshot::default();
+        let hub = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
+        assert!(hub.contains("data-widget-id=\"opencode-section-chips\""));
+        assert!(hub.contains("data-widget-id=\"opencode-session-stepper\""));
+        assert!(hub.contains("data-widget-id=\"opencode-shortcut-sheet\""));
+        assert!(!hub.contains("<script"));
+        assert!(!hub.contains("style="));
+
+        let ade_op = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        let ade_obs = render_antigravity_workbench_html(
+            &daemon, "tok", "", false, "claude", "closed", "strict",
+        );
+        assert!(ade_op.contains("data-widget-id=\"ade-quick-menu\""));
+        assert!(!ade_obs.contains("data-widget-id=\"ade-quick-menu\""));
+        assert!(!ade_op.contains("<script"));
+        assert!(!ade_op.contains("style="));
     }
 }
