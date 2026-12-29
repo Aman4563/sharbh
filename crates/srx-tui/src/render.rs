@@ -1226,6 +1226,16 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding
     if app.ptc_trace.is_some() {
         lines.extend(render_ptc_trace_lines(app));
     }
+    if !app.protocols.a2a_tasks.is_empty()
+        || !app.protocols.ag_ui_events.is_empty()
+        || !app.protocols.lsp_diags.is_empty()
+    {
+        lines.extend(
+            render_protocol_summary_lines(&app.protocols)
+                .into_iter()
+                .map(Line::from),
+        );
+    }
     if let Some(toast) = &app.diff_review.active_toast {
         let inner = block.inner(area);
         frame.render_widget(block, area);

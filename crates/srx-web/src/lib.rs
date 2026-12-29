@@ -104,9 +104,9 @@ pub use ui::{
     render_posture_badges_html, render_protocol_events_card_html,
     render_proximity_disclosure_card_html, render_ptc_trace_card_html,
     render_ptc_trace_card_html_with_controls, render_sandboxed_plugin_iframe_html,
-    render_tv_plugin_approval_chip_html, render_tv_wallboard, render_tv_wallboard_with_ptc_trace,
-    render_workspace_page, render_workspace_page_for_view, render_workspace_page_with_protocols,
-    render_workspace_page_with_ptc_trace, theme_css_href,
+    render_tv_plugin_approval_chip_html, render_tv_protocol_badge_html, render_tv_wallboard,
+    render_tv_wallboard_with_ptc_trace, render_workspace_page, render_workspace_page_for_view,
+    render_workspace_page_with_protocols, render_workspace_page_with_ptc_trace, theme_css_href,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use viewport::{

@@ -2178,6 +2178,9 @@ impl SharbhDesktopView {
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle));
+        let has_protocols = !self.protocol_surface.a2a_tasks.is_empty()
+            || !self.protocol_surface.ag_ui_events.is_empty()
+            || !self.protocol_surface.lsp_diags.is_empty();
         let any_worker = self.last_index_status.is_some()
             || self.last_verify_status.is_some()
             || self.last_verify_self_test.is_some()
@@ -2186,7 +2189,8 @@ impl SharbhDesktopView {
             || self.last_mcp_status.is_some()
             || self.last_mcp_probe.is_some()
             || !self.last_mcp_grants.is_empty()
-            || self.last_mcp_call.is_some();
+            || self.last_mcp_call.is_some()
+            || has_protocols;
         if !any_worker {
             workers_panel = workers_panel.child(
                 div()
@@ -2341,6 +2345,16 @@ impl SharbhDesktopView {
                         );
                     }
                     workers_panel = workers_panel.child(row);
+                }
+            }
+            if has_protocols {
+                for line in crate::ide::format_protocol_panel_lines(&self.protocol_surface) {
+                    workers_panel = workers_panel.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .child(line),
+                    );
                 }
             }
             if !self.last_mcp_grants.is_empty() {

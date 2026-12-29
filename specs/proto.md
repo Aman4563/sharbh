@@ -2167,6 +2167,17 @@ CI executes every gate below before any commit lands on `main`.
 | `0x0352` | `CMD_CHAT_WORKER_TURN_STOP` | `srxd -> srx-agent` | Interrupts an active turn and reaps child process groups. |
 | `0x0353` | `CMD_CHAT_WORKER_EVENT` | `srx-agent -> srxd` | Emits typed `ChatStreamEvent` frames onto the `"chat"` push topic (`Lane::Relay`). |
 
+### 5.8 Live Protocol Surface Projection RPCs (`0x0360..=0x0362`, [ADR-0035](../adr/0035-protocols.md))
+
+* **Capability and bounds:** Uses `CapFlags::PROTOCOL_WAVE1_V1` inside `0x0355..=0x036F`. `srxd` caps entries at `64` A2A tasks, `128` AG-UI events, and `256` LSP diagnostics.
+* **Security rule:** `srxd` strips invisible and control characters from every text field. `srxd` clamps every A2A task to `TrustRank::UntrustedExternal`.
+
+| Opcode | Name | Direction | Notes |
+| :--- | :--- | :--- | :--- |
+| `0x0360` | `CMD_PROTOCOL_SURFACE_GET` | `surface/cli -> srxd` | Returns `ProtocolSurfaceSnapshotResp` for `srx-tui`, `srx-ui`, `srx-web`, `srx-mobile`, `srx`, and `srx-relay`. |
+| `0x0361` | `CMD_PROTOCOL_SURFACE_INGEST` | `worker/cli -> srxd` | Accepts `ProtocolSurfaceIngestReq` from `srx-agent` (A2A, AG-UI), `srx-index` (LSP), or `srx`. |
+| `0x0362` | `CMD_PROTOCOL_SURFACE_CLEAR_LSP` | `worker/cli -> srxd` | Accepts `ProtocolSurfaceClearLspReq` and removes LSP diagnostics for one URI. |
+
 ---
 
 ## Research Evidence Base

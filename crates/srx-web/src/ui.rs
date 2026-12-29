@@ -2964,6 +2964,21 @@ pub fn render_workspace_page_with_protocols(
     }
 }
 
+/// Renders a strictly read-only 10-foot TV protocol summary badge (empty when no entries exist).
+#[must_use]
+pub fn render_tv_protocol_badge_html(state: &srx_proto::ProtocolSurfaceState) -> String {
+    if state.a2a_tasks.is_empty() && state.ag_ui_events.is_empty() && state.lsp_diags.is_empty() {
+        return String::new();
+    }
+    let clean = srx_proto::ProtocolSurfaceState::sanitized_from(state.clone());
+    format!(
+        "<div class=\"badge\" id=\"tv-protocol-badge\">Protocols: A2A {} · AG-UI {} · LSP {}</div>",
+        clean.a2a_tasks.len(),
+        clean.ag_ui_events.len(),
+        clean.lsp_diags.len()
+    )
+}
+
 /// Renders the read-only 10-foot TV wallboard with a strictly read-only PTC status pill.
 pub fn render_tv_wallboard_with_ptc_trace(
     view: &TvWallboardView<'_>,
@@ -5051,6 +5066,9 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
     posture_badges.push_str(&render_identity_status_badge_html(
         view.egress,
         &tv_identity_view,
+    ));
+    posture_badges.push_str(&render_tv_protocol_badge_html(
+        &view.daemon.protocol_surface,
     ));
     let fams = family_radios("sharbh");
     format!(
@@ -10308,6 +10326,56 @@ mod issue_1291_ui_tests {
         assert!(page_html.contains("UntrustedExternal"));
         assert!(!page_html.contains("<script>alert(1)</script>"));
         assert!(page_html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    }
+
+    #[test]
+    fn tv_protocol_badge_is_empty_by_default_and_readonly_when_populated() {
+        let empty = srx_proto::ProtocolSurfaceState::default();
+        assert!(render_tv_protocol_badge_html(&empty).is_empty());
+
+        let mut state = srx_proto::ProtocolSurfaceState::default();
+        state.apply_a2a_task(srx_proto::A2aTaskSummary {
+            id: "t1".to_owned(),
+            context_id: "c1".to_owned(),
+            status: srx_proto::A2aTaskStatus::Working,
+            trust_rank: srx_proto::TrustRank::UntrustedExternal,
+            summary: "<script>bad</script>".to_owned(),
+        });
+        state.apply_lsp_diag(srx_proto::LspDiagSummary {
+            uri: "file:///a.rs".to_owned(),
+            line: 0,
+            character: 0,
+            severity: 1,
+            code: Some("BIDI".to_owned()),
+            message: "bidi".to_owned(),
+        });
+        let badge = render_tv_protocol_badge_html(&state);
+        assert!(badge.contains("id=\"tv-protocol-badge\""));
+        assert!(badge.contains("A2A 1"));
+        assert!(badge.contains("LSP 1"));
+        assert!(!badge.contains("<form"));
+        assert!(!badge.contains("<button"));
+        assert!(!badge.contains("<input"));
+        assert!(!badge.contains("<script"));
+
+        let board = WorkspacePlanBoard::default();
+        let daemon = DaemonSnapshot {
+            connected: true,
+            protocol_surface: state,
+            ..DaemonSnapshot::default()
+        };
+        let tv_html = render_tv_wallboard(&TvWallboardView {
+            egress: EgressTier::AirgapLocal,
+            workspace_label: "sharbh",
+            active_sessions: 0,
+            plan_board: &board,
+            daemon: &daemon,
+            disconnected_secs: 0,
+            refresh_secs: None,
+            focus_tile: 1,
+            oled_minute_tick: 0,
+        });
+        assert!(tv_html.contains("id=\"tv-protocol-badge\""));
     }
 
     #[test]

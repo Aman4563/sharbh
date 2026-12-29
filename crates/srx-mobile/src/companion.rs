@@ -5020,6 +5020,57 @@ impl SseV2ChunkParser {
     }
 }
 
+/// Maximum byte cap for a serialized mobile protocol surface snapshot (`256 KiB`).
+pub const MAX_MOBILE_PROTOCOL_SURFACE_BYTES: usize = 256 * 1024;
+
+/// Sanitized mobile/tablet projection of [`srx_proto::ProtocolSurfaceState`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MobileProtocolSurfaceState {
+    pub state: srx_proto::ProtocolSurfaceState,
+}
+
+impl MobileProtocolSurfaceState {
+    /// Creates an empty mobile protocol surface projection.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Decodes a bounded `ProtocolSurfaceSnapshotResp` JSON payload and enforces sanitization.
+    pub fn from_snapshot_json(raw: &[u8]) -> Result<Self, MobileError> {
+        if raw.len() > MAX_MOBILE_PROTOCOL_SURFACE_BYTES {
+            return Err(MobileError::DraftTooLarge {
+                bytes: raw.len(),
+                max_bytes: MAX_MOBILE_PROTOCOL_SURFACE_BYTES,
+            });
+        }
+        let resp: srx_proto::ProtocolSurfaceSnapshotResp =
+            serde_json::from_slice(raw).map_err(|e| MobileError::Codec(e.to_string()))?;
+        Ok(Self {
+            state: srx_proto::ProtocolSurfaceState::sanitized_from(resp.state),
+        })
+    }
+
+    /// Returns `true` when at least one A2A task, AG-UI event, or LSP diagnostic is present.
+    #[must_use]
+    pub fn has_entries(&self) -> bool {
+        !self.state.a2a_tasks.is_empty()
+            || !self.state.ag_ui_events.is_empty()
+            || !self.state.lsp_diags.is_empty()
+    }
+
+    /// Formats a compact status line suitable for phone and tablet cards.
+    #[must_use]
+    pub fn summary_line(&self) -> String {
+        format!(
+            "Protocols: a2a={} ag_ui={} lsp={}",
+            self.state.a2a_tasks.len(),
+            self.state.ag_ui_events.len(),
+            self.state.lsp_diags.len()
+        )
+    }
+}
+
 #[cfg(test)]
 mod ide_summary_tests {
     use super::*;
@@ -7011,5 +7062,41 @@ mod sse_and_escape_tests {
         let kpi = usage.kpi_stat_card_widget(crate::widgets::MobileSurfaceForm::Tv10ft);
         assert!(kpi.read_only);
         assert_eq!(kpi.samples, vec![5_000]);
+    }
+
+    #[test]
+    fn protocol_surface_sanitizes_clamps_trust_and_caps_size() -> Result<(), MobileError> {
+        let mut poisoned = srx_proto::ProtocolSurfaceState::default();
+        poisoned.a2a_tasks.push(srx_proto::A2aTaskSummary {
+            id: "t-\u{202e}1".to_owned(),
+            context_id: "c1".to_owned(),
+            status: srx_proto::A2aTaskStatus::Working,
+            trust_rank: srx_proto::TrustRank::OperatorSigned,
+            summary: "ok\x1b[31mmsg".to_owned(),
+        });
+        poisoned.lsp_diags.push(srx_proto::LspDiagSummary {
+            uri: "file:///m.rs".to_owned(),
+            line: 1,
+            character: 0,
+            severity: 99,
+            code: Some("E\n1".to_owned()),
+            message: "diag\u{200b}".to_owned(),
+        });
+        let resp = srx_proto::ProtocolSurfaceSnapshotResp { state: poisoned };
+        let raw = serde_json::to_vec(&resp).map_err(|e| MobileError::Codec(e.to_string()))?;
+        let mobile = MobileProtocolSurfaceState::from_snapshot_json(&raw)?;
+        assert!(mobile.has_entries());
+        assert_eq!(mobile.summary_line(), "Protocols: a2a=1 ag_ui=0 lsp=1");
+        assert_eq!(mobile.state.a2a_tasks[0].id, "t-1");
+        assert_eq!(
+            mobile.state.a2a_tasks[0].trust_rank,
+            srx_proto::TrustRank::UntrustedExternal
+        );
+        assert_eq!(mobile.state.lsp_diags[0].severity, 4);
+        assert_eq!(mobile.state.lsp_diags[0].code.as_deref(), Some("E1"));
+
+        let oversized = vec![b' '; MAX_MOBILE_PROTOCOL_SURFACE_BYTES + 1];
+        assert!(MobileProtocolSurfaceState::from_snapshot_json(&oversized).is_err());
+        Ok(())
     }
 }

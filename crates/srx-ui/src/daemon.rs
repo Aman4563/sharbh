@@ -1616,6 +1616,7 @@ impl DesktopLiveAction {
             Self::VerifyStatus => Some("verify_status".to_owned()),
             Self::RelayStatus => Some("relay_status".to_owned()),
             Self::McpStatus => Some("mcp_status".to_owned()),
+            Self::ProtocolSurfaceGet => Some("protocol_surface".to_owned()),
             _ => None,
         }
     }

@@ -2288,7 +2288,33 @@ impl SharbhDesktopView {
         {
             self.last_mcp_grants = list.grants.into_iter().map(scrub_mcp_grant_dto).collect();
         }
+        if let Ok(DesktopLiveResult::ProtocolSurface(snap)) = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::ProtocolSurfaceGet)
+        {
+            self.protocol_surface = srx_proto::ProtocolSurfaceState::sanitized_from(snap.state);
+        }
         Ok(())
+    }
+
+    /// Queries the live sanitized protocol surface state from `srxd`.
+    pub fn refresh_protocol_surface(
+        &mut self,
+    ) -> Result<srx_proto::ProtocolSurfaceSnapshotResp, SurfaceError> {
+        let mut resp = match self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::ProtocolSurfaceGet)?
+        {
+            DesktopLiveResult::ProtocolSurface(resp) => resp,
+            _ => {
+                return Err(SurfaceError::Platform(
+                    "unexpected daemon response".to_owned(),
+                ));
+            }
+        };
+        resp.state = srx_proto::ProtocolSurfaceState::sanitized_from(resp.state);
+        self.protocol_surface = resp.state.clone();
+        Ok(resp)
     }
 
     /// Queries active per-session MCP tool grants via `srxd` (allowed in TV kiosk mode).
