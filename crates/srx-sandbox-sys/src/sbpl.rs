@@ -92,7 +92,24 @@ fn expand_canonical_variants(
 ///
 /// Keeps `plan/**`, `.git/**`, `.githooks/**`, `.srx/**`, and `.agents/**` read-only
 /// inside the worktree and restricts Mach lookups.
+/// Automatically denies reads and writes under `SRX_ROOM_A_DIR` when set to a safe absolute path.
 pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
+    let mut deny_reads = Vec::new();
+    if let Ok(raw) = std::env::var("SRX_ROOM_A_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && is_safe_abs_subpath(trimmed, false) {
+            deny_reads.push(trimmed.to_owned());
+        }
+    }
+    generate_sbpl_profile_with_deny_reads(cfg, &deny_reads)
+}
+
+/// Generates a minimal default-deny macOS Seatbelt profile with explicit last-match-wins
+/// read/write denials for sensitive directories such as `SRX_ROOM_A_DIR`.
+pub fn generate_sbpl_profile_with_deny_reads(
+    cfg: &SbplConfig,
+    deny_read_paths: &[String],
+) -> String {
     let wt_variants = expand_canonical_variants(&cfg.worktree_root, false, false);
 
     let mut lines = vec![
@@ -246,5 +263,39 @@ pub fn generate_sbpl_profile(cfg: &SbplConfig) -> String {
         }
     }
 
+    // Emit explicit deny-read/write rules LAST so macOS SBPL last-match-wins blocks
+    // Room A access even when a parent directory appears in `read_only_mounts`.
+    for deny_path in deny_read_paths {
+        for variant in expand_canonical_variants(deny_path, false, false) {
+            let escaped = escape_sbpl_string(&variant);
+            lines.push(format!("(deny file-read* (subpath \"{escaped}\"))"));
+            lines.push(format!("(deny file-write* (subpath \"{escaped}\"))"));
+        }
+    }
+
     lines.join("\n")
+}
+
+/// Generates a macOS Seatbelt wrapper profile for Room B agent launches that allows
+/// normal developer tooling while denying kernel reads and writes under `room_a_dir`.
+pub fn generate_room_b_agent_sbpl_profile(room_a_dir: &str) -> Result<String, String> {
+    let trimmed = room_a_dir.trim();
+    if !is_safe_abs_subpath(trimmed, false) {
+        return Err(format!(
+            "Room A deny path '{room_a_dir}' must be a safe non-root absolute path"
+        ));
+    }
+    let variants = expand_canonical_variants(trimmed, false, false);
+    if variants.is_empty() {
+        return Err(format!(
+            "Room A deny path '{room_a_dir}' produced no valid SBPL variants"
+        ));
+    }
+    let mut lines = vec!["(version 1)".to_owned(), "(allow default)".to_owned()];
+    for variant in &variants {
+        let escaped = escape_sbpl_string(variant);
+        lines.push(format!("(deny file-read* (subpath \"{escaped}\"))"));
+        lines.push(format!("(deny file-write* (subpath \"{escaped}\"))"));
+    }
+    Ok(lines.join("\n"))
 }

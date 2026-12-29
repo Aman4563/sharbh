@@ -427,6 +427,23 @@ fn build_tool_command(
     }
 }
 
+pub fn run_tool_exit_code(
+    repo_root: &Path,
+    bin_name: &str,
+    crate_rel: &str,
+    args: &[String],
+) -> Result<u8, String> {
+    let mut cmd = build_tool_command(repo_root, bin_name, crate_rel, args);
+    cmd.stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+    let status = cmd
+        .status()
+        .map_err(|e| format!("Failed to start {bin_name}: {e}"))?;
+    let code = status.code().unwrap_or(1).clamp(0, 255) as u8;
+    Ok(code)
+}
+
 pub fn run_tool(
     repo_root: &Path,
     bin_name: &str,

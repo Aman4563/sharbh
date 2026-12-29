@@ -108,7 +108,7 @@ const CLAUDE_SETTINGS_JSON: &str = r#"{
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
+        "matcher": "Bash|Read|Grep|Glob|Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
@@ -126,7 +126,7 @@ const GEMINI_SETTINGS_JSON: &str = r#"{
   "hooks": {
     "BeforeTool": [
       {
-        "matcher": "^(?:run_shell_command|write_file|replace|edit_file)$",
+        "matcher": "^(?:run_shell_command|read_file|write_file|replace|edit_file)$",
         "hooks": [
           {
             "type": "command",
@@ -145,7 +145,7 @@ const CODEX_HOOKS_JSON: &str = r#"{
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Write|Edit|MultiEdit|apply_patch",
+        "matcher": "Bash|Read|Write|Edit|MultiEdit|apply_patch",
         "hooks": [
           {
             "type": "command",

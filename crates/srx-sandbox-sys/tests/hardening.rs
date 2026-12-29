@@ -741,3 +741,85 @@ fn windows_wfp_blob_worker_and_tcp_proxy_profiles_and_validation_rejections() {
         });
     assert!(validate_windows_egress_policy(&missing_inbound_cap).is_err());
 }
+
+#[test]
+fn sbpl_denies_room_a_reads_last_match_wins_and_blocks_child_read() {
+    use srx_sandbox_sys::{
+        SbplConfig, generate_room_b_agent_sbpl_profile, generate_sbpl_profile_with_deny_reads,
+    };
+
+    let room_a = "/tmp/sharbh-test-room-a-deny";
+    let profile = generate_sbpl_profile_with_deny_reads(
+        &SbplConfig {
+            worktree_root: "/tmp/sharbh-test-room-b".to_owned(),
+            read_only_mounts: vec!["/tmp".to_owned()],
+            writable_dirs: Vec::new(),
+            deny_network: true,
+            allow_loopback_port: None,
+            allow_loopback_bind: false,
+            allow_network_bind: false,
+            allow_network_inbound: false,
+            allow_udp: false,
+            allow_unix_socket_dir: None,
+            allow_metal: false,
+            metal_cache_dir: None,
+        },
+        &[room_a.to_owned()],
+    );
+    let allow_pos = profile
+        .rfind("(allow file-read*")
+        .unwrap_or_else(|| panic!("missing allow file-read* in profile"));
+    let deny_pos = profile
+        .find(&format!("(deny file-read* (subpath \"{room_a}\"))"))
+        .unwrap_or_else(|| panic!("missing deny file-read* for Room A in profile:\n{profile}"));
+    assert!(
+        deny_pos > allow_pos,
+        "Room A deny rule must appear after all allow file-read* rules (last-match-wins)"
+    );
+
+    assert!(generate_room_b_agent_sbpl_profile("").is_err());
+    assert!(generate_room_b_agent_sbpl_profile("/").is_err());
+    assert!(generate_room_b_agent_sbpl_profile("relative/path").is_err());
+    assert!(generate_room_b_agent_sbpl_profile("/tmp/../etc").is_err());
+
+    #[cfg(target_os = "macos")]
+    if std::path::Path::new("/usr/bin/sandbox-exec").is_file() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!("srx-sbpl-room-a-{}-{nanos}", std::process::id()));
+        let denied_dir = base.join("room-a");
+        let ok_dir = base.join("room-b");
+        std::fs::create_dir_all(&denied_dir).unwrap_or_else(|e| panic!("mkdir denied: {e}"));
+        std::fs::create_dir_all(&ok_dir).unwrap_or_else(|e| panic!("mkdir ok: {e}"));
+        let secret = denied_dir.join("secret.txt");
+        let public = ok_dir.join("ok.txt");
+        std::fs::write(&secret, b"room-a-secret").unwrap_or_else(|e| panic!("write secret: {e}"));
+        std::fs::write(&public, b"room-b-ok").unwrap_or_else(|e| panic!("write ok: {e}"));
+
+        let room_b_profile = generate_room_b_agent_sbpl_profile(&denied_dir.to_string_lossy())
+            .unwrap_or_else(|e| panic!("room_b_profile: {e}"));
+        let denied_status = std::process::Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", &room_b_profile, "--", "/bin/cat"])
+            .arg(&secret)
+            .output()
+            .unwrap_or_else(|e| panic!("sandbox-exec denied: {e}"));
+        assert!(
+            !denied_status.status.success(),
+            "Seatbelt must deny reading inside Room A dir"
+        );
+
+        let ok_status = std::process::Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", &room_b_profile, "--", "/bin/cat"])
+            .arg(&public)
+            .output()
+            .unwrap_or_else(|e| panic!("sandbox-exec ok: {e}"));
+        assert!(
+            ok_status.status.success(),
+            "Seatbelt must allow reading outside Room A dir: {}",
+            String::from_utf8_lossy(&ok_status.stderr)
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

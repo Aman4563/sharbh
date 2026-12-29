@@ -229,14 +229,113 @@ pub enum GuardDecision {
     Deny { reason: String },
 }
 
-/// Evaluate best-effort PreToolUse checkout guard.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HookPayload {
+    pub target: Option<PathBuf>,
+    pub command: Option<String>,
+    pub session: Option<String>,
+}
+
+fn normalize_lexical_abs(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn expand_room_a_variants(room_a_dir: &Path) -> Vec<PathBuf> {
+    if !room_a_dir.is_absolute() || room_a_dir.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    let norm = normalize_lexical_abs(room_a_dir);
+    if norm == Path::new("/") || norm.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    let mut variants = vec![norm.clone()];
+    if let Ok(canon) = std::fs::canonicalize(&norm)
+        && canon != norm
+        && canon != Path::new("/")
+    {
+        variants.push(canon);
+    }
+    variants
+}
+
+fn resolve_target_for_room_a(target: &Path) -> Vec<PathBuf> {
+    let mut candidates = vec![normalize_lexical_abs(target)];
+    if let Ok(canon) = std::fs::canonicalize(target) {
+        if !candidates.contains(&canon) {
+            candidates.push(canon);
+        }
+    } else if let Some(parent) = target.parent()
+        && let Some(name) = target.file_name()
+        && let Ok(canon_parent) = std::fs::canonicalize(parent)
+    {
+        let joined = canon_parent.join(name);
+        if !candidates.contains(&joined) {
+            candidates.push(joined);
+        }
+    }
+    candidates
+}
+
+/// Evaluate best-effort PreToolUse checkout and Room A isolation guard.
+/// Denies Room A path or command references first when `room_a_dir` is set.
 /// Never claims fail-closed Cedar security on BYO CLI harnesses.
-pub fn eval_hook_guard(
+pub fn eval_hook_guard_with_room_a(
     repo: &Path,
     target_path: Option<&Path>,
+    command_text: Option<&str>,
     session_id: Option<&str>,
     guard_primary: bool,
+    room_a_dir: Option<&Path>,
 ) -> GuardDecision {
+    if let Some(ra_dir) = room_a_dir {
+        let ra_variants = expand_room_a_variants(ra_dir);
+        if !ra_variants.is_empty() {
+            if let Some(target) = target_path {
+                for cand in resolve_target_for_room_a(target) {
+                    for variant in &ra_variants {
+                        if cand.starts_with(variant) {
+                            return GuardDecision::Deny {
+                                reason: format!(
+                                    "Room B session cannot access SRX_ROOM_A_DIR ({}).",
+                                    variant.display()
+                                ),
+                            };
+                        }
+                    }
+                }
+            }
+            if let Some(cmd) = command_text {
+                if cmd.contains("$SRX_ROOM_A_DIR") || cmd.contains("${SRX_ROOM_A_DIR}") {
+                    return GuardDecision::Deny {
+                        reason: "Room B shell command cannot reference SRX_ROOM_A_DIR."
+                            .to_owned(),
+                    };
+                }
+                for variant in &ra_variants {
+                    let vstr = variant.to_string_lossy();
+                    if !vstr.is_empty() && cmd.contains(vstr.as_ref()) {
+                        return GuardDecision::Deny {
+                            reason: format!(
+                                "Room B shell command cannot reference SRX_ROOM_A_DIR ({vstr})."
+                            ),
+                        };
+                    }
+                }
+            }
+        }
+    }
+
     let Some(target) = target_path else {
         return GuardDecision::Allow;
     };
@@ -275,6 +374,27 @@ pub fn eval_hook_guard(
     GuardDecision::Allow
 }
 
+/// Evaluate best-effort PreToolUse checkout guard.
+/// Never claims fail-closed Cedar security on BYO CLI harnesses.
+pub fn eval_hook_guard(
+    repo: &Path,
+    target_path: Option<&Path>,
+    session_id: Option<&str>,
+    guard_primary: bool,
+) -> GuardDecision {
+    let room_a = env::var_os("SRX_ROOM_A_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    eval_hook_guard_with_room_a(
+        repo,
+        target_path,
+        None,
+        session_id,
+        guard_primary,
+        room_a.as_deref(),
+    )
+}
+
 pub fn format_guard_output(runtime: &str, decision: &GuardDecision) -> (i32, String) {
     match decision {
         GuardDecision::Allow => match runtime {
@@ -305,38 +425,65 @@ pub fn format_guard_output(runtime: &str, decision: &GuardDecision) -> (i32, Str
     }
 }
 
-/// Extract a guard target path and session id from a runtime hook JSON payload.
-pub fn parse_hook_payload(raw: &str) -> (Option<PathBuf>, Option<String>) {
+/// Extract target path, shell command, and session id from a runtime hook JSON payload.
+pub fn parse_hook_payload_full(raw: &str) -> HookPayload {
     let Ok(value) = crate::json::parse_json(raw) else {
-        return (None, None);
+        return HookPayload::default();
     };
     let session = value
         .get_opt_str("sessionId")
         .or_else(|| value.get_opt_str("session_id"))
         .or_else(|| value.get_opt_str("conversation_id"));
-    let target = hook_payload_path(&value).map(PathBuf::from);
-    (target, session)
+    let target = hook_payload_field(
+        &value,
+        &[
+            "path",
+            "Path",
+            "file_path",
+            "filePath",
+            "target",
+            "target_file",
+            "targetFile",
+            "TargetFile",
+            "AbsolutePath",
+            "directory",
+            "SearchPath",
+            "DirectoryPath",
+        ],
+    )
+    .map(PathBuf::from);
+    let command = hook_payload_field(&value, &["command", "CommandLine", "cmd", "command_line"]);
+    HookPayload {
+        target,
+        command,
+        session,
+    }
 }
 
-fn hook_payload_path(value: &crate::json::JsonValue) -> Option<String> {
-    const PATH_KEYS: &[&str] = &[
-        "path",
-        "file_path",
-        "filePath",
-        "target",
-        "target_file",
-        "targetFile",
-    ];
-    for key in PATH_KEYS {
-        if let Some(path) = value.get_opt_str(key) {
-            return Some(path);
+/// Extract a guard target path and session id from a runtime hook JSON payload.
+pub fn parse_hook_payload(raw: &str) -> (Option<PathBuf>, Option<String>) {
+    let parsed = parse_hook_payload_full(raw);
+    (parsed.target, parsed.session)
+}
+
+fn hook_payload_field(value: &crate::json::JsonValue, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(found) = value.get_opt_str(key) {
+            return Some(found);
         }
     }
-    for nest in ["toolInput", "tool_input", "input"] {
+    for nest in [
+        "toolInput",
+        "tool_input",
+        "input",
+        "arguments",
+        "args",
+        "parameters",
+    ] {
         if let Some(inner) = value.get(nest)
-            && let Some(path) = hook_payload_path(inner)
+            && let Some(found) = hook_payload_field(inner, keys)
         {
-            return Some(path);
+            return Some(found);
         }
     }
     None
@@ -1284,5 +1431,108 @@ mod guard_walk_tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hook_payload_and_room_a_guard_block_paths_symlinks_and_commands() {
+        let claude = super::parse_hook_payload_full(
+            r#"{"session_id":"s1","tool_input":{"file_path":"/Volumes/RoomA/opencode/src/index.ts"}}"#,
+        );
+        assert_eq!(claude.session.as_deref(), Some("s1"));
+        assert_eq!(
+            claude.target.as_deref(),
+            Some(std::path::Path::new("/Volumes/RoomA/opencode/src/index.ts"))
+        );
+
+        let agy = super::parse_hook_payload_full(
+            r#"{"conversation_id":"c1","toolInput":{"CommandLine":"cat $SRX_ROOM_A_DIR/manifest.yaml"}}"#,
+        );
+        assert_eq!(agy.session.as_deref(), Some("c1"));
+        assert_eq!(
+            agy.command.as_deref(),
+            Some("cat $SRX_ROOM_A_DIR/manifest.yaml")
+        );
+
+        let codex = super::parse_hook_payload_full(
+            r#"{"arguments":{"cmd":"rg foo /Volumes/RoomA/zed"}}"#,
+        );
+        assert_eq!(codex.command.as_deref(), Some("rg foo /Volumes/RoomA/zed"));
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("srx-guard-room-a-{}-{nanos}", std::process::id()));
+        let room_a = base.join("room-a");
+        let room_b = base.join("room-b");
+        let _ = fs::create_dir_all(&room_a);
+        let _ = fs::create_dir_all(&room_b);
+        let secret = room_a.join("secret.rs");
+        let _ = fs::write(&secret, "secret\n");
+
+        assert!(matches!(
+            super::eval_hook_guard_with_room_a(
+                &room_b,
+                Some(&secret),
+                None,
+                None,
+                false,
+                Some(&room_a)
+            ),
+            super::GuardDecision::Deny { .. }
+        ));
+        assert!(matches!(
+            super::eval_hook_guard_with_room_a(
+                &room_b,
+                None,
+                Some("cat $SRX_ROOM_A_DIR/x"),
+                None,
+                false,
+                Some(&room_a)
+            ),
+            super::GuardDecision::Deny { .. }
+        ));
+        let cmd_abs = format!("grep foo {}", room_a.display());
+        assert!(matches!(
+            super::eval_hook_guard_with_room_a(
+                &room_b,
+                None,
+                Some(&cmd_abs),
+                None,
+                false,
+                Some(&room_a)
+            ),
+            super::GuardDecision::Deny { .. }
+        ));
+        #[cfg(unix)]
+        {
+            let link = room_b.join("sneaky-link");
+            let _ = std::os::unix::fs::symlink(&secret, &link);
+            assert!(matches!(
+                super::eval_hook_guard_with_room_a(
+                    &room_b,
+                    Some(&link),
+                    None,
+                    None,
+                    false,
+                    Some(&room_a)
+                ),
+                super::GuardDecision::Deny { .. }
+            ));
+        }
+        assert_eq!(
+            super::eval_hook_guard_with_room_a(
+                &room_b,
+                Some(&room_b.join("main.rs")),
+                Some("cargo test"),
+                None,
+                false,
+                Some(&room_a)
+            ),
+            super::GuardDecision::Allow
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

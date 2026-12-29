@@ -42,7 +42,10 @@ pub use process::{
     ChildProcessHandle, JailPlan, spawn_confined_process, terminate_process_group,
     validate_windows_batch_args,
 };
-pub use sbpl::{SbplConfig, generate_sbpl_profile};
+pub use sbpl::{
+    SbplConfig, generate_room_b_agent_sbpl_profile, generate_sbpl_profile,
+    generate_sbpl_profile_with_deny_reads,
+};
 pub use wfp::{
     AppContainerCapability, WfpAction, WfpAddrScope, WfpFilterRule, WfpLayer, WfpProtocol,
     WindowsEgressConfig, WindowsEgressPolicy, build_windows_egress_policy,

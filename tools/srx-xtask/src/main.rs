@@ -215,7 +215,10 @@ fn run() -> Result<ExitCode, String> {
             }
         }
         "track" => dispatch::run_tool(&repo_root, "srx-track", "tools/srx-track", rest),
-        "flow" => dispatch::run_tool(&repo_root, "srx-flow", "tools/srx-flow", rest),
+        "flow" => {
+            return dispatch::run_tool_exit_code(&repo_root, "srx-flow", "tools/srx-flow", rest)
+                .map(ExitCode::from);
+        }
         "research" => dispatch::run_tool(&repo_root, "srx-research", "tools/srx-research", rest),
         "dossiers" | "design" => run_design(&repo_root, rest),
         "site" => match rest.first().map(String::as_str) {

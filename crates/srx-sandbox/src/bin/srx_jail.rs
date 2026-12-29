@@ -25,6 +25,7 @@ fn print_help() {
     println!(
         "  srx-jail --worktree <path> [--strict-airgap] [--read-only-mount <path>]... [--writable-dir <path>]... [--allow-loopback-port <port>] [--allow-loopback-bind] [--allow-network-bind] [--allow-network-inbound] [--allow-udp] [--allow-unix-socket-dir <path>] [--restrict-socket-umask] -- <cmd> [args...]"
     );
+    println!("  srx-jail --room-b-wrap [--room-a-deny <path>] -- <cmd> [args...]");
     println!("  srx-jail --probe");
     println!("  srx-jail --version");
     println!("  srx-jail --help");
@@ -42,6 +43,8 @@ struct JailFlags {
     allow_udp: bool,
     allow_unix_socket_dir: Option<String>,
     restrict_socket_umask: bool,
+    room_b_wrap: bool,
+    room_a_deny: Option<String>,
 }
 
 fn parse_jail_flags(flags: &[String]) -> Result<JailFlags, String> {
@@ -56,6 +59,8 @@ fn parse_jail_flags(flags: &[String]) -> Result<JailFlags, String> {
     let mut allow_udp = false;
     let mut allow_unix_socket_dir: Option<String> = None;
     let mut restrict_socket_umask = false;
+    let mut room_b_wrap = false;
+    let mut room_a_deny: Option<String> = None;
 
     let mut i = 0usize;
     while i < flags.len() {
@@ -144,6 +149,20 @@ fn parse_jail_flags(flags: &[String]) -> Result<JailFlags, String> {
                 restrict_socket_umask = true;
                 i += 1;
             }
+            "--room-b-wrap" => {
+                room_b_wrap = true;
+                i += 1;
+            }
+            "--room-a-deny" => {
+                if room_a_deny.is_some() {
+                    return Err("duplicate flag: --room-a-deny".to_owned());
+                }
+                let Some(val) = flags.get(i + 1) else {
+                    return Err("missing value for --room-a-deny".to_owned());
+                };
+                room_a_deny = Some(val.clone());
+                i += 2;
+            }
             other => {
                 return Err(format!("unknown flag '{other}'"));
             }
@@ -162,6 +181,8 @@ fn parse_jail_flags(flags: &[String]) -> Result<JailFlags, String> {
         allow_udp,
         allow_unix_socket_dir,
         restrict_socket_umask,
+        room_b_wrap,
+        room_a_deny,
     })
 }
 
@@ -244,6 +265,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if parsed.room_b_wrap {
+        return run_room_b_wrap(parsed.room_a_deny.as_deref(), &command);
+    }
     if let Err(err) = validate_non_symlink_dir(&parsed.worktree, "--worktree") {
         eprintln!("ERROR: {err}");
         return ExitCode::FAILURE;
@@ -363,9 +387,84 @@ fn main() -> ExitCode {
     }
 }
 
+fn run_room_b_wrap(room_a_deny: Option<&str>, command: &[String]) -> ExitCode {
+    let raw = match room_a_deny
+        .map(str::to_owned)
+        .or_else(|| std::env::var("SRX_ROOM_A_DIR").ok())
+    {
+        Some(v) if !v.trim().is_empty() => v,
+        _ => {
+            eprintln!("ERROR: --room-b-wrap requires --room-a-deny <path> or SRX_ROOM_A_DIR.");
+            return ExitCode::FAILURE;
+        }
+    };
+    let profile = match srx_sandbox_sys::generate_room_b_agent_sbpl_profile(&raw) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("ERROR: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    #[cfg(target_os = "macos")]
+    {
+        if !std::path::Path::new("/usr/bin/sandbox-exec").is_file() {
+            eprintln!("ERROR: /usr/bin/sandbox-exec is unavailable on this host.");
+            return ExitCode::FAILURE;
+        }
+        let status = std::process::Command::new("/usr/bin/sandbox-exec")
+            .arg("-p")
+            .arg(&profile)
+            .arg("--")
+            .arg(&command[0])
+            .args(&command[1..])
+            .stdin(std::process::Stdio::inherit())
+            .stdout(std::process::Stdio::inherit())
+            .stderr(std::process::Stdio::inherit())
+            .status();
+        match status {
+            Ok(s) => s
+                .code()
+                .and_then(|c| u8::try_from(c).ok())
+                .map_or(ExitCode::FAILURE, ExitCode::from),
+            Err(err) => {
+                eprintln!("ERROR: sandbox-exec failed: {err}");
+                ExitCode::FAILURE
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (profile, command);
+        eprintln!("ERROR: --room-b-wrap requires macOS Seatbelt (/usr/bin/sandbox-exec).");
+        ExitCode::FAILURE
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_jail_flags;
+
+    #[test]
+    fn parses_room_b_wrap_and_room_a_deny() -> Result<(), Box<dyn std::error::Error>> {
+        let parsed = parse_jail_flags(&[
+            "--room-b-wrap".to_owned(),
+            "--room-a-deny".to_owned(),
+            "/tmp/room-a".to_owned(),
+        ])?;
+        assert!(parsed.room_b_wrap);
+        assert_eq!(parsed.room_a_deny.as_deref(), Some("/tmp/room-a"));
+        assert!(
+            parse_jail_flags(&[
+                "--room-b-wrap".to_owned(),
+                "--room-a-deny".to_owned(),
+                "/a".to_owned(),
+                "--room-a-deny".to_owned(),
+                "/b".to_owned(),
+            ])
+            .is_err()
+        );
+        Ok(())
+    }
 
     #[test]
     fn parses_allow_loopback_port_and_rejects_zero_or_duplicate()

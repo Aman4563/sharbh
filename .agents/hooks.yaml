@@ -1,6 +1,6 @@
 sharbh-flow:
   PreToolUse:
-    - matcher: "run_command|write_file|edit_file"
+    - matcher: "run_command|read_file|write_file|edit_file"
       hooks:
         - type: command
           command: "srx-flow hook-guard --runtime antigravity"

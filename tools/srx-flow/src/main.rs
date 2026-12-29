@@ -3,8 +3,8 @@ use srx_flow::doors::{
 };
 use srx_flow::fragment::fold_changelog_fragments;
 use srx_flow::guard::{
-    check_commit_env, check_pre_push, check_ref_transaction, eval_hook_guard, format_guard_output,
-    parse_hook_payload, run_doctor_checked,
+    check_commit_env, check_pre_push, check_ref_transaction, eval_hook_guard_with_room_a,
+    format_guard_output, parse_hook_payload_full, run_doctor_checked,
 };
 use srx_flow::issue::{
     CiState, CommentMode, DEFAULT_STALE_CLAIM_HOURS, FetchOptions, ci_status, claim_issue,
@@ -82,7 +82,7 @@ fn print_help() {
         "  srx-flow pr review <n> --event <approve|request-changes|comment> --head-sha <40-hex> (--body <text> | --body-file <path>) [--target-repo <owner/name>] [--repo <path>]"
     );
     println!(
-        "  srx-flow hook-guard [--runtime antigravity|claude|codex|cursor|gemini|grok|generic] [--target <path>] [--session <id>] [--guard-primary] [--repo <path>]"
+        "  srx-flow hook-guard [--runtime antigravity|claude|codex|cursor|gemini|grok|generic] [--target <path>] [--command <text>] [--session <id>] [--guard-primary] [--repo <path>]"
     );
     println!("  srx-flow check-commit [--require-worktree] [--repo <path>]");
     println!("  srx-flow check-push [--repo <path>]");
@@ -421,33 +421,49 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut repo = default_repo()?;
             let mut runtime = "antigravity".to_owned();
             let mut target: Option<PathBuf> = None;
+            let mut command_text: Option<String> = None;
             let mut session: Option<String> = None;
             let mut guard_primary = env::var("SRX_FLOW_GUARD").ok().as_deref() == Some("1");
+            let room_a_dir = env::var_os("SRX_ROOM_A_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from);
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
                     "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
                     "--runtime" => runtime = next_val(args, &mut i, "--runtime")?.to_owned(),
                     "--target" => target = Some(PathBuf::from(next_val(args, &mut i, "--target")?)),
+                    "--command" => {
+                        command_text = Some(next_val(args, &mut i, "--command")?.to_owned());
+                    }
                     "--session" => session = Some(next_val(args, &mut i, "--session")?.to_owned()),
                     "--guard-primary" => guard_primary = true,
                     other => return Err(format!("unknown argument: {other}")),
                 }
                 i += 1;
             }
-            if (target.is_none() || session.is_none())
+            if (target.is_none() || command_text.is_none() || session.is_none())
                 && let Some(payload) = read_hook_stdin_if_piped()?
             {
-                let (parsed_target, parsed_session) = parse_hook_payload(&payload);
+                let parsed = parse_hook_payload_full(&payload);
                 if target.is_none() {
-                    target = parsed_target;
+                    target = parsed.target;
+                }
+                if command_text.is_none() {
+                    command_text = parsed.command;
                 }
                 if session.is_none() {
-                    session = parsed_session;
+                    session = parsed.session;
                 }
             }
-            let decision =
-                eval_hook_guard(&repo, target.as_deref(), session.as_deref(), guard_primary);
+            let decision = eval_hook_guard_with_room_a(
+                &repo,
+                target.as_deref(),
+                command_text.as_deref(),
+                session.as_deref(),
+                guard_primary,
+                room_a_dir.as_deref(),
+            );
             let (code, output) = format_guard_output(&runtime, &decision);
             if !output.is_empty() {
                 if code == 0 || runtime == "grok" || runtime == "cursor" {
