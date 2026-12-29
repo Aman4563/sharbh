@@ -1198,3 +1198,110 @@ fn m3b_batch9_avatar_pin_skeleton_drop_zone_and_markdown() {
     assert_eq!(viewer.scroll_by(10, 2), 3);
     assert_eq!(viewer.visible_lines(2).len(), 2);
 }
+
+#[test]
+fn m3b_batch10_collapsible_meter_tag_command_bar_and_timeline() {
+    use srx_kit::{
+        CollapsibleSectionModel, CommandBarItem, CommandBarModel, GaugeZone, MAX_COLLAPSIBLE_LINES,
+        MAX_TIMELINE_EVENTS, MeterGaugeModel, TagInputModel, TimelineEvent, TimelineFeedModel,
+        ToastSeverity,
+    };
+
+    // CollapsibleSection: line cap, toggle, disabled guard, scrub.
+    let many_lines: Vec<String> = (0..(MAX_COLLAPSIBLE_LINES + 10))
+        .map(|i| format!("L{i}\x1b[31m"))
+        .collect();
+    let mut sec = CollapsibleSectionModel::new(80, "Details\x07", many_lines, false);
+    assert_eq!(sec.summary(), "Details");
+    assert_eq!(sec.lines().len(), MAX_COLLAPSIBLE_LINES);
+    assert_eq!(sec.lines()[0], "L0");
+    assert!(sec.toggle());
+    assert!(sec.is_expanded());
+    let mut sec_dis = sec.with_disabled(true);
+    assert!(!sec_dis.toggle());
+
+    // MeterGauge: min/max normalize, threshold clamp (18ea7fb), u128 ratio safety, zones.
+    let mut gauge = MeterGaugeModel::new(81, "VRAM", 100, 0, 150)
+        .with_unit("%")
+        .with_thresholds(-50, 200, -10);
+    assert_eq!(gauge.min(), 0);
+    assert_eq!(gauge.max(), 100);
+    assert_eq!(gauge.value(), 100);
+    assert_eq!(gauge.low(), Some(0));
+    assert_eq!(gauge.high(), Some(100));
+    assert_eq!(gauge.optimum(), Some(0));
+    gauge.set_value(20);
+    assert_eq!(gauge.ratio_bps(), 2_000);
+    let zoned = MeterGaugeModel::new(82, "Temp", 0, 100, 90).with_thresholds(50, 85, 25);
+    assert_eq!(zoned.zone(), GaugeZone::Critical);
+    assert_eq!(zoned.zone().tag(), "[CRIT]");
+    let high_opt = MeterGaugeModel::new(83, "Score", 0, 100, 90).with_thresholds(40, 80, 95);
+    assert_eq!(high_opt.zone(), GaugeZone::Optimum);
+    let wide = MeterGaugeModel::new(84, "Wide", i64::MIN, i64::MAX, i64::MAX);
+    assert_eq!(wide.ratio_bps(), 10_000);
+
+    // TagInput: live draft scrub (18ea7fb), case-insensitive dedup, disabled guard.
+    let mut tags = TagInputModel::new(
+        85,
+        "Tags",
+        vec!["MCP".to_owned(), "mcp".to_owned(), "  ".to_owned()],
+    );
+    assert_eq!(tags.tags(), &["MCP".to_owned()]);
+    tags.set_draft("rust\x1b[32m");
+    assert_eq!(tags.draft(), "rust");
+    assert!(tags.commit_draft());
+    assert_eq!(tags.tags(), &["MCP".to_owned(), "rust".to_owned()]);
+    assert!(!tags.try_push_tag("RUST"));
+    assert!(tags.remove_last());
+    let mut tags_dis = tags.with_disabled(true);
+    tags_dis.set_draft("blocked");
+    assert!(!tags_dis.commit_draft());
+    assert!(!tags_dis.remove_last());
+
+    // CommandBar: skip separator/disabled, toggle state, disabled focus guard (18ea7fb).
+    let mut bar = CommandBarModel::new(
+        86,
+        "Bar",
+        vec![
+            CommandBarItem::separator(1),
+            CommandBarItem::button(2, "Disabled").with_disabled(true),
+            CommandBarItem::toggle(3, "Wrap", false),
+            CommandBarItem::separator(4),
+            CommandBarItem::button(5, "Save").with_shortcut("Cmd+S"),
+        ],
+    );
+    bar.set_focused(true);
+    assert_eq!(bar.active_index(), 2);
+    assert!(bar.is_item_focused(2));
+    assert!(!bar.is_item_focused(1));
+    assert_eq!(bar.activate_active(), Some(3));
+    assert_eq!(bar.items()[2].format_chip(), "[x] Wrap");
+    assert!(bar.move_active(1));
+    assert_eq!(bar.active_index(), 4);
+    assert!(!bar.move_active(1));
+    assert_eq!(bar.items()[4].format_chip(), "[Save] (Cmd+S)");
+
+    // TimelineFeed: O(1) eviction shifts active index (18ea7fb).
+    let mut feed = TimelineFeedModel::new(87, "Feed", Vec::new());
+    for i in 0..MAX_TIMELINE_EVENTS {
+        feed.push_event(TimelineEvent::new(
+            i as u64,
+            ToastSeverity::Info,
+            "00:00",
+            "sys",
+            format!("ev-{i}\x1b[33m"),
+        ));
+    }
+    assert!(feed.move_active(5));
+    assert_eq!(feed.active_index(), 5);
+    feed.push_event(TimelineEvent::new(
+        999,
+        ToastSeverity::Pass,
+        "00:01",
+        "sys",
+        "newest",
+    ));
+    assert_eq!(feed.events().len(), MAX_TIMELINE_EVENTS);
+    assert_eq!(feed.active_index(), 4);
+    assert_eq!(feed.events()[0].summary, "ev-1");
+}

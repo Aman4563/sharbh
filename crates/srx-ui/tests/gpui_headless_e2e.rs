@@ -4822,7 +4822,10 @@ fn wave18_session_bar_stage_export_inline_rename_and_kiosk_headless_e2e() {
     assert!(vcx.debug_bounds("thread-oc-rename-bar").is_none());
 
     // 3. Open and Cancel closes composer.
-    let rename_btn = must_some(vcx.debug_bounds("thread-oc-rename"), "thread-oc-rename reopen");
+    let rename_btn = must_some(
+        vcx.debug_bounds("thread-oc-rename"),
+        "thread-oc-rename reopen",
+    );
     vcx.simulate_click(bounds_center(rename_btn), Modifiers::none());
     vcx.run_until_parked();
     assert!(vcx.refresh().is_ok());
@@ -5055,4 +5058,103 @@ fn workbench_wave7_dynamic_type_200pct_reading_col_760px_and_paste_matrix() {
         .sanitize_clipboard_mime(Some("Result<Vec<T>, E>"), Some("<b>ignored</b>"))
         .unwrap_or_else(|e| panic!("mixed mime: {e}"));
     assert_eq!(mixed.text, "Result<Vec<T>, E>");
+}
+
+#[test]
+fn prangri_m3b_batch10_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // Editor: CommandBar
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card editor");
+    let bar = must_some(
+        vcx.debug_bounds("command-bar:editor-quick-actions"),
+        "command-bar:editor-quick-actions",
+    );
+    assert_non_zero_bounds(bar, "command-bar:editor-quick-actions");
+    assert_horiz_contained(bar, card, "command-bar:editor-quick-actions");
+
+    // Appearance: CollapsibleSection
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card appearance",
+    );
+    let col = must_some(
+        vcx.debug_bounds("collapsible-section:appearance-token-notes"),
+        "collapsible-section:appearance-token-notes",
+    );
+    assert_non_zero_bounds(col, "collapsible-section:appearance-token-notes");
+    assert_horiz_contained(col, card, "collapsible-section:appearance-token-notes");
+
+    // Plugins: TagInput
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card plugins");
+    let tags = must_some(
+        vcx.debug_bounds("tag-input:plugins-capability-tags"),
+        "tag-input:plugins-capability-tags",
+    );
+    assert_non_zero_bounds(tags, "tag-input:plugins-capability-tags");
+    assert_horiz_contained(tags, card, "tag-input:plugins-capability-tags");
+
+    // Diagnostics: MeterGauge
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let gauge = must_some(
+        vcx.debug_bounds("meter-gauge:diagnostics-vram-gauge"),
+        "meter-gauge:diagnostics-vram-gauge",
+    );
+    assert_non_zero_bounds(gauge, "meter-gauge:diagnostics-vram-gauge");
+    assert_horiz_contained(gauge, card, "meter-gauge:diagnostics-vram-gauge");
+
+    // Report: TimelineFeed
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card report");
+    let feed = must_some(
+        vcx.debug_bounds("timeline-feed:report-audit-timeline"),
+        "timeline-feed:report-audit-timeline",
+    );
+    assert_non_zero_bounds(feed, "timeline-feed:report-audit-timeline");
+    assert_horiz_contained(feed, card, "timeline-feed:report-audit-timeline");
 }

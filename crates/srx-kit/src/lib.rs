@@ -22,6 +22,8 @@ pub mod catalog_batch8;
 pub mod catalog_batch8_composites;
 pub mod catalog_batch9;
 pub mod catalog_batch9_composites;
+pub mod catalog_batch10;
+pub mod catalog_batch10_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -154,6 +156,16 @@ pub use catalog_batch9_composites::{
     DropRejectReason, DroppedFile, FileDropZoneModel, MAX_DROP_EXTENSIONS, MAX_DROP_FILES,
     MAX_DROP_NAME_BYTES, MAX_MARKDOWN_LINE_BYTES, MAX_MARKDOWN_LINES, MarkdownBlockKind,
     MarkdownLine, MarkdownViewerModel, format_size_bytes, parse_markdown_lines,
+};
+pub use catalog_batch10::{
+    CollapsibleSectionModel, GaugeZone, MAX_COLLAPSIBLE_LINES, MAX_COLLAPSIBLE_TEXT_BYTES,
+    MAX_METER_LABEL_BYTES, MAX_METER_UNIT_BYTES, MAX_TAG_BYTES, MAX_TAG_ITEMS, MAX_TAG_LABEL_BYTES,
+    MeterGaugeModel, TagInputModel,
+};
+pub use catalog_batch10_composites::{
+    CommandBarItem, CommandBarItemKind, CommandBarModel, MAX_COMMAND_BAR_ITEMS,
+    MAX_COMMAND_LABEL_BYTES, MAX_TIMELINE_EVENTS, MAX_TIMELINE_TEXT_BYTES, TimelineEvent,
+    TimelineFeedModel,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

@@ -512,4 +512,50 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
 
     let md = MarkdownViewerModel::new(50, "Brief", "# Heading\n- bullet");
     let _ = render_markdown_viewer("test-md", &md, 4, &style);
+
+    use srx_kit::{
+        CollapsibleSectionModel, CommandBarItem, CommandBarModel, MeterGaugeModel, TagInputModel,
+        TimelineEvent, TimelineFeedModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_collapsible_section, render_command_bar, render_meter_gauge, render_tag_input,
+        render_timeline_feed,
+    };
+
+    let col_open = CollapsibleSectionModel::new(51, "Notes", vec!["line".to_owned()], true);
+    let _ = render_collapsible_section("test-col-open", &col_open, &style);
+    let col_shut = CollapsibleSectionModel::new(52, "Notes", vec!["line".to_owned()], false);
+    let _ = render_collapsible_section("test-col-shut", &col_shut, &style);
+
+    let gauge = MeterGaugeModel::new(53, "VRAM", 0, 100, 62)
+        .with_unit("%")
+        .with_thresholds(50, 85, 25);
+    let _ = render_meter_gauge("test-gauge", &gauge, &style);
+
+    let tags = TagInputModel::new(54, "Tags", vec!["mcp".to_owned()]);
+    let _ = render_tag_input("test-tags", &tags, &style);
+
+    let bar = CommandBarModel::new(
+        55,
+        "Bar",
+        vec![
+            CommandBarItem::button(1, "A"),
+            CommandBarItem::toggle(2, "B", true),
+            CommandBarItem::button(3, "C"),
+        ],
+    );
+    let _ = render_command_bar("test-bar", &bar, 2, &style);
+
+    let feed = TimelineFeedModel::new(
+        56,
+        "Feed",
+        vec![TimelineEvent::new(
+            1,
+            ToastSeverity::Info,
+            "12:00",
+            "sys",
+            "ok",
+        )],
+    );
+    let _ = render_timeline_feed("test-feed", &feed, 4, &style);
 }

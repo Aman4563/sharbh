@@ -701,6 +701,25 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let bar = srx_kit::CommandBarModel::new(
+                            48,
+                            "Editor Quick Actions",
+                            vec![
+                                srx_kit::CommandBarItem::button(1, "Format").with_shortcut("Cmd+S"),
+                                srx_kit::CommandBarItem::toggle(2, "Wrap", true),
+                                srx_kit::CommandBarItem::separator(3),
+                                srx_kit::CommandBarItem::button(4, "Save"),
+                                srx_kit::CommandBarItem::button(5, "Publish").with_disabled(true),
+                            ],
+                        );
+                        crate::gpui::widgets::render_command_bar_div(
+                            "editor-quick-actions",
+                            &bar,
+                            4,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Agent => div()
@@ -2058,6 +2077,22 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let notes = srx_kit::CollapsibleSectionModel::new(
+                            49,
+                            "Token Notes",
+                            vec![
+                                "Tokens stay synchronized with brand/tokens.toml.".to_owned(),
+                                "WCAG contrast floors remain enforced offline.".to_owned(),
+                            ],
+                            true,
+                        );
+                        crate::gpui::widgets::render_collapsible_section_div(
+                            "appearance-token-notes",
+                            &notes,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Pairing => {
@@ -2471,6 +2506,19 @@ pub fn render_settings(
                         crate::gpui::widgets::render_rating_control_div(
                             "plugins-trust-score",
                             &trust_rating,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let tags = srx_kit::TagInputModel::new(
+                            50,
+                            "Capability Tags",
+                            vec!["mcp".to_owned(), "sandbox".to_owned()],
+                        )
+                        .with_disabled(kiosk);
+                        crate::gpui::widgets::render_tag_input_div(
+                            "plugins-capability-tags",
+                            &tags,
                             &ctrl_style,
                         )
                     }))
@@ -3307,6 +3355,16 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let gauge = srx_kit::MeterGaugeModel::new(51, "VRAM Headroom", 0, 100, 62)
+                            .with_unit("%")
+                            .with_thresholds(50, 85, 25);
+                        crate::gpui::widgets::render_meter_gauge_div(
+                            "diagnostics-vram-gauge",
+                            &gauge,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .flex()
@@ -3505,6 +3563,34 @@ pub fn render_settings(
                         crate::gpui::widgets::render_notification_center_div(
                             "report-alerts-inbox",
                             &inbox,
+                            4,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let feed = srx_kit::TimelineFeedModel::new(
+                            52,
+                            "Audit Timeline",
+                            vec![
+                                srx_kit::TimelineEvent::new(
+                                    1,
+                                    srx_kit::ToastSeverity::Pass,
+                                    "12:00",
+                                    "gate",
+                                    "K-INV-15 wall check passed.",
+                                ),
+                                srx_kit::TimelineEvent::new(
+                                    2,
+                                    srx_kit::ToastSeverity::Info,
+                                    "12:01",
+                                    "ui",
+                                    "68/68 catalog parity active.",
+                                ),
+                            ],
+                        );
+                        crate::gpui::widgets::render_timeline_feed_div(
+                            "report-audit-timeline",
+                            &feed,
                             4,
                             &ctrl_style,
                         )
