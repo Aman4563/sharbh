@@ -1221,3 +1221,114 @@ async fn wave5a_live_proxy_grammar_and_midstream_errors() {
     assert_eq!(r_json["text"]["format"]["schema"]["type"], "object");
     assert!(captured[1].contains("\"responseSchema\""));
 }
+
+#[tokio::test]
+async fn wave6j_live_http_sends_byte_identical_messages_and_tools_prefix() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("local_addr: {e}"));
+
+    let server = tokio::spawn(async move {
+        let mut bodies = Vec::new();
+        for _ in 0..2 {
+            let (mut sock, _) = listener
+                .accept()
+                .await
+                .unwrap_or_else(|e| panic!("accept: {e}"));
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = sock
+                    .read(&mut buf)
+                    .await
+                    .unwrap_or_else(|e| panic!("read: {e}"));
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&raw);
+                if let Some((hdrs, body)) = text.split_once("\r\n\r\n") {
+                    let cl = hdrs
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            k.eq_ignore_ascii_case("content-length")
+                                .then(|| v.trim().parse::<usize>().ok())?
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= cl {
+                        bodies.push(body[..cl].to_owned());
+                        break;
+                    }
+                }
+            }
+            let resp_body = r#"{"choices":[{"message":{"content":"pong"}}],"usage":{"prompt_tokens":10,"completion_tokens":2}}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                resp_body.len()
+            );
+            sock.write_all(resp.as_bytes())
+                .await
+                .unwrap_or_else(|e| panic!("write: {e}"));
+        }
+        bodies
+    });
+
+    let messages_raw = r#"[ { "content": "caf\u00e9   keep", "role": "user" } ]"#;
+    let tools_raw = r#"[ { "name": "read_file", "temp": 0.00 } ]"#;
+    let extras = srx_llm::LlmRequestExtras {
+        tools_json: Some(tools_raw.to_owned()),
+        ..srx_llm::LlmRequestExtras::default()
+    };
+    let mut req = sample_req("qwen3-coder");
+    req.messages_json = messages_raw.to_owned();
+    req.prefix_hash = BlobDigest(ContentDigest([0x55u8; 32]));
+
+    let base_url = format!("http://{addr}");
+    let llama = HyperLocalClient::new(
+        base_url.clone(),
+        EngineKind::LlamaServer,
+        None,
+        None,
+        None,
+        1,
+    )
+    .unwrap_or_else(|e| panic!("llama client: {e}"))
+    .with_default_extras(extras.clone());
+    let (llama_text, _) = llama
+        .complete(&AccountHandle("local".to_owned()), req.clone())
+        .await
+        .unwrap_or_else(|e| panic!("llama complete: {e}"));
+    assert_eq!(llama_text, "pong");
+
+    let mut proxy_req = req;
+    proxy_req.upstream_host = Some("api.openai.com".to_owned());
+    proxy_req.upstream_scheme = Some("https".to_owned());
+    proxy_req.declassification_receipt_b64 = Some("receipt-ok".to_owned());
+    let proxy = HyperLocalClient::new(base_url, EngineKind::Proxy, None, None, None, 0)
+        .unwrap_or_else(|e| panic!("proxy client: {e}"))
+        .with_default_extras(extras);
+    let (proxy_text, _) = proxy
+        .complete(&AccountHandle("acct-1".to_owned()), proxy_req)
+        .await
+        .unwrap_or_else(|e| panic!("proxy complete: {e}"));
+    assert_eq!(proxy_text, "pong");
+
+    let bodies = server.await.unwrap_or_else(|e| panic!("server join: {e}"));
+    assert_eq!(bodies.len(), 2);
+    assert!(bodies[0].contains(messages_raw));
+    assert!(bodies[0].contains(tools_raw));
+    let llama_json: serde_json::Value =
+        serde_json::from_str(&bodies[0]).unwrap_or_else(|e| panic!("llama json: {e}"));
+    assert_eq!(llama_json["id_slot"], 1);
+    assert_eq!(llama_json["model"], "qwen3-coder");
+
+    assert!(bodies[1].contains(messages_raw));
+    assert!(bodies[1].contains(tools_raw));
+    let proxy_json: serde_json::Value =
+        serde_json::from_str(&bodies[1]).unwrap_or_else(|e| panic!("proxy json: {e}"));
+    assert_eq!(proxy_json["prompt_cache_key"], "55".repeat(32));
+}

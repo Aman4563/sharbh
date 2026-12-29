@@ -915,10 +915,11 @@ impl HyperLocalClient {
             return crate::sse::build_provider_request_body_ext(proto, req, extras, stream)
                 .map(String::into_bytes);
         }
-        let messages: serde_json::Value =
-            serde_json::from_str(&req.messages_json).map_err(|e| LlmError::TransportFailed {
+        serde_json::from_str::<serde::de::IgnoredAny>(&req.messages_json).map_err(|e| {
+            LlmError::TransportFailed {
                 detail: format!("invalid messages_json: {e}"),
-            })?;
+            }
+        })?;
         let model = self.active_model.as_deref().unwrap_or(&req.model_id);
         reject_control_chars(model, "model")?;
         if model.trim().is_empty() {
@@ -926,14 +927,16 @@ impl HyperLocalClient {
                 detail: "model must not be empty".to_owned(),
             });
         }
+        let valid_tools_raw = extras
+            .tools_json
+            .as_deref()
+            .filter(|raw| serde_json::from_str::<serde::de::IgnoredAny>(raw).is_ok());
         let mut obj = serde_json::Map::new();
         obj.insert("model".to_owned(), serde_json::json!(model));
-        obj.insert("messages".to_owned(), messages);
+        obj.insert("messages".to_owned(), serde_json::Value::Null);
         obj.insert("stream".to_owned(), serde_json::json!(stream));
-        if let Some(ref tools_raw) = extras.tools_json
-            && let Ok(tools_val) = serde_json::from_str::<serde_json::Value>(tools_raw)
-        {
-            obj.insert("tools".to_owned(), tools_val);
+        if valid_tools_raw.is_some() {
+            obj.insert("tools".to_owned(), serde_json::Value::Null);
         }
         if let Some(ref choice) = extras.tool_choice {
             obj.insert("tool_choice".to_owned(), serde_json::json!(choice));
@@ -1062,9 +1065,15 @@ impl HyperLocalClient {
                 }
             }
         }
-        serde_json::to_vec(&obj).map_err(|e| LlmError::TransportFailed {
+        let control_json = serde_json::to_string(&obj).map_err(|e| LlmError::TransportFailed {
             detail: format!("encode request body: {e}"),
-        })
+        })?;
+        let mut splices: Vec<(&str, &str)> = Vec::with_capacity(2);
+        splices.push(("messages", req.messages_json.as_str()));
+        if let Some(tools_raw) = valid_tools_raw {
+            splices.push(("tools", tools_raw));
+        }
+        crate::sse::splice_json_object_fields(&control_json, &splices).map(String::into_bytes)
     }
 
     fn build_chat_body(&self, req: &LlmRequest, stream: bool) -> Result<Vec<u8>, LlmError> {
@@ -2048,5 +2057,73 @@ mod batch4_extras_tests {
         });
         assert!(tracker.is_committed());
         assert_eq!(tracker.emitted_output_bytes(), 5);
+    }
+
+    #[test]
+    fn hyper_client_build_chat_body_preserves_messages_and_tools_bytes_for_llama_and_proxy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let messages_raw = r#"[ { "content": "caf\u00e9   raw", "role": "user" } ]"#;
+        let tools_raw = r#"[ { "name": "grep", "temp": 0.00 } ]"#;
+        let extras = crate::LlmRequestExtras {
+            tools_json: Some(tools_raw.to_owned()),
+            ..crate::LlmRequestExtras::default()
+        };
+        let req = LlmRequest {
+            session: srx_proto::SessionId([1u8; 16]),
+            idempotency_key: srx_proto::IdempotencyKey([2u8; 16]),
+            prefix_hash: srx_proto::BlobDigest(srx_proto::ContentDigest([0xabu8; 32])),
+            model_id: "qwen3-coder".to_owned(),
+            intent: crate::ModelIntent::Standard,
+            cache_retention: crate::CacheRetention::Default,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 64,
+            messages_json: messages_raw.to_owned(),
+            declassification_receipt_b64: None,
+            upstream_host: None,
+            upstream_scheme: None,
+            upstream_path: None,
+            wire_protocol: None,
+            trace_ctx: None,
+        };
+
+        let llama = HyperLocalClient::new(
+            "http://127.0.0.1:18080".to_owned(),
+            EngineKind::LlamaServer,
+            None,
+            None,
+            None,
+            1,
+        )?;
+        let llama_body =
+            String::from_utf8(llama.build_chat_body_with_extras(&req, &extras, false)?)?;
+        assert!(llama_body.contains(messages_raw));
+        assert!(llama_body.contains(tools_raw));
+        let llama_json: serde_json::Value = serde_json::from_str(&llama_body)?;
+        assert_eq!(llama_json["id_slot"], 1);
+        let llama_keys: Vec<&str> = llama_json
+            .as_object()
+            .ok_or("expected object")?
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let mut sorted_llama = llama_keys.clone();
+        sorted_llama.sort_unstable();
+        assert_eq!(llama_keys, sorted_llama);
+
+        let proxy = HyperLocalClient::new(
+            "http://127.0.0.1:18081".to_owned(),
+            EngineKind::Proxy,
+            None,
+            None,
+            None,
+            0,
+        )?;
+        let proxy_body =
+            String::from_utf8(proxy.build_chat_body_with_extras(&req, &extras, false)?)?;
+        assert!(proxy_body.contains(messages_raw));
+        assert!(proxy_body.contains(tools_raw));
+        let proxy_json: serde_json::Value = serde_json::from_str(&proxy_body)?;
+        assert_eq!(proxy_json["prompt_cache_key"], "ab".repeat(32));
+        Ok(())
     }
 }

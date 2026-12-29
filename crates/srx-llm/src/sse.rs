@@ -181,22 +181,36 @@ impl SseParser {
         let mut events = Vec::new();
         for &b in input {
             if b == b'\n' {
-                let raw_buf = std::mem::take(&mut self.line_buf);
-                let raw_line = if raw_buf.last() == Some(&b'\r') {
-                    &raw_buf[..raw_buf.len() - 1]
-                } else {
-                    &raw_buf[..]
-                };
-                let line =
-                    std::str::from_utf8(raw_line).map_err(|_| LlmError::TransportFailed {
-                        detail: "SSE line is not valid UTF-8".to_owned(),
-                    })?;
-                if line.is_empty() {
-                    if let Some(ev) = self.flush_event() {
-                        events.push(ev);
+                let res = {
+                    let raw_line = if self.line_buf.last() == Some(&b'\r') {
+                        &self.line_buf[..self.line_buf.len() - 1]
+                    } else {
+                        &self.line_buf[..]
+                    };
+                    let line =
+                        std::str::from_utf8(raw_line).map_err(|_| LlmError::TransportFailed {
+                            detail: "SSE line is not valid UTF-8".to_owned(),
+                        })?;
+                    if line.is_empty() {
+                        Ok(true)
+                    } else if !line.starts_with(':') {
+                        process_sse_field_line(
+                            &mut self.current_event,
+                            &mut self.data_lines,
+                            &mut self.buffered_bytes,
+                            line,
+                        )
+                        .map(|()| false)
+                    } else {
+                        Ok(false)
                     }
-                } else if !line.starts_with(':') {
-                    self.process_field_line(line)?;
+                };
+                self.line_buf.clear();
+                if self.line_buf.capacity() > crate::http::STREAM_BUF_KEEP_BYTES {
+                    self.line_buf.shrink_to(crate::http::STREAM_BUF_KEEP_BYTES);
+                }
+                if res? && let Some(ev) = self.flush_event() {
+                    events.push(ev);
                 }
             } else {
                 if self.line_buf.len() >= MAX_SSE_EVENT_BYTES {
@@ -213,52 +227,34 @@ impl SseParser {
     /// Flushes any trailing buffered event at end-of-stream.
     pub fn finish(&mut self) -> Result<Option<SseEvent>, LlmError> {
         if !self.line_buf.is_empty() {
-            let raw_buf = std::mem::take(&mut self.line_buf);
-            let raw_line = if raw_buf.last() == Some(&b'\r') {
-                &raw_buf[..raw_buf.len() - 1]
-            } else {
-                &raw_buf[..]
+            let res = {
+                let raw_line = if self.line_buf.last() == Some(&b'\r') {
+                    &self.line_buf[..self.line_buf.len() - 1]
+                } else {
+                    &self.line_buf[..]
+                };
+                let line =
+                    std::str::from_utf8(raw_line).map_err(|_| LlmError::TransportFailed {
+                        detail: "trailing SSE line is not valid UTF-8".to_owned(),
+                    })?;
+                if !line.is_empty() && !line.starts_with(':') {
+                    process_sse_field_line(
+                        &mut self.current_event,
+                        &mut self.data_lines,
+                        &mut self.buffered_bytes,
+                        line,
+                    )
+                } else {
+                    Ok(())
+                }
             };
-            let line = std::str::from_utf8(raw_line).map_err(|_| LlmError::TransportFailed {
-                detail: "trailing SSE line is not valid UTF-8".to_owned(),
-            })?;
-            if !line.is_empty() && !line.starts_with(':') {
-                self.process_field_line(line)?;
+            self.line_buf.clear();
+            if self.line_buf.capacity() > crate::http::STREAM_BUF_KEEP_BYTES {
+                self.line_buf.shrink_to(crate::http::STREAM_BUF_KEEP_BYTES);
             }
+            res?;
         }
         Ok(self.flush_event())
-    }
-
-    fn process_field_line(&mut self, line: &str) -> Result<(), LlmError> {
-        let (field, raw_val) = match line.split_once(':') {
-            Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
-            None => (line, ""),
-        };
-        let next_bytes = self
-            .buffered_bytes
-            .saturating_add(raw_val.len().saturating_add(1));
-        if next_bytes > MAX_SSE_EVENT_BYTES {
-            return Err(LlmError::TransportFailed {
-                detail: "SSE event exceeded maximum size".to_owned(),
-            });
-        }
-        match field {
-            "event" => {
-                self.buffered_bytes = next_bytes;
-                self.current_event = Some(raw_val.to_owned());
-            }
-            "data" => {
-                if self.data_lines.len() >= MAX_SSE_DATA_LINES {
-                    return Err(LlmError::TransportFailed {
-                        detail: "SSE event exceeded maximum data lines".to_owned(),
-                    });
-                }
-                self.buffered_bytes = next_bytes;
-                self.data_lines.push(raw_val.to_owned());
-            }
-            _ => {}
-        }
-        Ok(())
     }
 
     fn flush_event(&mut self) -> Option<SseEvent> {
@@ -271,6 +267,41 @@ impl SseParser {
         self.buffered_bytes = 0;
         Some(SseEvent { event, data })
     }
+}
+
+fn process_sse_field_line(
+    current_event: &mut Option<String>,
+    data_lines: &mut Vec<String>,
+    buffered_bytes: &mut usize,
+    line: &str,
+) -> Result<(), LlmError> {
+    let (field, raw_val) = match line.split_once(':') {
+        Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
+        None => (line, ""),
+    };
+    let next_bytes = buffered_bytes.saturating_add(raw_val.len().saturating_add(1));
+    if next_bytes > MAX_SSE_EVENT_BYTES {
+        return Err(LlmError::TransportFailed {
+            detail: "SSE event exceeded maximum size".to_owned(),
+        });
+    }
+    match field {
+        "event" => {
+            *buffered_bytes = next_bytes;
+            *current_event = Some(raw_val.to_owned());
+        }
+        "data" => {
+            if data_lines.len() >= MAX_SSE_DATA_LINES {
+                return Err(LlmError::TransportFailed {
+                    detail: "SSE event exceeded maximum data lines".to_owned(),
+                });
+            }
+            *buffered_bytes = next_bytes;
+            data_lines.push(raw_val.to_owned());
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Merges a streaming [`LlmUsage`] delta into an accumulator without clobbering prior counts.
@@ -345,16 +376,7 @@ pub fn build_provider_request_body_ext(
     for att in &extras.attachments {
         att.validate()?;
     }
-    let parsed_tools: Option<serde_json::Value> = extras
-        .tools_json
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| {
-            serde_json::from_str::<serde_json::Value>(s).map_err(|e| LlmError::TransportFailed {
-                detail: format!("invalid tools_json: {e}"),
-            })
-        })
-        .transpose()?;
+    let raw_tools = validate_tools_raw(extras.tools_json.as_deref())?;
     let use_cache = req.cache_retention != crate::CacheRetention::None;
     match protocol {
         WireProtocol::SrxLoopback => {
@@ -364,25 +386,35 @@ pub fn build_provider_request_body_ext(
         }
         WireProtocol::OpenAiChat => {
             validate_provider_model_id(&req.model_id)?;
-            let mut messages = parse_messages_value(&req.messages_json);
-            if !extras.attachments.is_empty()
-                && let Some(arr) = messages.as_array_mut()
-                && let Some(last_obj) = find_last_user_obj_mut(arr)
-            {
-                let mut parts = content_to_parts_vec(last_obj.get("content"), "text");
-                for att in &extras.attachments {
-                    parts.push(serde_json::json!({
-                        "type": "image_url",
-                        "image_url": {
-                            "url": format!("data:{};base64,{}", att.media_type, att.base64_data)
-                        }
-                    }));
+            let raw_messages = if extras.attachments.is_empty() {
+                validated_raw_json_array(&req.messages_json)
+            } else {
+                None
+            };
+            let messages_val = if raw_messages.is_some() {
+                serde_json::Value::Null
+            } else {
+                let mut messages = parse_messages_value(&req.messages_json);
+                if !extras.attachments.is_empty()
+                    && let Some(arr) = messages.as_array_mut()
+                    && let Some(last_obj) = find_last_user_obj_mut(arr)
+                {
+                    let mut parts = content_to_parts_vec(last_obj.get("content"), "text");
+                    for att in &extras.attachments {
+                        parts.push(serde_json::json!({
+                            "type": "image_url",
+                            "image_url": {
+                                "url": format!("data:{};base64,{}", att.media_type, att.base64_data)
+                            }
+                        }));
+                    }
+                    last_obj.insert("content".to_owned(), serde_json::Value::Array(parts));
                 }
-                last_obj.insert("content".to_owned(), serde_json::Value::Array(parts));
-            }
+                messages
+            };
             let mut body = serde_json::json!({
                 "model": req.model_id,
-                "messages": messages,
+                "messages": messages_val,
                 "max_tokens": req.max_output_tokens,
                 "stream": stream,
             });
@@ -399,8 +431,8 @@ pub fn build_provider_request_body_ext(
                         serde_json::Value::String(hex_32(&req.prefix_hash.0.0)),
                     );
                 }
-                if let Some(tools) = parsed_tools {
-                    obj.insert("tools".to_owned(), tools);
+                if raw_tools.is_some() {
+                    obj.insert("tools".to_owned(), serde_json::Value::Null);
                 }
                 if let Some(tc) = &extras.tool_choice {
                     obj.insert("tool_choice".to_owned(), serde_json::json!(tc));
@@ -433,11 +465,25 @@ pub fn build_provider_request_body_ext(
                     GrammarConstraint::Ebnf(_) => return Err(LlmError::GrammarRejected),
                 }
             }
-            serde_json::to_string(&body).map_err(|e| LlmError::TransportFailed {
-                detail: e.to_string(),
-            })
+            let control_json =
+                serde_json::to_string(&body).map_err(|e| LlmError::TransportFailed {
+                    detail: e.to_string(),
+                })?;
+            let mut splices: Vec<(&str, &str)> = Vec::with_capacity(2);
+            if let Some(m) = raw_messages {
+                splices.push(("messages", m));
+            }
+            if let Some(t) = raw_tools {
+                splices.push(("tools", t));
+            }
+            if splices.is_empty() {
+                Ok(control_json)
+            } else {
+                splice_json_object_fields(&control_json, &splices)
+            }
         }
         WireProtocol::OpenAiResponses => {
+            let parsed_tools = parse_tools_value(raw_tools)?;
             validate_provider_model_id(&req.model_id)?;
             let raw_messages = parse_messages_value(&req.messages_json);
             let mut instructions: Vec<String> = Vec::new();
@@ -531,6 +577,7 @@ pub fn build_provider_request_body_ext(
             })
         }
         WireProtocol::AnthropicMessages => {
+            let parsed_tools = parse_tools_value(raw_tools)?;
             validate_provider_model_id(&req.model_id)?;
             let raw_messages = parse_messages_value(&req.messages_json);
             let mut system_blocks: Vec<serde_json::Value> = Vec::new();
@@ -650,6 +697,7 @@ pub fn build_provider_request_body_ext(
             })
         }
         WireProtocol::GoogleGemini => {
+            let parsed_tools = parse_tools_value(raw_tools)?;
             validate_provider_model_id(&req.model_id)?;
             let mut system_parts = Vec::new();
             let mut contents = Vec::new();
@@ -738,6 +786,7 @@ pub fn build_provider_request_body_ext(
             })
         }
         WireProtocol::AwsBedrockConverse => {
+            let parsed_tools = parse_tools_value(raw_tools)?;
             validate_provider_model_id(&req.model_id)?;
             let mut system_blocks = Vec::new();
             let mut messages = Vec::new();
@@ -893,6 +942,41 @@ fn parse_messages_value(messages_json: &str) -> serde_json::Value {
         Ok(serde_json::Value::Array(arr)) => serde_json::Value::Array(arr),
         _ => serde_json::json!([{ "role": "user", "content": messages_json }]),
     }
+}
+
+fn validate_tools_raw(tools_json: Option<&str>) -> Result<Option<&str>, LlmError> {
+    let Some(trimmed) = tools_json
+        .map(|s| s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n')))
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    serde_json::from_str::<serde::de::IgnoredAny>(trimmed).map_err(|e| {
+        LlmError::TransportFailed {
+            detail: format!("invalid tools_json: {e}"),
+        }
+    })?;
+    Ok(Some(trimmed))
+}
+
+fn parse_tools_value(raw_tools: Option<&str>) -> Result<Option<serde_json::Value>, LlmError> {
+    raw_tools
+        .map(|s| {
+            serde_json::from_str::<serde_json::Value>(s).map_err(|e| LlmError::TransportFailed {
+                detail: format!("invalid tools_json: {e}"),
+            })
+        })
+        .transpose()
+}
+
+fn validated_raw_json_array(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n'));
+    if !trimmed.starts_with('[') {
+        return None;
+    }
+    serde_json::from_str::<serde::de::IgnoredAny>(trimmed)
+        .ok()
+        .map(|_| trimmed)
 }
 
 fn validate_provider_model_id(model_id: &str) -> Result<(), LlmError> {
@@ -1940,5 +2024,70 @@ mod adr0035_tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn openai_chat_builder_preserves_messages_and_tools_bytes_verbatim()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let messages_raw =
+            r#"[ { "content": "caf\u00e9   exact", "role": "user", "temp": 0.00 } ]"#;
+        let tools_raw = r#"[ { "name": "lookup", "type": "function", "scale": 1.00 } ]"#;
+        let req = LlmRequest {
+            session: srx_proto::SessionId([1u8; 16]),
+            idempotency_key: srx_proto::IdempotencyKey([2u8; 16]),
+            prefix_hash: srx_proto::BlobDigest(srx_proto::ContentDigest([3u8; 32])),
+            model_id: "gpt-5".to_owned(),
+            intent: crate::ModelIntent::Standard,
+            cache_retention: crate::CacheRetention::Default,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 128,
+            messages_json: messages_raw.to_owned(),
+            declassification_receipt_b64: None,
+            upstream_host: None,
+            upstream_scheme: None,
+            upstream_path: None,
+            wire_protocol: Some(WireProtocol::OpenAiChat),
+            trace_ctx: None,
+        };
+        let extras = crate::LlmRequestExtras {
+            tools_json: Some(tools_raw.to_owned()),
+            ..crate::LlmRequestExtras::default()
+        };
+        let body = build_provider_request_body_ext(WireProtocol::OpenAiChat, &req, &extras, true)?;
+        assert!(body.contains(messages_raw));
+        assert!(body.contains(tools_raw));
+        let parsed: serde_json::Value = serde_json::from_str(&body)?;
+        assert_eq!(parsed["model"], "gpt-5");
+        assert_eq!(parsed["stream"], true);
+        assert_eq!(parsed["tools"][0]["name"], "lookup");
+
+        let bad_extras = crate::LlmRequestExtras {
+            tools_json: Some("{invalid".to_owned()),
+            ..crate::LlmRequestExtras::default()
+        };
+        let err =
+            build_provider_request_body_ext(WireProtocol::OpenAiChat, &req, &bad_extras, false);
+        assert!(matches!(
+            err,
+            Err(LlmError::TransportFailed { ref detail }) if detail.contains("invalid tools_json:")
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn sse_parser_reuses_line_buffer_and_shrinks_after_oversized_line()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut parser = SseParser::new();
+        let big = "x".repeat(128 * 1024);
+        let chunk = format!("data: {big}\n\n");
+        let events = parser.feed(chunk.as_bytes())?;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data.len(), big.len());
+        assert!(parser.line_buf.capacity() <= crate::http::STREAM_BUF_KEEP_BYTES);
+
+        let next = parser.feed(b"data: ok\n\n")?;
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].data, "ok");
+        Ok(())
     }
 }
