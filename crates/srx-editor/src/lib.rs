@@ -37,11 +37,12 @@ pub use buffer::{
     BufferEncoding, BufferError, CaseTransform, CopyCutPayload, CursorSelection,
     DEFAULT_MULTI_CURSOR_LIMIT, FileTurnCheckpoint, HostSyncState, ImePreedit, IndentationStyle,
     LineEnding, LinePermuteOp, LspTextEdit, MAX_MULTI_CURSOR_LIMIT, MultiCursorState, RopeBuffer,
-    TextBuffer, TextCodecOp, TextEdit, apply_text_codec, block_comment_delimiters_for_path,
-    build_convert_indentation_edits, build_ensure_final_newline_edit,
-    build_trim_leading_whitespace_edits, build_trim_trailing_whitespace_edits,
-    comment_prefix_for_path, detect_indentation, eval_arithmetic_expr, find_companion_file,
-    permute_lines_edits, reindent_edits, unwrap_paragraph_edits, wrap_paragraph_edits,
+    TextBuffer, TextCodecOp, TextEdit, TextStats, apply_text_codec,
+    block_comment_delimiters_for_path, build_convert_indentation_edits,
+    build_ensure_final_newline_edit, build_trim_leading_whitespace_edits,
+    build_trim_trailing_whitespace_edits, comment_prefix_for_path, detect_indentation,
+    eval_arithmetic_expr, find_companion_file, permute_lines_edits, reindent_edits,
+    unwrap_paragraph_edits, wrap_paragraph_edits,
 };
 pub use diff::{
     AnnotationAnchorStatus, DEFAULT_WORD_DIFF_MAX_CELLS, DEFAULT_WORD_DIFF_MAX_LINE_BYTES,

@@ -2770,6 +2770,60 @@ impl MultiCursorState {
         Ok((edits, after))
     }
 
+    /// Computes line, word, character, and byte counts across merged non-empty selections,
+    /// or the full buffer when all selections are empty.
+    pub fn compute_text_stats(&self, buf: &RopeBuffer) -> Result<TextStats, BufferError> {
+        let mut ranges: Vec<(u64, u64)> = self
+            .selections
+            .iter()
+            .filter_map(|sel| {
+                let (sc, ec) = sel.ordered();
+                (sc != ec).then_some((sc.0, ec.0))
+            })
+            .collect();
+        if ranges.is_empty() {
+            let text = buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?;
+            return Ok(TextStats {
+                lines: if text.is_empty() {
+                    0
+                } else {
+                    text.lines().count()
+                },
+                words: text.split_whitespace().count(),
+                chars: text.chars().count(),
+                bytes: text.len(),
+                selection_only: false,
+            });
+        }
+        ranges.sort_unstable();
+        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (s, e) in ranges {
+            if let Some(prev) = merged.last_mut()
+                && s <= prev.1
+            {
+                prev.1 = prev.1.max(e);
+            } else {
+                merged.push((s, e));
+            }
+        }
+        let mut stats = TextStats {
+            selection_only: true,
+            ..TextStats::default()
+        };
+        for (sc, ec) in merged {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            let span = buf.slice_utf8(sb..eb)?;
+            stats.bytes = stats.bytes.saturating_add(span.len());
+            stats.chars = stats.chars.saturating_add(span.chars().count());
+            stats.words = stats.words.saturating_add(span.split_whitespace().count());
+            if !span.is_empty() {
+                stats.lines = stats.lines.saturating_add(span.lines().count());
+            }
+        }
+        Ok(stats)
+    }
+
     /// Rotates multi-selection texts clockwise, or transposes the two characters around each caret.
     pub fn build_transpose_edits(
         &self,
@@ -4415,6 +4469,37 @@ pub enum CaseTransform {
     Camel,
     Pascal,
     Kebab,
+    ScreamingSnake,
+    Dot,
+}
+
+/// Counts computed across the active selection(s) or full buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TextStats {
+    pub lines: usize,
+    pub words: usize,
+    pub chars: usize,
+    pub bytes: usize,
+    pub selection_only: bool,
+}
+
+impl TextStats {
+    /// Formats a concise single-line summary for status bars and command output.
+    #[must_use]
+    pub fn format_summary(&self) -> String {
+        format!(
+            "{}: {} words, {} chars, {} lines, {} bytes",
+            if self.selection_only {
+                "Selection"
+            } else {
+                "Document"
+            },
+            self.words,
+            self.chars,
+            self.lines,
+            self.bytes
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4718,6 +4803,26 @@ fn convert_identifier_line(line: &str, kind: CaseTransform) -> String {
                 }
             }
         }
+        CaseTransform::ScreamingSnake => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx > 0 {
+                    out.push('_');
+                }
+                for uc in w.chars().flat_map(char::to_uppercase) {
+                    out.push(uc);
+                }
+            }
+        }
+        CaseTransform::Dot => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx > 0 {
+                    out.push('.');
+                }
+                for lc in w.chars().flat_map(char::to_lowercase) {
+                    out.push(lc);
+                }
+            }
+        }
         CaseTransform::Camel => {
             for (idx, w) in words.iter().enumerate() {
                 if idx == 0 {
@@ -4786,7 +4891,9 @@ fn transform_case_str(input: &str, kind: CaseTransform) -> String {
         CaseTransform::Snake
         | CaseTransform::Camel
         | CaseTransform::Pascal
-        | CaseTransform::Kebab => input
+        | CaseTransform::Kebab
+        | CaseTransform::ScreamingSnake
+        | CaseTransform::Dot => input
             .split('\n')
             .map(|line| convert_identifier_line(line, kind))
             .collect::<Vec<_>>()
@@ -4924,6 +5031,8 @@ pub enum TextCodecOp {
     UrlDecode,
     HtmlEncode,
     HtmlDecode,
+    JsonEscape,
+    JsonUnescape,
 }
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -5107,9 +5216,90 @@ fn decode_html(input: &str) -> String {
     out
 }
 
-/// Applies a pure-Rust Base64, URL, or HTML encode/decode transformation.
+fn encode_json_string(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000C}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn parse_hex4(bytes: &[u8]) -> Option<u16> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    let mut val = 0u16;
+    for &b in &bytes[..4] {
+        val = (val << 4) | u16::from(hex_nibble(b)?);
+    }
+    Some(val)
+}
+
+fn decode_json_string(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 1;
+            let esc = *bytes.get(i)?;
+            match esc {
+                b'\\' => out.push('\\'),
+                b'"' => out.push('"'),
+                b'/' => out.push('/'),
+                b'b' => out.push('\u{0008}'),
+                b'f' => out.push('\u{000C}'),
+                b'n' => out.push('\n'),
+                b'r' => out.push('\r'),
+                b't' => out.push('\t'),
+                b'u' => {
+                    let hi = parse_hex4(bytes.get(i + 1..)?)?;
+                    i += 4;
+                    if (0xD800..=0xDBFF).contains(&hi) {
+                        if bytes.get(i + 1) != Some(&b'\\') || bytes.get(i + 2) != Some(&b'u') {
+                            return None;
+                        }
+                        let lo = parse_hex4(bytes.get(i + 3..)?)?;
+                        if !(0xDC00..=0xDFFF).contains(&lo) {
+                            return None;
+                        }
+                        let scalar =
+                            0x10000 + (((u32::from(hi) - 0xD800) << 10) | (u32::from(lo) - 0xDC00));
+                        out.push(char::from_u32(scalar)?);
+                        i += 6;
+                    } else if (0xDC00..=0xDFFF).contains(&hi) {
+                        return None;
+                    } else {
+                        out.push(char::from_u32(u32::from(hi))?);
+                    }
+                }
+                _ => return None,
+            }
+            i += 1;
+        } else {
+            let ch = input[i..].chars().next()?;
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    Some(out)
+}
+
+/// Applies a pure-Rust Base64, URL, HTML, or JSON string transformation.
 ///
-/// Returns `None` for invalid Base64 or URL decode inputs (or non-UTF-8 output).
+/// Returns `None` for invalid Base64, URL, or JSON decode inputs (or non-UTF-8 output).
 pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
     match op {
         TextCodecOp::Base64Encode => Some(encode_base64(input.as_bytes())),
@@ -5118,6 +5308,8 @@ pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
         TextCodecOp::UrlDecode => decode_url_utf8(input),
         TextCodecOp::HtmlEncode => Some(encode_html(input)),
         TextCodecOp::HtmlDecode => Some(decode_html(input)),
+        TextCodecOp::JsonEscape => Some(encode_json_string(input)),
+        TextCodecOp::JsonUnescape => decode_json_string(input),
     }
 }
 
@@ -7502,6 +7694,77 @@ mod wave5h_tests {
             })
             .collect();
         assert_eq!(sels, vec![(0, 5), (6, 13)]);
+        Ok(())
+    }
+
+    #[test]
+    fn wave5v_case_variants_json_codec_and_text_stats() -> Result<(), BufferError> {
+        assert_eq!(
+            transform_case_str("httpServer", CaseTransform::ScreamingSnake),
+            "HTTP_SERVER"
+        );
+        assert_eq!(
+            transform_case_str("  foo-bar  ", CaseTransform::ScreamingSnake),
+            "  FOO_BAR  "
+        );
+        assert_eq!(
+            transform_case_str("HTTPServer", CaseTransform::Dot),
+            "http.server"
+        );
+        assert_eq!(transform_case_str("foo_bar", CaseTransform::Dot), "foo.bar");
+
+        let raw = "hi \"q\"\n\t\\\x07";
+        let escaped =
+            apply_text_codec(raw, TextCodecOp::JsonEscape).unwrap_or_else(|| panic!("json escape"));
+        assert_eq!(escaped, "hi \\\"q\\\"\\n\\t\\\\\\u0007");
+        assert_eq!(
+            apply_text_codec(&escaped, TextCodecOp::JsonUnescape).as_deref(),
+            Some(raw)
+        );
+        assert_eq!(
+            apply_text_codec("\\uD83D\\uDE00", TextCodecOp::JsonUnescape).as_deref(),
+            Some("😀")
+        );
+        assert_eq!(apply_text_codec("\\uD800", TextCodecOp::JsonUnescape), None);
+        assert_eq!(apply_text_codec("\\u12", TextCodecOp::JsonUnescape), None);
+        assert_eq!(apply_text_codec("\\q", TextCodecOp::JsonUnescape), None);
+        assert_eq!(apply_text_codec("abc\\", TextCodecOp::JsonUnescape), None);
+
+        let buf = RopeBuffer::from_str("one two\nthree four");
+        let caret = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let doc_stats = caret.compute_text_stats(&buf)?;
+        assert!(!doc_stats.selection_only);
+        assert_eq!(doc_stats.words, 4);
+        assert_eq!(doc_stats.lines, 2);
+        assert_eq!(doc_stats.bytes, 18);
+        assert_eq!(
+            doc_stats.format_summary(),
+            "Document: 4 words, 18 chars, 2 lines, 18 bytes"
+        );
+
+        let mut sels = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(7),
+            preferred_col: None,
+        });
+        sels.add_cursor(CursorSelection {
+            anchor: CharOffset(4),
+            head: CharOffset(7),
+            preferred_col: None,
+        });
+        sels.add_cursor(CursorSelection {
+            anchor: CharOffset(14),
+            head: CharOffset(18),
+            preferred_col: None,
+        });
+        let sel_stats = sels.compute_text_stats(&buf)?;
+        assert!(sel_stats.selection_only);
+        assert_eq!(sel_stats.words, 3);
+        assert_eq!(sel_stats.bytes, 11);
+        assert_eq!(
+            sel_stats.format_summary(),
+            "Selection: 3 words, 11 chars, 2 lines, 11 bytes"
+        );
         Ok(())
     }
 }

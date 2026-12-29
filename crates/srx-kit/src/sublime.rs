@@ -207,6 +207,20 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "url_decode" => Some("editor.url_decode"),
         "html_encode" => Some("editor.html_encode"),
         "html_decode" => Some("editor.html_decode"),
+        "clear_bookmarks" => Some("editor.clear_bookmarks"),
+        "select_all" => Some("editor.select_all"),
+        "single_selection" => Some("editor.collapse_cursors"),
+        "select_lines_up" => Some("editor.add_cursor_above"),
+        "select_lines_down" => Some("editor.add_cursor_below"),
+        "insert_line_after" => Some("editor.insert_line_after"),
+        "insert_line_before" => Some("editor.insert_line_before"),
+        "undo" => Some("editor.undo"),
+        "redo" => Some("editor.redo"),
+        "convert_case_screaming_snake" => Some("editor.screaming_snake_case"),
+        "convert_case_dot" => Some("editor.dot_case"),
+        "json_escape" => Some("editor.json_escape"),
+        "json_unescape" => Some("editor.json_unescape"),
+        "word_count" => Some("editor.word_count"),
         _ => None,
     }
 }
@@ -387,6 +401,20 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.url_decode"
             | "editor.html_encode"
             | "editor.html_decode"
+            | "editor.clear_bookmarks"
+            | "editor.select_all"
+            | "editor.collapse_cursors"
+            | "editor.add_cursor_above"
+            | "editor.add_cursor_below"
+            | "editor.insert_line_after"
+            | "editor.insert_line_before"
+            | "editor.undo"
+            | "editor.redo"
+            | "editor.screaming_snake_case"
+            | "editor.dot_case"
+            | "editor.json_escape"
+            | "editor.json_unescape"
+            | "editor.word_count"
     )
 }
 
@@ -2793,6 +2821,43 @@ command = "editor.add_next_match"
             import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.encode_base64");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
+    }
+
+    #[test]
+    fn wave5v_bookmarks_select_cursor_undo_case_json_and_word_count_mappings() {
+        let cases = [
+            ("clear_bookmarks", "editor.clear_bookmarks"),
+            ("select_all", "editor.select_all"),
+            ("single_selection", "editor.collapse_cursors"),
+            ("select_lines_up", "editor.add_cursor_above"),
+            ("select_lines_down", "editor.add_cursor_below"),
+            ("insert_line_after", "editor.insert_line_after"),
+            ("insert_line_before", "editor.insert_line_before"),
+            ("undo", "editor.undo"),
+            ("redo", "editor.redo"),
+            (
+                "convert_case_screaming_snake",
+                "editor.screaming_snake_case",
+            ),
+            ("convert_case_dot", "editor.dot_case"),
+            ("json_escape", "editor.json_escape"),
+            ("json_unescape", "editor.json_unescape"),
+            ("word_count", "editor.word_count"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "select_all" },
+            { "keys": ["escape"], "command": "single_selection" },
+            { "keys": ["super+z"], "command": "undo" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.undo");
         assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }
