@@ -362,7 +362,13 @@ impl OpticalFrontierSurfaceView {
 
     /// Validates identifiers, short hex head, and QR frame count bounds fail-closed.
     pub fn validate(&self) -> Result<(), String> {
-        if self.workspace_id.is_empty() || self.workspace_id.len() > 64 {
+        if self.workspace_id.is_empty()
+            || self.workspace_id.len() > 64
+            || self.workspace_id == "."
+            || self.workspace_id == ".."
+            || self.workspace_id.starts_with('-')
+            || self.workspace_id.contains("..")
+        {
             return Err("workspace_id must be 1..=64 safe ASCII bytes".to_owned());
         }
         if !self.workspace_id.bytes().all(Self::is_safe_workspace_byte) {
@@ -655,7 +661,16 @@ mod tests {
             unverified.summary_line(),
             "[QR:1/1 SIG:UNVERIFIED] ws-lan-01 @ deadbeef"
         );
-        for bad_ws in ["", "ws<script>", "ws\u{202E}bad", " ws-padded "] {
+        for bad_ws in [
+            "",
+            "ws<script>",
+            "ws\u{202E}bad",
+            " ws-padded ",
+            ".",
+            "..",
+            "a..b",
+            "-ws",
+        ] {
             assert!(
                 super::OpticalFrontierSurfaceView::try_new(bad_ws, "deadbeef", 1, true, true)
                     .is_err()
