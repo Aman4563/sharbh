@@ -1507,6 +1507,7 @@ pub fn render_thread_stage(
                 ("thread-oc-stage-revert", "Stage", 6u8),
                 ("thread-oc-export", "Export", 7u8),
                 ("thread-oc-rename", "Rename", 8u8),
+                ("thread-oc-move", "Move", 9u8),
             ] {
                 bar = bar.child(
                     div()
@@ -1529,11 +1530,18 @@ pub fn render_thread_stage(
                                 5 => this.oc_interrupt(),
                                 6 => this.oc_revert(srx_proto::RevertPhaseDto::Stage),
                                 7 => this.oc_export_session(),
-                                _ => {
+                                8 => {
                                     if this.oc.rename_composer_open {
                                         this.oc_close_rename_composer();
                                     } else {
                                         let _ = this.oc_open_rename_composer();
+                                    }
+                                }
+                                _ => {
+                                    if this.oc.move_composer_open {
+                                        this.oc_close_move_composer();
+                                    } else {
+                                        let _ = this.oc_open_move_composer();
                                     }
                                 }
                             }
@@ -1711,6 +1719,112 @@ pub fn render_thread_stage(
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.oc_close_rename_composer();
+                                    cx.notify();
+                                }))
+                                .child("Cancel"),
+                        ),
+                )
+            },
+        )
+        .when(
+            !kiosk && view.oc.move_composer_open && view.oc.active_session_id.is_some(),
+            |el| {
+                let move_focused = view.active_input == InputTarget::OcSessionMove;
+                let move_display = if move_focused {
+                    view.ime_state.display_with_preedit(&view.oc.move_draft)
+                } else {
+                    view.oc.move_draft.clone()
+                };
+                el.child(
+                    div()
+                        .id("thread-oc-move-bar")
+                        .debug_selector(|| "thread-oc-move-bar".to_owned())
+                        .w_full()
+                        .max_w(px(760.0))
+                        .mx_auto()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px(px(pad))
+                        .py_1()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .child(
+                            div()
+                                .id("thread-oc-move-input")
+                                .debug_selector(|| "thread-oc-move-input".to_owned())
+                                .flex_1()
+                                .min_w_0()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_canvas))
+                                .border_1()
+                                .border_color(rgba8(pane_border_ref(
+                                    move_focused,
+                                    theme_id,
+                                    chrome,
+                                )))
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.focus_input(InputTarget::OcSessionMove);
+                                    cx.notify();
+                                }))
+                                .child({
+                                    let guard = DropPasteGuard::new();
+                                    let bounds_slot = if move_focused {
+                                        view.ime_state.bounds_cell()
+                                    } else {
+                                        Rc::new(Cell::new(None))
+                                    };
+                                    SrxTextInput {
+                                        id: "oc-session-move",
+                                        guard: &guard,
+                                        text: &move_display,
+                                        placeholder: "Target repository id...",
+                                        focused: move_focused,
+                                        fg: rgba8(chrome.fg_primary),
+                                        muted: rgba8(chrome.fg_muted),
+                                        caret_bg: rgba8(chrome.accent_primary),
+                                        bounds_slot,
+                                    }
+                                    .render()
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id("thread-oc-move-save")
+                                .debug_selector(|| "thread-oc-move-save".to_owned())
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_selection))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.oc_submit_session_move();
+                                    cx.notify();
+                                }))
+                                .child("Move"),
+                        )
+                        .child(
+                            div()
+                                .id("thread-oc-move-cancel")
+                                .debug_selector(|| "thread-oc-move-cancel".to_owned())
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.oc_close_move_composer();
                                     cx.notify();
                                 }))
                                 .child("Cancel"),

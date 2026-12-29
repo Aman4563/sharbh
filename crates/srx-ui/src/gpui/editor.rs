@@ -2079,6 +2079,7 @@ impl SharbhDesktopView {
                     | InputTarget::ScheduleCron
                     | InputTarget::OcDiffComment
                     | InputTarget::OcSessionRename
+                    | InputTarget::OcSessionMove
                     | InputTarget::OcMachineAdd
                     | InputTarget::OcAuthAdd
                     | InputTarget::OcModelAdd
@@ -2434,6 +2435,7 @@ impl SharbhDesktopView {
             InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
             InputTarget::OcDiffComment => Some(&mut self.oc.diff_comment_draft),
             InputTarget::OcSessionRename => Some(&mut self.oc.rename_draft),
+            InputTarget::OcSessionMove => Some(&mut self.oc.move_draft),
             InputTarget::OcMachineAdd => Some(&mut self.oc.machine_add_draft),
             InputTarget::OcAuthAdd => Some(&mut self.oc.auth_add_draft),
             InputTarget::OcModelAdd => Some(&mut self.oc.model_add_draft),

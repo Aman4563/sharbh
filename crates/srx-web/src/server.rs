@@ -22162,6 +22162,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_session_update_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match update_daemon_chat_session(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -22170,6 +22173,138 @@ fn dispatch(
                         "chat_session_update",
                         &session.role,
                         "/api/v1/daemon/chat/sessions/update",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/chat/sessions/move") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "chat_session_move",
+                    &session.role,
+                    "/api/v1/daemon/chat/sessions/move",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: ChatSessionMoveReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid chat session move JSON: {e}"
+                    )));
+                }
+            };
+            let clean_req = match validate_web_session_move_request(
+                &payload.session_id,
+                &payload.target_repo_id,
+            ) {
+                Ok(v) => v,
+                Err(msg) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+                }
+            };
+            match move_daemon_chat(sd, &clean_req) {
+                Ok(moved) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "chat_session_move",
+                        &session.role,
+                        "/api/v1/daemon/chat/sessions/move",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!({ "moved": moved }))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/auth/provider") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "auth_provider",
+                    &session.role,
+                    "/api/v1/daemon/auth/provider",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: srx_proto::AuthProviderReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid auth provider JSON: {e}"
+                    )));
+                }
+            };
+            let clean_req = match validate_web_auth_provider_request(
+                &payload.action,
+                payload.provider_id.as_deref(),
+                payload.account_label.as_deref(),
+                payload.keyring_ref.as_deref(),
+            ) {
+                Ok(v) => v,
+                Err(msg) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+                }
+            };
+            match auth_daemon_provider(sd, &clean_req) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "auth_provider",
+                        &session.role,
+                        "/api/v1/daemon/auth/provider",
                         "OK",
                     );
                     HttpResponse::json(200, json!(resp))
@@ -22619,6 +22754,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_diff_comment_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match add_daemon_diff_comment(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -23296,30 +23434,20 @@ fn dispatch(
                     }
                     "/workspace/daemon/chat/move" => {
                         let session_id = form.get("session_id").cloned().unwrap_or_default();
-                        let target_repo_id = form
-                            .get("target_repo_id")
-                            .cloned()
-                            .unwrap_or_default()
-                            .trim()
-                            .to_owned();
-                        if target_repo_id.is_empty() {
-                            ("alert-bad", "target_repo_id cannot be empty.".to_owned())
-                        } else {
-                            match move_daemon_chat(
-                                sd,
-                                &ChatSessionMoveReq {
-                                    session_id: session_id.clone(),
-                                    target_repo_id: target_repo_id.clone(),
-                                },
-                            ) {
+                        let target_repo_id =
+                            form.get("target_repo_id").cloned().unwrap_or_default();
+                        match validate_web_session_move_request(&session_id, &target_repo_id) {
+                            Ok(clean_req) => match move_daemon_chat(sd, &clean_req) {
                                 Ok(moved) => (
                                     "alert-ok",
                                     format!(
-                                        "Moved session {session_id} to {target_repo_id} (moved={moved})."
+                                        "Moved session {} to {} (moved={moved}).",
+                                        clean_req.session_id, clean_req.target_repo_id
                                     ),
                                 ),
                                 Err(e) => ("alert-bad", e.to_string()),
-                            }
+                            },
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/import" => {
@@ -24667,6 +24795,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_machine_payload(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match manage_daemon_machine(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -27931,6 +28062,92 @@ mod editor_web_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn wave24_web_validates_diff_comments_session_move_update_and_machines_fail_closed() {
+        assert!(
+            validate_web_machine_payload(&MachineManageReq {
+                action: "add".to_owned(),
+                machine_id: None,
+                label: "mesh".to_owned(),
+                transport: "iroh".to_owned(),
+                host: "node.local".to_owned(),
+                user: Some("sarvex".to_owned()),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_machine_payload(&MachineManageReq {
+                action: "add".to_owned(),
+                machine_id: None,
+                label: "bad".to_owned(),
+                transport: "ssh".to_owned(),
+                host: "node.local".to_owned(),
+                user: Some("-oBad=1".to_owned()),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_diff_comment_request(&DiffCommentAddReq {
+                worktree_id: None,
+                file_path: "src/lib.rs".to_owned(),
+                content_hash: "abc".to_owned(),
+                line_start: 2,
+                line_end: 4,
+                author: "web".to_owned(),
+                body: "Check bounds".to_owned(),
+                session_id: None,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_diff_comment_request(&DiffCommentAddReq {
+                worktree_id: None,
+                file_path: "../secret".to_owned(),
+                content_hash: "abc".to_owned(),
+                line_start: 1,
+                line_end: 1,
+                author: "web".to_owned(),
+                body: "bad".to_owned(),
+                session_id: None,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_diff_comment_request(&DiffCommentAddReq {
+                worktree_id: None,
+                file_path: "src/lib.rs".to_owned(),
+                content_hash: "abc".to_owned(),
+                line_start: 5,
+                line_end: 2,
+                author: "web".to_owned(),
+                body: "bad".to_owned(),
+                session_id: None,
+            })
+            .is_err()
+        );
+        assert!(validate_web_session_move_request("s1", "repo-mobile").is_ok());
+        assert!(validate_web_session_move_request("s1", "../escape").is_err());
+        assert!(validate_web_session_move_request("s1\u{202E}", "repo-mobile").is_err());
+        assert!(
+            validate_web_session_update_request(&ChatSessionUpdateReq {
+                session_id: "s1".to_owned(),
+                title: Some("Clean Title".to_owned()),
+                archived: None,
+                agent_mode: Some("Build".to_owned()),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_session_update_request(&ChatSessionUpdateReq {
+                session_id: "s1".to_owned(),
+                title: Some("   ".to_owned()),
+                archived: None,
+                agent_mode: None,
+            })
+            .is_err()
+        );
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -28075,6 +28292,112 @@ fn validate_web_auth_provider_request(
         account_label: account_label.map(str::to_owned),
         keyring_ref: kref.map(str::to_owned),
     })
+}
+
+fn validate_web_machine_payload(req: &MachineManageReq) -> Result<(), &'static str> {
+    if has_unsafe_web_form_char(&req.action)
+        || has_unsafe_web_form_char(&req.label)
+        || has_unsafe_web_form_char(&req.transport)
+        || has_unsafe_web_form_char(&req.host)
+        || req
+            .machine_id
+            .as_deref()
+            .is_some_and(has_unsafe_web_form_char)
+        || req.user.as_deref().is_some_and(has_unsafe_web_form_char)
+    {
+        return Err("Machine fields contain invalid characters.");
+    }
+    let act = req.action.trim().to_ascii_lowercase();
+    match act.as_str() {
+        "add" => {
+            validate_web_machine_request(&req.action, &req.label, &req.transport, &req.host)?;
+            if let Some(u) = req.user.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                && (u.chars().count() > 64
+                    || u.starts_with('-')
+                    || u.chars().any(char::is_whitespace))
+            {
+                return Err("Machine user is invalid.");
+            }
+            Ok(())
+        }
+        "remove" => {
+            let target = req.machine_id.as_deref().unwrap_or(&req.label).trim();
+            if target.is_empty() || target.chars().count() > 64 {
+                return Err("Machine remove target is invalid.");
+            }
+            Ok(())
+        }
+        _ => Err("Machine action must be add or remove."),
+    }
+}
+
+fn validate_web_diff_comment_request(req: &DiffCommentAddReq) -> Result<(), &'static str> {
+    let path = req.file_path.trim();
+    if path.is_empty()
+        || path.chars().count() > 512
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path.contains("..")
+        || has_unsafe_web_form_char(&req.file_path)
+    {
+        return Err("Diff comment file_path is invalid.");
+    }
+    if req.line_start == 0 || req.line_end < req.line_start {
+        return Err("Diff comment line range is invalid.");
+    }
+    let text = req.body.trim();
+    if text.is_empty() || text.chars().count() > 4096 {
+        return Err("Diff comment body must be 1 to 4096 characters.");
+    }
+    if has_unsafe_web_form_char(&req.author) || has_unsafe_web_form_char(&req.content_hash) {
+        return Err("Diff comment metadata contains invalid characters.");
+    }
+    Ok(())
+}
+
+fn validate_web_session_move_request(
+    session_id: &str,
+    target_repo_id: &str,
+) -> Result<ChatSessionMoveReq, &'static str> {
+    let sid = session_id.trim();
+    let repo = target_repo_id.trim();
+    if sid.is_empty() || has_unsafe_web_form_char(session_id) {
+        return Err("session_id is invalid.");
+    }
+    if repo.is_empty()
+        || repo.chars().count() > 96
+        || repo.starts_with('-')
+        || repo.contains("..")
+        || repo.contains('/')
+        || repo.contains('\\')
+        || repo.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(target_repo_id)
+    {
+        return Err("target_repo_id is invalid.");
+    }
+    Ok(ChatSessionMoveReq {
+        session_id: sid.to_owned(),
+        target_repo_id: repo.to_owned(),
+    })
+}
+
+fn validate_web_session_update_request(req: &ChatSessionUpdateReq) -> Result<(), &'static str> {
+    let sid = req.session_id.trim();
+    if sid.is_empty() || has_unsafe_web_form_char(&req.session_id) {
+        return Err("session_id is invalid.");
+    }
+    if let Some(title) = req.title.as_deref() {
+        let t = title.trim();
+        if t.is_empty() || t.chars().count() > 200 || has_unsafe_web_form_char(title) {
+            return Err("Session title is invalid.");
+        }
+    }
+    if let Some(mode) = req.agent_mode.as_deref()
+        && has_unsafe_web_form_char(mode)
+    {
+        return Err("agent_mode contains invalid characters.");
+    }
+    Ok(())
 }
 
 fn map_frontier_status_code(raw: &str) -> Option<&'static str> {

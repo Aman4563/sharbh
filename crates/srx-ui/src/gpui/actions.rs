@@ -2190,7 +2190,7 @@ impl SharbhDesktopView {
                 self.oc_export_session();
             }
             "OpenCode: Move Session to Repo" => {
-                self.oc_move_session("repo-alt".to_owned());
+                let _ = self.oc_open_move_composer();
             }
             "OpenCode: Archive Active Session" => {
                 self.oc_archive_session();

@@ -611,6 +611,7 @@ impl SharbhDesktopView {
             .find(|s| s.session_id == sid)
             .map(|s| s.title.clone())
             .unwrap_or_default();
+        self.oc_close_move_composer();
         self.oc.rename_draft = current_title;
         self.oc.rename_composer_open = true;
         self.focus_input(crate::gpui_app::InputTarget::OcSessionRename)
@@ -633,6 +634,51 @@ impl SharbhDesktopView {
         let draft = self.oc.rename_draft.clone();
         if self.oc_rename_session(draft) {
             self.oc_close_rename_composer();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Opens the inline session move composer seeded with the active session repo id.
+    pub fn oc_open_move_composer(&mut self) -> Result<(), srx_kit::SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(srx_kit::SurfaceError::TvKioskReadOnly);
+        }
+        let Some(sid) = self.oc.active_session_id.clone() else {
+            self.status_message = "No active session to move.".to_owned();
+            return Ok(());
+        };
+        let current_repo = self
+            .oc
+            .sessions
+            .iter()
+            .find(|s| s.session_id == sid)
+            .map(|s| s.repo_id.clone())
+            .unwrap_or_default();
+        self.oc_close_rename_composer();
+        self.oc.move_draft = current_repo;
+        self.oc.move_composer_open = true;
+        self.focus_input(crate::gpui_app::InputTarget::OcSessionMove)
+    }
+
+    /// Closes the inline session move composer and clears its draft buffer.
+    pub fn oc_close_move_composer(&mut self) {
+        self.oc.move_composer_open = false;
+        self.oc.move_draft.clear();
+        if self.active_input == crate::gpui_app::InputTarget::OcSessionMove {
+            self.active_input = crate::gpui_app::InputTarget::None;
+        }
+    }
+
+    /// Validates and submits the inline session move draft.
+    pub fn oc_submit_session_move(&mut self) -> bool {
+        if self.shell.is_kiosk_tv() {
+            return false;
+        }
+        let draft = self.oc.move_draft.clone();
+        if self.oc_move_session(draft) {
+            self.oc_close_move_composer();
             true
         } else {
             false

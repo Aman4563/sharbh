@@ -56,6 +56,7 @@ pub enum InputTarget {
     OcTimelineFind,
     OcDiffComment,
     OcSessionRename,
+    OcSessionMove,
     OcMachineAdd,
     OcAuthAdd,
     OcModelAdd,

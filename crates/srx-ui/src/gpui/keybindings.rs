@@ -1934,6 +1934,10 @@ impl SharbhDesktopView {
                         let _ = self.oc_submit_session_rename();
                         return true;
                     }
+                    InputTarget::OcSessionMove => {
+                        let _ = self.oc_submit_session_move();
+                        return true;
+                    }
                     InputTarget::OcMachineAdd => {
                         let _ = self.oc_submit_machine_add();
                         return true;

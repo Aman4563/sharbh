@@ -47,6 +47,7 @@ const MAX_REVERT_UNDO_FRAMES: usize = 16;
 const VOICE_CONFIDENCE_THRESHOLD_BPS: u16 = 8_500;
 /// Allowed OS-keychain backend prefixes for `CMD_AUTH_PROVIDER`.
 const ALLOWED_KEYRING_PREFIXES: &[&str] = &[
+    "keychain://",
     "keychain:",
     "secret-service:",
     "dpapi:",
@@ -176,6 +177,10 @@ fn is_destructive_voice_command(text: &str) -> bool {
     ]
     .iter()
     .any(|kw| lower.contains(kw))
+}
+
+fn has_unsafe_opencode_field_char(s: &str) -> bool {
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn sanitize_session_title(raw: &str, max_chars: usize) -> String {
@@ -611,6 +616,11 @@ impl DaemonRuntime {
             ));
         }
         let clean_title = req.title.as_deref().map(|t| sanitize_session_title(t, 120));
+        if clean_title.as_deref().is_some_and(str::is_empty) {
+            return Err(DaemonError::BadRequest(
+                "session title cannot be empty".to_owned(),
+            ));
+        }
         let clean_mode = match req.agent_mode.as_deref().map(str::trim) {
             None => None,
             Some("Build" | "build") => Some("Build"),
@@ -718,12 +728,24 @@ impl DaemonRuntime {
     /// Moves a chat session to a different workspace (`CMD_CHAT_SESSION_MOVE`).
     pub fn handle_chat_session_move(&self, req: &ChatSessionMoveReq) -> Result<bool, DaemonError> {
         let sid = parse_uuid16(&req.session_id, "session_id")?;
+        let target = req.target_repo_id.trim();
+        if target.is_empty()
+            || target.chars().count() > 96
+            || target.starts_with('-')
+            || target.contains("..")
+            || target.contains('/')
+            || target.contains('\\')
+            || target.chars().any(char::is_whitespace)
+            || has_unsafe_opencode_field_char(&req.target_repo_id)
+        {
+            return Err(DaemonError::BadRequest("invalid target_repo_id".to_owned()));
+        }
         let now_ns = SystemClock.now_ns();
         let db = self
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
-        db.move_chat_session(sid, req.target_repo_id.trim(), now_ns)
+        db.move_chat_session(sid, target, now_ns)
             .map_err(|e| DaemonError::Store(e.to_string()))
     }
 
@@ -1557,8 +1579,30 @@ impl DaemonRuntime {
         &self,
         req: &DiffCommentAddReq,
     ) -> Result<DiffCommentRecord, DaemonError> {
-        if req.file_path.trim().is_empty() || req.file_path.contains("..") {
+        let path = req.file_path.trim();
+        if path.is_empty()
+            || path.chars().count() > 512
+            || path.starts_with('/')
+            || path.contains('\\')
+            || path.contains("..")
+            || has_unsafe_opencode_field_char(&req.file_path)
+        {
             return Err(DaemonError::BadRequest("invalid file_path".to_owned()));
+        }
+        if req.line_start == 0 || req.line_end < req.line_start {
+            return Err(DaemonError::BadRequest(
+                "invalid diff comment line range".to_owned(),
+            ));
+        }
+        if has_unsafe_opencode_field_char(&req.content_hash)
+            || req
+                .worktree_id
+                .as_deref()
+                .is_some_and(has_unsafe_opencode_field_char)
+        {
+            return Err(DaemonError::BadRequest(
+                "diff comment metadata contains invalid characters".to_owned(),
+            ));
         }
         if req.body.trim().is_empty() || req.body.len() > MAX_DIFF_COMMENT_BYTES {
             return Err(DaemonError::BadRequest(
@@ -2011,6 +2055,22 @@ impl DaemonRuntime {
         req: &AuthProviderReq,
     ) -> Result<AuthProviderResp, DaemonError> {
         let now_ns = SystemClock.now_ns();
+        if req
+            .provider_id
+            .as_deref()
+            .is_some_and(|s| has_unsafe_opencode_field_char(s) || s.trim().chars().count() > 64)
+            || req
+                .account_label
+                .as_deref()
+                .is_some_and(|s| has_unsafe_opencode_field_char(s) || s.trim().chars().count() > 64)
+            || req.keyring_ref.as_deref().is_some_and(|s| {
+                has_unsafe_opencode_field_char(s) || s.trim().chars().count() > 512
+            })
+        {
+            return Err(DaemonError::BadRequest(
+                "auth fields contain invalid characters or exceed length limits".to_owned(),
+            ));
+        }
         let db = self
             .kernel_db
             .lock()
@@ -2035,10 +2095,13 @@ impl DaemonRuntime {
                     .ok_or_else(|| {
                         DaemonError::BadRequest("keyring_ref required (no raw keys)".to_owned())
                     })?;
-                if !ALLOWED_KEYRING_PREFIXES
+                let valid_keyring_ref = ALLOWED_KEYRING_PREFIXES
                     .iter()
-                    .any(|pfx| keyring_ref.starts_with(pfx))
-                {
+                    .find_map(|pfx| keyring_ref.trim().strip_prefix(pfx))
+                    .is_some_and(|suffix| {
+                        !suffix.is_empty() && !suffix.chars().any(char::is_whitespace)
+                    });
+                if !valid_keyring_ref {
                     return Err(DaemonError::BadRequest(
                         "keyring_ref must use an OS backend prefix (keychain:, secret-service:, dpapi:, op:, aws:, vault:, env:)".to_owned(),
                     ));
@@ -4084,5 +4147,119 @@ mod tests {
         let fallback = DaemonRuntime::select_active_pool_account(&pair_bad, &[], now_ns)
             .unwrap_or_else(|| panic!("expected deterministic fallback"));
         assert_eq!(fallback.provider, "openai");
+    }
+
+    #[test]
+    fn wave24_daemon_validates_session_move_diff_comment_auth_and_empty_title_fail_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = std::env::temp_dir().join(format!("srxd-w24-val-{}", uuid::Uuid::now_v7()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let sess = rt.handle_chat_session_create(&ChatSessionCreateReq {
+            repo_id: Some("repo-core".to_owned()),
+            title: Some("Wave 24".to_owned()),
+            agent_mode: Some("Build".to_owned()),
+            parent_session_id: None,
+        })?;
+
+        // Valid move succeeds; unsafe targets fail closed.
+        assert!(rt.handle_chat_session_move(&ChatSessionMoveReq {
+            session_id: sess.session_id.clone(),
+            target_repo_id: "repo-mobile".to_owned(),
+        })?);
+        for bad_target in [
+            "",
+            "   ",
+            "../escape",
+            "-flag",
+            "a/b",
+            "a b",
+            "repo\u{202E}x",
+        ] {
+            let err = rt.handle_chat_session_move(&ChatSessionMoveReq {
+                session_id: sess.session_id.clone(),
+                target_repo_id: bad_target.to_owned(),
+            });
+            assert!(
+                matches!(err, Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for target {bad_target:?}, got {err:?}"
+            );
+        }
+
+        // Empty/whitespace title rename fails closed.
+        let empty_rename = rt.handle_chat_session_update(&ChatSessionUpdateReq {
+            session_id: sess.session_id.clone(),
+            title: Some("   ".to_owned()),
+            archived: None,
+            agent_mode: None,
+        });
+        assert!(matches!(empty_rename, Err(DaemonError::BadRequest(_))));
+
+        // Valid diff comment succeeds; unsafe paths, line ranges, and metadata fail closed.
+        let ok_comment = rt.handle_diff_comment_add(&DiffCommentAddReq {
+            worktree_id: None,
+            file_path: "src/lib.rs".to_owned(),
+            content_hash: "abc123".to_owned(),
+            line_start: 1,
+            line_end: 3,
+            author: "dev".to_owned(),
+            body: "Check bounds".to_owned(),
+            session_id: Some(sess.session_id.clone()),
+        })?;
+        assert_eq!(ok_comment.line_start, 1);
+        for bad_comment in [
+            ("/etc/passwd", "abc", 1, 1),
+            ("src\\lib.rs", "abc", 1, 1),
+            ("src/lib.rs", "abc", 0, 1),
+            ("src/lib.rs", "abc", 5, 2),
+            ("src/lib.rs", "abc\u{202E}1", 1, 2),
+        ] {
+            let err = rt.handle_diff_comment_add(&DiffCommentAddReq {
+                worktree_id: None,
+                file_path: bad_comment.0.to_owned(),
+                content_hash: bad_comment.1.to_owned(),
+                line_start: bad_comment.2,
+                line_end: bad_comment.3,
+                author: "dev".to_owned(),
+                body: "Note".to_owned(),
+                session_id: None,
+            });
+            assert!(
+                matches!(err, Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for comment {bad_comment:?}, got {err:?}"
+            );
+        }
+
+        // Valid auth ref succeeds; bare prefix, whitespace, and BiDi fail closed.
+        let ok_auth = rt.handle_auth_provider(&AuthProviderReq {
+            action: "login".to_owned(),
+            provider_id: Some("openai".to_owned()),
+            account_label: Some("work".to_owned()),
+            keyring_ref: Some("keychain://openai/work".to_owned()),
+        })?;
+        assert_eq!(ok_auth.status, "stored_ref");
+        for bad_auth in [
+            (Some("openai"), Some("keychain://")),
+            (Some("openai"), Some("keychain:")),
+            (Some("openai"), Some("keychain:foo bar")),
+            (Some("open\u{202E}ai"), Some("keychain:openai/x")),
+        ] {
+            let err = rt.handle_auth_provider(&AuthProviderReq {
+                action: "login".to_owned(),
+                provider_id: bad_auth.0.map(str::to_owned),
+                account_label: Some("bad".to_owned()),
+                keyring_ref: bad_auth.1.map(str::to_owned),
+            });
+            assert!(
+                matches!(err, Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for auth {bad_auth:?}, got {err:?}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
     }
 }

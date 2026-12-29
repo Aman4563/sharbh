@@ -222,6 +222,7 @@ impl SharbhDesktopView {
             InputTarget::OcTimelineFind => Some(self.oc.timeline_find.clone()),
             InputTarget::OcDiffComment => Some(self.oc.diff_comment_draft.clone()),
             InputTarget::OcSessionRename => Some(self.oc.rename_draft.clone()),
+            InputTarget::OcSessionMove => Some(self.oc.move_draft.clone()),
             InputTarget::OcMachineAdd => Some(self.oc.machine_add_draft.clone()),
             InputTarget::OcAuthAdd => Some(self.oc.auth_add_draft.clone()),
             InputTarget::OcModelAdd => Some(self.oc.model_add_draft.clone()),
@@ -300,6 +301,9 @@ impl SharbhDesktopView {
             )),
             InputTarget::OcSessionRename => {
                 Some(ActiveInputAdapter::StringBuf(&mut self.oc.rename_draft))
+            }
+            InputTarget::OcSessionMove => {
+                Some(ActiveInputAdapter::StringBuf(&mut self.oc.move_draft))
             }
             InputTarget::OcMachineAdd => Some(ActiveInputAdapter::StringBuf(
                 &mut self.oc.machine_add_draft,

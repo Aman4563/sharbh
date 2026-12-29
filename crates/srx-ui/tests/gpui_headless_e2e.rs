@@ -6973,3 +6973,121 @@ fn prangri_interactive_settings_wave6_widgets_respond_to_clicks() {
         );
     });
 }
+
+#[test]
+fn wave24_session_bar_inline_move_composer_and_kiosk_headless_e2e() {
+    use srx_ui::gpui_app::InputTarget;
+
+    fn seed_session(id: &str, repo_id: &str, title: &str) -> srx_proto::ChatSessionRecord {
+        srx_proto::ChatSessionRecord {
+            session_id: id.to_owned(),
+            parent_session_id: None,
+            repo_id: repo_id.to_owned(),
+            title: title.to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived: false,
+            created_ns: 1,
+            updated_ns: 2,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        }
+    }
+
+    let click_selector = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let b = must_some(vcx.debug_bounds(selector), selector);
+        vcx.simulate_click(bounds_center(b), Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.refresh().is_ok());
+    };
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.shell.layout.mode = srx_kit::WorkspaceMode::ThreadFirst;
+        v.oc.sessions = vec![seed_session("sess-w24", "repo-core", "Wave 24 Thread")];
+        v.oc.active_session_id = Some("sess-w24".to_owned());
+        v.oc.mutations_locked_until_refresh = false;
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    // Open inline move composer and verify focus.
+    click_selector(vcx, "thread-oc-move");
+    assert!(vcx.debug_bounds("thread-oc-move-bar").is_some());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.active_input, InputTarget::OcSessionMove);
+        assert_eq!(v.oc.move_draft, "repo-core");
+    });
+
+    // Reject traversal target id fail-closed.
+    view.update(vcx, |v, cx| {
+        v.oc.move_draft = "../escape".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "thread-oc-move-save");
+    view.read_with(vcx, |v, _| {
+        assert_ne!(v.oc.sessions[0].repo_id, "../escape");
+        assert!(v.oc.move_composer_open);
+    });
+
+    // Accept valid target repo id, close composer, clear draft.
+    view.update(vcx, |v, cx| {
+        v.oc.move_draft = "repo-mobile".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "thread-oc-move-save");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.sessions[0].repo_id, "repo-mobile");
+        assert!(!v.oc.move_composer_open);
+        assert!(v.oc.move_draft.is_empty());
+    });
+    assert!(vcx.debug_bounds("thread-oc-move-bar").is_none());
+
+    // Reopen and cancel closes composer.
+    click_selector(vcx, "thread-oc-move");
+    assert!(vcx.debug_bounds("thread-oc-move-bar").is_some());
+    click_selector(vcx, "thread-oc-move-cancel");
+    assert!(vcx.debug_bounds("thread-oc-move-bar").is_none());
+    view.read_with(vcx, |v, _| {
+        assert!(!v.oc.move_composer_open);
+    });
+
+    // TV Kiosk blocks button, bar, focus target, open, and submit.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.oc.sessions = vec![seed_session("sess-w24", "repo-mobile", "Wave 24 Thread")];
+        v.oc.active_session_id = Some("sess-w24".to_owned());
+        v.oc.move_composer_open = true;
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("thread-oc-move").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-move-bar").is_none());
+    kview.update(kvcx, |v, _| {
+        assert!(v.focus_input(InputTarget::OcSessionMove).is_err());
+        assert!(v.oc_open_move_composer().is_err());
+        assert!(!v.oc_submit_session_move());
+    });
+}
