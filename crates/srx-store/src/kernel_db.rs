@@ -729,10 +729,8 @@ impl KernelStore {
                             ))
                         })?;
                 }
-                let backup_file = std::fs::OpenOptions::new()
-                    .read(true)
-                    .open(&backup_path)
-                    .map_err(|e| {
+                let backup_file =
+                    srx_sys::open_regular_read_nofollow(&backup_path).map_err(|e| {
                         KernelError::Storage(format!(
                             "open backup {} for fsync failed: {e}",
                             backup_path.display()

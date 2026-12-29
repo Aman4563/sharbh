@@ -19,8 +19,10 @@ use std::fs::{self, OpenOptions};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+#[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(test)]
 static INIT_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub const INIT_SCHEMA: &str = "sharbh.init-receipt/v1";
@@ -649,81 +651,40 @@ fn write_regular_file_nofollow(path: &Path, content: &str, force: bool) -> Resul
             strip_terminal_hazards(&path.to_string_lossy())
         )
     })?;
-    let seq = INIT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("init");
-    let tmp_path = parent.join(format!(".{file_name}.tmp.{}.{seq}", std::process::id()));
-
-    let mut opts = OpenOptions::new();
-    opts.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o644);
-        opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
-    }
-    let write_res = (|| -> Result<(), String> {
-        let mut file = opts.open(&tmp_path).map_err(|e| {
-            format!(
-                "failed to create temp file for '{}': {e}",
-                strip_terminal_hazards(&path.to_string_lossy())
-            )
-        })?;
-        let meta = file.metadata().map_err(|e| {
-            format!(
-                "failed to stat temp file for '{}': {e}",
-                strip_terminal_hazards(&path.to_string_lossy())
-            )
-        })?;
-        if !meta.file_type().is_file() {
+    match fs::symlink_metadata(path) {
+        Ok(dst_meta) => {
+            if dst_meta.file_type().is_symlink() || !dst_meta.file_type().is_file() {
+                return Err(format!(
+                    "refusing non-regular or symlink target '{}'",
+                    strip_terminal_hazards(&path.to_string_lossy())
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
             return Err(format!(
-                "refusing non-regular temp target '{}'",
-                strip_terminal_hazards(&tmp_path.to_string_lossy())
+                "cannot inspect '{}': {e}",
+                strip_terminal_hazards(&path.to_string_lossy())
             ));
         }
-        file.write_all(content.as_bytes()).map_err(|e| {
+    }
+    use srx_sys::OsFs;
+    let confined = srx_sys::ConfinedDir::open(parent).map_err(|e| {
+        format!(
+            "failed to open parent directory for '{}': {e}",
+            strip_terminal_hazards(&path.to_string_lossy())
+        )
+    })?;
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, file_name, content.as_bytes())
+        .map_err(|e| {
             format!(
                 "failed to write '{}': {e}",
                 strip_terminal_hazards(&path.to_string_lossy())
             )
         })?;
-        file.sync_all().map_err(|e| {
-            format!(
-                "failed to sync '{}': {e}",
-                strip_terminal_hazards(&path.to_string_lossy())
-            )
-        })?;
-        drop(file);
-
-        // Re-check destination right before atomic rename so symlinks/non-regular files are refused.
-        match fs::symlink_metadata(path) {
-            Ok(dst_meta) => {
-                if dst_meta.file_type().is_symlink() || !dst_meta.file_type().is_file() {
-                    return Err(format!(
-                        "refusing non-regular or symlink target '{}'",
-                        strip_terminal_hazards(&path.to_string_lossy())
-                    ));
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(format!(
-                    "cannot inspect '{}': {e}",
-                    strip_terminal_hazards(&path.to_string_lossy())
-                ));
-            }
-        }
-        fs::rename(&tmp_path, path).map_err(|e| {
-            format!(
-                "failed to replace '{}': {e}",
-                strip_terminal_hazards(&path.to_string_lossy())
-            )
-        })?;
-        Ok(())
-    })();
-    if write_res.is_err() {
-        let _ = fs::remove_file(&tmp_path);
-    }
-    write_res
+    Ok(())
 }
 
 fn print_text_receipt(receipt: &InitReceipt) {

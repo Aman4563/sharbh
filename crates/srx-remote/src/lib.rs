@@ -207,8 +207,6 @@ pub(crate) fn validate_cli_identifier(
     Ok(())
 }
 
-static NEXT_STATE_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
 pub(crate) fn validate_state_dir(state_dir: &std::path::Path) -> Result<(), RemoteError> {
     if state_dir.as_os_str().is_empty() {
         return Err(RemoteError::InvalidInput(
@@ -269,35 +267,30 @@ pub(crate) fn read_bounded_state_file(
 
     validate_state_dir(state_dir)?;
     let state_path = state_dir.join(file_name);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(crate::archive::UNIX_O_NOFOLLOW | crate::archive::UNIX_O_NONBLOCK);
-    }
-    let file = match opts.open(&state_path) {
-        Ok(file) => file,
+    match std::fs::symlink_metadata(&state_path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(RemoteError::InvalidInput(format!(
+                "state file '{file_name}' must be a regular non-symlink file"
+            )));
+        }
         Err(e) => {
-            #[cfg(unix)]
-            {
-                let is_eloop = matches!(e.raw_os_error(), Some(62) | Some(40));
-                if is_eloop
-                    || std::fs::symlink_metadata(&state_path)
-                        .is_ok_and(|m| m.file_type().is_symlink())
-                {
-                    return Err(RemoteError::InvalidInput(format!(
-                        "state file '{file_name}' must be a regular non-symlink file"
-                    )));
-                }
-            }
             return Err(RemoteError::Storage(format!(
-                "cannot open state file '{}': {e}",
+                "cannot stat state file '{}': {e}",
                 state_path.display()
             )));
         }
-    };
+        Ok(_) => {}
+    }
+    let file = srx_sys::open_regular_read_nofollow(&state_path).map_err(|e| match e {
+        srx_sys::SysError::PathTraversal(_) => RemoteError::InvalidInput(format!(
+            "state file '{file_name}' must be a regular non-symlink file"
+        )),
+        other => RemoteError::Storage(format!(
+            "cannot open state file '{}': {other}",
+            state_path.display()
+        )),
+    })?;
     let meta = file.metadata().map_err(|e| {
         RemoteError::Storage(format!(
             "cannot inspect state file '{}': {e}",
@@ -345,9 +338,6 @@ pub(crate) fn write_atomic_state_file_0600(
     bytes: &[u8],
     max_bytes: usize,
 ) -> Result<(), RemoteError> {
-    use std::io::Write;
-    use std::sync::atomic::Ordering;
-
     validate_state_dir(state_dir)?;
     if bytes.len() > max_bytes {
         return Err(RemoteError::InvalidInput(format!(
@@ -408,37 +398,16 @@ pub(crate) fn write_atomic_state_file_0600(
         )));
     }
 
-    let seq = NEXT_STATE_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!("{file_name}.tmp.{}.{seq}", std::process::id());
-    let tmp_path = state_dir.join(tmp_name);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-        opts.custom_flags(crate::archive::UNIX_O_NOFOLLOW);
-    }
-    let mut file = opts.open(&tmp_path).map_err(|e| {
+    use srx_sys::OsFs;
+    let confined = srx_sys::ConfinedDir::open(state_dir).map_err(|e| {
         RemoteError::Storage(format!(
-            "cannot create temp state file '{}': {e}",
-            tmp_path.display()
+            "cannot open state_dir '{}': {e}",
+            state_dir.display()
         ))
     })?;
-    let write_res = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .and_then(|()| {
-            drop(file);
-            std::fs::rename(&tmp_path, &state_path)
-        });
-    if let Err(e) = write_res {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(RemoteError::Storage(format!(
-            "failed persisting state file '{}': {e}",
-            state_path.display()
-        )));
-    }
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, file_name, bytes)
+        .map_err(|e| RemoteError::Storage(format!("cannot write state file '{file_name}': {e}")))?;
     Ok(())
 }
 
