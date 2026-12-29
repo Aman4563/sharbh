@@ -1058,6 +1058,29 @@
   relation: baseline
   sharbh_components: srx-dream
   summary: DAPO releases an open-source large-scale LLM RL system with decoupled clip and dynamic sampling policies.
+- id: 10.1109/ojcs.2025.3589638
+  canonical_id: doi:10.1109/ojcs.2025.3589638
+  channel: doi
+  title: "Security of Internet of Agents: Attacks and Countermeasures"
+  authors:
+    - Yuntao Wang
+    - Yanghe Pan
+    - Shaolong Guo
+    - Zhou Su
+  published: 2025-01-01
+  venue: IEEE Open Journal of the Computer Society
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/ojcs.2025.3589638
+  pdf_url: null
+  doi: 10.1109/ojcs.2025.3589638
+  domain: agents
+  subdomain: agent-network-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-agent, srx-oracle, ADEMark"
+  summary: "This survey catalogs identity, cross-agent trust, embodied safety, and privacy attack surfaces across networked agent-to-agent ecosystems."
 - id: 2410.06992v2
   canonical_id: arxiv:2410.06992
   channel: arxiv
@@ -1689,6 +1712,32 @@
   relation: counterpoint
   sharbh_components: "srx-flow, srx-kernel"
   summary: This Frontiers in Robotics and AI 2026 study compares single-agent and multi-agent LLM orchestration across 100 controlled mission scenarios.
+- id: 10.1038/s44387-026-00128-9
+  canonical_id: doi:10.1038/s44387-026-00128-9
+  channel: doi
+  title: Seven security challenges in cross-domain multi-agent LLM systems
+  authors:
+    - Ronny Ko
+    - Jiseong Chung
+    - Shuyuan Zheng
+    - Chuan Xiao
+    - Tae-Wan Kim
+    - Makoto Onizuka
+    - Won-Yong Shin
+  published: 2026-06-13
+  venue: npj Artificial Intelligence
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1038/s44387-026-00128-9
+  pdf_url: null
+  doi: 10.1038/s44387-026-00128-9
+  domain: orchestration
+  subdomain: cross-domain-mas-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-kernel, Refinery, EGM"
+  summary: This position paper identifies four behavior-centric and three data-centric security challenges when LLM agents cooperate across trust boundaries.
 - id: 10.1109/icsa66085.2026.00014
   canonical_id: doi:10.1109/icsa66085.2026.00014
   channel: doi
@@ -2425,6 +2474,29 @@
   relation: threat
   sharbh_components: "srx-sandbox, srx-drive"
   summary: AgentHazard introduces a benchmark for evaluating harmful actions and safety violations in autonomous computer-use agents.
+- id: 10.1145/3796519
+  canonical_id: doi:10.1145/3796519
+  channel: doi
+  title: "Model Context Protocol (MCP): Landscape, Security Threats, and Future Research Directions"
+  authors:
+    - Xinyi Hou
+    - Yanjie Zhao
+    - Shenao Wang
+    - Haoyu Wang
+  published: 2026-10-31
+  venue: ACM Transactions on Software Engineering and Methodology
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3796519
+  pdf_url: null
+  doi: 10.1145/3796519
+  domain: security
+  subdomain: mcp-lifecycle-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-sandbox, srx-policy, AgentPolicyGate, TrustRank"
+  summary: This study maps the MCP server lifecycle across four phases and catalogs sixteen threat scenarios across four attacker profiles.
 - id: 2609.08371v1
   canonical_id: arxiv:2609.08371
   channel: arxiv
@@ -3958,6 +4030,30 @@
   relation: baseline
   sharbh_components: "srx-verify, srx-oracle"
   summary: VeruSAGE-Bench curates 849 system-level proof tasks from eight Verus-verified Rust systems to evaluate formal proof agents.
+- id: 10.1145/3763075
+  canonical_id: doi:10.1145/3763075
+  channel: doi
+  title: "SafeRace: Assessing and Addressing WebGPU Memory Safety in the Presence of Data Races"
+  authors:
+    - Reese Levine
+    - Ashley Lee
+    - Neha Abbas
+    - Kyle Little
+    - Tyler Sorensen
+  published: 2025-10-09
+  venue: Proceedings of the ACM on Programming Languages
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3763075
+  pdf_url: null
+  doi: 10.1145/3763075
+  domain: verification
+  subdomain: gpu-data-race-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-verify, Verus, cvc5"
+  summary: SafeRace exposes a data-race specification vulnerability in WGSL where optimizer passes can drop bounds checks and proposes race-free index slices.
 - id: 10.1145/3763174
   canonical_id: doi:10.1145/3763174
   channel: doi
@@ -4565,6 +4661,29 @@
   relation: validate
   sharbh_components: srx-index
   summary: This IEEE/ACM ASE 2026 paper validates direct compiler AST and semantic resolution for UniAST code indexing across TypeScript repositories up to 1.2M LOC.
+- id: 10.1109/tse.2026.3689066
+  canonical_id: doi:10.1109/tse.2026.3689066
+  channel: doi
+  title: Exploring the Security Threats of Knowledge Base Poisoning in Retrieval-Augmented Code Generation
+  authors:
+    - Bo Lin
+    - Shangwen Wang
+    - Liqian Chen
+    - Xiaoguang Mao
+  published: 2026-08-01
+  venue: IEEE Transactions on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/tse.2026.3689066
+  pdf_url: null
+  doi: 10.1109/tse.2026.3689066
+  domain: memory
+  subdomain: rag-code-poison-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-index, srx-dream, adebench"
+  summary: This study evaluates knowledge base poison attacks across retrieval-augmented code generation using BM25 and dense retrievers with major LLMs.
 - id: 10.18653/2026.emnlp-main.81
   canonical_id: doi:10.18653/2026.emnlp-main.81
   channel: doi
@@ -5917,6 +6036,29 @@
   relation: counterpoint
   sharbh_components: srx-llm
   summary: "This ACL 2025 study runs over 500,000 Llama-3.1 evaluations to map quantization accuracy and throughput trade-offs."
+- id: 10.18653/v1/2025.emnlp-main.100
+  canonical_id: doi:10.18653/v1/2025.emnlp-main.100
+  channel: doi
+  title: "Foot-In-The-Door: A Multi-turn Jailbreak for LLMs"
+  authors:
+    - Zixuan Weng
+    - Xiaolong Jin
+    - Jinyuan Jia
+    - Xiangyu Zhang
+  published: 2025-01-01
+  venue: Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2025.emnlp-main.100
+  pdf_url: null
+  doi: 10.18653/v1/2025.emnlp-main.100
+  domain: decoding
+  subdomain: multi-turn-jailbreak-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-llm, llguidance"
+  summary: FITD escalates malicious intent across multiple turns with bridge prompts and self-corruption to bypass single-turn LLM safety guardrails.
 - id: 10.18653/v1/2025.naacl-long.239
   canonical_id: doi:10.18653/v1/2025.naacl-long.239
   channel: doi
@@ -6744,6 +6886,30 @@
   relation: counterpoint
   sharbh_components: "srx-collab, loro"
   summary: This paper argues that built-in CRDT merge rules resolve concurrent edits implicitly and hide semantic conflicts from users.
+- id: 10.1186/s13677-025-00829-7
+  canonical_id: doi:10.1186/s13677-025-00829-7
+  channel: doi
+  title: "Matrix protocol: a comprehensive systematic mapping study"
+  authors:
+    - José A. P. Martins
+    - Paulo A. L. Rego
+    - José A. F. de Macêdo
+    - Francisco Airton Silva
+    - Vinícius Lagrota
+  published: 2026-02-18
+  venue: Journal of Cloud Computing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1186/s13677-025-00829-7
+  pdf_url: null
+  doi: 10.1186/s13677-025-00829-7
+  domain: crdt
+  subdomain: federated-sync-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-collab, loro, DeltaDB"
+  summary: "This systematic mapping study screens 156 papers and analyzes 21 primary studies on Matrix federation, synchronization bottlenecks, and security trade-offs."
 - id: 10.5220/0015134300004088
   canonical_id: doi:10.5220/0015134300004088
   channel: doi
@@ -7678,6 +7844,28 @@
   relation: threat
   sharbh_components: "srx-verify, srx-llm"
   summary: "TEMPLATEFUZZ fuzzes LLM chat templates with element-level mutations and heuristic search, achieving high jailbreak rates across twelve open-source and five commercial models."
+- id: 10.1145/3774904.3792517
+  canonical_id: doi:10.1145/3774904.3792517
+  channel: doi
+  title: "SPCA: Stream Parser Confusion Attack for Web Application Firewall Evasion in HTTP/2"
+  authors:
+    - Kyungrok Choi
+    - Woonghee Lee
+    - Junbeom Hur
+  published: 2026-04-13
+  venue: Proceedings of the ACM Web Conference 2026
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3774904.3792517
+  pdf_url: null
+  doi: 10.1145/3774904.3792517
+  domain: fuzzing
+  subdomain: parser-confusion-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: srx-verify
+  summary: SPCA exploits stream-parse discrepancies between HTTP/2 inspection firewalls and backend servers to smuggle uninspected payloads past defenses.
 - id: 10.1145/3732936
   canonical_id: doi:10.1145/3732936
   channel: doi
@@ -8435,6 +8623,29 @@
   relation: baseline
   sharbh_components: "srx-editor, srx-agent"
   summary: This PACMSE 2026 baseline splits code edits between large-model edit sketches and fine-tuned small-model multi-file apply steps.
+- id: 10.1109/noms69089.2026.11668187
+  canonical_id: doi:10.1109/noms69089.2026.11668187
+  channel: doi
+  title: "SlopsGuard: A Defense Tool Against AI-Hallucinated Package Attacks in Software Supply Chains"
+  authors:
+    - Doğukan Kurnaz
+    - İlknur Köseoğlu Sarı
+    - Vahit Ustaoğlu
+    - Engin Zeydan
+  published: 2026-05-01
+  venue: NOMS 2026-2026 IEEE Network Operations and Management Symposium
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/noms69089.2026.11668187
+  pdf_url: null
+  doi: 10.1109/noms69089.2026.11668187
+  domain: editor
+  subdomain: hallucinated-package-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-editor, srx-gui, srx-tui"
+  summary: SlopsGuard detects AI-hallucinated package names before installation to block slopsquat malware attacks in developer environments.
 - id: 10.1145/3793302.3793349
   canonical_id: doi:10.1145/3793302.3793349
   channel: doi
@@ -9677,6 +9888,27 @@
   relation: threat
   sharbh_components: "srx-pty, srx-sandbox, srx-policy"
   summary: "This paper systematizes security vulnerabilities and trust boundaries across autonomous computer-use agents that operate shells, browsers, and virtual machines."
+- id: 10.1109/spw67851.2025.00008
+  canonical_id: doi:10.1109/spw67851.2025.00008
+  channel: doi
+  title: Towards Programming Languages Free of Injection-Based Vulnerabilities by Design
+  authors:
+    - Eric Alata
+    - Pierre-François Gimenez
+  published: 2025-05-15
+  venue: 2025 IEEE Security and Privacy Workshops (SPW)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/spw67851.2025.00008
+  pdf_url: null
+  doi: 10.1109/spw67851.2025.00008
+  domain: terminal
+  subdomain: command-injection-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-pty, srx-term"
+  summary: This paper formalizes intent-equivalence and intent-security properties to analyze when untrusted input breaks command template syntax boundaries.
 - id: 10.52202/085713-0315
   canonical_id: doi:10.52202/085713-0315
   channel: doi
@@ -10234,6 +10466,32 @@
   relation: threat
   sharbh_components: "srx-collab, srx-relay"
   summary: Proves multi-class side-channel mutual information remains strictly positive under budgeted traffic defenses and validates leakage on 100-class QUIC/TCP traces.
+- id: 10.23919/srdscps00116.2026.00017
+  canonical_id: doi:10.23919/srdscps00116.2026.00017
+  channel: doi
+  title: "CDN Tsunami: Exploiting HTTP/3-HTTP/1.1 Conversion for DoS Attacks"
+  authors:
+    - Ziyu Lin
+    - Tianlong Su
+    - Yingjie Lin
+    - Prosanta Gope
+    - Yinzhi Cao
+    - Ximeng Liu
+    - Biplab Sikdar
+  published: 2026-09-01
+  venue: 2026 45th International Symposium on Reliable Distributed Systems (SRDS)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.23919/srdscps00116.2026.00017
+  pdf_url: null
+  doi: 10.23919/srdscps00116.2026.00017
+  domain: transport
+  subdomain: http3-conversion-dos-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-proto, srx-relay, iroh"
+  summary: CDN Tsunami exploits HTTP/3-to-HTTP/1.1 translation and QPACK expansion to amplify bandwidth and origin connection load against web backends.
 - id: 2608.10741v1
   canonical_id: arxiv:2608.10741
   channel: arxiv
@@ -11124,6 +11382,29 @@
   relation: threat
   sharbh_components: "srx-voice, srx-policy"
   summary: "This Interspeech 2026 paper presents AGENT, a black-box adversarial attack that jointly defeats speaker verification and anti-spoof modules in SASV pipelines."
+- id: 10.1145/3806096.3844842
+  canonical_id: doi:10.1145/3806096.3844842
+  channel: doi
+  title: Proof of Authorized Human Interaction for Voice AI Agents
+  authors:
+    - Visar Berisha
+    - Isabella Lenz
+    - Franziska Vollmer
+    - Adil Ahmad
+  published: 2026-08-31
+  venue: Proceedings of the ACM AI Leadership Summit 2026
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3806096.3844842
+  pdf_url: null
+  doi: 10.1145/3806096.3844842
+  domain: voice
+  subdomain: voice-authorization-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-voice, srx-onnx"
+  summary: This paper exposes mid-session voice spoof and audio injection risks and proposes Proof of Authorized Human Interaction for consequential spoken actions.
 - id: 2608.10405v1
   canonical_id: arxiv:2608.10405
   channel: arxiv

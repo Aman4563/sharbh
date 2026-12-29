@@ -941,6 +941,27 @@ swept:
     admitted: 12
     rejected: 0
     notes: Batch 44 targeted peer-reviewed T1 baseline DOI sweep across all 12 domains.
+  - from: 2018-01-01
+    to: 2026-12-30
+    run: 2026-12-29
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 207
+    admitted: 12
+    rejected: 0
+    notes: Batch 45 targeted peer-reviewed T1 threat DOI sweep across all 12 domains.
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -22563,6 +22584,534 @@ papers:
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-29
+  - canonical_id: doi:10.1109/ojcs.2025.3589638
+    pinned_id: 10.1109/ojcs.2025.3589638
+    channel: doi
+    title: "Security of Internet of Agents: Attacks and Countermeasures"
+    authors:
+      - Yuntao Wang
+      - Yanghe Pan
+      - Shaolong Guo
+      - Zhou Su
+    published: 2025-01-01
+    venue: IEEE Open Journal of the Computer Society
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/ojcs.2025.3589638
+    pdf_url: null
+    doi: 10.1109/ojcs.2025.3589638
+    code_url: null
+    domain: agents
+    subdomain: agent-network-threat
+    sharbh_components:
+      - srx-agent
+      - srx-oracle
+      - ADEMark
+    target_artifacts:
+      - specs/agent.md
+      - specs/pty.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This survey catalogs identity, cross-agent trust, embodied safety, and privacy attack surfaces across networked agent-to-agent ecosystems."
+    claims:
+      - id: C1
+        claim: Unverified agent identities and shared inter-agent memory let spoofed peers poison downstream decisions and leak private session context.
+        evidence: "Taxonomy maps attacks and defenses across four pillars: identity spoofing, cross-agent trust failure, embodied risk, and privacy exposure."
+        sharbh_implication: Bind every remote peer identity and isolate inter-agent memory scopes before srx-agent accepts external messages.
+        target_artifact: specs/agent.md
+    limitations: The survey synthesizes prior attacks rather than new benchmark experiments on production coding agents.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1186/s13677-025-00829-7
+    pinned_id: 10.1186/s13677-025-00829-7
+    channel: doi
+    title: "Matrix protocol: a comprehensive systematic mapping study"
+    authors:
+      - José A. P. Martins
+      - Paulo A. L. Rego
+      - José A. F. de Macêdo
+      - Francisco Airton Silva
+      - Vinícius Lagrota
+    published: 2026-02-18
+    venue: Journal of Cloud Computing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1186/s13677-025-00829-7
+    pdf_url: null
+    doi: 10.1186/s13677-025-00829-7
+    code_url: null
+    domain: crdt
+    subdomain: federated-sync-threat
+    sharbh_components:
+      - srx-collab
+      - loro
+      - DeltaDB
+    target_artifacts:
+      - specs/collab.md
+      - adr/0002-crdt.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This systematic mapping study screens 156 papers and analyzes 21 primary studies on Matrix federation, synchronization bottlenecks, and security trade-offs."
+    claims:
+      - id: C1
+        claim: Federated event-graph sync exposes unresolved scalability bottlenecks and security trade-offs across server replication and end-to-end encryption.
+        evidence: "Structured review classifies 21 primary studies across protocol role, focus area, scalability limits, and reference-server behavior."
+        sharbh_implication: "Cap peer fanout, bound replay state, and audit replication metadata leaks inside srx-collab federation tests."
+        target_artifact: specs/collab.md
+    limitations: The final corpus contains 21 primary studies and focuses on Matrix rather than Eg-walker text CRDTs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2025.emnlp-main.100
+    pinned_id: 10.18653/v1/2025.emnlp-main.100
+    channel: doi
+    title: "Foot-In-The-Door: A Multi-turn Jailbreak for LLMs"
+    authors:
+      - Zixuan Weng
+      - Xiaolong Jin
+      - Jinyuan Jia
+      - Xiangyu Zhang
+    published: 2025-01-01
+    venue: Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.emnlp-main.100
+    pdf_url: null
+    doi: 10.18653/v1/2025.emnlp-main.100
+    code_url: null
+    domain: decoding
+    subdomain: multi-turn-jailbreak-threat
+    sharbh_components:
+      - srx-llm
+      - llguidance
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: FITD escalates malicious intent across multiple turns with bridge prompts and self-corruption to bypass single-turn LLM safety guardrails.
+    claims:
+      - id: C1
+        claim: Gradual multi-turn escalation corrupts model alignment state and achieves a 94% average attack success rate across seven LLMs.
+        evidence: EMNLP 2025 benchmark runs evaluate Re-Align and SSParaphrase bridge prompts against single-turn and multi-turn baselines.
+        sharbh_implication: Enforce stateless Cedar authorization checks outside srx-llm decode context so multi-turn drift cannot widen tool permissions.
+        target_artifact: specs/agent.md
+    limitations: Evaluation targets conversational safety benchmarks rather than tool-call schemas under strict Cedar policy gates.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1109/noms69089.2026.11668187
+    pinned_id: 10.1109/noms69089.2026.11668187
+    channel: doi
+    title: "SlopsGuard: A Defense Tool Against AI-Hallucinated Package Attacks in Software Supply Chains"
+    authors:
+      - Doğukan Kurnaz
+      - İlknur Köseoğlu Sarı
+      - Vahit Ustaoğlu
+      - Engin Zeydan
+    published: 2026-05-01
+    venue: NOMS 2026-2026 IEEE Network Operations and Management Symposium
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/noms69089.2026.11668187
+    pdf_url: null
+    doi: 10.1109/noms69089.2026.11668187
+    code_url: null
+    domain: editor
+    subdomain: hallucinated-package-threat
+    sharbh_components:
+      - srx-editor
+      - srx-gui
+      - srx-tui
+    target_artifacts:
+      - specs/surfaces.md
+      - adr/0004-buffer.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: SlopsGuard detects AI-hallucinated package names before installation to block slopsquat malware attacks in developer environments.
+    claims:
+      - id: C1
+        claim: Attackers register plausible LLM-hallucinated package names on public registries to hijack automated installs from IDE assistants.
+        evidence: NOMS 2026 evaluation demonstrates real-time registry checks and risk signals beyond classic human typosquat heuristics.
+        sharbh_implication: "Gate AI-suggested dependency edits behind registry existence, provenance, and user confirmation inside srx-editor quick fixes."
+        target_artifact: specs/surfaces.md
+    limitations: Registry checks do not stop compromise of previously legitimate packages with valid maintainer histories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3774904.3792517
+    pinned_id: 10.1145/3774904.3792517
+    channel: doi
+    title: "SPCA: Stream Parser Confusion Attack for Web Application Firewall Evasion in HTTP/2"
+    authors:
+      - Kyungrok Choi
+      - Woonghee Lee
+      - Junbeom Hur
+    published: 2026-04-13
+    venue: Proceedings of the ACM Web Conference 2026
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3774904.3792517
+    pdf_url: null
+    doi: 10.1145/3774904.3792517
+    code_url: null
+    domain: fuzzing
+    subdomain: parser-confusion-threat
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: SPCA exploits stream-parse discrepancies between HTTP/2 inspection firewalls and backend servers to smuggle uninspected payloads past defenses.
+    claims:
+      - id: C1
+        claim: Divergent stream parsers between proxy gates and backend runtimes let attackers evade inspection without syntax errors on the target host.
+        evidence: WWW 2026 analysis shows concrete HTTP/2 stream parser confusion paths that bypass firewall inspection.
+        sharbh_implication: "Add differential parser-confusion fuzz targets to srx-verify across proxy, CLI, and wire-frame decoders."
+        target_artifact: specs/verify.md
+    limitations: Experiments target HTTP/2 firewall pairs and do not test binary postcard IPC framing directly.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1109/tse.2026.3689066
+    pinned_id: 10.1109/tse.2026.3689066
+    channel: doi
+    title: Exploring the Security Threats of Knowledge Base Poisoning in Retrieval-Augmented Code Generation
+    authors:
+      - Bo Lin
+      - Shangwen Wang
+      - Liqian Chen
+      - Xiaoguang Mao
+    published: 2026-08-01
+    venue: IEEE Transactions on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/tse.2026.3689066
+    pdf_url: null
+    doi: 10.1109/tse.2026.3689066
+    code_url: null
+    domain: memory
+    subdomain: rag-code-poison-threat
+    sharbh_components:
+      - srx-index
+      - srx-dream
+      - adebench
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This study evaluates knowledge base poison attacks across retrieval-augmented code generation using BM25 and dense retrievers with major LLMs.
+    claims:
+      - id: C1
+        claim: A single poisoned code sample in an external retrieval corpus can inject vulnerabilities into up to 48% of generated code.
+        evidence: "IEEE TSE 2026 experiments test exposed and hidden developer intent across GPT-4o, Llama-3, CodeLlama, DeepSeek-Coder-V2, BM25, and JINA."
+        sharbh_implication: Tag external indexed snippets with low TrustRank provenance and run static security scans before srx-index retrieves them into prompts.
+        target_artifact: specs/agent.md
+    limitations: Experiments focus on external snippet corpora rather than signed private repository trees verified by Git commits.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1038/s44387-026-00128-9
+    pinned_id: 10.1038/s44387-026-00128-9
+    channel: doi
+    title: Seven security challenges in cross-domain multi-agent LLM systems
+    authors:
+      - Ronny Ko
+      - Jiseong Chung
+      - Shuyuan Zheng
+      - Chuan Xiao
+      - Tae-Wan Kim
+      - Makoto Onizuka
+      - Won-Yong Shin
+    published: 2026-06-13
+    venue: npj Artificial Intelligence
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1038/s44387-026-00128-9
+    pdf_url: null
+    doi: 10.1038/s44387-026-00128-9
+    code_url: null
+    domain: orchestration
+    subdomain: cross-domain-mas-threat
+    sharbh_components:
+      - srx-kernel
+      - Refinery
+      - EGM
+    target_artifacts:
+      - specs/kernel.md
+      - adr/0006-transport.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This position paper identifies four behavior-centric and three data-centric security challenges when LLM agents cooperate across trust boundaries.
+    claims:
+      - id: C1
+        claim: "Safe single agents can fail together through unvetted group joins, collusion, conflicting incentives, drift, provenance loss, and context bypass."
+        evidence: Structured analysis maps zero-trust gaps across seven cross-domain multi-agent failure classes in npj Artificial Intelligence.
+        sharbh_implication: "Enforce explicit lease scopes, signed provenance, and cold-context review isolation between worker nodes in srx-kernel."
+        target_artifact: specs/kernel.md
+    limitations: The paper frames architectural challenges and metrics rather than a single empirical exploit dataset.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3796519
+    pinned_id: 10.1145/3796519
+    channel: doi
+    title: "Model Context Protocol (MCP): Landscape, Security Threats, and Future Research Directions"
+    authors:
+      - Xinyi Hou
+      - Yanjie Zhao
+      - Shenao Wang
+      - Haoyu Wang
+    published: 2026-10-31
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3796519
+    pdf_url: null
+    doi: 10.1145/3796519
+    code_url: null
+    domain: security
+    subdomain: mcp-lifecycle-threat
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+      - AgentPolicyGate
+      - TrustRank
+    target_artifacts:
+      - specs/sandbox.md
+      - adr/0007-sandbox.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This study maps the MCP server lifecycle across four phases and catalogs sixteen threat scenarios across four attacker profiles.
+    claims:
+      - id: C1
+        claim: "MCP servers expose threats across creation, deployment, operation, and maintenance phases that require phase-specific security controls."
+        evidence: "ACM TOSEM 2026 study validates sixteen threat scenarios with proof-of-concept cases across malicious developers, attackers, users, and protocol flaws."
+        sharbh_implication: "Enforce digest pinning at install, sandbox isolation at runtime, and re-attestation on MCP server updates inside srx-sandbox."
+        target_artifact: specs/sandbox.md
+    limitations: Case studies capture a rapidly evolving MCP specification whose auth extensions continue to change.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1109/spw67851.2025.00008
+    pinned_id: 10.1109/spw67851.2025.00008
+    channel: doi
+    title: Towards Programming Languages Free of Injection-Based Vulnerabilities by Design
+    authors:
+      - Eric Alata
+      - Pierre-François Gimenez
+    published: 2025-05-15
+    venue: 2025 IEEE Security and Privacy Workshops (SPW)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/spw67851.2025.00008
+    pdf_url: null
+    doi: 10.1109/spw67851.2025.00008
+    code_url: null
+    domain: terminal
+    subdomain: command-injection-threat
+    sharbh_components:
+      - srx-pty
+      - srx-term
+    target_artifacts:
+      - specs/pty.md
+      - adr/0005-vt.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This paper formalizes intent-equivalence and intent-security properties to analyze when untrusted input breaks command template syntax boundaries.
+    claims:
+      - id: C1
+        claim: String concatenation of command templates with untrusted input violates intent-equivalence unless language grammars enforce syntactic isolation.
+        evidence: Formal decidability analysis characterizes grammar classes that prevent command and query injection by construction.
+        sharbh_implication: Pass structured argv arrays instead of concatenated shell strings in srx-pty command dispatch paths.
+        target_artifact: specs/pty.md
+    limitations: Theoretical grammar proofs do not eliminate semantic misuse when callers supply valid yet destructive arguments.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.23919/srdscps00116.2026.00017
+    pinned_id: 10.23919/srdscps00116.2026.00017
+    channel: doi
+    title: "CDN Tsunami: Exploiting HTTP/3-HTTP/1.1 Conversion for DoS Attacks"
+    authors:
+      - Ziyu Lin
+      - Tianlong Su
+      - Yingjie Lin
+      - Prosanta Gope
+      - Yinzhi Cao
+      - Ximeng Liu
+      - Biplab Sikdar
+    published: 2026-09-01
+    venue: 2026 45th International Symposium on Reliable Distributed Systems (SRDS)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.23919/srdscps00116.2026.00017
+    pdf_url: null
+    doi: 10.23919/srdscps00116.2026.00017
+    code_url: null
+    domain: transport
+    subdomain: http3-conversion-dos-threat
+    sharbh_components:
+      - srx-proto
+      - srx-relay
+      - iroh
+    target_artifacts:
+      - specs/proto.md
+      - adr/0006-transport.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: CDN Tsunami exploits HTTP/3-to-HTTP/1.1 translation and QPACK expansion to amplify bandwidth and origin connection load against web backends.
+    claims:
+      - id: C1
+        claim: "Protocol translation between QPACK-compressed HTTP/3 edges and HTTP/1.1 origins reaches up to 350x bandwidth amplification across 42,330 subdomains."
+        evidence: SRDS 2026 measurements scan the Tranco Top 1M list and validate attacks across six major CDN providers.
+        sharbh_implication: "Enforce strict decompressed header caps, dynamic table limits, and full request buffers on srx-relay protocol edges."
+        target_artifact: specs/proto.md
+    limitations: Vendor patches that cap headers and buffer full requests lower real-world amplification after disclosure.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3763075
+    pinned_id: 10.1145/3763075
+    channel: doi
+    title: "SafeRace: Assessing and Addressing WebGPU Memory Safety in the Presence of Data Races"
+    authors:
+      - Reese Levine
+      - Ashley Lee
+      - Neha Abbas
+      - Kyle Little
+      - Tyler Sorensen
+    published: 2025-10-09
+    venue: Proceedings of the ACM on Programming Languages
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3763075
+    pdf_url: null
+    doi: 10.1145/3763075
+    code_url: null
+    domain: verification
+    subdomain: gpu-data-race-threat
+    sharbh_components:
+      - srx-verify
+      - Verus
+      - cvc5
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: SafeRace exposes a data-race specification vulnerability in WGSL where optimizer passes can drop bounds checks and proposes race-free index slices.
+    claims:
+      - id: C1
+        claim: Data races in untrusted WebGPU shaders allow IR optimizer passes to remove memory bounds checks unless index slices remain race-free.
+        evidence: WGSLMemSmith threat assessment finds a specification gap plus a pre-release Firefox isolation bug; SMSG checks show low overhead.
+        sharbh_implication: Verify memory-index slices and compiler IR assumptions as distinct threat checks inside srx-verify GPU and sandbox lanes.
+        target_artifact: specs/verify.md
+    limitations: Current exploitability depends on backend compiler transformations that evolve over time.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3806096.3844842
+    pinned_id: 10.1145/3806096.3844842
+    channel: doi
+    title: Proof of Authorized Human Interaction for Voice AI Agents
+    authors:
+      - Visar Berisha
+      - Isabella Lenz
+      - Franziska Vollmer
+      - Adil Ahmad
+    published: 2026-08-31
+    venue: Proceedings of the ACM AI Leadership Summit 2026
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3806096.3844842
+    pdf_url: null
+    doi: 10.1145/3806096.3844842
+    code_url: null
+    domain: voice
+    subdomain: voice-authorization-threat
+    sharbh_components:
+      - srx-voice
+      - srx-onnx
+    target_artifacts:
+      - specs/collab.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This paper exposes mid-session voice spoof and audio injection risks and proposes Proof of Authorized Human Interaction for consequential spoken actions.
+    claims:
+      - id: C1
+        claim: "Session-start login fails to stop injected audio, voice clones, and replay attacks during multi-step autonomous voice agent sessions."
+        evidence: PAHI binds device attestation and physical human proof to individual high-impact spoken tool invocations.
+        sharbh_implication: Require explicit device-bound confirmation rather than raw transcript text for consequential actions inside srx-voice.
+        target_artifact: specs/collab.md
+    limitations: The paper presents an authorization architecture primitive rather than large-scale adversarial field trials.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
 rejected:
   - canonical_id: arxiv:2612.26821
     title: "Triptych: Benchmarking LLM Agents on RTL Bugs with Linked Root Causes, Assertions, and Stimuli"
