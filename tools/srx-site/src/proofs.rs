@@ -909,6 +909,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships Cyber Missile 3D sky shield and Kata 22 (5eaee760a), upgrades runner, match3, breaker, and drift to PBR v7 (94914ae07), validates optical frontier summary fail-closed across CLI, web, mobile, TUI, and desktop (240108214, bd4dbfb6a, 5e3833808), and hardens Roam canvas/presence secret scrubbing (bcde0aca9).",
         local_cmd: "cargo test -p srx-flagship --lib",
     },
+    Act1ProofAnchor {
+        title: "Native llama4/nemotron/internlm2/minicpm GGUF & ALPN h3 WebTransport",
+        commit_ref: "b4a1bf9d2",
+        anchor_rel: "crates/srx-relay/src/h3_wt.rs",
+        boundary: "Adds native pure-Rust llama4 and nemotron (8394e4f3a) plus internlm2 and minicpm (b4a1bf9d2) GGUF models and chat templates in srx-llm, adds optional quic-quinn ALPN h3 WebTransport datagram transport in srx-relay (309518789), and enforces Sigstore signer pinning and Rekor revocation on plugin install (aa22f6db5).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 104 Multi-Cloud Dossiers (1,077), ReplayTapeV2 & TwoHalvesLivenessReceipt",
+        commit_ref: "dbcaf198f",
+        anchor_rel: "crates/srx-verify/src/replay.rs",
+        boundary: "Expands clean-room dossiers from 1,069 to 1,077 with CSI storage and multi-cloud Secrets Store providers (dbcaf198f), adds ReplayTapeV2, srx_eval_v1 MVP, and idle rules dispatch (effea8a29), enforces TwoHalvesLivenessReceipt on rule promotion (0655019ba), and scrubs cross-chunk SSE tokens with StreamingTokenRedactor (6b274714e, c7acc3ca7).",
+        local_cmd: "cargo test -p srx-verify --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri M3B Batch 7 (53-Widget Parity), ACP 37-Method & Live App-Control MCP",
+        commit_ref: "f8a0bfd78",
+        anchor_rel: "crates/srx-kit/src/catalog_batch7.rs",
+        boundary: "Adopts Prangri M3B Batch 7 widgets for 53-widget Settings parity (f8a0bfd78), wires ThemePickerModel and StatusToastBarModel across TUI/Web/Mobile (eaa186b5c, 144f7bd45, 0c8eb31d9), adds ACP media/stat and media/preview for the 37-method reference (9dc19e3e5), and exposes live app-control NDJSON on srx-mcp (cce9b289a) and blind-oracle experiments on srx-oracle (b207ffedd).",
+        local_cmd: "cargo test -p srx-kit --lib",
+    },
+    Act1ProofAnchor {
+        title: "Cyber Lander Kata 23, PBR v8 Flagship & Wave 5O / Collab / Delta UI",
+        commit_ref: "398f914cc",
+        anchor_rel: "tools/srx-flagship/src/core/lander.rs",
+        boundary: "Ships Cyber Lander 3D lunar descent and Kata 23 for 92-game, 92-kata quartet parity and upgrades tower, pinball, and star to PBR v8 (398f914cc), wires Wave 5O block comments and selection expansion (61c2966b4, 6fc74fcce), LSP call/type hierarchy popups (693b4921b), collab peer follow-jump and channels (c3ea845b6, 611e99b94), and F8 diagnostics / Alt+Down prediction accept (34c6a6276).",
+        local_cmd: "cargo test -p srx-flagship --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -955,7 +983,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 128);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 132);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1092,6 +1120,13 @@ mod tests {
             "INV-GUI-10",
             "Cyber Missile",
             "PBR v7",
+            "llama4",
+            "1,077",
+            "ReplayTapeV2",
+            "TwoHalvesLivenessReceipt",
+            "53-widget Settings parity",
+            "Cyber Lander",
+            "PBR v8",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
