@@ -24,24 +24,24 @@ Run `cargo xtask backlog sync` after editing files under `plan/epics/` or `plan/
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | [`e-cp0a-kernel`](./epics/e-cp0a-kernel.md) | `done` | `p0` | `v0.0.x` | `1/1` | Core Protocol, Policy, Sys, Kernel, and Store |
 | [`e-cp0b-runtime`](./epics/e-cp0b-runtime.md) | `done` | `p0` | `v0.0.x` | `1/1` | 3-OS Sandbox, PTY, Daemon, and CLI |
-| [`e-cp0c-selfhost`](./epics/e-cp0c-selfhost.md) | `in_progress` | `p0` | `v0.0.x` | `8/8` | Self-Hosting TUI, LLM, Agent, VCS, and Lint |
-| [`e-cp0d-desktop`](./epics/e-cp0d-desktop.md) | `backlog` | `p1` | `v0.2.0` | `2/2` | 3-OS Native Desktop Workbench |
-| [`e-cp0e-mobile`](./epics/e-cp0e-mobile.md) | `backlog` | `p1` | `v0.3.0` | `1/1` | Mobile Companion and Self-Hosted Relay |
-| [`e-cp0f-verify`](./epics/e-cp0f-verify.md) | `backlog` | `p1` | `v0.1.0` | `1/1` | v0.1.0 srx-verify GA |
-| [`e-cp0g-rscode-parity`](./epics/e-cp0g-rscode-parity.md) | `backlog` | `p0` | `v0.2.0` | `6/6` | RSCode Pure-Rust IDE Parity after v0.1.0 |
-| [`e-cp0h-zed-parity`](./epics/e-cp0h-zed-parity.md) | `backlog` | `p0` | `v0.2.0` | `11/11` | Zed Editor Parity after v0.1.0 |
+| [`e-cp0c-selfhost`](./epics/e-cp0c-selfhost.md) | `done` | `p0` | `v0.0.x` | `8/8` | Self-Hosting TUI, LLM, Agent, VCS, and Lint |
+| [`e-cp0d-desktop`](./epics/e-cp0d-desktop.md) | `done` | `p1` | `v0.2.0` | `2/2` | 3-OS Native Desktop Workbench |
+| [`e-cp0e-mobile`](./epics/e-cp0e-mobile.md) | `done` | `p1` | `v0.3.0` | `1/1` | Mobile Companion and Self-Hosted Relay |
+| [`e-cp0f-verify`](./epics/e-cp0f-verify.md) | `done` | `p1` | `v0.1.0` | `1/1` | v0.1.0 srx-verify GA |
+| [`e-cp0g-rscode-parity`](./epics/e-cp0g-rscode-parity.md) | `done` | `p0` | `v0.2.0` | `6/6` | RSCode Pure-Rust IDE Parity after v0.1.0 |
+| [`e-cp0h-zed-parity`](./epics/e-cp0h-zed-parity.md) | `done` | `p0` | `v0.2.0` | `11/11` | Zed Editor Parity after v0.1.0 |
 | [`e-cp0j-t3code-parity`](./epics/e-cp0j-t3code-parity.md) | `done` | `p0` | `v0.2.0` | `2/2` | T3 Code Control-Plane Parity after v0.1.0 |
-| [`e-def-gates`](./epics/e-def-gates.md) | `backlog` | `p1` | `v0.1.0` | `2/2` | Close Deferred Enforcement Register (DEF-004 and DEF-005) |
-| [`e-v01-antigravity`](./epics/e-v01-antigravity.md) | `backlog` | `p0` | `v0.2.0` | `1/1` | Antigravity ADE, IDE, and CLI Parity after v0.1.0 |
-| [`e-v01-opencode`](./epics/e-v01-opencode.md) | `backlog` | `p0` | `v0.2.0` | `3/3` | OpenCode, Desktop, and Mobile Parity after v0.1.0 |
-| [`e-v02-bots-dream`](./epics/e-v02-bots-dream.md) | `backlog` | `p1` | `v0.2.0` | `2/2` | Self-Hosted Bots and Offline Self-Refine Dream (srx-bots, srx-dream) |
-| [`e-v02-browser-design`](./epics/e-v02-browser-design.md) | `backlog` | `p1` | `v0.4.0` | `2/2` | Out-of-Process WebView and Design Mode (srx-webview, srx-design) |
-| [`e-v02-platform`](./epics/e-v02-platform.md) | `backlog` | `p1` | `v0.2.0` | `4/4` | v0.2.0 Schema v2, Semantic Call Graph, Multi-Forge, and Plan UI |
-| [`e-v03-collab-web`](./epics/e-v03-collab-web.md) | `backlog` | `p2` | `v0.3.0` | `3/3` | Team Collab, Schema v3, Web WASM, and TV Parity (srx-collab, srx-web) |
-| [`e-v04-debug-wasm`](./epics/e-v04-debug-wasm.md) | `backlog` | `p2` | `v0.4.0` | `2/2` | DAP Debugger and WASI 0.3 WASM Plugin Host (srx-debug, srx-wasm, srx-wit) |
-| [`e-v04-remote-cluster`](./epics/e-v04-remote-cluster.md) | `backlog` | `p2` | `v0.4.0` | `3/3` | Remote Hosts, Cluster Scheduler, Telemetry, and Schema v4 |
-| [`e-v04-voice-computer`](./epics/e-v04-voice-computer.md) | `backlog` | `p2` | `v0.4.0` | `2/2` | Local Voice Dictation and Three-OS Computer Use (srx-voice, srx-computer) |
-| [`e-v10-ga-graduation`](./epics/e-v10-ga-graduation.md) | `backlog` | `p2` | `v1.0.0` | `4/4` | v1.0.0 General Availability Freeze, Fuzz, Miri, Soak, and Release Attestations |
+| [`e-def-gates`](./epics/e-def-gates.md) | `done` | `p1` | `v0.1.0` | `2/2` | Close Deferred Enforcement Register (DEF-004 and DEF-005) |
+| [`e-v01-antigravity`](./epics/e-v01-antigravity.md) | `done` | `p0` | `v0.2.0` | `1/1` | Antigravity ADE, IDE, and CLI Parity after v0.1.0 |
+| [`e-v01-opencode`](./epics/e-v01-opencode.md) | `done` | `p0` | `v0.2.0` | `3/3` | OpenCode, Desktop, and Mobile Parity after v0.1.0 |
+| [`e-v02-bots-dream`](./epics/e-v02-bots-dream.md) | `done` | `p1` | `v0.2.0` | `2/2` | Self-Hosted Bots and Offline Self-Refine Dream (srx-bots, srx-dream) |
+| [`e-v02-browser-design`](./epics/e-v02-browser-design.md) | `done` | `p1` | `v0.4.0` | `2/2` | Out-of-Process WebView and Design Mode (srx-webview, srx-design) |
+| [`e-v02-platform`](./epics/e-v02-platform.md) | `done` | `p1` | `v0.2.0` | `4/4` | v0.2.0 Schema v2, Semantic Call Graph, Multi-Forge, and Plan UI |
+| [`e-v03-collab-web`](./epics/e-v03-collab-web.md) | `done` | `p2` | `v0.3.0` | `3/3` | Team Collab, Schema v3, Web WASM, and TV Parity (srx-collab, srx-web) |
+| [`e-v04-debug-wasm`](./epics/e-v04-debug-wasm.md) | `done` | `p2` | `v0.4.0` | `2/2` | DAP Debugger and WASI 0.3 WASM Plugin Host (srx-debug, srx-wasm, srx-wit) |
+| [`e-v04-remote-cluster`](./epics/e-v04-remote-cluster.md) | `done` | `p2` | `v0.4.0` | `3/3` | Remote Hosts, Cluster Scheduler, Telemetry, and Schema v4 |
+| [`e-v04-voice-computer`](./epics/e-v04-voice-computer.md) | `done` | `p2` | `v0.4.0` | `2/2` | Local Voice Dictation and Three-OS Computer Use (srx-voice, srx-computer) |
+| [`e-v10-ga-graduation`](./epics/e-v10-ga-graduation.md) | `done` | `p2` | `v1.0.0` | `4/4` | v1.0.0 General Availability Freeze, Fuzz, Miri, Soak, and Release Attestations |
 <!-- srx:plan:end:epics -->
 
 ## Dependency Graph

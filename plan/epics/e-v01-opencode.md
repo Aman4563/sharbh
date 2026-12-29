@@ -5,7 +5,7 @@ id = "01a29f00-2222-7000-8000-000000000001"
 key = "e-v01-opencode"
 kind = "epic"
 title = "OpenCode, Desktop, and Mobile Parity after v0.1.0"
-status = "backlog"
+status = "done"
 priority = "p0"
 
 [ext]

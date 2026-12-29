@@ -5,7 +5,7 @@ id = "01a293eb-a750-715a-bb65-cb35159a0dde"
 key = "e-cp0c-selfhost"
 kind = "epic"
 title = "Self-Hosting TUI, LLM, Agent, VCS, and Lint"
-status = "in_progress"
+status = "done"
 priority = "p0"
 
 [ext]

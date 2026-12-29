@@ -5,7 +5,7 @@ id = "01a29f00-1111-7000-8000-000000000001"
 key = "e-v01-antigravity"
 kind = "epic"
 title = "Antigravity ADE, IDE, and CLI Parity after v0.1.0"
-status = "backlog"
+status = "done"
 priority = "p0"
 
 [ext]
