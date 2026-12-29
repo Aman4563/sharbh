@@ -35,6 +35,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 const DEFAULT_EXPORT_TTL_NS: i64 = 7 * 24 * 3600 * 1_000_000_000;
 const SCAN_CHUNK_BYTES: usize = 64 * 1024;
@@ -449,18 +450,23 @@ pub fn cmd_doctor_airgap(json: bool, sarif: bool, advisory: bool) -> ExitCode {
 
 /// Fail-closed `G17.5` signer adapter backed by `srx-sandbox-sys::pqc`.
 pub struct PqcCompsigSigner {
-    sk: Option<[u8; PQC_COMPSIG_SK_BYTES]>,
+    sk: Option<Zeroizing<[u8; PQC_COMPSIG_SK_BYTES]>>,
 }
 
 impl PqcCompsigSigner {
     /// Loads a raw 4,064-byte non-zero `G17.5` signing key file via `O_NOFOLLOW | O_NONBLOCK`.
     pub fn from_file(path: &Path) -> Result<Self, String> {
-        let bytes =
+        let bytes = Zeroizing::new(
             srx_sys::read_regular_file_capped(path, PQC_COMPSIG_SK_BYTES as u64, "signing key")
-                .map_err(|e| format!("read signing key: {e}"))?;
-        let sk: [u8; PQC_COMPSIG_SK_BYTES] = bytes
-            .try_into()
-            .map_err(|_| format!("signing key must be exactly {PQC_COMPSIG_SK_BYTES} bytes"))?;
+                .map_err(|e| format!("read signing key: {e}"))?,
+        );
+        if bytes.len() != PQC_COMPSIG_SK_BYTES {
+            return Err(format!(
+                "signing key must be exactly {PQC_COMPSIG_SK_BYTES} bytes"
+            ));
+        }
+        let mut sk = Zeroizing::new([0u8; PQC_COMPSIG_SK_BYTES]);
+        sk.copy_from_slice(&bytes);
         if sk.iter().all(|&b| b == 0) {
             return Err("signing key must not be all zeros".to_owned());
         }
@@ -470,7 +476,7 @@ impl PqcCompsigSigner {
 
 impl DepotSigSigner for PqcCompsigSigner {
     fn sign_manifest(&self, manifest_bytes: &[u8]) -> Result<[u8; DEPOT_COMPSIG_BYTES], SysError> {
-        let mut rand64 = [0u8; PQC_COMPSIG_SIGN_RAND_BYTES];
+        let mut rand64 = Zeroizing::new([0u8; PQC_COMPSIG_SIGN_RAND_BYTES]);
         let digest = blake3::hash(manifest_bytes);
         rand64[..32].copy_from_slice(digest.as_bytes());
         getrandom::fill(&mut rand64[32..])
@@ -624,7 +630,41 @@ pub fn scan_files_for_export(files: &[PathBuf]) -> Result<ExportScanClass, Strin
     }
 }
 
-/// Strips ANSI CSI/OSC escapes, BiDi overrides, invisible format chars, and unsafe ASCII controls.
+fn skip_csi_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(&c) = chars.peek() {
+        if ('0'..='?').contains(&c) {
+            let _ = chars.next();
+        } else {
+            break;
+        }
+    }
+    while let Some(&c) = chars.peek() {
+        if (' '..='/').contains(&c) {
+            let _ = chars.next();
+        } else {
+            break;
+        }
+    }
+    if let Some(&c) = chars.peek()
+        && ('@'..='~').contains(&c)
+    {
+        let _ = chars.next();
+    }
+}
+
+fn skip_st_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, allow_bel: bool) {
+    while let Some(c) = chars.next() {
+        if (allow_bel && c == '\x07') || c == '\u{009C}' {
+            break;
+        }
+        if c == '\x1b' && chars.peek().copied() == Some('\\') {
+            let _ = chars.next();
+            break;
+        }
+    }
+}
+
+/// Strips 7-bit/8-bit ANSI CSI/OSC/DCS/SOS/PM/APC/nF escapes, BiDi overrides, invisible format chars, variation selectors, and unsafe controls.
 pub fn strip_terminal_hazards(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
@@ -633,27 +673,49 @@ pub fn strip_terminal_hazards(input: &str) -> String {
             match chars.peek().copied() {
                 Some('[') => {
                     let _ = chars.next();
-                    for c in chars.by_ref() {
-                        if ('\x40'..='\x7e').contains(&c) {
-                            break;
-                        }
-                    }
+                    skip_csi_sequence(&mut chars);
                 }
                 Some(']') => {
                     let _ = chars.next();
-                    let mut prev = '\0';
-                    for c in chars.by_ref() {
-                        if c == '\x07' || (prev == '\x1b' && c == '\\') {
+                    skip_st_sequence(&mut chars, true);
+                }
+                Some('P' | 'X' | '^' | '_') => {
+                    let _ = chars.next();
+                    skip_st_sequence(&mut chars, false);
+                }
+                Some(' '..='/') => {
+                    while let Some(&c) = chars.peek() {
+                        if (' '..='/').contains(&c) {
+                            let _ = chars.next();
+                        } else {
                             break;
                         }
-                        prev = c;
+                    }
+                    if let Some(&c) = chars.peek()
+                        && ('0'..='~').contains(&c)
+                    {
+                        let _ = chars.next();
                     }
                 }
                 _ => {}
             }
             continue;
         }
-        if srx_proto::is_invisible_format(ch) {
+        if ch == '\u{009B}' {
+            skip_csi_sequence(&mut chars);
+            continue;
+        }
+        if ch == '\u{009D}' {
+            skip_st_sequence(&mut chars, true);
+            continue;
+        }
+        if matches!(ch, '\u{0090}' | '\u{0098}' | '\u{009E}' | '\u{009F}') {
+            skip_st_sequence(&mut chars, false);
+            continue;
+        }
+        if srx_proto::is_invisible_format(ch)
+            || matches!(ch, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+        {
             continue;
         }
         if ch.is_control() && ch != '\n' && ch != '\t' {
@@ -822,6 +884,9 @@ fn is_safe_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && !id.starts_with('.')
+        && !id.starts_with('-')
+        && !id.ends_with('.')
+        && !id.contains(':')
         && !id.contains('/')
         && !id.contains('\\')
         && !id.contains("..")
@@ -2851,6 +2916,11 @@ mod tests {
         fs::write(&big_sk, vec![0x11u8; PQC_COMPSIG_SK_BYTES + 1]).map_err(|e| e.to_string())?;
         assert!(PqcCompsigSigner::from_file(&big_sk).is_err());
 
+        let good_sk_path = base.join("good_sk.bin");
+        fs::write(&good_sk_path, vec![0x33u8; PQC_COMPSIG_SK_BYTES]).map_err(|e| e.to_string())?;
+        let signer = PqcCompsigSigner::from_file(&good_sk_path)?;
+        drop(signer);
+
         let good_vk_path = base.join("good_vk.bin");
         fs::write(&good_vk_path, vec![0x22u8; PQC_COMPSIG_VK_BYTES]).map_err(|e| e.to_string())?;
         let verifier = PqcCompsigVerifier::from_file(&good_vk_path)?;
@@ -3165,6 +3235,28 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn strip_terminal_hazards_blocks_dcs_pm_apc_sos_nf_and_preserves_prose_after_unclosed_csi() {
+        assert_eq!(strip_terminal_hazards("\x1bP1$q\x1b\\ok"), "ok");
+        assert_eq!(strip_terminal_hazards("\x1b^secret\x1b\\ok"), "ok");
+        assert_eq!(strip_terminal_hazards("\x1b_app\x1b\\ok"), "ok");
+        assert_eq!(strip_terminal_hazards("\x1bXsos\x1b\\ok"), "ok");
+        assert_eq!(strip_terminal_hazards("\u{009B}31mred\u{009B}0m"), "red");
+        assert_eq!(strip_terminal_hazards("\u{009D}0;title\u{009C}ok"), "ok");
+        assert_eq!(strip_terminal_hazards("\x1b(Bhello"), "hello");
+        assert_eq!(strip_terminal_hazards("\x1b[12\nkeep"), "\nkeep");
+        assert_eq!(strip_terminal_hazards("\x1bkeep"), "keep");
+        assert_eq!(strip_terminal_hazards("a\u{FE0F}\u{E0100}b"), "ab");
+    }
+
+    #[test]
+    fn is_safe_id_rejects_leading_dash_trailing_dot_and_colon() {
+        for bad in ["-rf", "id.", "a:b", "CON", ".dot"] {
+            assert!(!is_safe_id(bad), "expected rejection for {bad:?}");
+        }
+        assert!(is_safe_id("bundle-01_ok.v2"));
     }
 
     #[test]
