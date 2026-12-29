@@ -43,7 +43,7 @@ The design fixes five verified defects: tall hero stacks, divergent widget paddi
 
 ## Open Questions
 
-* **Question 1 (`Tantrh/tantrh` baseline):** Capture `tn-site` file paths, post-strip CSS gzip sizes, `prefs.js` tests, `_headers`, `_redirects`, and `check` subcommand status from `Tantrh/tantrh` `origin/main` in Milestone `M0` before `M1` edits or final `site-parity.yaml` caps freeze.
+None. Milestone `M0` captured the `Tantrh/tantrh` baseline and all five post-strip CSS gzip baselines (see table below).
 
 ## Critical User Journeys (CUJs)
 
@@ -87,6 +87,23 @@ The design fixes five verified defects: tall hero stacks, divergent widget paddi
 | **M3 — Zero-JS & CSP** | Remove `prefs.js` emission and `<script>` tags on Tier-1 routes; update `_headers` (`/*` `script-src 'none'`, `no-cache`), `! Content-Security-Policy` Sandbox blocks, and `GH_PAGES_CSP`; migrate `prefs.js` verifier checks and tests to `js=0`; label `:has()` controls `This page only`. | `tier1_js_bytes == 0`; zero `<script>` tags on Tier-1 routes; Sandbox routes serve one CSP header. |
 | **M4 — Hero, Contrast & Mobile** | Reduce CTAs from 3 to 2 with distinct primary label; shorten lead to `<= 22` words; dock `user-select: all` CLI in `.stage-topbar`; move `.hero-lanes` below `800px`; consolidate header utilities; omit `foundry-hero.jpg` in Light mode and dense subpages; apply `44px` coarse-pointer rules (`::after` on inline controls); update copy to `0 B JS · 0 B telemetry · 0 B third-party JS`. | Hero, contrast (`srx-docgen::tokens`), dangling-selector, and `375x812` layout checks pass. |
 | **M5 — Parity Gate & Canary** | Enable umbrella CI workflow in `Tantrh/tantrh`; deploy canary preview (`sharbh.dev`); verify live headers, CSP counts, Light/Dark themes, and redirects; promote remaining four sites. | Zero drift across all five emitted artifact sets; atomic rollback confirmed. |
+
+### M0 Baseline Measurements (Captured on `origin/main`)
+
+| Site | Commit | `nx.css` SHA-256 | `site.css` (Raw / Gz) | `themes.css` (Raw / Gz) | `prefs.js` (Raw / Gz) | JSON-LD `<script>` | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `sharbh.dev` | `ce1727e28` | `2c81960d82fc...` (embedded) | `178,413 B` / `30,350 B` | `23,530 B` / `3,950 B` | `632 B` / `364 B` | Yes (`<head>`) | Also emits `pitch.css` (`4,174 B` gz), `studio.css` (`8,962 B` gz). |
+| `prangri.dev` | `c6f179a` | `d9f08b1b47aa...` (embedded) | `149,262 B` / `26,503 B` | `22,750 B` / `3,893 B` | `568 B` / `339 B` | Yes (`<head>`) | Source is `crates/pn-web/src/components.css`; 1-line comment drift vs. `nx.css`. |
+| `shulni.dev` | `de170ff` | `2c81960d82fc...` (embedded) | `157,830 B` / `27,378 B` | `22,846 B` / `3,893 B` | `563 B` / `336 B` | Yes (`<head>`) | Embedded `nx.css`; extraction frees `~5.1 KiB` gz. |
+| `mandrh.dev` | `7908ccb` | `2c81960d82fc...` (embedded) | `100,062 B` / `17,480 B` | `22,816 B` / `3,872 B` | `561 B` / `326 B` | Yes (`<head>`) | Embedded `nx.css`; extraction frees `~5.1 KiB` gz. |
+| `tantrh.com` | `c9ab5e7` | `2c81960d82fc...` (separate) | `60,240 B` / `11,210 B` | None | `555 B` / `318 B` | Yes (`<head>`) | Static `site/` + zero-dep Rust verifier `crates/tn-site/src/main.rs`; no `build-manifest.json` yet. |
+
+Key M0 findings:
+* Every site stays well under `32 KiB` gzipped for `site.<sha12>.css` after extracting `nx.<sha12>.css` (`5,166 B` gz); no additional archetype CSS split is required.
+* All five sites embed inert `<script type="application/ld+json">` inside `<head>`; Tier-1 verifiers must exempt strictly `<head>` JSON-LD blocks.
+* `srx-docgen/src/narrative.rs` requires `tertiary_label` and `tertiary_href` in `brand/narrative.yaml`; keep those keys and stop rendering the third CTA in `srx-site/src/routes.rs`.
+* `prangri/crates/pn-web/src/components.css` differs from `nx.css` solely on line 1 (comment header).
+* `Tantrh/tantrh` already ships `crates/tn-site/src/main.rs` (`check` and `stage-fonts` subcommands) and `.github/workflows/deploy.yml` (Cloudflare Pages `tantrh-web`).
 
 ## Technical Plan (Architecture)
 
@@ -299,8 +316,8 @@ Execute Milestones `M0`–`M5` in order. Confirm exact `Tantrh/tantrh` paths in 
 #### A. Canonical Repository (`Tantrh/tantrh`)
 
 1. `site-parity.yaml` (Create) — Minimal canonical parity contract (Section 7 schema).
-2. `crates/tn-site/assets/nx.css` & `crates/tn-site/src/nx.rs` (Modify in `M2`) — Merge canonical widget rules and `--nx-*` tokens; update header comments to list all five domains.
-3. `crates/tn-site/` files (Modify — exact paths confirmed in `M0`) — Remove `prefs.js`, switch to `script-src 'none'`, emit `<name>.<sha12>.css` (incl. `nx.<sha12>.css`), omit `foundry-hero.jpg` in Light mode and dense subpages, remove forked widget rules, keep `tantrh.com` free of CLI commands, keep `/investors/index.html`, update `build-manifest.json` (`schema_version: 2`), migrate tests to `js=0`.
+2. `site/assets/nx.css` (Modify in `M2`) — Merge canonical widget rules and `--nx-*` tokens; update header comments to list all five domains.
+3. `site/assets/site.css`, `site/assets/prefs.js` (Delete), `site/_headers`, `site/_redirects`, `site/*.html` & `site/*/index.html`, and `crates/tn-site/src/main.rs` (Modify) — Remove `prefs.js` and its `<script>` tags, switch `site/_headers` to `script-src 'none'` and `no-cache, must-revalidate` on `/*` (`immutable` on `<name>.<sha12>.css`), emit `<name>.<sha12>.css` (incl. `nx.<sha12>.css` hash rename in `stage-fonts`), emit `build-manifest.json` (`schema_version: 2`), omit `foundry-hero.jpg` in Light mode and dense subpages, remove forked widget rules, keep `tantrh.com` free of CLI commands, keep `/investors/index.html`, and update `tn-site` `check` (`strip_allowed_scripts`) to forbid `prefs.js` while keeping `<head>` `application/ld+json`.
 4. `.github/workflows/parity.yml` (Create in `M5`) — Pure-Rust umbrella parity gate inspecting emitted artifacts from all five sites.
 
 #### B. Sharbh (`Tantrh/sharbh`)
@@ -310,14 +327,14 @@ Execute Milestones `M0`–`M5` in order. Confirm exact `Tantrh/tantrh` paths in 
 7. `tools/srx-site/src/lib.rs` (Modify) — Replace FNV-1a `?v=` hashes (lines 572–610) with deterministic SHA-256 `<name>.<sha12>.css` filenames. Pass manifest fields inside `build_site_with_replay` (lines 400, 527–570).
 8. `tools/srx-site/src/theme.rs` (Modify) — Remove `PREFS_JS` / `prefs.js` writes. Extract `nx.<sha12>.css` out of `site.<sha12>.css`. Hash `studio.css` and `pitch.css` (lines 732, 735). Replace the 6-file list in `prune_unreferenced_brand_assets` (lines 935–947) with a dynamic `assets/*.css` scan. Update unit test at line 1743.
 9. `tools/srx-site/src/routes.rs` (Modify) — Update `GH_PAGES_CSP` (line 22), `WEBSITE_HEADERS_BASE` (line 23), and `WEBSITE_HEADERS_ARCADE` (line 24) to `script-src 'none'` on `/*`, `no-cache, must-revalidate` on `/*`, and `immutable` on `/assets/*.css`. Preserve `/install.sh`, `/install.ps1`, `WEBSITE_HEADERS_REPLAY_BLOCK` (`/contain/replay/*`), `WEBSITE_HEADERS_ISLAND_BLOCK` (`/learn/studio/*`), and `WEBSITE_HEADERS_FLAGSHIP_BLOCK` (24 flagship routes) with `! Content-Security-Policy`. Preserve `/investors` `301` in `WEBSITE_REDIRECTS` (line 25). Remove `prefs.js` `<script>` tags. Update `<link>` order, rename `.ade-stage` to `.stage-shell`, cut CTAs from 3 to 2, dock CLI in `.stage-topbar`, move `.hero-lanes` below `800px`, consolidate header utilities, and label `:has()` controls `This page only`.
-10. `brand/narrative.yaml` (Modify) — Shorten `positioning.subhead` (30 words) to `<= 22` words. Set `pre_ga.primary_label` distinct from `Attack vs. Contain`. Confirm whether `srx-docgen` requires `tertiary_label`/`tertiary_href` before deleting or ignoring them.
+10. `brand/narrative.yaml` (Modify) — Shorten `positioning.subhead` (30 words) to `<= 22` words. Set `pre_ga.primary_label` distinct from `Attack vs. Contain`. Keep `tertiary_label`/`tertiary_href` because `tools/srx-docgen/src/narrative.rs` validates them; omit rendering the third CTA in `srx-site/src/routes.rs`.
 11. `tools/srx-site/src/manifest.rs` (Modify) — Bump `schema_version` to `2`; add `nx_css_sha256`, `tier1_js_bytes`, `css_assets[]`.
 12. `tools/srx-site/src/verify.rs` (Modify) — Remove `if prefs_js != 1` and `PREFS_JS_GZIP_HARD_CAP` (lines 160–170). Enforce `js=0`, `script-src 'none'`, dynamic `assets/*.css` caps, `@keyframes` uniqueness, zero `url(data:...)`, hero contract, and dangling-selector sweep.
 13. `tools/srx-site/tests/hardening.rs` & `tools/srx-site/tests/integration.rs` (Modify) — Assert `js=0`, `script-src 'none'`, Sandbox single-header CSP, `/investors/` `301`, immutable `<link>` order, `nx.css` SHA-256, and `>= 44px` hit zones.
 
 #### C. Prangri (`Tantrh/prangri`)
 
-14. `crates/pn-site/assets/nx.css` & `crates/pn-site/src/core/nx.rs` (Modify in `M2`) — Vendored copy matching `Tantrh/tantrh` (note `core/nx.rs` path).
+14. `crates/pn-web/src/components.css` & `crates/pn-site/src/core/nx.rs` (Modify in `M2`) — Sync canonical `nx.css` bytes (`pn-site` imports `pn_web::NX_COMPONENTS_CSS`) and 5-domain header comment, eliminating the line-1 comment drift (`d9f08b1b...`).
 15. `crates/pn-site/assets/tokens.css` (Modify) — Delete forked widget rules, `.container .nx-*` overrides (lines 1467–1473), and dead literals (lines 758, 847, 858, 922). Omit `foundry-hero.jpg` in Light mode and dense subpages.
 16. `crates/pn-site/src/core/url.rs` (Modify) — Replace `fnv1a64` `?v=` hashes (lines 174–182) with deterministic SHA-256 `<name>.<sha12>.css`.
 17. `crates/pn-site/src/prangri/theme.rs` (Modify) — Port `strip_css_comments_and_blank_lines`; eject `ARCADE_CSS`; extract `nx.<sha12>.css`; remove `prefs.js`. (`prune_unreferenced_brand_assets` lines 466–481 already scans dynamically.)
