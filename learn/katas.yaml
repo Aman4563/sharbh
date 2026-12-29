@@ -56,3 +56,5 @@ kata: 27-planet-wrap-delta|developer|beginner|rustc_test|main.rs|computes_shorte
 hint: 27-planet-wrap-delta|Compute raw = (to_x - from_x).rem_euclid(world_w), then subtract world_w if raw >= world_w * 0.5.
 kata: 28-lance-duel-outcome|developer|beginner|rustc_test|main.rs|resolves_lance_duel_height_without_overflow|Resolve Lance Duel Height|Return 0 if tie_band_mm < 0 or abs diff <= tie_band_mm, 1 if player higher, else -1 using i64.
 hint: 28-lance-duel-outcome|Subtract with i64::from to avoid i32 overflow when comparing player_y_mm and foe_y_mm.
+kata: 29-girder-slope-height|developer|beginner|rustc_test|main.rs|computes_girder_y_for_slope_tier|Compute Girder Slope Height|Return None if half_span_mm <= 0 or slope_dir not in {-1,1}, else base_y_mm + slope_dir * (clamp(x_mm) / 20) via i64.
+hint: 29-girder-slope-height|Validate half_span_mm and slope_dir, clamp x_mm with clamp(-half_span_mm, half_span_mm), and use i32::try_from.
