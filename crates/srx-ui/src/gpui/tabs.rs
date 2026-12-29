@@ -186,7 +186,7 @@ pub fn render_integrated_top_bar(
         viewport_width_px,
         rail_width_px: view.rail_width_px,
         fixed_right_chrome_px: APPROVAL_BEACON_SLOT_PX + 420.0,
-        dynamic_type_scale: 1.0,
+        dynamic_type_scale: view.dynamic_type_scale.clamp(1.0, 2.0),
         is_macos: cfg!(target_os = "macos"),
         is_fullscreen,
         main_stage_is_split: false,

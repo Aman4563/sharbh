@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra
 * **Date:** 2026-12-27
 * **Version:** `0.0.1`
-* **Status:** Proposed (Single Desktop Shell Authority; Replaces Waves 1–3)
+* **Status:** Implemented (Single Desktop Shell Authority; Waves 1–7)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Morph Spec](./morph.md) | [Shell Pointer](./shell.md) | [Antigravity Pointer](./antigravity.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Sublime Parity](./sublime.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Feature Freeze](../features/freeze.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Rune Dossier](../dossiers/opencode-rune/README.md) | [Rex Dossier](../dossiers/rex/README.md) | [Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)
 

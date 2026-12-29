@@ -210,6 +210,8 @@ pub fn check_repo(root: &Path, facts: &RepoFacts) -> io::Result<Vec<Violation>> 
             check_forbidden_style(&rel, &text, &glossary, &mut violations);
         }
 
+        check_workbench_retired_tokens(&rel, &text, &mut violations);
+
         if rel == "DEFERRED.md" {
             let (_report, issues) = crate::deferred::parse_deferred_md(&text);
             for issue in issues {
@@ -2241,5 +2243,94 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workbench_retired_token_lint_flags_normative_docs_and_allows_roam() {
+        let mut out = Vec::new();
+        check_workbench_retired_tokens(
+            "specs/surfaces.md",
+            "ok\nPersist in quota-panel.v1.json\n",
+            &mut out,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, "WORKBENCH_RETIRED_TOKEN");
+        assert_eq!(out[0].line, 2);
+
+        out.clear();
+        check_workbench_retired_tokens(
+            "design/opencode.md",
+            "Use shell-layout.v2.json and workbench-layout.v3.json\n",
+            &mut out,
+        );
+        assert_eq!(out.len(), 2);
+
+        out.clear();
+        check_workbench_retired_tokens(
+            "design/shell.md",
+            "Old opcode 0x00D9 for backend list\n",
+            &mut out,
+        );
+        assert_eq!(out.len(), 1);
+
+        // Roam legitimately owns 0x00D9 (CMD_ROAM_PLACE_LIST); proto.md allows 0x00D9 without CHAT_BACKEND.
+        out.clear();
+        check_workbench_retired_tokens("design/roam.md", "CMD_ROAM_PLACE_LIST 0x00D9\n", &mut out);
+        check_workbench_retired_tokens("specs/proto.md", "CMD_ROAM_PLACE_LIST 0x00D9\n", &mut out);
+        assert!(out.is_empty());
+
+        check_workbench_retired_tokens(
+            "specs/proto.md",
+            "CMD_CHAT_BACKEND_LIST 0x00D9\n",
+            &mut out,
+        );
+        assert_eq!(out.len(), 1);
+    }
+}
+
+const WORKBENCH_NORMATIVE_DOCS: &[&str] = &[
+    "specs/surfaces.md",
+    "specs/proto.md",
+    "design/opencode.md",
+    "design/t3code.md",
+    "design/zed.md",
+    "design/shell.md",
+    "design/antigravity.md",
+];
+
+const WORKBENCH_RETIRED_TOKENS: &[&str] = &[
+    "workbench-layout.v3.json",
+    "shell-layout.v2.json",
+    "quota-panel.v1.json",
+];
+
+fn check_workbench_retired_tokens(rel: &str, text: &str, out: &mut Vec<Violation>) {
+    if !WORKBENCH_NORMATIVE_DOCS.contains(&rel) {
+        return;
+    }
+    for (idx, line) in text.lines().enumerate() {
+        for tok in WORKBENCH_RETIRED_TOKENS {
+            if line.contains(tok) {
+                out.push(Violation::error(
+                    rel.to_owned(),
+                    idx + 1,
+                    "WORKBENCH_RETIRED_TOKEN",
+                    format!(
+                        "Retired workbench token '{tok}' is forbidden in normative surface docs."
+                    ),
+                ));
+            }
+        }
+        let stale_00d9 =
+            line.contains("0x00D9") && (rel != "specs/proto.md" || line.contains("CHAT_BACKEND"));
+        if stale_00d9 {
+            out.push(Violation::error(
+                rel.to_owned(),
+                idx + 1,
+                "WORKBENCH_RETIRED_TOKEN",
+                "Retired workbench token '0x00D9' is forbidden in normative surface docs."
+                    .to_owned(),
+            ));
+        }
     }
 }

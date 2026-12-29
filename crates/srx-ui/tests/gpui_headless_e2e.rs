@@ -4985,3 +4985,74 @@ fn prangri_m3b_batch9_presenters_render_in_settings() {
     assert_non_zero_bounds(skel, "skeleton-placeholder:diagnostics-probe-loading");
     assert_horiz_contained(skel, card, "skeleton-placeholder:diagnostics-probe-loading");
 }
+
+#[test]
+fn workbench_wave7_dynamic_type_200pct_reading_col_760px_and_paste_matrix() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let long_para = "Sharbh keeps the reading column calm and readable at every scale. ".repeat(30);
+
+    // 1. At 100% Dynamic Type, titlebar is <= 42 px and reading column is <= 760.5 px.
+    view.update(vcx, |v, cx| {
+        v.shell.layout.mode = srx_kit::WorkspaceMode::ThreadFirst;
+        v.sidebar_collapsed = true;
+        v.inspector_open = false;
+        v.terminal_drawer_open = false;
+        v.dynamic_type_scale = 1.0;
+        v.chat_timeline.push_delta(&long_para);
+        v.chat_timeline.seal_turn();
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    let bar_1x = must_some(vcx.debug_bounds("titlebar"), "titlebar 1x");
+    assert!(
+        bar_1x.size.height <= px(42.0),
+        "expected titlebar <= 42 px at 1.0x, got {:?}",
+        bar_1x.size.height
+    );
+    let col = must_some(
+        vcx.debug_bounds("workbench-md-timeline"),
+        "workbench-md-timeline",
+    );
+    assert!(
+        col.size.width <= px(760.5),
+        "expected reading column <= 760.5 px, got {:?}",
+        col.size.width
+    );
+
+    // 2. At 200% Dynamic Type, titlebar scales proportionally to ~80 px without clipping.
+    view.update(vcx, |v, cx| {
+        v.dynamic_type_scale = 2.0;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let bar_2x = must_some(vcx.debug_bounds("titlebar"), "titlebar 2x");
+    assert!(
+        bar_2x.size.height >= px(79.0) && bar_2x.size.height <= px(82.0),
+        "expected titlebar 79..=82 px at 2.0x, got {:?}",
+        bar_2x.size.height
+    );
+
+    // 3. Plain-text and mixed-MIME paste matrix preserves angle brackets and strips ANSI/BiDi.
+    view.update(vcx, |v, _| {
+        v.oc.chat_composer.input.clear();
+        v.chat_composer_model.clear();
+        let raw = "Vec<T> && a < b && c > d <!-- ok --> \x1b[31mred\x1b[0m \u{202E}rtl";
+        let collapsed = v
+            .paste_into_chat_composer(raw)
+            .unwrap_or_else(|e| panic!("paste matrix: {e}"));
+        assert!(!collapsed);
+        assert_eq!(
+            v.oc.chat_composer.input,
+            "Vec<T> && a < b && c > d <!-- ok --> red rtl"
+        );
+    });
+    let mixed = srx_ui::security::DropPasteGuard::new()
+        .sanitize_clipboard_mime(Some("Result<Vec<T>, E>"), Some("<b>ignored</b>"))
+        .unwrap_or_else(|e| panic!("mixed mime: {e}"));
+    assert_eq!(mixed.text, "Result<Vec<T>, E>");
+}
