@@ -355,16 +355,13 @@ impl SharbhLspServer {
 
     fn handle_workspace_symbol(&self, params: &Value) -> Vec<Value> {
         let raw_query = params.get("query").and_then(Value::as_str).unwrap_or("");
-        let mut clean_query: String = raw_query
-            .chars()
-            .filter(|c| !is_invisible_or_control(*c))
-            .collect();
-        if clean_query.len() > MAX_WORKSPACE_SYMBOL_QUERY_BYTES {
-            let mut end = MAX_WORKSPACE_SYMBOL_QUERY_BYTES;
-            while !clean_query.is_char_boundary(end) {
-                end -= 1;
+        let mut clean_query =
+            String::with_capacity(raw_query.len().min(MAX_WORKSPACE_SYMBOL_QUERY_BYTES));
+        for ch in raw_query.chars().filter(|c| !is_invisible_or_control(*c)) {
+            if clean_query.len() + ch.len_utf8() > MAX_WORKSPACE_SYMBOL_QUERY_BYTES {
+                break;
             }
-            clean_query.truncate(end);
+            clean_query.push(ch);
         }
         let query_lower = clean_query.to_ascii_lowercase();
         let encoding = self.position_encoding;
@@ -441,28 +438,35 @@ impl SharbhLspServer {
             })
         };
         let encoding = self.position_encoding;
-        let ident_bytes = ident.as_bytes();
-        let is_ident_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let is_ident_char = |c: char| c.is_alphanumeric() || c == '_';
         let mut locations = Vec::new();
         for (scan_uri, open) in &self.docs {
             for (scan_line, scan_text) in open.text.lines().enumerate() {
-                if let Some((ref def_uri, def_line)) = decl_loc
-                    && scan_uri == def_uri
-                    && scan_line == def_line
-                {
-                    continue;
-                }
-                let hay = scan_text.as_bytes();
+                let is_decl_line = decl_loc.as_ref().is_some_and(|(def_uri, def_line)| {
+                    scan_uri == def_uri && scan_line == *def_line
+                });
+                let mut skipped_decl = false;
                 let mut offset = 0usize;
-                while offset + ident_bytes.len() <= hay.len() {
+                while offset + ident.len() <= scan_text.len() {
                     let Some(rel) = scan_text[offset..].find(&ident) else {
                         break;
                     };
                     let start = offset + rel;
-                    let end = start + ident_bytes.len();
-                    let left_ok = start == 0 || !is_ident_byte(hay[start - 1]);
-                    let right_ok = end == hay.len() || !is_ident_byte(hay[end]);
+                    let end = start + ident.len();
+                    let left_ok = scan_text[..start]
+                        .chars()
+                        .next_back()
+                        .is_none_or(|c| !is_ident_char(c));
+                    let right_ok = scan_text[end..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !is_ident_char(c));
                     if left_ok && right_ok {
+                        if is_decl_line && !skipped_decl {
+                            skipped_decl = true;
+                            offset = end;
+                            continue;
+                        }
                         let start_col = byte_to_character(scan_text, start, encoding);
                         let end_col = byte_to_character(scan_text, end, encoding);
                         locations.push(json!({
@@ -554,28 +558,46 @@ const fn lsp_symbol_kind(kind: ScipSymbolKind) -> u32 {
     }
 }
 
-/// Extracts the ASCII identifier that contains the UTF-8 `byte_col` inside `line`.
+/// Extracts the Unicode identifier that contains the UTF-8 `byte_col` inside `line`.
 ///
-/// Clamps positions past the line content to the final byte, which resolves end-of-line hovers.
+/// Clamps positions past the line content to the final character, which resolves end-of-line hovers.
 fn extract_ident_at(line: &str, byte_col: usize) -> Option<String> {
-    let bytes = line.as_bytes();
-    if bytes.is_empty() {
+    if line.is_empty() {
         return None;
     }
-    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let idx = byte_col.min(bytes.len() - 1);
-    if !is_ident(bytes[idx]) {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut target_start = 0usize;
+    let mut target_ch = None;
+    for (idx, ch) in line.char_indices() {
+        let end = idx + ch.len_utf8();
+        target_start = idx;
+        target_ch = Some(ch);
+        if byte_col < end {
+            break;
+        }
+    }
+    let ch = target_ch?;
+    if !is_ident(ch) {
         return None;
     }
-    let mut start = idx;
-    while start > 0 && is_ident(bytes[start - 1]) {
-        start -= 1;
+    let mut start = target_start;
+    for (idx, prev) in line[..target_start].char_indices().rev() {
+        if is_ident(prev) {
+            start = idx;
+        } else {
+            break;
+        }
     }
-    let mut end = idx;
-    while end + 1 < bytes.len() && is_ident(bytes[end + 1]) {
-        end += 1;
+    let base_end = target_start + ch.len_utf8();
+    let mut end = base_end;
+    for (rel, next) in line[base_end..].char_indices() {
+        if is_ident(next) {
+            end = base_end + rel + next.len_utf8();
+        } else {
+            break;
+        }
     }
-    Some(line[start..=end].to_owned())
+    Some(line[start..end].to_owned())
 }
 
 fn write_lsp_reply<W: Write>(
@@ -1113,6 +1135,75 @@ mod tests {
         assert_eq!(refs_no_decl.len(), 1);
         assert_eq!(refs_no_decl[0]["uri"], "file:///b.rs");
         assert_eq!(refs_no_decl[0]["range"]["start"]["character"], 25);
+        Ok(())
+    }
+
+    #[test]
+    fn references_unicode_boundaries_same_line_recur_and_bounded_query()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let long_query = format!("{}Z", "a".repeat(MAX_WORKSPACE_SYMBOL_QUERY_BYTES));
+        let replies = run_session(&[
+            init_request(json!(["utf-16"])),
+            did_open(
+                "file:///u.rs",
+                "fn caf() {}\nlet _ = café;\nlet _ = αcaf;\n",
+            ),
+            did_open("file:///r.rs", "pub fn recur() { recur(); }\n"),
+            did_open("file:///q.rs", &format!("fn {}() {{}}\n", "a".repeat(260))),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": { "uri": "file:///u.rs" },
+                    "position": { "line": 0, "character": 3 },
+                    "context": { "includeDeclaration": true }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": { "uri": "file:///r.rs" },
+                    "position": { "line": 0, "character": 8 },
+                    "context": { "includeDeclaration": false }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "workspace/symbol",
+                "params": { "query": long_query }
+            }),
+            json!({ "jsonrpc": "2.0", "method": "exit", "params": null }),
+        ])?;
+
+        // "caf" must NOT match "café" or "αcaf".
+        let caf_refs = replies[1]["result"]
+            .as_array()
+            .ok_or("caf references not array")?;
+        assert_eq!(caf_refs.len(), 1);
+        assert_eq!(caf_refs[0]["range"]["start"]["line"], 0);
+
+        // includeDeclaration=false must exclude the decl at col 7 but keep the call at col 17.
+        let recur_refs = replies[2]["result"]
+            .as_array()
+            .ok_or("recur references not array")?;
+        assert_eq!(recur_refs.len(), 1);
+        assert_eq!(recur_refs[0]["range"]["start"]["character"], 17);
+
+        // Overlong query is truncated at MAX_WORKSPACE_SYMBOL_QUERY_BYTES so trailing 'Z' is dropped.
+        let q_syms = replies[3]["result"]
+            .as_array()
+            .ok_or("workspace/symbol result not array")?;
+        assert_eq!(q_syms.len(), 1);
+        assert_eq!(q_syms[0]["location"]["uri"], "file:///q.rs");
+        // Direct extract_ident_at on Unicode identifier must preserve full word.
+        assert_eq!(
+            extract_ident_at("let _ = café;", 9).as_deref(),
+            Some("café")
+        );
         Ok(())
     }
 }
