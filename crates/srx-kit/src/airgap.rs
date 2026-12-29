@@ -139,11 +139,65 @@ impl ProximitySurfaceView {
         }
     }
 
+    fn is_active_posture_valid(&self) -> bool {
+        self.radio_active
+            && self.posture == ProximityPosture::PairedTeamDtn
+            && self.ttl_remaining_secs > 0
+    }
+
+    fn clear_dtn_telemetry(&mut self) {
+        self.transport_mode = None;
+        self.spool_queued = 0;
+        self.spool_control = 0;
+        self.spool_bulk = 0;
+        self.spool_tombstones = 0;
+    }
+
+    /// Validates proximity posture, TTL, transport mode, and DTN counter invariants fail-closed.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.radio_active {
+            if self.transport_mode.is_some()
+                || (self.spool_queued
+                    | self.spool_control
+                    | self.spool_bulk
+                    | self.spool_tombstones)
+                    != 0
+            {
+                return Err("inactive proximity view must not carry DTN telemetry".to_owned());
+            }
+            return Ok(());
+        }
+        if self.posture != ProximityPosture::PairedTeamDtn || self.ttl_remaining_secs == 0 {
+            return Err(
+                "active proximity telemetry requires PairedTeamDtn posture and non-zero TTL"
+                    .to_owned(),
+            );
+        }
+        if let Some(mode) = self.transport_mode.as_deref()
+            && !matches!(mode, "gatt" | "l2cap_coc")
+        {
+            return Err("unknown DTN transport_mode".to_owned());
+        }
+        let sum = self
+            .spool_control
+            .checked_add(self.spool_bulk)
+            .ok_or_else(|| "DTN counter overflow".to_owned())?;
+        if self.spool_queued < sum {
+            return Err("spool_queued < control + bulk".to_owned());
+        }
+        Ok(())
+    }
+
     /// Returns an active `PairedTeamDtn` view with mandatory user disclosures.
+    ///
+    /// Fails closed to [`Self::disabled`] when `ttl_remaining_secs == 0`.
     pub fn active(
         ttl_remaining_secs: u64,
         pairing_sheet: Option<ProximityPairingSheetView>,
     ) -> Self {
+        if ttl_remaining_secs == 0 {
+            return Self::disabled();
+        }
         Self {
             posture: ProximityPosture::PairedTeamDtn,
             radio_active: true,
@@ -170,12 +224,8 @@ impl ProximitySurfaceView {
         bulk: u32,
         tombstones: u32,
     ) -> Self {
-        if !self.radio_active {
-            self.transport_mode = None;
-            self.spool_queued = 0;
-            self.spool_control = 0;
-            self.spool_bulk = 0;
-            self.spool_tombstones = 0;
+        if !self.is_active_posture_valid() {
+            self.clear_dtn_telemetry();
             return self;
         }
         let normalized = match transport_mode.as_deref() {
@@ -190,18 +240,14 @@ impl ProximitySurfaceView {
             self.spool_queued = queued.max(min_queued);
             self.spool_tombstones = tombstones;
         } else {
-            self.transport_mode = None;
-            self.spool_queued = 0;
-            self.spool_control = 0;
-            self.spool_bulk = 0;
-            self.spool_tombstones = 0;
+            self.clear_dtn_telemetry();
         }
         self
     }
 
     /// Formats a compact DTN spool HUD badge when proximity radio is active.
     pub fn dtn_spool_summary(&self) -> Option<String> {
-        if !self.radio_active {
+        if !self.is_active_posture_valid() {
             return None;
         }
         let label = match self.transport_mode.as_deref() {
@@ -226,6 +272,12 @@ impl ProximitySurfaceView {
     pub fn to_dtn_telemetry_wire(&self) -> Result<[u8; DTN_TELEMETRY_WIRE_BYTES], String> {
         if !self.radio_active {
             return Ok([0u8; DTN_TELEMETRY_WIRE_BYTES]);
+        }
+        if !self.is_active_posture_valid() {
+            return Err(
+                "active proximity telemetry requires PairedTeamDtn posture and non-zero TTL"
+                    .to_owned(),
+            );
         }
         let mode = match self.transport_mode.as_deref() {
             None => {
@@ -286,6 +338,12 @@ impl ProximitySurfaceView {
         }
         if !self.radio_active {
             return Ok(Self::disabled());
+        }
+        if !self.is_active_posture_valid() {
+            return Err(
+                "active proximity telemetry requires PairedTeamDtn posture and non-zero TTL"
+                    .to_owned(),
+            );
         }
         if mode == DTN_TRANSPORT_WIRE_DISABLED {
             self.transport_mode = None;
@@ -747,5 +805,41 @@ mod tests {
         mutated.spool_bulk = 1;
         mutated.spool_queued = u32::MAX;
         assert_eq!(mutated.dtn_spool_summary(), None);
+    }
+
+    #[test]
+    fn active_proximity_requires_paired_team_dtn_and_nonzero_ttl() {
+        let zero_ttl = super::ProximitySurfaceView::active(0, None);
+        assert!(!zero_ttl.radio_active);
+        assert_eq!(zero_ttl.posture, super::ProximityPosture::Disabled);
+        assert_eq!(zero_ttl.ttl_remaining_secs, 0);
+
+        let mut forged_posture = super::ProximitySurfaceView::active(60, None);
+        forged_posture.posture = super::ProximityPosture::Disabled;
+        assert!(forged_posture.validate().is_err());
+        assert_eq!(forged_posture.dtn_spool_summary(), None);
+        let cleared =
+            forged_posture
+                .clone()
+                .with_dtn_telemetry(Some("gatt".to_owned()), 3, 1, 2, 0);
+        assert_eq!(cleared.transport_mode, None);
+        assert_eq!(cleared.spool_queued, 0);
+        assert!(forged_posture.to_dtn_telemetry_wire().is_err());
+        assert!(
+            forged_posture
+                .with_dtn_telemetry_wire(&[0u8; super::DTN_TELEMETRY_WIRE_BYTES])
+                .is_err()
+        );
+
+        let mut forged_ttl = super::ProximitySurfaceView::active(60, None);
+        forged_ttl.ttl_remaining_secs = 0;
+        assert!(forged_ttl.validate().is_err());
+        assert_eq!(forged_ttl.dtn_spool_summary(), None);
+        assert!(forged_ttl.to_dtn_telemetry_wire().is_err());
+        assert!(
+            forged_ttl
+                .with_dtn_telemetry_wire(&[0u8; super::DTN_TELEMETRY_WIRE_BYTES])
+                .is_err()
+        );
     }
 }

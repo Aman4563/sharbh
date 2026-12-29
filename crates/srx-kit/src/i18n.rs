@@ -4,7 +4,7 @@
 //! outside `srx-kit` core through [`TranslationPack::from_kv_text`] or [`I18nCatalog::register_pack`].
 
 use crate::types::SurfaceError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
 /// Maximum byte length of a validated BCP-47 locale tag.
@@ -19,15 +19,40 @@ pub const MAX_PACK_BYTES: usize = 512 * 1024;
 pub const MAX_FORMATTED_I18N_BYTES: usize = 4_096;
 
 /// Validated BCP-47 display-language tag (for example `en`, `en-US`, `hi-IN`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct LocaleTag(String);
+
+impl<'de> Deserialize<'de> for LocaleTag {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+fn is_valid_bcp47_subtag(part: &str) -> bool {
+    let bytes = part.as_bytes();
+    if bytes.iter().any(|b| !b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    match bytes.len() {
+        // Region: 2 ASCII letters (US, IN)
+        2 => bytes.iter().all(u8::is_ascii_alphabetic),
+        // Numeric region (UN M.49: 001, 419)
+        3 => bytes.iter().all(u8::is_ascii_digit),
+        // Script (4 letters: Latn, Hans) or variant (digit + 3 alnum)
+        4 => bytes.iter().all(u8::is_ascii_alphabetic) || bytes[0].is_ascii_digit(),
+        // Variant: 5..=8 alnum
+        5..=8 => true,
+        _ => false,
+    }
+}
 
 impl LocaleTag {
     /// Parses and validates a BCP-47 locale tag.
     pub fn parse(raw: &str) -> Result<Self, SurfaceError> {
-        if raw.chars().any(char::is_control) {
+        if raw.chars().any(srx_proto::is_invisible_or_control) {
             return Err(SurfaceError::Platform(
-                "locale tag contains control character".to_owned(),
+                "locale tag contains control or invisible character".to_owned(),
             ));
         }
         let trimmed = raw.trim();
@@ -43,15 +68,16 @@ impl LocaleTag {
             ));
         }
         for (idx, part) in parts.iter().enumerate() {
-            if part.is_empty() || part.len() > 8 || !part.bytes().all(|b| b.is_ascii_alphanumeric())
-            {
+            if idx == 0 {
+                if !(2..=3).contains(&part.len()) || !part.bytes().all(|b| b.is_ascii_alphabetic())
+                {
+                    return Err(SurfaceError::Platform(
+                        "primary locale subtag must be 2..=3 ASCII letters".to_owned(),
+                    ));
+                }
+            } else if !is_valid_bcp47_subtag(part) {
                 return Err(SurfaceError::Platform(
-                    "locale tag subtag must be ASCII alphanumeric".to_owned(),
-                ));
-            }
-            if idx == 0 && !(2..=3).contains(&part.len()) {
-                return Err(SurfaceError::Platform(
-                    "primary locale subtag must be 2..=3 ASCII letters".to_owned(),
+                    "invalid BCP-47 locale subtag".to_owned(),
                 ));
             }
         }
@@ -279,20 +305,126 @@ impl I18nCatalog {
         self.t(key)
     }
 
-    /// Formats a localized template substituting `{name}` placeholders within [`MAX_FORMATTED_I18N_BYTES`].
+    /// Formats a localized template substituting `{name}` placeholders in a single pass
+    /// within [`MAX_FORMATTED_I18N_BYTES`] so substituted values are never re-interpolated.
     pub fn t_fmt(&self, key: &str, args: &[(&str, &str)]) -> String {
-        let mut out = self.t(key).to_owned();
-        for (name, value) in args {
-            let token = format!("{{{name}}}");
-            out = out.replace(&token, value);
-            if out.len() > MAX_FORMATTED_I18N_BYTES {
-                out.truncate(MAX_FORMATTED_I18N_BYTES);
-                while !out.is_char_boundary(out.len()) && !out.is_empty() {
-                    out.pop();
+        let template = self.t(key);
+        let mut out = String::with_capacity(template.len().min(MAX_FORMATTED_I18N_BYTES));
+        let mut rest = template;
+        while !rest.is_empty() && out.len() < MAX_FORMATTED_I18N_BYTES {
+            let Some(open) = rest.find('{') else {
+                append_bounded_utf8(&mut out, rest, MAX_FORMATTED_I18N_BYTES);
+                break;
+            };
+            append_bounded_utf8(&mut out, &rest[..open], MAX_FORMATTED_I18N_BYTES);
+            if out.len() >= MAX_FORMATTED_I18N_BYTES {
+                break;
+            }
+            let after_open = &rest[open + 1..];
+            let next_open = after_open.find('{');
+            let next_close = after_open.find('}');
+            if let Some(close) = next_close
+                && next_open.is_none_or(|n| close < n)
+            {
+                let name = &after_open[..close];
+                if let Some((_, value)) = args.iter().find(|(k, _)| *k == name) {
+                    append_bounded_utf8(&mut out, value, MAX_FORMATTED_I18N_BYTES);
+                } else {
+                    append_bounded_utf8(
+                        &mut out,
+                        &rest[open..open + 1 + close + 1],
+                        MAX_FORMATTED_I18N_BYTES,
+                    );
                 }
+                rest = &after_open[close + 1..];
+            } else if let Some(n) = next_open {
+                append_bounded_utf8(
+                    &mut out,
+                    &rest[open..open + 1 + n],
+                    MAX_FORMATTED_I18N_BYTES,
+                );
+                rest = &after_open[n..];
+            } else {
+                append_bounded_utf8(&mut out, &rest[open..], MAX_FORMATTED_I18N_BYTES);
                 break;
             }
         }
         out
+    }
+}
+
+fn append_bounded_utf8(out: &mut String, piece: &str, max_bytes: usize) {
+    let remaining = max_bytes.saturating_sub(out.len());
+    if remaining == 0 {
+        return;
+    }
+    if piece.len() <= remaining {
+        out.push_str(piece);
+        return;
+    }
+    let mut end = remaining;
+    while end > 0 && !piece.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.push_str(&piece[..end]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locale_tag_enforces_bcp47_classes_and_serde_validation() {
+        for bad in [
+            "12",
+            "e1",
+            "9ab",
+            "en-1",
+            "en-12",
+            "en-123456789",
+            "en\n",
+            "en\u{202E}",
+            "en\u{E0001}",
+        ] {
+            assert!(
+                LocaleTag::parse(bad).is_err(),
+                "expected parse rejection: {bad:?}"
+            );
+            let json = serde_json::to_string(bad).unwrap_or_else(|e| panic!("json: {e}"));
+            assert!(
+                serde_json::from_str::<LocaleTag>(&json).is_err(),
+                "expected serde rejection: {bad:?}"
+            );
+        }
+        let parsed: LocaleTag =
+            serde_json::from_str("\"en-us\"").unwrap_or_else(|e| panic!("serde en-us: {e}"));
+        assert_eq!(parsed.as_str(), "en-US");
+        assert!(LocaleTag::parse("zh-Hans-CN").is_ok());
+        assert!(LocaleTag::parse("es-419").is_ok());
+    }
+
+    #[test]
+    fn t_fmt_is_single_pass_and_utf8_bounded() {
+        let mut catalog = I18nCatalog::new();
+        let en = LocaleTag::parse("en").unwrap_or_else(|e| panic!("en: {e}"));
+        let mut pack = TranslationPack::new(en);
+        pack.entries.insert(
+            "msg".to_owned(),
+            "{first} / {second} / {unknown}".to_owned(),
+        );
+        pack.entries.insert("big".to_owned(), "{blob}".to_owned());
+        catalog
+            .register_pack(pack)
+            .unwrap_or_else(|e| panic!("reg: {e}"));
+
+        assert_eq!(
+            catalog.t_fmt("msg", &[("first", "{second}"), ("second", "INJECTED")]),
+            "{second} / INJECTED / {unknown}"
+        );
+
+        let huge_utf8 = "श".repeat(MAX_FORMATTED_I18N_BYTES);
+        let formatted = catalog.t_fmt("big", &[("blob", &huge_utf8)]);
+        assert!(formatted.len() <= MAX_FORMATTED_I18N_BYTES);
+        assert!(formatted.chars().all(|c| c == 'श'));
     }
 }
