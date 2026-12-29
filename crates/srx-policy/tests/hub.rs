@@ -569,7 +569,7 @@ fn hub_phase4_wasi_plugin_manifests_and_cedar_capability_proofs() {
         revoked_key_ids: vec![],
         revoked_manifest_sha256s: vec![],
     };
-    let cedar_src = "permit(principal, action, resource);";
+    let cedar_src = "forbid(principal, action, resource);";
     let valid_wasi = HubManifest {
         schema_version: HUB_SNAPSHOT_SCHEMA_VERSION,
         id: "plugins-wasi/fmt-check".to_owned(),
@@ -646,7 +646,7 @@ fn hub_phase4_wasi_plugin_manifests_and_cedar_capability_proofs() {
         Err(HubTrustError::InvalidWasiCapabilityProof { .. })
     ));
 
-    // 3. Invalid Cedar syntax rejected even when SHA-256 matches.
+    // 3. Invalid Cedar syntax and permit rules rejected even when SHA-256 matches.
     let bad_cedar = "not valid cedar {{{";
     let mut bad_cedar_wasi = valid_wasi.clone();
     if let Some(ref mut p) = bad_cedar_wasi.wasi_capability_proof {
@@ -654,6 +654,16 @@ fn hub_phase4_wasi_plugin_manifests_and_cedar_capability_proofs() {
     }
     assert!(matches!(
         verify_wasi_plugin_capability_proof(&bad_cedar_wasi, bad_cedar, &allowed),
+        Err(HubTrustError::InvalidWasiCapabilityProof { .. })
+    ));
+
+    let permit_cedar = "permit(principal, action, resource);";
+    let mut permit_wasi = valid_wasi.clone();
+    if let Some(ref mut p) = permit_wasi.wasi_capability_proof {
+        p.cedar_policy_sha256 = sha256_hex_lower(permit_cedar.as_bytes());
+    }
+    assert!(matches!(
+        verify_wasi_plugin_capability_proof(&permit_wasi, permit_cedar, &allowed),
         Err(HubTrustError::InvalidWasiCapabilityProof { .. })
     ));
 
@@ -1248,4 +1258,91 @@ fn display_shard_validation_and_snapshot_digest_bounds() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn hub_rejects_non_positive_clocks_and_padded_revoked_key_ids() {
+    let pki = TestPki::new();
+    let root = pki.root(1, 2_000_000_000);
+    let manifests = vec![sample_weight_manifest()];
+    let valid_rev = TufRevocationMetadata {
+        epoch: 1,
+        expires_utc_secs: 2_000_000_000,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let snap = build_signed_hub_snapshot(
+        &root,
+        &valid_rev,
+        &manifests,
+        &versions(1, 1, 2_000_000_000),
+        &pki.signing_keys(),
+    )
+    .unwrap_or_else(|e| panic!("build valid snap: {e}"));
+    let json = serde_json::to_vec(&snap).unwrap_or_else(|e| panic!("json: {e}"));
+
+    for bad_now in [0_i64, -1_i64] {
+        assert!(matches!(
+            verify_static_hub_snapshot(
+                &json,
+                &root,
+                &TufClientState::default(),
+                bad_now,
+                HubVerifyOptions::default(),
+            ),
+            Err(HubTrustError::MetadataExpired { .. })
+        ));
+    }
+
+    let zero_exp_rev = TufRevocationMetadata {
+        epoch: 1,
+        expires_utc_secs: 0,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let zero_exp_snap = build_signed_hub_snapshot(
+        &root,
+        &zero_exp_rev,
+        &manifests,
+        &versions(1, 1, 2_000_000_000),
+        &pki.signing_keys(),
+    )
+    .unwrap_or_else(|e| panic!("build zero exp rev: {e}"));
+    let zero_exp_json = serde_json::to_vec(&zero_exp_snap).unwrap_or_else(|e| panic!("json: {e}"));
+    assert!(matches!(
+        verify_static_hub_snapshot(
+            &zero_exp_json,
+            &root,
+            &TufClientState::default(),
+            -10,
+            HubVerifyOptions::default(),
+        ),
+        Err(HubTrustError::MetadataExpired { .. })
+    ));
+
+    let padded_rev = TufRevocationMetadata {
+        epoch: 1,
+        expires_utc_secs: 2_000_000_000,
+        revoked_key_ids: vec!["  key-1  ".to_owned()],
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let padded_snap = build_signed_hub_snapshot(
+        &root,
+        &padded_rev,
+        &manifests,
+        &versions(1, 1, 2_000_000_000),
+        &pki.signing_keys(),
+    )
+    .unwrap_or_else(|e| panic!("build padded rev: {e}"));
+    let padded_json = serde_json::to_vec(&padded_snap).unwrap_or_else(|e| panic!("json: {e}"));
+    assert!(matches!(
+        verify_static_hub_snapshot(
+            &padded_json,
+            &root,
+            &TufClientState::default(),
+            1_800_000_000,
+            HubVerifyOptions::default(),
+        ),
+        Err(HubTrustError::InvalidEncoding { .. })
+    ));
 }

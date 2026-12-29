@@ -816,7 +816,7 @@ fn check_not_expired(
     expires_utc_secs: i64,
     now_utc_secs: i64,
 ) -> Result<(), HubTrustError> {
-    if expires_utc_secs <= now_utc_secs {
+    if now_utc_secs <= 0 || expires_utc_secs <= 0 || expires_utc_secs <= now_utc_secs {
         return Err(HubTrustError::MetadataExpired {
             role: role.to_owned(),
             expires_utc_secs,
@@ -1331,7 +1331,7 @@ pub fn validate_wasi_capability_proof(manifest: &HubManifest) -> Result<(), HubT
     Ok(())
 }
 
-/// Verifies a `WASI 0.3` Hub plugin's `Cedar` policy digest, syntax, and capability subset.
+/// Verifies a `WASI 0.3` Hub plugin's `Cedar` forbid-only overlay digest, syntax, and capability subset.
 pub fn verify_wasi_plugin_capability_proof(
     manifest: &HubManifest,
     cedar_policy_src: &str,
@@ -1355,12 +1355,18 @@ pub fn verify_wasi_plugin_capability_proof(
         &proof.cedar_policy_sha256,
         "wasi cedar policy",
     )?;
-    let _ = crate::inspect_cedar_policies(cedar_policy_src).map_err(|e| {
+    let metas = crate::inspect_cedar_policies(cedar_policy_src).map_err(|e| {
         HubTrustError::InvalidWasiCapabilityProof {
             id: manifest.id.clone(),
             detail: format!("invalid Cedar policy: {e}"),
         }
     })?;
+    if metas.iter().any(|meta| !meta.is_forbid) {
+        return Err(HubTrustError::InvalidWasiCapabilityProof {
+            id: manifest.id.clone(),
+            detail: "WASI plugin Cedar overlay must contain forbid rules only".to_owned(),
+        });
+    }
     for cap in &proof.declared_capabilities {
         if !allowed_capabilities.contains(cap) {
             return Err(HubTrustError::InvalidWasiCapabilityProof {
@@ -1593,7 +1599,7 @@ pub fn verify_static_hub_snapshot(
     check_not_expired("revocation", revocation.expires_utc_secs, now_utc_secs)?;
     let mut revoked_keys = BTreeSet::new();
     for key_id in &revocation.revoked_key_ids {
-        if has_unsafe_text(key_id) {
+        if has_unsafe_text(key_id) || key_id.trim() != key_id {
             return Err(HubTrustError::InvalidEncoding {
                 detail: "invalid revoked key id".to_owned(),
             });
