@@ -30,7 +30,12 @@ fn session_action_bucket(state_dir: &Path, rec: &srx_proto::ChatSessionRecord) -
         return "blocked";
     }
     let path = state_dir.join("cuj1").join(&rec.session_id).join("bucket");
-    match std::fs::read_to_string(path).ok().as_deref().map(str::trim) {
+    match srx_sys::read_regular_file_capped(&path, 4096, "cuj1-bucket")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .as_deref()
+        .map(str::trim)
+    {
         Some("active") => "active",
         Some("failed") => "failed",
         Some("blocked") => "blocked",
@@ -86,7 +91,10 @@ fn poll_live_chat(app: &mut TuiApp, bridge: Option<&DaemonBridge>) -> bool {
                 .join("cuj1")
                 .join(&session_id)
                 .join("stream.txt");
-            if let Ok(text) = std::fs::read_to_string(path)
+            if let Some(text) =
+                srx_sys::read_regular_file_capped(&path, 4 * 1024 * 1024, "cuj1-stream")
+                    .ok()
+                    .and_then(|b| String::from_utf8(b).ok())
                 && text.len() > live.shown
             {
                 let delta = text[live.shown..].to_owned();

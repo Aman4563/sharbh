@@ -169,18 +169,9 @@ pub fn load_or_rotate_ui_state_file(
         return rotate_to_backup(path, expected_repo_hash);
     }
 
-    let file = {
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-        }
-        opts.open(path).map_err(|e| {
-            SurfaceError::Platform(format!("failed opening ui-state '{}': {e}", path.display()))
-        })?
-    };
+    let file = srx_sys::open_regular_read_nofollow(path).map_err(|e| {
+        SurfaceError::Platform(format!("failed opening ui-state '{}': {e}", path.display()))
+    })?;
     let open_meta = file.metadata().map_err(|e| {
         SurfaceError::Platform(format!(
             "failed stating open ui-state '{}': {e}",

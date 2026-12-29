@@ -2339,7 +2339,8 @@ fn run_confined_quick_check(
     push_existing_dir(&mut writable, workspace.clone());
     if let Ok(target) = env::var("CARGO_TARGET_DIR") {
         let target_path = PathBuf::from(&target);
-        fs::create_dir_all(&target_path).map_err(|e| format!("CARGO_TARGET_DIR: {e}"))?;
+        srx_sys::ensure_clean_dir(&target_path, "CARGO_TARGET_DIR")
+            .map_err(|e| format!("CARGO_TARGET_DIR: {e}"))?;
         push_existing_dir(&mut writable, target_path);
     }
     if let Ok(tmp) = env::var("TMPDIR") {
@@ -2468,7 +2469,9 @@ fn run_cli_quick_check(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(path) = diff_path.as_ref() {
-        let diff = fs::read_to_string(path).map_err(|e| format!("read --diff: {e}"))?;
+        let diff = srx_sys::read_regular_file_capped(path, 32 * 1024 * 1024, "diff-file")
+            .and_then(|b| String::from_utf8(b).map_err(|e| srx_sys::SysError::Io(e.to_string())))
+            .map_err(|e| format!("read --diff: {e}"))?;
         let report = scan_patch_antigaming(&diff);
         if report.rejected {
             if json {

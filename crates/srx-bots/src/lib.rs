@@ -298,17 +298,12 @@ fn create_pre_v2_backup(db_path: &Path) -> Result<(), BotError> {
         set_owner_only_file_mode(&bak_path)?;
         return Ok(());
     }
-    let src_bytes = fs::read(db_path)
+    let mut src_file = srx_sys::open_regular_read_nofollow(db_path)
+        .map_err(|e| BotError::Io(format!("open {} for pre-v2 backup: {e}", db_path.display())))?;
+    let mut src_bytes = Vec::new();
+    std::io::Read::read_to_end(&mut src_file, &mut src_bytes)
         .map_err(|e| BotError::Io(format!("read {} for pre-v2 backup: {e}", db_path.display())))?;
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o600);
-    }
-    let mut bak_file = opts
-        .open(&bak_path)
+    let mut bak_file = srx_sys::open_new_private_file(&bak_path, "bots-pre-v2-backup")
         .map_err(|e| BotError::Io(format!("create {}: {e}", bak_path.display())))?;
     std::io::Write::write_all(&mut bak_file, &src_bytes)
         .map_err(|e| BotError::Io(format!("write {}: {e}", bak_path.display())))?;

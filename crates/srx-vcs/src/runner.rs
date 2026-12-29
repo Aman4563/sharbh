@@ -425,111 +425,11 @@ impl HardenedGitRunner {
     }
 }
 
-#[cfg(unix)]
-const fn unix_o_nofollow() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0100
-    }
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-    {
-        0o100000
-    }
-    #[cfg(all(
-        target_os = "linux",
-        not(any(target_arch = "aarch64", target_arch = "arm"))
-    ))]
-    {
-        0o400000
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
-#[cfg(unix)]
-const fn unix_o_nonblock() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0004
-    }
-    #[cfg(target_os = "linux")]
-    {
-        0x0800
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
 fn read_regular_config_capped(path: &Path) -> Option<String> {
     const MAX_GIT_CONFIG_BYTES: u64 = 256 * 1024;
-    let pre_meta = std::fs::symlink_metadata(path).ok()?;
-    if pre_meta.file_type().is_symlink()
-        || !pre_meta.file_type().is_file()
-        || pre_meta.len() > MAX_GIT_CONFIG_BYTES
-    {
-        return None;
-    }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
-    }
-    let file = opts.open(path).ok()?;
-    let opened_meta = file.metadata().ok()?;
-    if !opened_meta.file_type().is_file() || opened_meta.len() > MAX_GIT_CONFIG_BYTES {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (opened_meta.dev(), opened_meta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
-            return None;
-        }
-    }
-    let mut buf = Vec::new();
-    file.take(MAX_GIT_CONFIG_BYTES.saturating_add(1))
-        .read_to_end(&mut buf)
-        .ok()?;
-    if u64::try_from(buf.len()).unwrap_or(u64::MAX) > MAX_GIT_CONFIG_BYTES {
-        return None;
-    }
-    String::from_utf8(buf).ok()
+    srx_sys::read_regular_file_capped(path, MAX_GIT_CONFIG_BYTES, "git-config")
+        .ok()
+        .and_then(|buf| String::from_utf8(buf).ok())
 }
 
 fn discover_local_filter_drivers(cwd: &Path) -> Vec<String> {

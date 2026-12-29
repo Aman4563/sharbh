@@ -234,21 +234,16 @@ pub fn toggle_web_vault_favorite(vault_root: &std::path::Path, slug: &str) -> Re
     let mut rendered = out_lines.join("\n");
     rendered.push('\n');
 
-    let tmp_name = format!(
-        ".logseq.toml.tmp.{}.{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let tmp_path = srx_dir.join(tmp_name);
-    std::fs::write(&tmp_path, rendered.as_bytes())
-        .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
-    if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(format!("rename logseq.toml failed: {e}"));
-    }
+    use srx_sys::OsFs;
+    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+        .map_err(|e| format!("prepare .srx failed: {e}"))?;
+    let file_name = cfg_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "invalid logseq.toml file name".to_owned())?;
+    srx_sys::NativeFs
+        .write_atomic_under(&root, file_name, rendered.as_bytes())
+        .map_err(|e| format!("write logseq.toml failed: {e}"))?;
     Ok(added)
 }
 

@@ -4,37 +4,9 @@
 //! paths, constant-time MAC comparison, and bounded HTTP `Range` slicing.
 
 use sha2::{Digest, Sha256};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::{Component, Path};
 use thiserror::Error;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
 
 /// Maximum bytes served in a single `srx-media://` range response (`4 MiB`).
 pub const MAX_MEDIA_CHUNK_BYTES: usize = 4 * 1024 * 1024;
@@ -662,18 +634,11 @@ impl MediaStreamRegistry {
                 }
             }
         }
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(UNIX_O_NOFOLLOW);
-        }
-        let file = opts
-            .open(&cursor)
-            .map_err(|_| MediaStreamError::UnsafePath {
+        let file = srx_sys::open_regular_read_nofollow(&cursor).map_err(|_| {
+            MediaStreamError::UnsafePath {
                 path: token.canonical_rel_path.clone(),
-            })?;
+            }
+        })?;
         let open_meta = file.metadata().map_err(|_| MediaStreamError::UnsafePath {
             path: token.canonical_rel_path.clone(),
         })?;

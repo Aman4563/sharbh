@@ -1374,7 +1374,13 @@ impl TuiOutlinerState {
                     continue;
                 }
                 scanned += 1;
-                let Ok(text) = std::fs::read_to_string(&path) else {
+                let Some(text) = srx_sys::read_regular_file_capped(
+                    &path,
+                    MAX_TEMPLATE_FILE_BYTES,
+                    "outliner-template",
+                )
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok()) else {
                     continue;
                 };
                 let rel = format!("{dir_name}/{file_name}");
@@ -1503,21 +1509,16 @@ impl TuiOutlinerState {
         let mut rendered = out_lines.join("\n");
         rendered.push('\n');
 
-        let tmp_name = format!(
-            ".logseq.toml.tmp.{}.{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        );
-        let tmp_path = srx_dir.join(tmp_name);
-        std::fs::write(&tmp_path, rendered.as_bytes())
-            .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
-        if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(format!("rename logseq.toml failed: {e}"));
-        }
+        use srx_sys::OsFs;
+        let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+            .map_err(|e| format!("prepare .srx failed: {e}"))?;
+        let file_name = cfg_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| "invalid logseq.toml file name".to_owned())?;
+        srx_sys::NativeFs
+            .write_atomic_under(&root, file_name, rendered.as_bytes())
+            .map_err(|e| format!("write logseq.toml failed: {e}"))?;
         self.favorites = next_favs;
         Ok(added)
     }

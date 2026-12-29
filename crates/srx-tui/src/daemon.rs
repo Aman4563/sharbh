@@ -1297,13 +1297,17 @@ impl DaemonBridge {
                     let bucket_now = if row.tainted {
                         "blocked"
                     } else {
-                        match std::fs::read_to_string(
-                            self.state_dir
+                        match srx_sys::read_regular_file_capped(
+                            &self
+                                .state_dir
                                 .join("cuj1")
                                 .join(&row.session_id)
                                 .join("bucket"),
+                            4096,
+                            "cuj1-bucket",
                         )
                         .ok()
+                        .and_then(|b| String::from_utf8(b).ok())
                         .as_deref()
                         .map(str::trim)
                         {
