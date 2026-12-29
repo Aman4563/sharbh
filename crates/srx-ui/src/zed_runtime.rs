@@ -504,6 +504,82 @@ impl ReplWorkbenchModel {
             cell.completed = true;
         }
     }
+
+    /// Clears recorded REPL cell outputs while keeping kernel session and trust intact.
+    pub fn clear_outputs(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = self.cells.len();
+        self.cells.clear();
+        Ok(count)
+    }
+
+    /// Revokes interactive REPL trust and resets active session state.
+    pub fn revoke_trust(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.trust = ReplTrustState::Untrusted;
+        self.session_id = None;
+        self.interrupted = false;
+        Ok(())
+    }
+}
+
+/// One `# %%` or `// %%` fenced REPL cell discovered in an editor buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplCellRange {
+    pub index_1based: usize,
+    pub start_line_0based: usize,
+    pub end_line_0based: usize,
+    pub title: String,
+}
+
+/// Lists `# %%` / `// %%` fenced REPL cells in `doc_text` (capped at 128 cells).
+pub fn list_repl_cell_ranges(doc_text: &str) -> Vec<ReplCellRange> {
+    const MAX_CELLS: usize = 128;
+    let lines: Vec<&str> = doc_text.lines().collect();
+    let mut fence_lines: Vec<(usize, String)> = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        let rest = trimmed
+            .strip_prefix("# %%")
+            .or_else(|| trimmed.strip_prefix("// %%"));
+        if let Some(after) = rest {
+            let clean = sanitize_runtime_output(after.trim(), 80);
+            fence_lines.push((idx, clean));
+            if fence_lines.len() >= MAX_CELLS {
+                break;
+            }
+        }
+    }
+    if fence_lines.is_empty() {
+        return Vec::new();
+    }
+    let last_line = lines.len().saturating_sub(1);
+    fence_lines
+        .iter()
+        .enumerate()
+        .map(|(i, (start, raw_title))| {
+            let index_1based = i + 1;
+            let end_line_0based = fence_lines
+                .get(i + 1)
+                .map_or(last_line, |(next_start, _)| next_start.saturating_sub(1))
+                .max(*start);
+            let title = if raw_title.is_empty() {
+                format!("Cell {index_1based}")
+            } else {
+                raw_title.clone()
+            };
+            ReplCellRange {
+                index_1based,
+                start_line_0based: *start,
+                end_line_0based,
+                title,
+            }
+        })
+        .collect()
 }
 
 /// Extracts the `# %%` / `// %%` fenced REPL cell enclosing `cursor_line_0based`,

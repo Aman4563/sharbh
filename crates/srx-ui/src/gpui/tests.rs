@@ -11894,3 +11894,79 @@ fn zed_phase35_dap_watch_breakpoint_and_console_controls() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase35_repl_cell_navigation_clear_and_revoke_trust() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-zed-phase35-repl-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let script = "# %% Setup\nlet x = 1;\n# %% Compute\nlet y = x + 2;\n// %% Plot\ny\n";
+    assert!(std::fs::write(dir.join("cells.rs"), script).is_ok());
+
+    let ranges = crate::zed_runtime::list_repl_cell_ranges(script);
+    assert_eq!(ranges.len(), 3);
+    assert_eq!(ranges[0].start_line_0based, 0);
+    assert_eq!(ranges[0].title, "Setup");
+    assert_eq!(ranges[1].start_line_0based, 2);
+    assert_eq!(ranges[1].title, "Compute");
+    assert_eq!(ranges[2].start_line_0based, 4);
+    assert_eq!(ranges[2].title, "Plot");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("cells.rs").is_ok());
+    // Forward cell navigation wraps cleanly: 0 -> 2 -> 4 -> 0.
+    assert_eq!(view.jump_to_repl_cell(true), Ok(3));
+    assert_eq!(view.jump_to_repl_cell(true), Ok(5));
+    assert_eq!(view.jump_to_repl_cell(true), Ok(1));
+    // Backward wraps to last cell: 0 -> 4.
+    assert_eq!(view.jump_to_repl_cell(false), Ok(5));
+
+    // Grant trust, queue cell, clear outputs keeps trust intact.
+    assert!(view.execute_palette_action("repl: grant trust").is_ok());
+    assert!(view.execute_palette_action("repl: run cell").is_ok());
+    assert_eq!(view.zed_repl.cells().len(), 1);
+    assert!(view.execute_palette_action("repl: clear outputs").is_ok());
+    assert!(view.zed_repl.cells().is_empty());
+    assert!(matches!(
+        view.zed_repl.trust,
+        crate::zed_runtime::ReplTrustState::Trusted { .. }
+    ));
+
+    // Revoke trust resets trust state and blocks run cell.
+    assert!(view.execute_palette_action("repl: revoke trust").is_ok());
+    assert_eq!(
+        view.zed_repl.trust,
+        crate::zed_runtime::ReplTrustState::Untrusted
+    );
+    assert!(view.execute_palette_action("repl: run cell").is_err());
+
+    // TV kiosk permits read-only cell navigation, rejects clear/revoke mutations.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("cells.rs").is_ok());
+    assert_eq!(kiosk.jump_to_repl_cell(true), Ok(3));
+    assert_eq!(
+        kiosk.execute_palette_action("repl: clear outputs"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("repl: revoke trust"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

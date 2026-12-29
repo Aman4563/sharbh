@@ -449,6 +449,10 @@ impl SharbhDesktopView {
             ("REPL: Run Active Cell", "REPL", "terminal"),
             ("REPL: Interrupt Kernel", "REPL", "x"),
             ("REPL: Restart Kernel", "REPL", "refresh"),
+            ("REPL: Clear Outputs", "REPL", "trash-2"),
+            ("REPL: Revoke Trust", "REPL", "shield"),
+            ("REPL: Next Cell", "REPL", "chevron-down"),
+            ("REPL: Previous Cell", "REPL", "chevron-up"),
             ("Remote: List Sessions", "SSH/WSL", "globe"),
             ("Remote: Connect Session", "Remote", "globe"),
             ("Remote: Disconnect Session", "Remote", "x"),
@@ -1804,6 +1808,22 @@ impl SharbhDesktopView {
             }
             "REPL: Restart Kernel" => {
                 let res = self.execute_palette_action("repl: restart");
+                self.apply_action_status(res);
+            }
+            "REPL: Clear Outputs" => {
+                let res = self.execute_palette_action("repl: clear outputs");
+                self.apply_action_status(res);
+            }
+            "REPL: Revoke Trust" => {
+                let res = self.execute_palette_action("repl: revoke trust");
+                self.apply_action_status(res);
+            }
+            "REPL: Next Cell" => {
+                let res = self.execute_palette_action("repl: next cell");
+                self.apply_action_status(res);
+            }
+            "REPL: Previous Cell" => {
+                let res = self.execute_palette_action("repl: prev cell");
                 self.apply_action_status(res);
             }
             "Remote: List Sessions" => {
@@ -3364,6 +3384,20 @@ impl SharbhDesktopView {
                 self.zed_repl.restart(kiosk)?;
                 self.zed_repl.session_id = None;
                 self.status_message = "Restarted REPL kernel.".to_owned();
+            }
+            "repl: clear outputs" => {
+                let n = self.zed_repl.clear_outputs(kiosk)?;
+                self.status_message = format!("Cleared {n} REPL cell output(s).");
+            }
+            "repl: revoke trust" => {
+                self.zed_repl.revoke_trust(kiosk)?;
+                self.status_message = "Revoked interactive REPL trust.".to_owned();
+            }
+            "repl: next cell" => {
+                let _ = self.jump_to_repl_cell(true)?;
+            }
+            "repl: prev cell" => {
+                let _ = self.jump_to_repl_cell(false)?;
             }
             "remote: list" => {
                 self.inspector_open = true;
@@ -6292,6 +6326,46 @@ impl SharbhDesktopView {
             self.status_message = format!("Watch '{expr}' updated.");
         }
         Ok(())
+    }
+
+    /// Jumps to the next or previous `# %%` / `// %%` fenced REPL cell (read-only; kiosk-safe).
+    pub fn jump_to_repl_cell(&mut self, forward: bool) -> Result<usize, SurfaceError> {
+        let Some((full, cur_line)) = self.workspace.active_doc.as_ref().map(|doc| {
+            let text = doc
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+                .unwrap_or_default();
+            (text, doc.cursor_line)
+        }) else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let cells = crate::zed_runtime::list_repl_cell_ranges(&full);
+        if cells.is_empty() {
+            return Err(SurfaceError::Platform(
+                "no fenced REPL cells (# %% or // %%) in active file".to_owned(),
+            ));
+        }
+        let target = if forward {
+            cells
+                .iter()
+                .find(|c| c.start_line_0based > cur_line)
+                .unwrap_or(&cells[0])
+        } else {
+            cells
+                .iter()
+                .rev()
+                .find(|c| c.start_line_0based < cur_line)
+                .unwrap_or(&cells[cells.len() - 1])
+        };
+        let line_0 = target.start_line_0based;
+        let line_1 = line_0 + 1;
+        let idx = target.index_1based;
+        let title = target.title.clone();
+        self.select_editor_line(line_0)?;
+        self.status_message = format!("REPL cell #{idx}: {title} (L{line_1}).");
+        Ok(line_1)
     }
 
     fn resolve_named_layout_name(&self, raw_name: Option<&str>, fallback_first: bool) -> String {

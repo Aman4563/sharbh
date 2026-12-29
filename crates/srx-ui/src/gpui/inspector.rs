@@ -4363,15 +4363,160 @@ fn render_tests_body(
 
 fn render_notebooks_body(
     view: &SharbhDesktopView,
-    _cx: &mut Context<'_, SharbhDesktopView>,
+    cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let chrome = view.shell.active_palette();
     let chrome = chrome.chrome();
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
+    let kiosk = view.shell.is_kiosk_tv();
     let nb = &view.shell.subsystems().notebook;
+    let repl_trusted = matches!(
+        view.zed_repl.trust,
+        crate::zed_runtime::ReplTrustState::Trusted { .. }
+    );
+    let repl_status = match &view.zed_repl.session_id {
+        Some(sid) => format!(
+            "REPL: {} · {sid} · {} output(s)",
+            if repl_trusted { "Trusted" } else { "Untrusted" },
+            view.zed_repl.cells().len()
+        ),
+        None => format!(
+            "REPL: {} · {} output(s)",
+            if repl_trusted { "Trusted" } else { "Untrusted" },
+            view.zed_repl.cells().len()
+        ),
+    };
+    let repl_cells = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|doc| {
+            use srx_editor::TextBuffer as _;
+            let text = doc
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+                .unwrap_or_default();
+            crate::zed_runtime::list_repl_cell_ranges(&text)
+        })
+        .unwrap_or_default();
     let mut col = div().flex().flex_col().gap_2();
+
+    col = col.child(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .rounded(px(card_r))
+            .bg(rgba8(chrome.bg_elevated))
+            .text_xs()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(repl_status),
+            )
+            .when(!kiosk, |el| {
+                let trust_action = if repl_trusted {
+                    ("Revoke", "repl: revoke trust")
+                } else {
+                    ("Trust", "repl: grant trust")
+                };
+                let btns = [
+                    ("insp-nb-repl-trust", trust_action.0, trust_action.1, !repl_trusted),
+                    ("insp-nb-repl-run", "Run Cell", "repl: run cell", true),
+                    ("insp-nb-repl-interrupt", "Interrupt", "repl: interrupt", false),
+                    ("insp-nb-repl-restart", "Restart", "repl: restart", false),
+                    ("insp-nb-repl-clear", "Clear", "repl: clear outputs", false),
+                ];
+                el.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1()
+                        .children(btns.into_iter().map(|(id, label, action, accent)| {
+                            div()
+                                .id(id)
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_canvas))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(if accent {
+                                    chrome.accent_primary
+                                } else {
+                                    chrome.fg_secondary
+                                }))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.execute_palette_action(action);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child(label)
+                        })),
+                )
+            }),
+    );
+
+    if !repl_cells.is_empty() {
+        col = col.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_secondary))
+                .child(format!("Fenced Cells ({})", repl_cells.len())),
+        );
+        for (idx, cell) in repl_cells.into_iter().take(12).enumerate() {
+            let line_0 = cell.start_line_0based;
+            let label = format!("#{} {} (L{})", cell.index_1based, cell.title, line_0 + 1);
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("insp-nb-repl-cell-{idx}")))
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_canvas))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let res = this.select_editor_line(line_0);
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child(label),
+            );
+        }
+    }
+
+    if !view.zed_repl.cells().is_empty() {
+        col = col.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_secondary))
+                .child("REPL Outputs"),
+        );
+        for cell in view.zed_repl.cells().iter().rev().take(6) {
+            let summary: String = cell.output.chars().take(72).collect();
+            col = col.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_canvas))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("#{} {summary}", cell.id)),
+            );
+        }
+    }
 
     match &nb.document {
         Some(doc) => {
