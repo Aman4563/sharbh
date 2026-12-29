@@ -2083,6 +2083,81 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/schedule" | "/deadline" => {
+            if !app.outliner.active {
+                app.push_chat_line("[plan] open a note with /outliner first");
+                return TuiLoopAction::Continue;
+            }
+            let kind = if cmd == "/deadline" {
+                srx_editor::outliner::PlanningKind::Deadline
+            } else {
+                srx_editor::outliner::PlanningKind::Scheduled
+            };
+            let mut parts = rest.split_whitespace();
+            let Some(date_arg) = parts.next() else {
+                app.push_chat_line(&format!(
+                    "[{}] usage: {cmd} <YYYY-MM-DD|clear> [repeater]",
+                    &cmd[1..]
+                ));
+                return TuiLoopAction::Continue;
+            };
+            let (date_opt, rep_opt) = if date_arg.eq_ignore_ascii_case("clear") {
+                (None, None)
+            } else {
+                (Some(date_arg), parts.next())
+            };
+            match app
+                .outliner
+                .set_focused_block_planning(kind, date_opt, rep_opt)
+            {
+                Ok(()) => app.push_chat_line(&format!(
+                    "[{}] {}",
+                    &cmd[1..],
+                    if date_opt.is_some() {
+                        "updated"
+                    } else {
+                        "cleared"
+                    }
+                )),
+                Err(err) => app.push_chat_line(&format!(
+                    "[{}] {}",
+                    &cmd[1..],
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/prop" => {
+            if !app.outliner.active {
+                app.push_chat_line("[prop] open a note with /outliner first");
+                return TuiLoopAction::Continue;
+            }
+            let mut parts = rest.splitn(2, char::is_whitespace);
+            let Some(key) = parts.next().filter(|k| !k.is_empty()) else {
+                app.push_chat_line("[prop] usage: /prop <key> <value|clear>");
+                return TuiLoopAction::Continue;
+            };
+            let raw_val = parts.next().unwrap_or("").trim();
+            if raw_val.is_empty() {
+                app.push_chat_line("[prop] usage: /prop <key> <value|clear>");
+                return TuiLoopAction::Continue;
+            }
+            let val_opt = (!raw_val.eq_ignore_ascii_case("clear")).then_some(raw_val);
+            match app.outliner.set_focused_block_property(key, val_opt) {
+                Ok(()) => app.push_chat_line(&format!(
+                    "[prop] {}",
+                    if val_opt.is_some() {
+                        "saved"
+                    } else {
+                        "deleted"
+                    }
+                )),
+                Err(err) => {
+                    app.push_chat_line(&format!("[prop] {}", crate::outliner::scrub_tui_text(&err)))
+                }
+            }
+            return TuiLoopAction::Continue;
+        }
         "/template" => {
             if rest.trim().is_empty() {
                 if let Some(root) = workspace_root {

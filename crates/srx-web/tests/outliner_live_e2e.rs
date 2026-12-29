@@ -2052,6 +2052,113 @@ mod unix_web_outliner_live_e2e {
             fs::read_to_string(vault.0.join("pages/rename_ref.md")).unwrap_or_default(),
             "- Points to [[Rename Dst]] and `[[Rename Src]]`\n"
         );
+
+        // Wave 31: Operator-only 0 B JS planning dates, block properties, and callouts.
+        let plan_init = "- TODO Release checklist\n- #+BEGIN_TIP\n  Use pure Rust\n  #+END_TIP\n";
+        fs::write(vault.0.join("pages/plan_e2e.md"), plan_init)
+            .unwrap_or_else(|e| panic!("write plan_e2e: {e}"));
+        let hex_of = |s: &str| {
+            let h = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(s));
+            let mut out = String::with_capacity(64);
+            for b in h {
+                use std::fmt::Write as _;
+                let _ = write!(&mut out, "{b:02x}");
+            }
+            out
+        };
+        let p0_hex = hex_of(plan_init);
+        let obs_plan = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/plan",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p0_hex}&block_idx=0&kind=scheduled&date=2026-12-30&repeater=%2B1w",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_plan.status, 403);
+        let obs_prop = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p0_hex}&block_idx=0&key=owner&value=sarvex",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_prop.status, 403);
+
+        let op_plan_set = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/plan",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p0_hex}&block_idx=0&kind=scheduled&date=2026-12-30&repeater=%2B1w",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_plan_set, "POST /outliner/block/plan set");
+        assert!(op_plan_set.body.contains("callout-tip"));
+        let disk_p1 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read p1: {e}"));
+        assert!(disk_p1.contains("SCHEDULED: <2026-12-30 Wed +1w>"));
+
+        let p1_hex = hex_of(&disk_p1);
+        let op_plan_clr = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/plan",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p1_hex}&block_idx=0&kind=scheduled&date=&repeater=",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_plan_clr, "POST /outliner/block/plan clear");
+        let disk_p2 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read p2: {e}"));
+        assert!(!disk_p2.contains("SCHEDULED:"));
+
+        let p2_hex = hex_of(&disk_p2);
+        let op_prop_set = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p2_hex}&block_idx=0&key=owner&value=sarvex",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_prop_set, "POST /outliner/block/property set");
+        let disk_p3 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read p3: {e}"));
+        assert!(disk_p3.contains("owner:: sarvex"));
+
+        let p3_hex = hex_of(&disk_p3);
+        let op_prop_clr = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p3_hex}&block_idx=0&key=owner&value=",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_prop_clr, "POST /outliner/block/property clear");
+        let disk_p4 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read p4: {e}"));
+        assert!(!disk_p4.contains("owner::"));
     }
 
     #[test]

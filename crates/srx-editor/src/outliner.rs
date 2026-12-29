@@ -2548,6 +2548,449 @@ pub fn ensure_block_uuid_edit(
     }
 }
 
+/// Logseq/Org block planning timestamp kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanningKind {
+    Scheduled,
+    Deadline,
+}
+
+impl PlanningKind {
+    /// Returns the uppercase planning keyword (`SCHEDULED:` or `DEADLINE:`).
+    #[must_use]
+    pub const fn keyword(self) -> &'static str {
+        match self {
+            Self::Scheduled => "SCHEDULED:",
+            Self::Deadline => "DEADLINE:",
+        }
+    }
+}
+
+fn validate_ymd_with_dow(ymd: &str) -> Option<(i32, u32, u32, &'static str)> {
+    const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let mut parts = ymd.split('-');
+    let year_s = parts.next()?;
+    let month_s = parts.next()?;
+    let day_s = parts.next()?;
+    if parts.next().is_some() || year_s.len() != 4 || month_s.len() != 2 || day_s.len() != 2 {
+        return None;
+    }
+    let year: i64 = year_s.parse().ok()?;
+    let month: u32 = month_s.parse().ok()?;
+    let day: u32 = day_s.parse().ok()?;
+    if !(1970..=2999).contains(&year) {
+        return None;
+    }
+    let days = days_from_civil(year, month, day)?;
+    if civil_ymd_from_unix_days_tpl(days) != (year as i32, month, day) {
+        return None;
+    }
+    let dow_idx = (days.saturating_add(3).rem_euclid(7)) as usize;
+    let dow = WEEKDAYS.get(dow_idx).copied().unwrap_or("Thu");
+    Some((year as i32, month, day, dow))
+}
+
+fn is_valid_repeater(rep: &str) -> bool {
+    let digits_and_unit = if let Some(s) = rep.strip_prefix("++") {
+        s
+    } else if let Some(s) = rep.strip_prefix(".+") {
+        s
+    } else if let Some(s) = rep.strip_prefix('+') {
+        s
+    } else {
+        return false;
+    };
+    if digits_and_unit.len() < 2 || digits_and_unit.len() > 4 {
+        return false;
+    }
+    let (num_s, unit) = digits_and_unit.split_at(digits_and_unit.len() - 1);
+    if !matches!(unit, "h" | "d" | "w" | "m" | "y") || !num_s.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    num_s.parse::<u32>().is_ok_and(|v| v >= 1)
+}
+
+fn is_valid_property_key(key: &str) -> bool {
+    let bytes = key.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return false;
+    }
+    bytes[0].is_ascii_alphabetic()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+}
+
+/// Sets, updates, or clears `SCHEDULED:` / `DEADLINE:` planning dates on `block_idx`.
+pub fn set_block_planning_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    kind: PlanningKind,
+    date_ymd: Option<&str>,
+    repeater: Option<&str>,
+) -> Option<TextEdit> {
+    if tree.grammar == DocumentGrammar::ProseSections {
+        return None;
+    }
+    let block = tree.blocks.get(block_idx)?;
+    let start = (block.byte_range.start.0 as usize).min(text.len());
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+        return None;
+    }
+    let slice = text.get(start..end)?;
+    let kw = kind.keyword();
+    let new_token = match date_ymd.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw_ymd) => {
+            let (y, m, d, dow) = validate_ymd_with_dow(raw_ymd)?;
+            let rep = repeater.map(str::trim).filter(|s| !s.is_empty());
+            if let Some(r) = rep {
+                if !is_valid_repeater(r) {
+                    return None;
+                }
+                Some(format!("{kw} <{y:04}-{m:02}-{d:02} {dow} {r}>"))
+            } else {
+                Some(format!("{kw} <{y:04}-{m:02}-{d:02} {dow}>"))
+            }
+        }
+        None => None,
+    };
+
+    let kw_lower = kw.to_ascii_lowercase();
+    let mut off = 0usize;
+    for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+        let line_end = off + raw_line.len();
+        let line_lower = raw_line.to_ascii_lowercase();
+        if let Some(rel_kw) = line_lower.find(&kw_lower) {
+            let after_kw = &raw_line[rel_kw + kw.len()..];
+            let ws_len = after_kw.len() - after_kw.trim_start_matches(' ').len();
+            let after_ws = &after_kw[ws_len..];
+            if after_ws.starts_with('<')
+                && let Some(close_rel) = after_ws.find('>')
+            {
+                let tok_start = off + rel_kw;
+                let tok_end = off + rel_kw + kw.len() + ws_len + close_rel + 1;
+                if let Some(token) = new_token {
+                    return Some(TextEdit {
+                        range: ByteOffset((start + tok_start) as u64)
+                            ..ByteOffset((start + tok_end) as u64),
+                        replacement: token,
+                    });
+                }
+                let before_on_line = &raw_line[..rel_kw];
+                let after_on_line = &raw_line[rel_kw + kw.len() + ws_len + close_rel + 1..];
+                if line_idx > 0
+                    && before_on_line.trim().is_empty()
+                    && after_on_line.trim().is_empty()
+                {
+                    return Some(TextEdit {
+                        range: ByteOffset((start + off) as u64)
+                            ..ByteOffset((start + line_end) as u64),
+                        replacement: String::new(),
+                    });
+                }
+                let mut del_start = tok_start;
+                let mut del_end = tok_end;
+                if del_start > off && slice.as_bytes().get(del_start - 1) == Some(&b' ') {
+                    del_start -= 1;
+                } else if slice.as_bytes().get(del_end) == Some(&b' ') {
+                    del_end += 1;
+                }
+                return Some(TextEdit {
+                    range: ByteOffset((start + del_start) as u64)
+                        ..ByteOffset((start + del_end) as u64),
+                    replacement: String::new(),
+                });
+            }
+        }
+        off = line_end;
+    }
+
+    let token = new_token?;
+    let indent = match tree.grammar {
+        DocumentGrammar::BulletOutliner => "  ".repeat(usize::from(block.depth) + 1),
+        DocumentGrammar::OrgOutliner => String::new(),
+        DocumentGrammar::ProseSections => return None,
+    };
+    let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+    let mut replacement = String::new();
+    if needs_nl {
+        replacement.push('\n');
+    }
+    replacement.push_str(&indent);
+    replacement.push_str(&token);
+    replacement.push('\n');
+    Some(TextEdit {
+        range: ByteOffset(end as u64)..ByteOffset(end as u64),
+        replacement,
+    })
+}
+
+/// Upserts or deletes a block property (`key:: value` in Markdown, `:key: value` in Org drawer).
+pub fn set_block_property_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    key: &str,
+    value: Option<&str>,
+) -> Option<TextEdit> {
+    if tree.grammar == DocumentGrammar::ProseSections {
+        return None;
+    }
+    let key_trimmed = key.trim();
+    if !is_valid_property_key(key_trimmed) {
+        return None;
+    }
+    let clean_val = match value.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => {
+            if v.len() > 512 || v.contains('\n') || v.contains('\r') {
+                return None;
+            }
+            Some(v)
+        }
+        None => None,
+    };
+    let block = tree.blocks.get(block_idx)?;
+    let start = (block.byte_range.start.0 as usize).min(text.len());
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+        return None;
+    }
+    let slice = text.get(start..end)?;
+
+    match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            let mut off = 0usize;
+            for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+                let line_end = off + raw_line.len();
+                if line_idx > 0 {
+                    let (body, nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                        (s, "\r\n")
+                    } else if let Some(s) = raw_line.strip_suffix('\n') {
+                        (s, "\n")
+                    } else {
+                        (raw_line, "")
+                    };
+                    let trimmed = body.trim();
+                    if let Some(prop) = parse_property_line(trimmed)
+                        && prop.key.eq_ignore_ascii_case(key_trimmed)
+                    {
+                        if let Some(val) = clean_val {
+                            let ws_len = body.len() - body.trim_start().len();
+                            let ws = &body[..ws_len];
+                            let out_nl = if nl.is_empty() { "\n" } else { nl };
+                            return Some(TextEdit {
+                                range: ByteOffset((start + off) as u64)
+                                    ..ByteOffset((start + line_end) as u64),
+                                replacement: format!("{ws}{key_trimmed}:: {val}{out_nl}"),
+                            });
+                        }
+                        return Some(TextEdit {
+                            range: ByteOffset((start + off) as u64)
+                                ..ByteOffset((start + line_end) as u64),
+                            replacement: String::new(),
+                        });
+                    }
+                }
+                off = line_end;
+            }
+            let val = clean_val?;
+            let indent = "  ".repeat(usize::from(block.depth) + 1);
+            let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+            let mut replacement = String::new();
+            if needs_nl {
+                replacement.push('\n');
+            }
+            replacement.push_str(&indent);
+            replacement.push_str(key_trimmed);
+            replacement.push_str(":: ");
+            replacement.push_str(val);
+            replacement.push('\n');
+            Some(TextEdit {
+                range: ByteOffset(end as u64)..ByteOffset(end as u64),
+                replacement,
+            })
+        }
+        DocumentGrammar::OrgOutliner => {
+            let prefix = format!(":{key_trimmed}:");
+            let mut off = 0usize;
+            let mut in_props = false;
+            let mut end_drawer_off: Option<(usize, String)> = None;
+            for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+                let line_end = off + raw_line.len();
+                if line_idx > 0 {
+                    let (body, nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                        (s, "\r\n")
+                    } else if let Some(s) = raw_line.strip_suffix('\n') {
+                        (s, "\n")
+                    } else {
+                        (raw_line, "")
+                    };
+                    let trimmed = body.trim();
+                    if !in_props && trimmed.eq_ignore_ascii_case(":PROPERTIES:") {
+                        in_props = true;
+                    } else if in_props && trimmed.eq_ignore_ascii_case(":END:") {
+                        let ws_len = body.len() - body.trim_start().len();
+                        end_drawer_off = Some((off, body[..ws_len].to_owned()));
+                        break;
+                    } else if in_props
+                        && trimmed.len() >= prefix.len()
+                        && trimmed[..prefix.len()].eq_ignore_ascii_case(&prefix)
+                    {
+                        if let Some(val) = clean_val {
+                            let ws_len = body.len() - body.trim_start().len();
+                            let ws = &body[..ws_len];
+                            let out_nl = if nl.is_empty() { "\n" } else { nl };
+                            return Some(TextEdit {
+                                range: ByteOffset((start + off) as u64)
+                                    ..ByteOffset((start + line_end) as u64),
+                                replacement: format!("{ws}:{key_trimmed}: {val}{out_nl}"),
+                            });
+                        }
+                        return Some(TextEdit {
+                            range: ByteOffset((start + off) as u64)
+                                ..ByteOffset((start + line_end) as u64),
+                            replacement: String::new(),
+                        });
+                    }
+                }
+                off = line_end;
+            }
+            let val = clean_val?;
+            if let Some((drawer_end_off, ws)) = end_drawer_off {
+                let pos = start + drawer_end_off;
+                return Some(TextEdit {
+                    range: ByteOffset(pos as u64)..ByteOffset(pos as u64),
+                    replacement: format!("{ws}:{key_trimmed}: {val}\n"),
+                });
+            }
+            let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+            let mut replacement = String::new();
+            if needs_nl {
+                replacement.push('\n');
+            }
+            replacement.push_str(":PROPERTIES:\n:");
+            replacement.push_str(key_trimmed);
+            replacement.push_str(": ");
+            replacement.push_str(val);
+            replacement.push_str("\n:END:\n");
+            Some(TextEdit {
+                range: ByteOffset(end as u64)..ByteOffset(end as u64),
+                replacement,
+            })
+        }
+        DocumentGrammar::ProseSections => None,
+    }
+}
+
+/// Logseq/Org block callout / admonition kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalloutKind {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+    Quote,
+    Pinned,
+}
+
+impl CalloutKind {
+    /// Returns the uppercase display label for this callout.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Note => "NOTE",
+            Self::Tip => "TIP",
+            Self::Important => "IMPORTANT",
+            Self::Warning => "WARNING",
+            Self::Caution => "CAUTION",
+            Self::Quote => "QUOTE",
+            Self::Pinned => "PINNED",
+        }
+    }
+
+    /// Returns the semantic CSS class name used by `0 B JS` SSR output.
+    #[must_use]
+    pub const fn css_class(self) -> &'static str {
+        match self {
+            Self::Note => "callout-note",
+            Self::Tip => "callout-tip",
+            Self::Important => "callout-important",
+            Self::Warning => "callout-warning",
+            Self::Caution => "callout-caution",
+            Self::Quote => "callout-quote",
+            Self::Pinned => "callout-pinned",
+        }
+    }
+}
+
+/// Parsed callout admonition attached to an outliner block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalloutBlock {
+    pub kind: CalloutKind,
+    pub body: String,
+}
+
+fn match_callout_begin(line: &str) -> Option<CalloutKind> {
+    let upper = line.to_ascii_uppercase();
+    match upper.as_str() {
+        "#+BEGIN_NOTE" => Some(CalloutKind::Note),
+        "#+BEGIN_TIP" => Some(CalloutKind::Tip),
+        "#+BEGIN_IMPORTANT" => Some(CalloutKind::Important),
+        "#+BEGIN_WARNING" => Some(CalloutKind::Warning),
+        "#+BEGIN_CAUTION" => Some(CalloutKind::Caution),
+        "#+BEGIN_QUOTE" => Some(CalloutKind::Quote),
+        "#+BEGIN_PINNED" => Some(CalloutKind::Pinned),
+        _ => None,
+    }
+}
+
+fn is_callout_end(line: &str, kind: CalloutKind) -> bool {
+    let expected = format!("#+END_{}", kind.label());
+    line.eq_ignore_ascii_case(&expected)
+}
+
+/// Extracts a `#+BEGIN_<KIND> ... #+END_<KIND>` callout block from `block`, if present.
+#[must_use]
+pub fn parse_block_callout(text: &str, block: &OutlinerBlock) -> Option<CalloutBlock> {
+    let start = (block.byte_range.start.0 as usize).min(text.len());
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+        return None;
+    }
+    let slice = text.get(start..end)?;
+    let mut active_kind: Option<CalloutKind> = None;
+    let mut body_lines: Vec<&str> = Vec::new();
+    for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+        let mut trimmed = raw_line.trim_end_matches(&['\r', '\n'][..]).trim();
+        if line_idx == 0 {
+            if let Some(rest) = trimmed
+                .strip_prefix("- ")
+                .or_else(|| trimmed.strip_prefix("+ "))
+            {
+                trimmed = rest.trim();
+            } else {
+                let stars = trimmed.bytes().take_while(|b| *b == b'*').count();
+                if stars > 0 && trimmed.as_bytes().get(stars) == Some(&b' ') {
+                    trimmed = trimmed[stars + 1..].trim();
+                }
+            }
+        }
+        if let Some(kind) = active_kind {
+            if is_callout_end(trimmed, kind) {
+                let body = body_lines.join("\n").trim().to_owned();
+                return (!body.is_empty()).then_some(CalloutBlock { kind, body });
+            }
+            body_lines.push(trimmed);
+        } else if let Some(kind) = match_callout_begin(trimmed) {
+            active_kind = Some(kind);
+        }
+    }
+    None
+}
+
 /// Replaces only a block's editable body range without touching indentation or bullet syntax.
 pub fn replace_block_body_edit(
     tree: &BlockTree,
@@ -3648,5 +4091,143 @@ mod tests {
                 "expected InvalidSlugChars for {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn planning_dates_properties_and_callouts_roundtrip_md_and_org()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let apply = |src: &str, edit: TextEdit| {
+            let mut out = src.to_owned();
+            out.replace_range(
+                edit.range.start.0 as usize..edit.range.end.0 as usize,
+                &edit.replacement,
+            );
+            out
+        };
+
+        // Invalid calendar date and invalid repeater rejected.
+        let md = "- TODO Release notes\n";
+        let tree = parse_outliner("pages/rel.md", true, md);
+        assert!(
+            set_block_planning_edit(
+                md,
+                &tree,
+                0,
+                PlanningKind::Scheduled,
+                Some("2026-02-30"),
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            set_block_planning_edit(
+                md,
+                &tree,
+                0,
+                PlanningKind::Scheduled,
+                Some("2026-12-30"),
+                Some("1w")
+            )
+            .is_none()
+        );
+
+        // Markdown SCHEDULED set -> update -> clear.
+        let e1 = set_block_planning_edit(
+            md,
+            &tree,
+            0,
+            PlanningKind::Scheduled,
+            Some("2026-12-30"),
+            Some("+1w"),
+        )
+        .ok_or("sched set")?;
+        let s1 = apply(md, e1);
+        assert_eq!(
+            s1,
+            "- TODO Release notes\n  SCHEDULED: <2026-12-30 Wed +1w>\n"
+        );
+
+        let t1 = parse_outliner("pages/rel.md", true, &s1);
+        let e2 = set_block_planning_edit(
+            &s1,
+            &t1,
+            0,
+            PlanningKind::Scheduled,
+            Some("2027-01-06"),
+            None,
+        )
+        .ok_or("sched update")?;
+        let s2 = apply(&s1, e2);
+        assert_eq!(s2, "- TODO Release notes\n  SCHEDULED: <2027-01-06 Wed>\n");
+
+        let t2 = parse_outliner("pages/rel.md", true, &s2);
+        let e3 = set_block_planning_edit(&s2, &t2, 0, PlanningKind::Scheduled, None, None)
+            .ok_or("sched clear")?;
+        let s3 = apply(&s2, e3);
+        assert_eq!(s3, md);
+
+        // Org DEADLINE set and clear.
+        let org = "* TODO Org deadline\n";
+        let ot = parse_outliner("pages/rel.org", true, org);
+        let oe = set_block_planning_edit(
+            org,
+            &ot,
+            0,
+            PlanningKind::Deadline,
+            Some("2026-12-31"),
+            Some("++1m"),
+        )
+        .ok_or("org deadline")?;
+        let os1 = apply(org, oe);
+        assert_eq!(
+            os1,
+            "* TODO Org deadline\nDEADLINE: <2026-12-31 Thu ++1m>\n"
+        );
+        let ot1 = parse_outliner("pages/rel.org", true, &os1);
+        let oe2 = set_block_planning_edit(&os1, &ot1, 0, PlanningKind::Deadline, None, None)
+            .ok_or("org clear")?;
+        assert_eq!(apply(&os1, oe2), org);
+
+        // Markdown property upsert -> update -> delete.
+        assert!(set_block_property_edit(md, &tree, 0, "1bad", Some("v")).is_none());
+        let p1 = set_block_property_edit(md, &tree, 0, "owner", Some("sarvex")).ok_or("p1")?;
+        let pm1 = apply(md, p1);
+        assert_eq!(pm1, "- TODO Release notes\n  owner:: sarvex\n");
+        let pmt1 = parse_outliner("pages/rel.md", true, &pm1);
+        let p2 = set_block_property_edit(&pm1, &pmt1, 0, "owner", Some("team")).ok_or("p2")?;
+        let pm2 = apply(&pm1, p2);
+        assert_eq!(pm2, "- TODO Release notes\n  owner:: team\n");
+        let pmt2 = parse_outliner("pages/rel.md", true, &pm2);
+        let p3 = set_block_property_edit(&pm2, &pmt2, 0, "owner", None).ok_or("p3")?;
+        assert_eq!(apply(&pm2, p3), md);
+
+        // Org property upsert into new drawer -> update -> delete.
+        let op1 = set_block_property_edit(org, &ot, 0, "effort", Some("2h")).ok_or("op1")?;
+        let os_p1 = apply(org, op1);
+        assert_eq!(
+            os_p1,
+            "* TODO Org deadline\n:PROPERTIES:\n:effort: 2h\n:END:\n"
+        );
+        let opt1 = parse_outliner("pages/rel.org", true, &os_p1);
+        let op2 = set_block_property_edit(&os_p1, &opt1, 0, "effort", Some("4h")).ok_or("op2")?;
+        let os_p2 = apply(&os_p1, op2);
+        assert!(os_p2.contains(":effort: 4h\n"));
+        let opt2 = parse_outliner("pages/rel.org", true, &os_p2);
+        let op3 = set_block_property_edit(&os_p2, &opt2, 0, "effort", None).ok_or("op3")?;
+        assert!(!apply(&os_p2, op3).contains(":effort:"));
+
+        // Callout admonitions.
+        let callouts = "- #+BEGIN_TIP\n  Use pure Rust\n  #+END_TIP\n- #+BEGIN_WARNING\n  Check CAS\n  #+END_WARNING\n- #+BEGIN_QUOTE\n  Keep it simple\n  #+END_QUOTE\n";
+        let ct = parse_outliner("pages/c.md", true, callouts);
+        let c0 = parse_block_callout(callouts, ct.blocks.first().ok_or("c0")?).ok_or("tip")?;
+        assert_eq!(c0.kind, CalloutKind::Tip);
+        assert_eq!(c0.body, "Use pure Rust");
+        let c1 = parse_block_callout(callouts, ct.blocks.get(1).ok_or("c1")?).ok_or("warn")?;
+        assert_eq!(c1.kind, CalloutKind::Warning);
+        assert_eq!(c1.body, "Check CAS");
+        let c2 = parse_block_callout(callouts, ct.blocks.get(2).ok_or("c2")?).ok_or("quote")?;
+        assert_eq!(c2.kind, CalloutKind::Quote);
+        assert_eq!(c2.body, "Keep it simple");
+        Ok(())
     }
 }

@@ -829,6 +829,14 @@ pub fn render_outliner_blocks_html(
                 srx_editor::outliner::format_logbook_duration(lb.total_seconds)
             ));
         }
+        if let Some(callout) = srx_editor::outliner::parse_block_callout(markdown, block) {
+            out.push_str(&format!(
+                " <aside class=\"callout {}\"><strong>{}</strong> {}</aside>",
+                callout.kind.css_class(),
+                html_escape(callout.kind.label()),
+                html_escape(&callout.body)
+            ));
+        }
         if let Some(tok) = session_token
             && is_operator
         {
@@ -947,6 +955,31 @@ pub fn render_outliner_blocks_html(
                     html_escape(first_line)
                 ));
             }
+            out.push_str(&format!(
+                " <details><summary>Plan</summary><form method=\"post\" action=\"/outliner/block/plan\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<select name=\"kind\"><option value=\"scheduled\">SCHEDULED</option><option value=\"deadline\">DEADLINE</option></select>\
+<input type=\"text\" name=\"date\" placeholder=\"YYYY-MM-DD (empty clears)\">\
+<input type=\"text\" name=\"repeater\" placeholder=\"+1w\">\
+<button type=\"submit\">Set</button></form></details>\
+ <details><summary>Prop</summary><form method=\"post\" action=\"/outliner/block/property\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<input type=\"text\" name=\"key\" placeholder=\"key\">\
+<input type=\"text\" name=\"value\" placeholder=\"value (empty deletes)\">\
+<button type=\"submit\">Save</button></form></details>",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex),
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex)
+            ));
             out.push_str(&format!(
                 " <form method=\"post\" action=\"/outliner/block/delete\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{}\">\
@@ -2106,6 +2139,22 @@ mod tests {
         assert!(op_html.contains("data-collapsed=\"true\""));
         assert!(op_html.contains("(+1 hidden)"));
         assert!(op_html.contains("action=\"/outliner/block/collapse\""));
+        assert!(op_html.contains("action=\"/outliner/block/plan\""));
+        assert!(op_html.contains("action=\"/outliner/block/property\""));
+        let obs_html = render_journal_page_interactive(
+            "journals/2026_12_28.md",
+            "- #+BEGIN_TIP\n  Pure Rust\n  #+END_TIP\n",
+            None,
+            Some("obs-tok"),
+            None,
+            false,
+        );
+        assert_zero_js_zero_storage(&obs_html);
+        assert!(obs_html.contains(
+            "<aside class=\"callout callout-tip\"><strong>TIP</strong> Pure Rust</aside>"
+        ));
+        assert!(!obs_html.contains("action=\"/outliner/block/plan\""));
+        assert!(!obs_html.contains("action=\"/outliner/block/property\""));
         let blocks_only =
             render_outliner_blocks_html("journals/2026_12_28.md", md, "00", Some("op-tok"), true);
         assert!(!blocks_only.contains("Child note"));

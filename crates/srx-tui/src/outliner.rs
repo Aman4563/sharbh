@@ -901,6 +901,42 @@ impl TuiOutlinerState {
             }))
     }
 
+    /// Sets, updates, or clears `SCHEDULED:` / `DEADLINE:` planning dates on the focused block.
+    pub fn set_focused_block_planning(
+        &mut self,
+        kind: srx_editor::outliner::PlanningKind,
+        date_ymd: Option<&str>,
+        repeater: Option<&str>,
+    ) -> Result<(), String> {
+        let edit = srx_editor::outliner::set_block_planning_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+            kind,
+            date_ymd,
+            repeater,
+        )
+        .ok_or_else(|| "invalid planning date, repeater, or block".to_owned())?;
+        self.apply_text_edit(edit)
+    }
+
+    /// Upserts or deletes a block property on the focused block (`key:: value` / `:key: value`).
+    pub fn set_focused_block_property(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), String> {
+        let edit = srx_editor::outliner::set_block_property_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+            key,
+            value,
+        )
+        .ok_or_else(|| "invalid property key, value, or block".to_owned())?;
+        self.apply_text_edit(edit)
+    }
+
     /// Validates a new page title and returns its vault-relative path (`pages/<slug>.md|.org`).
     pub fn create_page_rel_path(&self, raw_title: &str) -> Result<String, String> {
         let slug = srx_editor::outliner::normalize_page_slug(raw_title)
@@ -2155,6 +2191,15 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 format!("{prefix}{indent}{marker} {text}"),
                 style,
             )));
+            if let Some(callout) =
+                srx_editor::outliner::parse_block_callout(&state.source_text, block)
+            {
+                lines.push(Line::from(format!(
+                    "    {indent}[{}] {}",
+                    callout.kind.label(),
+                    scrub_tui_text(&callout.body)
+                )));
+            }
             for prop in &block.properties {
                 lines.push(Line::from(format!(
                     "    {indent}[{}: {}]",
@@ -3079,5 +3124,34 @@ favorites = ["Arch", "Roadmap"]
         );
         st.load_document_from_disk("journals/2026_12_29.md", "- Today\n");
         assert!(st.build_rename_page_req("Renamed").is_err());
+    }
+
+    #[test]
+    fn tui_planning_dates_properties_and_callouts_work_with_undo() {
+        let mut st = TuiOutlinerState::default();
+        st.load_document_from_disk(
+            "pages/plan.md",
+            "- TODO Ship Wave 31\n- #+BEGIN_WARNING\n  Verify CAS\n  #+END_WARNING\n",
+        );
+        st.focused_block = 0;
+        assert!(
+            st.set_focused_block_planning(
+                srx_editor::outliner::PlanningKind::Deadline,
+                Some("2026-12-31"),
+                Some("+1m"),
+            )
+            .is_ok()
+        );
+        assert!(st.source_text.contains("DEADLINE: <2026-12-31 Thu +1m>"));
+        assert!(st.set_focused_block_property("effort", Some("3h")).is_ok());
+        assert!(st.source_text.contains("effort:: 3h"));
+        assert!(st.undo());
+        assert!(!st.source_text.contains("effort:: 3h"));
+        let callout = st
+            .block_tree
+            .blocks
+            .get(1)
+            .and_then(|b| srx_editor::outliner::parse_block_callout(&st.source_text, b));
+        assert_eq!(callout.map(|c| c.body), Some("Verify CAS".to_owned()));
     }
 }

@@ -460,6 +460,197 @@ impl MobileOutlinerStore {
         Ok(updated_pages)
     }
 
+    /// Sets, updates, or clears `SCHEDULED:` / `DEADLINE:` planning dates on a cached block.
+    pub fn set_block_planning(
+        &mut self,
+        slug: &str,
+        block_idx: usize,
+        is_deadline: bool,
+        date_ymd: Option<&str>,
+        repeater: Option<&str>,
+    ) -> Result<(), MobileError> {
+        const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let kw = if is_deadline {
+            "DEADLINE:"
+        } else {
+            "SCHEDULED:"
+        };
+        let new_token = match date_ymd.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => {
+                let mut parts = raw.split('-');
+                let (Some(ys), Some(ms), Some(ds), None) =
+                    (parts.next(), parts.next(), parts.next(), parts.next())
+                else {
+                    return Err(MobileError::Codec("date must be YYYY-MM-DD".to_owned()));
+                };
+                if ys.len() != 4 || ms.len() != 2 || ds.len() != 2 {
+                    return Err(MobileError::Codec("date must be YYYY-MM-DD".to_owned()));
+                }
+                let (Ok(year), Ok(month), Ok(day)) =
+                    (ys.parse::<i64>(), ms.parse::<u32>(), ds.parse::<u32>())
+                else {
+                    return Err(MobileError::Codec("invalid date digits".to_owned()));
+                };
+                if !(1970..=2999).contains(&year)
+                    || !(1..=12).contains(&month)
+                    || !(1..=31).contains(&day)
+                {
+                    return Err(MobileError::Codec("date out of range".to_owned()));
+                }
+                let m = i64::from(month);
+                let y_adj = year - i64::from(m <= 2);
+                let era = if y_adj >= 0 {
+                    y_adj
+                } else {
+                    y_adj.saturating_sub(399)
+                } / 400;
+                let yoe = (y_adj - era * 400) as u64;
+                let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
+                let doy = (153 * mp + 2) / 5 + u64::from(day) - 1;
+                let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+                let days = era * 146_097 + doe as i64 - 719_468;
+                // Round-trip check rejects dates such as 2026-02-30.
+                let z = days.saturating_add(719_468);
+                let era2 = if z >= 0 { z } else { z.saturating_sub(146_096) } / 146_097;
+                let doe2 = (z - era2 * 146_097) as u64;
+                let yoe2 = (doe2 - doe2 / 1460 + doe2 / 36_524 - doe2 / 146_096) / 365;
+                let y2 = yoe2 as i64 + era2 * 400;
+                let doy2 = doe2 - (365 * yoe2 + yoe2 / 4 - yoe2 / 100);
+                let mp2 = (5 * doy2 + 2) / 153;
+                let d2 = (doy2 - (153 * mp2 + 2) / 5 + 1) as u32;
+                let m2 = (if mp2 < 10 { mp2 + 3 } else { mp2 - 9 }) as u32;
+                let ry = y2 + i64::from(m2 <= 2);
+                if (ry, m2, d2) != (year, month, day) {
+                    return Err(MobileError::Codec("invalid calendar date".to_owned()));
+                }
+                let dow = WEEKDAYS
+                    .get((days.saturating_add(3).rem_euclid(7)) as usize)
+                    .copied()
+                    .unwrap_or("Thu");
+                let rep_opt = repeater.map(str::trim).filter(|s| !s.is_empty());
+                if let Some(r) = rep_opt {
+                    let body = r
+                        .strip_prefix("++")
+                        .or_else(|| r.strip_prefix(".+"))
+                        .or_else(|| r.strip_prefix('+'))
+                        .ok_or_else(|| MobileError::Codec("invalid repeater prefix".to_owned()))?;
+                    if body.len() < 2 || body.len() > 4 {
+                        return Err(MobileError::Codec("invalid repeater".to_owned()));
+                    }
+                    let (n_s, u_s) = body.split_at(body.len() - 1);
+                    if !matches!(u_s, "h" | "d" | "w" | "m" | "y")
+                        || n_s.parse::<u32>().map_or(true, |v| v == 0)
+                    {
+                        return Err(MobileError::Codec("invalid repeater".to_owned()));
+                    }
+                    Some(format!("{kw} <{year:04}-{month:02}-{day:02} {dow} {r}>"))
+                } else {
+                    Some(format!("{kw} <{year:04}-{month:02}-{day:02} {dow}>"))
+                }
+            }
+            None => None,
+        };
+        let key = slug.trim().to_ascii_lowercase();
+        let page = self
+            .pages
+            .get_mut(&key)
+            .ok_or_else(|| MobileError::Codec(format!("page not found: {slug}")))?;
+        let block = page
+            .blocks
+            .get_mut(block_idx)
+            .ok_or_else(|| MobileError::Codec("block index out of range".to_owned()))?;
+        let kw_lower = kw.to_ascii_lowercase();
+        let block_lower = block.to_ascii_lowercase();
+        if let Some(pos) = block_lower.find(&kw_lower)
+            && let Some(after) = block.get(pos + kw.len()..)
+            && let Some(ws) = after.find('<')
+            && let Some(close) = after.get(ws..).and_then(|s| s.find('>'))
+        {
+            let tok_end = pos + kw.len() + ws + close + 1;
+            let mut next = String::with_capacity(block.len() + 32);
+            if let Some(prefix) = block.get(..pos) {
+                next.push_str(prefix);
+            }
+            if let Some(tok) = new_token {
+                next.push_str(&tok);
+            }
+            if let Some(suffix) = block.get(tok_end..) {
+                next.push_str(suffix);
+            }
+            *block = next.trim_end().to_owned();
+        } else if let Some(tok) = new_token {
+            if !block.is_empty() && !block.ends_with('\n') {
+                block.push('\n');
+            }
+            block.push_str(&tok);
+        }
+        page.rebuild_links();
+        self.graph_rev = self.graph_rev.saturating_add(1);
+        Ok(())
+    }
+
+    /// Upserts or deletes a `key:: value` property line on a cached block.
+    pub fn set_block_property(
+        &mut self,
+        slug: &str,
+        block_idx: usize,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), MobileError> {
+        let key_t = key.trim();
+        let kbytes = key_t.as_bytes();
+        if kbytes.is_empty()
+            || kbytes.len() > 64
+            || !kbytes[0].is_ascii_alphabetic()
+            || !kbytes[1..]
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+        {
+            return Err(MobileError::Codec("invalid property key".to_owned()));
+        }
+        let val_opt = value.map(str::trim).filter(|v| !v.is_empty());
+        if let Some(val) = val_opt {
+            if val.len() > 512 || val.contains('\n') || val.contains('\r') {
+                return Err(MobileError::Codec("invalid property value".to_owned()));
+            }
+            if matches!(
+                self.secrets.scan(val.as_bytes()),
+                ScrubStatus::SecretFound { .. }
+            ) {
+                return Err(MobileError::Codec(
+                    "secret detected in property value".to_owned(),
+                ));
+            }
+        }
+        let page_key = slug.trim().to_ascii_lowercase();
+        let page = self
+            .pages
+            .get_mut(&page_key)
+            .ok_or_else(|| MobileError::Codec(format!("page not found: {slug}")))?;
+        let block = page
+            .blocks
+            .get_mut(block_idx)
+            .ok_or_else(|| MobileError::Codec("block index out of range".to_owned()))?;
+        let needle = format!("{}::", key_t.to_ascii_lowercase());
+        let mut lines: Vec<String> = block.lines().map(str::to_owned).collect();
+        if let Some(pos) = lines
+            .iter()
+            .position(|l| l.trim().to_ascii_lowercase().starts_with(&needle))
+        {
+            if let Some(val) = val_opt {
+                lines[pos] = format!("{key_t}:: {val}");
+            } else {
+                lines.remove(pos);
+            }
+        } else if let Some(val) = val_opt {
+            lines.push(format!("{key_t}:: {val}"));
+        }
+        *block = lines.join("\n");
+        page.rebuild_links();
+        self.graph_rev = self.graph_rev.saturating_add(1);
+        Ok(())
+    }
+
     fn count_neighbors(&self, center_slug: &str, depth: u8) -> (u32, Vec<String>) {
         let max_depth = depth.clamp(1, 2);
         let mut adj: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -1049,6 +1240,75 @@ mod tests {
         assert_eq!(
             store.page_blocks("ref"),
             Some(&["- See [[New Note]] and `[[Old Note]]`".to_owned()][..])
+        );
+    }
+
+    #[test]
+    fn mobile_set_block_planning_and_property_validate_and_update() {
+        let mut store = MobileOutlinerStore::new();
+        let req = OutlinerFrameRequest {
+            vault_root: "/vault".to_owned(),
+            action: OutlinerFrameAction::OpenPage,
+            target: Some("pages/plan.md".to_owned()),
+            query_expr: None,
+            include_unlinked: false,
+            depth: 1,
+            limit: 16,
+        };
+        assert!(store.handle_frame(req, SurfaceKind::Mobile).is_ok());
+        if let Some(page) = store.pages.get_mut("plan") {
+            page.blocks.push("- TODO Ship mobile".to_owned());
+        }
+        assert!(
+            store
+                .set_block_planning("plan", 0, false, Some("2026-02-30"), None)
+                .is_err()
+        );
+        assert!(
+            store
+                .set_block_planning("plan", 0, false, Some("2026-12-30"), Some("+1w"))
+                .is_ok()
+        );
+        assert!(
+            store
+                .page_blocks("plan")
+                .is_some_and(|b| b[0].contains("SCHEDULED: <2026-12-30 Wed +1w>"))
+        );
+        assert!(
+            store
+                .set_block_planning("plan", 0, false, None, None)
+                .is_ok()
+        );
+        assert!(
+            store
+                .page_blocks("plan")
+                .is_some_and(|b| !b[0].contains("SCHEDULED:"))
+        );
+        assert!(
+            store
+                .set_block_property(
+                    "plan",
+                    0,
+                    "token",
+                    Some("ghp_123456789012345678901234567890123456")
+                )
+                .is_err()
+        );
+        assert!(
+            store
+                .set_block_property("plan", 0, "owner", Some("sarvex"))
+                .is_ok()
+        );
+        assert!(
+            store
+                .page_blocks("plan")
+                .is_some_and(|b| b[0].contains("owner:: sarvex"))
+        );
+        assert!(store.set_block_property("plan", 0, "owner", None).is_ok());
+        assert!(
+            store
+                .page_blocks("plan")
+                .is_some_and(|b| !b[0].contains("owner::"))
         );
     }
 }

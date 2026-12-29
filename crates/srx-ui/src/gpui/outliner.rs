@@ -1126,6 +1126,42 @@ impl DesktopOutlinerState {
             }))
     }
 
+    /// Sets, updates, or clears `SCHEDULED:` / `DEADLINE:` planning dates on the focused block.
+    pub fn set_focused_block_planning(
+        &mut self,
+        kind: srx_editor::outliner::PlanningKind,
+        date_ymd: Option<&str>,
+        repeater: Option<&str>,
+    ) -> Result<(), String> {
+        let edit = srx_editor::outliner::set_block_planning_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block_idx,
+            kind,
+            date_ymd,
+            repeater,
+        )
+        .ok_or_else(|| "invalid planning date, repeater, or block".to_owned())?;
+        self.apply_outliner_edit(edit)
+    }
+
+    /// Upserts or deletes a block property on the focused block (`key:: value` / `:key: value`).
+    pub fn set_focused_block_property(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), String> {
+        let edit = srx_editor::outliner::set_block_property_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block_idx,
+            key,
+            value,
+        )
+        .ok_or_else(|| "invalid property key, value, or block".to_owned())?;
+        self.apply_outliner_edit(edit)
+    }
+
     /// Zooms the view into block `idx`'s subtree.
     pub fn zoom_to_block(&mut self, idx: usize) {
         if idx < self.block_tree.blocks.len() {
@@ -2825,6 +2861,23 @@ pub fn render_outliner_stage(
                 );
             }
 
+            if let Some(callout) =
+                srx_editor::outliner::parse_block_callout(&state.source_text, block)
+            {
+                line = line.child(
+                    div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(chrome.accent_primary))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("[{}] {}", callout.kind.label(), callout.body)),
+                );
+            }
+
             if focused && !kiosk {
                 let pin_uuid = block.explicit_uuid.clone();
                 let pin_ord = u32::try_from(idx).unwrap_or(0);
@@ -4083,5 +4136,38 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         );
         st.load_document_from_disk("journals/2026_12_29.md", "- Today\n", true);
         assert!(st.build_rename_page_req("Renamed").is_err());
+    }
+
+    #[test]
+    fn gpui_planning_dates_properties_and_callouts_work_with_undo() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk(
+            "pages/plan.md",
+            "- TODO Ship Wave 31\n- #+BEGIN_TIP\n  Pure Rust\n  #+END_TIP\n",
+            true,
+        );
+        st.focused_block_idx = 0;
+        assert!(
+            st.set_focused_block_planning(
+                srx_editor::outliner::PlanningKind::Scheduled,
+                Some("2026-12-30"),
+                Some("+1w"),
+            )
+            .is_ok()
+        );
+        assert!(st.source_text.contains("SCHEDULED: <2026-12-30 Wed +1w>"));
+        assert!(
+            st.set_focused_block_property("owner", Some("sarvex"))
+                .is_ok()
+        );
+        assert!(st.source_text.contains("owner:: sarvex"));
+        assert!(st.undo_outliner_edit());
+        assert!(!st.source_text.contains("owner:: sarvex"));
+        let callout = st
+            .block_tree
+            .blocks
+            .get(1)
+            .and_then(|b| srx_editor::outliner::parse_block_callout(&st.source_text, b));
+        assert_eq!(callout.map(|c| c.body), Some("Pure Rust".to_owned()));
     }
 }

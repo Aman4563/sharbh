@@ -165,6 +165,37 @@ pub enum NotesAction {
         #[arg(long)]
         json: bool,
     },
+    /// Set, update, or clear `SCHEDULED:` / `DEADLINE:` planning dates on a block (`0x0817`).
+    Plan {
+        path: String,
+        block_idx: usize,
+        #[arg(long, default_value = "scheduled")]
+        kind: String,
+        #[arg(long)]
+        date: Option<String>,
+        #[arg(long)]
+        repeater: Option<String>,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Upsert or delete a block property (`key:: value` or Org `:key: value`, `0x0817`).
+    Property {
+        path: String,
+        block_idx: usize,
+        key: String,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Load, mutate, or passively import YAML whiteboards (`0x081C..=0x081D`).
     Whiteboard {
         #[command(subcommand)]
@@ -1338,6 +1369,111 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 ExitCode::SUCCESS
             })
         }
+        NotesAction::Plan {
+            path,
+            block_idx,
+            kind,
+            date,
+            repeater,
+            vault,
+            state_dir,
+            json,
+        } => {
+            if !srx_policy::is_safe_vault_rel_path(&path) {
+                return Err(format!("unsafe vault relative path: {path}"));
+            }
+            let is_deadline = match kind.trim().to_ascii_lowercase().as_str() {
+                "scheduled" => false,
+                "deadline" => true,
+                _ => return Err("--kind must be 'scheduled' or 'deadline'".to_owned()),
+            };
+            let root = resolve_vault_root(vault)?;
+            let full = root.join(&path);
+            let bytes = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, &path)?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| format!("{path} must be valid UTF-8"))?;
+            let expected_blake3 = *blake3::hash(text.as_bytes()).as_bytes();
+            let op = compute_cli_plan_op(
+                &text,
+                path.ends_with(".org"),
+                block_idx,
+                is_deadline,
+                date.as_deref(),
+                repeater.as_deref(),
+            )?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: OutlinerPatchFileResp = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                CMD_OUTLINER_PATCH_FILE,
+                &OutlinerPatchFileReq {
+                    vault_root: root.to_string_lossy().into_owned(),
+                    rel_path: path.clone(),
+                    expected_blake3,
+                    edits: vec![op],
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let human = format!(
+                "notes plan {path}#{block_idx}: conflict={} bytes={}",
+                resp.conflict, resp.bytes_written
+            );
+            emit_json_or_text(&resp, json || global_json, &human)?;
+            Ok(if resp.conflict || resp.diagnostic.is_some() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+        NotesAction::Property {
+            path,
+            block_idx,
+            key,
+            value,
+            vault,
+            state_dir,
+            json,
+        } => {
+            if !srx_policy::is_safe_vault_rel_path(&path) {
+                return Err(format!("unsafe vault relative path: {path}"));
+            }
+            let root = resolve_vault_root(vault)?;
+            let full = root.join(&path);
+            let bytes = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, &path)?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| format!("{path} must be valid UTF-8"))?;
+            let expected_blake3 = *blake3::hash(text.as_bytes()).as_bytes();
+            let op = compute_cli_property_op(
+                &text,
+                path.ends_with(".org"),
+                block_idx,
+                &key,
+                value.as_deref(),
+            )?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: OutlinerPatchFileResp = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                CMD_OUTLINER_PATCH_FILE,
+                &OutlinerPatchFileReq {
+                    vault_root: root.to_string_lossy().into_owned(),
+                    rel_path: path.clone(),
+                    expected_blake3,
+                    edits: vec![op],
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let human = format!(
+                "notes property {path}#{block_idx}: conflict={} bytes={}",
+                resp.conflict, resp.bytes_written
+            );
+            emit_json_or_text(&resp, json || global_json, &human)?;
+            Ok(if resp.conflict || resp.diagnostic.is_some() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
         NotesAction::Whiteboard { action } => match action {
             WhiteboardCliAction::Load {
                 slug,
@@ -2047,6 +2183,283 @@ fn build_cli_rename_page_req(
     })
 }
 
+fn cli_block_span(text: &str, is_org: bool, block_idx: usize) -> Option<(usize, usize, usize)> {
+    let mut blocks: Vec<(usize, usize, usize)> = Vec::new();
+    let mut off = 0usize;
+    for raw_line in text.split_inclusive('\n') {
+        let trimmed = raw_line.trim_end_matches(&['\r', '\n'][..]);
+        if let Some((depth, _)) = parse_cli_block_line(trimmed, is_org) {
+            if let Some(last) = blocks.last_mut() {
+                last.1 = off;
+            }
+            blocks.push((off, text.len(), depth));
+        }
+        off += raw_line.len();
+    }
+    blocks.get(block_idx).copied()
+}
+
+fn cli_validate_ymd_dow(ymd: &str) -> Result<(i64, u32, u32, &'static str), String> {
+    const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let mut parts = ymd.split('-');
+    let (Some(ys), Some(ms), Some(ds), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err("date must be YYYY-MM-DD".to_owned());
+    };
+    if ys.len() != 4 || ms.len() != 2 || ds.len() != 2 {
+        return Err("date must be YYYY-MM-DD".to_owned());
+    }
+    let year: i64 = ys.parse().map_err(|_| "invalid year".to_owned())?;
+    let month: u32 = ms.parse().map_err(|_| "invalid month".to_owned())?;
+    let day: u32 = ds.parse().map_err(|_| "invalid day".to_owned())?;
+    if !(1970..=2999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return Err("date out of range".to_owned());
+    }
+    let m = i64::from(month);
+    let y_adj = year - i64::from(m <= 2);
+    let era = if y_adj >= 0 {
+        y_adj
+    } else {
+        y_adj.saturating_sub(399)
+    } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
+    let doy = (153 * mp + 2) / 5 + u64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe as i64 - 719_468;
+    let (ry, rm, rd) = unix_secs_to_utc_ymd((days.max(0) as u64).saturating_mul(86_400));
+    if (ry, rm, rd) != (year, month, day) {
+        return Err("invalid calendar date".to_owned());
+    }
+    let dow = WEEKDAYS
+        .get((days.saturating_add(3).rem_euclid(7)) as usize)
+        .copied()
+        .unwrap_or("Thu");
+    Ok((year, month, day, dow))
+}
+
+fn compute_cli_plan_op(
+    text: &str,
+    is_org: bool,
+    block_idx: usize,
+    is_deadline: bool,
+    date_ymd: Option<&str>,
+    repeater: Option<&str>,
+) -> Result<OutlinerPatchOp, String> {
+    let (start, end, depth) = cli_block_span(text, is_org, block_idx)
+        .ok_or_else(|| format!("block index {block_idx} not found"))?;
+    let slice = text
+        .get(start..end)
+        .ok_or_else(|| "invalid block range".to_owned())?;
+    let kw = if is_deadline {
+        "DEADLINE:"
+    } else {
+        "SCHEDULED:"
+    };
+    let new_token = match date_ymd.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let (y, m, d, dow) = cli_validate_ymd_dow(raw)?;
+            let rep_opt = repeater.map(str::trim).filter(|s| !s.is_empty());
+            if let Some(r) = rep_opt {
+                let body = r
+                    .strip_prefix("++")
+                    .or_else(|| r.strip_prefix(".+"))
+                    .or_else(|| r.strip_prefix('+'))
+                    .ok_or_else(|| "invalid repeater prefix".to_owned())?;
+                if body.len() < 2 || body.len() > 4 {
+                    return Err("invalid repeater".to_owned());
+                }
+                let (n_s, u_s) = body.split_at(body.len() - 1);
+                if !matches!(u_s, "h" | "d" | "w" | "m" | "y")
+                    || n_s.parse::<u32>().map_or(true, |v| v == 0)
+                {
+                    return Err("invalid repeater".to_owned());
+                }
+                Some(format!("{kw} <{y:04}-{m:02}-{d:02} {dow} {r}>"))
+            } else {
+                Some(format!("{kw} <{y:04}-{m:02}-{d:02} {dow}>"))
+            }
+        }
+        None => None,
+    };
+    let kw_lower = kw.to_ascii_lowercase();
+    let mut off = 0usize;
+    for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+        let line_end = off + raw_line.len();
+        let lower = raw_line.to_ascii_lowercase();
+        if let Some(rel_kw) = lower.find(&kw_lower) {
+            let after_kw = &raw_line[rel_kw + kw.len()..];
+            let ws_len = after_kw.len() - after_kw.trim_start_matches(' ').len();
+            let after_ws = &after_kw[ws_len..];
+            if after_ws.starts_with('<')
+                && let Some(close_rel) = after_ws.find('>')
+            {
+                let tok_start = off + rel_kw;
+                let tok_end = off + rel_kw + kw.len() + ws_len + close_rel + 1;
+                if let Some(tok) = new_token {
+                    return Ok(OutlinerPatchOp {
+                        start_byte: (start + tok_start) as u64,
+                        end_byte: (start + tok_end) as u64,
+                        replacement: tok,
+                    });
+                }
+                if line_idx > 0
+                    && raw_line[..rel_kw].trim().is_empty()
+                    && raw_line[rel_kw + kw.len() + ws_len + close_rel + 1..]
+                        .trim()
+                        .is_empty()
+                {
+                    return Ok(OutlinerPatchOp {
+                        start_byte: (start + off) as u64,
+                        end_byte: (start + line_end) as u64,
+                        replacement: String::new(),
+                    });
+                }
+                return Ok(OutlinerPatchOp {
+                    start_byte: (start + tok_start) as u64,
+                    end_byte: (start + tok_end) as u64,
+                    replacement: String::new(),
+                });
+            }
+        }
+        off = line_end;
+    }
+    let tok = new_token.ok_or_else(|| "planning timestamp not present to clear".to_owned())?;
+    let indent = if is_org {
+        String::new()
+    } else {
+        "  ".repeat(depth + 1)
+    };
+    let prefix = if end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n') {
+        "\n"
+    } else {
+        ""
+    };
+    Ok(OutlinerPatchOp {
+        start_byte: end as u64,
+        end_byte: end as u64,
+        replacement: format!("{prefix}{indent}{tok}\n"),
+    })
+}
+
+fn compute_cli_property_op(
+    text: &str,
+    is_org: bool,
+    block_idx: usize,
+    key: &str,
+    value: Option<&str>,
+) -> Result<OutlinerPatchOp, String> {
+    let key_t = key.trim();
+    let kbytes = key_t.as_bytes();
+    if kbytes.is_empty()
+        || kbytes.len() > 64
+        || !kbytes[0].is_ascii_alphabetic()
+        || !kbytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+    {
+        return Err("invalid property key".to_owned());
+    }
+    let val_opt = value.map(str::trim).filter(|v| !v.is_empty());
+    if let Some(val) = val_opt {
+        if val.len() > 512 || val.contains('\n') || val.contains('\r') {
+            return Err("invalid property value".to_owned());
+        }
+        if matches!(
+            srx_policy::SecretMatcher::scan(
+                &srx_policy::LinearSecretMatcher::default(),
+                val.as_bytes(),
+            ),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in property value".to_owned());
+        }
+    }
+    let (start, end, depth) = cli_block_span(text, is_org, block_idx)
+        .ok_or_else(|| format!("block index {block_idx} not found"))?;
+    let slice = text
+        .get(start..end)
+        .ok_or_else(|| "invalid block range".to_owned())?;
+    if !is_org {
+        let needle = format!("{}::", key_t.to_ascii_lowercase());
+        let mut off = 0usize;
+        for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+            let line_end = off + raw_line.len();
+            if line_idx > 0 && raw_line.trim().to_ascii_lowercase().starts_with(&needle) {
+                let ws_len = raw_line.len() - raw_line.trim_start().len();
+                let ws = &raw_line[..ws_len];
+                let repl = val_opt.map_or_else(String::new, |v| format!("{ws}{key_t}:: {v}\n"));
+                return Ok(OutlinerPatchOp {
+                    start_byte: (start + off) as u64,
+                    end_byte: (start + line_end) as u64,
+                    replacement: repl,
+                });
+            }
+            off = line_end;
+        }
+        let val = val_opt.ok_or_else(|| "property not found to delete".to_owned())?;
+        let indent = "  ".repeat(depth + 1);
+        let prefix = if end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n') {
+            "\n"
+        } else {
+            ""
+        };
+        Ok(OutlinerPatchOp {
+            start_byte: end as u64,
+            end_byte: end as u64,
+            replacement: format!("{prefix}{indent}{key_t}:: {val}\n"),
+        })
+    } else {
+        let needle = format!(":{}:", key_t.to_ascii_lowercase());
+        let mut off = 0usize;
+        let mut in_props = false;
+        let mut end_drawer_off: Option<(usize, String)> = None;
+        for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+            let line_end = off + raw_line.len();
+            if line_idx > 0 {
+                let trimmed = raw_line.trim();
+                if !in_props && trimmed.eq_ignore_ascii_case(":PROPERTIES:") {
+                    in_props = true;
+                } else if in_props && trimmed.eq_ignore_ascii_case(":END:") {
+                    let ws_len = raw_line.len() - raw_line.trim_start().len();
+                    end_drawer_off = Some((off, raw_line[..ws_len].to_owned()));
+                    break;
+                } else if in_props && trimmed.to_ascii_lowercase().starts_with(&needle) {
+                    let ws_len = raw_line.len() - raw_line.trim_start().len();
+                    let ws = &raw_line[..ws_len];
+                    let repl = val_opt.map_or_else(String::new, |v| format!("{ws}:{key_t}: {v}\n"));
+                    return Ok(OutlinerPatchOp {
+                        start_byte: (start + off) as u64,
+                        end_byte: (start + line_end) as u64,
+                        replacement: repl,
+                    });
+                }
+            }
+            off = line_end;
+        }
+        let val = val_opt.ok_or_else(|| "property not found to delete".to_owned())?;
+        if let Some((drawer_end, ws)) = end_drawer_off {
+            let pos = start + drawer_end;
+            return Ok(OutlinerPatchOp {
+                start_byte: pos as u64,
+                end_byte: pos as u64,
+                replacement: format!("{ws}:{key_t}: {val}\n"),
+            });
+        }
+        let prefix = if end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n') {
+            "\n"
+        } else {
+            ""
+        };
+        Ok(OutlinerPatchOp {
+            start_byte: end as u64,
+            end_byte: end as u64,
+            replacement: format!("{prefix}:PROPERTIES:\n:{key_t}: {val}\n:END:\n"),
+        })
+    }
+}
+
 fn compute_cli_toggle_task_op(
     text: &str,
     block_idx: usize,
@@ -2281,5 +2694,53 @@ mod tests {
             .is_err()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_plan_and_property_ops_handle_md_org_and_guards() {
+        let apply = |src: &str, op: OutlinerPatchOp| {
+            let mut out = src.to_owned();
+            out.replace_range(
+                op.start_byte as usize..op.end_byte as usize,
+                &op.replacement,
+            );
+            out
+        };
+        let md = "- TODO Ship CLI\n";
+        assert!(compute_cli_plan_op(md, false, 0, false, Some("2026-02-30"), None).is_err());
+        let op = compute_cli_plan_op(md, false, 0, false, Some("2026-12-30"), Some("+1w"))
+            .unwrap_or_else(|e| panic!("plan op: {e}"));
+        let s1 = apply(md, op);
+        assert_eq!(s1, "- TODO Ship CLI\n  SCHEDULED: <2026-12-30 Wed +1w>\n");
+        let clr = compute_cli_plan_op(&s1, false, 0, false, None, None)
+            .unwrap_or_else(|e| panic!("plan clear: {e}"));
+        assert_eq!(apply(&s1, clr), md);
+
+        assert!(
+            compute_cli_property_op(
+                md,
+                false,
+                0,
+                "secret",
+                Some("ghp_123456789012345678901234567890123456")
+            )
+            .is_err()
+        );
+        let p1 = compute_cli_property_op(md, false, 0, "owner", Some("sarvex"))
+            .unwrap_or_else(|e| panic!("prop set: {e}"));
+        let pm = apply(md, p1);
+        assert_eq!(pm, "- TODO Ship CLI\n  owner:: sarvex\n");
+        let p2 = compute_cli_property_op(&pm, false, 0, "owner", None)
+            .unwrap_or_else(|e| panic!("prop del: {e}"));
+        assert_eq!(apply(&pm, p2), md);
+
+        let org = "* TODO Org item\n";
+        let op1 = compute_cli_property_op(org, true, 0, "effort", Some("2h"))
+            .unwrap_or_else(|e| panic!("org prop set: {e}"));
+        let om = apply(org, op1);
+        assert_eq!(om, "* TODO Org item\n:PROPERTIES:\n:effort: 2h\n:END:\n");
+        let op2 = compute_cli_property_op(&om, true, 0, "effort", None)
+            .unwrap_or_else(|e| panic!("org prop del: {e}"));
+        assert!(!apply(&om, op2).contains(":effort:"));
     }
 }
