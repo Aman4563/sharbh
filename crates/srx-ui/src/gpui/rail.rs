@@ -255,11 +255,6 @@ pub fn render_rail(
         for wt in &live.worktrees {
             let wt_id = wt.id.clone();
             let is_sel = selected_wt.as_deref() == Some(wt.id.as_str());
-            let bg = if is_sel {
-                chrome.bg_selection
-            } else {
-                chrome.bg_recessed
-            };
             wt_list = wt_list.child(
                 div()
                     .id(SharedString::from(format!("rail-wt-{}", wt.id)))
@@ -271,9 +266,10 @@ pub fn render_rail(
                     .px(px(row_px))
                     .py(px(row_py))
                     .rounded(px(morph_card_radius_px(intent).min(8.0)))
-                    .bg(rgba8(bg))
                     .when(is_sel, |el| {
-                        el.border_l_2().border_color(rgba8(chrome.accent_primary))
+                        el.bg(rgba8(chrome.bg_selection))
+                            .border_l_2()
+                            .border_color(rgba8(chrome.accent_primary))
                     })
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .cursor_pointer()
@@ -402,7 +398,6 @@ pub fn render_rail(
                         .pr(px(row_px))
                         .py(px(row_py))
                         .rounded(px(row_r))
-                        .bg(rgba8(chrome.bg_recessed))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -447,13 +442,10 @@ pub fn render_rail(
                         .pr(px(row_px))
                         .py(px(row_py))
                         .rounded(px(row_r))
-                        .bg(rgba8(if is_active {
-                            chrome.bg_selection
-                        } else {
-                            chrome.bg_recessed
-                        }))
                         .when(is_active, |el| {
-                            el.border_l_2().border_color(rgba8(chrome.accent_primary))
+                            el.bg(rgba8(chrome.bg_selection))
+                                .border_l_2()
+                                .border_color(rgba8(chrome.accent_primary))
                         })
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
@@ -531,11 +523,6 @@ pub fn render_rail(
             } else {
                 sess.agent_mode.clone()
             };
-            let bg = if is_sel {
-                chrome.bg_selection
-            } else {
-                chrome.bg_recessed
-            };
             sess_list = sess_list.child(
                 div()
                     .id(SharedString::from(format!("rail-sess-{idx}")))
@@ -548,9 +535,10 @@ pub fn render_rail(
                     .px(px(row_px))
                     .py(px(row_py))
                     .rounded(px(morph_card_radius_px(intent).min(8.0)))
-                    .bg(rgba8(bg))
                     .when(is_sel, |el| {
-                        el.border_l_2().border_color(rgba8(chrome.accent_primary))
+                        el.bg(rgba8(chrome.bg_selection))
+                            .border_l_2()
+                            .border_color(rgba8(chrome.accent_primary))
                     })
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .cursor_pointer()
@@ -705,11 +693,6 @@ pub fn render_rail(
         for (idx, thread) in visible_threads.into_iter().take(16).enumerate() {
             let tid = thread.id.clone();
             let is_sel = view.oc.active_thread_id.as_deref() == Some(tid.as_str());
-            let bg = if is_sel {
-                chrome.bg_selection
-            } else {
-                chrome.bg_recessed
-            };
             let title = if thread.title.is_empty() {
                 tid.clone()
             } else {
@@ -729,9 +712,10 @@ pub fn render_rail(
                     .px(px(row_px))
                     .py(px(row_py))
                     .rounded(px(morph_card_radius_px(intent).min(8.0)))
-                    .bg(rgba8(bg))
                     .when(is_sel, |el| {
-                        el.border_l_2().border_color(rgba8(chrome.accent_primary))
+                        el.bg(rgba8(chrome.bg_selection))
+                            .border_l_2()
+                            .border_color(rgba8(chrome.accent_primary))
                     })
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .cursor_pointer()
@@ -761,8 +745,7 @@ pub fn render_rail(
             );
         }
     }
-    let show_thread_actions =
-        !kiosk && (!view.oc.threads.is_empty() || view.selected_worktree.is_some());
+    let show_thread_actions = !kiosk && !view.oc.threads.is_empty();
     let thread_quick_strip = show_thread_actions.then(|| {
         let mut strip = div()
             .id("rail-thread-actions")
@@ -914,6 +897,9 @@ pub fn render_rail(
                 .flex()
                 .flex_col()
                 .gap_1()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba8(border))
                 .child(
                     div()
                         .flex()
@@ -988,6 +974,9 @@ pub fn render_rail(
                 .flex()
                 .flex_col()
                 .gap_1()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba8(border))
                 .child(
                     div()
                         .flex()
@@ -1051,6 +1040,9 @@ pub fn render_rail(
                 .flex()
                 .flex_col()
                 .gap_1()
+                .pt_2()
+                .border_t_1()
+                .border_color(rgba8(border))
                 .child(
                     div()
                         .flex()

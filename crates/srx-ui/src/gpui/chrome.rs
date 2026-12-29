@@ -763,7 +763,7 @@ pub fn render_status_bar(
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let narrow_desktop = viewport_w < 768;
-    let right_budget_px = viewport_w.saturating_sub(360).max(180);
+    let right_budget_px = viewport_w.saturating_sub(540).max(180);
     let theme_id = view.shell.theme_ref();
     let spec = view.shell.active_palette();
     let spec = &spec;
@@ -1215,11 +1215,7 @@ pub fn render_status_bar(
                     )
                     .when(
                         matches!(status_intent.profile, srx_proto::FidelityProfile::Balanced),
-                        |el| {
-                            el.bg(rgba8(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8(border))
-                        },
+                        |el| el.text_color(rgba8(chrome.fg_secondary)),
                     )
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .cursor_pointer()

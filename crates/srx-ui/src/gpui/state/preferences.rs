@@ -111,7 +111,9 @@ impl SharbhDesktopView {
     /// Returns `true` when the turn-0 self-disappearing starter chips should display.
     #[must_use]
     pub fn turn_zero_starter_chips_visible(&self) -> bool {
-        self.oc.thread_cards.len() <= 1 && self.oc.chat_messages.len() <= 1
+        self.oc.thread_cards.len() <= 1
+            && self.oc.chat_messages.len() <= 1
+            && self.chat_timeline.block_count() == 0
     }
 
     /// Handles clicks on the turn-0 starter chips near the centered composer.

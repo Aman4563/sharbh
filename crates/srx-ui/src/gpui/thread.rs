@@ -4,14 +4,16 @@
 use crate::antigravity::{ThreadCard, format_short_change_id};
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, pane_border_ref, rgba8,
+    chrome_border_ref, hsla8, morph_card_radius_px, morph_chip_radius_px, pane_border_ref,
+    resolve_mono_font, rgba8,
 };
 use crate::gpui::widgets::SrxTextInput;
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
 use crate::security::DropPasteGuard;
 use gpui::{
-    ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    ClipboardItem, Context, FontWeight, HighlightStyle, InteractiveElement, IntoElement,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, div,
+    prelude::FluentBuilder, px,
 };
 use srx_kit::{ChatMode, ThreadCardKind};
 use std::cell::Cell;
@@ -298,7 +300,14 @@ fn render_oc_composer_assist(
         return None;
     }
 
-    let mut container = div().flex().flex_col().gap_1().min_w_0();
+    let mut container = div()
+        .w_full()
+        .max_w(px(760.0))
+        .mx_auto()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .min_w_0();
     if !slash_hits.is_empty() {
         let mut slash_row = div()
             .id("thread-oc-slash-suggest")
@@ -382,7 +391,7 @@ fn render_oc_composer_assist(
 
 fn render_workbench_markdown_timeline(
     view: &SharbhDesktopView,
-    pad: f32,
+    _pad: f32,
     card_r: f32,
     chip_r: f32,
     border: srx_icons::theme::Rgba8,
@@ -391,6 +400,7 @@ fn render_workbench_markdown_timeline(
     use crate::gpui::markdown::MarkdownBlock;
     let spec = view.shell.active_palette();
     let chrome = spec.chrome();
+    let mono_font = resolve_mono_font(view.shell.font_profile());
     let count = view.chat_timeline.block_count();
     let mut column = div()
         .id("workbench-md-timeline")
@@ -400,7 +410,8 @@ fn render_workbench_markdown_timeline(
         .mx_auto()
         .flex()
         .flex_col()
-        .gap_2();
+        .flex_shrink_0()
+        .gap_3();
 
     for idx in 0..count {
         let Some(block) = view.chat_timeline.block_at(idx) else {
@@ -413,9 +424,9 @@ fn render_workbench_markdown_timeline(
                 .debug_selector(move || format!("workbench-md-block-{idx}"))
                 .text_color(rgba8(chrome.fg_primary))
                 .font_weight(FontWeight::SEMIBOLD)
-                .when(*level <= 1, |el| el.text_base())
-                .when(*level == 2, |el| el.text_sm())
-                .when(*level >= 3, |el| el.text_xs())
+                .when(*level <= 1, |el| el.text_lg().pt_2())
+                .when(*level == 2, |el| el.text_base().pt_2())
+                .when(*level >= 3, |el| el.text_sm().pt_1())
                 .child(text.clone())
                 .into_any_element(),
             MarkdownBlock::Paragraph { text, links } => div()
@@ -424,7 +435,8 @@ fn render_workbench_markdown_timeline(
                 .flex()
                 .flex_col()
                 .gap_1()
-                .text_xs()
+                .text_sm()
+                .line_height(px(22.0))
                 .text_color(rgba8(chrome.fg_primary))
                 .child(text.clone())
                 .when(!links.is_empty(), |el| {
@@ -432,7 +444,7 @@ fn render_workbench_markdown_timeline(
                     for link in links.iter().take(4) {
                         row = row.child(
                             div()
-                                .px_1()
+                                .px_1p5()
                                 .py_0p5()
                                 .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_recessed))
@@ -450,9 +462,9 @@ fn render_workbench_markdown_timeline(
                     .debug_selector(move || format!("workbench-md-block-{idx}"))
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .p(px(pad))
-                    .rounded(px(card_r))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .rounded(px(card_r.max(8.0)))
                     .bg(rgba8(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8(border));
@@ -464,7 +476,7 @@ fn render_workbench_markdown_timeline(
                 let header_lang = if lang.is_empty() {
                     "code".to_owned()
                 } else {
-                    lang.clone()
+                    lang.to_ascii_lowercase()
                 };
                 code_box = code_box.child(
                     div()
@@ -473,10 +485,15 @@ fn render_workbench_markdown_timeline(
                         .items_center()
                         .justify_between()
                         .gap_2()
+                        .px_3()
+                        .py_1p5()
+                        .border_b_1()
+                        .border_color(rgba8(border))
                         .child(
                             div()
+                                .font_family(mono_font.clone())
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgba8(chrome.fg_muted))
                                 .child(header_lang),
                         )
@@ -485,12 +502,9 @@ fn render_workbench_markdown_timeline(
                                 div()
                                     .id(SharedString::from(format!("workbench-md-copy-{idx}")))
                                     .debug_selector(move || format!("workbench-md-copy-{idx}"))
-                                    .px_1p5()
+                                    .px_2()
                                     .py_0p5()
                                     .rounded(px(chip_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_secondary))
@@ -507,33 +521,58 @@ fn render_workbench_markdown_timeline(
                             )
                         }),
                 );
+                let mut code_body = div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .px_3()
+                    .py_2()
+                    .overflow_x_hidden()
+                    .font_family(mono_font.clone())
+                    .text_xs()
+                    .line_height(px(18.0))
+                    .text_color(rgba8(chrome.fg_primary));
                 for line in lines.iter().take(200) {
-                    let mut line_el = div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_primary));
-                    if line.spans.is_empty() {
-                        line_el = line_el.child(line.text.clone());
-                    } else {
-                        for (range, role) in &line.spans {
-                            let Some(slice) = line.text.get(range.clone()) else {
-                                continue;
-                            };
+                    let mut highlights = Vec::new();
+                    let mut prev_end = 0usize;
+                    let text_len = line.text.len();
+                    for (range, role) in &line.spans {
+                        if range.start >= prev_end
+                            && range.start < range.end
+                            && range.end <= text_len
+                            && line.text.is_char_boundary(range.start)
+                            && line.text.is_char_boundary(range.end)
+                        {
                             let fg = view
                                 .active_sublime_token_style(*role, chrome.bg_recessed)
                                 .map(|st| {
                                     let [r, g, b] = st.foreground_rgb;
                                     srx_icons::theme::Rgba8 { r, g, b, a: 255 }
                                 })
-                                .unwrap_or(chrome.fg_primary);
-                            line_el =
-                                line_el.child(div().text_color(rgba8(fg)).child(slice.to_owned()));
+                                .unwrap_or_else(|| role.color(spec.syntax()));
+                            highlights.push((
+                                range.clone(),
+                                HighlightStyle {
+                                    color: Some(hsla8(fg)),
+                                    ..Default::default()
+                                },
+                            ));
+                            prev_end = range.end;
                         }
                     }
-                    code_box = code_box.child(line_el);
+                    let line_text = if line.text.is_empty() {
+                        SharedString::from(" ")
+                    } else {
+                        SharedString::from(line.text.clone())
+                    };
+                    let styled = if highlights.is_empty() {
+                        StyledText::new(line_text)
+                    } else {
+                        StyledText::new(line_text).with_highlights(highlights)
+                    };
+                    code_body = code_body.child(styled);
                 }
+                code_box = code_box.child(code_body);
                 code_box.into_any_element()
             }
             MarkdownBlock::ListItem {
@@ -545,8 +584,9 @@ fn render_workbench_markdown_timeline(
                 div()
                     .id(block_id)
                     .debug_selector(move || format!("workbench-md-block-{idx}"))
-                    .pl(px(f32::from(*depth) * 12.0))
-                    .text_xs()
+                    .pl(px(f32::from(*depth) * 14.0))
+                    .text_sm()
+                    .line_height(px(22.0))
                     .text_color(rgba8(chrome.fg_primary))
                     .child(format!("{bullet} {text}"))
                     .into_any_element()
@@ -554,10 +594,15 @@ fn render_workbench_markdown_timeline(
             MarkdownBlock::BlockQuote { text } => div()
                 .id(block_id)
                 .debug_selector(move || format!("workbench-md-block-{idx}"))
-                .pl_2()
+                .pl_3()
+                .pr_2()
+                .py_1p5()
                 .border_l_2()
                 .border_color(rgba8(chrome.accent_primary))
-                .text_xs()
+                .bg(rgba8(chrome.bg_recessed))
+                .rounded_r(px(chip_r))
+                .text_sm()
+                .line_height(px(21.0))
                 .text_color(rgba8(chrome.fg_secondary))
                 .child(text.clone())
                 .into_any_element(),
@@ -606,11 +651,11 @@ fn render_workbench_markdown_timeline(
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .p_2()
+                    .px_3()
+                    .py_1p5()
                     .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_recessed))
-                    .border_1()
-                    .border_color(rgba8(border))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let _ = this.chat_timeline.toggle_row(row_id);
@@ -619,7 +664,7 @@ fn render_workbench_markdown_timeline(
                     .child(
                         div()
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(rgba8(chrome.fg_muted))
                             .child(format!("{marker} {summary}")),
                     )
@@ -627,6 +672,7 @@ fn render_workbench_markdown_timeline(
                         el.child(
                             div()
                                 .text_xs()
+                                .line_height(px(18.0))
                                 .text_color(rgba8(chrome.fg_secondary))
                                 .child(body.clone()),
                         )
@@ -658,10 +704,11 @@ fn render_workbench_markdown_timeline(
                             .px_1p5()
                             .py_0p5()
                             .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_recessed))
+                            .bg(rgba8(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8(border))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .font_family(mono_font.clone())
                             .text_xs()
                             .text_color(rgba8(chrome.fg_muted))
                             .cursor_pointer()
@@ -681,9 +728,10 @@ fn render_workbench_markdown_timeline(
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .p_2()
+                    .px_3()
+                    .py_2()
                     .rounded(px(chip_r))
-                    .bg(rgba8(chrome.bg_elevated))
+                    .bg(rgba8(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8(border))
                     .cursor_pointer()
@@ -700,9 +748,10 @@ fn render_workbench_markdown_timeline(
                             .gap_2()
                             .child(
                                 div()
+                                    .font_family(mono_font.clone())
                                     .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgba8(chrome.accent_primary))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgba8(chrome.fg_secondary))
                                     .child(format!("{marker} {title}")),
                             )
                             .when_some(cas_pill, |row, pill| row.child(pill)),
@@ -710,7 +759,9 @@ fn render_workbench_markdown_timeline(
                     .when(*expanded, |el| {
                         el.child(
                             div()
+                                .font_family(mono_font.clone())
                                 .text_xs()
+                                .line_height(px(18.0))
                                 .text_color(rgba8(chrome.fg_primary))
                                 .child(output.clone()),
                         )
@@ -740,15 +791,20 @@ pub fn render_thread_stage(
     let pad = dm.card_pad_px as f32;
     let gap = dm.section_gap_px as f32;
     let item_gap = dm.item_gap_px as f32;
-    let row_px = dm.row_px as f32;
-    let row_py = dm.row_py as f32;
     let kiosk = view.shell.is_kiosk_tv();
     let live = view.shell.live_state();
     let pending = live
         .pending_approval_count
         .saturating_add(live.open_gate_count);
 
-    let mut feed = div().flex().flex_col().gap(px(gap));
+    let mut feed = div()
+        .w_full()
+        .max_w(px(760.0))
+        .mx_auto()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .gap(px(gap));
     const MAX_VISIBLE_THREAD_CARDS: usize = 80;
     let total_cards = view.oc.thread_cards.len();
     let skip_cards = total_cards.saturating_sub(MAX_VISIBLE_THREAD_CARDS);
@@ -792,7 +848,13 @@ pub fn render_thread_stage(
     };
 
     let open_comments = view.zed_delta.open_comments_for_active_thread();
-    let mut delta_comments_box = div().flex().flex_col().gap_1();
+    let mut delta_comments_box = div()
+        .w_full()
+        .max_w(px(760.0))
+        .mx_auto()
+        .flex()
+        .flex_col()
+        .gap_1();
     for c in open_comments.iter().take(4) {
         let cid = c.id;
         delta_comments_box = delta_comments_box.child(
@@ -843,6 +905,9 @@ pub fn render_thread_stage(
         div()
             .id("thread-blocked-approval-banner")
             .debug_selector(|| "thread-blocked-approval-banner".to_owned())
+            .w_full()
+            .max_w(px(760.0))
+            .mx_auto()
             .flex()
             .flex_row()
             .items_center()
@@ -908,6 +973,9 @@ pub fn render_thread_stage(
             let mut panel = div()
                 .id("thread-hub-active-bar")
                 .debug_selector(|| "thread-hub-active-bar".to_owned())
+                .w_full()
+                .max_w(px(760.0))
+                .mx_auto()
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -1220,6 +1288,9 @@ pub fn render_thread_stage(
                 el.child(
                     div()
                         .id("thread-rotation-divider")
+                        .w_full()
+                        .max_w(px(760.0))
+                        .mx_auto()
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1317,12 +1388,16 @@ pub fn render_thread_stage(
                 .flex_col()
                 .flex_1()
                 .min_h_0()
+                .py_3()
                 .overflow_y_scroll()
                 .track_scroll(&view.thread_scroll)
                 .child(feed),
         )
         .when(view.turn_zero_starter_chips_visible() && !kiosk, |el| {
             let mut starter_row = div()
+                .w_full()
+                .max_w(px(760.0))
+                .mx_auto()
                 .flex()
                 .flex_row()
                 .flex_wrap()
@@ -1337,12 +1412,10 @@ pub fn render_thread_stage(
                 starter_row = starter_row.child(
                     div()
                         .id(id)
-                        .px(px(row_px))
-                        .py(px(row_py))
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_elevated))
-                        .border_1()
-                        .border_color(rgba8(border))
+                        .px_2p5()
+                        .py_1()
+                        .rounded(px(chip_r.max(6.0)))
+                        .bg(rgba8(chrome.bg_recessed))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
                         .text_color(rgba8(chrome.fg_secondary))
@@ -1360,17 +1433,18 @@ pub fn render_thread_stage(
             let mut bar = div()
                 .id("thread-oc-session-bar")
                 .debug_selector(|| "thread-oc-session-bar".to_owned())
+                .w_full()
+                .max_w(px(760.0))
+                .mx_auto()
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap(px(item_gap))
-                .px(px(pad))
+                .gap_1()
+                .px_2()
                 .py_1()
-                .rounded(px(card_r))
+                .rounded(px(card_r.max(8.0)))
                 .bg(rgba8(chrome.bg_recessed))
-                .border_1()
-                .border_color(rgba8(border))
                 .child(
                     div()
                         .id("thread-oc-mode")
@@ -1404,15 +1478,12 @@ pub fn render_thread_stage(
                     div()
                         .id(id)
                         .debug_selector(move || id.to_owned())
-                        .px_2()
+                        .px_1p5()
                         .py_0p5()
                         .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_elevated))
-                        .border_1()
-                        .border_color(rgba8(border))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
-                        .text_color(rgba8(chrome.fg_secondary))
+                        .text_color(rgba8(chrome.fg_muted))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             match action_idx {
@@ -1518,6 +1589,9 @@ pub fn render_thread_stage(
                     div()
                         .id("thread-oc-rename-bar")
                         .debug_selector(|| "thread-oc-rename-bar".to_owned())
+                        .w_full()
+                        .max_w(px(760.0))
+                        .mx_auto()
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1616,6 +1690,9 @@ pub fn render_thread_stage(
                 div()
                     .id("thread-oc-revert-banner")
                     .debug_selector(|| "thread-oc-revert-banner".to_owned())
+                    .w_full()
+                    .max_w(px(760.0))
+                    .mx_auto()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -1689,6 +1766,9 @@ pub fn render_thread_stage(
                     div()
                         .id("thread-oc-export-banner")
                         .debug_selector(|| "thread-oc-export-banner".to_owned())
+                        .w_full()
+                        .max_w(px(760.0))
+                        .mx_auto()
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1757,6 +1837,9 @@ pub fn render_thread_stage(
                 div()
                     .id("thread-btw-banner")
                     .debug_selector(|| "thread-btw-banner".to_owned())
+                    .w_full()
+                    .max_w(px(760.0))
+                    .mx_auto()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -1831,22 +1914,30 @@ pub fn render_thread_stage(
                         .mx_auto()
                         .flex()
                         .flex_col()
-                        .gap_2()
-                        .p(px(pad))
-                        .rounded(px(card_r))
+                        .gap_3()
+                        .p_5()
+                        .rounded(px(card_r.max(10.0)))
                         .bg(rgba8(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8(border))
                         .child(
                             div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgba8(chrome.fg_primary))
-                                .child("Connect a backend to start"),
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(icon("sharbh-mono", 18.0, chrome.accent_primary))
+                                .child(
+                                    div()
+                                        .text_base()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba8(chrome.fg_primary))
+                                        .child("Connect a backend to start"),
+                                ),
                         )
                         .child(
                             div()
-                                .text_xs()
+                                .text_sm()
                                 .text_color(rgba8(chrome.fg_muted))
                                 .child(policy_note),
                         )
@@ -1855,19 +1946,18 @@ pub fn render_thread_stage(
                                 .flex()
                                 .flex_row()
                                 .flex_wrap()
-                                .gap_1()
+                                .gap_2()
                                 .child(
                                     div()
                                         .id("wb-onboard-local")
                                         .debug_selector(|| "wb-onboard-local".to_owned())
-                                        .px_2()
-                                        .py_1()
-                                        .rounded(px(chip_r))
+                                        .px_3()
+                                        .py_1p5()
+                                        .rounded(px(chip_r.max(6.0)))
                                         .bg(rgba8(chrome.bg_selection))
-                                        .border_1()
-                                        .border_color(rgba8(border))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1882,12 +1972,10 @@ pub fn render_thread_stage(
                                     div()
                                         .id("wb-onboard-cloud")
                                         .debug_selector(|| "wb-onboard-cloud".to_owned())
-                                        .px_2()
-                                        .py_1()
-                                        .rounded(px(chip_r))
+                                        .px_3()
+                                        .py_1p5()
+                                        .rounded(px(chip_r.max(6.0)))
                                         .bg(rgba8(chrome.bg_recessed))
-                                        .border_1()
-                                        .border_color(rgba8(border))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .text_xs()
                                         .text_color(rgba8(chrome.fg_primary))
@@ -1905,12 +1993,10 @@ pub fn render_thread_stage(
                                     div()
                                         .id("wb-onboard-acp")
                                         .debug_selector(|| "wb-onboard-acp".to_owned())
-                                        .px_2()
-                                        .py_1()
-                                        .rounded(px(chip_r))
+                                        .px_3()
+                                        .py_1p5()
+                                        .rounded(px(chip_r.max(6.0)))
                                         .bg(rgba8(chrome.bg_recessed))
-                                        .border_1()
-                                        .border_color(rgba8(border))
                                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                         .text_xs()
                                         .text_color(rgba8(chrome.fg_primary))
@@ -2053,11 +2139,14 @@ pub fn render_thread_stage(
             let mut backend_strip = div()
                 .id("workbench-backend-strip")
                 .debug_selector(|| "workbench-backend-strip".to_owned())
+                .w_full()
+                .max_w(px(760.0))
+                .mx_auto()
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap_1();
+                .gap_1p5();
             if show_zero_backend {
                 backend_strip = backend_strip.child(
                     div()
@@ -2070,14 +2159,12 @@ pub fn render_thread_stage(
                     div()
                         .id("workbench-trust-tier-badge")
                         .debug_selector(|| "workbench-trust-tier-badge".to_owned())
-                        .px_2()
+                        .px_1p5()
                         .py_0p5()
                         .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_elevated))
-                        .border_1()
-                        .border_color(rgba8(border))
+                        .bg(rgba8(chrome.bg_recessed))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(rgba8(chrome.fg_muted))
                         .child(crate::gpui_app::trust_tier_label(
                             view.selected_backend_trust_tier(),
@@ -2093,18 +2180,14 @@ pub fn render_thread_stage(
                             .px_2()
                             .py_0p5()
                             .rounded(px(chip_r))
-                            .bg(rgba8(if selected {
-                                chrome.bg_selection
-                            } else {
-                                chrome.bg_recessed
-                            }))
-                            .border_1()
-                            .border_color(rgba8(pane_border_ref(selected, theme_id, chrome)))
+                            .when(selected, |el| el.bg(rgba8(chrome.bg_selection)))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_xs()
+                            .when(selected, |el| el.font_weight(FontWeight::MEDIUM))
                             .text_color(rgba8(if selected {
                                 chrome.accent_primary
                             } else {
-                                chrome.fg_secondary
+                                chrome.fg_muted
                             }))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2119,6 +2202,9 @@ pub fn render_thread_stage(
             let mut chips_row = div()
                 .id("workbench-composer-chips")
                 .debug_selector(|| "workbench-composer-chips".to_owned())
+                .w_full()
+                .max_w(px(760.0))
+                .mx_auto()
                 .flex()
                 .flex_row()
                 .flex_wrap()
@@ -2158,43 +2244,27 @@ pub fn render_thread_stage(
                 )
             .child(
                 div()
+                    .w_full()
+                    .max_w(px(760.0))
+                    .mx_auto()
                     .flex()
-                    .flex_row()
-                    .items_center()
+                    .flex_col()
                     .gap_2()
-                    .p(px(pad))
-                    .rounded(px(card_r))
+                    .px_3()
+                    .py_2p5()
+                    .rounded(px(card_r.max(10.0)))
                     .bg(rgba8(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8(pane_border_ref(composer_focused, theme_id, chrome)))
                     .child(
                         div()
-                            .id("thread-composer-mode")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_selection))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.accent_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.oc.cycle_chat_mode();
-                                cx.notify();
-                            }))
-                            .child(mode_label),
-                    )
-                    .child(
-                        div()
                             .id("thread-composer-input")
-                            .flex_1()
+                            .w_full()
                             .min_w_0()
-                            .px_2()
+                            .min_h(px(36.0))
+                            .px_1()
                             .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .text_xs()
+                            .text_sm()
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let _ = this.focus_input(InputTarget::ChatComposer);
@@ -2216,7 +2286,7 @@ pub fn render_thread_stage(
                                     for line in &visible[..last_idx] {
                                         stack = stack.child(
                                             div()
-                                                .text_xs()
+                                                .text_sm()
                                                 .text_color(rgba8(chrome.fg_primary))
                                                 .child((*line).to_owned()),
                                         );
@@ -2254,105 +2324,144 @@ pub fn render_thread_stage(
                                 }
                             }),
                     )
-                    .when(view.oc.active_thread_id.is_some(), |el| {
-                        el.child(
-                            div()
-                                .id("thread-composer-steer")
-                                .debug_selector(|| "thread-composer-steer".to_owned())
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this
-                                        .submit_composer_to_active_thread(
-                                            srx_proto::ThreadQueueMode::Steer,
-                                        )
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Steer"),
-                        )
-                        .child(
-                            div()
-                                .id("thread-composer-queue")
-                                .debug_selector(|| "thread-composer-queue".to_owned())
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this
-                                        .submit_composer_to_active_thread(
-                                            srx_proto::ThreadQueueMode::Queue,
-                                        )
-                                        .map(|_| ());
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Queue"),
-                        )
-                    })
-                    .when(is_streaming, |row| {
-                        row.child(
-                            div()
-                                .id("thread-composer-stop")
-                                .debug_selector(|| "thread-composer-stop".to_owned())
-                                .px_3()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgba8(chrome.status_warn))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.cancel_active_chat_turn_live();
-                                    cx.notify();
-                                }))
-                                .child("Stop"),
-                        )
-                    })
                     .child(
                         div()
-                            .id("thread-composer-send")
-                            .debug_selector(|| "thread-composer-send".to_owned())
-                            .px_3()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.accent_primary))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.accent_on_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.submit_chat_composer_live();
-                                cx.notify();
-                            }))
-                            .child("Send"),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .pt_1()
+                            .child(
+                                div()
+                                    .id("thread-composer-mode")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(chip_r.max(6.0)))
+                                    .bg(rgba8(chrome.bg_selection))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.oc.cycle_chat_mode();
+                                        cx.notify();
+                                    }))
+                                    .child(mode_label),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .when(view.oc.active_thread_id.is_some(), |el| {
+                                        el.child(
+                                            div()
+                                                .id("thread-composer-steer")
+                                                .debug_selector(|| {
+                                                    "thread-composer-steer".to_owned()
+                                                })
+                                                .px_2()
+                                                .py_1()
+                                                .rounded(px(chip_r.max(6.0)))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_xs()
+                                                .text_color(rgba8(chrome.fg_secondary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let res = this
+                                                        .submit_composer_to_active_thread(
+                                                            srx_proto::ThreadQueueMode::Steer,
+                                                        )
+                                                        .map(|_| ());
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Steer"),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("thread-composer-queue")
+                                                .debug_selector(|| {
+                                                    "thread-composer-queue".to_owned()
+                                                })
+                                                .px_2()
+                                                .py_1()
+                                                .rounded(px(chip_r.max(6.0)))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_xs()
+                                                .text_color(rgba8(chrome.fg_secondary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let res = this
+                                                        .submit_composer_to_active_thread(
+                                                            srx_proto::ThreadQueueMode::Queue,
+                                                        )
+                                                        .map(|_| ());
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Queue"),
+                                        )
+                                    })
+                                    .when(is_streaming, |row| {
+                                        row.child(
+                                            div()
+                                                .id("thread-composer-stop")
+                                                .debug_selector(|| {
+                                                    "thread-composer-stop".to_owned()
+                                                })
+                                                .px_3()
+                                                .py_1()
+                                                .rounded(px(chip_r.max(6.0)))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .border_1()
+                                                .border_color(rgba8(border))
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgba8(chrome.status_warn))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.cancel_active_chat_turn_live();
+                                                    cx.notify();
+                                                }))
+                                                .child("Stop"),
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .id("thread-composer-send")
+                                            .debug_selector(|| "thread-composer-send".to_owned())
+                                            .px_3()
+                                            .py_1()
+                                            .rounded(px(chip_r.max(6.0)))
+                                            .bg(rgba8(chrome.accent_primary))
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgba8(chrome.accent_on_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.submit_chat_composer_live();
+                                                cx.notify();
+                                            }))
+                                            .child("Send"),
+                                    ),
+                            ),
                     ),
             )
-            .when(view.oc.nodes.is_empty(), |box_el| {
+            .when(
+                view.oc.nodes.is_empty() && view.chat_timeline.block_count() == 0,
+                |box_el| {
                 box_el.child(
                     div()
                         .id("thread-oc-dx-tip")
                         .debug_selector(|| "thread-oc-dx-tip".to_owned())
-                        .px_2()
+                        .w_full()
+                        .max_w(px(760.0))
+                        .mx_auto()
+                        .px_1()
                         .py_0p5()
                         .rounded(px(chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
@@ -2469,14 +2578,11 @@ fn render_thread_card(
                             .items_center()
                             .gap_1()
                             .px_2()
-                            .py_1()
+                            .py_0p5()
                             .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_recessed))
-                            .border_1()
-                            .border_color(rgba8(border))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
+                            .text_color(rgba8(chrome.fg_muted))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let res = this.fork_thread_at_card(turn_id, true).map(|_| ());
