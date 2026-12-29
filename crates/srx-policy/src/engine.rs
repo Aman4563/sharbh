@@ -14,8 +14,9 @@ use srx_proto::{
     ExportScanClass, ProximityPosture, SandboxTier, SessionId, SessionTierOverride, SurfaceKind,
     TrustRank,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::str::FromStr;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use subtle::ConstantTimeEq as _;
 use thiserror::Error;
 
@@ -380,6 +381,10 @@ pub enum PolicyError {
     ReceiptScopeMismatch,
     #[error("DarkFactory paired with SandboxTier 3 requires a verified SessionTierOverride")]
     DarkFactoryTier3Blocked,
+    #[error("policy bundle SHA-256 digest mismatch")]
+    BundleDigestMismatch,
+    #[error("policy bundle digest is not staged")]
+    BundleNotStaged,
 }
 
 /// Canonical `PolicyEngine` trait defined once in `srx-policy`.
@@ -387,7 +392,10 @@ pub trait PolicyEngine: Send + Sync {
     /// Evaluates one typed policy request against baseline `Cedar` invariants.
     fn evaluate(&self, request: &PolicyRequest, now_ns: i64)
     -> Result<PolicyDecision, PolicyError>;
-    /// Reloads an additional tightening-only policy bundle by digest.
+    /// Reloads an additional tightening-only policy bundle by its SHA-256 digest.
+    ///
+    /// Implementations fail closed on an unknown digest, a digest mismatch, a parse error,
+    /// or any non-`forbid` statement. A rejected reload leaves the active policy set unchanged.
     fn reload_bundle(&self, bundle_digest: [u8; 32]) -> Result<(), PolicyError>;
 }
 
@@ -607,10 +615,104 @@ fn validate_mesh_context(mesh: &MeshPolicyContext) -> Result<(), PolicyError> {
 /// Maximum combined byte size of `forbid`-only overlays loaded into [`CedarPolicyEngine`] (`1 MiB`).
 pub const MAX_COMBINED_OVERLAY_BYTES: usize = 1024 * 1024;
 
+/// Maximum number of staged, not yet applied, policy bundles held by [`CedarPolicyEngine`].
+pub const MAX_STAGED_BUNDLES: usize = 16;
+
+/// Maximum number of in-memory bundle reload audit rows kept by [`CedarPolicyEngine`].
+pub const MAX_BUNDLE_AUDIT_ROWS: usize = 256;
+
+/// Result class of one bundle reload attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BundleReloadOutcome {
+    /// The bundle passed all checks and the engine swapped to the tightened policy set.
+    Applied,
+    /// The bundle digest was already active; the policy set did not change.
+    AlreadyLoaded,
+    /// The bundle failed a check; the policy set did not change.
+    Rejected,
+}
+
+/// Audit row for one bundle reload attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyBundleAudit {
+    /// SHA-256 digest the caller supplied for the bundle.
+    pub bundle_digest: [u8; 32],
+    /// Result class of the attempt.
+    pub outcome: BundleReloadOutcome,
+    /// Count of `forbid` statements in the bundle (`0` when rejected before parse).
+    pub forbid_statements: u32,
+    /// Combined byte size of all active overlays after the attempt.
+    pub combined_overlay_bytes: u64,
+    /// Rejection reason; `None` for accepted attempts.
+    pub reason: Option<String>,
+}
+
+/// Receives one audit row for each bundle reload attempt (for example an `srxd` audit table).
+pub trait PolicyAuditSink: Send + Sync {
+    /// Records one bundle reload audit row.
+    fn record_bundle_reload(&self, row: &PolicyBundleAudit);
+}
+
+/// One immutable snapshot of the active policy set and its overlays.
+struct ActivePolicies {
+    policies: PolicySet,
+    overlays: Vec<([u8; 32], String)>,
+    combined_overlay_bytes: usize,
+}
+
+fn sha256_digest(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
+
+/// Validates one overlay as `forbid`-only and returns its `forbid` statement count.
+fn validate_forbid_overlay(overlay: &str) -> Result<u32, PolicyError> {
+    let metas = inspect_cedar_policies(overlay)?;
+    if metas.is_empty() {
+        return Err(PolicyError::SchemaValidation(
+            "forbid overlay must contain at least one forbid statement".to_owned(),
+        ));
+    }
+    for meta in &metas {
+        if !meta.is_forbid {
+            return Err(PolicyError::SchemaValidation(format!(
+                "forbid overlay rejects non-forbid statement '{}'",
+                meta.id
+            )));
+        }
+    }
+    Ok(u32::try_from(metas.len()).unwrap_or(u32::MAX))
+}
+
+fn build_policy_set(overlays: &[([u8; 32], String)]) -> Result<PolicySet, PolicyError> {
+    let mut combined = String::from(EMBEDDED_BASELINE_POLICIES);
+    for (_, overlay) in overlays {
+        combined.push('\n');
+        combined.push_str(overlay);
+    }
+    PolicySet::from_str(&combined).map_err(|e| PolicyError::SchemaValidation(e.to_string()))
+}
+
+fn check_overlay_budget(combined_bytes: usize) -> Result<(), PolicyError> {
+    if combined_bytes > MAX_COMBINED_OVERLAY_BYTES {
+        return Err(PolicyError::SchemaValidation(format!(
+            "combined forbid overlays exceed {MAX_COMBINED_OVERLAY_BYTES} bytes"
+        )));
+    }
+    Ok(())
+}
+
 /// In-process `Cedar` policy engine enforcing Sharbh baseline invariants 1–9.
+///
+/// The active policy set only tightens at runtime: [`PolicyEngine::reload_bundle`] and
+/// [`CedarPolicyEngine::reload_bundle_bytes`] append verified `forbid`-only overlays and swap
+/// the whole snapshot atomically. Evaluations in flight keep the snapshot they started with.
 pub struct CedarPolicyEngine {
     schema: Schema,
-    policies: PolicySet,
+    active: RwLock<Arc<ActivePolicies>>,
+    reload_lock: Mutex<()>,
+    staged: Mutex<BTreeMap<[u8; 32], String>>,
+    audit_log: Mutex<VecDeque<PolicyBundleAudit>>,
+    audit_sink: Option<Arc<dyn PolicyAuditSink>>,
     authorizer: Authorizer,
     receipt_verifying_key: [u8; 32],
 }
@@ -627,41 +729,205 @@ impl CedarPolicyEngine {
         forbid_overlays: &[String],
     ) -> Result<Self, PolicyError> {
         let mut combined_bytes = 0usize;
-        let mut combined = String::from(EMBEDDED_BASELINE_POLICIES);
+        let mut overlays = Vec::with_capacity(forbid_overlays.len());
         for overlay in forbid_overlays {
             combined_bytes = combined_bytes.saturating_add(overlay.len());
-            if combined_bytes > MAX_COMBINED_OVERLAY_BYTES {
-                return Err(PolicyError::SchemaValidation(format!(
-                    "combined forbid overlays exceed {MAX_COMBINED_OVERLAY_BYTES} bytes"
-                )));
-            }
-            let metas = inspect_cedar_policies(overlay)?;
-            if metas.is_empty() {
-                return Err(PolicyError::SchemaValidation(
-                    "forbid overlay must contain at least one forbid statement".to_owned(),
-                ));
-            }
-            for meta in metas {
-                if !meta.is_forbid {
-                    return Err(PolicyError::SchemaValidation(format!(
-                        "forbid overlay rejects non-forbid statement '{}'",
-                        meta.id
-                    )));
-                }
-            }
-            combined.push('\n');
-            combined.push_str(overlay);
+            check_overlay_budget(combined_bytes)?;
+            validate_forbid_overlay(overlay)?;
+            overlays.push((sha256_digest(overlay.as_bytes()), overlay.clone()));
         }
         let (schema, _) = Schema::from_cedarschema_str(EMBEDDED_SCHEMA)
             .map_err(|e| PolicyError::SchemaValidation(e.to_string()))?;
-        let policies = PolicySet::from_str(&combined)
-            .map_err(|e| PolicyError::SchemaValidation(e.to_string()))?;
+        let policies = build_policy_set(&overlays)?;
         Ok(Self {
             schema,
-            policies,
+            active: RwLock::new(Arc::new(ActivePolicies {
+                policies,
+                overlays,
+                combined_overlay_bytes: combined_bytes,
+            })),
+            reload_lock: Mutex::new(()),
+            staged: Mutex::new(BTreeMap::new()),
+            audit_log: Mutex::new(VecDeque::new()),
+            audit_sink: None,
             authorizer: Authorizer::new(),
             receipt_verifying_key,
         })
+    }
+
+    /// Attaches a sink that receives one audit row for each bundle reload attempt.
+    #[must_use]
+    pub fn with_audit_sink(mut self, sink: Arc<dyn PolicyAuditSink>) -> Self {
+        self.audit_sink = Some(sink);
+        self
+    }
+
+    fn snapshot(&self) -> Arc<ActivePolicies> {
+        // A poisoned lock still holds a complete snapshot: writers only swap one `Arc`.
+        let guard = self.active.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&guard)
+    }
+
+    /// Stages bundle bytes for a later [`PolicyEngine::reload_bundle`] call and returns their SHA-256 digest.
+    ///
+    /// Staging does not change the active policy set. Bundles above
+    /// [`MAX_COMBINED_OVERLAY_BYTES`] or beyond [`MAX_STAGED_BUNDLES`] fail closed.
+    pub fn stage_bundle(&self, bundle: &[u8]) -> Result<[u8; 32], PolicyError> {
+        check_overlay_budget(bundle.len())?;
+        let text = core::str::from_utf8(bundle).map_err(|_| {
+            PolicyError::SchemaValidation("policy bundle is not valid UTF-8".to_owned())
+        })?;
+        let digest = sha256_digest(bundle);
+        let mut staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+        if !staged.contains_key(&digest) && staged.len() >= MAX_STAGED_BUNDLES {
+            return Err(PolicyError::SchemaValidation(format!(
+                "staged policy bundles exceed {MAX_STAGED_BUNDLES}"
+            )));
+        }
+        staged.insert(digest, text.to_owned());
+        Ok(digest)
+    }
+
+    /// Verifies, validates, and applies one `forbid`-only bundle, then swaps the policy set atomically.
+    ///
+    /// Checks run in this order: SHA-256 digest (constant time), UTF-8, combined overlay budget,
+    /// `forbid`-only statements, and a full `Cedar` parse of baseline plus all overlays. Each
+    /// attempt writes one audit row. A rejected attempt leaves the active policy set unchanged.
+    pub fn reload_bundle_bytes(
+        &self,
+        bundle: &[u8],
+        expected_digest: [u8; 32],
+    ) -> Result<PolicyBundleAudit, PolicyError> {
+        let _reload = self
+            .reload_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let current = self.snapshot();
+        match self.prepare_reload(&current, bundle, expected_digest) {
+            Ok(Some((next, forbid_statements))) => {
+                let combined = next.combined_overlay_bytes;
+                {
+                    let mut guard = self.active.write().unwrap_or_else(PoisonError::into_inner);
+                    *guard = Arc::new(next);
+                }
+                Ok(self.record_audit(
+                    expected_digest,
+                    BundleReloadOutcome::Applied,
+                    forbid_statements,
+                    combined,
+                    None,
+                ))
+            }
+            Ok(None) => Ok(self.record_audit(
+                expected_digest,
+                BundleReloadOutcome::AlreadyLoaded,
+                0,
+                current.combined_overlay_bytes,
+                None,
+            )),
+            Err(err) => {
+                self.record_audit(
+                    expected_digest,
+                    BundleReloadOutcome::Rejected,
+                    0,
+                    current.combined_overlay_bytes,
+                    Some(err.to_string()),
+                );
+                Err(err)
+            }
+        }
+    }
+
+    /// Builds the next snapshot, or returns `None` when the digest is already active.
+    fn prepare_reload(
+        &self,
+        current: &ActivePolicies,
+        bundle: &[u8],
+        expected_digest: [u8; 32],
+    ) -> Result<Option<(ActivePolicies, u32)>, PolicyError> {
+        let actual = sha256_digest(bundle);
+        if !bool::from(actual.ct_eq(&expected_digest)) {
+            return Err(PolicyError::BundleDigestMismatch);
+        }
+        if current.overlays.iter().any(|(d, _)| *d == actual) {
+            return Ok(None);
+        }
+        let text = core::str::from_utf8(bundle).map_err(|_| {
+            PolicyError::SchemaValidation("policy bundle is not valid UTF-8".to_owned())
+        })?;
+        let combined_overlay_bytes = current.combined_overlay_bytes.saturating_add(bundle.len());
+        check_overlay_budget(combined_overlay_bytes)?;
+        let forbid_statements = validate_forbid_overlay(text)?;
+        let mut overlays = current.overlays.clone();
+        overlays.push((actual, text.to_owned()));
+        let policies = build_policy_set(&overlays)?;
+        Ok(Some((
+            ActivePolicies {
+                policies,
+                overlays,
+                combined_overlay_bytes,
+            },
+            forbid_statements,
+        )))
+    }
+
+    fn record_audit(
+        &self,
+        bundle_digest: [u8; 32],
+        outcome: BundleReloadOutcome,
+        forbid_statements: u32,
+        combined_overlay_bytes: usize,
+        reason: Option<String>,
+    ) -> PolicyBundleAudit {
+        let row = PolicyBundleAudit {
+            bundle_digest,
+            outcome,
+            forbid_statements,
+            combined_overlay_bytes: u64::try_from(combined_overlay_bytes).unwrap_or(u64::MAX),
+            reason,
+        };
+        {
+            let mut log = self
+                .audit_log
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if log.len() >= MAX_BUNDLE_AUDIT_ROWS {
+                log.pop_front();
+            }
+            log.push_back(row.clone());
+        }
+        if let Some(sink) = &self.audit_sink {
+            sink.record_bundle_reload(&row);
+        }
+        row
+    }
+
+    /// Returns the in-memory bundle reload audit rows, oldest first (bounded by [`MAX_BUNDLE_AUDIT_ROWS`]).
+    pub fn bundle_audit_log(&self) -> Vec<PolicyBundleAudit> {
+        self.audit_log
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// Returns the SHA-256 digests of bundles applied at runtime, in apply order.
+    ///
+    /// Constructor overlays from [`CedarPolicyEngine::with_forbid_overlays`] are excluded.
+    pub fn loaded_bundle_digests(&self) -> Vec<[u8; 32]> {
+        let snapshot = self.snapshot();
+        let audit = self.bundle_audit_log();
+        snapshot
+            .overlays
+            .iter()
+            .map(|(d, _)| *d)
+            .filter(|d| {
+                audit.iter().any(|row| {
+                    row.outcome == BundleReloadOutcome::Applied && row.bundle_digest == *d
+                })
+            })
+            .collect()
     }
 
     fn build_entities(
@@ -1436,9 +1702,11 @@ impl CedarPolicyEngine {
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))
             .map_err(|e| PolicyError::EntityParse(e.to_string()))?;
 
+        // One snapshot per evaluation: a concurrent reload never mixes two policy sets.
+        let active = self.snapshot();
         let response = self
             .authorizer
-            .is_authorized(&cedar_req, &self.policies, &entities);
+            .is_authorized(&cedar_req, &active.policies, &entities);
 
         let cedar_allow = response.decision() == Decision::Allow;
         let mut cedar_forbid = false;
@@ -1453,14 +1721,14 @@ impl CedarPolicyEngine {
             .collect();
 
         for pid in response.diagnostics().reason() {
-            let pid_str = self
+            let pid_str = active
                 .policies
                 .policy(pid)
                 .and_then(|p| p.annotation("id"))
                 .map(ToOwned::to_owned)
                 .unwrap_or_else(|| pid.to_string());
             determining_policy_ids.push(pid_str.clone());
-            if let Some(policy) = self.policies.policy(pid) {
+            if let Some(policy) = active.policies.policy(pid) {
                 match policy.effect() {
                     cedar_policy::Effect::Forbid => {
                         cedar_forbid = true;
@@ -1564,9 +1832,25 @@ impl PolicyEngine for CedarPolicyEngine {
         self.evaluate_with_plugin_attrs(request, None, PluginCrlState::UnboundLocal, now_ns)
     }
 
-    fn reload_bundle(&self, _bundle_digest: [u8; 32]) -> Result<(), PolicyError> {
-        // Baseline invariants remain immutable; tightening bundles land with refinery policy packs.
-        Ok(())
+    fn reload_bundle(&self, bundle_digest: [u8; 32]) -> Result<(), PolicyError> {
+        // Baseline invariants stay immutable; staged bundles only add `forbid` overlays.
+        let staged = self
+            .staged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&bundle_digest);
+        let Some(bundle) = staged else {
+            self.record_audit(
+                bundle_digest,
+                BundleReloadOutcome::Rejected,
+                0,
+                self.snapshot().combined_overlay_bytes,
+                Some(PolicyError::BundleNotStaged.to_string()),
+            );
+            return Err(PolicyError::BundleNotStaged);
+        };
+        self.reload_bundle_bytes(bundle.as_bytes(), bundle_digest)
+            .map(|_| ())
     }
 }
 
@@ -1815,6 +2099,218 @@ permit (
         assert!(matches!(
             CedarPolicyEngine::with_forbid_overlays([0u8; 32], &[permit_overlay]),
             Err(PolicyError::SchemaValidation(_))
+        ));
+        Ok(())
+    }
+
+    const FORBID_WRITE: &str = r#"
+forbid (
+    principal,
+    action == Srx::Action::"WriteFile",
+    resource
+) when {
+    principal is Srx::Agent
+};
+"#;
+
+    const PERMIT_WRITE: &str = r#"
+permit (
+    principal,
+    action == Srx::Action::"WriteFile",
+    resource
+) when {
+    principal is Srx::Agent
+};
+"#;
+
+    fn sha256(bytes: &[u8]) -> [u8; 32] {
+        Sha256::digest(bytes).into()
+    }
+
+    #[derive(Default)]
+    struct RecordingSink {
+        rows: std::sync::Mutex<Vec<PolicyBundleAudit>>,
+    }
+
+    impl PolicyAuditSink for RecordingSink {
+        fn record_bundle_reload(&self, row: &PolicyBundleAudit) {
+            if let Ok(mut rows) = self.rows.lock() {
+                rows.push(row.clone());
+            }
+        }
+    }
+
+    fn write_verdict(engine: &CedarPolicyEngine) -> Result<PolicyVerdict, PolicyError> {
+        Ok(engine.evaluate(&agent_request("WriteFile"), 1_000)?.verdict)
+    }
+
+    #[test]
+    fn reload_bundle_rejects_wrong_digest() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0u8; 32])?;
+        let wrong = sha256(b"something else");
+        assert!(matches!(
+            engine.reload_bundle_bytes(FORBID_WRITE.as_bytes(), wrong),
+            Err(PolicyError::BundleDigestMismatch)
+        ));
+        // Trait path: a digest that was never staged fails closed.
+        assert!(matches!(
+            engine.reload_bundle(sha256(FORBID_WRITE.as_bytes())),
+            Err(PolicyError::BundleNotStaged)
+        ));
+        assert!(matches!(write_verdict(&engine)?, PolicyVerdict::Permit));
+        assert!(engine.loaded_bundle_digests().is_empty());
+        let log = engine.bundle_audit_log();
+        assert_eq!(log.len(), 2);
+        assert!(
+            log.iter()
+                .all(|row| row.outcome == BundleReloadOutcome::Rejected)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reload_bundle_rejects_permit_overlay() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0u8; 32])?;
+        let digest = engine.stage_bundle(PERMIT_WRITE.as_bytes())?;
+        assert_eq!(digest, sha256(PERMIT_WRITE.as_bytes()));
+        assert!(matches!(
+            engine.reload_bundle(digest),
+            Err(PolicyError::SchemaValidation(_))
+        ));
+        let mixed = format!("{FORBID_WRITE}\n{PERMIT_WRITE}");
+        assert!(matches!(
+            engine.reload_bundle_bytes(mixed.as_bytes(), sha256(mixed.as_bytes())),
+            Err(PolicyError::SchemaValidation(_))
+        ));
+        assert!(matches!(write_verdict(&engine)?, PolicyVerdict::Permit));
+        assert!(engine.loaded_bundle_digests().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn reload_bundle_rejects_unparsable_and_oversized_bundles() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0u8; 32])?;
+        let garbage = b"forbid ( this is not cedar";
+        assert!(
+            engine
+                .reload_bundle_bytes(garbage, sha256(garbage))
+                .is_err()
+        );
+        let invalid_utf8 = [0xff_u8, 0xfe, 0xfd];
+        assert!(
+            engine
+                .reload_bundle_bytes(&invalid_utf8, sha256(&invalid_utf8))
+                .is_err()
+        );
+        let huge = format!("{FORBID_WRITE}//{}", "x".repeat(MAX_COMBINED_OVERLAY_BYTES));
+        assert!(matches!(
+            engine.reload_bundle_bytes(huge.as_bytes(), sha256(huge.as_bytes())),
+            Err(PolicyError::SchemaValidation(_))
+        ));
+        assert!(engine.stage_bundle(huge.as_bytes()).is_err());
+        assert!(matches!(write_verdict(&engine)?, PolicyVerdict::Permit));
+        Ok(())
+    }
+
+    #[test]
+    fn reload_bundle_combined_budget_counts_existing_overlays() -> Result<(), PolicyError> {
+        // Two overlays, each under `MAX_CEDAR_POLICY_SOURCE_BYTES`, fill the combined budget.
+        let half = MAX_COMBINED_OVERLAY_BYTES / 2 - 32;
+        let filler = |tag: &str| {
+            let head = FORBID_WRITE.replace("WriteFile", tag);
+            format!("{head}//{}", "y".repeat(half - head.len() - 2))
+        };
+        let engine = CedarPolicyEngine::with_forbid_overlays(
+            [0u8; 32],
+            &[filler("WriteFile"), filler("ReadFile")],
+        )?;
+        let read_forbid = format!("{FORBID_WRITE}// distinct digest\n");
+        assert!(matches!(
+            engine.reload_bundle_bytes(read_forbid.as_bytes(), sha256(read_forbid.as_bytes())),
+            Err(PolicyError::SchemaValidation(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn reload_bundle_valid_forbid_changes_decisions_and_writes_audit_row() -> Result<(), PolicyError>
+    {
+        let sink = std::sync::Arc::new(RecordingSink::default());
+        let engine = CedarPolicyEngine::new([0u8; 32])?.with_audit_sink(sink.clone());
+        assert!(matches!(write_verdict(&engine)?, PolicyVerdict::Permit));
+
+        let digest = engine.stage_bundle(FORBID_WRITE.as_bytes())?;
+        engine.reload_bundle(digest)?;
+
+        assert!(matches!(
+            write_verdict(&engine)?,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            engine.evaluate(&agent_request("ReadFile"), 1_000)?.verdict,
+            PolicyVerdict::Permit
+        ));
+        assert_eq!(engine.loaded_bundle_digests(), vec![digest]);
+
+        let log = engine.bundle_audit_log();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].bundle_digest, digest);
+        assert_eq!(log[0].outcome, BundleReloadOutcome::Applied);
+        assert_eq!(log[0].forbid_statements, 1);
+        assert_eq!(log[0].combined_overlay_bytes, FORBID_WRITE.len() as u64);
+        let sunk = sink.rows.lock().map(|r| r.clone()).unwrap_or_default();
+        assert_eq!(sunk, log);
+
+        // A repeated reload is idempotent and never loosens the active set.
+        let again = engine.reload_bundle_bytes(FORBID_WRITE.as_bytes(), digest)?;
+        assert_eq!(again.outcome, BundleReloadOutcome::AlreadyLoaded);
+        assert_eq!(engine.loaded_bundle_digests(), vec![digest]);
+        assert!(matches!(
+            write_verdict(&engine)?,
+            PolicyVerdict::Forbid { .. }
+        ));
+
+        // A later rejected bundle keeps the earlier tightening in force.
+        assert!(
+            engine
+                .reload_bundle_bytes(PERMIT_WRITE.as_bytes(), sha256(PERMIT_WRITE.as_bytes()))
+                .is_err()
+        );
+        assert!(matches!(
+            write_verdict(&engine)?,
+            PolicyVerdict::Forbid { .. }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn reload_bundle_is_atomic_under_concurrent_evaluation() -> Result<(), PolicyError> {
+        let engine = std::sync::Arc::new(CedarPolicyEngine::new([0u8; 32])?);
+        let digest = sha256(FORBID_WRITE.as_bytes());
+        let reader = {
+            let engine = std::sync::Arc::clone(&engine);
+            std::thread::spawn(move || {
+                let mut saw_forbid = false;
+                for _ in 0..200 {
+                    match write_verdict(&engine) {
+                        Ok(PolicyVerdict::Forbid { .. }) => saw_forbid = true,
+                        Ok(PolicyVerdict::Permit) => {
+                            // Tighten-only: once forbidden, never permitted again.
+                            if saw_forbid {
+                                return false;
+                            }
+                        }
+                        _ => return false,
+                    }
+                }
+                true
+            })
+        };
+        engine.reload_bundle_bytes(FORBID_WRITE.as_bytes(), digest)?;
+        assert!(reader.join().unwrap_or(false));
+        assert!(matches!(
+            write_verdict(&engine)?,
+            PolicyVerdict::Forbid { .. }
         ));
         Ok(())
     }
