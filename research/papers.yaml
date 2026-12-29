@@ -376,6 +376,31 @@
   relation: adopt
   sharbh_components: srx-agent
   summary: "SASE defines dual SE4H and SE4A modes with ACE command centers, AEE execution spaces, Merge-Readiness Packs, and Consultation Request Packs."
+- id: 10.1145/3859242
+  canonical_id: doi:10.1145/3859242
+  channel: doi
+  title: "Agentic Refactoring: An Empirical Study of AI Coding Agents"
+  authors:
+    - Kosei Horikawa
+    - Hao Li
+    - Yutaro Kashiwa
+    - Bram Adams
+    - Hajimu Iida
+    - Ahmed E. Hassan
+  published: 2026-10-21
+  venue: ACM Transactions on Software Engineering and Methodology
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3859242
+  pdf_url: null
+  doi: 10.1145/3859242
+  domain: agents
+  subdomain: agent-refactoring-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-agent, srx-oracle, ADEMark"
+  summary: This empirical study measures how autonomous AI coding agents perform refactor tasks across real open-source Java repositories in the AIDev dataset.
 - id: 10.1145/3832267
   canonical_id: doi:10.1145/3832267
   channel: doi
@@ -1685,6 +1710,32 @@
   relation: threat
   sharbh_components: "srx-flow, srx-xtask"
   summary: This IEEE ICSA 2026 study formalizes and empirically measures supply-chain rug pulls triggered by mutable tags and branches in GitHub Actions workflows.
+- id: 10.1145/3774904.3792240
+  canonical_id: doi:10.1145/3774904.3792240
+  channel: doi
+  title: Difficulty-Aware Agentic Orchestration for Query-Specific Multi-Agent Workflows
+  authors:
+    - Jinwei Su
+    - Qizhen Lan
+    - Yinghui Xia
+    - Lifan Sun
+    - Weiyou Tian
+    - Tianyu Shi
+    - Lewei He
+  published: 2026-04-13
+  venue: Proceedings of the ACM Web Conference 2026
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3774904.3792240
+  pdf_url: null
+  doi: 10.1145/3774904.3792240
+  domain: orchestration
+  subdomain: workflow-routing-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-kernel, Refinery, EGM"
+  summary: DAAO predicts query difficulty with a variational autoencoder and assigns modular multi-agent operators and heterogeneous LLM routes per task.
 - id: 10.1109/tcc.2026.3685862
   canonical_id: doi:10.1109/tcc.2026.3685862
   channel: doi
@@ -2515,6 +2566,29 @@
   relation: adopt
   sharbh_components: "srx-sandbox, srx-policy"
   summary: Agent Security is a Systems Problem argues models must be treated as untrusted components under system invariants.
+- id: 10.3390/jcp6030084
+  canonical_id: doi:10.3390/jcp6030084
+  channel: doi
+  title: Model Context Protocol Threat Modeling and Analysis of Vulnerabilities to Prompt Injection with Tool Poisoning
+  authors:
+    - Charoes Huang
+    - Xin Huang
+    - Ngoc Phu Tran
+    - Amin Milani Fard
+  published: 2026-05-05
+  venue: Journal of Cybersecurity and Privacy
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.3390/jcp6030084
+  pdf_url: null
+  doi: 10.3390/jcp6030084
+  domain: security
+  subdomain: mcp-tool-poisoning-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-sandbox, srx-policy, AgentPolicyGate, TrustRank"
+  summary: This study applies STRIDE and DREAD threat models across five MCP components and tests seven MCP clients against tool-poison prompt injection.
 - id: 10.1145/3797045
   canonical_id: doi:10.1145/3797045
   channel: doi
@@ -3626,6 +3700,31 @@
   relation: baseline
   sharbh_components: srx-verify
   summary: "Kani compiles Rust MIR proof harnesses into CBMC bit-precise checks with function contracts, loop invariants, stubs, and CI scale."
+- id: 10.1145/3832783.3834503
+  canonical_id: doi:10.1145/3832783.3834503
+  channel: doi
+  title: "KVerus: Scalable and Resilient Formal Verification Proof Generation for Rust Code"
+  authors:
+    - Yuwei Liu
+    - Xinyi Wan
+    - Yanhao Wang
+    - Minghua Wang
+    - Lin Huang
+    - Tao Wei
+  published: 2026-10-07
+  venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3832783.3834503
+  pdf_url: null
+  doi: 10.1145/3832783.3834503
+  domain: verification
+  subdomain: rust-verus-proof-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-verify, Verus, cvc5"
+  summary: KVerus pairs a typed cross-file dependency graph with lemma retrieval and error-driven Verus refinement to scale Rust proof automation.
 - id: 10.1145/3832783.3837450
   canonical_id: doi:10.1145/3832783.3837450
   channel: doi
@@ -4663,6 +4762,33 @@
   relation: adopt
   sharbh_components: "srx-index, srx-dream"
   summary: Zep models agent memory as a temporal knowledge graph tracking when facts become valid and superseded.
+- id: 10.18653/v1/2025.acl-long.1072
+  canonical_id: doi:10.18653/v1/2025.acl-long.1072
+  channel: doi
+  title: "CoIR: A Comprehensive Benchmark for Code Information Retrieval Models"
+  authors:
+    - Xiangyang Li
+    - Kuicai Dong
+    - Yi Quan Lee
+    - Wei Xia
+    - Hao Zhang
+    - Xinyi Dai
+    - Yasheng Wang
+    - Ruiming Tang
+  published: 2025-01-01
+  venue: "Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2025.acl-long.1072
+  pdf_url: null
+  doi: 10.18653/v1/2025.acl-long.1072
+  domain: memory
+  subdomain: code-retrieval-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-index, srx-dream, adebench"
+  summary: "CoIR evaluates code information retrieval across ten curated datasets, eight fine-grained tasks, fourteen languages, and more than two million documents."
 - id: 10.18653/v1/2025.findings-naacl.176
   canonical_id: doi:10.18653/v1/2025.findings-naacl.176
   channel: doi
@@ -5421,6 +5547,33 @@
   relation: threat
   sharbh_components: "srx-llm, srx-sandbox"
   summary: This work shows grammar-constrained decoding can jailbreak LLMs into producing syntactically valid malicious code.
+- id: 10.1145/3779212.3790246
+  canonical_id: doi:10.1145/3779212.3790246
+  channel: doi
+  title: "SwiftSpec: Disaggregated Speculative Decoding and Fused Kernels for Low-Latency LLM Inference"
+  authors:
+    - Ziyi Zhang
+    - Ziheng Jiang
+    - Chengquan Jiang
+    - Menghan Yu
+    - Size Zheng
+    - Haibin Lin
+    - Xin Liu
+    - Henry Hoffmann
+  published: 2026-03-22
+  venue: "Proceedings of the 31st ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3779212.3790246
+  pdf_url: null
+  doi: 10.1145/3779212.3790246
+  domain: decoding
+  subdomain: speculative-decoding-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-llm, llguidance"
+  summary: "SwiftSpec decouples speculative draft and target pipelines with parallel tree drafts, tree-aware KV cache management, and fused low-latency kernels."
 - id: 2603.03305v2
   canonical_id: arxiv:2603.03305
   channel: arxiv
@@ -6548,6 +6701,28 @@
   relation: validate
   sharbh_components: "srx-collab, srx-policy"
   summary: Examines system-oriented formal verification gaps between informal specifications and implementations in local-first access-control systems such as Matrix and Keyhive.
+- id: 10.1145/3798269
+  canonical_id: doi:10.1145/3798269
+  channel: doi
+  title: "Frashokereti: Non-aborting Optimistically Replicated Objects"
+  authors:
+    - Eric Man Chan
+    - Javad Saberlatibari
+    - Mohsen Lesani
+  published: 2026-04-10
+  venue: Proceedings of the ACM on Programming Languages
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3798269
+  pdf_url: null
+  doi: 10.1145/3798269
+  domain: crdt
+  subdomain: optimistic-replication-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-collab, loro, DeltaDB"
+  summary: "Frashokereti defines optimistically replicated data types (ORDTs) and proves a non-abort protocol that gives convergence, integrity, and liveness across replicas."
 - id: 2602.19231v1
   canonical_id: arxiv:2602.19231
   channel: arxiv
@@ -7503,6 +7678,28 @@
   relation: threat
   sharbh_components: "srx-verify, srx-llm"
   summary: "TEMPLATEFUZZ fuzzes LLM chat templates with element-level mutations and heuristic search, achieving high jailbreak rates across twelve open-source and five commercial models."
+- id: 10.1145/3732936
+  canonical_id: doi:10.1145/3732936
+  channel: doi
+  title: "Fuzzing: On Benchmarking Outcome as a Function of Benchmark Properties"
+  authors:
+    - Dylan Wolff
+    - Marcel Böhme
+    - Abhik Roychoudhury
+  published: 2026-02-28
+  venue: ACM Transactions on Software Engineering and Methodology
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3732936
+  pdf_url: null
+  doi: 10.1145/3732936
+  domain: fuzzing
+  subdomain: fuzz-benchmark-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: srx-verify
+  summary: This study uses controlled experiments and non-parametric regression to separate intrinsic fuzzer strength from benchmark program and corpus properties.
 - id: 10.14722/ndss.2026.231777
   canonical_id: doi:10.14722/ndss.2026.231777
   channel: doi
@@ -8311,6 +8508,31 @@
   relation: threat
   sharbh_components: "srx-ui, srx-mcp, srx-flow"
   summary: "This Systematization of Knowledge analyzes prompt injection across IDE coding assistants, skill files, tools, and MCP ecosystems. It classifies 42 attack techniques and shows ad-hoc filters fail against adaptive attacks."
+- id: 10.1109/ase63991.2025.00024
+  canonical_id: doi:10.1109/ase63991.2025.00024
+  channel: doi
+  title: "\"My productivity is boosted, but …\" Demystifying Users’ Perception on AI Coding Assistants"
+  authors:
+    - Yunbo Lyu
+    - Zhou Yang
+    - Jieke Shi
+    - Jianming Chang
+    - Yue Liu
+    - David Lo
+  published: 2025-11-16
+  venue: 2025 40th IEEE/ACM International Conference on Automated Software Engineering (ASE)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/ase63991.2025.00024
+  pdf_url: null
+  doi: 10.1109/ase63991.2025.00024
+  domain: editor
+  subdomain: ide-assistant-ux-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-editor, srx-gui, srx-tui"
+  summary: This study builds a taxonomy of developer feedback from Visual Studio Code marketplace reviews across AI coding assistant extensions.
 - id: 10.1109/ase63991.2025.00183
   canonical_id: doi:10.1109/ase63991.2025.00183
   channel: doi
@@ -9455,6 +9677,46 @@
   relation: threat
   sharbh_components: "srx-pty, srx-sandbox, srx-policy"
   summary: "This paper systematizes security vulnerabilities and trust boundaries across autonomous computer-use agents that operate shells, browsers, and virtual machines."
+- id: 10.52202/085713-0315
+  canonical_id: doi:10.52202/085713-0315
+  channel: doi
+  title: "TheAgentCompany: Benchmarking LLM Agents on Consequential Real World Tasks"
+  authors:
+    - Frank (Fangzheng) Xu
+    - Yufan Song
+    - Boxuan Li
+    - Yuxuan Tang
+    - Kritanjali Jain
+    - Mengxue Bao
+    - Zora Wang
+    - Xuhui Zhou
+    - Zhitong Guo
+    - Murong Cao
+    - Mingyang Yang
+    - Hao Yang Lu
+    - Amaad Martin
+    - Zhe Su
+    - Leander Maben
+    - Raj Mehta
+    - Wayne Chi
+    - Lawrence Jang
+    - Yiqing Xie
+    - Shuyan Zhou
+    - Graham Neubig
+  published: 2025-01-01
+  venue: Advances in Neural Information Processing Systems 38
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.52202/085713-0315
+  pdf_url: null
+  doi: 10.52202/085713-0315
+  domain: terminal
+  subdomain: workplace-agent-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-pty, srx-term"
+  summary: "TheAgentCompany builds a self-contained software workplace sandbox to test LLM agents across web navigation, program execution, and coworker chat."
 - id: 2412.06090v1
   canonical_id: arxiv:2412.06090
   channel: arxiv
@@ -9886,6 +10148,28 @@
   relation: baseline
   sharbh_components: srx-relay
   summary: Five-year weekly scans across 22 QUIC libraries track global IPv4 and IPv6 adoption and persistent legacy transport parameter defaults.
+- id: 10.1016/j.comnet.2026.112722
+  canonical_id: doi:10.1016/j.comnet.2026.112722
+  channel: doi
+  title: "Last-mile queueing and HTTP/3 performance: A large-scale empirical evaluation on real access networks"
+  authors:
+    - Astrit Krasniqi
+    - Shahram Salekzamankhani
+    - Bal Virdee
+  published: 2026-10-01
+  venue: Computer Networks
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1016/j.comnet.2026.112722
+  pdf_url: null
+  doi: 10.1016/j.comnet.2026.112722
+  domain: transport
+  subdomain: http3-last-mile-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-proto, srx-relay, iroh"
+  summary: "This measurement study evaluates HTTP/3 and HTTP/2 over real Wi-Fi, Ethernet, and consumer SOHO routers under idle and congested uplinks."
 - id: 10.1109/milcom67113.2026.11820137
   canonical_id: doi:10.1109/milcom67113.2026.11820137
   channel: doi
@@ -10865,6 +11149,32 @@
   relation: threat
   sharbh_components: "srx-voice, srx-speech"
   summary: Demonstrates a denial-of-service attack on end-to-end speech language models that forces excessively long output generation and exhausts compute.
+- id: 10.1109/icassp55912.2026.11463576
+  canonical_id: doi:10.1109/icassp55912.2026.11463576
+  channel: doi
+  title: "Full-Duplex-Bench v1.5: Evaluating Overlap Handling for Full-Duplex Speech Models"
+  authors:
+    - Guan-Ting Lin
+    - Shih-Yun Shan Kuan
+    - Qirui Wang
+    - Jiachen Lian
+    - Tingle Li
+    - Shinji Watanabe
+    - Hung-Yi Lee
+  published: 2026-05-03
+  venue: "ICASSP 2026 - 2026 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/icassp55912.2026.11463576
+  pdf_url: null
+  doi: 10.1109/icassp55912.2026.11463576
+  domain: voice
+  subdomain: overlap-handling-baseline
+  trust_tier: T1
+  grade_confidence: high
+  relation: baseline
+  sharbh_components: "srx-voice, srx-onnx"
+  summary: "Full-Duplex-Bench v1.5 evaluates full-duplex speech models across user interruptions, backchannels, side conversations, and ambient speech."
 - id: 10.1162/tacl.a.628
   canonical_id: doi:10.1162/tacl.a.628
   channel: doi

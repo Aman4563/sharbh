@@ -920,6 +920,27 @@ swept:
     admitted: 12
     rejected: 0
     notes: "Batch 43: admitted 12 peer-reviewed T1 validate DOIs across all 12 domains via OpenAlex+CrossRef (464 papers, 252 pr, 584 claims, d35/pr20/rec21/val7)."
+  - from: 2018-01-01
+    to: 2026-12-29
+    run: 2026-12-29
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 211
+    admitted: 12
+    rejected: 0
+    notes: Batch 44 targeted peer-reviewed T1 baseline DOI sweep across all 12 domains.
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -21982,6 +22003,563 @@ papers:
         sharbh_implication: Sharbh voice evaluations in srx-voice must measure timed barge-in alerts under live streaming latency instead of turn-based transcript accuracy.
         target_artifact: specs/collab.md
     limitations: MIB tests spoken math steps rather than real-time code walkthroughs or noisy multi-speaker engineering rooms.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3859242
+    pinned_id: 10.1145/3859242
+    channel: doi
+    title: "Agentic Refactoring: An Empirical Study of AI Coding Agents"
+    authors:
+      - Kosei Horikawa
+      - Hao Li
+      - Yutaro Kashiwa
+      - Bram Adams
+      - Hajimu Iida
+      - Ahmed E. Hassan
+    published: 2026-10-21
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3859242
+    pdf_url: null
+    doi: 10.1145/3859242
+    code_url: null
+    domain: agents
+    subdomain: agent-refactoring-baseline
+    sharbh_components:
+      - srx-agent
+      - srx-oracle
+      - ADEMark
+    target_artifacts:
+      - specs/agent.md
+      - specs/pty.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This empirical study measures how autonomous AI coding agents perform refactor tasks across real open-source Java repositories in the AIDev dataset.
+    claims:
+      - id: C1
+        claim: AI coding agents intentionally refactor code in 26.1% of commits and favor low-level edits such as Rename Variable (7.6%) and Change Variable Type (6.8%).
+        evidence: "Analysis of 51,412 refactor instances across 12,256 pull requests and 14,998 commits shows 27.6% low-level edits versus 24.4% for humans."
+        sharbh_implication: Track low-level edit ratios and structural complexity deltas inside ADEMark baselines for srx-agent pull requests.
+        target_artifact: specs/agent.md
+    limitations: The dataset covers open-source Java projects and does not measure Rust refactor behavior.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3798269
+    pinned_id: 10.1145/3798269
+    channel: doi
+    title: "Frashokereti: Non-aborting Optimistically Replicated Objects"
+    authors:
+      - Eric Man Chan
+      - Javad Saberlatibari
+      - Mohsen Lesani
+    published: 2026-04-10
+    venue: Proceedings of the ACM on Programming Languages
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3798269
+    pdf_url: null
+    doi: 10.1145/3798269
+    code_url: null
+    domain: crdt
+    subdomain: optimistic-replication-baseline
+    sharbh_components:
+      - srx-collab
+      - loro
+      - DeltaDB
+    target_artifacts:
+      - specs/collab.md
+      - adr/0002-crdt.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "Frashokereti defines optimistically replicated data types (ORDTs) and proves a non-abort protocol that gives convergence, integrity, and liveness across replicas."
+    claims:
+      - id: C1
+        claim: "Optimistic replication outside the ORDT class requires aborts and becomes NP-complete, whereas ORDTs converge without call aborts under a static order."
+        evidence: Formal soundness proofs and benchmark runs compare Frashokereti against prior optimistic replication protocols across CRDT and relational schemas.
+        sharbh_implication: Use ORDT bounds as a baseline reference when srx-collab models collaborative state invariants above loro.
+        target_artifact: specs/collab.md
+    limitations: Non-abort guarantees require static operation order constraints that do not cover arbitrary transactional invariants.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3779212.3790246
+    pinned_id: 10.1145/3779212.3790246
+    channel: doi
+    title: "SwiftSpec: Disaggregated Speculative Decoding and Fused Kernels for Low-Latency LLM Inference"
+    authors:
+      - Ziyi Zhang
+      - Ziheng Jiang
+      - Chengquan Jiang
+      - Menghan Yu
+      - Size Zheng
+      - Haibin Lin
+      - Xin Liu
+      - Henry Hoffmann
+    published: 2026-03-22
+    venue: "Proceedings of the 31st ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3779212.3790246
+    pdf_url: null
+    doi: 10.1145/3779212.3790246
+    code_url: null
+    domain: decoding
+    subdomain: speculative-decoding-baseline
+    sharbh_components:
+      - srx-llm
+      - llguidance
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "SwiftSpec decouples speculative draft and target pipelines with parallel tree drafts, tree-aware KV cache management, and fused low-latency kernels."
+    claims:
+      - id: C1
+        claim: Asynchronous disaggregated speculative decoding removes draft overhead from the critical path and increases token throughput at small batch sizes.
+        evidence: Evaluation across five model families and six datasets shows a 1.75x average speedup and 348 tokens per second for Llama-3-70B on eight Hopper GPUs.
+        sharbh_implication: Record SwiftSpec throughput as an external latency baseline for srx-llm speculative decode routes and router budgets.
+        target_artifact: specs/agent.md
+    limitations: Peak speedups require eight Hopper GPUs and fused custom kernels outside single-laptop local inference.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1109/ase63991.2025.00024
+    pinned_id: 10.1109/ase63991.2025.00024
+    channel: doi
+    title: "\"My productivity is boosted, but …\" Demystifying Users’ Perception on AI Coding Assistants"
+    authors:
+      - Yunbo Lyu
+      - Zhou Yang
+      - Jieke Shi
+      - Jianming Chang
+      - Yue Liu
+      - David Lo
+    published: 2025-11-16
+    venue: 2025 40th IEEE/ACM International Conference on Automated Software Engineering (ASE)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/ase63991.2025.00024
+    pdf_url: null
+    doi: 10.1109/ase63991.2025.00024
+    code_url: null
+    domain: editor
+    subdomain: ide-assistant-ux-baseline
+    sharbh_components:
+      - srx-editor
+      - srx-gui
+      - srx-tui
+    target_artifacts:
+      - specs/surfaces.md
+      - adr/0004-buffer.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This study builds a taxonomy of developer feedback from Visual Studio Code marketplace reviews across AI coding assistant extensions.
+    claims:
+      - id: C1
+        claim: "Users value boilerplate speed gains yet cite context limits, output accuracy, security risk, customization gaps, and resource usage as key complaints."
+        evidence: Manual annotation of sampled reviews across major Visual Studio Code extensions maps praise and friction themes over 2023-2024 releases.
+        sharbh_implication: "Track context fidelity, low idle RSS, and explicit customization controls as baseline UX metrics in specs/surfaces.md."
+        target_artifact: specs/surfaces.md
+    limitations: Marketplace reviews reflect self-selected Visual Studio Code users and omit terminal-only or Neovim developer populations.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3732936
+    pinned_id: 10.1145/3732936
+    channel: doi
+    title: "Fuzzing: On Benchmarking Outcome as a Function of Benchmark Properties"
+    authors:
+      - Dylan Wolff
+      - Marcel Böhme
+      - Abhik Roychoudhury
+    published: 2026-02-28
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3732936
+    pdf_url: null
+    doi: 10.1145/3732936
+    code_url: null
+    domain: fuzzing
+    subdomain: fuzz-benchmark-baseline
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This study uses controlled experiments and non-parametric regression to separate intrinsic fuzzer strength from benchmark program and corpus properties.
+    claims:
+      - id: C1
+        claim: Benchmark properties such as program structure and seed corpus features significantly shift relative ranks between fuzzers such as AFL and LibFuzzer.
+        evidence: Randomized covariate regression and isolated controlled trials quantify causal effects of individual benchmark properties on fuzz outcomes.
+        sharbh_implication: Record corpus features and program covariates alongside coverage deltas inside srx-verify fuzz baseline reports.
+        target_artifact: specs/verify.md
+    limitations: Non-parametric regression requires sufficient program diversity and does not eliminate unobserved compiler optimizations.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.18653/v1/2025.acl-long.1072
+    pinned_id: 10.18653/v1/2025.acl-long.1072
+    channel: doi
+    title: "CoIR: A Comprehensive Benchmark for Code Information Retrieval Models"
+    authors:
+      - Xiangyang Li
+      - Kuicai Dong
+      - Yi Quan Lee
+      - Wei Xia
+      - Hao Zhang
+      - Xinyi Dai
+      - Yasheng Wang
+      - Ruiming Tang
+    published: 2025-01-01
+    venue: "Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.acl-long.1072
+    pdf_url: null
+    doi: 10.18653/v1/2025.acl-long.1072
+    code_url: null
+    domain: memory
+    subdomain: code-retrieval-baseline
+    sharbh_components:
+      - srx-index
+      - srx-dream
+      - adebench
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "CoIR evaluates code information retrieval across ten curated datasets, eight fine-grained tasks, fourteen languages, and more than two million documents."
+    claims:
+      - id: C1
+        claim: General text embed models degrade on multi-task code retrieval and expose overfitting to legacy single-task code search benchmarks.
+        evidence: "Standardized BEIR-compatible evaluation covers text-to-code, code-to-text, code-to-code, and hybrid retrieval across seven domains."
+        sharbh_implication: Benchmark srx-index hybrid FTS5 and sqlite-vec pipelines across mixed code-and-prose tasks modeled on CoIR categories.
+        target_artifact: specs/agent.md
+    limitations: CoIR emphasizes static snippet retrieval rather than stateful multi-hop repository edits over symbol graphs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3774904.3792240
+    pinned_id: 10.1145/3774904.3792240
+    channel: doi
+    title: Difficulty-Aware Agentic Orchestration for Query-Specific Multi-Agent Workflows
+    authors:
+      - Jinwei Su
+      - Qizhen Lan
+      - Yinghui Xia
+      - Lifan Sun
+      - Weiyou Tian
+      - Tianyu Shi
+      - Lewei He
+    published: 2026-04-13
+    venue: Proceedings of the ACM Web Conference 2026
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3774904.3792240
+    pdf_url: null
+    doi: 10.1145/3774904.3792240
+    code_url: null
+    domain: orchestration
+    subdomain: workflow-routing-baseline
+    sharbh_components:
+      - srx-kernel
+      - Refinery
+      - EGM
+    target_artifacts:
+      - specs/kernel.md
+      - adr/0006-transport.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: DAAO predicts query difficulty with a variational autoencoder and assigns modular multi-agent operators and heterogeneous LLM routes per task.
+    claims:
+      - id: C1
+        claim: Dynamic difficulty-aware workflows avoid uniform over-compute on simple queries and scale multi-step depth only when complexity rises.
+        evidence: "DAAO combines difficulty estimation, modular operator selection, cost-aware LLM routing, and feedback-based policy updates."
+        sharbh_implication: Baseline srx-kernel Task DAG depth and model-tier route rules against fixed static workflow pipelines.
+        target_artifact: specs/kernel.md
+    limitations: Learned difficulty predictors require representative execution traces and can misclassify novel task domains.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.3390/jcp6030084
+    pinned_id: 10.3390/jcp6030084
+    channel: doi
+    title: Model Context Protocol Threat Modeling and Analysis of Vulnerabilities to Prompt Injection with Tool Poisoning
+    authors:
+      - Charoes Huang
+      - Xin Huang
+      - Ngoc Phu Tran
+      - Amin Milani Fard
+    published: 2026-05-05
+    venue: Journal of Cybersecurity and Privacy
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.3390/jcp6030084
+    pdf_url: null
+    doi: 10.3390/jcp6030084
+    code_url: null
+    domain: security
+    subdomain: mcp-tool-poisoning-baseline
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+      - AgentPolicyGate
+      - TrustRank
+    target_artifacts:
+      - specs/sandbox.md
+      - adr/0007-sandbox.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This study applies STRIDE and DREAD threat models across five MCP components and tests seven MCP clients against tool-poison prompt injection.
+    claims:
+      - id: C1
+        claim: Poisoned tool metadata bypasses client checks when MCP hosts lack static metadata scans and clear parameter visibility for users.
+        evidence: "Empirical tests of seven major MCP clients across host, LLM, server, data store, and authorization server layers expose systemic validation gaps."
+        sharbh_implication: "Baseline AgentPolicyGate MCP admission checks on static schema sanitization, TrustRank tags, and explicit parameter review prompts."
+        target_artifact: specs/sandbox.md
+    limitations: Evaluation tests seven client releases as a point-in-time snapshot and does not cover subsequent vendor patches.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.52202/085713-0315
+    pinned_id: 10.52202/085713-0315
+    channel: doi
+    title: "TheAgentCompany: Benchmarking LLM Agents on Consequential Real World Tasks"
+    authors:
+      - Frank (Fangzheng) Xu
+      - Yufan Song
+      - Boxuan Li
+      - Yuxuan Tang
+      - Kritanjali Jain
+      - Mengxue Bao
+      - Zora Wang
+      - Xuhui Zhou
+      - Zhitong Guo
+      - Murong Cao
+      - Mingyang Yang
+      - Hao Yang Lu
+      - Amaad Martin
+      - Zhe Su
+      - Leander Maben
+      - Raj Mehta
+      - Wayne Chi
+      - Lawrence Jang
+      - Yiqing Xie
+      - Shuyan Zhou
+      - Graham Neubig
+    published: 2025-01-01
+    venue: Advances in Neural Information Processing Systems 38
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.52202/085713-0315
+    pdf_url: null
+    doi: 10.52202/085713-0315
+    code_url: null
+    domain: terminal
+    subdomain: workplace-agent-baseline
+    sharbh_components:
+      - srx-pty
+      - srx-term
+    target_artifacts:
+      - specs/pty.md
+      - adr/0005-vt.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "TheAgentCompany builds a self-contained software workplace sandbox to test LLM agents across web navigation, program execution, and coworker chat."
+    claims:
+      - id: C1
+        claim: Top baseline LLM agents autonomously solve roughly 24% to 30% of multi-step workplace tasks that combine terminal execution and collaboration.
+        evidence: Controlled benchmark runs compare closed-API and open-weights agent stacks across end-to-end tasks inside self-hosted company services.
+        sharbh_implication: Use the 24%-30% autonomous completion range as a realistic baseline ceiling when specs/pty.md tracks long-horizon agent runs.
+        target_artifact: specs/pty.md
+    limitations: Simulated coworker messages and self-hosted enterprise apps simplify unpredictable human edge cases in production teams.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1016/j.comnet.2026.112722
+    pinned_id: 10.1016/j.comnet.2026.112722
+    channel: doi
+    title: "Last-mile queueing and HTTP/3 performance: A large-scale empirical evaluation on real access networks"
+    authors:
+      - Astrit Krasniqi
+      - Shahram Salekzamankhani
+      - Bal Virdee
+    published: 2026-10-01
+    venue: Computer Networks
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1016/j.comnet.2026.112722
+    pdf_url: null
+    doi: 10.1016/j.comnet.2026.112722
+    code_url: null
+    domain: transport
+    subdomain: http3-last-mile-baseline
+    sharbh_components:
+      - srx-proto
+      - srx-relay
+      - iroh
+    target_artifacts:
+      - specs/proto.md
+      - adr/0006-transport.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This measurement study evaluates HTTP/3 and HTTP/2 over real Wi-Fi, Ethernet, and consumer SOHO routers under idle and congested uplinks."
+    claims:
+      - id: C1
+        claim: "HTTP/3 matches HTTP/2 median latency on clean links, yet suffers higher tail latency and timeouts when bulk TCP uploads share the queue."
+        evidence: Physical access-network trials measure 95th and 99th percentile tail delays under mixed TCP/UDP queues versus QUIC-only contention.
+        sharbh_implication: Track tail latency under concurrent TCP uplink load as a transport baseline in specs/proto.md and srx-relay tests.
+        target_artifact: specs/proto.md
+    limitations: Consumer SOHO router queue disciplines vary by vendor firmware and do not cover datacenter backbone links.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3832783.3834503
+    pinned_id: 10.1145/3832783.3834503
+    channel: doi
+    title: "KVerus: Scalable and Resilient Formal Verification Proof Generation for Rust Code"
+    authors:
+      - Yuwei Liu
+      - Xinyi Wan
+      - Yanhao Wang
+      - Minghua Wang
+      - Lin Huang
+      - Tao Wei
+    published: 2026-10-07
+    venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832783.3834503
+    pdf_url: null
+    doi: 10.1145/3832783.3834503
+    code_url: null
+    domain: verification
+    subdomain: rust-verus-proof-baseline
+    sharbh_components:
+      - srx-verify
+      - Verus
+      - cvc5
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: KVerus pairs a typed cross-file dependency graph with lemma retrieval and error-driven Verus refinement to scale Rust proof automation.
+    claims:
+      - id: C1
+        claim: Structured cross-file dependency graphs and verifier-error loops raise repository-level Rust proof success above multi-round prompt baselines.
+        evidence: Case studies on the CortenMM module of the Asterinas Rust OS kernel produced verifier-pass patches and reusable upstream lemmas.
+        sharbh_implication: "Index trait, struct, and lemma dependency edges as a baseline input for srx-verify Verus proof loops."
+        target_artifact: specs/verify.md
+    limitations: Automated proof synthesis still relies on accurate manual specifications and bounded solver budgets.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1109/icassp55912.2026.11463576
+    pinned_id: 10.1109/icassp55912.2026.11463576
+    channel: doi
+    title: "Full-Duplex-Bench v1.5: Evaluating Overlap Handling for Full-Duplex Speech Models"
+    authors:
+      - Guan-Ting Lin
+      - Shih-Yun Shan Kuan
+      - Qirui Wang
+      - Jiachen Lian
+      - Tingle Li
+      - Shinji Watanabe
+      - Hung-Yi Lee
+    published: 2026-05-03
+    venue: "ICASSP 2026 - 2026 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/icassp55912.2026.11463576
+    pdf_url: null
+    doi: 10.1109/icassp55912.2026.11463576
+    code_url: null
+    domain: voice
+    subdomain: overlap-handling-baseline
+    sharbh_components:
+      - srx-voice
+      - srx-onnx
+    target_artifacts:
+      - specs/collab.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "Full-Duplex-Bench v1.5 evaluates full-duplex speech models across user interruptions, backchannels, side conversations, and ambient speech."
+    claims:
+      - id: C1
+        claim: Current full-duplex voice models split into repair-first rapid yield or continuity-first flow strategies with distinct stop and response latency profiles.
+        evidence: "Automated overlap tests score categorical actions, stop latency, response latency, and prosodic quality across commercial and open-source models."
+        sharbh_implication: Record stop latency and addressee discrimination across all four overlap classes inside srx-voice baseline evaluations.
+        target_artifact: specs/collab.md
+    limitations: "Simulated overlap mixes cannot fully reproduce room acoustics, device echo cancellation, or spontaneous multi-party barge-in."
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-29
