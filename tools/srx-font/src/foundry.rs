@@ -33,28 +33,28 @@ const SHORT_LOCA_MAX_BYTES: usize = 131_070;
 /// Combined SPDX expression for patched foundry outputs (Roboto v2.138 + Go Mono + Sharbh).
 pub const FOUNDRY_SPDX: &str = "Apache-2.0 AND BSD-3-Clause";
 
-/// Foundry `unicode-range` for `Sharbh Nerd Font` Regular `Latin` (Roboto + IAST + Box + status).
+/// Foundry `unicode-range` for `Sharbh Nerd Font` Regular `Latin` (Roboto + IAST + math + Box + status).
 pub const FOUNDRY_SANS_LATIN_REGULAR_RANGE: &str =
-    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2500-259F, U+2610-27F3";
+    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
 
 /// Foundry `unicode-range` for `Sharbh Nerd Font` non-Regular `Latin` (100% native Roboto).
 pub const FOUNDRY_SANS_LATIN_CORE_RANGE: &str =
-    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195";
+    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
 
-/// Foundry `unicode-range` for `Sharbh Mono Nerd Font` Regular `Latin` (Go Mono + Box + status).
+/// Foundry `unicode-range` for `Sharbh Mono Nerd Font` Regular `Latin` (Go Mono + math + Box + status).
 pub const FOUNDRY_MONO_LATIN_REGULAR_RANGE: &str =
-    "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2500-259F, U+2610-27F3";
+    "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
 
 /// Foundry `unicode-range` for `Sharbh Mono Nerd Font` non-Regular `Latin` (100% native Go Mono).
 pub const FOUNDRY_MONO_LATIN_CORE_RANGE: &str =
-    "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195";
+    "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
 
 /// Backwards-compatible alias for [`FOUNDRY_SANS_LATIN_REGULAR_RANGE`].
 pub const FOUNDRY_LATIN_UNICODE_RANGE: &str = FOUNDRY_SANS_LATIN_REGULAR_RANGE;
 
 /// Foundry `unicode-range` for `Scripts` slices (Greek + Devanagari + blackboard/math operators).
 pub const FOUNDRY_SCRIPTS_UNICODE_RANGE: &str =
-    "U+0391-03C9, U+0900-097F, U+2102, U+2115, U+211A, U+211D, U+2124, U+2200-22FF";
+    "U+0391-03C9, U+0900-097F, U+2102, U+2115, U+211A, U+211D, U+2124, U+2200-2211, U+2213-2247, U+2249-225F, U+2261-2263, U+2266-22FF";
 
 /// One pinned permissive upstream foundry font asset verified by SHA-256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,6 +309,10 @@ fn sans_latin_core_codepoints() -> BTreeSet<u32> {
         (0x2013, 0x2026),
         (0x20AC, 0x20AC),
         (0x2190, 0x2195),
+        (0x2212, 0x2212),
+        (0x2248, 0x2248),
+        (0x2260, 0x2260),
+        (0x2264, 0x2265),
     ])
 }
 
@@ -328,6 +332,10 @@ fn mono_latin_core_codepoints() -> BTreeSet<u32> {
         (0x2013, 0x2026),
         (0x20AC, 0x20AC),
         (0x2190, 0x2195),
+        (0x2212, 0x2212),
+        (0x2248, 0x2248),
+        (0x2260, 0x2260),
+        (0x2264, 0x2265),
     ])
 }
 

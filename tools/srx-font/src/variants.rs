@@ -1698,7 +1698,8 @@ fn build_web_subset_inner(
                     || g.codepoints.iter().any(|&cp| {
                         (0x0391..=0x03C9).contains(&cp)
                             || matches!(cp, 0x2102 | 0x2115 | 0x211A | 0x211D | 0x2124)
-                            || (0x2200..=0x22FF).contains(&cp)
+                            || ((0x2200..=0x22FF).contains(&cp)
+                                && !matches!(cp, 0x2212 | 0x2248 | 0x2260 | 0x2264 | 0x2265))
                     });
                 if keep {
                     push_base_or_mark(g, &mut glyphs, &mut cp_to_gid, &mut gdef_classes);

@@ -285,3 +285,26 @@ fn foundry_mono_emits_gsub_coding_ligatures_and_sans_has_box_drawing() -> Result
     assert!(audit.gsub_features.iter().any(|f| f == "liga"));
     Ok(())
 }
+
+#[test]
+fn foundry_latin_owns_common_math_operators_without_scripts_overlap() {
+    for range in [
+        srx_font::FOUNDRY_SANS_LATIN_REGULAR_RANGE,
+        srx_font::FOUNDRY_SANS_LATIN_CORE_RANGE,
+        srx_font::FOUNDRY_MONO_LATIN_REGULAR_RANGE,
+        srx_font::FOUNDRY_MONO_LATIN_CORE_RANGE,
+    ] {
+        assert!(
+            range.contains("U+2212, U+2248, U+2260, U+2264-2265"),
+            "missing common math operators in {range}"
+        );
+    }
+    let scripts = srx_font::FOUNDRY_SCRIPTS_UNICODE_RANGE;
+    for excluded in ["U+2200-22FF", "U+2212", "U+2248", "U+2260", "U+2264", "U+2265"] {
+        assert!(
+            !scripts.contains(excluded),
+            "FOUNDRY_SCRIPTS_UNICODE_RANGE must exclude {excluded}: {scripts}"
+        );
+    }
+    assert!(scripts.contains("U+2200-2211, U+2213-2247, U+2249-225F, U+2261-2263, U+2266-22FF"));
+}
