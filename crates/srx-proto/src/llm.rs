@@ -842,6 +842,160 @@ pub struct LlmPoolHydrateResp {
     pub quotas: Vec<QuotaWindowStatusDto>,
 }
 
+/// Formats a positive nanosecond delta into a compact human-readable duration.
+#[must_use]
+pub fn format_quota_duration_remaining(target_ns: i64, now_ns: i64) -> Option<String> {
+    let delta_ns = target_ns.checked_sub(now_ns)?;
+    if delta_ns <= 0 {
+        return None;
+    }
+    let total_secs = (delta_ns / 1_000_000_000).max(1);
+    let days = total_secs / 86_400;
+    let hours = (total_secs % 86_400) / 3_600;
+    let mins = (total_secs % 3_600) / 60;
+    let secs = total_secs % 60;
+    if days > 0 {
+        Some(format!("{days}d {hours}h"))
+    } else if hours > 0 {
+        Some(format!("{hours}h {mins}m"))
+    } else if mins > 0 {
+        Some(format!("{mins}m {secs}s"))
+    } else {
+        Some(format!("{secs}s"))
+    }
+}
+
+/// Returns `true` when a quota window has zero remaining capacity and has not yet reset.
+#[must_use]
+pub fn is_quota_window_actively_exhausted(w: &QuotaWindowStatusDto, now_ns: i64) -> bool {
+    if w.reset_at_ns.is_some_and(|reset| reset <= now_ns) {
+        return false;
+    }
+    matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0)
+        || matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0)
+}
+
+/// Builds a canonical exhaustion summary when no credential pool account is currently available.
+///
+/// Accounts match windows strictly by `(account_fp, provider)`. Expired zero-remaining windows
+/// (`reset_at_ns <= now_ns`) do not trigger exhaustion, healthy accounts with future cooldowns
+/// count as `cooldown`, and manual-only accounts (`quarantined`, `reauth_required`,
+/// `auth_expired`, `draining`) do not contribute misleading reset ETAs.
+#[must_use]
+pub fn format_pool_exhaustion_summary(
+    pool: &PoolStatusResp,
+    summary: Option<&QuotaSummaryResp>,
+    now_ns: i64,
+) -> Option<String> {
+    if pool.accounts.is_empty() {
+        return None;
+    }
+    let mut quarantined = 0usize;
+    let mut cooldown = 0usize;
+    let mut reauth = 0usize;
+    let mut draining = 0usize;
+    let mut exhausted = 0usize;
+    let mut earliest_ns: Option<i64> = None;
+
+    for acct in &pool.accounts {
+        let acct_windows: Vec<_> = summary
+            .map(|s| {
+                s.windows
+                    .iter()
+                    .filter(|w| w.account_fp == acct.account_fp && w.provider == acct.provider)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let any_window_exhausted = acct_windows
+            .iter()
+            .any(|w| is_quota_window_actively_exhausted(w, now_ns));
+        let in_future_cooldown = acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns);
+
+        if matches!(acct.status.as_str(), "active" | "healthy")
+            && !acct.draining
+            && !any_window_exhausted
+            && !in_future_cooldown
+        {
+            return None;
+        }
+        let manual_only = match acct.status.as_str() {
+            "quarantined" => {
+                quarantined += 1;
+                true
+            }
+            "reauth_required" | "auth_expired" => {
+                reauth += 1;
+                true
+            }
+            "cooldown" => {
+                cooldown += 1;
+                false
+            }
+            _ if in_future_cooldown => {
+                cooldown += 1;
+                false
+            }
+            _ if acct.draining => {
+                draining += 1;
+                true
+            }
+            _ => {
+                exhausted += 1;
+                false
+            }
+        };
+        if !manual_only {
+            let mut acct_recovery_ns: Option<i64> = None;
+            if let Some(cd) = acct.cooldown_until_ns
+                && cd > now_ns
+            {
+                acct_recovery_ns = Some(acct_recovery_ns.map_or(cd, |cur| cur.max(cd)));
+            }
+            for w in &acct_windows {
+                if is_quota_window_actively_exhausted(w, now_ns)
+                    && let Some(reset) = w.reset_at_ns
+                    && reset > now_ns
+                {
+                    acct_recovery_ns = Some(acct_recovery_ns.map_or(reset, |cur| cur.max(reset)));
+                }
+            }
+            if let Some(rec) = acct_recovery_ns {
+                earliest_ns = Some(earliest_ns.map_or(rec, |cur| cur.min(rec)));
+            }
+        }
+    }
+
+    let mut parts = Vec::new();
+    if cooldown > 0 {
+        parts.push(format!("{cooldown} cooldown"));
+    }
+    if quarantined > 0 {
+        parts.push(format!("{quarantined} quarantined"));
+    }
+    if reauth > 0 {
+        parts.push(format!("{reauth} re-auth"));
+    }
+    if draining > 0 {
+        parts.push(format!("{draining} draining"));
+    }
+    if exhausted > 0 {
+        parts.push(format!("{exhausted} exhausted"));
+    }
+    let breakdown = if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join(", "))
+    };
+    let eta_suffix = earliest_ns
+        .and_then(|t| format_quota_duration_remaining(t, now_ns))
+        .map(|eta| format!(" · earliest reset in {eta}"))
+        .unwrap_or_default();
+    Some(format!(
+        "All {} accounts unavailable{breakdown}{eta_suffix}",
+        pool.accounts.len()
+    ))
+}
+
 #[cfg(test)]
 mod quota_pool_tests {
     use super::*;
@@ -925,6 +1079,229 @@ mod llm_label_tests {
         assert_eq!(
             scrub_handle_label("-----BEGIN PRIVATE KEY-----", id),
             expected
+        );
+    }
+}
+
+#[cfg(test)]
+mod pool_exhaustion_tests {
+    use super::*;
+
+    fn mk_acct(
+        fp: &str,
+        provider: &str,
+        status: &str,
+        draining: bool,
+        cooldown_until_ns: Option<i64>,
+    ) -> PoolAccountStatusDto {
+        PoolAccountStatusDto {
+            account_fp: fp.into(),
+            provider: provider.into(),
+            handle_label: "work".into(),
+            auth_kind: "oauth".into(),
+            trust_ring: "org_zdr".into(),
+            status: status.into(),
+            draining,
+            reason_code: None,
+            consecutive_faults: 0,
+            weight: 100,
+            token_epoch: 1,
+            cooldown_until_ns,
+            updated_ns: 1_000,
+        }
+    }
+
+    fn mk_win(
+        fp: &str,
+        provider: &str,
+        rem_req: Option<u64>,
+        lim_req: Option<u64>,
+        reset_at_ns: Option<i64>,
+    ) -> QuotaWindowStatusDto {
+        QuotaWindowStatusDto {
+            account_fp: fp.into(),
+            provider: provider.into(),
+            handle_label: "work".into(),
+            window_kind: "rolling_5h".into(),
+            billing_class: "quota_pack".into(),
+            trust_ring: "org_zdr".into(),
+            source: "official_header".into(),
+            draining: false,
+            limit_requests: lim_req,
+            remaining_requests: rem_req,
+            limit_tokens: None,
+            remaining_tokens: None,
+            reset_at_ns,
+            staleness_ms: 0,
+            updated_ns: 1_000,
+        }
+    }
+
+    #[test]
+    fn pool_exhaustion_duration_boundaries() {
+        let now_ns = 1_000_000_000i64;
+        assert_eq!(format_quota_duration_remaining(now_ns, now_ns), None);
+        assert_eq!(format_quota_duration_remaining(now_ns - 1, now_ns), None);
+        assert_eq!(
+            format_quota_duration_remaining(now_ns + 45_000_000_000, now_ns).as_deref(),
+            Some("45s")
+        );
+        assert_eq!(
+            format_quota_duration_remaining(now_ns + 252_000_000_000, now_ns).as_deref(),
+            Some("4m 12s")
+        );
+        assert_eq!(
+            format_quota_duration_remaining(now_ns + 8_100_000_000_000, now_ns).as_deref(),
+            Some("2h 15m")
+        );
+        assert_eq!(
+            format_quota_duration_remaining(now_ns + 273_600_000_000_000, now_ns).as_deref(),
+            Some("3d 4h")
+        );
+    }
+
+    #[test]
+    fn pool_exhaustion_expired_reset_manual_only_and_eta_folding() {
+        let now_ns = 1_000_000_000i64;
+        let sec = 1_000_000_000i64;
+
+        // Window helper: expired reset clears exhaustion; None/future stays exhausted; non-zero is not.
+        assert!(!is_quota_window_actively_exhausted(
+            &mk_win("fp1", "openai", Some(0), Some(100), Some(now_ns)),
+            now_ns
+        ));
+        assert!(is_quota_window_actively_exhausted(
+            &mk_win("fp1", "openai", Some(0), Some(100), None),
+            now_ns
+        ));
+        assert!(is_quota_window_actively_exhausted(
+            &mk_win("fp1", "openai", Some(0), Some(100), Some(now_ns + sec)),
+            now_ns
+        ));
+        assert!(!is_quota_window_actively_exhausted(
+            &mk_win("fp1", "openai", Some(1), Some(100), Some(now_ns + sec)),
+            now_ns
+        ));
+
+        // Expired reset clears exhaustion for an active account.
+        let healthy_pool = PoolStatusResp {
+            quota_revision: 1,
+            accounts: alloc::vec![mk_acct("fp1", "openai", "active", false, None)],
+        };
+        let expired_sum = QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: Some("openai".into()),
+            active_account_fp: Some("fp1".into()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: alloc::vec![mk_win("fp1", "openai", Some(0), Some(100), Some(now_ns))],
+        };
+        assert_eq!(
+            format_pool_exhaustion_summary(&healthy_pool, Some(&expired_sum), now_ns),
+            None
+        );
+
+        // Manual-only statuses omit "earliest reset in" even with future window resets.
+        for (status, draining, expected_label) in [
+            ("quarantined", false, "1 quarantined"),
+            ("reauth_required", false, "1 re-auth"),
+            ("auth_expired", false, "1 re-auth"),
+            ("healthy", true, "1 draining"),
+        ] {
+            let pool = PoolStatusResp {
+                quota_revision: 2,
+                accounts: alloc::vec![mk_acct("fp1", "openai", status, draining, None)],
+            };
+            let sum = QuotaSummaryResp {
+                quota_revision: 2,
+                active_provider: Some("openai".into()),
+                active_account_fp: Some("fp1".into()),
+                quarantined_accounts: 0,
+                draining_accounts: 0,
+                windows: alloc::vec![mk_win(
+                    "fp1",
+                    "openai",
+                    Some(0),
+                    Some(100),
+                    Some(now_ns + 60 * sec),
+                )],
+            };
+            let text = format_pool_exhaustion_summary(&pool, Some(&sum), now_ns)
+                .unwrap_or_else(|| panic!("expected summary for {status}/{draining}"));
+            assert!(text.contains(expected_label), "got: {text}");
+            assert!(!text.contains("earliest reset in"), "got: {text}");
+        }
+
+        // Per-account max (cooldown +10m vs window +2h => 2h) folded with cross-account min (+15m => 15m 0s).
+        let two_pool = PoolStatusResp {
+            quota_revision: 3,
+            accounts: alloc::vec![
+                mk_acct("fp1", "openai", "cooldown", false, Some(now_ns + 600 * sec)),
+                mk_acct("fp2", "openai", "cooldown", false, Some(now_ns + 900 * sec)),
+            ],
+        };
+        let two_sum = QuotaSummaryResp {
+            quota_revision: 3,
+            active_provider: Some("openai".into()),
+            active_account_fp: Some("fp1".into()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: alloc::vec![mk_win(
+                "fp1",
+                "openai",
+                Some(0),
+                Some(100),
+                Some(now_ns + 7200 * sec),
+            )],
+        };
+        let single_max = format_pool_exhaustion_summary(
+            &PoolStatusResp {
+                quota_revision: 3,
+                accounts: alloc::vec![two_pool.accounts[0].clone()],
+            },
+            Some(&two_sum),
+            now_ns,
+        )
+        .unwrap_or_else(|| panic!("expected single-account summary"));
+        assert!(single_max.contains("earliest reset in 2h 0m"), "got: {single_max}");
+        let pooled_min = format_pool_exhaustion_summary(&two_pool, Some(&two_sum), now_ns)
+            .unwrap_or_else(|| panic!("expected two-account summary"));
+        assert!(pooled_min.contains("earliest reset in 15m 0s"), "got: {pooled_min}");
+
+        // Healthy account with future cooldown counts as 1 cooldown.
+        let future_cd_pool = PoolStatusResp {
+            quota_revision: 4,
+            accounts: alloc::vec![mk_acct(
+                "fp1",
+                "openai",
+                "healthy",
+                false,
+                Some(now_ns + 300 * sec),
+            )],
+        };
+        let future_cd = format_pool_exhaustion_summary(&future_cd_pool, None, now_ns)
+            .unwrap_or_else(|| panic!("expected future cooldown summary"));
+        assert!(future_cd.contains("1 cooldown"), "got: {future_cd}");
+        assert!(future_cd.contains("earliest reset in 5m 0s"), "got: {future_cd}");
+
+        // Cross-provider isolation: exhausted window on ("anthropic", fp1) does not exhaust ("openai", fp1).
+        let cross_sum = QuotaSummaryResp {
+            quota_revision: 5,
+            active_provider: Some("openai".into()),
+            active_account_fp: Some("fp1".into()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: alloc::vec![mk_win(
+                "fp1",
+                "anthropic",
+                Some(0),
+                Some(100),
+                Some(now_ns + 600 * sec),
+            )],
+        };
+        assert_eq!(
+            format_pool_exhaustion_summary(&healthy_pool, Some(&cross_sum), now_ns),
+            None
         );
     }
 }
