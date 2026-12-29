@@ -48,3 +48,5 @@ kata: 23-touchdown-envelope-guard|developer|beginner|rustc_test|main.rs|validate
 hint: 23-touchdown-envelope-guard|Check on_pad && vx_cms.abs() <= 120 && (-220..=0).contains(&vy_cms) && tilt_mdeg.abs() <= 15_000.
 kata: 24-viper-segment-split|developer|beginner|rustc_test|main.rs|splits_viper_chain_conserving_length|Split Viper Segment Chain|Return Some((front_len, back_len)) when hit_idx < len so front + back + 1 == len, else None.
 hint: 24-viper-segment-split|Guard hit_idx >= len with None, then return Some((hit_idx, len - hit_idx - 1)).
+kata: 25-ring-lane-wrap|developer|beginner|rustc_test|main.rs|wraps_ring_lane_indices_fail_closed|Wrap Ring Lane Indices|Return None if lanes == 0 or lane >= lanes, else wrap lane + delta using rem_euclid.
+hint: 25-ring-lane-wrap|Use ((lane as i64 + i64::from(delta)).rem_euclid(lanes as i64)) as usize after bounds check.

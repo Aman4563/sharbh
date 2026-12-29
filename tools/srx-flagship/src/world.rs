@@ -4,7 +4,8 @@ use crate::core::sim::{
     BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator,
     GolfMutator, HockeyMutator, HopMutator, InvadeMutator, LanderMutator, Match3Mutator,
     MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator, RollMutator,
-    RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator, WorldPack,
+    RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator,
+    VortexMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -108,6 +109,10 @@ impl WorldPack for SharbhWorld {
         "CYBER VIPER"
     }
 
+    fn vortex_title(self) -> &'static str {
+        "CYBER VORTEX"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -202,6 +207,10 @@ impl WorldPack for SharbhWorld {
 
     fn viper_mutator(self) -> ViperMutator {
         ViperMutator::CedarSweep
+    }
+
+    fn vortex_mutator(self) -> VortexMutator {
+        VortexMutator::CedarZapper
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -369,6 +378,10 @@ impl WorldPack for SharbhWorld {
 
     fn viper_caption_start(self) -> &'static str {
         "Mouse or WASD/Arrows move turret, Space/click fires, B activates Cedar Sweep."
+    }
+
+    fn vortex_caption_start(self) -> &'static str {
+        "A/D or mouse orbits rim, Space/click fires, B triggers Cedar Zapper."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
