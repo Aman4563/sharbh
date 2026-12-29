@@ -367,6 +367,9 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `e21133c6b` | Added and wired M3b Batch 8 `HotkeyRecorder`, `RatingControl`, `TimeInput`, `MetricBarChart`, and `NotificationCenter` presenters in `srx-tui`. |
 | `Tantrh/sharbh` | `6b46ffb5c` | Added and wired zero-JS M3b Batch 8 HTML presenters across eval gate, workbench, and OpenCode hub views in `srx-web`. |
 | `Tantrh/sharbh` | `acdd3c098` | Added and wired M3b Batch 8 serializable companion widget snapshots in `srx-mobile` with frozen C-ABI intact. |
+| `Tantrh/sharbh` | `7c2aa8a34` | Added and wired M3b Batch 9 `AvatarBadge`, `PinCodeInput`, `SkeletonPlaceholder`, `FileDropZone`, and `MarkdownViewer` presenters in `srx-tui`. |
+| `Tantrh/sharbh` | `a7f5367e4` | Added and wired zero-JS M3b Batch 9 HTML presenters for `AvatarBadge`, `PinCodeInput`, `SkeletonPlaceholder`, `FileDropZone`, and `MarkdownViewer` in `srx-web`. |
+| `Tantrh/sharbh` | `8e90f0994` | Added and wired M3b Batch 9 `AvatarBadge`, `PinCodeInput`, `SkeletonPlaceholder`, `FileDropZone`, and `MarkdownViewer` snapshots in `srx-mobile` with frozen C-ABI intact. |
 
 ---
 
