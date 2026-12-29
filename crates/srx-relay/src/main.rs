@@ -14,10 +14,11 @@ use srx_relay::{
     validate_preview_base_domain, validate_webtransport_handshake,
 };
 use std::env;
-use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::{Component, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
@@ -35,7 +36,7 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-relay serve [--config <path>] [--preview-zone <base_domain>] [--preview-route <sni>=<host:port>]... [--dry-run]"
+        "  srx-relay serve [--config <path>] [--preview-zone <base_domain>] [--preview-route <sni>=<host:port>]... [--preview-state-dir <path>] [--preview-backend-ip <ip>] [--dry-run]"
     );
     println!(
         "  srx-relay bridge [--egress airgap|lan|relay] [--listen 127.0.0.1:7841] [--allow-lan] [--state-dir <path>] [--relay-upstream <host:port>] [--http-proxy <addr> | --socks5-proxy <addr>] [--dry-run]"
@@ -74,6 +75,8 @@ enum RelayCommand {
         config_path: Option<PathBuf>,
         preview_zone: Option<String>,
         preview_routes: Vec<(String, SocketAddr)>,
+        preview_state_dir: Option<PathBuf>,
+        preview_backend_ip: IpAddr,
         dry_run: bool,
     },
     H3Check {
@@ -282,6 +285,8 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
     let mut config_path = None;
     let mut preview_zone: Option<String> = None;
     let mut preview_routes: Vec<(String, SocketAddr)> = Vec::new();
+    let mut preview_state_dir: Option<PathBuf> = None;
+    let mut preview_backend_ip: Option<IpAddr> = None;
     let mut dry_run = false;
     let mut i = 0usize;
     while i < rest.len() {
@@ -370,6 +375,39 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
                 }
                 preview_routes.push((sni_lower, target));
             }
+            "--preview-state-dir" => {
+                if preview_state_dir.is_some() {
+                    return Err(CliParseError::new("duplicate flag --preview-state-dir"));
+                }
+                let raw = next_flag_value(rest, &mut i, "--preview-state-dir")
+                    .map_err(CliParseError::new)?;
+                let path = PathBuf::from(&raw);
+                if raw.is_empty()
+                    || raw != raw.trim()
+                    || raw.starts_with('-')
+                    || path
+                        .components()
+                        .any(|c| matches!(c, Component::ParentDir))
+                    || raw.chars().any(srx_proto::is_invisible_or_control)
+                {
+                    return Err(CliParseError::new("invalid --preview-state-dir path"));
+                }
+                preview_state_dir = Some(path);
+            }
+            "--preview-backend-ip" => {
+                if preview_backend_ip.is_some() {
+                    return Err(CliParseError::new("duplicate flag --preview-backend-ip"));
+                }
+                let raw = next_flag_value(rest, &mut i, "--preview-backend-ip")
+                    .map_err(CliParseError::new)?;
+                let ip = raw.parse::<IpAddr>().map_err(|_| {
+                    CliParseError::new(format!(
+                        "invalid --preview-backend-ip '{}'",
+                        sanitize_cli_err_token(&raw)
+                    ))
+                })?;
+                preview_backend_ip = Some(ip);
+            }
             "--dry-run" => dry_run = true,
             other => {
                 return Err(CliParseError::new(format!(
@@ -380,9 +418,11 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
         i += 1;
     }
 
-    if !preview_routes.is_empty() && preview_zone.is_none() {
+    if (!preview_routes.is_empty() || preview_state_dir.is_some() || preview_backend_ip.is_some())
+        && preview_zone.is_none()
+    {
         return Err(CliParseError::new(
-            "--preview-route requires --preview-zone <base_domain>",
+            "--preview-route, --preview-state-dir, and --preview-backend-ip require --preview-zone <base_domain>",
         ));
     }
 
@@ -390,6 +430,8 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
         config_path,
         preview_zone,
         preview_routes,
+        preview_state_dir,
+        preview_backend_ip: preview_backend_ip.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
         dry_run,
     })
 }
@@ -606,6 +648,8 @@ async fn main() -> ExitCode {
             config_path,
             preview_zone,
             preview_routes,
+            preview_state_dir,
+            preview_backend_ip,
             dry_run,
         } => {
             let config = match config_path {
@@ -636,15 +680,35 @@ async fn main() -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 }
+                if let Some(ref dir) = preview_state_dir {
+                    let now_ns = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .ok()
+                        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+                        .unwrap_or(0);
+                    if let Err(e) = server
+                        .load_wildcard_preview_routes_from_state_dir(
+                            dir,
+                            zone,
+                            preview_backend_ip,
+                            now_ns,
+                        )
+                        .await
+                    {
+                        eprintln!("error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
             }
 
             if dry_run {
+                let route_count = server.route_count().await;
                 println!(
                     "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={}",
                     config.listen_addr,
                     config.max_client_hello_bytes,
                     config.handshake_timeout_ms,
-                    preview_routes.len()
+                    route_count
                 );
                 return ExitCode::SUCCESS;
             }

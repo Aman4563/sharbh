@@ -64,9 +64,10 @@ pub use push::{
     seal_push_box, seal_push_box_x25519, split_webhook_chunks, verify_push_box_envelope,
 };
 pub use sni::{
-    BlindTlsRelayServer, MAX_SNI_ROUTES, build_test_client_hello, build_test_pqc_client_hello,
-    is_valid_opaque_preview_sni, parse_client_hello_sni, validate_preview_base_domain,
-    validate_sni_hostname,
+    BlindTlsRelayServer, MAX_LOADED_PREVIEW_ROUTES, MAX_PREVIEW_LEASES_STATE_BYTES, MAX_SNI_ROUTES,
+    PREVIEW_LEASES_STATE_FILE, build_test_client_hello, build_test_pqc_client_hello,
+    is_valid_opaque_preview_sni, load_preview_routes_from_state_dir, parse_client_hello_sni,
+    validate_preview_base_domain, validate_sni_hostname,
 };
 
 /// Typed errors emitted by `srx-relay` (`specs/collab.md` Section 6.2).

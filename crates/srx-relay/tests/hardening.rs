@@ -1056,3 +1056,240 @@ fn cli_serve_dry_run_validates_ff003_wildcard_preview_routes() {
         "stderr leaked BiDi: {bidi_err}"
     );
 }
+
+fn sample_ff003_state_json(active_port: u16, now_ns: i64) -> serde_json::Value {
+    let active_label = "f-0123456789abcdef01234567";
+    let active_fqdn = format!("{active_label}.preview.example.com");
+    let expired_label = "f-abcdef0123456789abcdef01";
+    let expired_fqdn = format!("{expired_label}.preview.example.com");
+    let other_label = "f-111122223333444455556666";
+    let other_fqdn = format!("{other_label}.other.example.org");
+    serde_json::json!({
+        "schema_version": 1,
+        "leases": {
+            active_fqdn.clone(): {
+                "forward_uuid_hex": "0123456789abcdef0123456789abcdef",
+                "host_id": "devbox-1",
+                "local_port": active_port,
+                "opaque_label": active_label,
+                "fqdn": active_fqdn,
+                "https_origin": format!("https://{active_label}.preview.example.com"),
+                "cookie_token_sha256_hex": "a".repeat(64),
+                "created_ns": now_ns - 1_000_000_000,
+                "expires_ns": now_ns + 60_000_000_000,
+            },
+            expired_fqdn.clone(): {
+                "forward_uuid_hex": "abcdef0123456789abcdef0123456789",
+                "host_id": "devbox-1",
+                "local_port": 8081,
+                "opaque_label": expired_label,
+                "fqdn": expired_fqdn,
+                "https_origin": format!("https://{expired_label}.preview.example.com"),
+                "cookie_token_sha256_hex": "b".repeat(64),
+                "created_ns": now_ns - 60_000_000_000,
+                "expires_ns": now_ns - 1_000_000_000,
+            },
+            other_fqdn.clone(): {
+                "forward_uuid_hex": "11112222333344445555666677778888",
+                "host_id": "devbox-2",
+                "local_port": 8082,
+                "opaque_label": other_label,
+                "fqdn": other_fqdn,
+                "https_origin": format!("https://{other_label}.other.example.org"),
+                "cookie_token_sha256_hex": "c".repeat(64),
+                "created_ns": now_ns - 1_000_000_000,
+                "expires_ns": now_ns + 60_000_000_000,
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn ff003_state_dir_loads_active_leases_and_forwards_live_blind_tls()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_relay::{PREVIEW_LEASES_STATE_FILE, build_test_client_hello};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    let now_ns = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos())
+        .unwrap_or(1_700_000_000_000_000_000);
+    let backend = TcpListener::bind("127.0.0.1:0").await?;
+    let backend_port = backend.local_addr()?.port();
+    let backend_task = tokio::spawn(async move {
+        let (mut sock, _) = backend.accept().await?;
+        let mut buf = [0u8; 4096];
+        let n = sock.read(&mut buf).await?;
+        sock.write_all(&buf[..n]).await?;
+        Ok::<Vec<u8>, std::io::Error>(buf[..n].to_vec())
+    });
+
+    let dir = std::env::temp_dir().join(format!(
+        "srx-relay-ff003-{}-{}",
+        std::process::id(),
+        now_ns
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let state_path = dir.join(PREVIEW_LEASES_STATE_FILE);
+    std::fs::write(
+        &state_path,
+        serde_json::to_vec(&sample_ff003_state_json(backend_port, now_ns))?,
+    )?;
+
+    let server = BlindTlsRelayServer::new(RelayConfig::default())?;
+    let loaded = server
+        .load_wildcard_preview_routes_from_state_dir(
+            &dir,
+            "preview.example.com",
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            now_ns,
+        )
+        .await?;
+    assert_eq!(loaded, 1, "expected only 1 active zone-matched lease");
+
+    // Live blind-TLS forwarding check for the active lease.
+    let relay_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let relay_addr = relay_listener.local_addr()?;
+    let srv_clone = server.clone();
+    let relay_task = tokio::spawn(async move {
+        let (inbound, _) = relay_listener
+            .accept()
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        srv_clone.handle_stream(inbound).await
+    });
+
+    let mut hello = build_test_client_hello("f-0123456789abcdef01234567.preview.example.com");
+    let marker = b"blind-tls-ciphertext-marker";
+    hello.extend_from_slice(marker);
+    let mut client = TcpStream::connect(relay_addr).await?;
+    client.write_all(&hello).await?;
+    client.shutdown().await?;
+
+    let mut echoed = Vec::new();
+    client.read_to_end(&mut echoed).await?;
+    assert_eq!(echoed, hello, "relay altered forwarded blind-TLS bytes");
+    let backend_seen = backend_task.await??;
+    assert_eq!(backend_seen, hello);
+    relay_task.await??;
+
+    // Forbidden backend IP fails closed.
+    assert!(
+        server
+            .load_wildcard_preview_routes_from_state_dir(
+                &dir,
+                "preview.example.com",
+                IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
+                now_ns,
+            )
+            .await
+            .is_err()
+    );
+
+    // Parent traversal fails closed.
+    let traversal = dir.join("..").join("escape");
+    assert!(
+        server
+            .load_wildcard_preview_routes_from_state_dir(
+                &traversal,
+                "preview.example.com",
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                now_ns,
+            )
+            .await
+            .is_err()
+    );
+
+    // Tampered non-HTTPS origin fails closed.
+    let mut bad = sample_ff003_state_json(backend_port, now_ns);
+    bad["leases"]["f-0123456789abcdef01234567.preview.example.com"]["https_origin"] =
+        serde_json::json!("http://f-0123456789abcdef01234567.preview.example.com");
+    std::fs::write(&state_path, serde_json::to_vec(&bad)?)?;
+    assert!(
+        server
+            .load_wildcard_preview_routes_from_state_dir(
+                &dir,
+                "preview.example.com",
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                now_ns,
+            )
+            .await
+            .is_err()
+    );
+
+    // Symlink fails closed on Unix.
+    #[cfg(unix)]
+    {
+        let real = dir.join("real.json");
+        std::fs::write(
+            &real,
+            serde_json::to_vec(&sample_ff003_state_json(backend_port, now_ns))?,
+        )?;
+        let _ = std::fs::remove_file(&state_path);
+        std::os::unix::fs::symlink(&real, &state_path)?;
+        assert!(
+            server
+                .load_wildcard_preview_routes_from_state_dir(
+                    &dir,
+                    "preview.example.com",
+                    IpAddr::V4(Ipv4Addr::LOCALHOST),
+                    now_ns,
+                )
+                .await
+                .is_err()
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn cli_serve_dry_run_loads_preview_state_dir_leases() {
+    use srx_relay::PREVIEW_LEASES_STATE_FILE;
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+        .unwrap_or(1_700_000_000_000_000_000);
+    let dir = std::env::temp_dir().join(format!(
+        "srx-relay-cli-ff003-{}-{}",
+        std::process::id(),
+        now_ns
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    std::fs::write(
+        dir.join(PREVIEW_LEASES_STATE_FILE),
+        serde_json::to_vec(&sample_ff003_state_json(8080, now_ns))
+            .unwrap_or_else(|e| panic!("encode: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write: {e}"));
+
+    let bin = env!("CARGO_BIN_EXE_srx-relay");
+    let out = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-state-dir",
+            &dir.to_string_lossy(),
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx-relay: {e}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("preview_routes=1"),
+        "expected preview_routes=1 in stdout, got: {stdout}"
+    );
+}

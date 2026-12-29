@@ -1,13 +1,168 @@
 //! Blind-TLS TCP/443 SNI parser and static-route ciphertext forwarder (`CLB-05`).
 
 use crate::{MAX_ALLOWED_CLIENT_HELLO_BYTES, RelayConfig, RelayError};
+use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
+use std::fs;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Component, Path};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{RwLock, Semaphore};
+
+/// Filename produced by `srx-remote` holding redacted `FF-003` forward leases.
+pub const PREVIEW_LEASES_STATE_FILE: &str = "ff003-forwards.json";
+/// Maximum byte length accepted when reading [`PREVIEW_LEASES_STATE_FILE`] (`256 KiB`).
+pub const MAX_PREVIEW_LEASES_STATE_BYTES: usize = 256 * 1024;
+/// Maximum number of leases accepted inside [`PREVIEW_LEASES_STATE_FILE`].
+pub const MAX_LOADED_PREVIEW_ROUTES: usize = 64;
+const PREVIEW_LEASES_SCHEMA_VERSION: u32 = 1;
+const MIN_PREVIEW_FORWARD_PORT: u16 = 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct LoadedPreviewLease {
+    forward_uuid_hex: String,
+    host_id: String,
+    local_port: u16,
+    opaque_label: String,
+    fqdn: String,
+    https_origin: String,
+    cookie_token_sha256_hex: String,
+    created_ns: i64,
+    expires_ns: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoadedPreviewState {
+    schema_version: u32,
+    leases: BTreeMap<String, LoadedPreviewLease>,
+}
+
+fn validate_preview_state_dir(state_dir: &Path) -> Result<(), RelayError> {
+    if state_dir.as_os_str().is_empty() {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview state_dir must not be empty".to_owned(),
+        });
+    }
+    if state_dir
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview state_dir must not contain '..' parent traversal".to_owned(),
+        });
+    }
+    if let Some(s) = state_dir.to_str()
+        && s.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview state_dir contains forbidden control or invisible chars".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Loads active, zone-matched opaque `FF-003` preview routes from `state_dir/ff003-forwards.json`.
+pub fn load_preview_routes_from_state_dir(
+    state_dir: &Path,
+    base_domain: &str,
+    backend_ip: IpAddr,
+    now_ns: i64,
+) -> Result<Vec<(String, SocketAddr)>, RelayError> {
+    validate_preview_base_domain(base_domain)?;
+    if is_forbidden_route_ip(backend_ip) {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview backend IP address is forbidden".to_owned(),
+        });
+    }
+    validate_preview_state_dir(state_dir)?;
+    match fs::symlink_metadata(state_dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+            return Err(RelayError::ConfigInvalid {
+                detail: "preview state_dir must be a regular non-symlink directory".to_owned(),
+            });
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(RelayError::ConfigInvalid {
+                detail: format!("cannot stat preview state_dir: {e}"),
+            });
+        }
+    }
+
+    let state_path = state_dir.join(PREVIEW_LEASES_STATE_FILE);
+    match fs::symlink_metadata(&state_path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(RelayError::ConfigInvalid {
+                detail: "ff003-forwards.json must be a regular non-symlink file".to_owned(),
+            });
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(RelayError::ConfigInvalid {
+                detail: format!("cannot stat ff003-forwards.json: {e}"),
+            });
+        }
+    }
+
+    let bytes = srx_sys::read_regular_file_capped(
+        &state_path,
+        MAX_PREVIEW_LEASES_STATE_BYTES as u64,
+        "ff003 preview leases",
+    )
+    .map_err(|e| RelayError::ConfigInvalid {
+        detail: format!("failed reading ff003-forwards.json: {e}"),
+    })?;
+    let parsed: LoadedPreviewState =
+        serde_json::from_slice(&bytes).map_err(|e| RelayError::ConfigInvalid {
+            detail: format!("invalid ff003-forwards.json: {e}"),
+        })?;
+    if parsed.schema_version != PREVIEW_LEASES_SCHEMA_VERSION {
+        return Err(RelayError::ConfigInvalid {
+            detail: format!(
+                "unsupported ff003-forwards.json schema_version {}",
+                parsed.schema_version
+            ),
+        });
+    }
+    if parsed.leases.len() > MAX_LOADED_PREVIEW_ROUTES {
+        return Err(RelayError::ConfigInvalid {
+            detail: format!("ff003-forwards.json exceeds {MAX_LOADED_PREVIEW_ROUTES} leases"),
+        });
+    }
+
+    let zone_suffix = format!(".{}", base_domain.to_ascii_lowercase());
+    let mut routes = Vec::new();
+    for (key, rec) in parsed.leases {
+        if key != rec.fqdn
+            || rec.local_port < MIN_PREVIEW_FORWARD_PORT
+            || rec.created_ns <= 0
+            || rec.expires_ns <= rec.created_ns
+            || rec.https_origin != format!("https://{}", rec.fqdn)
+        {
+            return Err(RelayError::ConfigInvalid {
+                detail: "invalid lease record inside ff003-forwards.json".to_owned(),
+            });
+        }
+        validate_sni_hostname(&rec.fqdn)?;
+        if rec.expires_ns <= now_ns {
+            continue;
+        }
+        let fqdn_lower = rec.fqdn.to_ascii_lowercase();
+        if fqdn_lower.ends_with(&zone_suffix) {
+            is_valid_opaque_preview_sni(&fqdn_lower, base_domain)?;
+            routes.push((fqdn_lower, SocketAddr::new(backend_ip, rec.local_port)));
+        }
+    }
+    Ok(routes)
+}
 
 /// Checks that an SNI hostname is valid DNS ASCII and leaks zero secret prefixes.
 pub fn validate_sni_hostname(host: &str) -> Result<(), RelayError> {
@@ -489,6 +644,23 @@ impl BlindTlsRelayServer {
     ) -> Result<(), RelayError> {
         is_valid_opaque_preview_sni(sni, base_domain)?;
         self.register_route(sni, target).await
+    }
+
+    /// Loads active `FF-003` leases matching `base_domain` from `state_dir/ff003-forwards.json`
+    /// and registers them against `backend_ip:<local_port>`.
+    pub async fn load_wildcard_preview_routes_from_state_dir(
+        &self,
+        state_dir: &Path,
+        base_domain: &str,
+        backend_ip: IpAddr,
+        now_ns: i64,
+    ) -> Result<usize, RelayError> {
+        let routes = load_preview_routes_from_state_dir(state_dir, base_domain, backend_ip, now_ns)?;
+        for (sni, target) in &routes {
+            self.register_wildcard_preview_route(sni, base_domain, *target)
+                .await?;
+        }
+        Ok(routes.len())
     }
 
     /// Removes a previously registered SNI route.
