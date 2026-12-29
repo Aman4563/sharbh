@@ -691,6 +691,8 @@ fn sanitize_raw_html(
         _ => {}
     }
     let single_tag = trimmed.len() >= 2
+        && trimmed.starts_with('<')
+        && trimmed.ends_with('>')
         && !trimmed[1..].contains('<')
         && !trimmed[..trimmed.len() - 1].contains('>');
     if single_tag && lower.starts_with("<source ") && lower.ends_with('>') {
@@ -739,4 +741,22 @@ fn extract_attr(tag: &str, attr: &str) -> Option<String> {
         search_from = idx + needle.len();
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_raw_html_handles_multibyte_utf8_without_panicking() {
+        let versions = BTreeMap::new();
+        for sample in ["é", "😀", "é>", "<é", "é<script>", "<b>ok</b>😀"] {
+            let out = sanitize_raw_html(sample, "/", &versions);
+            assert!(
+                !out.contains("<script>"),
+                "unexpected raw script for {sample:?}"
+            );
+            assert!(!out.is_empty(), "expected escaped output for {sample:?}");
+        }
+    }
 }
