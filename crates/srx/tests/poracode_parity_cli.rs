@@ -1123,4 +1123,237 @@ mod unix_mcp_live_tests {
 
         Ok(())
     }
+
+    #[test]
+    fn srx_mcp_app_control_live_thread_handoff_and_checkpoint_guard()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let Some(srxd_bin) = find_sibling_bin("srxd") else {
+            eprintln!("skipping live thread/checkpoint test: sibling srxd binary not yet built");
+            return Ok(());
+        };
+        if find_sibling_bin("srx-mcp").is_none() {
+            eprintln!("skipping live thread/checkpoint test: sibling srx-mcp binary not yet built");
+            return Ok(());
+        }
+
+        let state_dir = temp_dir("tc-s")?;
+        let repo_dir = temp_dir("tc-r")?;
+        let state_str = state_dir.to_string_lossy().into_owned();
+        let repo_str = repo_dir.to_string_lossy().into_owned();
+
+        // Initialize a real Git repo for live checkpoint capture and file revert.
+        for args in [
+            vec!["init"],
+            vec!["config", "user.name", "test"],
+            vec!["config", "user.email", "test@example.com"],
+        ] {
+            let out = Command::new("git")
+                .current_dir(&repo_dir)
+                .args(&args)
+                .output()?;
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        std::fs::write(repo_dir.join("hello.txt"), "v1-initial\n")?;
+        for args in [
+            vec!["add", "hello.txt"],
+            vec!["commit", "--no-gpg-sign", "-m", "init"],
+        ] {
+            let out = Command::new("git")
+                .current_dir(&repo_dir)
+                .args(&args)
+                .output()?;
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+
+        let srxd = Command::new(&srxd_bin)
+            .args(["--state-dir", &state_str, "--workspace", &repo_str])
+            .spawn()?;
+
+        struct DaemonGuard {
+            child: Option<std::process::Child>,
+            state_dir: std::path::PathBuf,
+            repo_dir: std::path::PathBuf,
+            state_str: String,
+        }
+        impl Drop for DaemonGuard {
+            fn drop(&mut self) {
+                let _ = run_srx(&["daemon", "stop", "--state-dir", &self.state_str]);
+                if let Some(mut c) = self.child.take() {
+                    let _ = c.wait();
+                }
+                let _ = std::fs::remove_dir_all(&self.state_dir);
+                let _ = std::fs::remove_dir_all(&self.repo_dir);
+            }
+        }
+        let _guard = DaemonGuard {
+            child: Some(srxd),
+            state_dir: state_dir.clone(),
+            repo_dir: repo_dir.clone(),
+            state_str: state_str.clone(),
+        };
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !sock.exists() {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        if !sock.exists() {
+            return Err("srxd did not bind client.sock within 5s".into());
+        }
+
+        let approved_args = [
+            "mcp",
+            "app-control",
+            "--mode",
+            "build",
+            "--egress",
+            "lan",
+            "--human-approved",
+            "--state-dir",
+            &state_str,
+            "--repo-root",
+            &repo_str,
+        ];
+        let unapproved_args = [
+            "mcp",
+            "app-control",
+            "--mode",
+            "build",
+            "--egress",
+            "lan",
+            "--state-dir",
+            &state_str,
+            "--repo-root",
+            &repo_str,
+        ];
+
+        // 1-2. Create and list thread.
+        let r1 = run_app_control_ndjson(
+            &approved_args,
+            &[
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"srx.thread.create","arguments":{"title":"parity-main","provider":"claude","model":"sonnet-4"}}}"#,
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"srx.thread.list","arguments":{}}}"#,
+            ],
+        )?;
+        assert_eq!(r1.len(), 2);
+        assert!(!is_denied_response(&r1[0]), "thread.create failed: {}", r1[0]);
+        let thread_id = r1[0]["result"]["structuredContent"]["thread_id"]
+            .as_str()
+            .ok_or("missing thread_id")?
+            .to_owned();
+        assert!(
+            r1[1].to_string().contains(&thread_id),
+            "thread.list missing {thread_id}: {}",
+            r1[1]
+        );
+
+        // 3-4. Write v2, create checkpoint, and list checkpoints.
+        std::fs::write(repo_dir.join("hello.txt"), "v2-checkpoint\n")?;
+        let cp_create_req = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"srx.checkpoint.create","arguments":{{"thread_id":"{thread_id}","turn_index":1,"label":"v2"}}}}}}"#
+        );
+        let cp_list_req = format!(
+            r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"srx.checkpoint.list","arguments":{{"thread_id":"{thread_id}"}}}}}}"#
+        );
+        let r2 = run_app_control_ndjson(&approved_args, &[&cp_create_req, &cp_list_req])?;
+        assert_eq!(r2.len(), 2);
+        assert!(
+            !is_denied_response(&r2[0]),
+            "checkpoint.create failed: {}",
+            r2[0]
+        );
+        let cp_id = r2[0]["result"]["structuredContent"]["checkpoint_id"]
+            .as_str()
+            .ok_or("missing checkpoint_id")?
+            .to_owned();
+        let tree_oid = r2[0]["result"]["structuredContent"]["tree_oid"]
+            .as_str()
+            .ok_or("missing tree_oid")?
+            .to_owned();
+        assert!(!tree_oid.is_empty());
+        assert!(
+            r2[1].to_string().contains(&cp_id),
+            "checkpoint.list missing {cp_id}: {}",
+            r2[1]
+        );
+
+        // 5-6. Dirty file; unapproved build mode must deny checkpoint.revert.
+        std::fs::write(repo_dir.join("hello.txt"), "v3-dirty\n")?;
+        let rev_files_req = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"srx.checkpoint.revert","arguments":{{"thread_id":"{thread_id}","checkpoint_id":"{cp_id}","revert_files":true}}}}}}"#
+        );
+        let r_deny = run_app_control_ndjson(&unapproved_args, &[&rev_files_req])?;
+        assert_eq!(r_deny.len(), 1);
+        assert!(
+            is_denied_response(&r_deny[0]),
+            "expected unapproved checkpoint.revert to fail closed: {}",
+            r_deny[0]
+        );
+
+        // 7. Approved revert restores hello.txt to v2-checkpoint.
+        let r_rev = run_app_control_ndjson(&approved_args, &[&rev_files_req])?;
+        assert_eq!(r_rev.len(), 1);
+        assert!(
+            !is_denied_response(&r_rev[0]),
+            "expected approved checkpoint.revert to succeed: {}",
+            r_rev[0]
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo_dir.join("hello.txt"))?,
+            "v2-checkpoint\n"
+        );
+
+        // 8. Shared-checkout handoff scrubs secrets.
+        let handoff_req = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"srx.thread.handoff","arguments":{{"source_thread_id":"{thread_id}","target_provider":"codex","target_model":"gpt-5","summary":"handoff token=sk-proj-1234567890abcdefghijklmnop","create_worktree":false}}}}}}"#
+        );
+        let r_ho = run_app_control_ndjson(&approved_args, &[&handoff_req])?;
+        assert_eq!(r_ho.len(), 1);
+        assert!(
+            !is_denied_response(&r_ho[0]),
+            "thread.handoff failed: {}",
+            r_ho[0]
+        );
+        let scrubbed_summary = r_ho[0]["result"]["structuredContent"]["scrubbed_summary"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            !scrubbed_summary.contains("sk-proj-"),
+            "handoff leaked secret in scrubbed_summary: {scrubbed_summary}"
+        );
+
+        // 9-10. Shared checkout blocks revert_files=true, allows revert_files=false.
+        let rev_meta_req = format!(
+            r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"srx.checkpoint.revert","arguments":{{"thread_id":"{thread_id}","checkpoint_id":"{cp_id}","revert_files":false}}}}}}"#
+        );
+        let r_guard = run_app_control_ndjson(&approved_args, &[&rev_files_req, &rev_meta_req])?;
+        assert_eq!(r_guard.len(), 2);
+        assert!(
+            is_denied_response(&r_guard[0]),
+            "expected shared-checkout revert_files=true to be denied: {}",
+            r_guard[0]
+        );
+        assert!(
+            r_guard[0].to_string().contains("shares checkout"),
+            "expected shares checkout reason, got: {}",
+            r_guard[0]
+        );
+        assert!(
+            !is_denied_response(&r_guard[1]),
+            "expected metadata-only revert_files=false to succeed: {}",
+            r_guard[1]
+        );
+
+        Ok(())
+    }
 }
