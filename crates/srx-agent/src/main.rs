@@ -881,9 +881,10 @@ fn reject_unknown_run_flags(args: &[String]) -> Result<(), String> {
         let known = matches!(
             arg,
             "--receipt-stdin" | "--json" | "--force" | "--ephemeral-checkpoints"
-        ) || RUN_VALUE_FLAGS
-            .iter()
-            .any(|f| arg.strip_prefix(f).is_some_and(|rest| rest.starts_with('=')));
+        ) || RUN_VALUE_FLAGS.iter().any(|f| {
+            arg.strip_prefix(f)
+                .is_some_and(|rest| rest.starts_with('='))
+        });
         if arg.starts_with("--") && !known {
             return Err(format!("unknown flag '{arg}'"));
         }
@@ -1908,7 +1909,14 @@ mod run_flag_tests {
     #[test]
     fn run_rejects_misspelled_flags_and_keeps_flag_values() {
         let typo = strs(&[
-            "--port", "1", "--model", "m", "--prompt", "p", "--max-turn", "3",
+            "--port",
+            "1",
+            "--model",
+            "m",
+            "--prompt",
+            "p",
+            "--max-turn",
+            "3",
         ]);
         assert_eq!(
             reject_unknown_run_flags(&typo),
