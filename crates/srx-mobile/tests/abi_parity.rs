@@ -1736,6 +1736,30 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
         "Models.kt missing RoamDocSummaryDto"
     );
     assert!(
+        !models_swift.contains("\"local-only\""),
+        "Models.swift must use canonical disabled backup target"
+    );
+    assert!(
+        !models_kt.contains("\"local-only\""),
+        "Models.kt must use canonical disabled backup target"
+    );
+    assert!(
+        models_swift.contains("copy.roamBackupTarget = baseline.roamBackupTarget"),
+        "Models.swift must clamp roamBackupTarget to baseline for untrusted workspaces"
+    );
+    assert!(
+        models_kt.contains("roamBackupTarget = roamBackupTarget,"),
+        "Models.kt must clamp roamBackupTarget to baseline for untrusted workspaces"
+    );
+    assert!(
+        !models_swift.contains("chatModeDefault: String = \"normal\""),
+        "Models.swift must use canonical auto chat mode default"
+    );
+    assert!(
+        !models_kt.contains("chatModeDefault: String = \"normal\""),
+        "Models.kt must use canonical auto chat mode default"
+    );
+    assert!(
         sharbh_kt.contains("listRoamCanvasOps"),
         "SharbhApp.kt missing listRoamCanvasOps"
     );

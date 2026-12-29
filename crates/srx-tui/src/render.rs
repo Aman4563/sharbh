@@ -1746,9 +1746,9 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     &srx_kit::RangeSliderModel::single(
                         1,
                         "Text Zoom",
-                        50,
-                        200,
-                        10,
+                        75,
+                        175,
+                        25,
                         i64::from(app.settings_model.roam_text_zoom_pct),
                     )
                     .with_unit("%"),

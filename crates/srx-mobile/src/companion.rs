@@ -2911,7 +2911,7 @@ impl Default for MobileThreadHubState {
             roam_a2a_enabled: false,
             roam_canvas_follow_enabled: true,
             roam_widgets_sandbox_only: true,
-            roam_backup_target: "local-only".to_owned(),
+            roam_backup_target: "disabled".to_owned(),
             roam_onboarding_completed: false,
             provider_filter: "all".to_owned(),
         }

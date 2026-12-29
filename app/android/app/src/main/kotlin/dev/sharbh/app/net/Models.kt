@@ -1220,7 +1220,7 @@ data class AntigravitySettings(
     val roamA2aEnabled: Boolean = false,
     val roamCanvasFollowEnabled: Boolean = true,
     val roamWidgetsSandboxOnly: Boolean = true,
-    val roamBackupTarget: String = "local-only",
+    val roamBackupTarget: String = "disabled",
     val roamOnboardingCompleted: Boolean = false,
 ) {
     companion object {
@@ -1282,7 +1282,7 @@ data class AntigravitySettings(
                 roamA2aEnabled = json.optBoolean("roam_a2a_enabled", false),
                 roamCanvasFollowEnabled = json.optBoolean("roam_canvas_follow_enabled", true),
                 roamWidgetsSandboxOnly = json.optBoolean("roam_widgets_sandbox_only", true),
-                roamBackupTarget = json.optString("roam_backup_target", "local-only"),
+                roamBackupTarget = json.optString("roam_backup_target", "disabled"),
                 roamOnboardingCompleted = json.optBoolean("roam_onboarding_completed", false),
             )
         }
@@ -1324,7 +1324,7 @@ data class AntigravitySettings(
             roamA2aEnabled = roamA2aEnabled && incoming.roamA2aEnabled,
             roamCanvasFollowEnabled = incoming.roamCanvasFollowEnabled,
             roamWidgetsSandboxOnly = roamWidgetsSandboxOnly || incoming.roamWidgetsSandboxOnly,
-            roamBackupTarget = incoming.roamBackupTarget,
+            roamBackupTarget = roamBackupTarget,
             roamOnboardingCompleted = incoming.roamOnboardingCompleted,
         )
     }
@@ -3052,8 +3052,8 @@ data class RoamInboxItemDto(
 
 data class RoamSettingsDto(
     val startApp: String = "home",
-    val chatModeDefault: String = "normal",
-    val transcriptDetailLevel: Int = 1,
+    val chatModeDefault: String = "auto",
+    val transcriptDetailLevel: Int = 2,
     val textZoomPct: Int = 100,
     val showAllThings: Boolean = false,
     val placeInheritDefault: Boolean = true,
@@ -3061,7 +3061,7 @@ data class RoamSettingsDto(
     val a2aEnabled: Boolean = false,
     val canvasFollowEnabled: Boolean = true,
     val widgetsSandboxOnly: Boolean = true,
-    val backupTarget: String = "local-only",
+    val backupTarget: String = "disabled",
     val onboardingCompleted: Boolean = false,
 )
 

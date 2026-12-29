@@ -5508,7 +5508,7 @@ fn render_thread_hub_html(
 <select name=\"roam_a2a_enabled\"><option value=\"true\"{}>a2a: on</option><option value=\"false\"{}>a2a: off</option></select>\
 <select name=\"roam_canvas_follow_enabled\"><option value=\"true\"{}>canvas follow: on</option><option value=\"false\"{}>canvas follow: off</option></select>\
 <select name=\"roam_widgets_sandbox_only\"><option value=\"true\"{}>widgets sandbox: on</option><option value=\"false\"{}>widgets sandbox: off</option></select>\
-<input type=\"text\" name=\"roam_backup_target\" value=\"{}\" placeholder=\"backup target\">\
+<select name=\"roam_backup_target\"><option value=\"disabled\"{}>backup: disabled</option><option value=\"local_dir\"{}>backup: local_dir</option><option value=\"relay_encrypted\"{}>backup: relay_encrypted</option></select>\
 <select name=\"roam_onboarding_completed\"><option value=\"true\"{}>onboarded: yes</option><option value=\"false\"{}>onboarded: no</option></select>\
 <button class=\"btn\" type=\"submit\">Save T3 Settings</button></form>",
             sel(&live_settings.default_thread_env_mode, "worktree"),
@@ -5544,7 +5544,9 @@ fn render_thread_hub_html(
             sel_bool(live_settings.roam_canvas_follow_enabled, false),
             sel_bool(live_settings.roam_widgets_sandbox_only, true),
             sel_bool(live_settings.roam_widgets_sandbox_only, false),
-            html_escape(&live_settings.roam_backup_target),
+            sel(&live_settings.roam_backup_target, "disabled"),
+            sel(&live_settings.roam_backup_target, "local_dir"),
+            sel(&live_settings.roam_backup_target, "relay_encrypted"),
             sel_bool(live_settings.roam_onboarding_completed, true),
             sel_bool(live_settings.roam_onboarding_completed, false),
         )

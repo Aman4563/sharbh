@@ -1506,7 +1506,7 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         roamA2aEnabled: Bool = false,
         roamCanvasFollowEnabled: Bool = true,
         roamWidgetsSandboxOnly: Bool = true,
-        roamBackupTarget: String = "local-only",
+        roamBackupTarget: String = "disabled",
         roamOnboardingCompleted: Bool = false
     ) {
         self.activeModel = activeModel
@@ -1589,7 +1589,7 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         roamA2aEnabled = try c.decodeIfPresent(Bool.self, forKey: .roamA2aEnabled) ?? false
         roamCanvasFollowEnabled = try c.decodeIfPresent(Bool.self, forKey: .roamCanvasFollowEnabled) ?? true
         roamWidgetsSandboxOnly = try c.decodeIfPresent(Bool.self, forKey: .roamWidgetsSandboxOnly) ?? true
-        roamBackupTarget = try c.decodeIfPresent(String.self, forKey: .roamBackupTarget) ?? "local-only"
+        roamBackupTarget = try c.decodeIfPresent(String.self, forKey: .roamBackupTarget) ?? "disabled"
         roamOnboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .roamOnboardingCompleted) ?? false
     }
 
@@ -1603,6 +1603,7 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         copy.roamWidgetsSandboxOnly = true
         copy.roamA2aEnabled = false
         copy.roamPublicHosts = baseline.roamPublicHosts
+        copy.roamBackupTarget = baseline.roamBackupTarget
         copy.roamTranscriptDetailLevel = min(max(copy.roamTranscriptDetailLevel, 1), 4)
         copy.roamTextZoomPct = min(max(copy.roamTextZoomPct, 75), 175)
         return copy
@@ -3433,8 +3434,8 @@ public struct RoamInboxItemDto: Identifiable, Codable, Equatable, Sendable {
 /// 12 Roam parity settings mirrored from `AntigravitySettingsDto`.
 public struct RoamSettingsDto: Codable, Equatable, Sendable {
     public var startApp: String = "home"
-    public var chatModeDefault: String = "normal"
-    public var transcriptDetailLevel: UInt8 = 1
+    public var chatModeDefault: String = "auto"
+    public var transcriptDetailLevel: UInt8 = 2
     public var textZoomPct: UInt16 = 100
     public var showAllThings: Bool = false
     public var placeInheritDefault: Bool = true
@@ -3442,7 +3443,7 @@ public struct RoamSettingsDto: Codable, Equatable, Sendable {
     public var a2aEnabled: Bool = false
     public var canvasFollowEnabled: Bool = true
     public var widgetsSandboxOnly: Bool = true
-    public var backupTarget: String = "local-only"
+    public var backupTarget: String = "disabled"
     public var onboardingCompleted: Bool = false
 }
 

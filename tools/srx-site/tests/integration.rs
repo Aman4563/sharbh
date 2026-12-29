@@ -317,6 +317,9 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
     assert!(roam_schema.contains("\"auto\", \"people\", \"agent\""));
     assert!(roam_schema.contains("\"maximum\": 4"));
     assert!(roam_schema.contains("\"maximum\": 175"));
+    assert!(roam_schema.contains("\"disabled\", \"local_dir\", \"relay_encrypted\""));
+    assert!(roam_schema.contains("\"default\": \"disabled\""));
+    assert!(!roam_schema.contains("local-only"));
     let roam_plugin_schema = fs::read_to_string(out.join("schema/roam-plugin.json"))
         .unwrap_or_else(|e| panic!("read schema/roam-plugin.json: {e}"));
     assert!(roam_plugin_schema.contains("16384"));

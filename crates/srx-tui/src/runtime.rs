@@ -4796,7 +4796,17 @@ pub fn dispatch_submitted_line(
                             }
                         }
                     }
-                    "roam_backup_target" => req.roam_backup_target = Some(val.to_owned()),
+                    "roam_backup_target" => {
+                        let norm = val.trim().to_ascii_lowercase();
+                        if matches!(norm.as_str(), "disabled" | "local_dir" | "relay_encrypted") {
+                            req.roam_backup_target = Some(norm);
+                        } else {
+                            app.push_chat_line(
+                                "[settings] roam_backup_target must be disabled, local_dir, or relay_encrypted.",
+                            );
+                            return TuiLoopAction::Continue;
+                        }
+                    }
                     "roam_onboarding_completed" => {
                         match parse_bool("roam_onboarding_completed", val) {
                             Ok(b) => req.roam_onboarding_completed = Some(b),
