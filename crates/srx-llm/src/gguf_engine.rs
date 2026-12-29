@@ -44,6 +44,7 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
     "<seed:eos>",
     "<|END_OF_TURN_TOKEN|>",
     "<|eot|>",
+    "<｜end▁of▁sentence｜>",
 ];
 
 fn is_supported_gguf_arch(arch: &str) -> bool {
@@ -77,6 +78,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "nemotron"
             | "internlm2"
             | "minicpm"
+            | "deepseek"
+            | "gemma"
     )
 }
 
@@ -265,6 +268,7 @@ enum ChatTemplateStyle {
     ChatMl,
     Llama3,
     Llama4,
+    DeepSeek3,
     Glm4,
     Harmony,
     Phi3,
@@ -1125,7 +1129,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Llama-4`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `CommandR`, `Mistral`, `MiniCpm`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Llama-4`, `DeepSeek3`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `CommandR`, `Mistral`, `MiniCpm`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1138,6 +1142,11 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         (ChatTemplateStyle::Llama3, has_think)
     } else if has_tok("<|header_start|>") && has_tok("<|header_end|>") && has_tok("<|eot|>") {
         (ChatTemplateStyle::Llama4, has_think)
+    } else if has_tok("<｜User｜>")
+        && has_tok("<｜Assistant｜>")
+        && has_tok("<｜end▁of▁sentence｜>")
+    {
+        (ChatTemplateStyle::DeepSeek3, has_think)
     } else if has_tok("[gMASK]")
         && has_tok("<sop>")
         && has_tok("<|user|>")
@@ -1222,6 +1231,17 @@ fn format_instruct_prompt<'a>(
                 std::borrow::Cow::Owned(format!(
                     "<|header_start|>user<|header_end|>\n\n{prompt}<|eot|><|header_start|>assistant<|header_end|>\n\n"
                 ))
+            }
+        }
+        ChatTemplateStyle::DeepSeek3 => {
+            if prompt.contains("<｜User｜>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else if has_think_tags && !matches!(grammar, GrammarConstraint::None) {
+                std::borrow::Cow::Owned(format!(
+                    "<｜User｜>{prompt}<｜Assistant｜><think>\n\n</think>\n"
+                ))
+            } else {
+                std::borrow::Cow::Owned(format!("<｜User｜>{prompt}<｜Assistant｜>"))
             }
         }
         ChatTemplateStyle::Phi3 => {
@@ -1569,6 +1589,8 @@ fn load_weights_on_device(
         "nemotron" => Some("nemotron"),
         "internlm2" => Some("internlm2"),
         "minicpm" => Some("minicpm"),
+        "deepseek" => Some("deepseek"),
+        "gemma" => Some("gemma"),
         _ => None,
     };
     let n_expert = prefix
@@ -1603,6 +1625,8 @@ fn load_weights_on_device(
                     | "nemotron"
                     | "internlm2"
                     | "minicpm"
+                    | "deepseek"
+                    | "gemma"
             )
             || n_expert > 1)
     {
@@ -2093,6 +2117,28 @@ mod tests {
             detect_chat_template(&llama4_tok, 3),
             (ChatTemplateStyle::Llama4, false)
         );
+
+        let mut ds3_vocab = Vocab::default();
+        ds3_vocab.insert("<｜User｜>".to_owned(), 0u32);
+        ds3_vocab.insert("<｜Assistant｜>".to_owned(), 1u32);
+        ds3_vocab.insert("<｜end▁of▁sentence｜>".to_owned(), 2u32);
+        let ds3_tok = Tokenizer::new(BPE::new(ds3_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&ds3_tok, 3),
+            (ChatTemplateStyle::DeepSeek3, false)
+        );
+        let mut ds3_think_vocab = Vocab::default();
+        ds3_think_vocab.insert("<｜User｜>".to_owned(), 0u32);
+        ds3_think_vocab.insert("<｜Assistant｜>".to_owned(), 1u32);
+        ds3_think_vocab.insert("<｜end▁of▁sentence｜>".to_owned(), 2u32);
+        ds3_think_vocab.insert("<think>".to_owned(), 3u32);
+        ds3_think_vocab.insert("</think>".to_owned(), 4u32);
+        let ds3_think_tok = Tokenizer::new(BPE::new(ds3_think_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&ds3_think_tok, 5),
+            (ChatTemplateStyle::DeepSeek3, true)
+        );
+        assert!(super::INSTRUCT_EOT_TOKENS.contains(&"<｜end▁of▁sentence｜>"));
         assert!(super::INSTRUCT_EOT_TOKENS.contains(&"<|eot|>"));
 
         let mut phi3_vocab = Vocab::default();
@@ -2338,6 +2384,47 @@ mod tests {
                 &wrapped_l4
             ),
             wrapped_l4
+        );
+
+        // DeepSeek3 wrapping, grammar <think> suppression, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::DeepSeek3,
+                true,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_ds3 = format_instruct_prompt(
+            ChatTemplateStyle::DeepSeek3,
+            false,
+            ModelIntent::Quick,
+            &GrammarConstraint::None,
+            "hi",
+        );
+        assert_eq!(wrapped_ds3, "<｜User｜>hi<｜Assistant｜>");
+        let wrapped_ds3_g = format_instruct_prompt(
+            ChatTemplateStyle::DeepSeek3,
+            true,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(
+            wrapped_ds3_g,
+            "<｜User｜>hi<｜Assistant｜><think>\n\n</think>\n"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::DeepSeek3,
+                true,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_ds3_g
+            ),
+            wrapped_ds3_g
         );
 
         // Phi3 wrapping, EditPredict raw preservation, and idempotency.

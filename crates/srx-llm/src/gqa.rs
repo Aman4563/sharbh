@@ -131,12 +131,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "nemotron" => Some("nemotron"),
         "internlm2" => Some("internlm2"),
         "minicpm" => Some("minicpm"),
+        "deepseek" => Some("deepseek"),
+        "gemma" => Some("gemma"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -144,8 +146,10 @@ impl ArchSpec {
 
         let raw_expert_count =
             meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
-        if matches!(arch, "olmoe" | "glm4moe" | "gpt-oss" | "phimoe" | "llama4")
-            && raw_expert_count <= 1
+        if matches!(
+            arch,
+            "olmoe" | "glm4moe" | "gpt-oss" | "phimoe" | "llama4" | "deepseek"
+        ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
         }
@@ -324,6 +328,7 @@ impl ArchSpec {
                 | "seed_oss"
                 | "phimoe"
                 | "nemotron"
+                | "gemma"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -382,7 +387,7 @@ impl ArchSpec {
         } else {
             None
         };
-        let embed_scale = if arch == "gemma3" {
+        let embed_scale = if matches!(arch, "gemma" | "gemma3") {
             (embedding_length as f32).sqrt()
         } else if arch == "minicpm" {
             let es = meta_f32(ct, "minicpm.embedding_scale").unwrap_or(12.0);
@@ -422,6 +427,7 @@ impl ArchSpec {
                 | "arcee"
                 | "llama4"
                 | "minicpm"
+                | "deepseek"
         ) {
             match meta_f32(ct, &format!("{prefix}.attention.scale")) {
                 Some(s) => {
@@ -1257,7 +1263,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, and MiniCPM.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, and Gemma.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -3061,10 +3067,12 @@ fn load_gqa_layers<R: Read + Seek>(
         } else {
             spec.expert_count > 1
                 && layer_idx >= spec.leading_dense_block_count
-                && (matches!(spec.arch.as_str(), "glm4moe" | "gpt-oss" | "phimoe")
-                    || ct
-                        .tensor_infos
-                        .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
+                && (matches!(
+                    spec.arch.as_str(),
+                    "glm4moe" | "gpt-oss" | "phimoe" | "deepseek"
+                ) || ct
+                    .tensor_infos
+                    .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
         };
         let ffn = if is_moe_layer {
             let router = QMatMul::from_qtensor(ct.tensor(
@@ -3194,6 +3202,10 @@ fn load_gqa_layers<R: Read + Seek>(
                     },
                     gate_inp,
                 })
+            } else if spec.arch == "deepseek" {
+                candle_core::bail!(
+                    "deepseek MoE layer {layer_idx} requires {pfx}.ffn_gate_shexp.weight"
+                );
             } else {
                 None
             };
@@ -3385,7 +3397,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 &format!("{pfx}.ffn_down.weight"),
                 device,
             )?)?;
-            let activation = if spec.arch == "gemma3" {
+            let activation = if matches!(spec.arch.as_str(), "gemma" | "gemma3") {
                 FfnActivation::GeluTanh
             } else {
                 FfnActivation::Silu
