@@ -728,9 +728,10 @@ mod roam_policy_tests {
     fn validate_plugin_manifest_rejects_self_dependency() {
         let raw = r#"{"name":"acme.polls","version":"1.0.0","title":"Polls","description":"Run polls","default":"on","requires":["acme.polls"]}"#;
         let policy = RoamPluginDevicePolicyDto::default();
-        let err = validate_roam_plugin_manifest(raw.as_bytes(), false, &policy).unwrap_err();
-        match err {
-            RoamPolicyError::InvalidInput(msg) => assert!(msg.contains("itself"), "got: {msg}"),
+        match validate_roam_plugin_manifest(raw.as_bytes(), false, &policy) {
+            Err(RoamPolicyError::InvalidInput(msg)) => {
+                assert!(msg.contains("itself"), "got: {msg}");
+            }
             other => panic!("expected InvalidInput, got: {other:?}"),
         }
     }
