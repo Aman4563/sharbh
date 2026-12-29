@@ -1795,6 +1795,14 @@ pub struct ProximityDtnSpool {
     tombstone_order: VecDeque<[u8; 32]>,
 }
 
+impl Drop for ProximityDtnSpool {
+    fn drop(&mut self) {
+        for entry in &mut self.entries {
+            entry.padded_wire.zeroize();
+        }
+    }
+}
+
 impl ProximityDtnSpool {
     /// Creates an empty blind DTN spool.
     pub fn new() -> Self {
@@ -2355,9 +2363,9 @@ impl ProximityDtnSpool {
             }
         }
 
-        let mut bytes = Vec::new();
+        let mut bytes = Zeroizing::new(Vec::new());
         file.take((PROXIMITY_SPOOL_MAX_DISK_BYTES as u64).saturating_add(1))
-            .read_to_end(&mut bytes)
+            .read_to_end(bytes.as_mut())
             .map_err(|e| CollabError::Transport(format!("read DTN spool file: {e}")))?;
         if bytes.len() > PROXIMITY_SPOOL_MAX_DISK_BYTES {
             return Err(CollabError::Transport(format!(
@@ -2365,7 +2373,7 @@ impl ProximityDtnSpool {
             )));
         }
 
-        let (snapshot, rest) = postcard::take_from_bytes::<PersistedDtnSpool>(&bytes)
+        let (snapshot, rest) = postcard::take_from_bytes::<PersistedDtnSpool>(bytes.as_slice())
             .map_err(|e| CollabError::Transport(format!("decode DTN spool file: {e}")))?;
         if !rest.is_empty() {
             return Err(CollabError::Transport(
@@ -2421,6 +2429,11 @@ impl ProximityDtnSpool {
                 ));
             }
             spool.register_tombstone_key(bundle_id, vk);
+        }
+        if snapshot.seen_order.contains(&[0u8; 32]) {
+            return Err(CollabError::Transport(
+                "DTN spool contains zero seen bundle_id".to_owned(),
+            ));
         }
 
         let mut seen_entry_ids = BTreeSet::new();
@@ -3819,6 +3832,51 @@ mod tests {
 
         assert_eq!(spool.evict_expired(now_ns + 500), 1);
         assert_eq!(spool.len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn dtn_spool_load_rejects_zero_seen_id_and_drop_zeroizes_entries() -> Result<(), CollabError> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-dtn-wave40-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| CollabError::Transport(format!("create temp dir: {e}")))?;
+        let bad = PersistedDtnSpool {
+            version: PROXIMITY_SPOOL_FORMAT_VERSION,
+            entries: Vec::new(),
+            seen_order: vec![[0u8; 32]],
+            tombstone_keys: Vec::new(),
+            tombstone_order: Vec::new(),
+        };
+        let encoded = postcard::to_stdvec(&bad)
+            .map_err(|e| CollabError::Transport(format!("encode persisted spool: {e}")))?;
+        std::fs::write(dir.join(PROXIMITY_SPOOL_FILE_NAME), encoded)
+            .map_err(|e| CollabError::Transport(format!("write spool file: {e}")))?;
+        let load_res = ProximityDtnSpool::load_from_dir(&dir, 1_000);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(load_res.is_err());
+
+        let mut spool = ProximityDtnSpool::new();
+        let padded = pad_proximity_envelope(b"wave40-drop-zeroize")?;
+        let bundle_id = compute_dtn_bundle_id(&padded);
+        assert!(spool.insert(
+            DtnSpoolBundle {
+                bundle_id,
+                hop_count: 0,
+                max_hops: 2,
+                expires_ns: 2_000,
+                local_origin: true,
+                padded_wire: padded,
+            },
+            1_000,
+        )?);
+        drop(spool);
         Ok(())
     }
 }
