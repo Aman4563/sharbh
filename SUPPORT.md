@@ -93,7 +93,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)
 * **Clean-room Nerd Font suite (`brand/fonts/`):** [brand/fonts/README.md](./brand/fonts/README.md)
 * **Dossier catalog (1141 tools):** [dossiers/README.md](./dossiers/README.md)
-* **Research literature (452 papers):** [research/README.md](./research/README.md)
+* **Research literature (464 papers):** [research/README.md](./research/README.md)
 <!-- srx:sync:end:support_docs -->
 
 ## Where to Ask Questions

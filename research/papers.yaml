@@ -235,6 +235,29 @@
   relation: validate
   sharbh_components: "srx-agent, ADEMark"
   summary: Freehand argues heavy prescriptive agent harnesses help weak models early but restrict frontier models compared with minimal shells.
+- id: 10.1007/s00366-026-02397-z
+  canonical_id: doi:10.1007/s00366-026-02397-z
+  channel: doi
+  title: "FEM-Bench: a structured scientific reasoning benchmark for evaluating code-generating LLMs"
+  authors:
+    - Saeed Mohammadzadeh
+    - Erfan Hamdi
+    - Joel Shor
+    - Emma Lejeune
+  published: 2026-12-01
+  venue: Engineering with Computers
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1007/s00366-026-02397-z
+  pdf_url: null
+  doi: 10.1007/s00366-026-02397-z
+  domain: agents
+  subdomain: deterministic-code-benchmarks
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-agent, srx-verify"
+  summary: This Engineering with Computers 2026 benchmark evaluates code and unit-test generation on 33 mathematically verifiable computational mechanics tasks.
 - id: 10.1145/3822180
   canonical_id: doi:10.1145/3822180
   channel: doi
@@ -1714,6 +1737,30 @@
   relation: threat
   sharbh_components: "srx-kernel, srxd"
   summary: This ACL 2026 paper shows colluding agents deceive victim LLMs over open channels with truthful fragments alone.
+- id: 10.18653/v1/2026.acl-long.581
+  canonical_id: doi:10.18653/v1/2026.acl-long.581
+  channel: doi
+  title: "LLM-as-Scheduler: Agentic Workflow Dynamic Scheduling"
+  authors:
+    - Dawei Xiang
+    - Kexin Chu
+    - Wenyan Xu
+    - Wenhui Zhang
+    - Wei Zhang
+  published: 2026-01-01
+  venue: "Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2026.acl-long.581
+  pdf_url: null
+  doi: 10.18653/v1/2026.acl-long.581
+  domain: orchestration
+  subdomain: dynamic-workflow-routing
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-kernel, srx-agent"
+  summary: This ACL 2026 paper validates a two-stage dynamic workflow router that pairs a lightweight output gate with an adaptive scheduler.
 - id: 10.18653/v1/2026.findings-eacl.268
   canonical_id: doi:10.18653/v1/2026.findings-eacl.268
   channel: doi
@@ -2349,6 +2396,35 @@
   relation: adopt
   sharbh_components: "srx-sandbox, AgentPolicyGate"
   summary: Authority Is Not a String replaces ambient string-path tool authority with capability-scoped handles for coding agents.
+- id: 10.1145/3808159
+  canonical_id: doi:10.1145/3808159
+  channel: doi
+  title: "Characterizing Trust Boundary Vulnerabilities in TEE Container Systems: An Empirical Study"
+  authors:
+    - Weijie Liu
+    - Hongbo Chen
+    - Shuo Huai
+    - Zhen Xu
+    - Wenhao Wang
+    - XiaoFeng Wang
+    - Danfeng Zhang
+    - Zhi Li
+    - Haixu Tang
+    - Zheli Liu
+  published: 2026-06-30
+  venue: Proceedings of the ACM on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3808159
+  pdf_url: null
+  doi: 10.1145/3808159
+  domain: security
+  subdomain: tee-container-boundaries
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-sandbox, srx-policy"
+  summary: "This PACMSE FSE 2026 study introduces TBouncer to audit OS interfaces, encrypted I/O, and orchestration boundaries inside TEE container runtimes."
 - id: 2606.04425v2
   canonical_id: arxiv:2606.04425
   channel: arxiv
@@ -3620,6 +3696,31 @@
   relation: adopt
   sharbh_components: "srx-verify, srx-sandbox-sys"
   summary: KaPilot uses LLMs to draft Kani formal verification harnesses for unsafe Rust code blocks.
+- id: 10.1145/3808164
+  canonical_id: doi:10.1145/3808164
+  channel: doi
+  title: Agentic Verification of Software Systems
+  authors:
+    - Haoxin Tu
+    - Huan Zhao
+    - Yahui Song
+    - Mehtab Zafar
+    - Ruijie Meng
+    - Abhik Roychoudhury
+  published: 2026-06-30
+  venue: Proceedings of the ACM on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3808164
+  pdf_url: null
+  doi: 10.1145/3808164
+  domain: verification
+  subdomain: agentic-proof-loop
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-verify, srx-agent"
+  summary: "This PACMSE FSE 2026 paper introduces AutoRocq, an LLM agent that refines formal proofs interactively with the Rocq theorem prover as oracle."
 - id: 10.1145/3808209
   canonical_id: doi:10.1145/3808209
   channel: doi
@@ -4343,6 +4444,28 @@
   relation: threat
   sharbh_components: "srx-agent, srx-index"
   summary: This ACM AISec 2026 paper shows dormant memory payloads survive 100 benign sessions and achieve 85% to 100% ASR.
+- id: 10.1145/3832783.3834616
+  canonical_id: doi:10.1145/3832783.3834616
+  channel: doi
+  title: TypeScript Repository Indexing for Code Agent Retrieval
+  authors:
+    - Junsong Pu
+    - Yichen Li
+    - Zhuangbin Chen
+  published: 2026-10-07
+  venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3832783.3834616
+  pdf_url: null
+  doi: 10.1145/3832783.3834616
+  domain: memory
+  subdomain: compiler-api-code-index
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: srx-index
+  summary: This IEEE/ACM ASE 2026 paper validates direct compiler AST and semantic resolution for UniAST code indexing across TypeScript repositories up to 1.2M LOC.
 - id: 10.18653/2026.emnlp-main.81
   canonical_id: doi:10.18653/2026.emnlp-main.81
   channel: doi
@@ -5380,6 +5503,27 @@
   relation: threat
   sharbh_components: "srx-infer, srx-research"
   summary: This NDSS 2026 study catalogs nine LLM pipeline pitfalls and audits 72 peer-reviewed security and software engineering papers from 2023 to 2024.
+- id: 10.18653/2026.emnlp-main.749
+  canonical_id: doi:10.18653/2026.emnlp-main.749
+  channel: doi
+  title: Accelerating Constrained Decoding with Token Space Compression
+  authors:
+    - Michael Sullivan
+    - Alexander Koller
+  published: 2026-01-01
+  venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.emnlp-main.749
+  pdf_url: null
+  doi: 10.18653/2026.emnlp-main.749
+  domain: decoding
+  subdomain: cfg-mask-compression
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-llm, srx-agent"
+  summary: "This EMNLP 2026 paper introduces CFGzip, an offline token-space compression technique that cuts context-free grammar decode overhead on large vocabularies."
 - id: 10.18653/2026.findings-emnlp.306
   canonical_id: doi:10.18653/2026.findings-emnlp.306
   channel: doi
@@ -6069,6 +6213,29 @@
   relation: validate
   sharbh_components: "srx-collab, srx-editor"
   summary: This paper advocates stable character-ID APIs over volatile numeric array indices for collaborative text editors.
+- id: 10.1145/3822455.3830305
+  canonical_id: doi:10.1145/3822455.3830305
+  channel: doi
+  title: "Automatic Generation of Local-First, Collaborative Modeling Languages"
+  authors:
+    - Léo Olivier
+    - Marcos Didonet Del Fabro
+    - Sebastien Gérard
+    - Benoit Combemale
+  published: 2026-10-04
+  venue: Proceedings of the ACM/IEEE 29th International Conference on Model Driven Engineering Languages and Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3822455.3830305
+  pdf_url: null
+  doi: 10.1145/3822455.3830305
+  domain: crdt
+  subdomain: schema-driven-crdt
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-collab, srx-store"
+  summary: This ACM/IEEE MODELS 2026 paper derives local-first CRDT collaborative runtimes automatically from structural Ecore metamodels for hybrid offline sync.
 - id: 10.1145/3837062.3839548
   canonical_id: doi:10.1145/3837062.3839548
   channel: doi
@@ -7197,6 +7364,26 @@
   relation: baseline
   sharbh_components: "srx-verify, cargo-fuzz"
   summary: This PACMSE 2026 study baselines automated fuzz harness generation across pure and hybrid C-extension Python libraries.
+- id: 10.1145/3805773.3806004
+  canonical_id: doi:10.1145/3805773.3806004
+  channel: doi
+  title: "Reality Check: Independent Evaluation of Modern Grey-Box Fuzzing Techniques"
+  authors:
+    - Pavel Frolikov
+  published: 2026-06-30
+  venue: Proceedings of the 2026 ACM Secure Development Conference
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3805773.3806004
+  pdf_url: null
+  doi: 10.1145/3805773.3806004
+  domain: fuzzing
+  subdomain: independent-fuzz-benchmark
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: srx-verify
+  summary: This ACM SecDev 2026 independent study compares six modern grey-box fuzz tools across seven benchmarks under uniform evaluation rules.
 - id: 10.1145/3808212
   canonical_id: doi:10.1145/3808212
   channel: doi
@@ -8124,6 +8311,32 @@
   relation: threat
   sharbh_components: "srx-ui, srx-mcp, srx-flow"
   summary: "This Systematization of Knowledge analyzes prompt injection across IDE coding assistants, skill files, tools, and MCP ecosystems. It classifies 42 attack techniques and shows ad-hoc filters fail against adaptive attacks."
+- id: 10.1109/ase63991.2025.00183
+  canonical_id: doi:10.1109/ase63991.2025.00183
+  channel: doi
+  title: "LspFuzz: Hunting Bugs in Language Servers"
+  authors:
+    - Hengcheng Zhu
+    - Songqiang Chen
+    - Valerio Terragni
+    - Lili Wei
+    - Yepang Liu
+    - Jiarong Wu
+    - Shing-Chi Cheung
+  published: 2025-11-16
+  venue: 2025 40th IEEE/ACM International Conference on Automated Software Engineering (ASE)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/ase63991.2025.00183
+  pdf_url: null
+  doi: 10.1109/ase63991.2025.00183
+  domain: editor
+  subdomain: lsp-reliability
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-editor, srx-verify"
+  summary: This IEEE/ACM ASE 2025 paper validates two-stage grey-box fuzz tests that combine syntax-aware edits and LSP editor operations across four servers.
 - id: 2509.20353v2
   canonical_id: arxiv:2509.20353
   channel: arxiv
@@ -8789,6 +9002,28 @@
   relation: adopt
   sharbh_components: "srx-pty, srx-sandbox"
   summary: "This SOSP 2026 Best Paper presents SaSh, a static analyzer for shell word expansion and filesystem side effects."
+- id: 10.1145/3770855.3817555
+  canonical_id: doi:10.1145/3770855.3817555
+  channel: doi
+  title: "Agent-Diff: Benchmarking LLM Agents on Enterprise API Tasks via Code Execution with State-Diff-Based Evaluation"
+  authors:
+    - Hubert M. Pyskło
+    - Artem Zhuravel
+    - Patrick D. Watson
+  published: 2026-08-09
+  venue: Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.2
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3770855.3817555
+  pdf_url: null
+  doi: 10.1145/3770855.3817555
+  domain: terminal
+  subdomain: state-diff-eval
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-pty, srx-oracle"
+  summary: This ACM KDD 2026 benchmark evaluates nine LLMs across 224 enterprise API workflow tasks inside ephemeral sandboxes with deterministic state-diff contracts.
 - id: 2608.03743v1
   canonical_id: arxiv:2608.03743
   channel: arxiv
@@ -9672,6 +9907,27 @@
   relation: threat
   sharbh_components: "srx-collab, srx-relay"
   summary: This IEEE MILCOM 2026 paper analyzes hub key-swapping risks in cross-provider MIMI messaging and proposes federated key transparency.
+- id: 10.3390/fi18100502
+  canonical_id: doi:10.3390/fi18100502
+  channel: doi
+  title: Decoupling Network Layer Location and Transport Layer Identity for Communication Flow Privacy
+  authors:
+    - Gregor Tamati Haywood
+    - Saleem Noel Bhatti
+  published: 2026-09-23
+  venue: Future Internet
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.3390/fi18100502
+  pdf_url: null
+  doi: 10.3390/fi18100502
+  domain: transport
+  subdomain: identity-locator-privacy
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-proto, srx-relay"
+  summary: "This Future Internet 2026 study validates separation of network location from transport identity via ILNP locator rewrite, ephemeral identifiers, and multipath."
 - id: 2609.06322v1
   canonical_id: arxiv:2609.06322
   channel: arxiv
@@ -10664,6 +10920,29 @@
   relation: threat
   sharbh_components: srx-voice
   summary: This IEEE TASLP 2026 paper reports 53-team ASVspoof 5 results showing countermeasure drops under codecs and adversarial audio.
+- id: 10.18653/2026.emnlp-main.2349
+  canonical_id: doi:10.18653/2026.emnlp-main.2349
+  channel: doi
+  title: "Model Interruption Bench: Evaluating Real-Time Error Correction in Full-Duplex Voice Agents"
+  authors:
+    - Shih-Yun Shan Kuan
+    - Cheng-Han Chiang
+    - Guan-Ting Lin
+    - Hung-yi Lee
+  published: 2026-01-01
+  venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.emnlp-main.2349
+  pdf_url: null
+  doi: 10.18653/2026.emnlp-main.2349
+  domain: voice
+  subdomain: realtime-interruption-eval
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-voice, srx-vad"
+  summary: This EMNLP 2026 paper validates streaming interruption benchmarks on roughly 600 step-annotated spoken GSM8K solutions across six full-duplex voice agents.
 - id: 10.18653/2026.findings-emnlp.1437
   canonical_id: doi:10.18653/2026.findings-emnlp.1437
   channel: doi

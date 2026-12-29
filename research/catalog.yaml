@@ -1,5 +1,5 @@
 schema: sharbh.research-catalog/v1
-updated: 2026-12-27
+updated: 2026-12-29
 domains:
   - slug: agents
     title: Coding Agents and ADE Benchmarks
@@ -899,6 +899,27 @@ swept:
     admitted: 18
     rejected: 0
     notes: "Track H Rings targeted sweep of all 18 queued routing, decoding, RLVR, verification, and CRDT works."
+  - from: 2018-01-01
+    to: 2026-12-29
+    run: 2026-12-29
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 199
+    admitted: 12
+    rejected: 0
+    notes: "Batch 43: admitted 12 peer-reviewed T1 validate DOIs across all 12 domains via OpenAlex+CrossRef (464 papers, 252 pr, 584 claims, d35/pr20/rec21/val7)."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -21459,6 +21480,511 @@ papers:
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-27
+  - canonical_id: doi:10.1007/s00366-026-02397-z
+    pinned_id: 10.1007/s00366-026-02397-z
+    channel: doi
+    title: "FEM-Bench: a structured scientific reasoning benchmark for evaluating code-generating LLMs"
+    authors:
+      - Saeed Mohammadzadeh
+      - Erfan Hamdi
+      - Joel Shor
+      - Emma Lejeune
+    published: 2026-12-01
+    venue: Engineering with Computers
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1007/s00366-026-02397-z
+    pdf_url: null
+    doi: 10.1007/s00366-026-02397-z
+    code_url: null
+    domain: agents
+    subdomain: deterministic-code-benchmarks
+    sharbh_components:
+      - srx-agent
+      - srx-verify
+    target_artifacts:
+      - specs/agent.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Engineering with Computers 2026 benchmark evaluates code and unit-test generation on 33 mathematically verifiable computational mechanics tasks.
+    claims:
+      - id: C1
+        claim: Objectively verifiable dual-track benchmarks expose variance across model attempts that single-run pass rates obscure.
+        evidence: "Over five attempts on 33 tasks, Gemini 3 Pro solves 30 once and 26 all five times, while GPT-5 reaches 73.8% average joint test success."
+        sharbh_implication: Sharbh agent evaluations in srx-agent must pair code-generation runs with independent test-suite verification across repeated trials.
+        target_artifact: specs/agent.md
+    limitations: FEM-Bench covers 33 graduate-level Python mechanics tasks and excludes multi-file systems refactoring or concurrency bugs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3822455.3830305
+    pinned_id: 10.1145/3822455.3830305
+    channel: doi
+    title: "Automatic Generation of Local-First, Collaborative Modeling Languages"
+    authors:
+      - Léo Olivier
+      - Marcos Didonet Del Fabro
+      - Sebastien Gérard
+      - Benoit Combemale
+    published: 2026-10-04
+    venue: Proceedings of the ACM/IEEE 29th International Conference on Model Driven Engineering Languages and Systems
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3822455.3830305
+    pdf_url: null
+    doi: 10.1145/3822455.3830305
+    code_url: null
+    domain: crdt
+    subdomain: schema-driven-crdt
+    sharbh_components:
+      - srx-collab
+      - srx-store
+    target_artifacts:
+      - specs/collab.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM/IEEE MODELS 2026 paper derives local-first CRDT collaborative runtimes automatically from structural Ecore metamodels for hybrid offline sync.
+    claims:
+      - id: C1
+        claim: Schema-derived CRDT runtimes reconcile offline and online edits automatically without custom external server adapters per domain model.
+        evidence: MODELS 2026 generates metamodel-specific replicated runtimes from Ecore definitions tailored to structural edit semantics.
+        sharbh_implication: Sharbh collaboration schemas in srx-collab should derive typed CRDT merge logic from shared data definitions rather than hand-write sync glue.
+        target_artifact: specs/collab.md
+    limitations: Evaluation centers on Ecore modeling workbenches; high-frequency raw byte streams and binary blobs need separate replication paths.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.18653/2026.emnlp-main.749
+    pinned_id: 10.18653/2026.emnlp-main.749
+    channel: doi
+    title: Accelerating Constrained Decoding with Token Space Compression
+    authors:
+      - Michael Sullivan
+      - Alexander Koller
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.749
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.749
+    code_url: null
+    domain: decoding
+    subdomain: cfg-mask-compression
+    sharbh_components:
+      - srx-llm
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This EMNLP 2026 paper introduces CFGzip, an offline token-space compression technique that cuts context-free grammar decode overhead on large vocabularies."
+    claims:
+      - id: C1
+        claim: "Offline token-space compression reduces batched CFG constrained-decode latency up to 75x, down to roughly 1.2x to 2x unconstrained overhead."
+        evidence: EMNLP 2026 evaluates CFGzip on complex context-free grammars under batched inference and validates scalable strict grammar masks.
+        sharbh_implication: Sharbh local decode pipelines in srx-llm should cache compressed grammar token tables offline to cut per-step mask cost on complex schemas.
+        target_artifact: specs/agent.md
+    limitations: Offline compression incurs upfront precompute cost when schemas change on every single turn without reuse.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1109/ase63991.2025.00183
+    pinned_id: 10.1109/ase63991.2025.00183
+    channel: doi
+    title: "LspFuzz: Hunting Bugs in Language Servers"
+    authors:
+      - Hengcheng Zhu
+      - Songqiang Chen
+      - Valerio Terragni
+      - Lili Wei
+      - Yepang Liu
+      - Jiarong Wu
+      - Shing-Chi Cheung
+    published: 2025-11-16
+    venue: 2025 40th IEEE/ACM International Conference on Automated Software Engineering (ASE)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/ase63991.2025.00183
+    pdf_url: null
+    doi: 10.1109/ase63991.2025.00183
+    code_url: null
+    domain: editor
+    subdomain: lsp-reliability
+    sharbh_components:
+      - srx-editor
+      - srx-verify
+    target_artifacts:
+      - specs/surfaces.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IEEE/ACM ASE 2025 paper validates two-stage grey-box fuzz tests that combine syntax-aware edits and LSP editor operations across four servers.
+    claims:
+      - id: C1
+        claim: Combined source-code and editor-operation mutations uncover real LSP crashes and CVEs missed by static single-file fuzz tools.
+        evidence: "ASE 2025 reports 51 bugs across four major LSP servers: 42 confirmed, 26 fixed, and 2 assigned CVE identifiers."
+        sharbh_implication: Sharbh editor test suites in srx-editor must fuzz incremental edits together with live LSP request sequences and isolate server crashes.
+        target_artifact: specs/surfaces.md
+    limitations: Experiments test four widely used LSP servers; niche DSL language servers may expose distinct parser and state-machine defects.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3805773.3806004
+    pinned_id: 10.1145/3805773.3806004
+    channel: doi
+    title: "Reality Check: Independent Evaluation of Modern Grey-Box Fuzzing Techniques"
+    authors:
+      - Pavel Frolikov
+    published: 2026-06-30
+    venue: Proceedings of the 2026 ACM Secure Development Conference
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3805773.3806004
+    pdf_url: null
+    doi: 10.1145/3805773.3806004
+    code_url: null
+    domain: fuzzing
+    subdomain: independent-fuzz-benchmark
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM SecDev 2026 independent study compares six modern grey-box fuzz tools across seven benchmarks under uniform evaluation rules.
+    claims:
+      - id: C1
+        claim: "LibAFL and AFL++ tie at 97% mean benchmark score versus 93% for AFL, whereas Darwin, MOPT, and EcoFuzz fail to beat AFL."
+        evidence: SecDev 2026 tests six fuzz engines on seven benchmarks and finds 62% to 99% variance across complex targets.
+        sharbh_implication: Sharbh verification pipelines in srx-verify validate selection of Rust-native LibAFL as the primary coverage-guided fuzz engine over legacy variants.
+        target_artifact: specs/verify.md
+    limitations: Results vary strongly by target complexity across the seven selected benchmarks and may not generalize to stateful network protocols.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3832783.3834616
+    pinned_id: 10.1145/3832783.3834616
+    channel: doi
+    title: TypeScript Repository Indexing for Code Agent Retrieval
+    authors:
+      - Junsong Pu
+      - Yichen Li
+      - Zhuangbin Chen
+    published: 2026-10-07
+    venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832783.3834616
+    pdf_url: null
+    doi: 10.1145/3832783.3834616
+    code_url: null
+    domain: memory
+    subdomain: compiler-api-code-index
+    sharbh_components:
+      - srx-index
+    target_artifacts:
+      - specs/agent.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IEEE/ACM ASE 2026 paper validates direct compiler AST and semantic resolution for UniAST code indexing across TypeScript repositories up to 1.2M LOC.
+    claims:
+      - id: C1
+        claim: Direct compiler AST and module resolution removes per-symbol LSP JSON-RPC bottlenecks and produces reliable graph indexes faster on large codebases.
+        evidence: ASE 2026 evaluates abcoder-ts-parser on three open-source TypeScript projects up to 1.2 million lines of code against LSP-based symbol resolution.
+        sharbh_implication: Sharbh repository indexers in srx-index should prefer batch semantic index passes (SCIP or native AST) over per-symbol LSP IPC lookups.
+        target_artifact: specs/agent.md
+    limitations: Evaluation covers TypeScript projects only; polyglot repositories with macro-heavy C++ or Rust code need language-specific front ends.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.18653/v1/2026.acl-long.581
+    pinned_id: 10.18653/v1/2026.acl-long.581
+    channel: doi
+    title: "LLM-as-Scheduler: Agentic Workflow Dynamic Scheduling"
+    authors:
+      - Dawei Xiang
+      - Kexin Chu
+      - Wenyan Xu
+      - Wenhui Zhang
+      - Wei Zhang
+    published: 2026-01-01
+    venue: "Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2026.acl-long.581
+    pdf_url: null
+    doi: 10.18653/v1/2026.acl-long.581
+    code_url: null
+    domain: orchestration
+    subdomain: dynamic-workflow-routing
+    sharbh_components:
+      - srx-kernel
+      - srx-agent
+    target_artifacts:
+      - specs/kernel.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACL 2026 paper validates a two-stage dynamic workflow router that pairs a lightweight output gate with an adaptive scheduler.
+    claims:
+      - id: C1
+        claim: Dynamic two-stage workflow scheduling cuts token use by 43% and end-to-end latency by over 36% with at most 1.4 percentage-point accuracy drop.
+        evidence: ACL 2026 benchmarks LLM-as-Scheduler against fixed multi-agent verification pipelines across diverse query complexities.
+        sharbh_implication: Sharbh task dispatch in srx-kernel should route trivial steps past heavy multi-agent critique loops via fast deterministic or cheap-gate checks.
+        target_artifact: specs/kernel.md
+    limitations: Learned gate thresholds depend on target task distributions and can misroute rare high-risk security changes without explicit policy floors.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3808159
+    pinned_id: 10.1145/3808159
+    channel: doi
+    title: "Characterizing Trust Boundary Vulnerabilities in TEE Container Systems: An Empirical Study"
+    authors:
+      - Weijie Liu
+      - Hongbo Chen
+      - Shuo Huai
+      - Zhen Xu
+      - Wenhao Wang
+      - XiaoFeng Wang
+      - Danfeng Zhang
+      - Zhi Li
+      - Haixu Tang
+      - Zheli Liu
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808159
+    pdf_url: null
+    doi: 10.1145/3808159
+    code_url: null
+    domain: security
+    subdomain: tee-container-boundaries
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+    target_artifacts:
+      - specs/sandbox.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This PACMSE FSE 2026 study introduces TBouncer to audit OS interfaces, encrypted I/O, and orchestration boundaries inside TEE container runtimes."
+    claims:
+      - id: C1
+        claim: "Automated boundary probes across OS, encrypted I/O, and orchestration layers uncover concrete code-execution, DoS, and leak bugs in TEE containers."
+        evidence: "FSE 2026 identifies six attack vectors, twelve new bugs, and three CVEs across deployed TEE container middleware."
+        sharbh_implication: "Sharbh sandbox checks in srx-sandbox must test OS, I/O, and orchestrator trust boundaries explicitly rather than trust container isolation claims."
+        target_artifact: specs/sandbox.md
+    limitations: TBouncer examines confidential-cloud TEE container middleware and does not benchmark microVM or pure WASI desktop sandboxes directly.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3770855.3817555
+    pinned_id: 10.1145/3770855.3817555
+    channel: doi
+    title: "Agent-Diff: Benchmarking LLM Agents on Enterprise API Tasks via Code Execution with State-Diff-Based Evaluation"
+    authors:
+      - Hubert M. Pyskło
+      - Artem Zhuravel
+      - Patrick D. Watson
+    published: 2026-08-09
+    venue: Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.2
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3770855.3817555
+    pdf_url: null
+    doi: 10.1145/3770855.3817555
+    code_url: null
+    domain: terminal
+    subdomain: state-diff-eval
+    sharbh_components:
+      - srx-pty
+      - srx-oracle
+    target_artifacts:
+      - specs/pty.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM KDD 2026 benchmark evaluates nine LLMs across 224 enterprise API workflow tasks inside ephemeral sandboxes with deterministic state-diff contracts.
+    claims:
+      - id: C1
+        claim: Deterministic state-diff evaluation contracts inside ephemeral sandboxes catch tool-use outcome failures missed by brittle trace matchers.
+        evidence: "KDD 2026 tests nine models across 224 Slack, Box, Linear, and Calendar API tasks and validates outcome-based grading with doc-access ablations."
+        sharbh_implication: Sharbh CLI and PTY harness tests in srx-pty and srx-oracle should grade final filesystem and service state diffs instead of raw command transcripts.
+        target_artifact: specs/pty.md
+    limitations: Agent-Diff targets replicated REST enterprise services rather than live interactive terminal UIs with kernel-level side effects.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.3390/fi18100502
+    pinned_id: 10.3390/fi18100502
+    channel: doi
+    title: Decoupling Network Layer Location and Transport Layer Identity for Communication Flow Privacy
+    authors:
+      - Gregor Tamati Haywood
+      - Saleem Noel Bhatti
+    published: 2026-09-23
+    venue: Future Internet
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.3390/fi18100502
+    pdf_url: null
+    doi: 10.3390/fi18100502
+    code_url: null
+    domain: transport
+    subdomain: identity-locator-privacy
+    sharbh_components:
+      - srx-proto
+      - srx-relay
+    target_artifacts:
+      - specs/proto.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This Future Internet 2026 study validates separation of network location from transport identity via ILNP locator rewrite, ephemeral identifiers, and multipath."
+    claims:
+      - id: C1
+        claim: Mutable network locators paired with ephemeral identifiers and multipath reduce location correlation without stacked encrypted VPN tunnel overhead.
+        evidence: Future Internet 2026 builds a proof-of-concept locator-rewrite defense and specifies control-protocol criteria for Internet deployment.
+        sharbh_implication: Sharbh peer transport specs in srx-proto validate cryptographic node IDs decoupled from IP addresses as implemented in iroh relay discovery.
+        target_artifact: specs/proto.md
+    limitations: "ILNP requires network-layer deployment support not present on legacy IPv4 paths, so user-space relays still carry NAT traversal traffic today."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.1145/3808164
+    pinned_id: 10.1145/3808164
+    channel: doi
+    title: Agentic Verification of Software Systems
+    authors:
+      - Haoxin Tu
+      - Huan Zhao
+      - Yahui Song
+      - Mehtab Zafar
+      - Ruijie Meng
+      - Abhik Roychoudhury
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808164
+    pdf_url: null
+    doi: 10.1145/3808164
+    code_url: null
+    domain: verification
+    subdomain: agentic-proof-loop
+    sharbh_components:
+      - srx-verify
+      - srx-agent
+    target_artifacts:
+      - specs/verify.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This PACMSE FSE 2026 paper introduces AutoRocq, an LLM agent that refines formal proofs interactively with the Rocq theorem prover as oracle."
+    claims:
+      - id: C1
+        claim: Iterative collaboration between an LLM proof agent and a machine-checked theorem prover automates verification without heavy domain proof pretraining.
+        evidence: FSE 2026 validates AutoRocq on SV-COMP benchmarks and Linux kernel modules with all final derivations checked by Rocq.
+        sharbh_implication: Sharbh verification loops in srx-verify validate machine-checked generate-and-verify workflows where deterministic provers accept or reject patches.
+        target_artifact: specs/verify.md
+    limitations: Interactive proof loops depend on tractable specifications and can still stall on complex concurrent kernel invariants.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
+  - canonical_id: doi:10.18653/2026.emnlp-main.2349
+    pinned_id: 10.18653/2026.emnlp-main.2349
+    channel: doi
+    title: "Model Interruption Bench: Evaluating Real-Time Error Correction in Full-Duplex Voice Agents"
+    authors:
+      - Shih-Yun Shan Kuan
+      - Cheng-Han Chiang
+      - Guan-Ting Lin
+      - Hung-yi Lee
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.2349
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.2349
+    code_url: null
+    domain: voice
+    subdomain: realtime-interruption-eval
+    sharbh_components:
+      - srx-voice
+      - srx-vad
+    target_artifacts:
+      - specs/collab.md
+    relation: validate
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This EMNLP 2026 paper validates streaming interruption benchmarks on roughly 600 step-annotated spoken GSM8K solutions across six full-duplex voice agents.
+    claims:
+      - id: C1
+        claim: Top voice models detect 59% to 67% of errors in turn mode yet fall below 10% true positive rate under real-time interruption constraints.
+        evidence: "EMNLP 2026 evaluates Freeze-Omni, Gemini Live, GPT-4o Realtime, Moshi, and PersonaPlex and exposes timing control as the core bottleneck."
+        sharbh_implication: Sharbh voice evaluations in srx-voice must measure timed barge-in alerts under live streaming latency instead of turn-based transcript accuracy.
+        target_artifact: specs/collab.md
+    limitations: MIB tests spoken math steps rather than real-time code walkthroughs or noisy multi-speaker engineering rooms.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-29
 rejected:
   - canonical_id: arxiv:2612.26821
     title: "Triptych: Benchmarking LLM Agents on RTL Bugs with Linked Root Causes, Assertions, and Stimuli"
