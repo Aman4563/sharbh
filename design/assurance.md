@@ -493,6 +493,7 @@ Publish sample receipts from `srx audit verify-bundle` and `srx verify drill` (`
 | `Tantrh/shulni` | `S1` (`01, 03`), `S2` (`02, 05`), `S3` (`04, 06`) | `80f5d3d8`, `9c2ff144`, `f26cc743` |
 | `Tantrh/prangri` | `P1` (`03, 06`), `P2` (`01, 02`), `P3` (`04, 05`) | `36f9e60b`, `1d3dfc3a`, `c575b25f` |
 | `Tantrh/mandrh` | `M1` (`04, 05`), `M2` (`02, 03`), `M3` (`01, 06`) | `6a6807a7`, `eb43f167`, `c7922a5b` |
+| `Tantrh/mandrh` | Maintenance: `0x0007` `7 B` TLV header and `8`-binary lockfile | `d0b545f3` |
 
 ## Verification Plan
 
@@ -542,11 +543,9 @@ Run these workspace gates after implementation:
   * `Prangri`: See [prangri/design/assurance.md](https://github.com/Tantrh/prangri/blob/main/design/assurance.md).
   * `Mandrh`: See [mandrh/design/assurance.md](https://github.com/Tantrh/mandrh/blob/main/design/assurance.md).
 * **`v0.4.0` — Full `WASI 0.3` `wasmparser` Migration:** Replace `ParsedWasmModule::parse` in `crates/srx-wasm/src/module.rs` with full `wasmparser` validation.
-* **Companion Workspace and `Mandrh` Maintenance PR:** Track these unrelated fixes outside this design:
-  * Align the `EXT_TAG_MANDRH_ATTEST = 0x0007` TLV header layout (`7 B` vs `5 B`).
+* **Companion Workspace and `Mandrh` Maintenance PR:** Track these remaining unrelated fixes outside this design:
   * Fix non-contiguous sequence numbers from `ADR-0030` to `ADR-0033` for `check_adr_numbering`.
   * Add `"mandrh"` allowlist entries in `validate.rs`, root `Cargo.toml`, `srx-docgen`, and `.agents/rules/sharbh.md`. Then run `cargo xtask flow agents render`.
-  * Remove library-only `srx-onnx` from `mandrh/sharbh-binaries.lock` so it pins `8` executable binaries (`srx-oracle` excluded).
   * Sync `KERNEL_SCHEMA_VERSION = 10` documents and `SpanBucket::IdentitySync`.
   * Replace static environment variable `SRX_MIGRATION_HOLD_UNTIL_BLESSED` with an explicit `KernelStore` configuration or marker file.
 

@@ -785,4 +785,30 @@ mod tests {
             Err(ProtoError::Codec(_))
         ));
     }
+
+    #[test]
+    fn ext_tag_mandrh_attest_matches_mandrh_7b_header_and_47b_frame() -> Result<(), ProtoError> {
+        let mut payload = [0u8; 40];
+        payload[..32].fill(0xAB);
+        payload[32] = 1; // AttestTier::MeasuredBoot
+        payload[33] = 2; // MemSafety::HardwareCap
+        payload[34] = 1; // schema_version = 1
+
+        let entry = ExtTlvEntry {
+            tag: crate::version::EXT_TAG_MANDRH_ATTEST,
+            flags: 0,
+            value: payload.to_vec(),
+        };
+        let wire = encode_ext_tlv(core::slice::from_ref(&entry))?;
+        assert_eq!(wire.len(), 47);
+        assert_eq!(&wire[..7], &[0x07, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00]);
+        assert_eq!(&wire[7..], &payload);
+
+        let decoded = decode_ext_tlv(&wire, &[crate::version::EXT_TAG_MANDRH_ATTEST])?;
+        assert_eq!(decoded, vec![entry]);
+
+        let skipped = decode_ext_tlv(&wire, &[])?;
+        assert!(skipped.is_empty());
+        Ok(())
+    }
 }
