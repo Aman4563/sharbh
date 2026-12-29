@@ -227,12 +227,11 @@ pub fn evaluate(
         let deps = parse_normal_deps(src);
         let mut crate_forbidden_seen: BTreeSet<String> = BTreeSet::new();
         for dep in deps {
-            if (from_layer <= 1 && forbidden_set.contains(dep.as_str()))
-                || crate_forbidden_set.contains(&(crate_name.as_str(), dep.as_str()))
+            if ((from_layer <= 1 && forbidden_set.contains(dep.as_str()))
+                || crate_forbidden_set.contains(&(crate_name.as_str(), dep.as_str())))
+                && crate_forbidden_seen.insert(dep.clone())
             {
-                if crate_forbidden_seen.insert(dep.clone()) {
-                    forbidden_deps.push((crate_name.clone(), dep.clone()));
-                }
+                forbidden_deps.push((crate_name.clone(), dep.clone()));
             }
             if !dep.starts_with("srx") {
                 continue;
