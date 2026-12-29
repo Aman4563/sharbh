@@ -2716,7 +2716,12 @@ impl MultiCursorState {
         for sel in &self.selections {
             let (sc, ec) = sel.ordered();
             let (s, e) = if sc != ec {
-                (sc.0, ec.0)
+                let s = sc.0.min(total as u64);
+                let e = ec.0.min(total as u64);
+                if s == e {
+                    continue;
+                }
+                (s, e)
             } else {
                 let idx = (sc.0 as usize).min(total);
                 let mut ws = idx;
@@ -5112,6 +5117,12 @@ fn decode_base64_utf8(input: &str) -> Option<String> {
         } else {
             base64_decode_val(chunk[3])?
         };
+        if pad2 && pad3 && (v1 & 0x0F) != 0 {
+            return None;
+        }
+        if !pad2 && pad3 && (v2 & 0x03) != 0 {
+            return None;
+        }
         let triple =
             (u32::from(v0) << 18) | (u32::from(v1) << 12) | (u32::from(v2) << 6) | u32::from(v3);
         out.push(((triple >> 16) & 0xFF) as u8);
@@ -5193,11 +5204,21 @@ fn decode_html(input: &str) -> String {
                     "apos" => Some('\''),
                     "nbsp" => Some('\u{00A0}'),
                     s if s.starts_with("#x") || s.starts_with("#X") => {
-                        u32::from_str_radix(&s[2..], 16)
-                            .ok()
+                        let digits = &s[2..];
+                        (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_hexdigit()))
+                            .then(|| u32::from_str_radix(digits, 16).ok())
+                            .flatten()
+                            .filter(|&n| n != 0)
                             .and_then(char::from_u32)
                     }
-                    s if s.starts_with('#') => s[1..].parse::<u32>().ok().and_then(char::from_u32),
+                    s if s.starts_with('#') => {
+                        let digits = &s[1..];
+                        (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+                            .then(|| digits.parse::<u32>().ok())
+                            .flatten()
+                            .filter(|&n| n != 0)
+                            .and_then(char::from_u32)
+                    }
                     _ => None,
                 };
                 if let Some(ch) = decoded {
@@ -7631,6 +7652,17 @@ mod wave5h_tests {
         assert_eq!(apply_text_codec("abc", TextCodecOp::Base64Decode), None);
         assert_eq!(apply_text_codec("a=bc", TextCodecOp::Base64Decode), None);
         assert_eq!(apply_text_codec("////", TextCodecOp::Base64Decode), None);
+        // RFC 4648 canonical zero trailing bits required for padded Base64.
+        assert_eq!(
+            apply_text_codec("YQ==", TextCodecOp::Base64Decode).as_deref(),
+            Some("a")
+        );
+        assert_eq!(apply_text_codec("YR==", TextCodecOp::Base64Decode), None);
+        assert_eq!(
+            apply_text_codec("YWI=", TextCodecOp::Base64Decode).as_deref(),
+            Some("ab")
+        );
+        assert_eq!(apply_text_codec("YWJ=", TextCodecOp::Base64Decode), None);
 
         let url = apply_text_codec(sample, TextCodecOp::UrlEncode)
             .unwrap_or_else(|| panic!("url encode"));
@@ -7651,6 +7683,11 @@ mod wave5h_tests {
         assert_eq!(
             apply_text_codec("&#x41;&#66;&unknown;&apos;", TextCodecOp::HtmlDecode).as_deref(),
             Some("AB&unknown;'")
+        );
+        // Signed and NUL numeric HTML entities remain literal.
+        assert_eq!(
+            apply_text_codec("&#+65;&#x+41;&#0;&#x0;&#x00;", TextCodecOp::HtmlDecode).as_deref(),
+            Some("&#+65;&#x+41;&#0;&#x0;&#x00;")
         );
 
         // 3. Multi-cursor text codec edits + invalid decode skip.
@@ -7679,6 +7716,15 @@ mod wave5h_tests {
         });
         let (inv_edits, _) = inv_cur.build_text_codec_edits(&inv_buf, TextCodecOp::UrlDecode)?;
         assert!(inv_edits.is_empty());
+
+        // Out-of-bounds selections clamp safely without returning Err.
+        let oob_cur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(99),
+            head: CharOffset(120),
+            preferred_col: None,
+        });
+        let (oob_edits, _) = oob_cur.build_text_codec_edits(&inv_buf, TextCodecOp::Base64Encode)?;
+        assert!(oob_edits.is_empty());
 
         // 4. Expand selection to word (single + multi-cursor).
         let wbuf = RopeBuffer::from_str("hello world_2 foo");
