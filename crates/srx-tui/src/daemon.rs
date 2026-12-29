@@ -5169,18 +5169,59 @@ pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String>
     })
 }
 
+const MAX_ORCA_ID_BYTES: usize = 128;
+const MAX_ORCA_TEXT_BYTES: usize = 4_096;
+
+fn validate_orca_id_token(
+    raw: &str,
+    label: &str,
+    allow_recipient_syntax: bool,
+) -> Result<(), String> {
+    let valid_chars = raw.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '.' | '_' | '-')
+            || (allow_recipient_syntax && matches!(c, '@' | ':'))
+    });
+    if raw.is_empty()
+        || raw.len() > MAX_ORCA_ID_BYTES
+        || raw.starts_with('-')
+        || raw == "."
+        || raw == ".."
+        || raw.contains("..")
+        || raw.contains(['/', '\\'])
+        || raw
+            .chars()
+            .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+        || !valid_chars
+    {
+        return Err(format!("invalid {label}"));
+    }
+    Ok(())
+}
+
+fn validate_orca_free_text(raw: &str, label: &str) -> Result<(), String> {
+    if raw.len() > MAX_ORCA_TEXT_BYTES || raw.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid {label}"));
+    }
+    Ok(())
+}
+
 /// Parses `/task-update <task_id> <pending|ready|dispatched|completed|failed|blocked> [note...]`.
 pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String> {
     let usage = "usage: /task-update <task_id> <pending|ready|dispatched|completed|failed|blocked> [note...]";
-    let mut it = rest.trim().splitn(3, char::is_whitespace);
-    let task_id = it
-        .next()
-        .filter(|s| !s.is_empty())
+    let trimmed = rest.trim();
+    let (task_id, after_task) = trimmed
+        .split_once(char::is_whitespace)
         .ok_or_else(|| usage.to_owned())?;
-    let status_raw = it
-        .next()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| usage.to_owned())?;
+    let after_task = after_task.trim_start();
+    let (status_raw, note_raw) = match after_task.split_once(char::is_whitespace) {
+        Some((s, n)) => (s, Some(n.trim())),
+        None => (after_task, None),
+    };
+    if task_id.is_empty() || status_raw.is_empty() {
+        return Err(usage.to_owned());
+    }
+    validate_orca_id_token(task_id, "task_id", false)?;
     let status = match status_raw.to_ascii_lowercase().as_str() {
         "pending" => OrchTaskStatus::Pending,
         "ready" => OrchTaskStatus::Ready,
@@ -5188,13 +5229,15 @@ pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String>
         "completed" => OrchTaskStatus::Completed,
         "failed" => OrchTaskStatus::Failed,
         "blocked" => OrchTaskStatus::Blocked,
-        _ => return Err(format!("unknown status '{status_raw}' — {usage}")),
+        _ => return Err(format!("unknown status — {usage}")),
     };
-    let note = it
-        .next()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned);
+    let note = match note_raw.filter(|s| !s.is_empty()) {
+        Some(n) => {
+            validate_orca_free_text(n, "note")?;
+            Some(n.to_owned())
+        }
+        None => None,
+    };
     Ok(TaskUpdateReq {
         task_id: task_id.to_owned(),
         status,
@@ -5205,13 +5248,16 @@ pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String>
 /// Parses `/inbox <run_id> <recipient> [--mark-read]`.
 pub fn parse_inbox_check_slash_args(rest: &str) -> Result<MailboxCheckReq, String> {
     let usage = "usage: /inbox <run_id> <recipient> [--mark-read]";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid inbox arguments — {usage}"));
+    }
     let mut mark_read = false;
     let mut positional: Vec<&str> = Vec::new();
     for tok in rest.split_whitespace() {
         if tok == "--mark-read" {
             mark_read = true;
-        } else if tok.starts_with("--") {
-            return Err(format!("unknown flag '{tok}' — {usage}"));
+        } else if tok.starts_with('-') {
+            return Err(format!("unknown flag — {usage}"));
         } else {
             positional.push(tok);
         }
@@ -5219,6 +5265,8 @@ pub fn parse_inbox_check_slash_args(rest: &str) -> Result<MailboxCheckReq, Strin
     if positional.len() != 2 {
         return Err(usage.to_owned());
     }
+    validate_orca_id_token(positional[0], "run_id", false)?;
+    validate_orca_id_token(positional[1], "recipient", true)?;
     Ok(MailboxCheckReq {
         run_id: positional[0].to_owned(),
         recipient: positional[1].to_owned(),
@@ -5230,25 +5278,35 @@ pub fn parse_inbox_check_slash_args(rest: &str) -> Result<MailboxCheckReq, Strin
 pub fn parse_worker_start_slash_args(rest: &str) -> Result<WorkerStartReq, String> {
     let usage =
         "usage: /worker-start <run_id> <task_id> <agent> [--on <server>] [--inject <prompt...>]";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid worker-start arguments — {usage}"));
+    }
     let tokens: Vec<&str> = rest.split_whitespace().collect();
     if tokens.len() < 3 {
         return Err(usage.to_owned());
     }
-    let run_id = tokens[0].to_owned();
-    let task_id = tokens[1].to_owned();
-    let agent = tokens[2].to_owned();
+    let run_id = tokens[0];
+    let task_id = tokens[1];
+    let agent = tokens[2];
+    validate_orca_id_token(run_id, "run_id", false)?;
+    validate_orca_id_token(task_id, "task_id", false)?;
+    validate_orca_id_token(agent, "agent", false)?;
     let mut target_server: Option<String> = None;
     let mut inject_prompt: Option<String> = None;
     let mut idx = 3;
     while idx < tokens.len() {
         match tokens[idx] {
             "--on" => {
+                if target_server.is_some() {
+                    return Err(format!("duplicate --on flag — {usage}"));
+                }
                 idx += 1;
                 let server = tokens
                     .get(idx)
                     .copied()
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| usage.to_owned())?;
+                validate_orca_id_token(server, "server", false)?;
                 target_server = Some(server.to_owned());
                 idx += 1;
             }
@@ -5257,17 +5315,18 @@ pub fn parse_worker_start_slash_args(rest: &str) -> Result<WorkerStartReq, Strin
                 if prompt.trim().is_empty() {
                     return Err(usage.to_owned());
                 }
+                validate_orca_free_text(&prompt, "inject prompt")?;
                 inject_prompt = Some(prompt);
                 break;
             }
-            _ => return Err(format!("unknown flag '{}' — {usage}", tokens[idx])),
+            _ => return Err(format!("unknown flag — {usage}")),
         }
     }
     Ok(WorkerStartReq {
-        run_id,
-        task_id,
+        run_id: run_id.to_owned(),
+        task_id: task_id.to_owned(),
         worktree_id: None,
-        agent,
+        agent: agent.to_owned(),
         command: Vec::new(),
         parent_depth: 0,
         target_server,
@@ -5514,7 +5573,13 @@ mod approval_binding_tests {
         assert!(parse_inbox_check_slash_args("").is_err());
         assert!(parse_inbox_check_slash_args("run-1").is_err());
         assert!(parse_inbox_check_slash_args("run-1 @all extra").is_err());
-        assert!(parse_inbox_check_slash_args("run-1 @all --bogus").is_err());
+        let bad_flag = parse_inbox_check_slash_args("run-1 @all --bogus\u{202e}")
+            .err()
+            .unwrap_or_default();
+        assert!(!bad_flag.is_empty() && !bad_flag.contains("bogus"));
+        assert!(parse_inbox_check_slash_args("../run @all").is_err());
+        assert!(parse_inbox_check_slash_args("run-1 @all\u{200b}").is_err());
+        assert!(parse_inbox_check_slash_args("-run-1 @all").is_err());
     }
 
     #[test]
@@ -5545,9 +5610,28 @@ mod approval_binding_tests {
             .unwrap_or_else(|e| panic!("blank note: {e}"));
         assert_eq!(blank_note.note, None);
 
+        let multi_space = parse_task_update_slash_args("t-42   blocked    waiting on gate")
+            .unwrap_or_else(|e| panic!("multi-space: {e}"));
+        assert_eq!(multi_space.task_id, "t-42");
+        assert_eq!(multi_space.status, OrchTaskStatus::Blocked);
+        assert_eq!(multi_space.note.as_deref(), Some("waiting on gate"));
+
         assert!(parse_task_update_slash_args("").is_err());
         assert!(parse_task_update_slash_args("t-1").is_err());
-        assert!(parse_task_update_slash_args("t-1 bogus").is_err());
+        let bad_status = parse_task_update_slash_args("t-1 bogus\u{202e}")
+            .err()
+            .unwrap_or_default();
+        assert!(!bad_status.is_empty() && !bad_status.contains("bogus"));
+        assert!(parse_task_update_slash_args("../t-1 ready").is_err());
+        assert!(parse_task_update_slash_args("-t-1 ready").is_err());
+        assert!(parse_task_update_slash_args("t-1 ready bad\u{202e}note").is_err());
+        assert!(
+            parse_task_update_slash_args(&format!(
+                "t-1 ready {}",
+                "x".repeat(MAX_ORCA_TEXT_BYTES + 1)
+            ))
+            .is_err()
+        );
     }
 
     #[test]
@@ -5618,8 +5702,15 @@ mod approval_binding_tests {
         assert_eq!(req.inject_prompt.as_deref(), Some("run cargo test now"));
         assert!(parse_worker_start_slash_args("run-1 task-2").is_err());
         assert!(parse_worker_start_slash_args("run-1 task-2 claude --on").is_err());
+        assert!(parse_worker_start_slash_args("run-1 task-2 claude --on --inject hi").is_err());
+        assert!(parse_worker_start_slash_args("run-1 task-2 claude --on a --on b").is_err());
         assert!(parse_worker_start_slash_args("run-1 task-2 claude --inject").is_err());
-        assert!(parse_worker_start_slash_args("run-1 task-2 claude --bogus x").is_err());
+        let bad_ws_flag = parse_worker_start_slash_args("run-1 task-2 claude --bogus\u{202e} x")
+            .err()
+            .unwrap_or_default();
+        assert!(!bad_ws_flag.is_empty() && !bad_ws_flag.contains("bogus"));
+        assert!(parse_worker_start_slash_args("../run task-2 claude").is_err());
+        assert!(parse_worker_start_slash_args("run-1 task-2 claude --inject hi\u{202e}").is_err());
     }
 
     #[test]
