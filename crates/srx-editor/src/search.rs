@@ -1016,7 +1016,7 @@ pub fn search_workspace_source(
             stats.skipped_symlinks += 1;
             continue;
         }
-        if is_git_dir_path(rel_clean) {
+        if is_unsafe_workspace_rel_path(rel_clean) || is_git_dir_path(rel_clean) {
             stats.skipped_hidden += 1;
             continue;
         }
@@ -1264,10 +1264,25 @@ fn try_reserve_bytes(counter: &AtomicU64, amount: u64, limit: u64) -> bool {
 }
 
 fn is_git_dir_path(rel_clean: &str) -> bool {
-    rel_clean == ".git"
-        || rel_clean.starts_with(".git/")
-        || rel_clean.contains("/.git/")
-        || rel_clean.ends_with("/.git")
+    rel_clean
+        .split('/')
+        .any(|seg| seg.eq_ignore_ascii_case(".git"))
+}
+
+fn is_unsafe_workspace_rel_path(rel_clean: &str) -> bool {
+    if rel_clean.is_empty() {
+        return true;
+    }
+    let bytes = rel_clean.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return true;
+    }
+    if rel_clean.split('/').any(|seg| seg == "..") {
+        return true;
+    }
+    rel_clean
+        .chars()
+        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
 }
 
 fn has_hidden_component(rel_clean: &str) -> bool {
@@ -1410,4 +1425,72 @@ fn ascii_subsequence_ci_lower(query_lower: &[u8], candidate: &[u8]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspace_search_blocks_case_insensitive_git_traversal_drive_and_bidi_paths() {
+        let entries = [
+            WorkspaceEntry {
+                rel_path: ".GIT/config",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "sub/.Git/HEAD",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "../secret.txt",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "a/../b.txt",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "C:/Windows/win.ini",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "c:foo.txt",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "bad\x07.txt",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "bidi\u{202E}.txt",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "tag\u{E0001}.txt",
+                bytes: b"needle",
+            },
+            WorkspaceEntry {
+                rel_path: "src/ok.rs",
+                bytes: b"needle here",
+            },
+        ];
+        let config = WorkspaceSearchConfig {
+            query: SearchQuery {
+                needle: "needle".to_owned(),
+                case_sensitive: true,
+                max_results: 32,
+            },
+            include_hidden: true,
+            respect_gitignore: false,
+            ..WorkspaceSearchConfig::default()
+        };
+        let report = search_workspace_entries(&entries, &[], &config);
+        assert_eq!(report.matches.len(), 1);
+        assert_eq!(report.matches[0].rel_path, "src/ok.rs");
+    }
 }

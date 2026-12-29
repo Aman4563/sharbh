@@ -108,9 +108,10 @@ pub use markdown::{
 };
 pub use modal::{
     CompoundGotoQuery, DefaultModalEngine, GhostPredictionState, GotoQuery, HelixSubMode,
-    KeymapMode, LeaderHudEntry, MAX_MODAL_COUNT, ModalEngine, ModalKey, ModalOutcome,
-    ModalRegister, PartialAcceptKind, TabArbitrationPolicy, TabDecision, VimSubMode,
-    accept_prediction_partial, arbitrate_tab,
+    KeymapMode, LeaderHudEntry, MAX_EX_SUBST_BYTES, MAX_MACRO_REPLAY_STEPS, MAX_MODAL_CMD_BYTES,
+    MAX_MODAL_COUNT, MAX_REGISTER_BYTES, ModalEngine, ModalKey, ModalOutcome, ModalRegister,
+    PartialAcceptKind, TabArbitrationPolicy, TabDecision, VimSubMode, accept_prediction_partial,
+    arbitrate_tab,
 };
 pub use modeline::{
     MAX_MODELINE_SCAN_LINES, MAX_MODELINE_TAB_SIZE, ModelineSettings, ZedExpandedSnippet,

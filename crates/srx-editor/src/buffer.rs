@@ -88,8 +88,8 @@ impl MultiCursorState {
         let cap = limit.clamp(1, MAX_MULTI_CURSOR_LIMIT);
         let mut candidate = self.clone();
         candidate.selections.push(selection);
-        candidate.normalize_with_cap(cap);
-        if self.selections.len() >= cap && candidate.selections.len() >= cap {
+        candidate.normalize_with_cap(cap.saturating_add(1));
+        if candidate.selections.len() > cap {
             return Err(BufferError::CursorLimitExceeded { limit: cap });
         }
         *self = candidate;
@@ -3746,13 +3746,17 @@ impl MultiCursorState {
             merged.push((sel, is_primary));
         }
 
-        if merged.len() > DEFAULT_MULTI_CURSOR_LIMIT {
+        let effective_cap = cap.max(1);
+        if merged.len() > effective_cap {
             if let Some(p_idx) = merged.iter().position(|&(_, is_p)| is_p)
-                && p_idx >= DEFAULT_MULTI_CURSOR_LIMIT
+                && p_idx >= effective_cap
             {
-                merged.swap(0, p_idx);
+                let primary_entry = merged.remove(p_idx);
+                merged.truncate(effective_cap - 1);
+                merged.push(primary_entry);
+            } else {
+                merged.truncate(effective_cap);
             }
-            merged.truncate(cap);
         }
 
         let mut new_primary = 0usize;
@@ -9031,5 +9035,39 @@ mod wave5h_tests {
         assert_eq!(bbuf.slice_utf8(ByteOffset(0)..bbuf.len_bytes())?, "l0\nl2");
         assert_eq!(reanchor_bookmarks_on_all_lines(&bbuf, &mut bm), 2);
         Ok(())
+    }
+
+    #[test]
+    fn normalize_with_cap_preserves_sorted_primary_and_allows_merging_at_cap() {
+        let mut state = MultiCursorState {
+            primary: 5,
+            selections: [1, 5, 9, 13, 17, 21]
+                .into_iter()
+                .map(|p| CursorSelection::caret(CharOffset(p)))
+                .collect(),
+        };
+        state.normalize_with_cap(3);
+        assert_eq!(state.selections.len(), 3);
+        assert_eq!(state.selections[state.primary].head, CharOffset(21));
+        assert!(
+            state
+                .selections
+                .windows(2)
+                .all(|w| w[0].ordered().0 <= w[1].ordered().0)
+        );
+
+        // At cap=3, adding an overlapping/duplicate cursor merges and succeeds.
+        assert!(
+            state
+                .try_add_cursor(CursorSelection::caret(CharOffset(1)), 3)
+                .is_ok()
+        );
+        assert_eq!(state.selections.len(), 3);
+
+        // Adding a disjoint cursor beyond cap=3 fails closed.
+        assert!(matches!(
+            state.try_add_cursor(CursorSelection::caret(CharOffset(30)), 3),
+            Err(BufferError::CursorLimitExceeded { limit: 3 })
+        ));
     }
 }
