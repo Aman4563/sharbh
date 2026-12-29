@@ -1315,9 +1315,10 @@ impl SandboxedWasmHost {
                         return false;
                     }
                     let rb_bytes = rb.as_bytes();
-                    (rb_bytes.len() == 64
-                        && (ct_eq_slice(signer_pk_hex.as_bytes(), rb_bytes)
-                            || ct_eq_slice(signer_pk_sha256.as_bytes(), rb_bytes)))
+                    let rb_key_bytes = rb.strip_prefix("sha256:").unwrap_or(rb).as_bytes();
+                    (rb_key_bytes.len() == 64
+                        && (ct_eq_slice(signer_pk_hex.as_bytes(), rb_key_bytes)
+                            || ct_eq_slice(signer_pk_sha256.as_bytes(), rb_key_bytes)))
                         || (!subject_lower.is_empty()
                             && rb_bytes.len() == subject_lower.len()
                             && ct_eq_slice(subject_lower.as_bytes(), rb_bytes))
@@ -2547,9 +2548,14 @@ mod tests {
 
         for (epoch, revoked_id) in [
             (1, pk_hex.to_ascii_uppercase()),
-            (2, pk_sha256),
+            (2, pk_sha256.clone()),
             (3, subject.to_ascii_uppercase()),
             (6, format!("SIGSTORE:{}", pk_hex.to_ascii_uppercase())),
+            (7, format!("sha256:{pk_sha256}")),
+            (
+                8,
+                format!("sigstore:sha256:{}", pk_sha256.to_ascii_uppercase()),
+            ),
         ] {
             let host = SandboxedWasmHost::new(vec![pk]);
             let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;

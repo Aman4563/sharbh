@@ -985,6 +985,156 @@ fn manifest_jcs_sha256_revocation_blocks_activation_unquarantine_and_reconciliat
         t0,
     )?);
 
+    // 6. Non-positive expires_ns fails closed for SignerKeyPin and PluginId.
+    for bad_exp in [0i64, -5] {
+        for kind in [
+            PluginRevocationTargetKind::SignerKeyPin,
+            PluginRevocationTargetKind::PluginId,
+        ] {
+            assert!(
+                store
+                    .upsert_plugin_revocation(
+                        &PluginRevocationRecord {
+                            target_kind: kind,
+                            target_value: "acme/bad-exp".to_owned(),
+                            epoch: 1,
+                            reason: "bad_exp".to_owned(),
+                            tap_id: "sharbh-hub".to_owned(),
+                            revoked_at_ns: t0,
+                            expires_ns: Some(bad_exp),
+                        },
+                        "operator",
+                        t0,
+                    )
+                    .is_err()
+            );
+        }
+    }
+
+    // 7. Mixed-case Sha256:<UPPER> BundleDigest matches bare lowercase hex.
+    let mixed_digest = "7e".repeat(32);
+    store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::BundleDigest,
+            target_value: format!("Sha256:{}", mixed_digest.to_ascii_uppercase()),
+            epoch: 1,
+            reason: "mixed_case_prefix".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    assert!(store.is_plugin_revoked("acme/mixed", &mixed_digest, None, t0)?);
+
+    // 8. Ed25519 public-key hex matches SHA-256 fingerprint across sha256: and sigstore: prefixes.
+    let sha256_hex = |bytes: &[u8]| -> String {
+        use sha2::Digest;
+        let out = sha2::Sha256::digest(bytes);
+        out.iter().map(|b| format!("{b:02x}")).collect()
+    };
+    let pk1 = [0x91u8; 32];
+    let pk1_hex: String = pk1.iter().map(|b| format!("{b:02x}")).collect();
+    let pk1_fp = sha256_hex(&pk1);
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/fp-upsert".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "81".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{}", "82".repeat(32)),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Active,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/fp-upsert".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: Some(format!("sigstore:{pk1_hex}")),
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    let rev_count = store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::SignerKeyPin,
+            target_value: format!("sha256:{pk1_fp}"),
+            epoch: 2,
+            reason: "fp_revoked".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    assert_eq!(rev_count, 1);
+    assert_eq!(
+        store
+            .get_plugin_installed("acme/fp-upsert")?
+            .map(|r| r.state),
+        Some(PluginLifecycleState::Revoked)
+    );
+    for form in [
+        format!("sigstore:{pk1_hex}"),
+        pk1_hex.clone(),
+        format!("sha256:{pk1_fp}"),
+        format!("sigstore:sha256:{pk1_fp}"),
+    ] {
+        assert!(store.is_plugin_revoked(
+            "acme/other",
+            &format!("blake3:{}", "83".repeat(32)),
+            Some(&form),
+            t0,
+        )?);
+    }
+
+    // 9. sync_verified_hub_tap matches sigstore:sha256:<UPPER_FP> against bare installed key hex.
+    let pk2 = [0x92u8; 32];
+    let pk2_hex: String = pk2.iter().map(|b| format!("{b:02x}")).collect();
+    let pk2_fp = sha256_hex(&pk2);
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/fp-tap".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "91".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{}", "92".repeat(32)),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Active,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/fp-tap".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: Some(pk2_hex),
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    let fp_rev = TufRevocationMetadata {
+        epoch: 2,
+        expires_utc_secs: 2_000_000_000,
+        revoked_key_ids: vec![format!("sigstore:sha256:{}", pk2_fp.to_ascii_uppercase())],
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let fp_report = store.sync_verified_hub_tap(
+        "sharbh-hub",
+        "sha256:root",
+        &root,
+        &ts,
+        &snap,
+        &fp_rev,
+        "operator",
+        t0,
+    )?;
+    assert_eq!(fp_report.plugins_revoked, 1);
+    assert_eq!(
+        store.get_plugin_installed("acme/fp-tap")?.map(|r| r.state),
+        Some(PluginLifecycleState::Revoked)
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

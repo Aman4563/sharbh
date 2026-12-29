@@ -8244,22 +8244,53 @@ fn map_plugin_installed_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PluginIns
     })
 }
 
-fn strip_sigstore_prefix_ci(raw: &str) -> (&str, bool) {
-    const PREFIX: &str = "sigstore:";
-    if raw.len() >= PREFIX.len()
+fn strip_prefix_ci<'a>(raw: &'a str, prefix: &str) -> (&'a str, bool) {
+    if raw.len() >= prefix.len()
         && raw
             .as_bytes()
-            .get(..PREFIX.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(PREFIX.as_bytes()))
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
     {
-        (&raw[PREFIX.len()..], true)
+        (&raw[prefix.len()..], true)
     } else {
         (raw, false)
     }
 }
 
+fn hex_decode_32(raw: &str) -> Option<[u8; 32]> {
+    if raw.len() != 64 {
+        return None;
+    }
+    let bytes = raw.as_bytes();
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let hi = (bytes[i * 2] as char).to_digit(16)?;
+        let lo = (bytes[i * 2 + 1] as char).to_digit(16)?;
+        *slot = ((hi << 4) | lo) as u8;
+    }
+    Some(out)
+}
+
+fn sha256_hex_lower(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(bytes);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn strip_signer_pin_prefixes_ci(raw: &str) -> (&str, bool, bool) {
+    let (after_sig, has_sig) = strip_prefix_ci(raw, "sigstore:");
+    let (bare, has_sha) = strip_prefix_ci(after_sig, "sha256:");
+    (bare, has_sig, has_sha)
+}
+
 fn is_hex_signer_key_pin(raw: &str) -> bool {
-    let (bare, _) = strip_sigstore_prefix_ci(raw);
+    let (bare, _, _) = strip_signer_pin_prefixes_ci(raw);
     !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -8267,7 +8298,7 @@ fn normalize_signer_key_pin(raw: &str) -> String {
     if is_hex_signer_key_pin(raw) {
         raw.to_ascii_lowercase()
     } else {
-        let (bare, has_prefix) = strip_sigstore_prefix_ci(raw);
+        let (bare, has_prefix) = strip_prefix_ci(raw, "sigstore:");
         if has_prefix {
             format!("sigstore:{bare}")
         } else {
@@ -8276,26 +8307,87 @@ fn normalize_signer_key_pin(raw: &str) -> String {
     }
 }
 
-/// Returns `(primary, alternate, is_hex)` for `SignerKeyPin` equivalence matching.
-fn signer_key_pin_match_forms(raw: &str) -> (String, Option<String>, bool) {
-    let is_hex = is_hex_signer_key_pin(raw);
-    let norm = normalize_signer_key_pin(raw);
-    let (bare, has_prefix) = strip_sigstore_prefix_ci(&norm);
-    if has_prefix {
-        let alt = (!bare.is_empty()).then(|| bare.to_owned());
-        return (norm, alt, is_hex);
+/// Returns `true` when an installed `signer_key_pin` matches a revoked `SignerKeyPin` target.
+///
+/// Hex pins match case-insensitively across `sigstore:`, `sha256:`, and bare forms, including
+/// Ed25519 32-byte public-key hex to SHA-256 fingerprint equivalence. Non-hex subjects match
+/// exact-case after stripping an optional case-insensitive `sigstore:` prefix.
+fn signer_key_pin_matches(installed_pin: &str, revoked_target: &str) -> bool {
+    if is_hex_signer_key_pin(installed_pin) && is_hex_signer_key_pin(revoked_target) {
+        let inst_bare = strip_signer_pin_prefixes_ci(installed_pin)
+            .0
+            .to_ascii_lowercase();
+        let rev_bare = strip_signer_pin_prefixes_ci(revoked_target)
+            .0
+            .to_ascii_lowercase();
+        if inst_bare == rev_bare {
+            return true;
+        }
+        if let Some(pk) = hex_decode_32(&inst_bare)
+            && sha256_hex_lower(&pk) == rev_bare
+        {
+            return true;
+        }
+        if let Some(pk) = hex_decode_32(&rev_bare)
+            && sha256_hex_lower(&pk) == inst_bare
+        {
+            return true;
+        }
+        return false;
     }
-    let alt = (!norm.is_empty()).then(|| format!("sigstore:{norm}"));
-    (norm, alt, is_hex)
+    let (inst_subj, _) = strip_prefix_ci(installed_pin, "sigstore:");
+    let (rev_subj, _) = strip_prefix_ci(revoked_target, "sigstore:");
+    !inst_subj.is_empty() && inst_subj == rev_subj
+}
+
+fn revoke_installed_by_signer_pin_tx(
+    tx: &rusqlite::Transaction<'_>,
+    target_value: &str,
+    now_ns: i64,
+) -> Result<u64, KernelError> {
+    let mut matched_ids = Vec::new();
+    {
+        let mut stmt = tx
+            .prepare(
+                "SELECT plugin_id, signer_key_pin FROM plugins_installed
+                 WHERE signer_key_pin IS NOT NULL
+                   AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare signer pin scan: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| KernelError::Storage(format!("query signer pins: {e}")))?;
+        for row in rows {
+            let (plugin_id, pin) =
+                row.map_err(|e| KernelError::Storage(format!("read signer pin row: {e}")))?;
+            if signer_key_pin_matches(&pin, target_value) {
+                matched_ids.push(plugin_id);
+            }
+        }
+    }
+    let mut updated = 0u64;
+    for plugin_id in matched_ids {
+        let n = tx
+            .execute(
+                "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
+                 WHERE plugin_id = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
+                params![now_ns, plugin_id],
+            )
+            .map_err(|e| KernelError::Storage(format!("revoke plugins by signer: {e}")))?;
+        updated += n as u64;
+    }
+    Ok(updated)
 }
 
 fn is_hex_digest(raw: &str) -> bool {
-    let bare = raw
-        .strip_prefix("sha256:")
-        .or_else(|| raw.strip_prefix("SHA256:"))
-        .or_else(|| raw.strip_prefix("blake3:"))
-        .or_else(|| raw.strip_prefix("BLAKE3:"))
-        .unwrap_or(raw);
+    let (after_sha, has_sha) = strip_prefix_ci(raw, "sha256:");
+    let bare = if has_sha {
+        after_sha
+    } else {
+        strip_prefix_ci(raw, "blake3:").0
+    };
     !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -8375,25 +8467,22 @@ fn is_plugin_revoked_tx(
         return Ok(true);
     }
     if let Some(pin) = signer_key_pin {
-        let (primary, alt, is_hex) = signer_key_pin_match_forms(pin);
-        let hit_pin: Option<i64> = conn
-            .query_row(
-                "SELECT 1 FROM plugin_revocations
+        let mut stmt = conn
+            .prepare(
+                "SELECT target_value FROM plugin_revocations
                  WHERE target_kind = 'SignerKeyPin'
-                   AND (expires_ns IS NULL OR expires_ns > ?1)
-                   AND (
-                       target_value = ?2
-                       OR (?3 IS NOT NULL AND target_value = ?3)
-                       OR (?4 = 1 AND (LOWER(target_value) = ?2 OR (?3 IS NOT NULL AND LOWER(target_value) = ?3)))
-                   )
-                 LIMIT 1",
-                params![now_ns, primary, alt, i64::from(is_hex)],
-                |r| r.get(0),
+                   AND (expires_ns IS NULL OR expires_ns > ?1)",
             )
-            .optional()
+            .map_err(|e| KernelError::Storage(format!("prepare revocation by pin: {e}")))?;
+        let rows = stmt
+            .query_map(params![now_ns], |r| r.get::<_, String>(0))
             .map_err(|e| KernelError::Storage(format!("check revocation by pin: {e}")))?;
-        if hit_pin.is_some() {
-            return Ok(true);
+        for row in rows {
+            let rev_target =
+                row.map_err(|e| KernelError::Storage(format!("read revocation pin row: {e}")))?;
+            if signer_key_pin_matches(pin, &rev_target) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -8742,6 +8831,13 @@ impl KernelStore {
                 "BundleDigest revocations never expire".to_owned(),
             ));
         }
+        if let Some(exp) = rec.expires_ns
+            && exp <= 0
+        {
+            return Err(KernelError::Storage(
+                "revocation expires_ns must be positive".to_owned(),
+            ));
+        }
         let epoch_i64 = i64::try_from(rec.epoch)
             .map_err(|_| KernelError::Storage("revocation epoch overflows i64".to_owned()))?;
         let mut conn = self.lock()?;
@@ -8785,12 +8881,16 @@ impl KernelStore {
             ],
         )
         .map_err(|e| KernelError::Storage(format!("upsert plugin_revocations: {e}")))?;
-        let revoked_count = match rec.target_kind {
-            PluginRevocationTargetKind::PluginId => tx.execute(
-                "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
-                 WHERE plugin_id = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
-                params![now_ns, target_value],
-            ),
+        let revoked_count: u64 = match rec.target_kind {
+            PluginRevocationTargetKind::PluginId => tx
+                .execute(
+                    "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
+                     WHERE plugin_id = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
+                    params![now_ns, target_value],
+                )
+                .map_err(|e| {
+                    KernelError::Storage(format!("apply revocation to installed plugins: {e}"))
+                })? as u64,
             PluginRevocationTargetKind::BundleDigest => {
                 let (primary, alt, is_hex) = digest_match_forms(&target_value);
                 tx.execute(
@@ -8808,22 +8908,14 @@ impl KernelStore {
                        )",
                     params![now_ns, primary, alt, i64::from(is_hex)],
                 )
+                .map_err(|e| {
+                    KernelError::Storage(format!("apply revocation to installed plugins: {e}"))
+                })? as u64
             }
             PluginRevocationTargetKind::SignerKeyPin => {
-                let (primary, alt, is_hex) = signer_key_pin_match_forms(&target_value);
-                tx.execute(
-                    "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
-                     WHERE state NOT IN ('Revoked', 'Uninstalling', 'Purged')
-                       AND (
-                           signer_key_pin = ?2
-                           OR (?3 IS NOT NULL AND signer_key_pin = ?3)
-                           OR (?4 = 1 AND (LOWER(signer_key_pin) = ?2 OR (?3 IS NOT NULL AND LOWER(signer_key_pin) = ?3)))
-                       )",
-                    params![now_ns, primary, alt, i64::from(is_hex)],
-                )
+                revoke_installed_by_signer_pin_tx(&tx, &target_value, now_ns)?
             }
-        }
-        .map_err(|e| KernelError::Storage(format!("apply revocation to installed plugins: {e}")))?;
+        };
         Self::enqueue_outbox_tx(
             &tx,
             "PluginEvent",
@@ -8840,7 +8932,7 @@ impl KernelStore {
         )?;
         tx.commit()
             .map_err(|e| KernelError::Storage(format!("commit plugin revocation tx: {e}")))?;
-        Ok(revoked_count as u64)
+        Ok(revoked_count)
     }
 
     /// Lists all rows from `plugin_revocations`.
@@ -9389,7 +9481,7 @@ impl KernelStore {
 
         for key_id in &revocation.revoked_key_ids {
             validate_clean_field("revoked_key_id", key_id, 256)?;
-            let (primary, alt, is_hex) = signer_key_pin_match_forms(key_id);
+            let primary = normalize_signer_key_pin(key_id);
             let prev_epoch: Option<i64> = tx
                 .query_row(
                     "SELECT epoch FROM plugin_revocations
@@ -9419,19 +9511,8 @@ impl KernelStore {
             )
             .map_err(|e| KernelError::Storage(format!("upsert signer revocation: {e}")))?;
             revocations_applied += 1;
-            let n = tx
-                .execute(
-                    "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
-                     WHERE state NOT IN ('Revoked', 'Uninstalling', 'Purged')
-                       AND (
-                           signer_key_pin = ?2
-                           OR (?3 IS NOT NULL AND signer_key_pin = ?3)
-                           OR (?4 = 1 AND (LOWER(signer_key_pin) = ?2 OR (?3 IS NOT NULL AND LOWER(signer_key_pin) = ?3)))
-                       )",
-                    params![now_ns, primary, alt, i64::from(is_hex)],
-                )
-                .map_err(|e| KernelError::Storage(format!("revoke plugins by signer: {e}")))?;
-            plugins_revoked += n as u64;
+            let n = revoke_installed_by_signer_pin_tx(&tx, &primary, now_ns)?;
+            plugins_revoked += n;
         }
 
         for raw_sha in &revocation.revoked_manifest_sha256s {
