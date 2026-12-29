@@ -7107,8 +7107,8 @@ pub fn dispatch_submitted_line(
                                 (w_raw.parse::<u32>(), h_raw.parse::<u32>())
                             && width > 0
                             && height > 0
-                            && width <= 7680
-                            && height <= 7680
+                            && width <= 4096
+                            && height <= 4096
                         {
                             match b.browser_resize(&srx_proto::BrowserResizeReq {
                                 profile: "default".to_owned(),

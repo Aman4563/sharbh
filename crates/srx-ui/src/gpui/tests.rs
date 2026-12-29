@@ -5433,6 +5433,14 @@ fn live_composer_dispatches_design_media_and_browser_commands() {
         view.oc.chat_composer.input = cmd.to_owned();
         view.submit_chat_composer_live();
     }
+
+    view.oc.chat_composer.input = "/browser resize 5000 720".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("Usage: /browser resize"));
+
+    view.oc.chat_composer.input = "/browser input teleport {}".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("Browser input kind must be"));
 }
 
 #[test]

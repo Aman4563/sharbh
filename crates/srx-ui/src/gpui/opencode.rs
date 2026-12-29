@@ -869,31 +869,46 @@ impl SharbhDesktopView {
                 let mut parts = rest.split_whitespace();
                 if let (Some(w_raw), Some(h_raw)) = (parts.next(), parts.next())
                     && let (Ok(w), Ok(h)) = (w_raw.parse::<u32>(), h_raw.parse::<u32>())
-                    && (1..=7680).contains(&w)
-                    && (1..=7680).contains(&h)
+                    && (1..=4096).contains(&w)
+                    && (1..=4096).contains(&h)
                 {
                     let _ = self.browser_resize_async(w, h);
-                    return;
+                } else {
+                    self.status_message = "Usage: /browser resize <1..=4096> <1..=4096>".to_owned();
                 }
+                return;
             }
             if let Some(rest) = trimmed.strip_prefix("input ") {
                 let mut parts = rest.splitn(2, ' ');
-                let kind = parts.next().unwrap_or("").trim().to_owned();
+                let kind = parts.next().unwrap_or("").trim().to_ascii_lowercase();
                 let payload_json = parts
                     .next()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .unwrap_or("{}")
                     .to_owned();
-                if !kind.is_empty() {
-                    let _ = self.browser_input_async(srx_proto::BrowserInputReq {
-                        profile: "default".to_owned(),
-                        frame_epoch: 0,
-                        kind,
-                        payload_json,
-                    });
+                if !matches!(kind.as_str(), "click" | "type" | "key" | "scroll" | "pinch") {
+                    self.status_message =
+                        "Browser input kind must be click, type, key, scroll, or pinch.".to_owned();
                     return;
                 }
+                if payload_json.len() > 4096
+                    || payload_json
+                        .chars()
+                        .any(srx_proto::is_invisible_or_control)
+                {
+                    self.status_message =
+                        "Browser input payload exceeds 4096 bytes or contains invalid characters."
+                            .to_owned();
+                    return;
+                }
+                let _ = self.browser_input_async(srx_proto::BrowserInputReq {
+                    profile: "default".to_owned(),
+                    frame_epoch: self.browser_tool.frame_epoch,
+                    kind,
+                    payload_json,
+                });
+                return;
             }
         }
         if !has_chips && !raw.is_empty() && !self.shell.is_kiosk_tv() {

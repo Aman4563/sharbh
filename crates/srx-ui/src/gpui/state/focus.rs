@@ -319,6 +319,7 @@ impl SharbhDesktopView {
             Box::new(move |view| {
                 match result {
                     Ok(resp) => {
+                        view.browser_tool.frame_epoch = resp.frame_epoch;
                         view.browser_tool.status = format!(
                             "History {action}: idx {} / {} (epoch {})",
                             resp.index,
@@ -355,6 +356,7 @@ impl SharbhDesktopView {
                 match result {
                     Ok(resp) => {
                         view.browser_tool.refs.clear();
+                        view.browser_tool.frame_epoch = 0;
                         view.browser_tool.status =
                             format!("Profile '{}' closed={}.", resp.profile, resp.closed);
                         view.status_message = "Browser profile closed.".to_owned();
@@ -388,6 +390,7 @@ impl SharbhDesktopView {
             Box::new(move |view| {
                 match result {
                     Ok(resp) => {
+                        view.browser_tool.frame_epoch = resp.frame_epoch;
                         view.browser_tool.status = format!(
                             "Viewport {}x{} (epoch {})",
                             resp.width, resp.height, resp.frame_epoch
@@ -417,6 +420,7 @@ impl SharbhDesktopView {
             Box::new(move |view| {
                 match result {
                     Ok(resp) => {
+                        view.browser_tool.frame_epoch = resp.frame_epoch;
                         view.browser_tool.status = format!(
                             "Input accepted={} (epoch {}): {}",
                             resp.accepted, resp.frame_epoch, resp.detail

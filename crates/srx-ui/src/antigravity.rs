@@ -2095,6 +2095,7 @@ mod gpui_views {
                         snap.frame_epoch,
                         snap.elements.len()
                     );
+                    self.browser_tool.frame_epoch = snap.frame_epoch;
                     self.browser_tool.refs = snap.elements;
                     self.status_message = "Browser snapshot updated.".to_owned();
                 }

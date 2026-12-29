@@ -395,6 +395,7 @@ impl DesktopIdeAssistState {
 #[derive(Debug, Clone)]
 pub struct DesktopBrowserToolState {
     pub url: String,
+    pub frame_epoch: u64,
     pub refs: Vec<srx_proto::BrowserElementRefDto>,
     pub logs: Vec<String>,
     pub status: String,
@@ -406,6 +407,7 @@ impl Default for DesktopBrowserToolState {
     fn default() -> Self {
         Self {
             url: String::new(),
+            frame_epoch: 0,
             refs: Vec::new(),
             logs: Vec::new(),
             status: "No active URL; loopback <branch>-<hash>.localhost or OS browser handoff"

@@ -723,6 +723,11 @@ pub fn cmd_browser(action: BrowserAction) -> Result<(), String> {
             profile,
             state_dir,
         } => {
+            if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+                return Err(format!(
+                    "Browser viewport {width}x{height} outside 1..=4096."
+                ));
+            }
             let dir = resolve_state_dir(state_dir);
             let req = BrowserResizeReq {
                 profile,
@@ -747,6 +752,22 @@ pub fn cmd_browser(action: BrowserAction) -> Result<(), String> {
             profile,
             state_dir,
         } => {
+            let kind = kind.trim().to_ascii_lowercase();
+            if !matches!(kind.as_str(), "click" | "type" | "key" | "scroll" | "pinch") {
+                return Err(format!(
+                    "Unsupported browser input kind '{kind}'; expected click, type, key, scroll, or pinch."
+                ));
+            }
+            if payload_json.len() > 4096
+                || payload_json
+                    .chars()
+                    .any(srx_proto::is_invisible_or_control)
+            {
+                return Err(
+                    "Browser input payload exceeds 4096 bytes or contains control/invisible characters."
+                        .to_owned(),
+                );
+            }
             let dir = resolve_state_dir(state_dir);
             let req = BrowserInputReq {
                 profile,
@@ -770,6 +791,12 @@ pub fn cmd_browser(action: BrowserAction) -> Result<(), String> {
             profile,
             state_dir,
         } => {
+            let action = action.trim().to_ascii_lowercase();
+            if !matches!(action.as_str(), "list" | "back" | "forward" | "reload") {
+                return Err(format!(
+                    "Unsupported browser history action '{action}'; expected list, back, forward, or reload."
+                ));
+            }
             let dir = resolve_state_dir(state_dir);
             let req = BrowserHistoryReq { profile, action };
             let resp: BrowserHistoryResp =
@@ -2135,6 +2162,61 @@ mod tests {
                 ..
             }
         ));
+        for bad_resize in [
+            BrowserAction::Resize {
+                width: 0,
+                height: 720,
+                profile: "default".to_owned(),
+                state_dir: None,
+            },
+            BrowserAction::Resize {
+                width: 4097,
+                height: 720,
+                profile: "default".to_owned(),
+                state_dir: None,
+            },
+        ] {
+            let err = cmd_browser(bad_resize).err().unwrap_or_default();
+            assert!(err.contains("1..=4096"), "unexpected error: {err}");
+        }
+        assert!(
+            cmd_browser(BrowserAction::Input {
+                frame_epoch: 1,
+                kind: "teleport".to_owned(),
+                payload_json: "{}".to_owned(),
+                profile: "default".to_owned(),
+                state_dir: None,
+            })
+            .is_err()
+        );
+        assert!(
+            cmd_browser(BrowserAction::Input {
+                frame_epoch: 1,
+                kind: "key".to_owned(),
+                payload_json: "a\nb".to_owned(),
+                profile: "default".to_owned(),
+                state_dir: None,
+            })
+            .is_err()
+        );
+        assert!(
+            cmd_browser(BrowserAction::Input {
+                frame_epoch: 1,
+                kind: "type".to_owned(),
+                payload_json: "x".repeat(4097),
+                profile: "default".to_owned(),
+                state_dir: None,
+            })
+            .is_err()
+        );
+        assert!(
+            cmd_browser(BrowserAction::History {
+                action: "clear_all".to_owned(),
+                profile: "default".to_owned(),
+                state_dir: None,
+            })
+            .is_err()
+        );
         let input = BrowserWrap::try_parse_from([
             "browser",
             "input",
