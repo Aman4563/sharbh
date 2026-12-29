@@ -1513,14 +1513,19 @@ fn is_forbidden_waterline_toml_char(ch: char) -> bool {
         '\u{00AD}'
             | '\u{034F}'
             | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
             | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
             | '\u{2028}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
             | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
             | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
             | '\u{E0000}'..='\u{E007F}'
+            | '\u{E0100}'..='\u{E01EF}'
     )
 }
 
@@ -1741,7 +1746,17 @@ mod optical_tests {
         let base_toml = toml::to_string(&sample_signed_waterline())
             .unwrap_or_else(|e| panic!("serialize waterline failed: {e}"));
         let max_chunk_bytes = (FRONTIER_QR_MAX_PAYLOAD_BASE45_CHARS / 3) * 2;
-        for prefix in ["# \x1b[31m\n", "# \u{202E}\n", "# \u{E0001}\n", "# \0\n"] {
+        for prefix in [
+            "# \x1b[31m\n",
+            "# \u{202E}\n",
+            "# \u{E0001}\n",
+            "# \0\n",
+            "# \u{FE0F}\n",
+            "# \u{E0100}\n",
+            "# \u{115F}\n",
+            "# \u{17B4}\n",
+            "# \u{FFF9}\n",
+        ] {
             let poisoned = format!("{prefix}{base_toml}");
             let bytes = poisoned.as_bytes();
             let count = bytes.len().div_ceil(max_chunk_bytes);
