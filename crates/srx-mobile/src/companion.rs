@@ -2278,6 +2278,46 @@ impl Default for MobilePostureState {
 }
 
 impl MobilePostureState {
+    fn sanitize_single_line_badge(raw: &str) -> String {
+        sanitize_lane_b_display(raw)
+            .chars()
+            .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
+            .collect()
+    }
+
+    fn sanitize_airgap_view(mut view: AirgapSurfaceView) -> AirgapSurfaceView {
+        view.badge_label = Self::sanitize_single_line_badge(&view.badge_label);
+        if view
+            .pending_receipt
+            .as_ref()
+            .is_some_and(|r| r.validate().is_err())
+        {
+            view.pending_receipt = None;
+        }
+        view
+    }
+
+    fn sanitize_proximity_view(mut view: ProximitySurfaceView) -> ProximitySurfaceView {
+        view.badge_label = Self::sanitize_single_line_badge(&view.badge_label);
+        view.hostname_exposure_warning = sanitize_lane_b_display(&view.hostname_exposure_warning);
+        view.controller_power_disclosure =
+            sanitize_lane_b_display(&view.controller_power_disclosure);
+        view.oversize_fallback_hint = sanitize_lane_b_display(&view.oversize_fallback_hint);
+        if !view.radio_active
+            || view
+                .pairing_sheet
+                .as_ref()
+                .is_some_and(|s| s.validate().is_err())
+        {
+            view.pairing_sheet = None;
+        }
+        if view.validate().is_err() {
+            ProximitySurfaceView::disabled()
+        } else {
+            view
+        }
+    }
+
     /// Projects airgap/proximity posture onto a [`crate::widgets::MobileAlertBannerView`].
     #[must_use]
     pub fn alert_banner_widget(
@@ -2290,7 +2330,7 @@ impl MobilePostureState {
                 "Airgap Local",
                 "Network egress blocked.",
             )
-        } else if self.proximity.radio_active {
+        } else if self.proximity.is_active_posture_valid() {
             (
                 srx_kit::ToastSeverity::Warn,
                 "Proximity Radio Active",
@@ -2316,7 +2356,7 @@ impl MobilePostureState {
     ) -> crate::widgets::MobileTooltipPopoverView {
         let (title, body) = if self.airgap.egress_tier == EgressTier::AirgapLocal {
             ("Airgap Hint", "Remote network egress is blocked.")
-        } else if self.proximity.radio_active {
+        } else if self.proximity.is_active_posture_valid() {
             ("Radio Hint", "Local proximity radio is active.")
         } else {
             ("Posture Hint", "Egress policy guards all requests.")
@@ -2340,7 +2380,7 @@ impl MobilePostureState {
     }
     /// Updates air-gap posture and forces proximity and mesh disabled while `AirgapLocal` is active.
     pub fn apply_airgap(&mut self, view: AirgapSurfaceView) {
-        self.airgap = view;
+        self.airgap = Self::sanitize_airgap_view(view);
         if self.airgap.egress_tier == EgressTier::AirgapLocal {
             self.proximity = ProximitySurfaceView::for_airgap_override();
             self.mesh = MeshBannerState::for_airgap_override();
@@ -2379,7 +2419,7 @@ impl MobilePostureState {
         if self.airgap.egress_tier == EgressTier::AirgapLocal {
             self.proximity = ProximitySurfaceView::for_airgap_override();
         } else {
-            self.proximity = view;
+            self.proximity = Self::sanitize_proximity_view(view);
         }
     }
 
@@ -2407,7 +2447,7 @@ impl MobilePostureState {
             badges.push(self.airgap.badge_label.as_str());
         }
         if self.airgap.egress_tier != EgressTier::AirgapLocal
-            && self.proximity.radio_active
+            && self.proximity.is_active_posture_valid()
             && !self.proximity.badge_label.is_empty()
         {
             badges.push(self.proximity.badge_label.as_str());
@@ -2417,11 +2457,13 @@ impl MobilePostureState {
 
     /// Returns ordered display badge lines, preserving zero-RF optical QR across `AirgapLocal`.
     pub fn posture_badge_lines(&self) -> Vec<String> {
-        let mut lines: Vec<String> = self
-            .posture_badges()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let mut lines = Vec::new();
+        for raw in self.posture_badges() {
+            let cleaned = Self::sanitize_single_line_badge(raw);
+            if !cleaned.is_empty() {
+                lines.push(cleaned);
+            }
+        }
         if let Some(mesh) = self.mesh_badge_label() {
             lines.push(mesh);
         }
@@ -2493,7 +2535,9 @@ impl MobilePostureState {
 
     /// Returns the compact DTN spool HUD badge when proximity radio is active outside `AirgapLocal`.
     pub fn dtn_spool_summary(&self) -> Option<String> {
-        if self.airgap.egress_tier == EgressTier::AirgapLocal || !self.proximity.radio_active {
+        if self.airgap.egress_tier == EgressTier::AirgapLocal
+            || !self.proximity.is_active_posture_valid()
+        {
             return None;
         }
         self.proximity.dtn_spool_summary()
@@ -2501,7 +2545,9 @@ impl MobilePostureState {
 
     /// Returns mandatory sanitized proximity disclosure lines while active outside `AirgapLocal`.
     pub fn proximity_disclosures(&self) -> Vec<String> {
-        if self.airgap.egress_tier == EgressTier::AirgapLocal || !self.proximity.radio_active {
+        if self.airgap.egress_tier == EgressTier::AirgapLocal
+            || !self.proximity.is_active_posture_valid()
+        {
             return Vec::new();
         }
         let mut lines = vec![
@@ -2530,10 +2576,12 @@ impl MobilePostureState {
     pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, MobileError> {
         let mut decoded: Self = serde_json::from_slice(bytes)
             .map_err(|e| MobileError::Codec(format!("decode posture: {e}")))?;
+        decoded.airgap = Self::sanitize_airgap_view(decoded.airgap);
         if decoded.airgap.egress_tier == EgressTier::AirgapLocal {
             decoded.proximity = ProximitySurfaceView::for_airgap_override();
             decoded.mesh = MeshBannerState::for_airgap_override();
         } else {
+            decoded.proximity = Self::sanitize_proximity_view(decoded.proximity);
             decoded.mesh = Self::sanitize_mesh_banner(decoded.mesh);
         }
         if let Some(ref mut frontier) = decoded.optical_frontier {
@@ -5654,6 +5702,93 @@ mod posture_tests {
         assert_eq!(
             MobilePostureState::sanitize_lane_b_preview("\x1b[31m+ok\x1b[0m\u{202E}txt\x00"),
             "+oktxt"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn mobile_posture_sanitizes_badges_drops_invalid_sheets_and_fails_closed()
+    -> Result<(), MobileError> {
+        use srx_kit::{AirgapExportReceiptView, ProximityPairingSheetView};
+
+        let mut posture = MobilePostureState::default();
+        let mut airgap =
+            AirgapSurfaceView::from_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+        airgap.badge_label = "\x1b[31mLAN\n:\rMESH\t!\u{202E}".to_owned();
+        airgap.pending_receipt = Some(AirgapExportReceiptView {
+            receipt_id: "-bad".to_owned(),
+            issuer_key_id: "org:key".to_owned(),
+            org_mdm_authorized: true,
+            expires_in_secs: 60,
+        });
+        posture.apply_airgap(airgap);
+        assert_eq!(posture.airgap.badge_label, "LAN:MESH!");
+        assert!(posture.airgap.pending_receipt.is_none());
+
+        let mut dirty_prox = ProximitySurfaceView::active(600, None);
+        dirty_prox.badge_label = "\x1b[32mBLE\n:\rACTIVE\t\u{200B}".to_owned();
+        dirty_prox.hostname_exposure_warning = "warn\x1b[31m!\u{202E}".to_owned();
+        dirty_prox.pairing_sheet = Some(ProximityPairingSheetView {
+            peer_short_fingerprint: "-bad".to_owned(),
+            session_ttl_secs: 600,
+            foreground_manual_only: true,
+        });
+        posture.apply_proximity(dirty_prox);
+        assert_eq!(posture.proximity.badge_label, "BLE:ACTIVE");
+        assert_eq!(posture.proximity.hostname_exposure_warning, "warn!");
+        assert!(posture.proximity.pairing_sheet.is_none());
+
+        let mut zero_ttl = ProximitySurfaceView::active(600, None);
+        zero_ttl.ttl_remaining_secs = 0;
+        posture.apply_proximity(zero_ttl);
+        assert_eq!(posture.proximity, ProximitySurfaceView::disabled());
+
+        let mut bad_posture = ProximitySurfaceView::active(600, None);
+        bad_posture.posture = srx_proto::ProximityPosture::Disabled;
+        posture.apply_proximity(bad_posture);
+        assert_eq!(posture.proximity, ProximitySurfaceView::disabled());
+
+        let mut bad_dtn = ProximitySurfaceView::active(600, None);
+        bad_dtn.transport_mode = Some("l2cap_coc".to_owned());
+        bad_dtn.spool_control = 2;
+        bad_dtn.spool_bulk = 2;
+        bad_dtn.spool_queued = 1;
+        posture.apply_proximity(bad_dtn);
+        assert_eq!(posture.proximity, ProximitySurfaceView::disabled());
+
+        // JSON decode enforces the same sanitization and fail-closed normalization.
+        let mut forged = MobilePostureState {
+            airgap: AirgapSurfaceView::from_posture(
+                EgressTier::LanVpnMesh,
+                HostRadioAdvisory::Clear,
+            ),
+            proximity: ProximitySurfaceView::active(600, None),
+            ..Default::default()
+        };
+        forged.airgap.badge_label = "LAN\n\x1b[31m:MESH".to_owned();
+        forged.proximity.ttl_remaining_secs = 0;
+        let decoded = MobilePostureState::from_json_bytes(&forged.to_json_bytes()?)?;
+        assert_eq!(decoded.airgap.badge_label, "LAN:MESH");
+        assert_eq!(decoded.proximity, ProximitySurfaceView::disabled());
+
+        // Direct mutation of pub proximity fails closed across all read paths.
+        posture.apply_proximity(ProximitySurfaceView::active(600, None));
+        posture.proximity.ttl_remaining_secs = 0;
+        assert_eq!(posture.posture_badges(), vec!["LAN:MESH!"]);
+        assert_eq!(posture.posture_badge_lines(), vec!["LAN:MESH!".to_owned()]);
+        assert_eq!(posture.dtn_spool_summary(), None);
+        assert!(posture.proximity_disclosures().is_empty());
+        assert!(
+            posture
+                .alert_banner_widget(crate::widgets::MobileSurfaceForm::Phone)
+                .banner
+                .contains("Posture Nominal")
+        );
+        assert_eq!(
+            posture
+                .tooltip_popover_widget(false, crate::widgets::MobileSurfaceForm::Phone)
+                .title,
+            "Posture Hint"
         );
         Ok(())
     }
