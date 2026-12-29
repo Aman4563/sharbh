@@ -160,6 +160,18 @@ pub enum RelayAction {
     },
 }
 
+/// Subcommands for `srx computer` (delegating to `srx-computer`).
+#[derive(Debug, Subcommand)]
+pub enum ComputerAction {
+    /// Run the `srx-computer` default-off, `INV-GUI-10`, chord, Cedar, and overlay self-test.
+    SelfTest,
+    /// Emit a sample `srx-computer` overlay scene with `INV-GUI-10` redaction masks.
+    OverlayDemo {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 pub enum ProtocolsAction {
     /// Probe installed out-of-process protocol helper binaries.
@@ -381,6 +393,24 @@ fn build_relay_preview_check_args(zone: &str, routes: &[String]) -> Result<Vec<S
     }
     out.push("--dry-run".to_owned());
     Ok(out)
+}
+
+fn build_computer_args(action: &ComputerAction) -> Vec<String> {
+    match action {
+        ComputerAction::SelfTest => vec!["--self-test".to_owned()],
+        ComputerAction::OverlayDemo { json } => {
+            let mut args = vec!["overlay-demo".to_owned()];
+            if *json {
+                args.push("--json".to_owned());
+            }
+            args
+        }
+    }
+}
+
+pub fn cmd_computer(action: ComputerAction) -> Result<ExitCode, String> {
+    let args = build_computer_args(&action);
+    exec_sibling_helper("srx-computer", &args)
 }
 
 pub fn cmd_verify(action: VerifyAction) -> Result<ExitCode, String> {
@@ -1221,5 +1251,14 @@ mod tests {
             .map(|i| format!("f-{i:024x}.preview.example.com=127.0.0.1:4443"))
             .collect();
         assert!(build_relay_preview_check_args("preview.example.com", &too_many_routes).is_err());
+
+        assert_eq!(
+            build_computer_args(&ComputerAction::SelfTest),
+            vec!["--self-test"]
+        );
+        assert_eq!(
+            build_computer_args(&ComputerAction::OverlayDemo { json: true }),
+            vec!["overlay-demo", "--json"]
+        );
     }
 }

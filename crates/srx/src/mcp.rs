@@ -144,6 +144,12 @@ pub enum McpAction {
         /// Grant explicit human approval for mutating or privileged app-control tools.
         #[arg(long)]
         human_approved: bool,
+        /// Optional daemon state directory to back calls with live `srxd` Unix-socket RPC.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Optional repository root passed to live schedule creation (`srx.schedule.create`).
+        #[arg(long)]
+        repo_root: Option<PathBuf>,
     },
     /// Serve opt-in inbound BYO MCP (search_tools, execute_code) over NDJSON stdin/stdout.
     ServePtc {
@@ -521,10 +527,29 @@ fn write_entries_atomic(state_dir: &Path, entries: &[McpServerConfigEntry]) -> R
 }
 
 /// Dispatches `srx mcp` subcommands.
+fn validate_app_control_path(path: &Path, label: &str) -> Result<String, String> {
+    let raw = path.to_string_lossy();
+    if raw.trim().is_empty() || raw.trim() != raw {
+        return Err(format!("{label} must be a non-empty trimmed path"));
+    }
+    if raw.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("{label} contains control or invisible characters"));
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(format!("{label} must not contain parent traversal"));
+    }
+    Ok(raw.into_owned())
+}
+
 fn build_app_control_args(
     mode: &str,
     egress: &str,
     human_approved: bool,
+    state_dir: Option<&Path>,
+    repo_root: Option<&Path>,
 ) -> Result<Vec<String>, String> {
     if !matches!(mode, "plan" | "explore" | "build") {
         return Err(format!(
@@ -545,6 +570,14 @@ fn build_app_control_args(
     ];
     if human_approved {
         args.push("--human-approved".to_owned());
+    }
+    if let Some(dir) = state_dir {
+        args.push("--state-dir".to_owned());
+        args.push(validate_app_control_path(dir, "--state-dir")?);
+    }
+    if let Some(root) = repo_root {
+        args.push("--repo-root".to_owned());
+        args.push(validate_app_control_path(root, "--repo-root")?);
     }
     Ok(args)
 }
@@ -952,8 +985,16 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
             mode,
             egress,
             human_approved,
+            state_dir,
+            repo_root,
         } => {
-            let args = build_app_control_args(&mode, &egress, human_approved)?;
+            let args = build_app_control_args(
+                &mode,
+                &egress,
+                human_approved,
+                state_dir.as_deref(),
+                repo_root.as_deref(),
+            )?;
             let bin = srx_sys::resolve_helper_bin("srx-mcp")
                 .ok_or_else(|| "helper binary 'srx-mcp' not found next to srx".to_owned())?;
             let status = std::process::Command::new(&bin)
@@ -2581,16 +2622,22 @@ mod serve_ptc_tests {
     }
 
     #[test]
-    fn build_app_control_args_validates_mode_and_egress() {
-        let ok = build_app_control_args("plan", "airgap", false)
+    fn build_app_control_args_validates_mode_egress_and_paths() {
+        let ok = build_app_control_args("plan", "airgap", false, None, None)
             .unwrap_or_else(|e| panic!("default args: {e}"));
         assert_eq!(
             ok,
             vec!["app-control", "--mode", "plan", "--egress", "airgap"]
         );
 
-        let approved = build_app_control_args("build", "lan", true)
-            .unwrap_or_else(|e| panic!("approved args: {e}"));
+        let approved = build_app_control_args(
+            "build",
+            "lan",
+            true,
+            Some(Path::new("/tmp/state")),
+            Some(Path::new("/tmp/repo")),
+        )
+        .unwrap_or_else(|e| panic!("approved args: {e}"));
         assert_eq!(
             approved,
             vec![
@@ -2599,10 +2646,21 @@ mod serve_ptc_tests {
                 "build",
                 "--egress",
                 "lan",
-                "--human-approved"
+                "--human-approved",
+                "--state-dir",
+                "/tmp/state",
+                "--repo-root",
+                "/tmp/repo",
             ]
         );
-        assert!(build_app_control_args("root", "airgap", false).is_err());
-        assert!(build_app_control_args("plan", "public", false).is_err());
+        assert!(build_app_control_args("root", "airgap", false, None, None).is_err());
+        assert!(build_app_control_args("plan", "public", false, None, None).is_err());
+        assert!(
+            build_app_control_args("plan", "lan", false, Some(Path::new("../escape")), None)
+                .is_err()
+        );
+        assert!(
+            build_app_control_args("plan", "lan", false, None, Some(Path::new("../repo"))).is_err()
+        );
     }
 }

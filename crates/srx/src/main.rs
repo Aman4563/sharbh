@@ -539,6 +539,11 @@ enum OpsCommands {
         #[command(subcommand)]
         action: Box<workers::RelayAction>,
     },
+    /// Run `srx-computer` self-tests and overlay diagnostics.
+    Computer {
+        #[command(subcommand)]
+        action: Box<workers::ComputerAction>,
+    },
     /// Inspect and run out-of-process protocol workers (A2A, AG-UI, DAP, H3, MCP UI).
     Protocols {
         #[command(subcommand)]
@@ -2395,6 +2400,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             OpsCommands::Wrap(args) => Ok(wrap::cmd_wrap(*args)),
             OpsCommands::Init(args) => Ok(init::cmd_init(*args)),
             OpsCommands::Relay { action } => workers::cmd_relay(*action),
+            OpsCommands::Computer { action } => workers::cmd_computer(*action),
             OpsCommands::Protocols { action } => workers::cmd_protocols(*action),
             OpsCommands::Mcp { action } => mcp::cmd_mcp(*action),
             OpsCommands::Ptc { action } => ptc::cmd_ptc(*action),
