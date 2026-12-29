@@ -46,3 +46,5 @@ kata: 22-blast-intercept-radius|developer|beginner|rustc_test|main.rs|checks_bla
 hint: 22-blast-intercept-radius|Return false if radius < 0, else lx * lx + ly * ly <= lr * lr using i64::from.
 kata: 23-touchdown-envelope-guard|developer|beginner|rustc_test|main.rs|validates_lunar_touchdown_envelope_fail_closed|Guard Lunar Touchdown Envelope|Require on_pad, abs(vx) <= 120, vy in -220..=0, and abs(tilt) <= 15_000 fail-closed.
 hint: 23-touchdown-envelope-guard|Check on_pad && vx_cms.abs() <= 120 && (-220..=0).contains(&vy_cms) && tilt_mdeg.abs() <= 15_000.
+kata: 24-viper-segment-split|developer|beginner|rustc_test|main.rs|splits_viper_chain_conserving_length|Split Viper Segment Chain|Return Some((front_len, back_len)) when hit_idx < len so front + back + 1 == len, else None.
+hint: 24-viper-segment-split|Guard hit_idx >= len with None, then return Some((hit_idx, len - hit_idx - 1)).
