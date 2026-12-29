@@ -435,3 +435,216 @@ fn app_control_hardens_locked_reads_arg_caps_git_cron_digest_and_scrubbing() {
             .all(|r| !r.tool_name.contains(secret) && !r.reason.contains(secret))
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn cli_app_control_with_state_dir_calls_live_unix_rpc_server_and_persists_0600_settings() {
+    use srx_proto::ipc::{KIND_SERVER_HELLO, read_wire_frame, write_wire_frame};
+    use srx_proto::{
+        CMD_SCHEDULE_CREATE, CMD_SESSION_LIST, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
+        FrameFlags, LiveSessionInfo, ProtoVersion, RpcEnvelope, ScheduleRecord, ServerHello,
+        SocketPlane, StreamSeqTracker, WorktreeCardState, WorktreeCommitResp, WorktreeRecord,
+        encode_handshake_msg,
+    };
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+    use std::process::{Command, Stdio};
+
+    let state_dir = std::env::temp_dir().join(format!("srx-ac-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state_dir);
+    std::fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state_dir: {e}"));
+    let sock_path = state_dir.join("client.sock");
+    let listener = UnixListener::bind(&sock_path).unwrap_or_else(|e| panic!("bind sock: {e}"));
+
+    let server_thread = std::thread::spawn(move || {
+        for _ in 0..4 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut recv_seq = StreamSeqTracker::new();
+            let (_hdr, _hello) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                .unwrap_or_else(|e| panic!("read ClientHello: {e}"));
+            let server_hello = ServerHello {
+                negotiated: ProtoVersion::CURRENT,
+                daemon_nonce: [0x5Au8; 32],
+                requires_reconnect_mac: false,
+                session_caps: 0,
+            };
+            let encoded = encode_handshake_msg(&server_hello)
+                .unwrap_or_else(|e| panic!("encode ServerHello: {e}"));
+            let hello_env = RpcEnvelope {
+                proto_version: ProtoVersion::CURRENT,
+                kind: KIND_SERVER_HELLO,
+                body_bytes: encoded[4..].to_vec(),
+                ext_bytes: Vec::new(),
+            };
+            write_wire_frame(
+                &mut stream,
+                SocketPlane::Client,
+                FrameFlags::empty(),
+                0,
+                &hello_env,
+                true,
+            )
+            .unwrap_or_else(|e| panic!("write ServerHello: {e}"));
+            let (_rhdr, _ready) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                .unwrap_or_else(|e| panic!("read Ready: {e}"));
+
+            let (_chdr, cmd_env) = read_wire_frame(&mut stream, false, &mut recv_seq)
+                .unwrap_or_else(|e| panic!("read command: {e}"));
+            let resp_bytes = match cmd_env.kind {
+                CMD_SESSION_LIST => serde_json::to_vec(&vec![LiveSessionInfo {
+                    session_id: "sess-live-1".to_owned(),
+                    worktree_id: Some("wt-live-1".to_owned()),
+                    cwd: "/workspace".to_owned(),
+                    program: "sh".to_owned(),
+                    pid: 42,
+                    cols: 80,
+                    rows: 24,
+                    last_seq: 1,
+                    alive: true,
+                    exit_code: None,
+                    created_ns: 1,
+                }])
+                .unwrap_or_else(|e| panic!("encode sessions: {e}")),
+                CMD_WORKTREE_CREATE => serde_json::to_vec(&WorktreeRecord {
+                    id: "wt-live-1".to_owned(),
+                    slug: "live-wt".to_owned(),
+                    branch: "task/live-wt".to_owned(),
+                    path: "/workspace/.wt".to_owned(),
+                    base_ref: "main".to_owned(),
+                    card_state: WorktreeCardState::Todo,
+                    created_ns: 1,
+                    updated_ns: 1,
+                })
+                .unwrap_or_else(|e| panic!("encode worktree: {e}")),
+                CMD_WORKTREE_COMMIT => serde_json::to_vec(&WorktreeCommitResp {
+                    worktree_id: "wt-live-1".to_owned(),
+                    commit_oid: "deadbeef".to_owned(),
+                    branch: "task/live-wt".to_owned(),
+                    summary: "committed cleanly".to_owned(),
+                })
+                .unwrap_or_else(|e| panic!("encode commit: {e}")),
+                CMD_SCHEDULE_CREATE => serde_json::to_vec(&ScheduleRecord {
+                    automation_id: "sched-live-1".to_owned(),
+                    repo_root: "/workspace".to_owned(),
+                    cron_expr: "0 2 * * *".to_owned(),
+                    prompt_text: "check".to_owned(),
+                    autonomy_mode: 2,
+                    egress_tier: 1,
+                    enabled: true,
+                    last_run_ns: None,
+                    created_ns: 1,
+                })
+                .unwrap_or_else(|e| panic!("encode schedule: {e}")),
+                other => panic!("unexpected rpc kind: {other:#06x}"),
+            };
+            let resp_env = RpcEnvelope {
+                proto_version: ProtoVersion::CURRENT,
+                kind: cmd_env.kind,
+                body_bytes: resp_bytes,
+                ext_bytes: Vec::new(),
+            };
+            write_wire_frame(
+                &mut stream,
+                SocketPlane::Client,
+                FrameFlags::empty(),
+                1,
+                &resp_env,
+                false,
+            )
+            .unwrap_or_else(|e| panic!("write response: {e}"));
+        }
+    });
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_srx-mcp"))
+        .args([
+            "app-control",
+            "--mode",
+            "build",
+            "--egress",
+            "lan",
+            "--human-approved",
+            "--state-dir",
+        ])
+        .arg(&state_dir)
+        .args(["--repo-root", "/workspace"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn srx-mcp: {e}"));
+
+    let requests = [
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"srx.session.list","arguments":{}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"srx.worktree.create","arguments":{"slug":"live-wt","base_ref":"main"}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"srx.git.commit","arguments":{"worktree_id":"wt-live-1","message":"feat: live"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"srx.schedule.create","arguments":{"name":"nightly","cron_expr":"0 2 * * *","prompt":"check"}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"srx.settings.set","arguments":{"key":"ui.density","value":"compact"}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"srx.settings.get","arguments":{"key":"ui.density"}}}),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"srx.settings.set","arguments":{"key":"safety.fail_closed","value":"off"}}}),
+    ];
+    {
+        let mut stdin = child
+            .stdin
+            .take()
+            .unwrap_or_else(|| panic!("missing stdin pipe"));
+        for req in &requests {
+            let line = serde_json::to_string(req).unwrap_or_else(|e| panic!("encode req: {e}"));
+            writeln!(stdin, "{line}").unwrap_or_else(|e| panic!("write req: {e}"));
+        }
+    }
+    let out = child
+        .wait_with_output()
+        .unwrap_or_else(|e| panic!("wait srx-mcp: {e}"));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    server_thread
+        .join()
+        .unwrap_or_else(|_| panic!("mock rpc server thread panicked"));
+
+    let resps: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("parse '{l}': {e}")))
+        .collect();
+    assert_eq!(resps.len(), 7);
+    assert_eq!(
+        resps[0]["result"]["structuredContent"][0]["session_id"].as_str(),
+        Some("sess-live-1")
+    );
+    assert_eq!(
+        resps[1]["result"]["structuredContent"]["worktree_id"].as_str(),
+        Some("wt-live-1")
+    );
+    assert_eq!(
+        resps[2]["result"]["structuredContent"]["commit_id"].as_str(),
+        Some("deadbeef")
+    );
+    assert_eq!(
+        resps[3]["result"]["structuredContent"]["schedule_id"].as_str(),
+        Some("sched-live-1")
+    );
+    assert_eq!(
+        resps[4]["result"]["structuredContent"]["value"].as_str(),
+        Some("compact")
+    );
+    assert_eq!(
+        resps[5]["result"]["structuredContent"]["value"].as_str(),
+        Some("compact")
+    );
+    assert!(resps[6]["error"].is_object());
+
+    let settings_mode = std::fs::metadata(state_dir.join("app-control-settings.json"))
+        .unwrap_or_else(|e| panic!("stat settings: {e}"))
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(settings_mode, 0o600);
+
+    let _ = std::fs::remove_dir_all(&state_dir);
+}

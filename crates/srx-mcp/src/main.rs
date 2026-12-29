@@ -22,8 +22,9 @@ use srx_kernel::mcp_wire::{
     compute_schema_digest, compute_tool_fingerprint, scrub_mcp_text,
 };
 use srx_mcp::{
-    APP_CONTROL_SERVER_ID, AppControlCallContext, AppControlServer, InMemoryAppControlBackend,
-    JsonRpcRequest, JsonRpcResponse, StdioMcpClient,
+    APP_CONTROL_SERVER_ID, AppControlBackend, AppControlCallContext, AppControlServer,
+    DaemonAppControlBackend, InMemoryAppControlBackend, JsonRpcRequest, JsonRpcResponse,
+    StdioMcpClient,
 };
 use srx_policy::CedarPolicyEngine;
 use srx_proto::{
@@ -32,6 +33,7 @@ use srx_proto::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Read, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -82,7 +84,7 @@ fn main() -> ExitCode {
                  USAGE:\n\
                  \x20 srx-mcp probe\n\
                  \x20 srx-mcp call\n\
-                 \x20 srx-mcp app-control [--mode plan|explore|build] [--egress airgap|lan|internet] [--human-approved]\n\
+                 \x20 srx-mcp app-control [--mode plan|explore|build] [--egress airgap|lan|internet] [--human-approved] [--state-dir <path>] [--repo-root <path>]\n\
                  Reads bounded JSON/NDJSON from stdin and writes JSON/NDJSON to stdout."
             );
             Ok(())
@@ -130,10 +132,20 @@ fn write_ndjson_stdout(resp: &JsonRpcResponse) -> Result<(), String> {
         .map_err(|e| format!("failed writing NDJSON stdout: {e}"))
 }
 
-fn parse_app_control_flags(flags: &[String]) -> Result<(AgentMode, EgressTier, bool), String> {
+struct AppControlCliOpts {
+    mode: AgentMode,
+    egress: EgressTier,
+    human_approved: bool,
+    state_dir: Option<PathBuf>,
+    repo_root: String,
+}
+
+fn parse_app_control_flags(flags: &[String]) -> Result<AppControlCliOpts, String> {
     let mut mode: Option<AgentMode> = None;
     let mut egress: Option<EgressTier> = None;
     let mut human_approved = false;
+    let mut state_dir: Option<PathBuf> = None;
+    let mut repo_root: Option<String> = None;
     let mut i = 0usize;
     while i < flags.len() {
         match flags[i].as_str() {
@@ -175,6 +187,26 @@ fn parse_app_control_flags(flags: &[String]) -> Result<(AgentMode, EgressTier, b
                     }
                 });
             }
+            "--state-dir" => {
+                if state_dir.is_some() {
+                    return Err("duplicate flag --state-dir".to_owned());
+                }
+                i += 1;
+                let Some(raw) = flags.get(i).map(String::as_str) else {
+                    return Err("missing value for --state-dir".to_owned());
+                };
+                state_dir = Some(PathBuf::from(raw));
+            }
+            "--repo-root" => {
+                if repo_root.is_some() {
+                    return Err("duplicate flag --repo-root".to_owned());
+                }
+                i += 1;
+                let Some(raw) = flags.get(i).map(String::as_str) else {
+                    return Err("missing value for --repo-root".to_owned());
+                };
+                repo_root = Some(raw.to_owned());
+            }
             "--human-approved" => {
                 human_approved = true;
             }
@@ -182,11 +214,13 @@ fn parse_app_control_flags(flags: &[String]) -> Result<(AgentMode, EgressTier, b
         }
         i += 1;
     }
-    Ok((
-        mode.unwrap_or(AgentMode::Plan),
-        egress.unwrap_or(EgressTier::AirgapLocal),
+    Ok(AppControlCliOpts {
+        mode: mode.unwrap_or(AgentMode::Plan),
+        egress: egress.unwrap_or(EgressTier::AirgapLocal),
         human_approved,
-    ))
+        state_dir,
+        repo_root: repo_root.unwrap_or_else(|| ".".to_owned()),
+    })
 }
 
 fn read_bounded_line<R: BufRead>(
@@ -210,28 +244,10 @@ fn read_bounded_line<R: BufRead>(
     Ok(Some(buf))
 }
 
-fn run_app_control(flags: &[String]) -> Result<(), String> {
-    let (agent_mode, egress_tier, human_approved) = parse_app_control_flags(flags)?;
-    let policy = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
-    let server = AppControlServer::new(policy, InMemoryAppControlBackend::new());
-    let source_trust_rank = if human_approved {
-        TrustRank::OperatorSigned
-    } else {
-        TrustRank::VerifiedArtifact
-    };
-    let mut ctx = AppControlCallContext {
-        session_id: SessionId([1u8; 16]),
-        autonomy_mode: AutonomyMode::SupervisedWave,
-        sandbox_tier: SandboxTier::Tier2OsSandbox,
-        egress_tier,
-        agent_mode,
-        source_trust_rank,
-        tainted_by_untrusted_read: false,
-        human_approved,
-        surface_kind: SurfaceKind::Cli,
-        now_ns: current_unix_ns(),
-    };
-
+fn serve_app_control_stdio<B: AppControlBackend>(
+    server: &AppControlServer<CedarPolicyEngine, B>,
+    ctx: &mut AppControlCallContext,
+) -> Result<(), String> {
     let mut stdin = io::stdin().lock();
     let mut frames = 0usize;
     while let Some(line) = read_bounded_line(&mut stdin, MAX_JSONRPC_FRAME_BYTES)? {
@@ -287,7 +303,7 @@ fn run_app_control(flags: &[String]) -> Result<(), String> {
             _ => match serde_json::from_value::<JsonRpcRequest>(val) {
                 Ok(req) => {
                     ctx.now_ns = current_unix_ns();
-                    let resp = server.handle_jsonrpc(&req, &ctx);
+                    let resp = server.handle_jsonrpc(&req, ctx);
                     write_ndjson_stdout(&resp)?;
                 }
                 Err(e) => {
@@ -301,6 +317,38 @@ fn run_app_control(flags: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn run_app_control(flags: &[String]) -> Result<(), String> {
+    let opts = parse_app_control_flags(flags)?;
+    let policy = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
+    let source_trust_rank = if opts.human_approved {
+        TrustRank::OperatorSigned
+    } else {
+        TrustRank::VerifiedArtifact
+    };
+    let mut ctx = AppControlCallContext {
+        session_id: SessionId([1u8; 16]),
+        autonomy_mode: AutonomyMode::SupervisedWave,
+        sandbox_tier: SandboxTier::Tier2OsSandbox,
+        egress_tier: opts.egress,
+        agent_mode: opts.mode,
+        source_trust_rank,
+        tainted_by_untrusted_read: false,
+        human_approved: opts.human_approved,
+        surface_kind: SurfaceKind::Cli,
+        now_ns: current_unix_ns(),
+    };
+
+    if let Some(dir) = opts.state_dir {
+        let backend =
+            DaemonAppControlBackend::new(dir, opts.repo_root).map_err(|e| e.to_string())?;
+        let server = AppControlServer::new(policy, backend);
+        serve_app_control_stdio(&server, &mut ctx)
+    } else {
+        let server = AppControlServer::new(policy, InMemoryAppControlBackend::new());
+        serve_app_control_stdio(&server, &mut ctx)
+    }
 }
 
 fn read_bounded_from<R: Read>(mut reader: R, max_bytes: usize) -> Result<Vec<u8>, String> {

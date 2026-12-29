@@ -20,6 +20,9 @@ use srx_proto::{
     TrustRank, is_invisible_format,
 };
 use std::collections::{BTreeMap, VecDeque};
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -561,6 +564,365 @@ impl AppControlBackend for InMemoryAppControlBackend {
         }
         let scrubbed_value = scrub_text(value);
         st.settings.insert(key.to_owned(), scrubbed_value.clone());
+        Ok(AppControlSettingEntry {
+            key: key.to_owned(),
+            value: Some(scrubbed_value),
+        })
+    }
+}
+
+const SETTINGS_STORE_FILE: &str = "app-control-settings.json";
+const SKILLS_STORE_FILE: &str = "app-control-skills.json";
+const MAX_STATE_JSON_BYTES: usize = 64 * 1024;
+
+fn validate_state_dir(state_dir: &Path) -> Result<(), McpError> {
+    let raw = state_dir.to_string_lossy();
+    if state_dir.as_os_str().is_empty()
+        || raw.trim().is_empty()
+        || raw.trim() != raw
+        || raw
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || is_invisible_format(c))
+        || state_dir
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(McpError::FrameInvalid {
+            reason: "state_dir must be a non-empty path without control chars or '..'".to_owned(),
+        });
+    }
+    match fs::symlink_metadata(state_dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+            Err(McpError::FrameInvalid {
+                reason: "state_dir must be a regular non-symlink directory".to_owned(),
+            })
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(McpError::TransportFailed {
+            detail: format!("cannot stat state_dir '{}': {e}", state_dir.display()),
+        }),
+    }
+}
+
+fn read_bounded_state_json<T>(path: &Path, default_val: T) -> Result<T, McpError>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(McpError::FrameInvalid {
+                reason: format!(
+                    "state file '{}' must be a regular non-symlink file",
+                    path.display()
+                ),
+            });
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(default_val),
+        Err(e) => {
+            return Err(McpError::TransportFailed {
+                detail: format!("cannot stat '{}': {e}", path.display()),
+            });
+        }
+    }
+    let file = fs::File::open(path).map_err(|e| McpError::TransportFailed {
+        detail: format!("cannot open '{}': {e}", path.display()),
+    })?;
+    let mut buf = Vec::new();
+    let limit = u64::try_from(MAX_STATE_JSON_BYTES)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    file.take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|e| McpError::TransportFailed {
+            detail: format!("cannot read '{}': {e}", path.display()),
+        })?;
+    if buf.len() > MAX_STATE_JSON_BYTES {
+        return Err(McpError::FrameInvalid {
+            reason: format!("state file exceeds {MAX_STATE_JSON_BYTES} bytes"),
+        });
+    }
+    serde_json::from_slice(&buf).map_err(|e| McpError::FrameInvalid {
+        reason: format!("invalid state JSON in '{}': {e}", path.display()),
+    })
+}
+
+fn write_state_json_0600<T: Serialize>(path: &Path, val: &T) -> Result<(), McpError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| McpError::TransportFailed {
+            detail: format!("cannot create state_dir '{}': {e}", parent.display()),
+        })?;
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(McpError::FrameInvalid {
+            reason: format!(
+                "state file '{}' must be a regular non-symlink file",
+                path.display()
+            ),
+        });
+    }
+    let bytes = serde_json::to_vec(val).map_err(|e| McpError::FrameInvalid {
+        reason: format!("failed encoding state JSON: {e}"),
+    })?;
+    if bytes.len() > MAX_STATE_JSON_BYTES {
+        return Err(McpError::FrameInvalid {
+            reason: format!("state JSON exceeds {MAX_STATE_JSON_BYTES} bytes"),
+        });
+    }
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path).map_err(|e| McpError::TransportFailed {
+        detail: format!("cannot write '{}': {e}", path.display()),
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    file.write_all(&bytes)
+        .and_then(|()| file.flush())
+        .map_err(|e| McpError::TransportFailed {
+            detail: format!("failed flushing '{}': {e}", path.display()),
+        })
+}
+
+/// Live `srxd`-backed [`AppControlBackend`] dispatching over Unix-socket RPC plus
+/// mode-`0600` symlink-safe JSON persistence for settings and skill records.
+pub struct DaemonAppControlBackend {
+    state_dir: PathBuf,
+    repo_root: String,
+    io_lock: Mutex<()>,
+}
+
+impl DaemonAppControlBackend {
+    /// Creates a live backend targeting `state_dir/client.sock` and `repo_root`.
+    pub fn new(state_dir: PathBuf, repo_root: impl Into<String>) -> Result<Self, McpError> {
+        validate_state_dir(&state_dir)?;
+        let repo_root = repo_root.into();
+        validate_text("repo_root", &repo_root, MAX_APP_CONTROL_VALUE_BYTES)?;
+        Ok(Self {
+            state_dir,
+            repo_root,
+            io_lock: Mutex::new(()),
+        })
+    }
+
+    #[cfg(unix)]
+    fn rpc_call<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
+        &self,
+        kind: u16,
+        req: &Req,
+    ) -> Result<Resp, McpError> {
+        validate_state_dir(&self.state_dir)?;
+        let sock = self.state_dir.join("client.sock");
+        let mut client = srx_proto::LocalRpcClient::connect(&sock, srx_proto::SocketPlane::Client)
+            .map_err(|e| McpError::TransportFailed {
+                detail: format!("cannot connect to srxd at {}: {e}", sock.display()),
+            })?;
+        let body = serde_json::to_vec(req).map_err(|e| McpError::FrameInvalid {
+            reason: format!("failed encoding srxd RPC request: {e}"),
+        })?;
+        let resp_bytes = client
+            .call_raw(kind, body)
+            .map_err(|e| McpError::TransportFailed {
+                detail: format!("srxd RPC {kind:#06x} failed: {e}"),
+            })?;
+        serde_json::from_slice(&resp_bytes).map_err(|e| McpError::FrameInvalid {
+            reason: format!("invalid srxd RPC response JSON: {e}"),
+        })
+    }
+
+    #[cfg(not(unix))]
+    fn rpc_call<Req: Serialize, Resp: for<'de> Deserialize<'de>>(
+        &self,
+        _kind: u16,
+        _req: &Req,
+    ) -> Result<Resp, McpError> {
+        Err(McpError::TransportFailed {
+            detail: "live srxd Unix socket backend requires Unix".to_owned(),
+        })
+    }
+}
+
+impl AppControlBackend for DaemonAppControlBackend {
+    fn list_sessions(&self) -> Result<Vec<AppControlSessionInfo>, McpError> {
+        let sessions: Vec<srx_proto::LiveSessionInfo> =
+            self.rpc_call(srx_proto::CMD_SESSION_LIST, &())?;
+        Ok(sessions
+            .into_iter()
+            .take(MAX_APP_CONTROL_LIST_ITEMS)
+            .map(|s| AppControlSessionInfo {
+                session_id: s.session_id,
+                name: scrub_text(&s.cwd),
+            })
+            .collect())
+    }
+
+    fn create_session(&self, name: &str) -> Result<AppControlSessionInfo, McpError> {
+        let req = srx_proto::SessionSpawnReq {
+            worktree_id: None,
+            cwd: None,
+            program: None,
+            args: Vec::new(),
+            cols: None,
+            rows: None,
+        };
+        let spawned: srx_proto::LiveSessionInfo =
+            self.rpc_call(srx_proto::CMD_SESSION_SPAWN, &req)?;
+        Ok(AppControlSessionInfo {
+            session_id: spawned.session_id,
+            name: scrub_text(name),
+        })
+    }
+
+    fn list_worktrees(&self) -> Result<Vec<AppControlWorktreeInfo>, McpError> {
+        let worktrees: Vec<srx_proto::WorktreeRecord> =
+            self.rpc_call(srx_proto::CMD_WORKTREE_LIST, &())?;
+        Ok(worktrees
+            .into_iter()
+            .take(MAX_APP_CONTROL_LIST_ITEMS)
+            .map(|w| AppControlWorktreeInfo {
+                worktree_id: w.id,
+                slug: w.slug,
+                base_ref: w.branch,
+            })
+            .collect())
+    }
+
+    fn create_worktree(
+        &self,
+        slug: &str,
+        base_ref: &str,
+    ) -> Result<AppControlWorktreeInfo, McpError> {
+        let req = srx_proto::WorktreeCreateReq {
+            slug: slug.to_owned(),
+            branch: None,
+            base_ref: Some(base_ref.to_owned()),
+            cow_seed: false,
+        };
+        let rec: srx_proto::WorktreeRecord = self.rpc_call(srx_proto::CMD_WORKTREE_CREATE, &req)?;
+        Ok(AppControlWorktreeInfo {
+            worktree_id: rec.id,
+            slug: rec.slug,
+            base_ref: rec.branch,
+        })
+    }
+
+    fn git_commit(
+        &self,
+        worktree_id: &str,
+        message: &str,
+    ) -> Result<AppControlCommitResult, McpError> {
+        let req = srx_proto::WorktreeCommitReq {
+            worktree_id: worktree_id.to_owned(),
+            message: message.to_owned(),
+            stage_all: false,
+        };
+        let resp: srx_proto::WorktreeCommitResp =
+            self.rpc_call(srx_proto::CMD_WORKTREE_COMMIT, &req)?;
+        Ok(AppControlCommitResult {
+            worktree_id: resp.worktree_id,
+            commit_id: resp.commit_oid,
+            message: scrub_text(&resp.summary),
+        })
+    }
+
+    fn create_schedule(
+        &self,
+        name: &str,
+        cron_expr: &str,
+        prompt: &str,
+    ) -> Result<AppControlScheduleInfo, McpError> {
+        let req = srx_proto::ScheduleCreateReq {
+            repo_root: self.repo_root.clone(),
+            cron_expr: Some(cron_expr.to_owned()),
+            one_shot_delay_secs: None,
+            prompt_text: prompt.to_owned(),
+            autonomy_mode: None,
+            egress_tier: None,
+            enabled: true,
+        };
+        let rec: srx_proto::ScheduleRecord = self.rpc_call(srx_proto::CMD_SCHEDULE_CREATE, &req)?;
+        Ok(AppControlScheduleInfo {
+            schedule_id: rec.automation_id,
+            name: scrub_text(name),
+            cron_expr: rec.cron_expr,
+        })
+    }
+
+    fn install_skill(
+        &self,
+        skill_id: &str,
+        source_digest_hex: &str,
+    ) -> Result<AppControlSkillInstallResult, McpError> {
+        let _guard = self.io_lock.lock().map_err(|_| McpError::TransportFailed {
+            detail: "daemon app-control io lock poisoned".to_owned(),
+        })?;
+        let path = self.state_dir.join(SKILLS_STORE_FILE);
+        let mut skills: Vec<AppControlSkillInstallResult> =
+            read_bounded_state_json(&path, Vec::new())?;
+        if skills.len() >= MAX_APP_CONTROL_LIST_ITEMS {
+            return Err(McpError::PolicyDenied {
+                reason: format!("skills limit {MAX_APP_CONTROL_LIST_ITEMS} reached"),
+            });
+        }
+        let item = AppControlSkillInstallResult {
+            skill_id: skill_id.to_owned(),
+            source_digest_hex: source_digest_hex.to_ascii_lowercase(),
+            installed: true,
+        };
+        skills.push(item.clone());
+        write_state_json_0600(&path, &skills)?;
+        Ok(item)
+    }
+
+    fn get_setting(&self, key: &str) -> Result<AppControlSettingEntry, McpError> {
+        if is_locked_app_setting_key(key) {
+            return Err(McpError::PolicyDenied {
+                reason: format!("setting '{key}' is locked by SafetyCapsuleLock"),
+            });
+        }
+        let _guard = self.io_lock.lock().map_err(|_| McpError::TransportFailed {
+            detail: "daemon app-control io lock poisoned".to_owned(),
+        })?;
+        let path = self.state_dir.join(SETTINGS_STORE_FILE);
+        let settings: BTreeMap<String, String> = read_bounded_state_json(&path, BTreeMap::new())?;
+        Ok(AppControlSettingEntry {
+            key: key.to_owned(),
+            value: settings.get(key).cloned(),
+        })
+    }
+
+    fn set_setting(&self, key: &str, value: &str) -> Result<AppControlSettingEntry, McpError> {
+        if is_locked_app_setting_key(key) {
+            return Err(McpError::PolicyDenied {
+                reason: format!("setting '{key}' is locked by SafetyCapsuleLock"),
+            });
+        }
+        let _guard = self.io_lock.lock().map_err(|_| McpError::TransportFailed {
+            detail: "daemon app-control io lock poisoned".to_owned(),
+        })?;
+        let path = self.state_dir.join(SETTINGS_STORE_FILE);
+        let mut settings: BTreeMap<String, String> =
+            read_bounded_state_json(&path, BTreeMap::new())?;
+        if !settings.contains_key(key) && settings.len() >= MAX_APP_CONTROL_LIST_ITEMS {
+            return Err(McpError::PolicyDenied {
+                reason: format!("settings limit {MAX_APP_CONTROL_LIST_ITEMS} reached"),
+            });
+        }
+        let scrubbed_value = scrub_text(value);
+        settings.insert(key.to_owned(), scrubbed_value.clone());
+        write_state_json_0600(&path, &settings)?;
         Ok(AppControlSettingEntry {
             key: key.to_owned(),
             value: Some(scrubbed_value),
