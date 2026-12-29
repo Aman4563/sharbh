@@ -1941,6 +1941,9 @@ mod editor_island_tests {
         let index_html = include_str!("../index.html");
         assert!(validate_bundle_hygiene(index_html).is_ok());
         assert!(index_html.contains("href=\"/editor\""));
+        assert!(index_html.contains("href=\"/assets/app.css\""));
+        assert!(index_html.contains("href=\"/assets/theme/sharbh/dark/std.css\""));
+        assert!(!index_html.contains("style="));
         assert!(!index_html.contains("unsafe-inline"));
     }
 

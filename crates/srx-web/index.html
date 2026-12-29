@@ -5,18 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'" />
   <title>Sharbh Web Workspace</title>
+  <link rel="stylesheet" href="/assets/app.css" />
+  <link rel="stylesheet" href="/assets/theme/sharbh/dark/std.css" />
 </head>
 <body>
-  <main id="srx-web-root" data-surface="web">
-    <h1>Sharbh Web Workspace</h1>
-    <p>Strict CSP active. Zero browser persistent storage (INV-SURF-06).</p>
-    <nav aria-label="Workspace navigation">
-      <a href="/">Home</a>
-      <a href="/editor">Editor</a>
-      <a href="/delta">Delta</a>
-      <a href="/marketplace">Marketplace</a>
-      <a href="/?mode=tv">TV Wallboard</a>
-    </nav>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/"><span class="brand-mark">SR</span>SHARBH WEB <span class="badge badge-ok">0 B JS</span></a>
+      <nav class="nav-primary" aria-label="Workspace navigation">
+        <a href="/">Home</a>
+        <a href="/editor">Editor</a>
+        <a href="/browser">Browser</a>
+        <a href="/spaces">Spaces</a>
+        <a href="/frontier">Frontier</a>
+        <a href="/roam">Roam</a>
+        <a href="/notes">Notes</a>
+        <a href="/delta">Delta</a>
+        <a href="/marketplace">Marketplace</a>
+        <a href="/?mode=tv">TV Wallboard</a>
+      </nav>
+    </div>
+  </header>
+  <main id="srx-web-root" class="wrap srx-prose" data-surface="web">
+    <section class="card">
+      <h1>Sharbh Web Workspace</h1>
+      <p>Strict CSP active. Zero browser persistent storage (INV-SURF-06).</p>
+    </section>
   </main>
+  <footer class="footer">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>
 </body>
 </html>
