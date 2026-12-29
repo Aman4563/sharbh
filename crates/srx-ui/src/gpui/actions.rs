@@ -351,6 +351,17 @@ impl SharbhDesktopView {
             ("Editor: Convert to kebab-case", "Sublime", "code"),
             ("Editor: Remove Empty Lines", "Sublime", "list"),
             ("Editor: Close Tabs to the Left", "Tab", "x"),
+            ("Editor: Wrap Selection With Tag", "Alt+Shift+W", "code"),
+            ("Editor: Flip Selection Anchor/Head", "Sublime", "refresh"),
+            ("Editor: Align Multi-Cursor Columns", "Sublime", "layout"),
+            ("Editor: Sort Lines (Natural)", "Sublime", "list"),
+            ("Editor: Collapse Blank Lines", "Sublime", "list"),
+            ("Editor: Increment Number", "Sublime", "plus"),
+            ("Editor: Decrement Number", "Sublime", "minus"),
+            ("View: Ruler 80", "Sublime", "layout"),
+            ("View: Ruler 100", "Sublime", "layout"),
+            ("View: Ruler 120", "Sublime", "layout"),
+            ("View: Ruler Off", "Sublime", "x"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1330,6 +1341,50 @@ impl SharbhDesktopView {
             }
             "Editor: Expand Selection to Tag" => {
                 let res = self.execute_palette_action("editor: expand selection to tag");
+                self.apply_action_status(res);
+            }
+            "Editor: Wrap Selection With Tag" => {
+                let res = self.execute_palette_action("editor: wrap with tag");
+                self.apply_action_status(res);
+            }
+            "Editor: Flip Selection Anchor/Head" => {
+                let res = self.execute_palette_action("editor: flip selection");
+                self.apply_action_status(res);
+            }
+            "Editor: Align Multi-Cursor Columns" => {
+                let res = self.execute_palette_action("editor: align cursors");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines (Natural)" => {
+                let res = self.execute_palette_action("editor: sort lines natural");
+                self.apply_action_status(res);
+            }
+            "Editor: Collapse Blank Lines" => {
+                let res = self.execute_palette_action("editor: collapse blank lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Increment Number" => {
+                let res = self.execute_palette_action("editor: increment number");
+                self.apply_action_status(res);
+            }
+            "Editor: Decrement Number" => {
+                let res = self.execute_palette_action("editor: decrement number");
+                self.apply_action_status(res);
+            }
+            "View: Ruler 80" => {
+                let res = self.execute_palette_action("view: ruler 80");
+                self.apply_action_status(res);
+            }
+            "View: Ruler 100" => {
+                let res = self.execute_palette_action("view: ruler 100");
+                self.apply_action_status(res);
+            }
+            "View: Ruler 120" => {
+                let res = self.execute_palette_action("view: ruler 120");
+                self.apply_action_status(res);
+            }
+            "View: Ruler Off" => {
+                let res = self.execute_palette_action("view: ruler off");
                 self.apply_action_status(res);
             }
             "Editor: Convert to snake_case" => {
@@ -2675,6 +2730,39 @@ impl SharbhDesktopView {
             }
             "editor: expand selection to tag" => {
                 let _ = self.expand_selection_to_tag()?;
+            }
+            "editor: wrap with tag" => {
+                self.wrap_with_tag("p")?;
+            }
+            "editor: flip selection" => {
+                let _ = self.flip_selections();
+            }
+            "editor: align cursors" => {
+                let _ = self.align_cursors()?;
+            }
+            "editor: sort lines natural" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNatural)?;
+            }
+            "editor: collapse blank lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::CollapseBlank)?;
+            }
+            "editor: increment number" => {
+                let _ = self.increment_number(1)?;
+            }
+            "editor: decrement number" => {
+                let _ = self.increment_number(-1)?;
+            }
+            "view: ruler 80" => {
+                self.set_ruler_column(Some(80));
+            }
+            "view: ruler 100" => {
+                self.set_ruler_column(Some(100));
+            }
+            "view: ruler 120" => {
+                self.set_ruler_column(Some(120));
+            }
+            "view: ruler off" => {
+                self.set_ruler_column(None);
             }
             "editor: snake case" => {
                 self.transform_case(srx_editor::CaseTransform::Snake)?;
@@ -7070,9 +7158,9 @@ impl SharbhDesktopView {
         let _ = self.zed_collab.on_local_edit();
         let author = UiDeltaAuthor::Human("local-peer".to_owned());
         let summary = format!("Restored local snapshot #{snapshot_id}");
-        let _ = self
-            .zed_delta
-            .record_edit_op(author.clone(), &rel_path, ln, ln, 0, &summary, false);
+        let _ =
+            self.zed_delta
+                .record_edit_op(author.clone(), &rel_path, ln, ln, 0, &summary, false);
         self.sync_delta_record_op(&author, &rel_path, ln, ln, 0, &summary);
         self.workspace.sync_active_doc_into_map();
         self.refresh_active_code_lenses();
@@ -7132,7 +7220,10 @@ impl SharbhDesktopView {
             return Ok(());
         }
         let target_idx = if forward {
-            conflicts.iter().position(|&(_, ln)| ln > cur_line).unwrap_or(0)
+            conflicts
+                .iter()
+                .position(|&(_, ln)| ln > cur_line)
+                .unwrap_or(0)
         } else {
             conflicts
                 .iter()

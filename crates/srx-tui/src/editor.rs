@@ -159,6 +159,7 @@ pub struct TuiEditorState {
     pub clipboard_history: Vec<srx_editor::CopyCutPayload>,
     pub indentation: srx_editor::IndentationStyle,
     pub word_wrap: bool,
+    pub rulers: Vec<u16>,
     pub trim_trailing_whitespace_on_save: bool,
     pub ensure_newline_at_eof_on_save: bool,
     pub nav_history: srx_kit::NavHistory,
@@ -223,6 +224,7 @@ impl TuiEditorState {
             clipboard_history: Vec::new(),
             indentation,
             word_wrap: false,
+            rulers: vec![80],
             trim_trailing_whitespace_on_save: false,
             ensure_newline_at_eof_on_save: false,
             nav_history: srx_kit::NavHistory::default(),
@@ -1002,6 +1004,102 @@ impl TuiEditorState {
             return Ok(false);
         };
         self.apply_line_op_edits("editor.close_tag", edits, after)?;
+        Ok(true)
+    }
+
+    /// Returns the active wrap column derived from the first configured ruler (default `80`).
+    #[must_use]
+    pub fn active_wrap_width(&self) -> usize {
+        self.rulers
+            .first()
+            .copied()
+            .map(usize::from)
+            .unwrap_or(80)
+            .clamp(1, 500)
+    }
+
+    /// Sets the active ruler column (or clears all rulers when `None`).
+    pub fn set_ruler_column(&mut self, col: Option<u16>) {
+        match col {
+            Some(c) => {
+                let clamped = c.clamp(1, 500);
+                self.rulers = vec![clamped];
+                self.status_message = format!("Ruler set to column {clamped}.");
+            }
+            None => {
+                self.rulers.clear();
+                self.status_message = "Rulers cleared.".to_owned();
+            }
+        }
+    }
+
+    /// Wraps each selection in `<tag>...</tag>` with paired tag-name selections.
+    pub fn wrap_with_tag(&mut self, tag: &str) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Wrap with tag blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_wrap_with_tag_edits(&self.session.buffer, tag)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.wrap_with_tag", edits, after)
+    }
+
+    /// Swaps `anchor` and `head` on every non-empty selection.
+    pub fn flip_selections(&mut self) -> bool {
+        let flipped = self.session.cursors.flip_selections();
+        self.status_message = if flipped {
+            "Flipped selection anchor and head.".to_owned()
+        } else {
+            "No non-empty selection to flip.".to_owned()
+        };
+        flipped
+    }
+
+    /// Aligns multi-line cursors with spaces to the rightmost column.
+    pub fn align_cursors(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Align cursors blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_align_cursors_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?
+        else {
+            return Ok(false);
+        };
+        self.apply_line_op_edits("editor.align_cursors", edits, after)?;
+        Ok(true)
+    }
+
+    /// Increments or decrements integers at every cursor/selection by `step`.
+    pub fn increment_number(&mut self, step: i64) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Number adjustment blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_increment_number_edits(&self.session.buffer, step)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?
+        else {
+            return Ok(false);
+        };
+        self.apply_line_op_edits("editor.increment_number", edits, after)?;
         Ok(true)
     }
 
@@ -2079,6 +2177,9 @@ impl TuiEditorState {
         if let Some(wrap) = prefs.word_wrap {
             self.word_wrap = wrap;
         }
+        if !prefs.rulers.is_empty() {
+            self.rulers = prefs.rulers.clone();
+        }
         if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
             self.trim_trailing_whitespace_on_save = trim;
         }
@@ -2206,12 +2307,13 @@ impl TuiEditorState {
                         Some(sb..eb)
                     })
                     .unwrap_or_else(|| ByteOffset(0)..self.session.buffer.len_bytes());
+                let wrap_width = self.active_wrap_width();
                 let edits = match cmd_id.as_str() {
                     "editor.reindent" => {
                         srx_editor::reindent_edits(&self.session.buffer, range, "    ")
                     }
                     "editor.wrap_paragraph" => {
-                        srx_editor::wrap_paragraph_edits(&self.session.buffer, range, 80)
+                        srx_editor::wrap_paragraph_edits(&self.session.buffer, range, wrap_width)
                     }
                     _ => srx_editor::permute_lines_edits(
                         &self.session.buffer,
@@ -2420,6 +2522,39 @@ impl TuiEditorState {
             "editor.remove_empty_lines" => {
                 self.sort_lines(srx_editor::LinePermuteOp::RemoveEmpty)?;
             }
+            "editor.wrap_with_tag" => {
+                self.wrap_with_tag("p")?;
+            }
+            "editor.flip_selection" => {
+                let _ = self.flip_selections();
+            }
+            "editor.align_cursors" => {
+                let _ = self.align_cursors()?;
+            }
+            "editor.sort_lines_natural" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNatural)?;
+            }
+            "editor.collapse_blank_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::CollapseBlank)?;
+            }
+            "editor.increment_number" => {
+                let _ = self.increment_number(1)?;
+            }
+            "editor.decrement_number" => {
+                let _ = self.increment_number(-1)?;
+            }
+            "view.ruler_80" => {
+                self.set_ruler_column(Some(80));
+            }
+            "view.ruler_100" => {
+                self.set_ruler_column(Some(100));
+            }
+            "view.ruler_120" => {
+                self.set_ruler_column(Some(120));
+            }
+            "view.ruler_off" => {
+                self.set_ruler_column(None);
+            }
             "editor.close_tabs_to_right"
             | "editor.close_tabs_to_left"
             | "editor.close_unmodified_tabs"
@@ -2475,6 +2610,9 @@ impl TuiEditorState {
         }
         if let Some(wrap) = prefs.word_wrap {
             self.word_wrap = wrap;
+        }
+        if !prefs.rulers.is_empty() {
+            self.rulers = prefs.rulers.clone();
         }
         if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
             self.trim_trailing_whitespace_on_save = trim;
@@ -3282,6 +3420,58 @@ ensure_newline_at_eof_on_save = true
         assert!(target.restore_hot_exit(&dir, 1_700_000_000).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5s_wrap_tag_flip_align_natural_number_and_rulers()
+    -> Result<(), TuiError> {
+        let mut wrap = TuiEditorState::open_text("w.html", "hi");
+        wrap.session.cursors = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(2),
+            preferred_col: None,
+        });
+        wrap.wrap_with_tag("p")?;
+        assert_eq!(wrap.text(), "<p>hi</p>");
+        assert!(wrap.flip_selections());
+
+        let mut al = TuiEditorState::open_text("a.txt", "a = 1\nlonger = 2");
+        let mut c = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        c.add_cursor(CursorSelection::caret(CharOffset(13)));
+        al.session.cursors = c;
+        assert!(al.align_cursors()?);
+        assert_eq!(al.text(), "a      = 1\nlonger = 2");
+
+        let mut nat = TuiEditorState::open_text("n.txt", "item100\nitem2\nitem10\n");
+        nat.sort_lines(srx_editor::LinePermuteOp::SortNatural)?;
+        assert_eq!(nat.text(), "item2\nitem10\nitem100\n");
+
+        let mut blk = TuiEditorState::open_text("b.txt", "a\n\n   \n\nb\n");
+        blk.sort_lines(srx_editor::LinePermuteOp::CollapseBlank)?;
+        assert_eq!(blk.text(), "a\n\nb\n");
+
+        let mut num = TuiEditorState::open_text("num.txt", "x = 009");
+        num.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(6)));
+        assert!(num.increment_number(1)?);
+        assert_eq!(num.text(), "x = 010");
+
+        let mut r = TuiEditorState::open_text(
+            "wrap.txt",
+            "one two three four five six seven eight nine ten eleven twelve",
+        );
+        let proj = r#"{ "settings": { "rulers": [40] } }"#;
+        let _ = r.import_sublime_project(proj, "/ws/app", false)?;
+        assert_eq!(r.rulers, vec![40]);
+        assert_eq!(r.active_wrap_width(), 40);
+        let _ = r.import_sublime_keymap(r#"[{"keys":["alt+q"],"command":"wrap_lines"}]"#)?;
+        assert_eq!(
+            r.dispatch_imported_sublime_chord("alt+q")?,
+            Some("editor.wrap_paragraph".to_owned())
+        );
+        assert!(r.text().lines().all(|l| l.chars().count() <= 40));
+        r.set_ruler_column(None);
+        assert!(r.rulers.is_empty());
         Ok(())
     }
 }

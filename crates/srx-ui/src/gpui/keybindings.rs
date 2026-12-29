@@ -1414,6 +1414,18 @@ impl SharbhDesktopView {
                 self.apply_action_status(res);
                 return true;
             }
+            if alt && !ctrl && !shift && lower_key == "q" {
+                let res = self.dispatch_sublime_command_id("editor.wrap_paragraph");
+                self.apply_action_status(res.map(|_| ()));
+                return true;
+            }
+            if ((alt && shift && !ctrl && !platform) || (ctrl && shift && !platform && !alt))
+                && lower_key == "w"
+            {
+                let res = self.wrap_with_tag("p");
+                self.apply_action_status(res);
+                return true;
+            }
             if mod_primary && alt && !shift && lower_key == "e" {
                 let res = self.replace_next_in_active_doc().map(|_| ());
                 self.apply_action_status(res);

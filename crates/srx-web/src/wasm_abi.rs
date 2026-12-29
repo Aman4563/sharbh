@@ -101,6 +101,12 @@ pub const CMD_CLEAR_MARK: u32 = 49;
 pub const CMD_PASTE_AND_INDENT: u32 = 50;
 pub const CMD_CLOSE_TAG: u32 = 51;
 pub const CMD_EXPAND_SELECTION_TO_TAG: u32 = 52;
+pub const CMD_WRAP_WITH_TAG: u32 = 53;
+pub const CMD_FLIP_SELECTION: u32 = 54;
+pub const CMD_ALIGN_CURSORS: u32 = 55;
+pub const CMD_INCREMENT_NUMBER: u32 = 56;
+pub const CMD_SET_RULER: u32 = 57;
+pub const CMD_WRAP_PARAGRAPH: u32 = 58;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1373,6 +1379,8 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     3 => LinePermuteOp::Unique,
                     4 => LinePermuteOp::SortAscIgnoreCase,
                     5 => LinePermuteOp::RemoveEmpty,
+                    6 => LinePermuteOp::SortNatural,
+                    7 => LinePermuteOp::CollapseBlank,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1561,6 +1569,44 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 .map_err(|e| e.to_string()),
             CMD_EXPAND_SELECTION_TO_TAG => island
                 .expand_selection_to_tag()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_WRAP_WITH_TAG => island
+                .wrap_with_tag("p")
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_FLIP_SELECTION => {
+                host.last_count = u32::from(island.flip_selections());
+                Ok(None)
+            }
+            CMD_ALIGN_CURSORS => island
+                .align_cursors()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_INCREMENT_NUMBER => {
+                let step = if arg == 0 { 1 } else { i64::from(arg as i32) };
+                island
+                    .increment_number(step)
+                    .map(|b| {
+                        host.last_count = u32::from(b);
+                        None
+                    })
+                    .map_err(|e| e.to_string())
+            }
+            CMD_SET_RULER => {
+                let col = (arg != 0).then(|| arg.clamp(1, 500) as u16);
+                island.set_ruler_column(col);
+                host.last_count = u32::from(col.unwrap_or(0));
+                Ok(None)
+            }
+            CMD_WRAP_PARAGRAPH => island
+                .wrap_paragraph()
                 .map(|b| {
                     host.last_count = u32::from(b);
                     None
@@ -2219,6 +2265,27 @@ mod tests {
             srx_web_editor_exec_command(CMD_PASTE_AND_INDENT, secret.len() as u32),
             RC_EDIT_FAILED
         );
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5s_wasm_abi_wrap_tag_flip_align_natural_number_and_rulers() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let src = b"w.htmlitem10\n\n\nitem2\n009\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(6, (src.len() - 6) as u32), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 6), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 7), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_WRAP_WITH_TAG, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_FLIP_SELECTION, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_ALIGN_CURSORS, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_INCREMENT_NUMBER, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SET_RULER, 40), RC_OK);
+        assert_eq!(srx_web_editor_last_count(), 40);
+        assert_eq!(srx_web_editor_exec_command(CMD_WRAP_PARAGRAPH, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SET_RULER, 0), RC_OK);
+        assert_eq!(srx_web_editor_last_count(), 0);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

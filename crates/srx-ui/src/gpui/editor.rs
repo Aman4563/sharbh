@@ -655,6 +655,8 @@ impl SharbhDesktopView {
             srx_editor::LinePermuteOp::Reverse => "Reversed lines.".to_owned(),
             srx_editor::LinePermuteOp::Unique => "Removed duplicate lines.".to_owned(),
             srx_editor::LinePermuteOp::RemoveEmpty => "Removed empty lines.".to_owned(),
+            srx_editor::LinePermuteOp::SortNatural => "Sorted lines (natural).".to_owned(),
+            srx_editor::LinePermuteOp::CollapseBlank => "Collapsed blank lines.".to_owned(),
         };
         Ok(())
     }
@@ -710,6 +712,9 @@ impl SharbhDesktopView {
         }
         if let Some(wrap) = prefs.word_wrap {
             self.word_wrap = wrap;
+        }
+        if !prefs.rulers.is_empty() {
+            self.rulers = prefs.rulers.clone();
         }
         if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
             self.trim_trailing_whitespace_on_save = trim;
@@ -1290,14 +1295,70 @@ impl SharbhDesktopView {
                 let _ = self.close_tabs_to_left();
                 Ok(true)
             }
+            "editor.wrap_with_tag" => {
+                self.wrap_with_tag("p")?;
+                Ok(true)
+            }
+            "editor.flip_selection" => {
+                let _ = self.flip_selections();
+                Ok(true)
+            }
+            "editor.align_cursors" => {
+                let _ = self.align_cursors()?;
+                Ok(true)
+            }
+            "editor.sort_lines_natural" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNatural)?;
+                Ok(true)
+            }
+            "editor.collapse_blank_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::CollapseBlank)?;
+                Ok(true)
+            }
+            "editor.increment_number" => {
+                let _ = self.increment_number(1)?;
+                Ok(true)
+            }
+            "editor.decrement_number" => {
+                let _ = self.increment_number(-1)?;
+                Ok(true)
+            }
+            "view.ruler_80" => {
+                self.set_ruler_column(Some(80));
+                Ok(true)
+            }
+            "view.ruler_100" => {
+                self.set_ruler_column(Some(100));
+                Ok(true)
+            }
+            "view.ruler_120" => {
+                self.set_ruler_column(Some(120));
+                Ok(true)
+            }
+            "view.ruler_off" => {
+                self.set_ruler_column(None);
+                Ok(true)
+            }
             _ => Ok(false),
         }
+    }
+
+    /// Returns the active wrap column derived from the first configured ruler (default `80`).
+    #[must_use]
+    pub fn active_wrap_width(&self) -> usize {
+        self.rulers
+            .first()
+            .copied()
+            .map(usize::from)
+            .unwrap_or(80)
+            .clamp(1, 500)
     }
 
     fn apply_sublime_buffer_transform(&mut self, op: &str) -> Result<bool, SurfaceError> {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
+        let wrap_width = self.active_wrap_width();
         let Some(doc) = self.workspace.active_doc.as_mut() else {
             return Ok(false);
         };
@@ -1316,7 +1377,7 @@ impl SharbhDesktopView {
         let indent_unit = doc.indentation.indent_unit();
         let edits = match op {
             "reindent" => srx_editor::reindent_edits(&doc.buffer, range, &indent_unit),
-            "wrap_paragraph" => srx_editor::wrap_paragraph_edits(&doc.buffer, range, 80),
+            "wrap_paragraph" => srx_editor::wrap_paragraph_edits(&doc.buffer, range, wrap_width),
             "permute_lines" => srx_editor::permute_lines_edits(
                 &doc.buffer,
                 range,
@@ -3240,6 +3301,9 @@ impl SharbhDesktopView {
         if let Some(wrap) = prefs.word_wrap {
             self.word_wrap = wrap;
         }
+        if !prefs.rulers.is_empty() {
+            self.rulers = prefs.rulers.clone();
+        }
         if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
             self.trim_trailing_whitespace_on_save = trim;
             if let Some(doc) = self.workspace.active_doc.as_mut() {
@@ -3818,5 +3882,101 @@ impl SharbhDesktopView {
             "No enclosing tag found.".to_owned()
         };
         Ok(changed)
+    }
+
+    /// Wraps each selection in `<tag>...</tag>` with paired tag-name selections.
+    pub fn wrap_with_tag(&mut self, tag: &str) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.wrap_with_tag(tag, kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Wrapped selection with <{tag}>.");
+        Ok(())
+    }
+
+    /// Swaps `anchor` and `head` on every non-empty selection.
+    pub fn flip_selections(&mut self) -> bool {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return false;
+        };
+        let flipped = doc.flip_selections();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if flipped {
+            "Flipped selection anchor and head.".to_owned()
+        } else {
+            "No non-empty selection to flip.".to_owned()
+        };
+        flipped
+    }
+
+    /// Aligns multi-line cursors with spaces to the rightmost column.
+    pub fn align_cursors(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.align_cursors(kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            "Aligned cursors.".to_owned()
+        } else {
+            "Cursors already aligned.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Increments or decrements integers at every cursor/selection by `step`.
+    pub fn increment_number(&mut self, step: i64) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.increment_number(step, kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            format!("Adjusted number by {step:+}.")
+        } else {
+            "No number at cursor.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Sets the active ruler column (or clears all rulers when `None`).
+    pub fn set_ruler_column(&mut self, col: Option<u16>) {
+        match col {
+            Some(c) => {
+                let clamped = c.clamp(1, 500);
+                self.rulers = vec![clamped];
+                self.status_message = format!("Ruler set to column {clamped}.");
+            }
+            None => {
+                self.rulers.clear();
+                self.status_message = "Rulers cleared.".to_owned();
+            }
+        }
     }
 }

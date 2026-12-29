@@ -637,6 +637,7 @@ pub struct WebEditorIsland {
     pub distraction_free: bool,
     pub indentation: IndentationStyle,
     pub word_wrap: bool,
+    pub rulers: Vec<u16>,
     pub clipboard: Option<CopyCutPayload>,
     pub folds: FoldIndex,
     edit_ts_seq: u64,
@@ -663,6 +664,7 @@ impl WebEditorIsland {
             distraction_free: false,
             indentation,
             word_wrap: false,
+            rulers: vec![80],
             clipboard: None,
             folds,
             edit_ts_seq: 1,
@@ -1261,6 +1263,99 @@ impl WebEditorIsland {
             .cursors
             .expand_selection_to_tag(&self.session.buffer)
             .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Returns the active wrap column derived from the first configured ruler (default `80`).
+    #[must_use]
+    pub fn active_wrap_width(&self) -> usize {
+        self.rulers
+            .first()
+            .copied()
+            .map(usize::from)
+            .unwrap_or(80)
+            .clamp(1, 500)
+    }
+
+    /// Sets the active ruler column (or clears all rulers when `None`).
+    pub fn set_ruler_column(&mut self, col: Option<u16>) {
+        self.rulers = col.map(|c| vec![c.clamp(1, 500)]).unwrap_or_default();
+    }
+
+    /// Wraps selected text (or entire buffer when empty) to [`Self::active_wrap_width`].
+    pub fn wrap_paragraph(&mut self) -> Result<bool, WebError> {
+        let range = self
+            .session
+            .cursors
+            .selections
+            .get(self.session.cursors.primary)
+            .filter(|sel| !sel.is_empty())
+            .and_then(|sel| {
+                let (s, e) = sel.ordered();
+                let sb = self.session.buffer.char_to_byte(s).ok()?;
+                let eb = self.session.buffer.char_to_byte(e).ok()?;
+                Some(sb..eb)
+            })
+            .unwrap_or_else(|| ByteOffset(0)..self.session.buffer.len_bytes());
+        let width = self.active_wrap_width();
+        let edits = srx_editor::wrap_paragraph_edits(&self.session.buffer, range, width)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let changed = edits.iter().any(|edit| {
+            self.session
+                .buffer
+                .slice_utf8(edit.range.clone())
+                .ok()
+                .as_deref()
+                != Some(edit.replacement.as_str())
+        });
+        if changed {
+            let after =
+                map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+            self.apply_cursor_edits("editor.wrap_paragraph", edits, after, false)?;
+        }
+        Ok(changed)
+    }
+
+    /// Wraps each selection in `<tag>...</tag>` with paired tag-name selections.
+    pub fn wrap_with_tag(&mut self, tag: &str) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_wrap_with_tag_edits(&self.session.buffer, tag)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("editor.wrap_with_tag", edits, after, false)
+    }
+
+    /// Swaps `anchor` and `head` on every non-empty selection.
+    pub fn flip_selections(&mut self) -> bool {
+        self.session.cursors.flip_selections()
+    }
+
+    /// Aligns multi-line cursors with spaces to the rightmost column.
+    pub fn align_cursors(&mut self) -> Result<bool, WebError> {
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_align_cursors_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edits("editor.align_cursors", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Increments or decrements integers at every cursor/selection by `step`.
+    pub fn increment_number(&mut self, step: i64) -> Result<bool, WebError> {
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_increment_number_edits(&self.session.buffer, step)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edits("editor.increment_number", edits, after, false)?;
+        Ok(true)
     }
 
     /// Undoes the active transaction.
@@ -2172,5 +2267,44 @@ mod issue_1291_tests {
                 "expected rejection for {bad_url}"
             );
         }
+    }
+
+    #[test]
+    fn wave5s_web_editor_island_wrap_tag_flip_align_natural_number_and_rulers()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut wrap = WebEditorIsland::open_text("w.html", "hi");
+        set_cursors(&mut wrap, vec![sel(0, 2)]);
+        wrap.wrap_with_tag("p")?;
+        assert_eq!(wrap.text(), "<p>hi</p>");
+        assert!(wrap.flip_selections());
+
+        let mut al = WebEditorIsland::open_text("a.txt", "a = 1\nlonger = 2");
+        set_cursors(&mut al, vec![sel(2, 2), sel(13, 13)]);
+        assert!(al.align_cursors()?);
+        assert_eq!(al.text(), "a      = 1\nlonger = 2");
+
+        let mut nat = WebEditorIsland::open_text("n.txt", "item100\nitem2\nitem10\n");
+        nat.sort_lines(LinePermuteOp::SortNatural)?;
+        assert_eq!(nat.text(), "item2\nitem10\nitem100\n");
+
+        let mut blk = WebEditorIsland::open_text("b.txt", "a\n\n   \n\nb\n");
+        blk.sort_lines(LinePermuteOp::CollapseBlank)?;
+        assert_eq!(blk.text(), "a\n\nb\n");
+
+        let mut num = WebEditorIsland::open_text("num.txt", "x = 009");
+        set_cursors(&mut num, vec![sel(6, 6)]);
+        assert!(num.increment_number(1)?);
+        assert_eq!(num.text(), "x = 010");
+
+        let mut r = WebEditorIsland::open_text(
+            "wrap.txt",
+            "one two three four five six seven eight nine ten eleven twelve",
+        );
+        r.set_ruler_column(Some(40));
+        assert!(r.wrap_paragraph()?);
+        assert!(r.text().lines().all(|l| l.chars().count() <= 40));
+        r.set_ruler_column(None);
+        assert!(r.rulers.is_empty());
+        Ok(())
     }
 }

@@ -23,9 +23,7 @@ use crate::state::{
 };
 use crate::terminal::TerminalScreen;
 use crate::workspace::WorkspaceWorkbenchState;
-use crate::zed_ai::{
-    AgentPanelController, EditPredictionController, InlineAssistantController,
-};
+use crate::zed_ai::{AgentPanelController, EditPredictionController, InlineAssistantController};
 use crate::zed_collab::CollabWorkbenchModel;
 use crate::zed_delta::ZedDeltaWorkbench;
 #[cfg(test)]
@@ -107,6 +105,7 @@ pub struct SharbhDesktopView {
     pub(crate) last_active_account: Option<(String, String, String)>,
     pub minimap_visible: bool,
     pub word_wrap: bool,
+    pub rulers: Vec<u16>,
     pub default_tab_size: u8,
     pub default_use_spaces: bool,
     pub trim_trailing_whitespace_on_save: bool,
@@ -610,6 +609,7 @@ impl SharbhDesktopView {
             bottom_drawer_tab,
             minimap_visible: true,
             word_wrap: false,
+            rulers: vec![80],
             default_tab_size: 4,
             default_use_spaces: true,
             trim_trailing_whitespace_on_save: false,

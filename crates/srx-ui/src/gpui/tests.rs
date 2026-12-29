@@ -10876,3 +10876,244 @@ fn gpui_sublime_wave5r_marks_paste_indent_tags_cases_remove_empty_and_close_left
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn gpui_sublime_wave5s_wrap_tag_flip_align_natural_number_and_rulers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5s-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/one.html"), "hello")?;
+    std::fs::write(dir.join("src/two.txt"), "a = 1\nlonger = 2")?;
+    std::fs::write(dir.join("src/three.txt"), "item100\nitem2\nitem10\n")?;
+    std::fs::write(dir.join("src/four.txt"), "x = -1, p = 009, d = a-5")?;
+    std::fs::write(
+        dir.join("src/wrap.txt"),
+        "one two three four five six seven eight nine ten eleven twelve",
+    )?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.active_input = InputTarget::EditorCanvas;
+
+    // 1. Alt+Shift+W wraps selection with <p>...</p> and typing "div" renames both tags.
+    view.open_workspace_file("src/one.html")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(5),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("w", None, false, false, true, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("<p>hello</p>")
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.insert_text_at_cursor("div", false)?;
+    }
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("<div>hello</div>")
+    );
+
+    // 2. Flip selection swaps anchor and head.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(1),
+            head: srx_proto::CharOffset(4),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: flip selection")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.cursors.selections[0].anchor, d.cursors.selections[0].head)),
+        Some((srx_proto::CharOffset(4), srx_proto::CharOffset(1)))
+    );
+
+    // 3. Align cursors pads uneven multi-line cursors.
+    view.open_workspace_file("src/two.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let mut c = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(2),
+        ));
+        c.add_cursor(srx_editor::CursorSelection::caret(srx_proto::CharOffset(
+            13,
+        )));
+        doc.cursors = c;
+    }
+    assert!(view.execute_palette_action("editor: align cursors").is_ok());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("a      = 1\nlonger = 2")
+    );
+
+    // 4. Natural sort and collapse blank lines.
+    view.open_workspace_file("src/three.txt")?;
+    assert!(
+        view.execute_palette_action("editor: sort lines natural")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("item2\nitem10\nitem100\n")
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str("a\n\n   \n\nb\n");
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(0),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: collapse blank lines")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("a\n\nb\n")
+    );
+
+    // 5. Increment and decrement numbers.
+    view.open_workspace_file("src/four.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let mut c = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(5),
+        ));
+        c.add_cursor(srx_editor::CursorSelection::caret(srx_proto::CharOffset(
+            14,
+        )));
+        c.add_cursor(srx_editor::CursorSelection::caret(srx_proto::CharOffset(
+            24,
+        )));
+        doc.cursors = c;
+    }
+    assert!(
+        view.execute_palette_action("editor: increment number")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("x = 0, p = 010, d = a-6")
+    );
+    assert!(
+        view.execute_palette_action("editor: decrement number")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("x = -1, p = 009, d = a-5")
+    );
+
+    // 6. Sublime project rulers drive Alt+Q wrap_paragraph width.
+    let proj = r#"{ "settings": { "rulers": [40] } }"#;
+    assert!(view.import_sublime_project_text(proj, false).is_ok());
+    assert_eq!(view.rulers, vec![40]);
+    view.open_workspace_file("src/wrap.txt")?;
+    view.active_input = InputTarget::EditorCanvas;
+    assert!(view.handle_key_input_full("q", None, false, false, false, true));
+    let wrapped = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| {
+            d.buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok()
+        })
+        .unwrap_or_default();
+    assert!(wrapped.contains('\n'));
+    assert!(wrapped.lines().all(|l| l.chars().count() <= 40));
+    assert!(view.execute_palette_action("view: ruler 100").is_ok());
+    assert_eq!(view.rulers, vec![100]);
+    assert!(view.execute_palette_action("view: ruler off").is_ok());
+    assert!(view.rulers.is_empty());
+
+    // 7. TV kiosk blocks wrap_with_tag, align_cursors, and increment_number.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/one.html")?;
+    assert!(matches!(
+        kiosk.wrap_with_tag("p"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.align_cursors(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.increment_number(1),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

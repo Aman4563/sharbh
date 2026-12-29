@@ -2098,6 +2098,66 @@ impl EditorDocument {
         Ok(changed)
     }
 
+    /// Wraps each selection in `<tag>...</tag>` and selects both tag names.
+    pub fn wrap_with_tag(&mut self, tag: &str, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_wrap_with_tag_edits(&self.buffer, tag)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.wrap_with_tag", edits, after)
+    }
+
+    /// Swaps `anchor` and `head` on every non-empty selection.
+    pub fn flip_selections(&mut self) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        let flipped = self.cursors.flip_selections();
+        if flipped {
+            self.sync_cursor_line_col_from_state();
+        }
+        flipped
+    }
+
+    /// Aligns multi-line cursors with spaces to match the rightmost column.
+    pub fn align_cursors(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let Some((edits, after)) = self
+            .cursors
+            .build_align_cursors_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edit_batch("editor.align_cursors", edits, after)?;
+        Ok(true)
+    }
+
+    /// Increments or decrements integers at every cursor/selection by `step`.
+    pub fn increment_number(&mut self, step: i64, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let Some((edits, after)) = self
+            .cursors
+            .build_increment_number_edits(&self.buffer, step)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edit_batch("editor.increment_number", edits, after)?;
+        Ok(true)
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,
