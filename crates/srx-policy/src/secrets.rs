@@ -325,7 +325,10 @@ impl LinearSecretMatcher {
 }
 
 fn has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
-    if matched.eq_ignore_ascii_case(b"srx-rk1-") {
+    if matched.eq_ignore_ascii_case(b"srx-rk1-")
+        || matched.eq_ignore_ascii_case(b"srx-pqc-sk1:")
+        || matched.eq_ignore_ascii_case(b"srx-pqc-wrap1:")
+    {
         return true;
     }
     if start == 0 {
@@ -821,6 +824,9 @@ mod tests {
             "sRx-Rk1-Mixed456",
             "embeddedSRX-RK1-token",
             "srx-pqc-sk1:abc123",
+            "embeddedSRX-PQC-SK1:abc123",
+            "prefixsrx-pqc-wrap1:xyz789",
+            "fooS\u{200B}RX-PQC-SK1:abc123",
             "sRx-PqC-wRaP1:xyz789",
         ] {
             assert!(

@@ -37,11 +37,10 @@ const TOKEN_PREFIXES: &[&str] = &[
     "whsec_",
     "sk_live_",
     "rk_live_",
-    "SRX-PQC-SK1:",
-    "SRX-PQC-WRAP1:",
-    "SRX-RK1-",
     "eyJ",
 ];
+
+const CASE_INSENSITIVE_TOKEN_PREFIXES: &[&str] = &["SRX-PQC-SK1:", "SRX-PQC-WRAP1:", "SRX-RK1-"];
 
 const BEARER_PREFIXES: &[&str] = &["Bearer ", "bearer ", "BEARER "];
 const PEM_BEGIN_PREFIX: &str = "-----BEGIN ";
@@ -353,6 +352,19 @@ fn match_secret_prefix(slice: &[u8], prev: Option<u8>) -> Option<(&'static str, 
             ));
         }
     }
+    for prefix in CASE_INSENSITIVE_TOKEN_PREFIXES {
+        let pb = prefix.as_bytes();
+        if slice.len() >= pb.len() && slice[..pb.len()].eq_ignore_ascii_case(pb) {
+            return Some((
+                prefix,
+                RedactMode::Token {
+                    discarded: 0,
+                    require_dot: false,
+                    saw_dot: false,
+                },
+            ));
+        }
+    }
     for prefix in TOKEN_PREFIXES {
         let pb = prefix.as_bytes();
         if slice.starts_with(pb) && has_left_boundary(prev, pb) {
@@ -386,6 +398,12 @@ fn could_be_secret_prefix(slice: &[u8], prev: Option<u8>) -> bool {
     for prefix in BEARER_PREFIXES {
         let pb = prefix.as_bytes();
         if pb.starts_with(slice) && has_left_boundary(prev, pb) {
+            return true;
+        }
+    }
+    for prefix in CASE_INSENSITIVE_TOKEN_PREFIXES {
+        let pb = prefix.as_bytes();
+        if slice.len() <= pb.len() && pb[..slice.len()].eq_ignore_ascii_case(slice) {
             return true;
         }
     }
@@ -486,7 +504,7 @@ fn decode_variants(input: &str) -> Vec<Zeroizing<String>> {
         }
         out.push(first);
     }
-    if input.contains("\\u00") {
+    if input.contains("\\u") {
         out.push(Zeroizing::new(decode_json_unicode(input)));
     }
     if let Some(hex_decoded) = try_decode_hex_runs(input) {
@@ -518,22 +536,64 @@ fn decode_url_percent(input: &str) -> String {
 }
 
 fn decode_json_unicode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if i + 5 < bytes.len()
-            && &bytes[i..i + 4] == b"\\u00"
-            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 4]), hex_val(bytes[i + 5]))
-        {
-            out.push((hi << 4) | lo);
-            i += 6;
-            continue;
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.peek() == Some(&'u') {
+            let mut look = chars.clone();
+            let _ = look.next();
+            if look.peek() == Some(&'{') {
+                let _ = look.next();
+                let mut hex = String::new();
+                let mut closed = false;
+                for c in look.by_ref() {
+                    if c == '}' {
+                        closed = true;
+                        break;
+                    }
+                    if !c.is_ascii_hexdigit() || hex.len() >= 6 {
+                        break;
+                    }
+                    hex.push(c);
+                }
+                if closed
+                    && !hex.is_empty()
+                    && let Ok(code) = u32::from_str_radix(&hex, 16)
+                    && let Some(decoded) = char::from_u32(code)
+                {
+                    chars = look;
+                    if !is_invisible_or_control(decoded) {
+                        out.push(decoded);
+                    }
+                    continue;
+                }
+            } else {
+                let mut hex = String::with_capacity(4);
+                let mut valid = true;
+                for _ in 0..4 {
+                    match look.next() {
+                        Some(c) if c.is_ascii_hexdigit() => hex.push(c),
+                        _ => {
+                            valid = false;
+                            break;
+                        }
+                    }
+                }
+                if valid
+                    && let Ok(code) = u32::from_str_radix(&hex, 16)
+                    && let Some(decoded) = char::from_u32(code)
+                {
+                    chars = look;
+                    if !is_invisible_or_control(decoded) {
+                        out.push(decoded);
+                    }
+                    continue;
+                }
+            }
         }
-        out.push(bytes[i]);
-        i += 1;
+        out.push(ch);
     }
-    String::from_utf8_lossy(&out).into_owned()
+    out
 }
 
 fn try_decode_hex_runs(input: &str) -> Option<String> {
@@ -658,5 +718,55 @@ mod tests {
             scrubber.push_chunk(part_b.as_bytes()),
             ScrubStatus::SecretFound { .. }
         ));
+    }
+
+    #[test]
+    fn streaming_redactor_and_scrubber_catch_case_insensitive_embedded_and_escaped_srx_keys() {
+        for sample in [
+            "prefixsrx-rk1-secret tail",
+            "fooSRX-PQC-SK1:abc123 tail",
+            "barSrx-Pqc-Wrap1:xyz789 tail",
+        ] {
+            let mut r = StreamingTokenRedactor::new();
+            let mut out = r.push_str(sample);
+            out.push_str(&r.finish());
+            assert!(
+                out.contains("[REDACTED:SRX]"),
+                "expected redaction for {sample}, got {out}"
+            );
+            let lower = out.to_ascii_lowercase();
+            assert!(
+                !lower.contains("srx-rk1-")
+                    && !lower.contains("srx-pqc-sk1:")
+                    && !lower.contains("srx-pqc-wrap1:"),
+                "leaked key prefix in {out}"
+            );
+            assert_eq!(r.redaction_count(), 1);
+        }
+
+        let mut split = StreamingTokenRedactor::new();
+        let mut out = String::new();
+        out.push_str(&split.push_str("foo"));
+        out.push_str(&split.push_str("sRx-"));
+        out.push_str(&split.push_str("pQc-Sk1:"));
+        out.push_str(&split.push_str("secret end"));
+        out.push_str(&split.finish());
+        assert_eq!(out, "foo[REDACTED:SRX] end");
+        assert_eq!(split.redaction_count(), 1);
+
+        for escaped in [
+            r"S\u200bRX-RK1-secret",
+            r"S\u{200b}RX-PQC-SK1:abc123",
+            r"s\u{3164}rx-pqc-wrap1:xyz789",
+        ] {
+            let mut scrubber = StreamingSecretScrubber::new();
+            assert!(
+                matches!(
+                    scrubber.push_chunk(escaped.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                ),
+                "expected escaped secret detection for {escaped}"
+            );
+        }
     }
 }

@@ -58,7 +58,10 @@ const WASM_CASE_INSENSITIVE_SECRET_PREFIXES: &[&[u8]] =
 
 #[cfg(any(target_arch = "wasm32", test))]
 fn wasm_has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
-    if matched.eq_ignore_ascii_case(b"srx-rk1-") {
+    if matched.eq_ignore_ascii_case(b"srx-rk1-")
+        || matched.eq_ignore_ascii_case(b"srx-pqc-sk1:")
+        || matched.eq_ignore_ascii_case(b"srx-pqc-wrap1:")
+    {
         return true;
     }
     if start == 0 {
@@ -333,6 +336,24 @@ mod tests {
                 "leaked pqc marker in {redacted}"
             );
             assert_eq!(redacted, "[REDACTED:SRX]");
+        }
+
+        for sample in ["embeddedSRX-PQC-SK1:abc123", "prefixsrx-pqc-wrap1:xyz789"] {
+            assert_eq!(
+                wasm_scan_rule(sample.as_bytes()),
+                Some("srx-pqc-key"),
+                "expected embedded pqc detection for {sample}"
+            );
+            let (redacted, count) = wasm_redact(sample);
+            assert_eq!(count, 1, "expected 1 redaction for {sample}");
+            assert!(
+                !redacted.to_ascii_lowercase().contains("srx-pqc-"),
+                "leaked embedded pqc marker in {redacted}"
+            );
+            assert!(
+                redacted.contains("[REDACTED:SRX]"),
+                "missing redaction token in {redacted}"
+            );
         }
 
         let clean = "normal workspace status text";
