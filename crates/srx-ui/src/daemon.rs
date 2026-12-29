@@ -3237,11 +3237,11 @@ fn execute_on_client(
                 srx_kit::BlobExplainView::from_response(&resp),
             ))
         }
-        DesktopLiveAction::IdDeviceAdd(req) => Ok(DesktopLiveResult::IdDeviceAdded(call_json(
-            client,
-            CMD_ID_DEVICE_ADD,
-            &req,
-        )?)),
+        DesktopLiveAction::IdDeviceAdd(req) => {
+            let mut resp: srx_proto::IdDeviceAddResp = call_json(client, CMD_ID_DEVICE_ADD, &req)?;
+            scrub_device_add_resp(&mut resp);
+            Ok(DesktopLiveResult::IdDeviceAdded(resp))
+        }
         DesktopLiveAction::IdDeviceRevoke(req) => Ok(DesktopLiveResult::IdDeviceRevoked(
             call_json(client, CMD_ID_DEVICE_REVOKE, &req)?,
         )),
@@ -3250,12 +3250,183 @@ fn execute_on_client(
             CMD_ID_LINK_TV,
             &req,
         )?)),
-        DesktopLiveAction::IdFederationBind(req) => Ok(DesktopLiveResult::IdFederationBound(
-            call_json(client, CMD_ID_FEDERATION_BIND, &req)?,
-        )),
+        DesktopLiveAction::IdFederationBind(req) => {
+            let mut resp: srx_proto::IdFederationBindResp =
+                call_json(client, CMD_ID_FEDERATION_BIND, &req)?;
+            scrub_federation_bind_resp(&mut resp);
+            Ok(DesktopLiveResult::IdFederationBound(resp))
+        }
         DesktopLiveAction::IdFederationRevoke(req) => Ok(DesktopLiveResult::IdFederationRevoked(
             call_json(client, CMD_ID_FEDERATION_REVOKE, &req)?,
         )),
+    }
+}
+
+#[cfg(unix)]
+const MAX_DESKTOP_IDENTITY_ITEMS: usize = 256;
+
+#[cfg(unix)]
+fn strip_ansi_and_invisible(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']' | 'P' | 'X' | '^' | '_') => {
+                    let _ = chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' || next == '\u{009C}' {
+                            break;
+                        }
+                        if next == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(next) if (' '..='/').contains(&next) => {
+                    let _ = chars.next();
+                    for tail in chars.by_ref() {
+                        if ('0'..='~').contains(&tail) {
+                            break;
+                        }
+                    }
+                }
+                Some(next) if ('0'..='~').contains(&next) => {
+                    let _ = chars.next();
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if ch == '\u{009B}' {
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+            continue;
+        }
+        if matches!(
+            ch,
+            '\u{0090}' | '\u{0098}' | '\u{009D}' | '\u{009E}' | '\u{009F}'
+        ) {
+            while let Some(next) = chars.next() {
+                if next == '\x07' || next == '\u{009C}' {
+                    break;
+                }
+                if next == '\x1b' && chars.peek() == Some(&'\\') {
+                    let _ = chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
+        if !srx_proto::is_invisible_or_control(ch) {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+#[cfg(unix)]
+fn contains_sensitive_identity_marker(raw: &str) -> bool {
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(raw) {
+        return true;
+    }
+    let stripped = strip_ansi_and_invisible(raw);
+    check(&stripped)
+}
+
+#[cfg(unix)]
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_owned()
+}
+
+#[cfg(unix)]
+fn scrub_identity_text(raw: &str, max_bytes: usize) -> String {
+    use srx_policy::SecretMatcher as _;
+    let matcher = srx_policy::LinearSecretMatcher::new();
+    let (redacted_raw, _) = matcher.redact(raw);
+    let stripped = strip_ansi_and_invisible(&redacted_raw);
+    let (redacted, _) = matcher.redact(&stripped);
+    let cleaned = if contains_sensitive_identity_marker(&redacted) {
+        "[REDACTED]".to_owned()
+    } else {
+        redacted
+    };
+    truncate_utf8_bytes(cleaned.trim(), max_bytes)
+}
+
+#[cfg(unix)]
+fn scrub_device_list_resp(resp: &mut srx_proto::IdDeviceListResp) {
+    if let Some(ref mut id) = resp.srx_id {
+        *id = scrub_identity_text(id, 256);
+    }
+    resp.devices.truncate(MAX_DESKTOP_IDENTITY_ITEMS);
+    for dev in &mut resp.devices {
+        dev.device_label = scrub_identity_text(&dev.device_label, 64);
+    }
+}
+
+#[cfg(unix)]
+fn scrub_federation_list_resp(resp: &mut srx_proto::IdFederationListResp) {
+    resp.bindings.truncate(MAX_DESKTOP_IDENTITY_ITEMS);
+    for binding in &mut resp.bindings {
+        binding.issuer = scrub_identity_text(&binding.issuer, 256);
+        binding.subject = scrub_identity_text(&binding.subject, 256);
+        binding.audience = scrub_identity_text(&binding.audience, 256);
+        binding.jwks_kid = scrub_identity_text(&binding.jwks_kid, 256);
+        if let Some(ref mut did) = binding.did_web {
+            *did = scrub_identity_text(did, 256);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn scrub_profile_list_resp(resp: &mut srx_proto::IdProfileListResp) {
+    resp.profiles.truncate(MAX_DESKTOP_IDENTITY_ITEMS);
+    for profile in &mut resp.profiles {
+        profile.slug = scrub_identity_text(&profile.slug, 64);
+    }
+}
+
+#[cfg(unix)]
+fn scrub_device_add_resp(resp: &mut srx_proto::IdDeviceAddResp) {
+    resp.device.device_label = scrub_identity_text(&resp.device.device_label, 64);
+}
+
+#[cfg(unix)]
+fn scrub_federation_bind_resp(resp: &mut srx_proto::IdFederationBindResp) {
+    if let Some(ref mut rec) = resp.record {
+        rec.issuer = scrub_identity_text(&rec.issuer, 256);
+        rec.subject = scrub_identity_text(&rec.subject, 256);
+        rec.audience = scrub_identity_text(&rec.audience, 256);
+        rec.jwks_kid = scrub_identity_text(&rec.jwks_kid, 256);
+        if let Some(ref mut did) = rec.did_web {
+            *did = scrub_identity_text(did, 256);
+        }
     }
 }
 
@@ -4649,7 +4820,9 @@ impl DesktopDaemonClient {
     #[cfg(unix)]
     pub fn list_identity_devices(&self) -> Result<srx_proto::IdDeviceListResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_empty(&mut client, CMD_ID_DEVICE_LIST)
+        let mut resp: srx_proto::IdDeviceListResp = call_empty(&mut client, CMD_ID_DEVICE_LIST)?;
+        scrub_device_list_resp(&mut resp);
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -4665,7 +4838,10 @@ impl DesktopDaemonClient {
         &self,
     ) -> Result<srx_proto::IdFederationListResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_empty(&mut client, CMD_ID_FEDERATION_LIST)
+        let mut resp: srx_proto::IdFederationListResp =
+            call_empty(&mut client, CMD_ID_FEDERATION_LIST)?;
+        scrub_federation_list_resp(&mut resp);
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -4681,7 +4857,9 @@ impl DesktopDaemonClient {
     #[cfg(unix)]
     pub fn list_identity_profiles(&self) -> Result<srx_proto::IdProfileListResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_empty(&mut client, CMD_ID_PROFILE_LIST)
+        let mut resp: srx_proto::IdProfileListResp = call_empty(&mut client, CMD_ID_PROFILE_LIST)?;
+        scrub_profile_list_resp(&mut resp);
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -4698,7 +4876,9 @@ impl DesktopDaemonClient {
         req: &srx_proto::IdDeviceAddReq,
     ) -> Result<srx_proto::IdDeviceAddResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_json(&mut client, CMD_ID_DEVICE_ADD, req)
+        let mut resp: srx_proto::IdDeviceAddResp = call_json(&mut client, CMD_ID_DEVICE_ADD, req)?;
+        scrub_device_add_resp(&mut resp);
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -4758,7 +4938,10 @@ impl DesktopDaemonClient {
         req: &srx_proto::IdFederationBindReq,
     ) -> Result<srx_proto::IdFederationBindResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_json(&mut client, CMD_ID_FEDERATION_BIND, req)
+        let mut resp: srx_proto::IdFederationBindResp =
+            call_json(&mut client, CMD_ID_FEDERATION_BIND, req)?;
+        scrub_federation_bind_resp(&mut resp);
+        Ok(resp)
     }
 
     #[cfg(not(unix))]

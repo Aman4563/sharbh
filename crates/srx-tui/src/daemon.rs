@@ -3390,7 +3390,15 @@ impl DaemonBridge {
     /// Queries `CMD_ID_DEVICE_LIST` (`0x0D73`) from `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn list_identity_devices(&self) -> Result<srx_proto::IdDeviceListResp, String> {
-        self.call_empty_json(CMD_ID_DEVICE_LIST)
+        let mut resp: srx_proto::IdDeviceListResp = self.call_empty_json(CMD_ID_DEVICE_LIST)?;
+        if let Some(ref mut id) = resp.srx_id {
+            *id = scrub_tui_identity_text(id, 256);
+        }
+        resp.devices.truncate(MAX_TUI_IDENTITY_ITEMS);
+        for dev in &mut resp.devices {
+            dev.device_label = scrub_tui_identity_text(&dev.device_label, 64);
+        }
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -3401,7 +3409,19 @@ impl DaemonBridge {
     /// Queries `CMD_ID_FEDERATION_LIST` (`0x0D7D`) from `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn list_identity_federation(&self) -> Result<srx_proto::IdFederationListResp, String> {
-        self.call_empty_json(CMD_ID_FEDERATION_LIST)
+        let mut resp: srx_proto::IdFederationListResp =
+            self.call_empty_json(CMD_ID_FEDERATION_LIST)?;
+        resp.bindings.truncate(MAX_TUI_IDENTITY_ITEMS);
+        for binding in &mut resp.bindings {
+            binding.issuer = scrub_tui_identity_text(&binding.issuer, 256);
+            binding.subject = scrub_tui_identity_text(&binding.subject, 256);
+            binding.audience = scrub_tui_identity_text(&binding.audience, 256);
+            binding.jwks_kid = scrub_tui_identity_text(&binding.jwks_kid, 256);
+            if let Some(ref mut did) = binding.did_web {
+                *did = scrub_tui_identity_text(did, 256);
+            }
+        }
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -3412,7 +3432,12 @@ impl DaemonBridge {
     /// Queries `CMD_ID_PROFILE_LIST` (`0x0D7F`) from `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn list_identity_profiles(&self) -> Result<srx_proto::IdProfileListResp, String> {
-        self.call_empty_json(CMD_ID_PROFILE_LIST)
+        let mut resp: srx_proto::IdProfileListResp = self.call_empty_json(CMD_ID_PROFILE_LIST)?;
+        resp.profiles.truncate(MAX_TUI_IDENTITY_ITEMS);
+        for profile in &mut resp.profiles {
+            profile.slug = scrub_tui_identity_text(&profile.slug, 64);
+        }
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -3426,7 +3451,9 @@ impl DaemonBridge {
         &self,
         req: &srx_proto::IdDeviceAddReq,
     ) -> Result<srx_proto::IdDeviceAddResp, String> {
-        self.call_json(CMD_ID_DEVICE_ADD, req)
+        let mut resp: srx_proto::IdDeviceAddResp = self.call_json(CMD_ID_DEVICE_ADD, req)?;
+        resp.device.device_label = scrub_tui_identity_text(&resp.device.device_label, 64);
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -3477,7 +3504,18 @@ impl DaemonBridge {
         &self,
         req: &srx_proto::IdFederationBindReq,
     ) -> Result<srx_proto::IdFederationBindResp, String> {
-        self.call_json(CMD_ID_FEDERATION_BIND, req)
+        let mut resp: srx_proto::IdFederationBindResp =
+            self.call_json(CMD_ID_FEDERATION_BIND, req)?;
+        if let Some(ref mut rec) = resp.record {
+            rec.issuer = scrub_tui_identity_text(&rec.issuer, 256);
+            rec.subject = scrub_tui_identity_text(&rec.subject, 256);
+            rec.audience = scrub_tui_identity_text(&rec.audience, 256);
+            rec.jwks_kid = scrub_tui_identity_text(&rec.jwks_kid, 256);
+            if let Some(ref mut did) = rec.did_web {
+                *did = scrub_tui_identity_text(did, 256);
+            }
+        }
+        Ok(resp)
     }
 
     #[cfg(not(unix))]
@@ -3504,7 +3542,43 @@ impl DaemonBridge {
     ) -> Result<srx_proto::IdFederationRevokeResp, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
+}
 
+#[cfg(unix)]
+const MAX_TUI_IDENTITY_ITEMS: usize = 256;
+
+#[cfg(unix)]
+fn scrub_tui_identity_text(raw: &str, max_bytes: usize) -> String {
+    use srx_policy::SecretMatcher as _;
+    let matcher = srx_policy::LinearSecretMatcher::new();
+    let (redacted_raw, _) = matcher.redact(raw);
+    let stripped: String = redacted_raw
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    let (redacted, _) = matcher.redact(&stripped);
+    let lower = redacted.to_ascii_lowercase();
+    let cleaned = if lower.contains("srx-rk1-")
+        || lower.contains("srx-pqc-sk1:")
+        || lower.contains("srx-pqc-wrap1:")
+    {
+        "[REDACTED]".to_owned()
+    } else {
+        redacted
+    };
+    let trimmed = cleaned.trim();
+    if trimmed.len() <= max_bytes {
+        trimmed.to_owned()
+    } else {
+        let mut end = max_bytes;
+        while end > 0 && !trimmed.is_char_boundary(end) {
+            end -= 1;
+        }
+        trimmed[..end].to_owned()
+    }
+}
+
+impl DaemonBridge {
     /// Dispatches one [`srx_kit::MeshUiIntent`] against `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn dispatch_mesh_intent(

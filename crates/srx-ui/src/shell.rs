@@ -1359,6 +1359,7 @@ impl DesktopShell {
                 "Federation bind is blocked under AirgapLocal egress tier.".to_owned(),
             ));
         }
+        validate_desktop_identity_action(&action)?;
         let Some(client) = self.daemon_client.clone() else {
             return Err(SurfaceError::Platform("daemon not attached".to_owned()));
         };
@@ -2189,6 +2190,114 @@ pub fn parse_theme_slug(slug: &str) -> Option<ThemeId> {
     ThemeResolver::parse_slug(slug).0
 }
 
+fn contains_sensitive_identity_marker(raw: &str) -> bool {
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(raw) {
+        return true;
+    }
+    let stripped: String = raw
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    check(&stripped)
+}
+
+fn validate_identity_hex_64(raw: &str, field: &str) -> Result<(), SurfaceError> {
+    let trimmed = raw.trim();
+    if contains_sensitive_identity_marker(trimmed) {
+        return Err(SurfaceError::Platform(format!(
+            "Refusing sensitive key material in {field}."
+        )));
+    }
+    if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(SurfaceError::Platform(format!(
+            "{field} must be 64 ASCII hex characters."
+        )));
+    }
+    if trimmed.bytes().all(|b| b == b'0') {
+        return Err(SurfaceError::Platform(format!(
+            "{field} must not be all-zero."
+        )));
+    }
+    Ok(())
+}
+
+fn validate_identity_label(raw: &str, field: &str, max_bytes: usize) -> Result<(), SurfaceError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > max_bytes {
+        return Err(SurfaceError::Platform(format!(
+            "{field} must be 1..={max_bytes} bytes."
+        )));
+    }
+    if contains_sensitive_identity_marker(trimmed) {
+        return Err(SurfaceError::Platform(format!(
+            "Refusing sensitive key material in {field}."
+        )));
+    }
+    if trimmed.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(SurfaceError::Platform(format!(
+            "{field} contains disallowed control or invisible characters."
+        )));
+    }
+    Ok(())
+}
+
+fn validate_desktop_identity_action(action: &DesktopLiveAction) -> Result<(), SurfaceError> {
+    match action {
+        DesktopLiveAction::IdDeviceAdd(req) => {
+            validate_identity_hex_64(&req.node_id_hex, "node_id_hex")?;
+            validate_identity_label(&req.device_label, "device_label", 64)?;
+        }
+        DesktopLiveAction::IdDeviceRevoke(req) => {
+            validate_identity_hex_64(&req.node_id_hex, "node_id_hex")?;
+            if let Some(ref reason) = req.reason {
+                validate_identity_label(reason, "reason", 256)?;
+            }
+        }
+        DesktopLiveAction::IdLinkTv(req) => {
+            validate_identity_label(&req.pairing_code, "pairing_code", 64)?;
+            validate_identity_label(&req.device_label, "device_label", 64)?;
+            if let Some(ref tv_hex) = req.tv_node_id_hex {
+                validate_identity_hex_64(tv_hex, "tv_node_id_hex")?;
+            }
+        }
+        DesktopLiveAction::IdFederationBind(req) => {
+            validate_identity_label(&req.expected_issuer, "expected_issuer", 256)?;
+            validate_identity_label(&req.expected_audience, "expected_audience", 256)?;
+            if let Some(ref did) = req.expected_did_web {
+                validate_identity_label(did, "expected_did_web", 256)?;
+            }
+            if req.jwt.trim().is_empty() || req.jwt.len() > 16_384 {
+                return Err(SurfaceError::Platform(
+                    "jwt must be 1..=16384 non-whitespace bytes.".to_owned(),
+                ));
+            }
+            if req.jwks_json.trim().is_empty() || req.jwks_json.len() > 65_536 {
+                return Err(SurfaceError::Platform(
+                    "jwks_json must be 1..=65536 non-whitespace bytes.".to_owned(),
+                ));
+            }
+            if contains_sensitive_identity_marker(&req.jwt)
+                || contains_sensitive_identity_marker(&req.jwks_json)
+            {
+                return Err(SurfaceError::Platform(
+                    "Refusing sensitive key material in federation payload.".to_owned(),
+                ));
+            }
+        }
+        DesktopLiveAction::IdFederationRevoke(req) => {
+            validate_identity_hex_64(&req.attestation_id_hex, "attestation_id_hex")?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod mesh_tests {
     use super::*;
@@ -2358,6 +2467,79 @@ mod mesh_tests {
         airgap.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
         let err = airgap.dispatch_live_action(fed_bind);
         assert!(matches!(err, Err(SurfaceError::Platform(msg)) if msg.contains("AirgapLocal")));
+    }
+
+    #[test]
+    fn desktop_shell_identity_actions_reject_zero_hex_invisible_chars_and_secrets() {
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::ShunyaDark,
+        );
+        shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        let valid_hex = "11".repeat(32);
+        let zero_hex = "00".repeat(32);
+
+        let bad_actions = [
+            DesktopLiveAction::IdDeviceAdd(srx_proto::IdDeviceAddReq {
+                node_id_hex: zero_hex.clone(),
+                device_label: "tablet".to_owned(),
+                surface_kind: srx_proto::SurfaceKind::Tablet,
+                vault_mask: None,
+            }),
+            DesktopLiveAction::IdDeviceAdd(srx_proto::IdDeviceAddReq {
+                node_id_hex: valid_hex.clone(),
+                device_label: "Bad\u{200B}Label".to_owned(),
+                surface_kind: srx_proto::SurfaceKind::Tablet,
+                vault_mask: None,
+            }),
+            DesktopLiveAction::IdDeviceRevoke(srx_proto::IdDeviceRevokeReq {
+                node_id_hex: "not-hex".to_owned(),
+                reason: None,
+            }),
+            DesktopLiveAction::IdDeviceRevoke(srx_proto::IdDeviceRevokeReq {
+                node_id_hex: valid_hex.clone(),
+                reason: Some("S\u{200B}RX-RK1-SECRET".to_owned()),
+            }),
+            DesktopLiveAction::IdLinkTv(srx_proto::IdLinkTvReq {
+                pairing_code: "PAIR\u{E0001}1".to_owned(),
+                device_label: "living-room-tv".to_owned(),
+                tv_node_id_hex: None,
+            }),
+            DesktopLiveAction::IdLinkTv(srx_proto::IdLinkTvReq {
+                pairing_code: "PAIR-1234".to_owned(),
+                device_label: "living-room-tv".to_owned(),
+                tv_node_id_hex: Some(zero_hex.clone()),
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "   ".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{\"k\":\"srx-pqc-sk1:deadbeef\"}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationRevoke(srx_proto::IdFederationRevokeReq {
+                attestation_id_hex: zero_hex,
+            }),
+        ];
+        for action in bad_actions {
+            let err = shell.dispatch_live_action(action);
+            assert!(
+                matches!(err, Err(SurfaceError::Platform(ref msg)) if !msg.contains("daemon not attached")),
+                "expected validation error, got {err:?}"
+            );
+        }
     }
 
     #[test]

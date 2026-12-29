@@ -7568,10 +7568,57 @@ fn format_pool_exhaustion_line(
     ))
 }
 
+fn contains_tui_sensitive_marker(raw: &str) -> bool {
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(raw) {
+        return true;
+    }
+    let stripped: String = raw
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    check(&stripped)
+}
+
+fn sanitize_tui_identity_line(raw: &str) -> String {
+    use srx_policy::SecretMatcher as _;
+    let matcher = LinearSecretMatcher::new();
+    let (redacted_raw, _) = matcher.redact(raw);
+    let mut cleaned = String::with_capacity(redacted_raw.len());
+    let mut chars = redacted_raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                let _ = chars.next();
+                for next in chars.by_ref() {
+                    if ('@'..='~').contains(&next) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if !srx_proto::is_invisible_or_control(ch) {
+            cleaned.push(ch);
+        }
+    }
+    let (redacted, _) = matcher.redact(&cleaned);
+    if contains_tui_sensitive_marker(&redacted) {
+        "[REDACTED:SRX]".to_owned()
+    } else {
+        redacted
+    }
+}
+
 fn validate_tui_hex_64(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
-    if trimmed.to_ascii_uppercase().contains("SRX-RK1-") {
-        return Err("refusing recovery-kit text in identity identifier");
+    if contains_tui_sensitive_marker(trimmed) {
+        return Err("refusing recovery-kit or sensitive key material in identity identifier");
     }
     if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("identifier must be 64 ASCII hex characters");
@@ -7587,8 +7634,8 @@ fn validate_tui_identity_label(raw: &str) -> Result<String, &'static str> {
     if trimmed.is_empty() || trimmed.len() > 64 {
         return Err("label must be 1..=64 bytes");
     }
-    if trimmed.to_ascii_uppercase().contains("SRX-RK1-") {
-        return Err("refusing recovery-kit text in label");
+    if contains_tui_sensitive_marker(trimmed) {
+        return Err("refusing recovery-kit or sensitive key material in label");
     }
     if trimmed.chars().any(srx_proto::is_invisible_or_control) {
         return Err("label contains disallowed control or bidi characters");
@@ -7910,10 +7957,13 @@ pub(crate) fn handle_identity_slash_cmd(
             }) {
                 Ok(resp) => app.push_chat_line(&format!(
                     "[id] Enrolled device {} ({}).",
-                    resp.device.device_label,
+                    sanitize_tui_identity_line(&resp.device.device_label),
                     &resp.device.node_id_hex[..resp.device.node_id_hex.len().min(12)]
                 )),
-                Err(e) => app.push_chat_line(&format!("[id] add failed: {e}")),
+                Err(e) => app.push_chat_line(&format!(
+                    "[id] add failed: {}",
+                    sanitize_tui_identity_line(&e)
+                )),
             }
         }
         ["revoke", hex] => {
@@ -7936,14 +7986,17 @@ pub(crate) fn handle_identity_slash_cmd(
                     "[id] Revoked device {}.",
                     &resp.revoked_node_id_hex[..resp.revoked_node_id_hex.len().min(12)]
                 )),
-                Err(e) => app.push_chat_line(&format!("[id] revoke failed: {e}")),
+                Err(e) => app.push_chat_line(&format!(
+                    "[id] revoke failed: {}",
+                    sanitize_tui_identity_line(&e)
+                )),
             }
         }
         ["link-tv", code, label] => {
             let pairing_code = code.trim();
             if pairing_code.is_empty()
                 || pairing_code.len() > 64
-                || pairing_code.to_ascii_uppercase().contains("SRX-RK1-")
+                || contains_tui_sensitive_marker(pairing_code)
                 || pairing_code.chars().any(srx_proto::is_invisible_or_control)
             {
                 app.push_chat_line("[id] invalid TV pairing code.");
@@ -7970,7 +8023,10 @@ pub(crate) fn handle_identity_slash_cmd(
                     &resp.tv_node_id_hex[..resp.tv_node_id_hex.len().min(12)],
                     resp.vault_mask
                 )),
-                Err(e) => app.push_chat_line(&format!("[id] link-tv failed: {e}")),
+                Err(e) => app.push_chat_line(&format!(
+                    "[id] link-tv failed: {}",
+                    sanitize_tui_identity_line(&e)
+                )),
             }
         }
         ["fed", "revoke", hex] => {
@@ -7993,7 +8049,10 @@ pub(crate) fn handle_identity_slash_cmd(
                     &resp.attestation_id_hex[..resp.attestation_id_hex.len().min(12)],
                     resp.revoked
                 )),
-                Err(e) => app.push_chat_line(&format!("[id] fed revoke failed: {e}")),
+                Err(e) => app.push_chat_line(&format!(
+                    "[id] fed revoke failed: {}",
+                    sanitize_tui_identity_line(&e)
+                )),
             }
         }
         ["fed", "bind", ..] => {
@@ -9143,5 +9202,23 @@ mod sublime_runtime_tests {
             None,
         );
         assert_eq!(app.editor.text(), "one\none\ntwo\n");
+    }
+
+    #[test]
+    fn tui_identity_validators_and_sanitizer_reject_obfuscated_secrets_and_ansi() {
+        assert!(validate_tui_hex_64("S\u{200B}RX-RK1-SECRET").is_err());
+        assert!(validate_tui_hex_64("srx-pqc-sk1:deadbeef").is_err());
+        assert!(validate_tui_identity_label("S\u{200B}RX-RK1-SECRET").is_err());
+        assert!(validate_tui_identity_label("srx-pqc-wrap1:cafebabe").is_err());
+
+        let sanitized_rk = sanitize_tui_identity_line("\x1b[31mS\u{200B}RX-RK1-TOPSECRET\x1b[0m");
+        assert!(!sanitized_rk.contains('\x1b'));
+        assert!(!sanitized_rk.to_ascii_lowercase().contains("srx-rk1-"));
+        assert!(sanitized_rk.contains("[REDACTED:SRX]"));
+
+        let sanitized_pqc = sanitize_tui_identity_line("err: \u{202E}srx-pqc-sk1:deadbeef");
+        assert!(!sanitized_pqc.contains('\u{202E}'));
+        assert!(!sanitized_pqc.to_ascii_lowercase().contains("srx-pqc-sk1:"));
+        assert!(sanitized_pqc.contains("[REDACTED:SRX]"));
     }
 }
