@@ -926,4 +926,18 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn fresh_engine_tick_does_not_fire_spurious_lane_click_or_preset() {
+        let mut e = ArcadeEngine::new(GAME_ID_CEDAR, 20_809, 960, 540, 0)
+            .unwrap_or_else(|err| panic!("init failed: {err}"));
+        assert_eq!(e.game.player_lane, 1);
+        assert_eq!(e.game.active_preset, None);
+        assert_eq!(e.tick(8_333), RC_OK);
+        assert_eq!(e.game.player_lane, 1);
+        assert_eq!(e.game.active_preset, None);
+        assert_eq!(e.tick(TICK_US), RC_OK);
+        assert_eq!(e.game.player_lane, 1);
+        assert_eq!(e.game.active_preset, None);
+    }
 }
