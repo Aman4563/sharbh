@@ -2419,35 +2419,56 @@ impl DaemonRuntime {
         read_state_json(&self.config.state_dir.join("machines.json"))
     }
 
-    /// Adds or removes a remote SSH/WSL machine (`CMD_MACHINE_MANAGE`).
+    /// Adds or removes a remote SSH/WSL/relay/iroh machine (`CMD_MACHINE_MANAGE`).
     pub fn handle_machine_manage(
         &self,
         req: &MachineManageReq,
     ) -> Result<Vec<MachineRecord>, DaemonError> {
+        let is_unsafe_machine_text = |s: &str| {
+            s.chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        };
         let path = self.config.state_dir.join("machines.json");
         let mut machines: Vec<MachineRecord> = read_state_json(&path)?;
         match req.action.to_ascii_lowercase().as_str() {
             "add" => {
-                if req.label.trim().is_empty() || req.host.trim().is_empty() {
+                let label = req.label.trim();
+                let transport = req.transport.trim().to_ascii_lowercase();
+                let host = req.host.trim();
+                let user = req.user.as_deref().map(str::trim);
+                if label.is_empty() || host.is_empty() {
                     return Err(DaemonError::BadRequest(
                         "machine label and host are required".to_owned(),
                     ));
                 }
-                if !matches!(
-                    req.transport.to_ascii_lowercase().as_str(),
-                    "ssh" | "wsl" | "relay"
-                ) {
+                if label.chars().count() > 64
+                    || host.chars().count() > 253
+                    || is_unsafe_machine_text(label)
+                    || is_unsafe_machine_text(host)
+                    || user.is_some_and(is_unsafe_machine_text)
+                {
                     return Err(DaemonError::BadRequest(
-                        "transport must be ssh, wsl, or relay".to_owned(),
+                        "machine fields contain invalid characters or exceed length limits"
+                            .to_owned(),
                     ));
                 }
-                machines.retain(|m| m.label != req.label.trim());
+                if host.starts_with('-') || host.chars().any(char::is_whitespace) {
+                    return Err(DaemonError::BadRequest(
+                        "machine host must not start with '-' or contain whitespace".to_owned(),
+                    ));
+                }
+                if !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh") {
+                    return Err(DaemonError::BadRequest(
+                        "transport must be ssh, wsl, relay, or iroh".to_owned(),
+                    ));
+                }
+                machines.retain(|m| m.label != label);
                 machines.push(MachineRecord {
                     machine_id: uuid::Uuid::now_v7().to_string(),
-                    label: req.label.trim().to_owned(),
-                    transport: req.transport.to_ascii_lowercase(),
-                    host: req.host.trim().to_owned(),
-                    user: req.user.clone(),
+                    label: label.to_owned(),
+                    transport,
+                    host: host.to_owned(),
+                    user: user.filter(|u| !u.is_empty()).map(str::to_owned),
                     verified: false,
                 });
             }
@@ -2457,6 +2478,12 @@ impl DaemonRuntime {
                     .as_deref()
                     .unwrap_or(req.label.as_str())
                     .trim();
+                if target.is_empty() || is_unsafe_machine_text(target) {
+                    return Err(DaemonError::BadRequest(
+                        "machine target is required and must not contain invalid characters"
+                            .to_owned(),
+                    ));
+                }
                 machines.retain(|m| m.machine_id != target && m.label != target);
             }
             other => {
@@ -3740,5 +3767,59 @@ mod tests {
         }
         assert!(!is_invisible_pool_char('a'));
         assert!(!is_invisible_pool_char('\n'));
+    }
+
+    #[test]
+    fn wave21_machine_manage_allows_iroh_and_rejects_option_injection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = std::env::temp_dir().join(format!("srxd-w21-mach-{}", uuid::Uuid::now_v7()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let rows = rt.handle_machine_manage(&MachineManageReq {
+            action: "add".to_owned(),
+            machine_id: None,
+            label: "mesh-box".to_owned(),
+            transport: "iroh".to_owned(),
+            host: "mesh-node.local".to_owned(),
+            user: None,
+        })?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].transport, "iroh");
+
+        let rows = rt.handle_machine_manage(&MachineManageReq {
+            action: "add".to_owned(),
+            machine_id: None,
+            label: "relay-box".to_owned(),
+            transport: "relay".to_owned(),
+            host: "relay.local".to_owned(),
+            user: Some("sarvex".to_owned()),
+        })?;
+        assert_eq!(rows.len(), 2);
+
+        for bad_label_host in [
+            ("bad-flag", "ssh", "-oProxyCommand=id"),
+            ("bad-space", "ssh", "bad host.local"),
+            ("box\u{202E}1", "ssh", "safe.local"),
+            ("safe", "ssh", "bad\u{202E}host.local"),
+        ] {
+            let err = rt.handle_machine_manage(&MachineManageReq {
+                action: "add".to_owned(),
+                machine_id: None,
+                label: bad_label_host.0.to_owned(),
+                transport: bad_label_host.1.to_owned(),
+                host: bad_label_host.2.to_owned(),
+                user: None,
+            });
+            assert!(
+                matches!(err, Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for {bad_label_host:?}, got {err:?}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
     }
 }

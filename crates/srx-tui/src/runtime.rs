@@ -1614,6 +1614,34 @@ fn render_blob_status_into_app(app: &mut TuiApp, bridge: &DaemonBridge, filter: 
     }
 }
 
+fn validate_tui_machine_add(
+    label: &str,
+    transport: &str,
+    host: &str,
+) -> Option<(String, String, String)> {
+    let has_bad = |s: &str| {
+        s.chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+    };
+    let label = label.trim();
+    let transport = transport.trim().to_ascii_lowercase();
+    let host = host.trim();
+    if label.is_empty()
+        || label.chars().count() > 64
+        || label.starts_with('-')
+        || has_bad(label)
+        || !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh")
+        || host.is_empty()
+        || host.chars().count() > 253
+        || host.starts_with('-')
+        || host.chars().any(char::is_whitespace)
+        || has_bad(host)
+    {
+        return None;
+    }
+    Some((label.to_owned(), transport, host.to_owned()))
+}
+
 pub fn sanitize_tui_diff_comment_path(raw: &str) -> Option<String> {
     let mut trimmed = raw.trim();
     while let Some(rest) = trimmed.strip_prefix("./") {
@@ -3643,27 +3671,64 @@ pub fn dispatch_submitted_line(
                 }
             } else {
                 let parts: Vec<&str> = rest.split_whitespace().collect();
-                if parts.len() == 4 && (parts[0] == "add" || parts[0] == "remove") {
-                    match b.manage_machine(&srx_proto::MachineManageReq {
-                        action: parts[0].to_owned(),
-                        machine_id: None,
-                        label: parts[1].to_owned(),
-                        transport: parts[2].to_owned(),
-                        host: parts[3].to_owned(),
-                        user: None,
-                    }) {
-                        Ok(rows) => app.push_chat_line(&format!(
-                            "[machines] {} '{}' ok ({} configured).",
-                            parts[0],
-                            app.scrub_text(parts[1]),
-                            rows.len()
-                        )),
-                        Err(e) => app.push_chat_line(&format!("[machines] {e}")),
+                match parts.as_slice() {
+                    ["add", label, transport, host] => {
+                        let Some((clean_label, clean_transport, clean_host)) =
+                            validate_tui_machine_add(label, transport, host)
+                        else {
+                            app.push_chat_line(
+                                "[machines] Refused: invalid label, transport (ssh|wsl|relay|iroh), or host.",
+                            );
+                            return TuiLoopAction::Continue;
+                        };
+                        match b.manage_machine(&srx_proto::MachineManageReq {
+                            action: "add".to_owned(),
+                            machine_id: None,
+                            label: clean_label.clone(),
+                            transport: clean_transport,
+                            host: clean_host,
+                            user: None,
+                        }) {
+                            Ok(rows) => app.push_chat_line(&format!(
+                                "[machines] add '{}' ok ({} configured).",
+                                app.scrub_text(&clean_label),
+                                rows.len()
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[machines] {e}")),
+                        }
                     }
-                } else {
-                    app.push_chat_line(
-                        "[machines] Usage: /machines [add|remove <label> <transport> <host>]",
-                    );
+                    ["remove", label] | ["remove", label, _, _] => {
+                        let clean_label = label.trim();
+                        if clean_label.is_empty()
+                            || clean_label.chars().count() > 64
+                            || clean_label
+                                .chars()
+                                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                        {
+                            app.push_chat_line("[machines] Refused: invalid label.");
+                            return TuiLoopAction::Continue;
+                        }
+                        match b.manage_machine(&srx_proto::MachineManageReq {
+                            action: "remove".to_owned(),
+                            machine_id: None,
+                            label: clean_label.to_owned(),
+                            transport: String::new(),
+                            host: String::new(),
+                            user: None,
+                        }) {
+                            Ok(rows) => app.push_chat_line(&format!(
+                                "[machines] remove '{}' ok ({} configured).",
+                                app.scrub_text(clean_label),
+                                rows.len()
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[machines] {e}")),
+                        }
+                    }
+                    _ => {
+                        app.push_chat_line(
+                            "[machines] Usage: /machines [add <label> <transport> <host> | remove <label>]",
+                        );
+                    }
                 }
             }
             return TuiLoopAction::Continue;
@@ -3697,29 +3762,39 @@ pub fn dispatch_submitted_line(
                 }
             } else {
                 let mut parts = rest.splitn(2, char::is_whitespace);
-                let file_path = parts.next().unwrap_or_default().trim().to_owned();
-                let body = parts.next().unwrap_or_default().trim().to_owned();
-                if file_path.is_empty() || body.is_empty() {
+                let raw_path = parts.next().unwrap_or_default().trim();
+                let raw_body = parts.next().unwrap_or_default().trim();
+                if raw_path.is_empty() || raw_body.is_empty() {
                     app.push_chat_line("[review] Usage: /review [<file> <body>]");
-                } else {
-                    match b.add_diff_comment(&srx_proto::DiffCommentAddReq {
-                        worktree_id: None,
-                        file_path,
-                        content_hash: "0".repeat(64),
-                        line_start: 1,
-                        line_end: 1,
-                        author: "tui-reviewer".to_owned(),
-                        body,
-                        session_id: None,
-                    }) {
-                        Ok(c) => app.push_chat_line(&format!(
-                            "[review] added {} on {}:{}",
-                            app.scrub_text(&c.annotation_id),
-                            app.scrub_text(&c.file_path),
-                            c.line_start
-                        )),
-                        Err(e) => app.push_chat_line(&format!("[review] {e}")),
+                } else if let Some(safe_path) = sanitize_tui_diff_comment_path(raw_path) {
+                    let clean_body = app.scrub_text(raw_body).trim().to_owned();
+                    if clean_body.is_empty() {
+                        app.push_chat_line("[review] Usage: /review [<file> <body>]");
+                    } else {
+                        let content_hash = srx_policy::hub::sha256_hex_lower(
+                            format!("{safe_path}:1:{clean_body}").as_bytes(),
+                        );
+                        match b.add_diff_comment(&srx_proto::DiffCommentAddReq {
+                            worktree_id: None,
+                            file_path: safe_path,
+                            content_hash,
+                            line_start: 1,
+                            line_end: 1,
+                            author: "tui-reviewer".to_owned(),
+                            body: clean_body,
+                            session_id: None,
+                        }) {
+                            Ok(c) => app.push_chat_line(&format!(
+                                "[review] added {} on {}:{}",
+                                app.scrub_text(&c.annotation_id),
+                                app.scrub_text(&c.file_path),
+                                c.line_start
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[review] {e}")),
+                        }
                     }
+                } else {
+                    app.push_chat_line("[review] Refused: invalid relative path.");
                 }
             }
             return TuiLoopAction::Continue;
@@ -3822,7 +3897,18 @@ pub fn dispatch_submitted_line(
                 let parts: Vec<&str> = rest.split_whitespace().collect();
                 match parts.as_slice() {
                     ["login", provider, label, keyring_ref] => {
-                        if !keyring_ref.starts_with("keychain://") {
+                        let has_bad = |s: &str| {
+                            s.chars()
+                                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                        };
+                        if has_bad(provider) || has_bad(label) || has_bad(keyring_ref) {
+                            app.push_chat_line("[auth] Refused: invalid characters in auth input.");
+                            return TuiLoopAction::Continue;
+                        }
+                        let valid_ref = keyring_ref
+                            .strip_prefix("keychain://")
+                            .is_some_and(|s| !s.is_empty() && !s.chars().any(char::is_whitespace));
+                        if !valid_ref {
                             app.push_chat_line(
                                 "[auth] Refused: credentials must use keychain:// references only.",
                             );
@@ -3835,18 +3921,38 @@ pub fn dispatch_submitted_line(
                             keyring_ref: Some((*keyring_ref).to_owned()),
                         }
                     }
-                    ["switch", provider, label] => srx_proto::AuthProviderReq {
-                        action: "switch".to_owned(),
-                        provider_id: Some((*provider).to_owned()),
-                        account_label: Some((*label).to_owned()),
-                        keyring_ref: None,
-                    },
-                    ["logout", provider, label] => srx_proto::AuthProviderReq {
-                        action: "logout".to_owned(),
-                        provider_id: Some((*provider).to_owned()),
-                        account_label: Some((*label).to_owned()),
-                        keyring_ref: None,
-                    },
+                    ["switch", provider, label] => {
+                        let has_bad = |s: &str| {
+                            s.chars()
+                                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                        };
+                        if has_bad(provider) || has_bad(label) {
+                            app.push_chat_line("[auth] Refused: invalid characters in auth input.");
+                            return TuiLoopAction::Continue;
+                        }
+                        srx_proto::AuthProviderReq {
+                            action: "switch".to_owned(),
+                            provider_id: Some((*provider).to_owned()),
+                            account_label: Some((*label).to_owned()),
+                            keyring_ref: None,
+                        }
+                    }
+                    ["logout", provider, label] => {
+                        let has_bad = |s: &str| {
+                            s.chars()
+                                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                        };
+                        if has_bad(provider) || has_bad(label) {
+                            app.push_chat_line("[auth] Refused: invalid characters in auth input.");
+                            return TuiLoopAction::Continue;
+                        }
+                        srx_proto::AuthProviderReq {
+                            action: "logout".to_owned(),
+                            provider_id: Some((*provider).to_owned()),
+                            account_label: Some((*label).to_owned()),
+                            keyring_ref: None,
+                        }
+                    }
                     _ => {
                         app.push_chat_line(
                             "[auth] Usage: /auth [login <provider> <label> <keychain://...> | switch <provider> <label> | logout <provider> <label>]",

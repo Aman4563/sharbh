@@ -912,6 +912,255 @@ mod unix_ui_opencode_tests {
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[cfg(any(feature = "gpui-headless", feature = "gpui-native"))]
+    #[test]
+    fn wave21_live_rename_move_machines_keychain_auth_and_voice_roundtrip() {
+        use srx_icons::theme::ThemeId;
+        use srx_ui::gpui_app::SharbhDesktopView;
+
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("ui-w21-s");
+        let work_dir = temp_dir("ui-w21-w");
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .args(["--workspace"])
+                .arg(&work_dir)
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let client = DesktopDaemonClient::new(state_dir.clone());
+        let sid = client
+            .create_chat_session(&ChatSessionCreateReq::default())
+            .unwrap_or_else(|e| panic!("create session: {e}"))
+            .session_id;
+
+        let mut view = SharbhDesktopView::with_workspace_deferred(
+            Some(state_dir.clone()),
+            Some(work_dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        let _ = view.oc_switch_session(sid.clone());
+        assert!(
+            view.oc
+                .complete_session_refresh(&sid, "rev-w21".to_owned(), Vec::new(), None)
+        );
+
+        // 1. Rename (Wave 18).
+        assert!(!view.oc_rename_session("   ".to_owned()));
+        assert!(view.oc_rename_session("Wave 21 Live Title".to_owned()));
+        let rename_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < rename_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if client
+                .get_chat_session(&sid)
+                .map(|d| d.session.title == "Wave 21 Live Title")
+                .unwrap_or(false)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(
+            client
+                .get_chat_session(&sid)
+                .unwrap_or_else(|e| panic!("get renamed session: {e}"))
+                .session
+                .title,
+            "Wave 21 Live Title"
+        );
+
+        // 2. Move (Wave 19).
+        assert!(!view.oc_move_session("../escape".to_owned()));
+        assert!(view.oc_move_session("repo-wave21".to_owned()));
+        let move_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < move_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if client
+                .get_chat_session(&sid)
+                .map(|d| d.session.repo_id == "repo-wave21")
+                .unwrap_or(false)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(
+            client
+                .get_chat_session(&sid)
+                .unwrap_or_else(|e| panic!("get moved session: {e}"))
+                .session
+                .repo_id,
+            "repo-wave21"
+        );
+
+        // 3. Machines add/remove with iroh transport and option-injection denial (Wave 19 + 21).
+        assert!(!view.oc_manage_machine(
+            "add",
+            "bad".to_owned(),
+            "ssh".to_owned(),
+            "-oProxyCommand=evil".to_owned(),
+        ));
+        assert!(view.oc_manage_machine(
+            "add",
+            "build-box".to_owned(),
+            "iroh".to_owned(),
+            "node-wave21.local".to_owned(),
+        ));
+        let mach_add_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < mach_add_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if client
+                .list_machines()
+                .map(|rows| {
+                    rows.iter()
+                        .any(|m| m.label == "build-box" && m.transport == "iroh")
+                })
+                .unwrap_or(false)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            client
+                .list_machines()
+                .unwrap_or_else(|e| panic!("list machines after add: {e}"))
+                .iter()
+                .any(|m| m.label == "build-box" && m.transport == "iroh")
+        );
+
+        assert!(view.oc_manage_machine(
+            "remove",
+            "build-box".to_owned(),
+            String::new(),
+            String::new(),
+        ));
+        let mach_rm_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < mach_rm_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if client
+                .list_machines()
+                .map(|rows| rows.iter().all(|m| m.label != "build-box"))
+                .unwrap_or(false)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            client
+                .list_machines()
+                .unwrap_or_else(|e| panic!("list machines after remove: {e}"))
+                .iter()
+                .all(|m| m.label != "build-box")
+        );
+
+        // 4. Keychain auth login/logout and raw secret denial (Wave 19).
+        assert!(!view.oc_auth_provider(
+            "login",
+            "openai".to_owned(),
+            "bad".to_owned(),
+            Some("sk-1234567890abcdefghijklmnop".to_owned()),
+        ));
+        assert!(view.oc_auth_provider(
+            "login",
+            "openai".to_owned(),
+            "w21".to_owned(),
+            Some("keychain://openai/w21".to_owned()),
+        ));
+        let list_req = AuthProviderReq {
+            action: "list".to_owned(),
+            provider_id: None,
+            account_label: None,
+            keyring_ref: None,
+        };
+        let auth_add_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < auth_add_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if client
+                .auth_provider(&list_req)
+                .map(|r| {
+                    r.accounts
+                        .iter()
+                        .any(|a| a.provider == "openai" && a.handle_label == "w21")
+                })
+                .unwrap_or(false)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            client
+                .auth_provider(&list_req)
+                .unwrap_or_else(|e| panic!("list auth after login: {e}"))
+                .accounts
+                .iter()
+                .any(|a| a.provider == "openai" && a.handle_label == "w21")
+        );
+
+        assert!(view.oc_auth_provider(
+            "logout",
+            "openai".to_owned(),
+            "w21".to_owned(),
+            None,
+        ));
+        let auth_rm_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < auth_rm_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if client
+                .auth_provider(&list_req)
+                .map(|r| {
+                    r.accounts
+                        .iter()
+                        .all(|a| !(a.provider == "openai" && a.handle_label == "w21"))
+                })
+                .unwrap_or(false)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            client
+                .auth_provider(&list_req)
+                .unwrap_or_else(|e| panic!("list auth after logout: {e}"))
+                .accounts
+                .iter()
+                .all(|a| !(a.provider == "openai" && a.handle_label == "w21"))
+        );
+
+        // 5. Voice safety gate (Wave 19).
+        assert!(!view.oc_voice_check("rm -rf /tmp/test".to_owned()));
+        assert!(view.oc.voice_status.contains("blocked"));
+        assert!(view.oc_voice_check("run cargo test".to_owned()));
+        let voice_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < voice_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if view.oc.voice_status == "accepted" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(view.oc.voice_status, "accepted");
+
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }
 
 #[test]

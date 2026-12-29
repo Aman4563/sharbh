@@ -332,6 +332,73 @@ mod unix_tui_opencode_tests {
             Some(&work_dir),
             Some(&bridge),
         );
+        // Wave 21: reject SSH option injection, empty keychain://, and path traversal in /review;
+        // accept relay transport and 2-arg /machines remove.
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/machines add bad ssh -oProxyCommand=evil",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[machines] Refused: invalid label")),
+            "expected option-injection refusal in chat_lines"
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/machines add relaybox relay relay.local",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        assert!(
+            bridge
+                .list_machines()
+                .unwrap_or_else(|e| panic!("list_machines: {e}"))
+                .iter()
+                .any(|m| m.label == "relaybox" && m.transport == "relay")
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/machines remove relaybox",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        assert!(
+            bridge
+                .list_machines()
+                .unwrap_or_else(|e| panic!("list_machines after 2-arg remove: {e}"))
+                .iter()
+                .all(|m| m.label != "relaybox")
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/auth login openai empty keychain://",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("credentials must use keychain:// references only"))
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/review ../etc/passwd bad",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[review] Refused: invalid relative path."))
+        );
         let _ = dispatch_submitted_line(
             &mut app,
             &format!("/pins toggle {sid}"),

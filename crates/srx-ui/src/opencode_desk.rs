@@ -656,7 +656,7 @@ impl OpenCodeDeskState {
         Some(trimmed.chars().take(120).collect())
     }
 
-    /// Validates a remote machine spec (`ssh` / `wsl` / `iroh`), blocking option injection and BiDi chars.
+    /// Validates a remote machine spec (`ssh` / `wsl` / `relay` / `iroh`), blocking option injection and BiDi chars.
     pub fn validate_machine_spec(
         label: &str,
         transport: &str,
@@ -673,7 +673,7 @@ impl OpenCodeDeskState {
             || label.len() > 64
             || label.starts_with('-')
             || has_bad(label)
-            || !matches!(transport.as_str(), "ssh" | "wsl" | "iroh")
+            || !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh")
             || host.is_empty()
             || host.len() > 128
             || host.starts_with('-')
@@ -1992,6 +1992,22 @@ mod tests {
                 "buildbox".to_owned(),
                 "ssh".to_owned(),
                 "buildbox.local".to_owned()
+            ))
+        );
+        assert_eq!(
+            OpenCodeDeskState::validate_machine_spec("relaybox", "relay", "relay.local"),
+            Some((
+                "relaybox".to_owned(),
+                "relay".to_owned(),
+                "relay.local".to_owned()
+            ))
+        );
+        assert_eq!(
+            OpenCodeDeskState::validate_machine_spec("meshbox", "iroh", "mesh.local"),
+            Some((
+                "meshbox".to_owned(),
+                "iroh".to_owned(),
+                "mesh.local".to_owned()
             ))
         );
         assert!(OpenCodeDeskState::validate_machine_spec("box", "telnet", "host").is_none());

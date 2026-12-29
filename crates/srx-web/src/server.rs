@@ -23928,64 +23928,56 @@ fn dispatch(
                         }
                     }
                     "/workspace/daemon/auth/provider" => {
-                        let action = form
-                            .get("action")
-                            .cloned()
-                            .unwrap_or_else(|| "list".to_owned());
-                        let provider_id = form.get("provider").cloned().filter(|s| !s.is_empty());
-                        let account_label = form.get("label").cloned().filter(|s| !s.is_empty());
-                        let keyring_ref =
-                            form.get("keyring_ref").cloned().filter(|s| !s.is_empty());
-                        match auth_daemon_provider(
-                            sd,
-                            &srx_proto::AuthProviderReq {
-                                action,
-                                provider_id,
-                                account_label,
-                                keyring_ref,
-                            },
+                        let action = form.get("action").map(String::as_str).unwrap_or("list");
+                        let provider = form
+                            .get("provider")
+                            .map(String::as_str)
+                            .filter(|s| !s.is_empty());
+                        let label = form
+                            .get("label")
+                            .map(String::as_str)
+                            .filter(|s| !s.is_empty());
+                        let keyring_ref = form
+                            .get("keyring_ref")
+                            .map(String::as_str)
+                            .filter(|s| !s.is_empty());
+                        match validate_web_auth_provider_request(
+                            action,
+                            provider,
+                            label,
+                            keyring_ref,
                         ) {
-                            Ok(resp) => (
-                                "alert-ok",
-                                format!(
-                                    "Keyring auth {}: {} ref(s).",
-                                    resp.status,
-                                    resp.accounts.len()
+                            Ok(req_body) => match auth_daemon_provider(sd, &req_body) {
+                                Ok(resp) => (
+                                    "alert-ok",
+                                    format!(
+                                        "Keyring auth {}: {} ref(s).",
+                                        resp.status,
+                                        resp.accounts.len()
+                                    ),
                                 ),
-                            ),
-                            Err(e) => (
-                                "alert-bad",
-                                crate::daemon::sanitize_terminal_output(&e.to_string()),
-                            ),
+                                Err(e) => (
+                                    "alert-bad",
+                                    crate::daemon::sanitize_terminal_output(&e.to_string()),
+                                ),
+                            },
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     _ => {
-                        let action = form
-                            .get("action")
-                            .cloned()
-                            .unwrap_or_else(|| "add".to_owned());
-                        let label = form.get("label").cloned().unwrap_or_default();
-                        let transport = form
-                            .get("transport")
-                            .cloned()
-                            .unwrap_or_else(|| "ssh".to_owned());
-                        let host = form.get("host").cloned().unwrap_or_default();
-                        match manage_daemon_machine(
-                            sd,
-                            &MachineManageReq {
-                                action,
-                                machine_id: None,
-                                label,
-                                transport,
-                                host,
-                                user: None,
+                        let action = form.get("action").map(String::as_str).unwrap_or("add");
+                        let label = form.get("label").map(String::as_str).unwrap_or("");
+                        let transport = form.get("transport").map(String::as_str).unwrap_or("ssh");
+                        let host = form.get("host").map(String::as_str).unwrap_or("");
+                        match validate_web_machine_request(action, label, transport, host) {
+                            Ok(req_body) => match manage_daemon_machine(sd, &req_body) {
+                                Ok(list) => (
+                                    "alert-ok",
+                                    format!("Machines updated ({} total).", list.len()),
+                                ),
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(list) => (
-                                "alert-ok",
-                                format!("Machines updated ({} total).", list.len()),
-                            ),
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                 },
@@ -26667,6 +26659,43 @@ mod editor_web_tests {
             "Org Page"
         );
     }
+
+    #[test]
+    fn validate_web_machine_and_auth_requests_fail_closed() {
+        assert!(validate_web_machine_request("add", "devbox", "ssh", "dev.local").is_ok());
+        assert!(validate_web_machine_request("add", "relaybox", "relay", "relay.local").is_ok());
+        assert!(validate_web_machine_request("add", "meshbox", "iroh", "mesh.local").is_ok());
+        assert!(validate_web_machine_request("add", "bad", "ssh", "-oProxyCommand=id").is_err());
+        assert!(validate_web_machine_request("add", "bad", "ssh", "bad host.local").is_err());
+        assert!(validate_web_machine_request("add", "bad", "telnet", "dev.local").is_err());
+        assert!(validate_web_machine_request("remove", "devbox", "", "").is_ok());
+        assert!(validate_web_machine_request("remove", "b\u{202E}ox", "", "").is_err());
+
+        assert!(
+            validate_web_auth_provider_request(
+                "login",
+                Some("openai"),
+                Some("work"),
+                Some("keychain://openai/work"),
+            )
+            .is_ok()
+        );
+        let secret = "sk-1234567890abcdefghijklmnop";
+        match validate_web_auth_provider_request("login", Some("openai"), Some("bad"), Some(secret))
+        {
+            Err(err) => assert!(!err.contains(secret)),
+            Ok(_) => panic!("expected raw secret rejection"),
+        }
+        assert!(
+            validate_web_auth_provider_request(
+                "login",
+                Some("openai"),
+                Some("empty"),
+                Some("keychain://"),
+            )
+            .is_err()
+        );
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -26694,6 +26723,123 @@ fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> S
             }
         })
         .unwrap_or_else(|| fallback.to_owned())
+}
+
+fn has_unsafe_web_form_char(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+}
+
+fn validate_web_machine_request(
+    action: &str,
+    label: &str,
+    transport: &str,
+    host: &str,
+) -> Result<MachineManageReq, &'static str> {
+    let act = action.trim().to_ascii_lowercase();
+    let label = label.trim();
+    let transport = transport.trim().to_ascii_lowercase();
+    let host = host.trim();
+    if has_unsafe_web_form_char(label)
+        || has_unsafe_web_form_char(&transport)
+        || has_unsafe_web_form_char(host)
+    {
+        return Err("Machine fields contain invalid characters.");
+    }
+    match act.as_str() {
+        "add" => {
+            if label.is_empty() || label.chars().count() > 64 {
+                return Err("Machine label must be 1 to 64 characters.");
+            }
+            if !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh") {
+                return Err("Machine transport must be ssh, wsl, relay, or iroh.");
+            }
+            if host.is_empty()
+                || host.chars().count() > 253
+                || host.starts_with('-')
+                || host.chars().any(char::is_whitespace)
+            {
+                return Err("Machine host is invalid.");
+            }
+            Ok(MachineManageReq {
+                action: act,
+                machine_id: None,
+                label: label.to_owned(),
+                transport,
+                host: host.to_owned(),
+                user: None,
+            })
+        }
+        "remove" => {
+            if label.is_empty() || label.chars().count() > 64 {
+                return Err("Machine label must be 1 to 64 characters.");
+            }
+            Ok(MachineManageReq {
+                action: act,
+                machine_id: None,
+                label: label.to_owned(),
+                transport: String::new(),
+                host: String::new(),
+                user: None,
+            })
+        }
+        _ => Err("Machine action must be add or remove."),
+    }
+}
+
+fn validate_web_auth_provider_request(
+    action: &str,
+    provider: Option<&str>,
+    label: Option<&str>,
+    keyring_ref: Option<&str>,
+) -> Result<srx_proto::AuthProviderReq, &'static str> {
+    const PREFIXES: &[&str] = &[
+        "keychain://",
+        "keychain:",
+        "secret-service:",
+        "dpapi:",
+        "op:",
+        "aws:",
+        "vault:",
+        "env:",
+    ];
+    let act = action.trim().to_ascii_lowercase();
+    if !matches!(
+        act.as_str(),
+        "list" | "login" | "add" | "switch" | "logout" | "remove"
+    ) {
+        return Err("Auth action is invalid.");
+    }
+    let provider_id = provider.map(str::trim).filter(|s| !s.is_empty());
+    let account_label = label.map(str::trim).filter(|s| !s.is_empty());
+    let kref = keyring_ref.map(str::trim).filter(|s| !s.is_empty());
+    if provider_id.is_some_and(has_unsafe_web_form_char)
+        || account_label.is_some_and(has_unsafe_web_form_char)
+        || kref.is_some_and(has_unsafe_web_form_char)
+    {
+        return Err("Auth fields contain invalid characters.");
+    }
+    if matches!(act.as_str(), "login" | "add") {
+        if provider_id.is_none() {
+            return Err("Provider id is required.");
+        }
+        let Some(r) = kref else {
+            return Err("Keyring reference is required (raw secrets rejected).");
+        };
+        let valid_ref = PREFIXES
+            .iter()
+            .find_map(|pfx| r.strip_prefix(pfx))
+            .is_some_and(|suffix| !suffix.is_empty() && !suffix.chars().any(char::is_whitespace));
+        if !valid_ref {
+            return Err("Keyring reference must use an OS backend prefix (raw secrets rejected).");
+        }
+    }
+    Ok(srx_proto::AuthProviderReq {
+        action: act,
+        provider_id: provider_id.map(str::to_owned),
+        account_label: account_label.map(str::to_owned),
+        keyring_ref: kref.map(str::to_owned),
+    })
 }
 
 fn map_frontier_status_code(raw: &str) -> Option<&'static str> {
