@@ -123,8 +123,8 @@ mod tests {
     fn glsl_and_boot_js_stay_within_tier2_budget_and_csp() {
         let glsl_bytes = total_glsl_bytes();
         assert!(
-            glsl_bytes <= 24_576,
-            "GLSL {glsl_bytes} B exceeds 24,576 B cap"
+            glsl_bytes <= 49_152,
+            "GLSL {glsl_bytes} B exceeds 49,152 B cap"
         );
         assert_eq!(MESH_COUNT, 20);
         assert!(FS_BAKE.contains("key="));

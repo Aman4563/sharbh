@@ -423,4 +423,24 @@ impl WorldPack for SharbhWorld {
     fn runner_easter_egg_label(self) -> &'static str {
         "SRX-09"
     }
+
+    fn optics(self, cvd_safe: bool) -> crate::core::sim::WorldOptics {
+        if cvd_safe {
+            crate::core::sim::WorldOptics {
+                primary: [0.0, 0.62, 0.88],
+                secondary: [0.95, 0.62, 0.05],
+                hazard: [0.85, 0.35, 0.65],
+                iso: [0.10, 0.72, 0.55],
+                rain: [0.55, 0.76, 0.90],
+            }
+        } else {
+            crate::core::sim::WorldOptics {
+                primary: [0.18, 0.92, 1.0],
+                secondary: [1.0, 0.48, 0.06],
+                hazard: [1.0, 0.12, 0.16],
+                iso: [0.80, 0.95, 1.0],
+                rain: [0.42, 0.76, 0.96],
+            }
+        }
+    }
 }
