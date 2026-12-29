@@ -323,6 +323,9 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `RobustPerception/PushProx` | [pushprox](./pushprox/README.md) | Transferred to `prometheus-community/PushProx` (verified 2026-12-29) |
 | `digitalocean/bind_exporter` | [bind-exporter](./bind-exporter/README.md) | Transferred to `prometheus-community/bind_exporter` (verified 2026-12-29) |
 | `frodenas/stackdriver_exporter` | [stackdriver-exporter](./stackdriver-exporter/README.md) | Transferred to `prometheus-community/stackdriver_exporter` (verified 2026-12-29) |
+| `open-fresh/avalanche` | [avalanche](./avalanche/README.md) | Transferred to `prometheus-community/avalanche` (verified 2026-12-29) |
+| `NVIDIA/k8s-dra-driver-gpu` | [dra-driver-nvidia-gpu](./dra-driver-nvidia-gpu/README.md) | Transferred to `kubernetes-sigs/dra-driver-nvidia-gpu` (verified 2026-12-29) |
+| `NVIDIA/k8s-dra-driver` | [dra-driver-nvidia-gpu](./dra-driver-nvidia-gpu/README.md) | Transferred to `kubernetes-sigs/dra-driver-nvidia-gpu` (verified 2026-12-29) |
 
 ---
 

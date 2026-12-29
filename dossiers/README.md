@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1093 (7 manual source-level audits + 1086 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 633 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1101 (7 manual source-level audits + 1094 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 641 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1304,3 +1304,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | BIND Exporter | [bind-exporter](./bind-exporter/README.md) | Open-source, **Apache-2.0** *(Official Prometheus exporter for BIND9 DNS statistics)* | **Interop** |
 | Stackdriver Exporter | [stackdriver-exporter](./stackdriver-exporter/README.md) | Open-source, **Apache-2.0** *(Google Cloud Monitoring Prometheus exporter)* | **Interop** |
 | CSI External Health Monitor | [external-health-monitor](./external-health-monitor/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI volume health monitoring sidecar, Alpha)* | **Interop** |
+| Popeye | [popeye](./popeye/README.md) | Open-source, **Apache-2.0** *(Read-only Kubernetes live cluster linter)* | **Interop** |
+| Node Problem Detector | [node-problem-detector](./node-problem-detector/README.md) | Open-source, **Apache-2.0** *(Kubernetes node fault detector daemon)* | **Interop** |
+| Kafka Exporter | [kafka-exporter](./kafka-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus exporter for Apache Kafka)* | **Interop** |
+| NVIDIA DCGM Exporter | [dcgm-exporter](./dcgm-exporter/README.md) | Open-source, **Apache-2.0** *(NVIDIA GPU hardware telemetry for Prometheus)* | **Interop** |
+| KUTTL | [kuttl](./kuttl/README.md) | Open-source, **Apache-2.0** *(Declarative Kubernetes Operator test tool)* | **Interop** |
+| DRA Driver for NVIDIA GPUs | [dra-driver-nvidia-gpu](./dra-driver-nvidia-gpu/README.md) | Open-source, **Apache-2.0** *(Kubernetes 1.32+ DRA driver for GPUs and ComputeDomains)* | **Interop** |
+| Avalanche | [avalanche](./avalanche/README.md) | Open-source, **Apache-2.0** *(Prometheus/OpenMetrics load-testing series generator)* | **Interop** |
+| Amazon ECS Exporter | [ecs-exporter](./ecs-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus sidecar exporter for Amazon ECS)* | **Interop** |

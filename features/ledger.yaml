@@ -924,6 +924,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: avalanche
+    name: Avalanche
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/avalanche/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/avalanche
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: aws-cao
     name: CLI Agent Orchestrator (CAO)
     track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
@@ -3072,6 +3084,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: dcgm-exporter
+    name: NVIDIA DCGM Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/dcgm-exporter/README.md
+    local_checkout: null
+    upstream_repo: NVIDIA/dcgm-exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: debezium
     name: Debezium
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -3408,6 +3432,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: dra-driver-nvidia-gpu
+    name: DRA Driver for NVIDIA GPUs
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/dra-driver-nvidia-gpu/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/dra-driver-nvidia-gpu
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: dragonfly
     name: Dragonfly
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -3537,6 +3573,18 @@ sources:
     local_checkout: null
     upstream_repo: affaan-m/ECC
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: ecs-exporter
+    name: Amazon ECS Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/ecs-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/ecs_exporter
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -5832,6 +5880,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kafka-exporter
+    name: Kafka Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/kafka-exporter/README.md
+    local_checkout: null
+    upstream_repo: danielqsj/kafka_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kagent
     name: kagent
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -6752,6 +6812,18 @@ sources:
     dossier_path: dossiers/kustomize-controller/README.md
     local_checkout: null
     upstream_repo: fluxcd/kustomize-controller
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: kuttl
+    name: KUTTL
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/kuttl/README.md
+    local_checkout: null
+    upstream_repo: kudobuilder/kuttl
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -8352,6 +8424,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: node-problem-detector
+    name: Node Problem Detector
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/node-problem-detector/README.md
+    local_checkout: null
+    upstream_repo: kubernetes/node-problem-detector
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: nomad
     name: Nomad
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -9668,6 +9752,18 @@ sources:
     dossier_path: dossiers/polars/README.md
     local_checkout: null
     upstream_repo: pola-rs/polars
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: popeye
+    name: Popeye
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE carries a copyright header above standard Apache 2.0 text so GitHub API r..."
+    dossier_path: dossiers/popeye/README.md
+    local_checkout: null
+    upstream_repo: derailed/popeye
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -37457,6 +37553,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 5e60e61671beaa7c
+  - id: FEAT-AVALANCHE-001
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual ingestion modes (cmd/avalanche/avalanche.go, metricsgen/)"
+    summary: Serves Prometheus/OpenMetrics scrape endpoints at :9001/metrics or pushes samples via Prometheus Remote Write v1 (metricsgen.RunRemoteWriting).
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 807ffb12f7f3d88f
+  - id: FEAT-AVALANCHE-002
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Cardinality churn simulation
+    summary: "Rotates metric names and series labels over time using --value-interval, --series-interval, --metric-interval, and --const-label."
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11aa0d06768b904d
+  - id: FEAT-AVALANCHE-003
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dynamic series operation modes
+    summary: "Supports double-halve (alternating 2x / 0.5x series spikes, never below 1) and gradual-change (ramping between --min-series-count and --max-series-count at --series-change-rate)."
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dacb63d7e5afafeb
+  - id: FEAT-AVALANCHE-004
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: mTLS remote-write client flags
+    summary: Requires --tls-client-cert-file and --tls-client-key-file together alongside optional --tls-ca-cert-file; offers --tls-client-insecure only for lab testing.
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9628bb70604fb0c3
+  - id: FEAT-AVALANCHE-005
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-order testing (--remote-out-of-order)
+    summary: "Injects out-of-order samples to stress-test TSDB ingestion buffers in Prometheus, Thanos, Cortex, M3DB, or VictoriaMetrics."
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9193eaf0396e433a
+  - id: FEAT-AVALANCHE-006
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Breaking cleanup in v0.7.0
+    summary: Removed deprecated --metric-count (#119) and remote-pprof-urls (#104) to tighten surface area.
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 442d00ac52488a97
+  - id: FEAT-AVALANCHE-007
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Avalanche strictly as an optional external observability load-test Interop tool (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b04d953c200f23fe
+  - id: FEAT-AVALANCHE-008
+    kind: feature
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 prometheus-community load generator (460 stars, 112 fork..."
+    summary: "Offers the official Apache-2.0 prometheus-community load generator (460 stars, 112 forks, 18 open issues) with scrape and Remote Write v1 modes, mTLS flags, dynamic series churn..."
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 273a66b64fd5493e
   - id: FEAT-AWS-CAO-001
     kind: feature
     source_slug: aws-cao
@@ -92317,6 +92573,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d689386cf7ed4928
+  - id: FEAT-DCGM-EXPORTER-001
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "DCGM & NVML provider layer (internal/pkg/dcgmprovider, nvmlprovider)"
+    summary: "Wraps NVIDIA Data Center GPU Manager (go-dcgm v1.4801.1, DCGM 4.8.0 in 4.10.0) and NVML (go-nvml v0.13.4-1) for low-level GPU, NVSwitch, NVLink, and CPU telemetry."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c23cbebcd4e91309
+  - id: FEAT-DCGM-EXPORTER-002
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Flex / Major / Minor entity model (pkg/cmd/app.go)
+    summary: "Selects monitoring granularity via f (all GPUs or MIG instances), g (top-level GPUs/NvSwitches/CPUs), or i (sub-level GPU instances/NvLinks/CPUCores)."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9cd983b5f21e770c
+  - id: FEAT-DCGM-EXPORTER-003
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CSV counters and YAML config (4.8.3+, configinspect)"
+    summary: "Loads metric field definitions from CSV files or YAML config files, validating config errors cleanly at startup with escaped error output (logStartupError)."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa09a339e36b2db0
+  - id: FEAT-DCGM-EXPORTER-004
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kubernetes pod attribution (--kubernetes)
+    summary: "Maps GPU allocations to pod/namespace/container labels, with optional UID (--kubernetes-enable-pod-uid) and allowlist regex (--kubernetes-pod-label-allowlist-regex) to bound car..."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 56d7ca82674aee3a
+  - id: FEAT-DCGM-EXPORTER-005
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dynamic watch tuning & reload (devicewatchlistmanager, watcher)"
+    summary: Tracks watch keep-age/samples and reloads files via fsnotify v1.10.1.
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2426ed12861953c
+  - id: FEAT-DCGM-EXPORTER-006
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Hardened build and packaging
+    summary: "Builds via Bazel (MODULE.bazel), ships Helm charts (deployment/), and packages on NVIDIA distroless CC v4.2.3 (4.10.0)."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 842460c13b0f109d
+  - id: FEAT-DCGM-EXPORTER-007
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 NVIDIA DCGM Exporter strictly as an optional external GPU telemetry Interop exporter (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13de4170a0b0634a
+  - id: FEAT-DCGM-EXPORTER-008
+    kind: feature
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 NVIDIA GPU telemetry exporter (4.10.0, 1,971 stars, 377 ..."
+    summary: "Offers the official Apache-2.0 NVIDIA GPU telemetry exporter (4.10.0, 1,971 stars, 377 forks) on Go 1.27.4 and NVIDIA distroless CC v4.2.3, with DCGM 4.8.0, YAML config support,..."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21fcb574dea9624b
   - id: FEAT-DEBEZIUM-001
     kind: feature
     source_slug: debezium
@@ -100237,6 +100653,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b7394b15362918d1
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-001
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Two independently toggleable DRA resources
+    summary: Manages GPUs (cmd/gpu-kubelet-plugin) and ComputeDomains (cmd/compute-domain-kubelet-plugin) for Kubernetes 1.32+ clusters with Dynamic Resource Allocation enabled.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c2542dda10990111
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-002
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-Node NVLink (MNNVL) isolation (ComputeDomain)
+    summary: Guarantees MNNVL reachability between pods inside the same ComputeDomain and isolates them from pods outside it via compute-domain-controller and compute-domain-daemon.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1bd15031805d67d1
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-003
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Host-managed IMEX (v0.5.0)
+    summary: Supports host-managed Internode Memory Exchange (IMEX) alongside GPU Operator v26.7.0 deployment.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 032f465c54598d37
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-004
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Admission webhook (cmd/webhook)
+    summary: Validates DRA resource claim and ComputeDomain specifications before persistence.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 541350c94385bb6d
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-005
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: NVIDIA runtime bindings
+    summary: "Uses go-nvml v0.13.5-0, go-nvlib v0.13.0, go-nvfm v0.1.0, and nvidia-container-toolkit v1.20.3 with vendored Go dependencies (vendor/)."
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8a4e082b1550653
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-006
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Race fix in v0.5.1
+    summary: Fixed a race in the ComputeDomain controller that could remove live nodes from a ComputeDomain.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b4abfc44a5e7cb61
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-007
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 DRA Driver for NVIDIA GPUs strictly as an optional external Kubernetes GPU scheduling Interop driver (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a72daee578500da2
+  - id: FEAT-DRA-DRIVER-NVIDIA-GPU-008
+    kind: feature
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 kubernetes-sigs DRA driver (v0.5.1, 743 stars, 243 forks..."
+    summary: "Offers the official Apache-2.0 kubernetes-sigs DRA driver (v0.5.1, 743 stars, 243 forks) for flexible GPU claims and MNNVL ComputeDomain isolation with host-managed IMEX, GPU Op..."
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f685e0e9fb12223
   - id: FEAT-DRAGONFLY-001
     kind: feature
     source_slug: dragonfly
@@ -103717,6 +104293,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f42ae41f000ca37e
+  - id: FEAT-ECS-EXPORTER-001
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "ECS task metadata v4 sidecar (ecsmetadata/, ecscollector/)"
+    summary: Runs inside each Amazon ECS or Fargate task definition and scrapes task-local metadata endpoint v4 for infrastructure telemetry.
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13ff755683f4d0d6
+  - id: FEAT-ECS-EXPORTER-002
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Expanded CPU, memory, and clock metrics (v0.5.0, v0.7.0)"
+    summary: "Exports cgroups v2 memory metrics, ecs_container_cpu_user_seconds_total, ecs_container_cpu_kernel_seconds_total, ecs_task_clock_error_bound_seconds, ecs_task_clock_reference_tim..."
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c614c7ccb79179f6
+  - id: FEAT-ECS-EXPORTER-003
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: ECS Managed Instances support (v0.5.0)
+    summary: Extends metadata parsing beyond classic Fargate/EC2 tasks (#181).
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 89de9df2340b2662
+  - id: FEAT-ECS-EXPORTER-004
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embeddable exporter convention (v0.6.0)
+    summary: Refactored to follow the prometheus-opentelemetry-collector embeddable-exporter convention.
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 64c25137ee149cbf
+  - id: FEAT-ECS-EXPORTER-005
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: Explicit scrape error propagation (v0.5.0)
+    summary: Returns HTTP 500 from /metrics when ECS metadata requests fail (#111) instead of serving partial empty payloads.
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f0dd5cf45a3cb2e7
+  - id: FEAT-ECS-EXPORTER-006
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Toolkit bootstrap (exporter-toolkit/bootstrap v0.21.0)
+    summary: "Provides standardized TLS, basic auth, structured logging, and versioncollector metrics."
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf51242e4870c18c
+  - id: FEAT-ECS-EXPORTER-007
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Amazon ECS Exporter strictly as an optional external AWS sidecar telemetry Interop exporter (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 239842b8648f0bfc
+  - id: FEAT-ECS-EXPORTER-008
+    kind: feature
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a clean Apache-2.0 ECS metadata v4 sidecar (v0.7.1, 101 stars, 26 forks, 3 open ..."
+    summary: "Offers a clean Apache-2.0 ECS metadata v4 sidecar (v0.7.1, 101 stars, 26 forks, 3 open issues) with Go 1.27.5 eMudhra CA distrust fix, cgroups v2 and clock-sync metrics, embedda..."
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d3b110877c70823
   - id: FEAT-EDICT-001
     kind: feature
     source_slug: edict
@@ -158697,6 +159433,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d46bc3cb8a5111b5
+  - id: FEAT-KAFKA-EXPORTER-001
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Leader-batched offset collection (offset_batch.go, v1.12.0)"
+    summary: "Batches Kafka partition offset requests by leader broker instead of issuing per-partition round trips, lowering broker load on large clusters."
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 515efc47fa5709a7
+  - id: FEAT-KAFKA-EXPORTER-002
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Consumer-group lag and discovery (consumer_groups.go)
+    summary: "Queries brokers via IBM/sarama v1.61.0 using a bounded ants/v2 worker pool (group.metrics-timeout) and exports consumergroupCurrentOffset, consumergroupLag, and sum series."
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5b12d516b3387369
+  - id: FEAT-KAFKA-EXPORTER-003
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Deleted-topic resilience (topicGone, kafka_exporter.go)"
+    summary: Detects deleted topics during scrapes (v1.12.0) to prevent spurious scrape errors and stalled offset collectors.
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3a69fea43b9a3e5
+  - id: FEAT-KAFKA-EXPORTER-004
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-auth and rotated credentials (scram_client.go)
+    summary: "Supports TLS/mTLS, SASL/SCRAM, OAuth2 client-credentials, AWS MSK IAM (v1.9.0), and rotated on-disk credential files (such as Kubernetes projected secrets)."
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3cfbac74a6e6313
+  - id: FEAT-KAFKA-EXPORTER-005
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Topic and group regex filters
+    summary: "Limits series cardinality via topicFilter, topicExclude, groupFilter, and groupExclude patterns."
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13b46cc3b20daebe
+  - id: FEAT-KAFKA-EXPORTER-006
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Legacy ZooKeeper option (kazoo-go)
+    summary: Keeps optional legacy ZooKeeper lag collection alongside modern Kafka-broker consumer offsets.
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0231f24e68ff2909
+  - id: FEAT-KAFKA-EXPORTER-007
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Kafka Exporter strictly as an optional external messaging telemetry Interop exporter (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f451f8b9042dce01
+  - id: FEAT-KAFKA-EXPORTER-008
+    kind: feature
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a mature Apache-2.0 Kafka lag exporter (v1.12.0, 2,543 stars, 700 forks) with Go..."
+    summary: "Offers a mature Apache-2.0 Kafka lag exporter (v1.12.0, 2,543 stars, 700 forks) with Go 1.27.4, Sarama v1.61.0, leader-batched offset queries, MSK IAM/OAuth2/SCRAM rotated crede..."
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 88dd2d9206dafcaf
   - id: FEAT-KAGENT-001
     kind: feature
     source_slug: kagent
@@ -178357,6 +179253,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: fb006357a60a65c2
+  - id: FEAT-KUTTL-001
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative YAML test suites (kuttl-test.yaml, pkg/)"
+    summary: "Runs numbered step, assert, and error YAML files to validate Kubernetes operators and arbitrary cluster objects without writing Go test boilerplate."
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0abecb5a7c4e55a8
+  - id: FEAT-KUTTL-002
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Flexible cluster backends
+    summary: "Connects to an existing Kubernetes cluster, provisions/uses a KIND cluster (DefaultKINDContext), or starts an embedded Kubernetes API server for fast local feedback."
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04890cb34ac0f63b
+  - id: FEAT-KUTTL-003
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Lifecycle hooks and selectors (v0.28.0–v0.29.0)
+    summary: "Supports test-case preCleanup commands (#739), TestCase/TestRunSelector skip filters (#730), and failure collectors running even on early step errors (#735)."
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6fe83b92fb0fcd25
+  - id: FEAT-KUTTL-004
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Failure diagnostics (v0.28.0)
+    summary: Dumps remaining namespace contents when deletion times out (#737) to expose stuck finalizers.
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ddebc612a3adbd3
+  - id: FEAT-KUTTL-005
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CEL & templating (cel-go v0.31.0, sprig/v3)"
+    summary: Evaluates expressions alongside declarative assertions and emits OpenTelemetry trace spans (otel/trace v1.47.0).
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 469424b91846475c
+  - id: FEAT-KUTTL-006
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Ephemeral namespace naming (v0.26.0)
+    summary: Uses shorter kuttl-<random> namespaces instead of kuttl-test-<random> and retries transient API errors inside wait/poll loops.
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 259bf5e7f51093d1
+  - id: FEAT-KUTTL-007
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 KUTTL strictly as an optional external Kubernetes operator-testing Interop CLI (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e369abbd4b25b27
+  - id: FEAT-KUTTL-008
+    kind: feature
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a mature Apache-2.0 declarative Kubernetes operator test tool (v0.29.0, 829 star..."
+    summary: "Offers a mature Apache-2.0 declarative Kubernetes operator test tool (v0.29.0, 829 stars, 108 forks) with monthly 2026 releases, preCleanup hooks, deletion-timeout namespace dum..."
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5efe52aa7948530d
   - id: FEAT-KWOK-001
     kind: feature
     source_slug: kwok
@@ -217317,6 +218373,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 7c3a09637a135af2
+  - id: FEAT-NODE-PROBLEM-DETECTOR-001
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Pluggable problem daemons (pkg/problemdaemon, config/)"
+    summary: "Monitors kernel logs (go-kmsg-parser), systemd journal (coreos/go-systemd/v22), hardware faults, container runtime stalls, and custom plugin monitor scripts."
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 78d88f5d89232106
+  - id: FEAT-NODE-PROBLEM-DETECTOR-002
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dual Kubernetes Problem API (pkg/exporters)
+    summary: Reports permanent node faults as NodeCondition objects and transient faults as Kubernetes Event objects.
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca932507dcddbf27
+  - id: FEAT-NODE-PROBLEM-DETECTOR-003
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Custom plugin monitor scheduling (v1.37.0)
+    summary: Supports per-rule invoke_interval (#1320) so expensive health checks run at independent intervals.
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ca0a3aae102578d
+  - id: FEAT-NODE-PROBLEM-DETECTOR-004
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: OpenTelemetry metrics pipeline (v1.37.0)
+    summary: "Replaced OpenCensus with OpenTelemetry (opentelemetry-operations-go/exporter/metric v0.55.0, #1297) while keeping Prometheus metric names unchanged."
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c8fc8028f4a405e3
+  - id: FEAT-NODE-PROBLEM-DETECTOR-005
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Expanded memory signals (v1.37.0)
+    summary: Added zswap metrics (memory/zswap_bytes_used) for compressed swap pressure visibility.
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d1d83b68b3f570e
+  - id: FEAT-NODE-PROBLEM-DETECTOR-006
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Managed-cloud default addon
+    summary: "Runs by default in GKE and as part of the AKS Linux Extension; pairs with external remedy controllers (for example, node cordon/drain operators)."
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 505fd176e9c47c0d
+  - id: FEAT-NODE-PROBLEM-DETECTOR-007
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Node Problem Detector strictly as an optional external Kubernetes node-health Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a02aa51c22d7a420
+  - id: FEAT-NODE-PROBLEM-DETECTOR-008
+    kind: feature
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Kubernetes node fault daemon (v1.37.0, 3,488 stars, 712 ..."
+    summary: "Offers the official Apache-2.0 Kubernetes node fault daemon (v1.37.0, 3,488 stars, 712 forks, 14 open issues) with OpenTelemetry export, per-rule invoke_interval, zswap metrics,..."
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ba4cf870b363c458
   - id: FEAT-NOMAD-001
     kind: feature
     source_slug: nomad
@@ -252577,6 +253793,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9aa922a67db9ae06
+  - id: FEAT-POPEYE-001
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Read-only live cluster sanitization (pkg/, k8s/)"
+    summary: Connects to the active Kubernetes API context and evaluates deployed resources rather than static YAML manifests on disk. Popeye does not mutate cluster objects.
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c12d9b88341142fa
+  - id: FEAT-POPEYE-002
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Spinach YAML policy engine (pkg/config, spinach-examples/)"
+    summary: "Uses -f/--file to exclude namespaces, resources, or sanitizer codes and set cluster thresholds."
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3303289b509a1b81
+  - id: FEAT-POPEYE-003
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-format report generation (internal/report)
+    summary: "Emits terminal tables (standard, jurassic), score, json, yaml, html, and junit reports to stdout, local disk (--save, --output-file), or S3-compatible buckets (aws-sdk-go-v2)."
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 926a691d987c9a88
+  - id: FEAT-POPEYE-004
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Optional metrics-server checks (--over-allocs)
+    summary: Queries metrics-server when present to flag potential resource over-allocation and under-allocation.
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76b85a17ac715704
+  - id: FEAT-POPEYE-005
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Score-gated CI exits (--min-score, --force-exit-zero)"
+    summary: Exits non-zero when lint errors exist or when the cluster score falls below --min-score (default 50).
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b836b0a17223b362
+  - id: FEAT-POPEYE-006
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Krew plugin detection (cmd/root.go)
+    summary: Detects the kubectl- executable prefix automatically and adjusts Cobra command usage text.
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 872cccca8657fb6a
+  - id: FEAT-POPEYE-007
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Popeye strictly as an optional external Kubernetes diagnostics Interop CLI (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 296aab1f4b48139d
+  - id: FEAT-POPEYE-008
+    kind: feature
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a widely known Apache-2.0 read-only live cluster linter (v0.22.1, 6,481 stars, 3..."
+    summary: "Offers a widely known Apache-2.0 read-only live cluster linter (v0.22.1, 6,481 stars, 361 forks) with Spinach YAML exclusions, Krew integration, S3/JUnit/HTML reporting, and zer..."
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4b5a33c3ee54ee08
   - id: FEAT-PORACODE-001
     kind: feature
     source_slug: poracode
@@ -349477,6 +350853,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 18239674c1801e36
+  - id: PAIN-AVALANCHE-001
+    kind: pain-point
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Synthetic churn vs. trace replay
+    summary: "Quickly stresses cardinality and compaction paths with zero production data, but does not capture real label distributions or query shapes."
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 484dec90694279d3
+  - id: PAIN-AVALANCHE-002
+    kind: pain-point
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Remote Write v1 only
+    summary: Lacks RW2 protocol support for benchmarking next-generation Prometheus ingestion.
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bc02655ee050d59
+  - id: PAIN-AVALANCHE-003
+    kind: pain-point
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32241243e94a2adc
+  - id: PAIN-AVALANCHE-004
+    kind: pain-point
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting release tags fall ~23 months behind main dependency updates.
+    summary: Letting release tags fall ~23 months behind main dependency updates.
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 474885e8b5784c39
+  - id: PAIN-AVALANCHE-005
+    kind: pain-point
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Supporting only Remote Write v1 without clear protocol capability checks.
+    summary: Supporting only Remote Write v1 without clear protocol capability checks.
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 838558665d67fa04
+  - id: PAIN-AVALANCHE-006
+    kind: pain-point
+    source_slug: avalanche
+    source_name: Avalanche
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving --tls-client-insecure enabled in shared benchmark scripts.
+    summary: Leaving --tls-client-insecure enabled in shared benchmark scripts.
+    origin: dossier
+    origin_ref: dossiers/avalanche/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3eee4e52aac0fcb
   - id: PAIN-AWS-CAO-001
     kind: pain-point
     source_slug: aws-cao
@@ -380297,6 +381793,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6bf5ce9d143b563e
+  - id: PAIN-DCGM-EXPORTER-001
+    kind: pain-point
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Native DCGM binding vs. pure-Go/Rust
+    summary: "Delivers authoritative NVIDIA telemetry via go-dcgm and go-nvml, but couples releases to native C/DCGM driver versions (4.6.x–4.8.x) and NVIDIA distroless images."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8196716b3017d629
+  - id: PAIN-DCGM-EXPORTER-002
+    kind: pain-point
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendor-specific scope
+    summary: Covers NVIDIA hardware exclusively; non-NVIDIA accelerators need separate exporters.
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e823d0a548e9b195
+  - id: PAIN-DCGM-EXPORTER-003
+    kind: pain-point
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1deae58f447ce7b8
+  - id: PAIN-DCGM-EXPORTER-004
+    kind: pain-point
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Linking native C/NVIDIA DCGM shared libraries inside Sharbh's pure-Rust core runtime."
+    summary: "Linking native C/NVIDIA DCGM shared libraries inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d262c1245362d7eb
+  - id: PAIN-DCGM-EXPORTER-005
+    kind: pain-point
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exporting unrestricted Kubernetes pod labels into shared telemetry pipelines.
+    summary: Exporting unrestricted Kubernetes pod labels into shared telemetry pipelines.
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03d79ffb2fc3b144
+  - id: PAIN-DCGM-EXPORTER-006
+    kind: pain-point
+    source_slug: dcgm-exporter
+    source_name: NVIDIA DCGM Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rolling out major exporter upgrades without automated metric-rename validation.
+    summary: Rolling out major exporter upgrades without automated metric-rename validation.
+    origin: dossier
+    origin_ref: dossiers/dcgm-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2fb56c0ea1d5ad4
   - id: PAIN-DEBEZIUM-001
     kind: pain-point
     source_slug: debezium
@@ -384677,6 +386293,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6ce56656f5f3fc89
+  - id: PAIN-DRA-DRIVER-NVIDIA-GPU-001
+    kind: pain-point
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: DRA driver vs. k8s-device-plugin
+    summary: "Replaces static extended-resource counters with flexible DRA claims, dynamic reconfiguration, and ComputeDomain isolation, but requires Kubernetes 1.32+ and absorbs pre-1.0 evol..."
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39f196b2584cda7a
+  - id: PAIN-DRA-DRIVER-NVIDIA-GPU-002
+    kind: pain-point
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Hardware vendor scope
+    summary: Targets NVIDIA GPUs and MNNVL/IMEX stacks exclusively.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 47058b1f795a58c5
+  - id: PAIN-DRA-DRIVER-NVIDIA-GPU-003
+    kind: pain-point
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dbf7412e57a9f9c4
+  - id: PAIN-DRA-DRIVER-NVIDIA-GPU-004
+    kind: pain-point
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Coupling vendor-specific NVML/MNNVL controller binaries into Sharbh's pure-Rust core ru..."
+    summary: "Coupling vendor-specific NVML/MNNVL controller binaries into Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f3f46cdee95272c
+  - id: PAIN-DRA-DRIVER-NVIDIA-GPU-005
+    kind: pain-point
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Treating pre-1.0 DRA APIs as zero-churn drop-in replacements without upgrade verification.
+    summary: Treating pre-1.0 DRA APIs as zero-churn drop-in replacements without upgrade verification.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 527bbe145b9654eb
+  - id: PAIN-DRA-DRIVER-NVIDIA-GPU-006
+    kind: pain-point
+    source_slug: dra-driver-nvidia-gpu
+    source_name: DRA Driver for NVIDIA GPUs
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy.
+    summary: Missing root SECURITY.md disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/dra-driver-nvidia-gpu/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e9ced3ce865d967
   - id: PAIN-DRAGONFLY-001
     kind: pain-point
     source_slug: dragonfly
@@ -386277,6 +388013,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e71e690d6a6e6045
+  - id: PAIN-ECS-EXPORTER-001
+    kind: pain-point
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sidecar exporter vs. CloudWatch/AMP agent
+    summary: "Provides fine-grained task-local CPU/memory/clock metrics on :9779/metrics without CloudWatch polling bills, but adds a container to every task definition."
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69f6e8ca891dc55f
+  - id: PAIN-ECS-EXPORTER-002
+    kind: pain-point
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AWS ECS lock-in
+    summary: Reads ECS-specific task metadata endpoint v4; not portable outside Amazon ECS / Fargate / Managed Instances.
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eb2b47ca21abdfb5
+  - id: PAIN-ECS-EXPORTER-003
+    kind: pain-point
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79e4d0d30dea5dc0
+  - id: PAIN-ECS-EXPORTER-004
+    kind: pain-point
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring one extra sidecar container per cloud task when embedded collectors suffice.
+    summary: Requiring one extra sidecar container per cloud task when embedded collectors suffice.
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ad23f1bb49f65c51
+  - id: PAIN-ECS-EXPORTER-005
+    kind: pain-point
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving scrape endpoints exposed without VPC/TLS restrictions.
+    summary: Leaving scrape endpoints exposed without VPC/TLS restrictions.
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ba9cd3c0bc9420d4
+  - id: PAIN-ECS-EXPORTER-006
+    kind: pain-point
+    source_slug: ecs-exporter
+    source_name: Amazon ECS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Carrying +incompatible legacy Docker type dependencies inside a core runtime.
+    summary: Carrying +incompatible legacy Docker type dependencies inside a core runtime.
+    origin: dossier
+    origin_ref: dossiers/ecs-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7f6343596cfeccf
   - id: PAIN-EDICT-001
     kind: pain-point
     source_slug: edict
@@ -415397,6 +417253,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f05a613b7e4e428e
+  - id: PAIN-KAFKA-EXPORTER-001
+    kind: pain-point
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Client-protocol exporter vs. JMX exporter
+    summary: "kafka_exporter gathers broker, topic, and consumer-group lag cleanly over Kafka RPC without Java JMX agents, whereas JMX exporter captures deeper JVM and broker-internal metrics."
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f3e06f6a9d8f649d
+  - id: PAIN-KAFKA-EXPORTER-002
+    kind: pain-point
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Cardinality risk on unfiltered clusters
+    summary: Exporting per-partition lag across thousands of topics/groups inflates Prometheus series unless regex filters are configured.
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bdca01a9f4cd2685
+  - id: PAIN-KAFKA-EXPORTER-003
+    kind: pain-point
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f256407cedeb793
+  - id: PAIN-KAFKA-EXPORTER-004
+    kind: pain-point
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Single-maintainer governance with 213 open issues and no root SECURITY.md.
+    summary: Single-maintainer governance with 213 open issues and no root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: daa3b7e0040b44dd
+  - id: PAIN-KAFKA-EXPORTER-005
+    kind: pain-point
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Carrying unmaintained 2017 ZooKeeper dependencies (kazoo-go) inside a default build.
+    summary: Carrying unmaintained 2017 ZooKeeper dependencies (kazoo-go) inside a default build.
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f025c51c604d6afb
+  - id: PAIN-KAFKA-EXPORTER-006
+    kind: pain-point
+    source_slug: kafka-exporter
+    source_name: Kafka Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unfiltered per-partition metrics without cardinality guardrails.
+    summary: Exposing unfiltered per-partition metrics without cardinality guardrails.
+    origin: dossier
+    origin_ref: dossiers/kafka-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1838d08e24b51b73
   - id: PAIN-KAGENT-001
     kind: pain-point
     source_slug: kagent
@@ -426037,6 +428013,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 5d2f39a17e292450
+  - id: PAIN-KUTTL-001
+    kind: pain-point
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: KUTTL vs. Chainsaw
+    summary: "KUTTL offers mature KUDO-lineage simplicity for step/assert/error YAML testing, while Chainsaw targets newer declarative Kubernetes E2E workflows with broader CEL expression fea..."
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca9f539e13f9f951
+  - id: PAIN-KUTTL-002
+    kind: pain-point
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Cluster cleanup latency
+    summary: Stuck finalizers delay ephemeral namespace deletion until timeout dumps trigger (v0.28.0).
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 201047733402f49e
+  - id: PAIN-KUTTL-003
+    kind: pain-point
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 263d8147565f420f
+  - id: PAIN-KUTTL-004
+    kind: pain-point
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Warning instead of failing closed on unrecognized --report formats.
+    summary: Warning instead of failing closed on unrecognized --report formats.
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b934d85dff2f557
+  - id: PAIN-KUTTL-005
+    kind: pain-point
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy.
+    summary: Missing root SECURITY.md disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 919d88ee0643e040
+  - id: PAIN-KUTTL-006
+    kind: pain-point
+    source_slug: kuttl
+    source_name: KUTTL
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Running unreviewed shell hooks (preCleanup) outside isolated ephemeral sandboxes.
+    summary: Running unreviewed shell hooks (preCleanup) outside isolated ephemeral sandboxes.
+    origin: dossier
+    origin_ref: dossiers/kuttl/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 14fdb798dcd45a04
   - id: PAIN-KWOK-001
     kind: pain-point
     source_slug: kwok
@@ -446077,6 +448173,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 23265baf05b7954d
+  - id: PAIN-NODE-PROBLEM-DETECTOR-001
+    kind: pain-point
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Detection only vs. remediation
+    summary: "NPD reports problems cleanly via NodeCondition and Event but delegates cordon, drain, and reboot actions to external remedy systems."
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c903d7fd19e7e3f6
+  - id: PAIN-NODE-PROBLEM-DETECTOR-002
+    kind: pain-point
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Host-log scraping vs. structured eBPF
+    summary: Regex log parsing is portable across Linux/Windows (Dockerfile.windows) but brittle across kernel log format changes.
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 60718fa71d0d489d
+  - id: PAIN-NODE-PROBLEM-DETECTOR-003
+    kind: pain-point
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d9295a5011984aa
+  - id: PAIN-NODE-PROBLEM-DETECTOR-004
+    kind: pain-point
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling raw regex kernel log scraping into an ADE core runtime.
+    summary: Coupling raw regex kernel log scraping into an ADE core runtime.
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a11bd295bc922ca1
+  - id: PAIN-NODE-PROBLEM-DETECTOR-005
+    kind: pain-point
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Executing unreviewed custom plugin scripts inside privileged host-mounted pods.
+    summary: Executing unreviewed custom plugin scripts inside privileged host-mounted pods.
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ad63193178ebce14
+  - id: PAIN-NODE-PROBLEM-DETECTOR-006
+    kind: pain-point
+    source_slug: node-problem-detector
+    source_name: Node Problem Detector
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Triggering automated drains directly from untuned transient log patterns.
+    summary: Triggering automated drains directly from untuned transient log patterns.
+    origin: dossier
+    origin_ref: dossiers/node-problem-detector/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fdb10d8497beba90
   - id: PAIN-NOMAD-001
     kind: pain-point
     source_slug: nomad
@@ -465957,6 +468173,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a89dba9003ec21e4
+  - id: PAIN-POPEYE-001
+    kind: pain-point
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Live-cluster linting vs. static manifest checks
+    summary: "Popeye detects drift and stale live objects that static scanners miss, but it cannot block bad manifests before merge without an extra admission tool."
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e12578bf0b775f24
+  - id: PAIN-POPEYE-002
+    kind: pain-point
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Broad dependency tree
+    summary: "Pulls aws-sdk-go-v2 and cilium/cilium v1.16.6 into go.mod for optional S3 upload and network policy checks, increasing binary and CVE surface."
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb03c1e7532a38ad
+  - id: PAIN-POPEYE-003
+    kind: pain-point
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e51b1aa544c7a4b
+  - id: PAIN-POPEYE-004
+    kind: pain-point
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping stale go 1.23.0 binaries with ~23-month release gaps without automated rebuild...
+    summary: Shipping stale go 1.23.0 binaries with ~23-month release gaps without automated rebuild visibility.
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b0444831dfaf464e
+  - id: PAIN-POPEYE-005
+    kind: pain-point
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy.
+    summary: Missing root SECURITY.md disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 377e6bcfd3772d2c
+  - id: PAIN-POPEYE-006
+    kind: pain-point
+    source_slug: popeye
+    source_name: Popeye
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling heavy optional cloud SDKs (aws-sdk-go-v2) and CNI dependencies into a core run...
+    summary: Coupling heavy optional cloud SDKs (aws-sdk-go-v2) and CNI dependencies into a core runtime.
+    origin: dossier
+    origin_ref: dossiers/popeye/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ed7ad01c31f2b22
   - id: PAIN-PORACODE-001
     kind: pain-point
     source_slug: poracode
