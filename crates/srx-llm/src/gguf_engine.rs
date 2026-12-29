@@ -86,6 +86,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "exaone"
             | "ernie4_5"
             | "ernie4_5-moe"
+            | "exaone-moe"
+            | "dots1"
     )
 }
 
@@ -1616,6 +1618,8 @@ fn load_weights_on_device(
         "exaone" => Some("exaone"),
         "ernie4_5" => Some("ernie4_5"),
         "ernie4_5-moe" => Some("ernie4_5-moe"),
+        "exaone-moe" => Some("exaone-moe"),
+        "dots1" => Some("dots1"),
         _ => None,
     };
     let n_expert = prefix
@@ -1657,6 +1661,8 @@ fn load_weights_on_device(
                     | "exaone"
                     | "ernie4_5"
                     | "ernie4_5-moe"
+                    | "exaone-moe"
+                    | "dots1"
             )
             || n_expert > 1)
     {

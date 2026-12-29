@@ -2509,7 +2509,7 @@ pub fn effective_kv_layer_tokens_for_range(
             .or_else(|| {
                 matches!(
                     summary.architecture.as_str(),
-                    "olmo2" | "exaone4" | "cohere2" | "llama4"
+                    "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4"
                 )
                 .then_some(4)
             })
@@ -3749,6 +3749,34 @@ mod tests {
         assert_eq!(
             eff_gpt,
             4 * (128 + super::SWA_RING_SLACK_TOKENS as u128) + 4 * 16_384
+        );
+
+        let mut exaone_moe_swa = dense.clone();
+        exaone_moe_swa.architecture = "exaone-moe".to_owned();
+        exaone_moe_swa.sliding_window = Some(1_024);
+        exaone_moe_swa.sliding_window_pattern = None;
+        let eff_exmoe_def =
+            super::effective_kv_layer_tokens_for_range(&exaone_moe_swa, 0, 8, 16_384);
+        let mut exaone_moe_exp = exaone_moe_swa.clone();
+        exaone_moe_exp.sliding_window_pattern = Some(4);
+        let eff_exmoe_exp =
+            super::effective_kv_layer_tokens_for_range(&exaone_moe_exp, 0, 8, 16_384);
+        assert_eq!(
+            eff_exmoe_def,
+            6 * (1_024 + super::SWA_RING_SLACK_TOKENS as u128) + 2 * 16_384
+        );
+        assert_eq!(eff_exmoe_def, eff_exmoe_exp);
+        let fit_exmoe = predict_fit_from_summary_with_kv_quant(
+            &exaone_moe_swa,
+            16_384,
+            3_600,
+            KvQuantMode::F16,
+        );
+        assert!(
+            fit_exmoe.kv_cache_mib < fit_d.kv_cache_mib,
+            "expected exaone-moe hybrid SWA kv ({}) < dense ({})",
+            fit_exmoe.kv_cache_mib,
+            fit_d.kv_cache_mib
         );
     }
 

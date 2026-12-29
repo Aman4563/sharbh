@@ -138,12 +138,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "exaone" => Some("exaone"),
         "ernie4_5" => Some("ernie4_5"),
         "ernie4_5-moe" => Some("ernie4_5-moe"),
+        "exaone-moe" => Some("exaone-moe"),
+        "dots1" => Some("dots1"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -153,7 +155,15 @@ impl ArchSpec {
             meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
         if matches!(
             arch,
-            "olmoe" | "glm4moe" | "gpt-oss" | "phimoe" | "llama4" | "deepseek" | "ernie4_5-moe"
+            "olmoe"
+                | "glm4moe"
+                | "gpt-oss"
+                | "phimoe"
+                | "llama4"
+                | "deepseek"
+                | "ernie4_5-moe"
+                | "exaone-moe"
+                | "dots1"
         ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
@@ -285,6 +295,11 @@ impl ArchSpec {
                 Some(v) => Some(v as usize),
                 None => Some(8_192),
             }
+        } else if arch == "exaone-moe" {
+            match meta_u32(ct, "exaone-moe.attention.sliding_window") {
+                Some(v) if v > 0 => Some(v as usize),
+                _ => candle_core::bail!("exaone-moe requires attention.sliding_window > 0"),
+            }
         } else {
             meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
                 .and_then(|v| (v > 0).then_some(v as usize))
@@ -348,9 +363,14 @@ impl ArchSpec {
                 | "phi2"
                 | "stablelm"
                 | "exaone"
+                | "exaone-moe"
+                | "dots1"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
+                "exaone-moe" => {
+                    candle_core::bail!("exaone-moe requires expert_gating_func (1..=3)")
+                }
                 "glm4moe" | "llama4" => MoeGatingFunc::Sigmoid,
                 "gpt-oss" => MoeGatingFunc::SoftmaxWeight,
                 _ => MoeGatingFunc::Softmax,
@@ -390,7 +410,7 @@ impl ArchSpec {
         let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe");
         let sliding_window_pattern = if matches!(
             arch,
-            "gemma3" | "olmo2" | "exaone4" | "gpt-oss" | "cohere2" | "llama4"
+            "gemma3" | "olmo2" | "exaone4" | "exaone-moe" | "gpt-oss" | "cohere2" | "llama4"
         ) {
             let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
                 .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
@@ -399,7 +419,10 @@ impl ArchSpec {
             }
             let default_pat = if arch == "gpt-oss" {
                 2
-            } else if matches!(arch, "olmo2" | "exaone4" | "cohere2" | "llama4") {
+            } else if matches!(
+                arch,
+                "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4"
+            ) {
                 4
             } else {
                 6
@@ -478,7 +501,7 @@ impl ArchSpec {
                 Some(step) => Some(step as usize),
                 None => sliding_window_pattern,
             }
-        } else if matches!(arch, "exaone4" | "cohere2") && sliding_window.is_some() {
+        } else if matches!(arch, "exaone4" | "exaone-moe" | "cohere2") && sliding_window.is_some() {
             sliding_window_pattern
         } else {
             None
@@ -2987,8 +3010,10 @@ fn load_gqa_layers<R: Read + Seek>(
                 .map(QkNorm::Rms);
             let kn = load_opt_rms_norm(ct, reader, &k_norm_name, spec.rms_norm_eps, device)?
                 .map(QkNorm::Rms);
-            if spec.arch == "exaone4" && (qn.is_none() || kn.is_none()) {
-                candle_core::bail!("exaone4 requires {q_norm_name} and {k_norm_name}");
+            if matches!(spec.arch.as_str(), "exaone4" | "exaone-moe" | "dots1")
+                && (qn.is_none() || kn.is_none())
+            {
+                candle_core::bail!("{} requires {q_norm_name} and {k_norm_name}", spec.arch);
             }
             (qn, kn)
         };
@@ -3140,7 +3165,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 && layer_idx >= spec.leading_dense_block_count
                 && (matches!(
                     spec.arch.as_str(),
-                    "glm4moe" | "gpt-oss" | "phimoe" | "deepseek"
+                    "glm4moe" | "gpt-oss" | "phimoe" | "deepseek" | "exaone-moe" | "dots1"
                 ) || ct
                     .tensor_infos
                     .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
@@ -3273,9 +3298,10 @@ fn load_gqa_layers<R: Read + Seek>(
                     },
                     gate_inp,
                 })
-            } else if spec.arch == "deepseek" {
+            } else if matches!(spec.arch.as_str(), "deepseek" | "exaone-moe" | "dots1") {
                 candle_core::bail!(
-                    "deepseek MoE layer {layer_idx} requires {pfx}.ffn_gate_shexp.weight"
+                    "{} MoE layer {layer_idx} requires {pfx}.ffn_gate_shexp.weight",
+                    spec.arch
                 );
             } else {
                 None
