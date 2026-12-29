@@ -18,7 +18,7 @@ const fn weight_to_t(weight: FontWeight) -> f64 {
 }
 
 const fn deva_stroke_t(t: f64) -> f64 {
-    178.0 + (248.0 - 178.0) * t
+    178.0 + (270.0 - 178.0) * t
 }
 
 fn add_shirorekha(o: &mut GlyphOutline, x0: f64, x1: f64, s: f64) {

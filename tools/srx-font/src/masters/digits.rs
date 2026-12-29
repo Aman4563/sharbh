@@ -159,10 +159,10 @@ fn digit_three(cx: f64, cap: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<Master
     let top_ry = (cap + ov - mid_y) * 0.5;
     let bot_ry = (mid_y + ov) * 0.5;
     let rx_o = (rx - lx) * 0.5;
-    let top_rx_i = (rx_o - v * 0.92).max(110.0);
-    let bot_rx_i = (rx_o - v * 0.92).max(110.0);
-    let top_ry_i = (top_ry - h * 0.88).max(70.0);
-    let bot_ry_i = (bot_ry - h * 0.88).max(70.0);
+    let top_rx_i = (rx_o - v * 0.98).max(104.0);
+    let bot_rx_i = (rx_o - v * 0.98).max(104.0);
+    let top_ry_i = (top_ry - h * 0.95).max(66.0);
+    let bot_ry_i = (bot_ry - h * 0.95).max(66.0);
     let waist_l = cx - 90.0;
     let a_top = PI - 0.48;
     let a_bot = -PI + 0.48;
@@ -183,7 +183,7 @@ fn digit_three(cx: f64, cap: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<Master
         2,
         None,
     );
-    cmds.push(PathCmd::Line(cx + rx_o * 0.44, mid_y));
+    cmds.push(PathCmd::Line(cx + rx_o * 0.50, mid_y));
     push_ellipse_arc(
         &mut cmds,
         cx,
@@ -210,8 +210,8 @@ fn digit_three(cx: f64, cap: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<Master
         2,
         None,
     );
-    cmds.push(PathCmd::Line(waist_l, mid_y - h * 0.44));
-    cmds.push(PathCmd::Line(waist_l, mid_y + h * 0.44));
+    cmds.push(PathCmd::Line(waist_l, mid_y - h * 0.49));
+    cmds.push(PathCmd::Line(waist_l, mid_y + h * 0.49));
     push_ellipse_arc(
         &mut cmds,
         cx,
