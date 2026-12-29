@@ -1198,6 +1198,75 @@ impl WebEditorIsland {
         srx_editor::invert_bookmarks_in_buffer(&self.session.buffer, &mut self.session.bookmarks)
     }
 
+    /// Removes the innermost matching delimiter pair around each selection.
+    pub fn unwrap_delimiters(&mut self) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_unwrap_delimiters_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let pairs = edits.len() / 2;
+        self.apply_cursor_edits("editor.unwrap_delimiters", edits, after, false)?;
+        Ok(pairs)
+    }
+
+    /// Toggles recognized opposite word pairs at each selection or caret.
+    pub fn toggle_word(&mut self) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_word_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.apply_cursor_edits("editor.toggle_word", edits, after, false)?;
+        Ok(count)
+    }
+
+    /// Sorts or reverses non-overlapping multi-cursor selection texts.
+    pub fn sort_selections(&mut self, reverse: bool) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_sort_selections_edits(&self.session.buffer, reverse)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if reverse {
+            "editor.reverse_selections"
+        } else {
+            "editor.sort_selections"
+        };
+        self.apply_cursor_edits(label, edits, after, false)?;
+        Ok(count)
+    }
+
+    /// Deletes every unbookmarked line (no-op when bookmarks are empty) and re-anchors remaining lines.
+    pub fn delete_unbookmarked_lines(&mut self) -> Result<usize, WebError> {
+        let (edits, deleted) = srx_editor::build_delete_unbookmarked_lines_edits(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let after = map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+        self.apply_cursor_edits("editor.delete_unbookmarked_lines", edits, after, false)?;
+        let _ = srx_editor::reanchor_bookmarks_on_all_lines(
+            &self.session.buffer,
+            &mut self.session.bookmarks,
+        );
+        Ok(deleted)
+    }
+
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
     pub fn column_box_select(
         &mut self,
@@ -2577,6 +2646,80 @@ mod issue_1291_tests {
         assert_eq!(bm.invert_bookmarks(), 2);
         assert_eq!(bm.delete_bookmarked_lines()?, 2);
         assert_eq!(bm.text(), "l1\nl3");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5x_web_editor_island_cases_sorts_unwrap_toggle_selections_and_unbookmarked()
+    -> Result<(), WebError> {
+        let mut c = WebEditorIsland::open_text("c.txt", "myCool_name");
+        c.select_all();
+        c.transform_case(CaseTransform::Path)?;
+        assert_eq!(c.text(), "my/cool/name");
+        c.select_all();
+        c.transform_case(CaseTransform::Sentence)?;
+        assert_eq!(c.text(), "My cool name");
+        c.select_all();
+        c.transform_case(CaseTransform::Train)?;
+        assert_eq!(c.text(), "My-Cool-Name");
+
+        let mut l = WebEditorIsland::open_text("l.txt", "a\nbbb\ncc\n");
+        l.sort_lines(LinePermuteOp::SortLengthDesc)?;
+        assert_eq!(l.text(), "bbb\ncc\na\n");
+
+        let mut n = WebEditorIsland::open_text("n.txt", "10 x\nalpha\n-2 y\n3 z\n");
+        n.sort_lines(LinePermuteOp::SortNumeric)?;
+        assert_eq!(n.text(), "-2 y\n3 z\n10 x\nalpha\n");
+
+        let mut a = WebEditorIsland::open_text("a.txt", "a\na\nb\na\na\n");
+        a.sort_lines(LinePermuteOp::UniqueAdjacent)?;
+        assert_eq!(a.text(), "a\nb\na\n");
+
+        let mut w = WebEditorIsland::open_text("w.txt", "(hello)");
+        w.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(3)));
+        assert_eq!(w.unwrap_delimiters()?, 1);
+        assert_eq!(w.text(), "hello");
+
+        let mut t = WebEditorIsland::open_text("t.txt", "enabled");
+        assert_eq!(t.toggle_word()?, 1);
+        assert_eq!(t.text(), "disabled");
+
+        let mut s = WebEditorIsland::open_text("s.txt", "cherry a bb");
+        s.session.cursors = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(6),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(7),
+                    head: CharOffset(8),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(9),
+                    head: CharOffset(11),
+                    preferred_col: None,
+                },
+            ],
+        };
+        assert_eq!(s.sort_selections(false)?, 3);
+        assert_eq!(s.text(), "a bb cherry");
+        assert_eq!(s.sort_selections(true)?, 2);
+        assert_eq!(s.text(), "cherry bb a");
+
+        let mut bm = WebEditorIsland::open_text("b.txt", "l0\nl1\nl2\nl3");
+        assert_eq!(bm.delete_unbookmarked_lines()?, 0);
+        if let Some(r) = bm.session.buffer.line_byte_range(0) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        if let Some(r) = bm.session.buffer.line_byte_range(2) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.delete_unbookmarked_lines()?, 2);
+        assert_eq!(bm.text(), "l0\nl2");
         Ok(())
     }
 }

@@ -2311,6 +2311,94 @@ impl EditorDocument {
         srx_editor::invert_bookmarks_in_buffer(&self.buffer, &mut self.session.bookmarks)
     }
 
+    /// Removes the innermost matching delimiter pair around each selection.
+    pub fn unwrap_delimiters(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_unwrap_delimiters_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let pairs = edits.len() / 2;
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.unwrap_delimiters", edits, after)?;
+        Ok(pairs)
+    }
+
+    /// Toggles recognized opposite word pairs at each selection or caret.
+    pub fn toggle_word(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_toggle_word_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.toggle_word", edits, after)?;
+        Ok(count)
+    }
+
+    /// Sorts or reverses non-overlapping multi-cursor selection texts in document order.
+    pub fn sort_selections(
+        &mut self,
+        reverse: bool,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_sort_selections_edits(&self.buffer, reverse)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.push_soft_undo();
+        let label = if reverse {
+            "editor.reverse_selections"
+        } else {
+            "editor.sort_selections"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Deletes every unbookmarked line (no-op when bookmarks are empty) and re-anchors remaining lines.
+    pub fn delete_unbookmarked_lines(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, deleted) = srx_editor::build_delete_unbookmarked_lines_edits(
+            &self.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        self.push_soft_undo();
+        let after = map_cursors_after_edits(&self.buffer, &self.cursors, &edits);
+        self.apply_cursor_edit_batch("editor.delete_unbookmarked_lines", edits, after)?;
+        let _ =
+            srx_editor::reanchor_bookmarks_on_all_lines(&self.buffer, &mut self.session.bookmarks);
+        Ok(deleted)
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,

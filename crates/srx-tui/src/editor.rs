@@ -1278,6 +1278,103 @@ impl TuiEditorState {
         count
     }
 
+    /// Removes the innermost matching delimiter pair around each selection.
+    pub fn unwrap_delimiters(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Unwrap delimiters blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_unwrap_delimiters_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let pairs = edits.len() / 2;
+        self.apply_line_op_edits("editor.unwrap_delimiters", edits, after)?;
+        Ok(pairs)
+    }
+
+    /// Toggles recognized opposite word pairs at each selection or caret.
+    pub fn toggle_word(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Toggle word blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_word_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.apply_line_op_edits("editor.toggle_word", edits, after)?;
+        Ok(count)
+    }
+
+    /// Sorts or reverses non-overlapping multi-cursor selection texts.
+    pub fn sort_selections(&mut self, reverse: bool) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Sort selections blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_sort_selections_edits(&self.session.buffer, reverse)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if reverse {
+            "editor.reverse_selections"
+        } else {
+            "editor.sort_selections"
+        };
+        self.apply_line_op_edits(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Deletes every unbookmarked line (no-op when bookmarks are empty) and re-anchors remaining lines.
+    pub fn delete_unbookmarked_lines(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Delete unbookmarked lines blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, deleted) = srx_editor::build_delete_unbookmarked_lines_edits(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| TuiError::EditorError {
+            detail: e.to_string(),
+        })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let after = self.session.cursors.clone();
+        self.apply_line_op_edits("editor.delete_unbookmarked_lines", edits, after)?;
+        let _ = srx_editor::reanchor_bookmarks_on_all_lines(
+            &self.session.buffer,
+            &mut self.session.bookmarks,
+        );
+        Ok(deleted)
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -2848,6 +2945,45 @@ impl TuiEditorState {
             "editor.invert_bookmarks" => {
                 let _ = self.invert_bookmarks();
             }
+            "editor.path_case" => {
+                self.transform_case(srx_editor::CaseTransform::Path)?;
+            }
+            "editor.sentence_case" => {
+                self.transform_case(srx_editor::CaseTransform::Sentence)?;
+            }
+            "editor.train_case" => {
+                self.transform_case(srx_editor::CaseTransform::Train)?;
+            }
+            "editor.sort_lines_by_length_desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortLengthDesc)?;
+            }
+            "editor.sort_lines_numeric" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNumeric)?;
+            }
+            "editor.unique_adjacent_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UniqueAdjacent)?;
+            }
+            "editor.unwrap_delimiters" => {
+                let _ = self.unwrap_delimiters()?;
+            }
+            "editor.toggle_word" => {
+                let _ = self.toggle_word()?;
+            }
+            "editor.sort_selections" => {
+                let _ = self.sort_selections(false)?;
+            }
+            "editor.reverse_selections" => {
+                let _ = self.sort_selections(true)?;
+            }
+            "editor.delete_unbookmarked_lines" => {
+                let _ = self.delete_unbookmarked_lines()?;
+            }
+            "editor.delete_to_bol" => {
+                self.delete_to_line_boundary(false)?;
+            }
+            "editor.delete_to_eol" => {
+                self.delete_to_line_boundary(true)?;
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -3999,6 +4135,125 @@ ensure_newline_at_eof_on_save = true
         assert_eq!(bm.invert_bookmarks(), 2);
         assert_eq!(bm.delete_bookmarked_lines()?, 2);
         assert_eq!(bm.text(), "l1\nl3");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5x_cases_sorts_unwrap_toggle_selections_bookmarks_and_bol_eol()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut c = TuiEditorState::open_text("c.txt", "myCool_name");
+        c.select_all();
+        c.transform_case(srx_editor::CaseTransform::Path)?;
+        assert_eq!(c.text(), "my/cool/name");
+        c.select_all();
+        c.transform_case(srx_editor::CaseTransform::Sentence)?;
+        assert_eq!(c.text(), "My cool name");
+        c.select_all();
+        c.transform_case(srx_editor::CaseTransform::Train)?;
+        assert_eq!(c.text(), "My-Cool-Name");
+
+        let mut l = TuiEditorState::open_text("l.txt", "a\nbbb\ncc\n");
+        l.sort_lines(srx_editor::LinePermuteOp::SortLengthDesc)?;
+        assert_eq!(l.text(), "bbb\ncc\na\n");
+
+        let mut n = TuiEditorState::open_text("n.txt", "10 x\nalpha\n-2 y\n3 z\n");
+        n.sort_lines(srx_editor::LinePermuteOp::SortNumeric)?;
+        assert_eq!(n.text(), "-2 y\n3 z\n10 x\nalpha\n");
+
+        let mut a = TuiEditorState::open_text("a.txt", "a\na\nb\na\na\n");
+        a.sort_lines(srx_editor::LinePermuteOp::UniqueAdjacent)?;
+        assert_eq!(a.text(), "a\nb\na\n");
+
+        let mut w = TuiEditorState::open_text("w.txt", "(hello)");
+        w.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(3)));
+        assert_eq!(w.unwrap_delimiters()?, 1);
+        assert_eq!(w.text(), "hello");
+
+        let mut t = TuiEditorState::open_text("t.txt", "enabled");
+        assert_eq!(t.toggle_word()?, 1);
+        assert_eq!(t.text(), "disabled");
+
+        let mut s = TuiEditorState::open_text("s.txt", "cherry a bb");
+        s.session.cursors = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(6),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(7),
+                    head: CharOffset(8),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(9),
+                    head: CharOffset(11),
+                    preferred_col: None,
+                },
+            ],
+        };
+        assert_eq!(s.sort_selections(false)?, 3);
+        assert_eq!(s.text(), "a bb cherry");
+        assert_eq!(s.sort_selections(true)?, 2);
+        assert_eq!(s.text(), "cherry bb a");
+
+        let mut bm = TuiEditorState::open_text("b.txt", "l0\nl1\nl2\nl3");
+        assert_eq!(bm.delete_unbookmarked_lines()?, 0);
+        if let Some(r) = bm.session.buffer.line_byte_range(0) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        if let Some(r) = bm.session.buffer.line_byte_range(2) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.delete_unbookmarked_lines()?, 2);
+        assert_eq!(bm.text(), "l0\nl2");
+
+        let mut b = TuiEditorState::open_text("bol.txt", "abcdef");
+        b.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(3)));
+        b.delete_to_line_boundary(false)?;
+        assert_eq!(b.text(), "def");
+        b.delete_to_line_boundary(true)?;
+        assert_eq!(b.text(), "");
+
+        let mut km = TuiEditorState::open_text("km.txt", "(true)");
+        km.import_sublime_keymap(
+            r#"[
+                { "keys": ["super+alt+u"], "command": "unwrap_delimiters" },
+                { "keys": ["super+alt+t"], "command": "toggle_word" },
+                { "keys": ["super+alt+p"], "command": "convert_case_path" },
+                { "keys": ["super+alt+b"], "command": "delete_to_bol" },
+                { "keys": ["super+alt+e"], "command": "delete_to_eol" }
+            ]"#,
+        )?;
+        km.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+u")?,
+            Some("editor.unwrap_delimiters".to_owned())
+        );
+        assert_eq!(km.text(), "true");
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+t")?,
+            Some("editor.toggle_word".to_owned())
+        );
+        assert_eq!(km.text(), "false");
+        km.select_all();
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+p")?,
+            Some("editor.path_case".to_owned())
+        );
+        km.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+b")?,
+            Some("editor.delete_to_bol".to_owned())
+        );
+        assert_eq!(km.text(), "lse");
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+e")?,
+            Some("editor.delete_to_eol".to_owned())
+        );
+        assert_eq!(km.text(), "");
         Ok(())
     }
 }

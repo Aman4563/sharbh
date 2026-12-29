@@ -641,6 +641,9 @@ impl SharbhDesktopView {
             srx_editor::CaseTransform::Kebab => "Converted to kebab-case.".to_owned(),
             srx_editor::CaseTransform::ScreamingSnake => "Converted to CONSTANT_CASE.".to_owned(),
             srx_editor::CaseTransform::Dot => "Converted to dot.case.".to_owned(),
+            srx_editor::CaseTransform::Path => "Converted to path/case.".to_owned(),
+            srx_editor::CaseTransform::Sentence => "Converted to Sentence case.".to_owned(),
+            srx_editor::CaseTransform::Train => "Converted to Train-Case.".to_owned(),
         };
         Ok(())
     }
@@ -701,6 +704,13 @@ impl SharbhDesktopView {
                 "Removed duplicate lines (case insensitive).".to_owned()
             }
             srx_editor::LinePermuteOp::KeepDuplicates => "Kept duplicate lines.".to_owned(),
+            srx_editor::LinePermuteOp::SortLengthDesc => {
+                "Sorted lines by length (descending).".to_owned()
+            }
+            srx_editor::LinePermuteOp::SortNumeric => "Sorted lines (numeric).".to_owned(),
+            srx_editor::LinePermuteOp::UniqueAdjacent => {
+                "Removed adjacent duplicate lines.".to_owned()
+            }
         };
         Ok(())
     }
@@ -1538,6 +1548,58 @@ impl SharbhDesktopView {
             }
             "editor.invert_bookmarks" => {
                 let _ = self.invert_bookmarks()?;
+                Ok(true)
+            }
+            "editor.path_case" => {
+                self.transform_case(srx_editor::CaseTransform::Path)?;
+                Ok(true)
+            }
+            "editor.sentence_case" => {
+                self.transform_case(srx_editor::CaseTransform::Sentence)?;
+                Ok(true)
+            }
+            "editor.train_case" => {
+                self.transform_case(srx_editor::CaseTransform::Train)?;
+                Ok(true)
+            }
+            "editor.sort_lines_by_length_desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortLengthDesc)?;
+                Ok(true)
+            }
+            "editor.sort_lines_numeric" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNumeric)?;
+                Ok(true)
+            }
+            "editor.unique_adjacent_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UniqueAdjacent)?;
+                Ok(true)
+            }
+            "editor.unwrap_delimiters" => {
+                let _ = self.unwrap_delimiters()?;
+                Ok(true)
+            }
+            "editor.toggle_word" => {
+                let _ = self.toggle_word()?;
+                Ok(true)
+            }
+            "editor.sort_selections" => {
+                let _ = self.sort_selections(false)?;
+                Ok(true)
+            }
+            "editor.reverse_selections" => {
+                let _ = self.sort_selections(true)?;
+                Ok(true)
+            }
+            "editor.delete_unbookmarked_lines" => {
+                let _ = self.delete_unbookmarked_lines()?;
+                Ok(true)
+            }
+            "editor.delete_to_bol" => {
+                self.delete_to_line_boundary(false)?;
+                Ok(true)
+            }
+            "editor.delete_to_eol" => {
+                self.delete_to_line_boundary(true)?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4370,6 +4432,94 @@ impl SharbhDesktopView {
         let count = doc.invert_bookmarks();
         self.workspace.sync_active_doc_into_map();
         self.status_message = format!("Inverted bookmarks ({count} active).");
+        Ok(count)
+    }
+
+    /// Removes the innermost matching delimiter pair around each selection.
+    pub fn unwrap_delimiters(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.unwrap_delimiters(kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Unwrapped {count} delimiter pair(s).");
+        Ok(count)
+    }
+
+    /// Toggles recognized opposite word pairs at each selection or caret.
+    pub fn toggle_word(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.toggle_word(kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Toggled {count} word(s).");
+        Ok(count)
+    }
+
+    /// Sorts or reverses non-overlapping multi-cursor selection texts.
+    pub fn sort_selections(&mut self, reverse: bool) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.sort_selections(reverse, kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if reverse {
+            format!("Reversed {count} selection(s).")
+        } else {
+            format!("Sorted {count} selection(s).")
+        };
+        Ok(count)
+    }
+
+    /// Deletes every unbookmarked line in the active document (no-op without bookmarks).
+    pub fn delete_unbookmarked_lines(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.delete_unbookmarked_lines(kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Deleted {count} unbookmarked line(s).");
         Ok(count)
     }
 

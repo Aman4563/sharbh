@@ -12563,3 +12563,185 @@ fn gpui_sublime_wave5w_rot13_hex_reverse_dups_quotes_whitespace_and_bookmarks()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn gpui_sublime_wave5x_cases_sorts_unwrap_toggle_selections_bookmarks_and_bol_eol()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5x-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/case.txt"), "myCool_name")?;
+    std::fs::write(dir.join("src/len.txt"), "a\nbbb\ncc\n")?;
+    std::fs::write(dir.join("src/num.txt"), "10 x\nalpha\n-2 y\n3 z\n")?;
+    std::fs::write(dir.join("src/adj.txt"), "a\na\nb\na\na\n")?;
+    std::fs::write(dir.join("src/wrap.txt"), "(hello)")?;
+    std::fs::write(dir.join("src/tog.txt"), "enabled")?;
+    std::fs::write(dir.join("src/sels.txt"), "cherry a bb")?;
+    std::fs::write(dir.join("src/bm.txt"), "l0\nl1\nl2\nl3")?;
+    std::fs::write(dir.join("src/bol.txt"), "abcdef")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/case.txt")?;
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(
+        view.execute_palette_action("editor: convert to path case")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "my/cool/name");
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(
+        view.execute_palette_action("editor: convert to sentence case")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "My cool name");
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(
+        view.execute_palette_action("editor: convert to train case")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "My-Cool-Name");
+
+    view.open_workspace_file("src/len.txt")?;
+    assert!(
+        view.execute_palette_action("editor: sort lines by length descending")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "bbb\ncc\na\n");
+
+    view.open_workspace_file("src/num.txt")?;
+    assert!(
+        view.execute_palette_action("editor: sort lines numeric")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "-2 y\n3 z\n10 x\nalpha\n");
+
+    view.open_workspace_file("src/adj.txt")?;
+    assert!(
+        view.execute_palette_action("editor: unique adjacent lines")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "a\nb\na\n");
+
+    view.open_workspace_file("src/wrap.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(3),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: unwrap delimiters")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "hello");
+
+    view.open_workspace_file("src/tog.txt")?;
+    assert!(view.execute_palette_action("editor: toggle word").is_ok());
+    assert_eq!(active_text(&view), "disabled");
+
+    view.open_workspace_file("src/sels.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState {
+            primary: 0,
+            selections: vec![
+                srx_editor::CursorSelection {
+                    anchor: srx_proto::CharOffset(0),
+                    head: srx_proto::CharOffset(6),
+                    preferred_col: None,
+                },
+                srx_editor::CursorSelection {
+                    anchor: srx_proto::CharOffset(7),
+                    head: srx_proto::CharOffset(8),
+                    preferred_col: None,
+                },
+                srx_editor::CursorSelection {
+                    anchor: srx_proto::CharOffset(9),
+                    head: srx_proto::CharOffset(11),
+                    preferred_col: None,
+                },
+            ],
+        };
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: sort selections")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "a bb cherry");
+    assert!(
+        view.execute_palette_action("editor: reverse selections")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "cherry bb a");
+
+    view.open_workspace_file("src/bm.txt")?;
+    assert_eq!(view.delete_unbookmarked_lines()?, 0);
+    assert_eq!(active_text(&view), "l0\nl1\nl2\nl3");
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let b0 = doc.buffer.line_byte_range(0).ok_or("line 0 missing")?.start;
+        let b2 = doc.buffer.line_byte_range(2).ok_or("line 2 missing")?.start;
+        let _ = doc.session.bookmarks.toggle(b0);
+        let _ = doc.session.bookmarks.toggle(b2);
+    }
+    assert!(
+        view.execute_palette_action("editor: delete unbookmarked lines")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "l0\nl2");
+
+    view.open_workspace_file("src/bol.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(3),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.dispatch_sublime_command_id("editor.delete_to_bol")?);
+    assert_eq!(active_text(&view), "def");
+    assert!(view.dispatch_sublime_command_id("editor.delete_to_eol")?);
+    assert_eq!(active_text(&view), "");
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/wrap.txt")?;
+    assert_eq!(
+        kiosk.unwrap_delimiters(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(kiosk.toggle_word(), Err(SurfaceError::TvKioskReadOnly));
+    assert_eq!(
+        kiosk.sort_selections(false),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.delete_unbookmarked_lines(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

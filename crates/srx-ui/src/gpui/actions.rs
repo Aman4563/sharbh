@@ -402,6 +402,21 @@ impl SharbhDesktopView {
             ("Editor: Collapse Whitespace", "Sublime", "trash"),
             ("Editor: Delete Bookmarked Lines", "Sublime", "trash"),
             ("Editor: Invert Bookmarks", "Sublime", "list"),
+            ("Editor: Convert to path/case", "Sublime", "code"),
+            ("Editor: Convert to Sentence case", "Sublime", "code"),
+            ("Editor: Convert to Train-Case", "Sublime", "code"),
+            (
+                "Editor: Sort Lines by Length (Descending)",
+                "Sublime",
+                "list",
+            ),
+            ("Editor: Sort Lines (Numeric)", "Sublime", "list"),
+            ("Editor: Unique Adjacent Lines", "Sublime", "list"),
+            ("Editor: Unwrap Enclosing Delimiters", "Sublime", "code"),
+            ("Editor: Toggle Word", "Sublime", "refresh"),
+            ("Editor: Sort Selections", "Sublime", "list"),
+            ("Editor: Reverse Selections", "Sublime", "list"),
+            ("Editor: Delete Unbookmarked Lines", "Sublime", "trash"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1584,6 +1599,50 @@ impl SharbhDesktopView {
             }
             "Editor: Invert Bookmarks" => {
                 let res = self.execute_palette_action("editor: invert bookmarks");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to path/case" => {
+                let res = self.execute_palette_action("editor: convert to path case");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to Sentence case" => {
+                let res = self.execute_palette_action("editor: convert to sentence case");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to Train-Case" => {
+                let res = self.execute_palette_action("editor: convert to train case");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines by Length (Descending)" => {
+                let res = self.execute_palette_action("editor: sort lines by length descending");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines (Numeric)" => {
+                let res = self.execute_palette_action("editor: sort lines numeric");
+                self.apply_action_status(res);
+            }
+            "Editor: Unique Adjacent Lines" => {
+                let res = self.execute_palette_action("editor: unique adjacent lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Unwrap Enclosing Delimiters" => {
+                let res = self.execute_palette_action("editor: unwrap delimiters");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Word" => {
+                let res = self.execute_palette_action("editor: toggle word");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Selections" => {
+                let res = self.execute_palette_action("editor: sort selections");
+                self.apply_action_status(res);
+            }
+            "Editor: Reverse Selections" => {
+                let res = self.execute_palette_action("editor: reverse selections");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete Unbookmarked Lines" => {
+                let res = self.execute_palette_action("editor: delete unbookmarked lines");
                 self.apply_action_status(res);
             }
             "Editor: Convert to snake_case" => {
@@ -3121,6 +3180,39 @@ impl SharbhDesktopView {
             }
             "editor: invert bookmarks" => {
                 let _ = self.invert_bookmarks()?;
+            }
+            "editor: convert to path case" => {
+                self.transform_case(srx_editor::CaseTransform::Path)?;
+            }
+            "editor: convert to sentence case" => {
+                self.transform_case(srx_editor::CaseTransform::Sentence)?;
+            }
+            "editor: convert to train case" => {
+                self.transform_case(srx_editor::CaseTransform::Train)?;
+            }
+            "editor: sort lines by length descending" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortLengthDesc)?;
+            }
+            "editor: sort lines numeric" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNumeric)?;
+            }
+            "editor: unique adjacent lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UniqueAdjacent)?;
+            }
+            "editor: unwrap delimiters" => {
+                let _ = self.unwrap_delimiters()?;
+            }
+            "editor: toggle word" => {
+                let _ = self.toggle_word()?;
+            }
+            "editor: sort selections" => {
+                let _ = self.sort_selections(false)?;
+            }
+            "editor: reverse selections" => {
+                let _ = self.sort_selections(true)?;
+            }
+            "editor: delete unbookmarked lines" => {
+                let _ = self.delete_unbookmarked_lines()?;
             }
             "editor: snake case" => {
                 self.transform_case(srx_editor::CaseTransform::Snake)?;
