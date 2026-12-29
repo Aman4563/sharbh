@@ -925,3 +925,116 @@ fn plugin_install_persists_signer_key_pin_blocks_revoked_signer_and_rejects_bad_
     let _ = std::fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn plugin_rpc_signer_key_pin_revocation_is_symmetric_and_case_insensitive()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("pin-sym-state");
+    let workspace = temp_dir("pin-sym-ws");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    let bare_hex = "ab".repeat(32);
+    let sigstore_upper = format!("SIGSTORE:{}", bare_hex.to_ascii_uppercase());
+    let sigstore_lower = format!("sigstore:{bare_hex}");
+
+    // Empty "sigstore:" / "SIGSTORE:" rejected on install and revoke.
+    for empty_pin in ["sigstore:", "SIGSTORE:"] {
+        let bad_install = PluginInstallReq {
+            plugin_id: "acme/empty-pin".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "11".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{}", "22".repeat(32)),
+            scope: "UserGlobal".to_owned(),
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "file:///tmp/acme-empty".to_owned(),
+            tap_id: None,
+            activate: true,
+            signer_key_pin: Some(empty_pin.to_owned()),
+        };
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &make_env(rpc_kind::PLUGIN_INSTALL, &bad_install)?
+            )
+            .is_err()
+        );
+        let bad_revoke = PluginRevokeReq {
+            target_kind: PluginRevocationTargetKind::SignerKeyPin,
+            target_value: empty_pin.to_owned(),
+            epoch: 1,
+            reason: "empty".to_owned(),
+            tap_id: "local".to_owned(),
+            expires_ns: None,
+        };
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &make_env(rpc_kind::PLUGIN_REVOKE, &bad_revoke)?
+            )
+            .is_err()
+        );
+    }
+
+    // Install plugin A with bare hex pin, then revoke using SIGSTORE:<UPPER_HEX>.
+    let install_a = PluginInstallReq {
+        plugin_id: "acme/sym-a".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "33".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "44".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-sym-a".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some(bare_hex.clone()),
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_a)?,
+    )?;
+
+    let revoke_upper = PluginRevokeReq {
+        target_kind: PluginRevocationTargetKind::SignerKeyPin,
+        target_value: sigstore_upper,
+        epoch: 1,
+        reason: "compromised_key".to_owned(),
+        tap_id: "local".to_owned(),
+        expires_ns: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_REVOKE, &revoke_upper)?,
+    )?;
+    assert!(rt.is_plugin_cancelled("acme/sym-a"));
+
+    // Installing plugin B with either bare hex or sigstore:<hex> fails closed.
+    for pin in [bare_hex, sigstore_lower] {
+        let install_b = PluginInstallReq {
+            plugin_id: "acme/sym-b".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "55".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{}", "66".repeat(32)),
+            scope: "UserGlobal".to_owned(),
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "file:///tmp/acme-sym-b".to_owned(),
+            tap_id: None,
+            activate: true,
+            signer_key_pin: Some(pin),
+        };
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &make_env(rpc_kind::PLUGIN_INSTALL, &install_b)?
+            )
+            .is_err()
+        );
+    }
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&workspace);
+    Ok(())
+}

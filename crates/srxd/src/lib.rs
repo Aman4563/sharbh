@@ -9777,7 +9777,7 @@ impl DaemonRuntime {
             Self::validate_rpc_plugin_text("tap_id", tap_id, 128)?;
         }
         if let Some(pin) = req.signer_key_pin.as_deref() {
-            Self::validate_rpc_plugin_text("signer_key_pin", pin, 256)?;
+            Self::validate_signer_key_pin(pin)?;
         }
         if req.activate && self.plugins_disabled() {
             return Err(DaemonError::Policy(
@@ -9794,20 +9794,22 @@ impl DaemonRuntime {
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
-        let normalized_pin = req.signer_key_pin.as_deref().map(Self::normalize_signer_key_pin);
+        let normalized_pin = req
+            .signer_key_pin
+            .as_deref()
+            .map(Self::normalize_signer_key_pin);
         let signer_pin = normalized_pin.as_deref();
         let revoked_hit = kernel
             .is_plugin_revoked(&req.plugin_id, &req.bundle_cas_digest, signer_pin, now_ns)
             .map_err(|e| DaemonError::Store(e.to_string()))?
             || signer_pin
-                .and_then(|pin| pin.strip_prefix("sigstore:"))
-                .filter(|bare| !bare.is_empty())
-                .map(|bare| {
+                .and_then(Self::signer_key_pin_alternate_form)
+                .map(|alt| {
                     kernel
                         .is_plugin_revoked(
                             &req.plugin_id,
                             &req.bundle_cas_digest,
-                            Some(bare),
+                            Some(&alt),
                             now_ns,
                         )
                         .map_err(|e| DaemonError::Store(e.to_string()))
@@ -10078,7 +10080,7 @@ impl DaemonRuntime {
         Self::validate_rpc_plugin_text("approved_by", &req.approved_by, 128)?;
         Self::validate_rpc_plugin_text("principal_kind", &req.principal_kind, 64)?;
         if let Some(pin) = req.signer_key_pin.as_deref() {
-            Self::validate_rpc_plugin_text("signer_key_pin", pin, 256)?;
+            Self::validate_signer_key_pin(pin)?;
         }
         let now_ns = SystemClock.now_ns();
         let repo_hash = decode_hex_32(&req.repo_root_hash_hex)?;
@@ -10206,13 +10208,61 @@ impl DaemonRuntime {
         })
     }
 
+    fn strip_sigstore_prefix_ci(raw: &str) -> (&str, bool) {
+        if raw.len() >= 9 && raw[..9].eq_ignore_ascii_case("sigstore:") {
+            (&raw[9..], true)
+        } else {
+            (raw, false)
+        }
+    }
+
+    fn validate_signer_key_pin(raw: &str) -> Result<(), DaemonError> {
+        Self::validate_rpc_plugin_text("signer_key_pin", raw, 256)?;
+        if raw.chars().any(char::is_whitespace) {
+            return Err(DaemonError::BadRequest(
+                "signer_key_pin must not contain whitespace".to_owned(),
+            ));
+        }
+        let (bare, _) = Self::strip_sigstore_prefix_ci(raw);
+        if bare.is_empty() {
+            return Err(DaemonError::BadRequest(
+                "signer_key_pin must not be empty".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
     fn normalize_signer_key_pin(raw: &str) -> String {
-        let bare = raw.strip_prefix("sigstore:").unwrap_or(raw);
+        let (bare, has_prefix) = Self::strip_sigstore_prefix_ci(raw);
         if !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit()) {
-            raw.to_ascii_lowercase()
+            if has_prefix {
+                format!("sigstore:{}", bare.to_ascii_lowercase())
+            } else {
+                bare.to_ascii_lowercase()
+            }
+        } else if has_prefix {
+            format!("sigstore:{bare}")
         } else {
             raw.to_owned()
         }
+    }
+
+    fn signer_key_pin_alternate_form(normalized: &str) -> Option<String> {
+        let (bare, has_prefix) = Self::strip_sigstore_prefix_ci(normalized);
+        if bare.is_empty() {
+            return None;
+        }
+        if has_prefix {
+            Some(bare.to_owned())
+        } else {
+            Some(format!("sigstore:{bare}"))
+        }
+    }
+
+    fn signer_key_pin_matches(a: &str, b: &str) -> bool {
+        let (bare_a, _) = Self::strip_sigstore_prefix_ci(a);
+        let (bare_b, _) = Self::strip_sigstore_prefix_ci(b);
+        !bare_a.is_empty() && !bare_b.is_empty() && Self::ct_eq_ascii_lower(bare_a, bare_b)
     }
 
     fn handle_plugin_revoke(
@@ -10221,6 +10271,8 @@ impl DaemonRuntime {
     ) -> Result<srx_proto::PluginActionResp, DaemonError> {
         if req.target_kind == srx_proto::PluginRevocationTargetKind::PluginId {
             Self::validate_rpc_plugin_id(&req.target_value)?;
+        } else if req.target_kind == srx_proto::PluginRevocationTargetKind::SignerKeyPin {
+            Self::validate_signer_key_pin(&req.target_value)?;
         } else {
             Self::validate_rpc_plugin_text("target_value", &req.target_value, 256)?;
         }
@@ -10251,10 +10303,7 @@ impl DaemonRuntime {
                         }
                         srx_proto::PluginRevocationTargetKind::SignerKeyPin => {
                             r.signer_key_pin.as_deref().is_some_and(|pin| {
-                                Self::ct_eq_ascii_lower(pin, &req.target_value)
-                                    || pin.strip_prefix("sigstore:").is_some_and(|bare| {
-                                        Self::ct_eq_ascii_lower(bare, &req.target_value)
-                                    })
+                                Self::signer_key_pin_matches(pin, &req.target_value)
                             })
                         }
                         srx_proto::PluginRevocationTargetKind::PluginId => false,
