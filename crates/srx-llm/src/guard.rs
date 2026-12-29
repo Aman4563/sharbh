@@ -129,7 +129,9 @@ fn validate_json_schema(schema: &Value, value: &Value, depth: usize) -> Result<(
             "integer" => {
                 value.is_i64()
                     || value.is_u64()
-                    || value.as_f64().is_some_and(|f| f.is_finite() && f.fract() == 0.0)
+                    || value
+                        .as_f64()
+                        .is_some_and(|f| f.is_finite() && f.fract() == 0.0)
             }
             "boolean" => value.is_boolean(),
             "null" => value.is_null(),
