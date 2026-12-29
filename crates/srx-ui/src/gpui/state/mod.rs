@@ -54,6 +54,8 @@ pub enum InputTarget {
     OcTimelineFind,
     OcDiffComment,
     OcSessionRename,
+    OcMachineAdd,
+    OcAuthAdd,
     OrcaMailboxBody,
     OrcaTaskTitle,
     OrcaGateQuestion,

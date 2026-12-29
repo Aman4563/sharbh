@@ -6029,3 +6029,130 @@ fn prangri_interactive_settings_wave2_widgets_respond_to_clicks() {
         assert_eq!(v.settings_desk.prangri.cycle_trust_posture(true), None);
     });
 }
+
+#[test]
+fn wave22_settings_inline_machine_and_keychain_add_composers_and_kiosk_headless_e2e() {
+    use srx_ui::gpui_app::{InputTarget, SettingsSection};
+    use srx_ui::opencode_desk::OpenCodeSettingsPage;
+
+    let click_selector = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let b = must_some(vcx.debug_bounds(selector), selector);
+        vcx.simulate_click(bounds_center(b), Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.refresh().is_ok());
+    };
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // 1. OpenCode -> Servers inline Add Machine composer.
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Servers);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-machine-add-input");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.active_input, InputTarget::OcMachineAdd);
+    });
+    view.update(vcx, |v, cx| {
+        v.oc.machine_add_draft = "bad ssh -oProxyCommand=evil".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-machine-add-save");
+    view.read_with(vcx, |v, _| {
+        assert!(v.oc.machines.is_empty());
+    });
+    view.update(vcx, |v, cx| {
+        v.oc.machine_add_draft = "meshbox iroh mesh.local".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-machine-add-save");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            v.oc.machines
+                .iter()
+                .any(|m| m.label == "meshbox" && m.transport == "iroh")
+        );
+        assert!(v.oc.machine_add_draft.is_empty());
+    });
+
+    // 2. OpenCode -> Secrets inline Add Keychain Ref composer.
+    view.update(vcx, |v, cx| {
+        v.oc_select_settings_page(OpenCodeSettingsPage::Secrets);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-auth-add-input");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.active_input, InputTarget::OcAuthAdd);
+    });
+    view.update(vcx, |v, cx| {
+        v.oc.auth_add_draft = "openai bad sk-1234567890abcdefghijklmnop".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-auth-add-save");
+    view.read_with(vcx, |v, _| {
+        assert!(v.oc.auth_accounts.is_empty());
+        assert!(!v.status_message.contains("sk-1234567890"));
+    });
+    view.update(vcx, |v, cx| {
+        v.oc.auth_add_draft = "openai work keychain://openai/work".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-auth-add-save");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            v.oc.auth_accounts
+                .iter()
+                .any(|a| a.provider == "openai" && a.handle_label == "work")
+        );
+        assert!(v.oc.auth_add_draft.is_empty());
+    });
+
+    // 3. TV Kiosk blocks both bars, focus targets, and submit methods.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Servers);
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("oc-set-machine-add-bar").is_none());
+    kview.update(kvcx, |v, cx| {
+        v.oc_select_settings_page(OpenCodeSettingsPage::Secrets);
+        cx.notify();
+    });
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("oc-set-auth-add-bar").is_none());
+    kview.update(kvcx, |v, _| {
+        assert!(v.focus_input(InputTarget::OcMachineAdd).is_err());
+        assert!(v.focus_input(InputTarget::OcAuthAdd).is_err());
+        assert!(!v.oc_submit_machine_add());
+        assert!(!v.oc_submit_auth_add());
+    });
+}

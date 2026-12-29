@@ -397,7 +397,9 @@ pub struct OpenCodeDeskState {
     pub diff_comment_target_path: String,
     pub diff_comment_target_line: u32,
     pub machines: Vec<MachineRecord>,
+    pub machine_add_draft: String,
     pub auth_accounts: Vec<srx_proto::AuthAccountSummaryDto>,
+    pub auth_add_draft: String,
     pub command_palette_open: bool,
     pub command_palette_query: String,
     pub settings_open: bool,
@@ -465,7 +467,9 @@ impl Default for OpenCodeDeskState {
             diff_comment_target_path: String::new(),
             diff_comment_target_line: 1,
             machines: Vec::new(),
+            machine_add_draft: String::new(),
             auth_accounts: Vec::new(),
+            auth_add_draft: String::new(),
             command_palette_open: false,
             command_palette_query: String::new(),
             settings_open: false,
@@ -716,6 +720,28 @@ impl OpenCodeDeskState {
             return None;
         }
         Some(trimmed.to_owned())
+    }
+
+    /// Parses an inline `Add Machine` draft (`<label> <ssh|wsl|relay|iroh> <host>`).
+    pub fn parse_machine_add_draft(draft: &str) -> Option<(String, String, String)> {
+        let parts: Vec<&str> = draft.split_whitespace().collect();
+        match parts.as_slice() {
+            [label, transport, host] => Self::validate_machine_spec(label, transport, host),
+            _ => None,
+        }
+    }
+
+    /// Parses an inline `Add Keychain Ref` draft (`<provider> <label> <keychain://...>`).
+    pub fn parse_auth_add_draft(draft: &str) -> Option<(String, String, String)> {
+        let parts: Vec<&str> = draft.split_whitespace().collect();
+        match parts.as_slice() {
+            [provider, label, kref] => Some((
+                Self::sanitize_repo_id(provider)?,
+                Self::sanitize_repo_id(label)?,
+                Self::validate_keychain_ref(kref)?,
+            )),
+            _ => None,
+        }
     }
 
     /// Toggles resolved state for one hash-anchored diff comment.
@@ -2054,5 +2080,41 @@ mod tests {
         assert_eq!(added, Some(true));
         let removed = desk.toggle_favorite_model("openai/gpt-5");
         assert_eq!(removed, Some(false));
+    }
+
+    #[test]
+    fn parse_machine_and_auth_add_drafts_fail_closed() {
+        assert_eq!(
+            OpenCodeDeskState::parse_machine_add_draft("meshbox iroh mesh.local"),
+            Some((
+                "meshbox".to_owned(),
+                "iroh".to_owned(),
+                "mesh.local".to_owned()
+            ))
+        );
+        assert_eq!(
+            OpenCodeDeskState::parse_machine_add_draft("relaybox relay relay.local"),
+            Some((
+                "relaybox".to_owned(),
+                "relay".to_owned(),
+                "relay.local".to_owned()
+            ))
+        );
+        assert!(OpenCodeDeskState::parse_machine_add_draft("bad ssh -oProxyCommand=evil").is_none());
+        assert!(OpenCodeDeskState::parse_machine_add_draft("onlytwo ssh").is_none());
+        assert_eq!(
+            OpenCodeDeskState::parse_auth_add_draft("openai work keychain://openai/work"),
+            Some((
+                "openai".to_owned(),
+                "work".to_owned(),
+                "keychain://openai/work".to_owned()
+            ))
+        );
+        assert!(
+            OpenCodeDeskState::parse_auth_add_draft("openai bad sk-1234567890abcdefghijklmnop")
+                .is_none()
+        );
+        assert!(OpenCodeDeskState::parse_auth_add_draft("openai empty keychain://").is_none());
+        assert!(OpenCodeDeskState::parse_auth_add_draft("openai onlytwo").is_none());
     }
 }

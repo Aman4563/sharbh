@@ -1727,6 +1727,55 @@ impl SharbhDesktopView {
         true
     }
 
+    /// Submits the inline `Add Machine` draft (`<label> <ssh|wsl|relay|iroh> <host>`).
+    pub fn oc_submit_machine_add(&mut self) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let Some((label, transport, host)) =
+            crate::opencode_desk::OpenCodeDeskState::parse_machine_add_draft(
+                &self.oc.machine_add_draft,
+            )
+        else {
+            self.status_message =
+                "Machine add format: <label> <ssh|wsl|relay|iroh> <host>.".to_owned();
+            return false;
+        };
+        let ok = self.oc_manage_machine("add", label, transport, host);
+        if ok {
+            self.oc.machine_add_draft.clear();
+            if self.active_input == crate::gpui_app::InputTarget::OcMachineAdd {
+                self.active_input = crate::gpui_app::InputTarget::None;
+            }
+        }
+        ok
+    }
+
+    /// Submits the inline `Add Keychain Ref` draft (`<provider> <label> <keychain://...>`).
+    pub fn oc_submit_auth_add(&mut self) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let Some((provider, label, kref)) =
+            crate::opencode_desk::OpenCodeDeskState::parse_auth_add_draft(&self.oc.auth_add_draft)
+        else {
+            self.status_message =
+                "Auth format: <provider> <label> <keychain://...> (raw secrets rejected)."
+                    .to_owned();
+            return false;
+        };
+        let ok = self.oc_auth_provider("login", provider, label, Some(kref));
+        if ok {
+            self.oc.auth_add_draft.clear();
+            if self.active_input == crate::gpui_app::InputTarget::OcAuthAdd {
+                self.active_input = crate::gpui_app::InputTarget::None;
+            }
+        }
+        ok
+    }
+
     /// Manages OS-keychain provider references (`login`, `switch`, `logout`), rejecting raw secrets.
     pub fn oc_auth_provider(
         &mut self,

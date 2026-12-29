@@ -4462,6 +4462,71 @@ fn render_opencode_settings(
     let mut interactive_rows = div().flex().flex_col().gap_1().min_w_0();
     let mut has_interactive_rows = false;
     if active_page == OpenCodeSettingsPage::Servers && !view.shell.is_kiosk_tv() {
+        has_interactive_rows = true;
+        let add_focused = view.active_input == crate::gpui_app::InputTarget::OcMachineAdd;
+        let add_text = if view.oc.machine_add_draft.is_empty() {
+            "label ssh|wsl|relay|iroh host".to_owned()
+        } else {
+            view.oc.machine_add_draft.clone()
+        };
+        interactive_rows = interactive_rows.child(
+            div()
+                .id("oc-set-machine-add-bar")
+                .debug_selector(|| "oc-set-machine-add-bar".to_owned())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(
+                    div()
+                        .id("oc-set-machine-add-input")
+                        .debug_selector(|| "oc-set-machine-add-input".to_owned())
+                        .flex_1()
+                        .min_w_0()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(if add_focused {
+                            chrome.accent_primary
+                        } else {
+                            border
+                        }))
+                        .text_xs()
+                        .text_color(rgba8(if view.oc.machine_add_draft.is_empty() {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.focus_input(crate::gpui_app::InputTarget::OcMachineAdd);
+                            cx.notify();
+                        }))
+                        .child(add_text),
+                )
+                .child(
+                    div()
+                        .id("oc-set-machine-add-save")
+                        .debug_selector(|| "oc-set-machine-add-save".to_owned())
+                        .flex_shrink_0()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.oc_submit_machine_add();
+                            cx.notify();
+                        }))
+                        .child("Add"),
+                ),
+        );
         for (idx, m) in view.oc.machines.iter().take(16).enumerate() {
             has_interactive_rows = true;
             let rm_label = m.label.clone();
@@ -4515,6 +4580,71 @@ fn render_opencode_settings(
             );
         }
     } else if active_page == OpenCodeSettingsPage::Secrets && !view.shell.is_kiosk_tv() {
+        has_interactive_rows = true;
+        let auth_focused = view.active_input == crate::gpui_app::InputTarget::OcAuthAdd;
+        let auth_text = if view.oc.auth_add_draft.is_empty() {
+            "provider label keychain://...".to_owned()
+        } else {
+            view.oc.auth_add_draft.clone()
+        };
+        interactive_rows = interactive_rows.child(
+            div()
+                .id("oc-set-auth-add-bar")
+                .debug_selector(|| "oc-set-auth-add-bar".to_owned())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(
+                    div()
+                        .id("oc-set-auth-add-input")
+                        .debug_selector(|| "oc-set-auth-add-input".to_owned())
+                        .flex_1()
+                        .min_w_0()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(if auth_focused {
+                            chrome.accent_primary
+                        } else {
+                            border
+                        }))
+                        .text_xs()
+                        .text_color(rgba8(if view.oc.auth_add_draft.is_empty() {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.focus_input(crate::gpui_app::InputTarget::OcAuthAdd);
+                            cx.notify();
+                        }))
+                        .child(auth_text),
+                )
+                .child(
+                    div()
+                        .id("oc-set-auth-add-save")
+                        .debug_selector(|| "oc-set-auth-add-save".to_owned())
+                        .flex_shrink_0()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.oc_submit_auth_add();
+                            cx.notify();
+                        }))
+                        .child("Save Ref"),
+                ),
+        );
         for (idx, acct) in view.oc.auth_accounts.iter().take(16).enumerate() {
             has_interactive_rows = true;
             let sw_prov = acct.provider.clone();

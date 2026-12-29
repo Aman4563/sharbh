@@ -1900,6 +1900,8 @@ impl SharbhDesktopView {
                     | InputTarget::ScheduleCron
                     | InputTarget::OcDiffComment
                     | InputTarget::OcSessionRename
+                    | InputTarget::OcMachineAdd
+                    | InputTarget::OcAuthAdd
                     | InputTarget::OrcaMailboxBody
                     | InputTarget::OrcaTaskTitle
                     | InputTarget::OrcaGateQuestion
@@ -2252,6 +2254,8 @@ impl SharbhDesktopView {
             InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
             InputTarget::OcDiffComment => Some(&mut self.oc.diff_comment_draft),
             InputTarget::OcSessionRename => Some(&mut self.oc.rename_draft),
+            InputTarget::OcMachineAdd => Some(&mut self.oc.machine_add_draft),
+            InputTarget::OcAuthAdd => Some(&mut self.oc.auth_add_draft),
             InputTarget::OrcaMailboxBody => Some(&mut self.orca_mailbox_draft),
             InputTarget::OrcaTaskTitle => Some(&mut self.orca_task_draft),
             InputTarget::OrcaGateQuestion => Some(&mut self.orca_gate_draft),

@@ -1920,6 +1920,14 @@ impl SharbhDesktopView {
                         let _ = self.oc_submit_session_rename();
                         return true;
                     }
+                    InputTarget::OcMachineAdd => {
+                        let _ = self.oc_submit_machine_add();
+                        return true;
+                    }
+                    InputTarget::OcAuthAdd => {
+                        let _ = self.oc_submit_auth_add();
+                        return true;
+                    }
                     InputTarget::OrcaMailboxBody => {
                         let res = self.orca_submit_mailbox_message().map(|_| ());
                         self.apply_action_status(res);

@@ -1360,6 +1360,22 @@ async fn handle_client(
         .await;
     }
 
+    if req.method == "POST"
+        && req.path == "/api/v1/machines"
+        && let Err(msg) = validate_gateway_machine_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/auth/provider"
+        && let Err(msg) = validate_gateway_auth_provider_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
     if req.method == "POST" && req.path == "/api/v1/worktrees/apply-patch" {
         return handle_apply_patch_request(&mut stream, &config, &req.body, origin.as_deref())
             .await;
@@ -7213,4 +7229,149 @@ mod opencode_tests {
         drop(permits);
         assert!(sem.try_acquire().is_ok());
     }
+
+    #[test]
+    fn wave22_gateway_validates_machines_and_auth_provider_fail_closed() {
+        assert!(
+            validate_gateway_machine_body(
+                br#"{"action":"add","label":"meshbox","transport":"iroh","host":"mesh.local"}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_machine_body(
+                br#"{"action":"add","label":"relaybox","transport":"relay","host":"relay.local"}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_machine_body(
+                br#"{"action":"add","label":"bad","transport":"ssh","host":"-oProxyCommand=id"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_machine_body(
+                br#"{"action":"remove","label":"meshbox","transport":"","host":""}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_auth_provider_body(
+                br#"{"action":"login","provider_id":"openai","account_label":"work","keyring_ref":"keychain://openai/work"}"#
+            )
+            .is_ok()
+        );
+        let secret = "sk-1234567890abcdefghijklmnop";
+        let raw_body = format!(
+            r#"{{"action":"login","provider_id":"openai","account_label":"bad","keyring_ref":"{secret}"}}"#
+        );
+        match validate_gateway_auth_provider_body(raw_body.as_bytes()) {
+            Err(msg) => assert!(!msg.contains(secret)),
+            Ok(()) => panic!("expected raw secret rejection"),
+        }
+        assert!(
+            validate_gateway_auth_provider_body(
+                br#"{"action":"login","provider_id":"openai","account_label":"empty","keyring_ref":"keychain://"}"#
+            )
+            .is_err()
+        );
+    }
+}
+
+fn has_unsafe_gateway_field_char(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_control() || crate::is_invisible_format(c))
+}
+
+fn validate_gateway_machine_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::MachineManageReq =
+        serde_json::from_slice(body).map_err(|_| "invalid machine request payload")?;
+    let act = req.action.trim().to_ascii_lowercase();
+    let label = req.label.trim();
+    let transport = req.transport.trim().to_ascii_lowercase();
+    let host = req.host.trim();
+    if has_unsafe_gateway_field_char(label)
+        || has_unsafe_gateway_field_char(&transport)
+        || has_unsafe_gateway_field_char(host)
+        || req.user.as_deref().is_some_and(has_unsafe_gateway_field_char)
+    {
+        return Err("machine fields contain invalid characters");
+    }
+    match act.as_str() {
+        "add" => {
+            if label.is_empty() || label.chars().count() > 64 {
+                return Err("machine label must be 1 to 64 characters");
+            }
+            if !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh") {
+                return Err("machine transport must be ssh, wsl, relay, or iroh");
+            }
+            if host.is_empty()
+                || host.chars().count() > 253
+                || host.starts_with('-')
+                || host.chars().any(char::is_whitespace)
+            {
+                return Err("machine host is invalid");
+            }
+            Ok(())
+        }
+        "remove" => {
+            let target = req.machine_id.as_deref().unwrap_or(label).trim();
+            if target.is_empty()
+                || target.chars().count() > 64
+                || has_unsafe_gateway_field_char(target)
+            {
+                return Err("machine remove target is invalid");
+            }
+            Ok(())
+        }
+        _ => Err("machine action must be add or remove"),
+    }
+}
+
+fn validate_gateway_auth_provider_body(body: &[u8]) -> Result<(), &'static str> {
+    const PREFIXES: &[&str] = &[
+        "keychain://",
+        "keychain:",
+        "secret-service:",
+        "dpapi:",
+        "op:",
+        "aws:",
+        "vault:",
+        "env:",
+    ];
+    let req: srx_proto::AuthProviderReq =
+        serde_json::from_slice(body).map_err(|_| "invalid auth provider payload")?;
+    let act = req.action.trim().to_ascii_lowercase();
+    if !matches!(
+        act.as_str(),
+        "list" | "login" | "add" | "switch" | "logout" | "remove"
+    ) {
+        return Err("auth action is invalid");
+    }
+    let provider = req.provider_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let label = req.account_label.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let kref = req.keyring_ref.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if provider.is_some_and(has_unsafe_gateway_field_char)
+        || label.is_some_and(has_unsafe_gateway_field_char)
+        || kref.is_some_and(has_unsafe_gateway_field_char)
+    {
+        return Err("auth fields contain invalid characters");
+    }
+    if matches!(act.as_str(), "login" | "add") {
+        if provider.is_none() {
+            return Err("provider_id is required");
+        }
+        let Some(r) = kref else {
+            return Err("keyring_ref is required (raw secrets rejected)");
+        };
+        let valid_ref = PREFIXES
+            .iter()
+            .find_map(|pfx| r.strip_prefix(pfx))
+            .is_some_and(|suffix| !suffix.is_empty() && !suffix.chars().any(char::is_whitespace));
+        if !valid_ref {
+            return Err("keyring_ref must use an OS backend prefix (raw secrets rejected)");
+        }
+    }
+    Ok(())
 }

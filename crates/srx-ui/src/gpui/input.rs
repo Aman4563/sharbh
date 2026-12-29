@@ -222,6 +222,8 @@ impl SharbhDesktopView {
             InputTarget::OcTimelineFind => Some(self.oc.timeline_find.clone()),
             InputTarget::OcDiffComment => Some(self.oc.diff_comment_draft.clone()),
             InputTarget::OcSessionRename => Some(self.oc.rename_draft.clone()),
+            InputTarget::OcMachineAdd => Some(self.oc.machine_add_draft.clone()),
+            InputTarget::OcAuthAdd => Some(self.oc.auth_add_draft.clone()),
             InputTarget::OrcaMailboxBody => Some(self.orca_mailbox_draft.clone()),
             InputTarget::OrcaTaskTitle => Some(self.orca_task_draft.clone()),
             InputTarget::OrcaGateQuestion => Some(self.orca_gate_draft.clone()),
@@ -297,6 +299,12 @@ impl SharbhDesktopView {
             )),
             InputTarget::OcSessionRename => {
                 Some(ActiveInputAdapter::StringBuf(&mut self.oc.rename_draft))
+            }
+            InputTarget::OcMachineAdd => Some(ActiveInputAdapter::StringBuf(
+                &mut self.oc.machine_add_draft,
+            )),
+            InputTarget::OcAuthAdd => {
+                Some(ActiveInputAdapter::StringBuf(&mut self.oc.auth_add_draft))
             }
             InputTarget::OrcaMailboxBody => {
                 Some(ActiveInputAdapter::StringBuf(&mut self.orca_mailbox_draft))
