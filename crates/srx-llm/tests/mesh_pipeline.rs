@@ -202,6 +202,7 @@ fn gqa_stage_validates_bounds_and_quantized_handoff_shape() -> Result<(), Box<dy
         use_layer_norm: false,
         chunked_attn: false,
         use_post_rope_qk_l2_norm: false,
+        use_post_rope_qk_norm: false,
         interleave_moe_layer_step: None,
     };
 

@@ -99,6 +99,7 @@ pub struct ArchSpec {
     pub use_layer_norm: bool,
     pub chunked_attn: bool,
     pub use_post_rope_qk_l2_norm: bool,
+    pub use_post_rope_qk_norm: bool,
     pub interleave_moe_layer_step: Option<usize>,
 }
 
@@ -142,12 +143,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "dots1" => Some("dots1"),
         "bailingmoe" => Some("bailingmoe"),
         "bailingmoe2" => Some("bailingmoe2"),
+        "hunyuan-dense" => Some("hunyuan-dense"),
+        "hunyuan-moe" => Some("hunyuan-moe"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -168,6 +171,7 @@ impl ArchSpec {
                 | "dots1"
                 | "bailingmoe"
                 | "bailingmoe2"
+                | "hunyuan-moe"
         ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
@@ -195,6 +199,7 @@ impl ArchSpec {
                         | "phimoe"
                         | "minicpm"
                         | "ernie4_5-moe"
+                        | "hunyuan-moe"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -287,11 +292,32 @@ impl ArchSpec {
         } else {
             10_000.0
         };
-        let rope_freq_base = meta_f32(ct, &format!("{prefix}.rope.freq_base"))
+        let mut rope_freq_base = meta_f32(ct, &format!("{prefix}.rope.freq_base"))
             .map(f64::from)
             .unwrap_or(default_rope_base);
         if !rope_freq_base.is_finite() || rope_freq_base <= 0.0 {
             candle_core::bail!("invalid rope_freq_base={rope_freq_base}");
+        }
+        if arch == "hunyuan-dense"
+            && let Some(alpha) = meta_f32(ct, "hunyuan-dense.rope.scaling.alpha")
+        {
+            let alpha_f64 = f64::from(alpha);
+            if !alpha_f64.is_finite() || alpha_f64 < 0.0 {
+                candle_core::bail!("invalid rope.scaling.alpha={alpha}");
+            }
+            if alpha_f64 > 0.0 {
+                if rope_dim <= 2 {
+                    candle_core::bail!(
+                        "hunyuan-dense rope.scaling.alpha requires rope_dim > 2, got {rope_dim}"
+                    );
+                }
+                let scaled =
+                    rope_freq_base * alpha_f64.powf(rope_dim as f64 / (rope_dim - 2) as f64);
+                if !scaled.is_finite() || scaled <= 0.0 {
+                    candle_core::bail!("invalid scaled rope_freq_base={scaled}");
+                }
+                rope_freq_base = scaled;
+            }
         }
         let sliding_window = if arch == "llama4" {
             match meta_u32(ct, "llama4.attention.sliding_window") {
@@ -370,6 +396,8 @@ impl ArchSpec {
                 | "exaone-moe"
                 | "dots1"
                 | "bailingmoe2"
+                | "hunyuan-dense"
+                | "hunyuan-moe"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -544,6 +572,7 @@ impl ArchSpec {
             None
         };
         let use_post_rope_qk_l2_norm = arch == "llama4" && expert_count != 128;
+        let use_post_rope_qk_norm = matches!(arch, "hunyuan-dense" | "hunyuan-moe");
         let residual_scale = if arch == "minicpm" {
             let default_rs = 1.4_f32 / (block_count as f32).sqrt();
             let rs = meta_f32(ct, "minicpm.residual_scale").unwrap_or(default_rs);
@@ -614,6 +643,7 @@ impl ArchSpec {
             use_layer_norm,
             chunked_attn,
             use_post_rope_qk_l2_norm,
+            use_post_rope_qk_norm,
             interleave_moe_layer_step,
         })
     }
@@ -3017,7 +3047,12 @@ fn load_gqa_layers<R: Read + Seek>(
                 .map(QkNorm::Rms);
             if matches!(
                 spec.arch.as_str(),
-                "exaone4" | "exaone-moe" | "dots1" | "bailingmoe2"
+                "exaone4"
+                    | "exaone-moe"
+                    | "dots1"
+                    | "bailingmoe2"
+                    | "hunyuan-dense"
+                    | "hunyuan-moe"
             ) && (qn.is_none() || kn.is_none())
             {
                 candle_core::bail!("{} requires {q_norm_name} and {k_norm_name}", spec.arch);
@@ -3180,6 +3215,7 @@ fn load_gqa_layers<R: Read + Seek>(
                         | "dots1"
                         | "bailingmoe"
                         | "bailingmoe2"
+                        | "hunyuan-moe"
                 ) || ct
                     .tensor_infos
                     .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
@@ -3314,7 +3350,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 })
             } else if matches!(
                 spec.arch.as_str(),
-                "deepseek" | "exaone-moe" | "dots1" | "bailingmoe" | "bailingmoe2"
+                "deepseek" | "exaone-moe" | "dots1" | "bailingmoe" | "bailingmoe2" | "hunyuan-moe"
             ) {
                 candle_core::bail!(
                     "{} MoE layer {layer_idx} requires {pfx}.ffn_gate_shexp.weight",
@@ -3899,7 +3935,7 @@ fn run_gqa_layers(
             };
 
             // Qwen3 and Command-R apply per-head QK norm strictly before RoPE.
-            if !spec.qk_norm_full_proj {
+            if !spec.qk_norm_full_proj && !spec.use_post_rope_qk_norm {
                 if let Some(ref qn) = layer.q_norm {
                     q = qn.apply_per_head(&q, n_head, seq_len, head_dim)?;
                 }
@@ -3928,6 +3964,15 @@ fn run_gqa_layers(
                     )?,
                 )
             };
+            // Post-RoPE per-head QK norm (Hunyuan-Dense, Hunyuan-MoE).
+            if !spec.qk_norm_full_proj && spec.use_post_rope_qk_norm {
+                if let Some(ref qn) = layer.q_norm {
+                    q = qn.apply_per_head(&q, n_head, seq_len, head_dim)?;
+                }
+                if let Some(ref kn) = layer.k_norm {
+                    k = kn.apply_per_head(&k, n_kv_head, seq_len, head_dim)?;
+                }
+            }
             if let Some(ref ts) = q_temp_scale
                 && (spec.arch != "llama4" || layer.skip_rope)
             {
