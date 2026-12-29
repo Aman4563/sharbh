@@ -557,7 +557,7 @@ textarea { min-height: 112px; resize: vertical; }
   background: var(--warn-soft); font-family: var(--font-mono); font-size: 0.82rem;
   margin-top: 0.75rem; word-break: break-all;
 }
-.kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 0.36rem 0.75rem; font-size: 0.83rem; }
+.kv { display: grid; grid-template-columns: minmax(150px, max-content) minmax(0, 1fr); gap: 0.36rem 1rem; font-size: 0.83rem; }
 .kv dt { color: var(--muted); font-family: var(--font-mono); }
 .kv dd { margin: 0; color: var(--ink); font-family: var(--font-mono); word-break: break-all; }
 .nav-primary { display: inline-flex; align-items: center; gap: 0.2rem; flex-wrap: wrap; }
@@ -1074,7 +1074,7 @@ pub fn build_app_css() -> String {
 :root:has(#t3-pf-local:checked) .t3-thread-item:not([data-provider=\"local\"]) { display: none; }\n\
 .ws-thread-shell { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-section-gap); }\n\
 .ws-thread-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-item-gap); }\n\
-.ws-composer { position: sticky; bottom: 0.75rem; padding: var(--sp-card-pad); border-radius: var(--r-md); border: 1px solid var(--border-hi); background: var(--panel); box-shadow: var(--shadow-card); }\n\
+.ws-composer { margin-top: var(--sp-item-gap); padding: var(--sp-card-pad); border-radius: var(--r-md); border: 1px solid var(--border-hi); background: var(--panel); box-shadow: var(--shadow-card); }\n\
 .ws-collapse { border: 1px solid var(--border); border-radius: var(--r-ctrl); padding: var(--sp-row-py) var(--sp-row-px); background: var(--elev); }\n\
 .ws-collapse > summary { cursor: pointer; font-size: 0.78rem; font-weight: 650; color: var(--muted); list-style: none; }\n\
 .ws-collapse > summary::-webkit-details-marker { display: none; }\n\
