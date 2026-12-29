@@ -3,11 +3,13 @@
 
 //! `srx-agent` CLI binary for prompt-budget inspection and `ACP` dry-run checks.
 
+mod route;
+
 use srx_agent::{
     AccountHandle, AgentLoopConfig, AgentLoopRunner, AgentTurnEvent, BlobDigest, CacheRetention,
     CancelToken, CompactionGuard, GrammarConstraint, LlmRequest, LlmTransport,
     LoopbackProxyTransport, MINIMAL_HELLO_TAX_TOKENS, ModelIntent, OVERFLOW_RETRY_FACTORS,
-    PromptAssembler, PromptBudget, READ_ONLY_TOOLS, WireProtocol, cached_secret_matcher,
+    PromptAssembler, PromptBudget, READ_ONLY_TOOLS, cached_secret_matcher,
     execute_hyperplan_worker, execute_loop_tick_worker, execute_work_wave_worker, sha256_blob,
 };
 use srx_policy::{
@@ -352,7 +354,7 @@ fn print_help() {
         "  srx-agent mode-check <build|plan|general|explore> <tool_name> [--path <rel>] [--tainted] [--json]"
     );
     println!(
-        "  srx-agent run --workspace <dir> --port <p> --model <m> --prompt <text> [--host 127.0.0.1] [--protocol openai|anthropic|srx] [--upstream-host <host>] [--receipt-stdin] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--daemon-state-dir <path>] [--max-turns 8] [--json]"
+        "  srx-agent run --workspace <dir> --model <m> --prompt <text> (--port <p> [--host 127.0.0.1] [--upstream-host <host>] [--receipt-stdin] | --provider anthropic|openai|openrouter|--base-url https://... --credential keychain://service/account --egress airgap-local|lan-vpn-mesh|internet-relay [--proxy-bin <path>]) [--protocol openai|anthropic|srx] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--daemon-state-dir <path>] [--max-turns 8] [--json]"
     );
     println!("  srx-agent hyperplan --stdin-json [--llm-port <p> --model <m> [--host 127.0.0.1]]");
     println!("  srx-agent work-wave --stdin-json");
@@ -691,21 +693,12 @@ fn scrub_delta_and_emit(
 
 async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let workspace = PathBuf::from(parse_flag(args, "--workspace")?.unwrap_or("."));
-    let host = parse_flag(args, "--host")?.unwrap_or("127.0.0.1");
-    let port_raw =
-        parse_flag(args, "--port")?.ok_or_else(|| "missing required --port".to_owned())?;
-    let port: u16 = port_raw
-        .parse()
-        .map_err(|_| format!("invalid --port '{port_raw}'"))?;
     let model = parse_flag(args, "--model")?
         .ok_or_else(|| "missing required --model".to_owned())?
         .to_owned();
     let prompt = parse_flag(args, "--prompt")?
         .ok_or_else(|| "missing required --prompt".to_owned())?
         .to_owned();
-    let proto_raw = parse_flag(args, "--protocol")?.unwrap_or("openai");
-    let protocol = WireProtocol::parse_slug(proto_raw)
-        .ok_or_else(|| format!("unknown --protocol '{proto_raw}'"))?;
     let max_turns: u32 = parse_flag(args, "--max-turns")?
         .unwrap_or("8")
         .parse()
@@ -716,38 +709,8 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let daemon_state_dir = parse_flag(args, "--daemon-state-dir")?
         .map(validate_daemon_state_dir)
         .transpose()?;
-    let upstream_host = parse_flag(args, "--upstream-host")?;
-    let receipt_stdin = args.iter().any(|a| a == "--receipt-stdin");
-
-    let mut transport = LoopbackProxyTransport::new(host, port)
-        .map_err(|e| e.to_string())?
-        .with_protocol(protocol);
-    if let Some(up_host) = upstream_host {
-        transport = transport
-            .with_upstream_host(up_host)
-            .map_err(|e| e.to_string())?;
-    }
-    if receipt_stdin {
-        let mut raw = String::new();
-        std::io::stdin()
-            .read_to_string(&mut raw)
-            .map_err(|e| format!("read --receipt-stdin: {e}"))?;
-        let hex = raw.trim();
-        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("--receipt-stdin requires 64 hex characters".to_owned());
-        }
-        let mut seed = [0u8; 32];
-        for (i, chunk) in hex.as_bytes().chunks(2).enumerate() {
-            let hi = (chunk[0] as char)
-                .to_digit(16)
-                .ok_or_else(|| "invalid --receipt-stdin hex".to_owned())?;
-            let lo = (chunk[1] as char)
-                .to_digit(16)
-                .ok_or_else(|| "invalid --receipt-stdin hex".to_owned())?;
-            seed[i] = u8::try_from((hi << 4) | lo).unwrap_or(0);
-        }
-        transport = transport.with_receipt_seed(seed);
-    }
+    // `_proxy` must live until the run ends: dropping it stops the provider proxy.
+    let (_proxy, transport) = route::transport_from_args(args).await?;
     let mut cfg = AgentLoopConfig::for_workspace(workspace, model);
     cfg.max_turns = max_turns;
     cfg.max_output_tokens = 4096;

@@ -1,0 +1,336 @@
+//! HTTPS provider routes for the agent, egressing through the scoped `srx-proxy` (`ADR-0006`).
+//!
+//! `srx-agent` links no TLS stack. `srx-proxy` verifies provider certificates with `rustls`,
+//! pins SSRF-checked addresses, and injects the keychain secret named by the route.
+
+use crate::{LlmError, LoopbackProxyTransport, WireProtocol};
+use srx_proto::{EgressTier, SessionId};
+use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode, parse_broker_secret_ref};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+const PROXY_MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
+const PROXY_START_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_PROXY_BANNER_BYTES: u64 = 1024;
+/// Environment the proxy child keeps so the OS keychain stays reachable.
+const PROXY_ENV: [&str; 4] = [
+    "HOME",
+    "USER",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+];
+
+fn invalid(detail: &str) -> LlmError {
+    LlmError::TransportFailed {
+        detail: detail.to_owned(),
+    }
+}
+
+/// One pinned HTTPS provider endpoint. The default egress tier is `AirgapLocal`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpsRoute {
+    host: String,
+    port: u16,
+    path: String,
+    protocol: WireProtocol,
+    credential_ref: Option<String>,
+    egress: EgressTier,
+}
+
+impl HttpsRoute {
+    /// Returns the built-in route for `anthropic`, `openai`, or `openrouter`.
+    pub fn preset(provider: &str) -> Result<Self, LlmError> {
+        let (base, protocol) = match provider {
+            "anthropic" => (
+                "https://api.anthropic.com/v1",
+                WireProtocol::AnthropicMessages,
+            ),
+            "openai" => ("https://api.openai.com/v1", WireProtocol::OpenAiChat),
+            "openrouter" => ("https://openrouter.ai/api/v1", WireProtocol::OpenAiChat),
+            _ => {
+                return Err(invalid(
+                    "unknown provider; use anthropic, openai, openrouter",
+                ));
+            }
+        };
+        Self::from_base_url(base, protocol)
+    }
+
+    /// Parses `https://host[:port][/prefix]`. The protocol selects the final path segment.
+    pub fn from_base_url(base_url: &str, protocol: WireProtocol) -> Result<Self, LlmError> {
+        let rest = base_url
+            .strip_prefix("https://")
+            .ok_or_else(|| invalid("provider base URL must use https://"))?;
+        if !rest.bytes().all(|b| b.is_ascii_graphic()) || rest.contains(['@', '?', '#', '\\', '%'])
+        {
+            return Err(invalid("provider base URL contains forbidden characters"));
+        }
+        let (authority, prefix) = match rest.find('/') {
+            Some(at) => rest.split_at(at),
+            None => (rest, ""),
+        };
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (
+                host,
+                port.parse::<u16>()
+                    .ok()
+                    .filter(|p| *p != 0)
+                    .ok_or_else(|| invalid("provider base URL port is invalid"))?,
+            ),
+            None => (authority, 443),
+        };
+        if host.is_empty()
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        {
+            return Err(invalid("provider base URL host is invalid"));
+        }
+        let prefix = prefix.trim_end_matches('/');
+        if prefix.contains("//") || prefix.split('/').any(|seg| seg == "." || seg == "..") {
+            return Err(invalid("provider base URL path is invalid"));
+        }
+        let prefix = if prefix.is_empty() { "/v1" } else { prefix };
+        let leaf = match protocol {
+            WireProtocol::AnthropicMessages => "messages",
+            WireProtocol::OpenAiResponses => "responses",
+            WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "chat/completions",
+        };
+        Ok(Self {
+            host: host.to_ascii_lowercase(),
+            port,
+            path: format!("{prefix}/{leaf}"),
+            protocol,
+            credential_ref: None,
+            egress: EgressTier::AirgapLocal,
+        })
+    }
+
+    /// Names the broker secret that `srx-proxy` injects. Raw secrets are refused.
+    pub fn with_credential(mut self, reference: &str) -> Result<Self, LlmError> {
+        let refused = || invalid("credential must be a keychain://service/account reference");
+        // The spawned proxy has a keychain resolver only.
+        if !reference.starts_with("keychain://") {
+            return Err(refused());
+        }
+        parse_broker_secret_ref(reference).map_err(|_| refused())?;
+        self.credential_ref = Some(reference.to_owned());
+        Ok(self)
+    }
+
+    /// Sets the operator-selected egress tier.
+    #[must_use]
+    pub fn with_egress(mut self, egress: EgressTier) -> Self {
+        self.egress = egress;
+        self
+    }
+
+    /// Returns the egress tier of this route.
+    #[must_use]
+    pub fn egress(&self) -> EgressTier {
+        self.egress
+    }
+
+    /// Builds the `srx-proxy --config-json` payload. It holds secret references only.
+    pub fn proxy_config_json(&self, session: SessionId) -> Result<String, LlmError> {
+        if self.egress == EgressTier::AirgapLocal {
+            return Err(invalid(
+                "egress tier AirgapLocal blocks remote providers; select a wider tier",
+            ));
+        }
+        let proxy = ProxyConfig {
+            session_id: session,
+            mode: ProxyMode::ScopedReverseProxy,
+            egress_tier: self.egress,
+            allowlist: vec![PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: self.host.clone(),
+                path_prefix: self.path.clone(),
+                credential_slot: self.credential_ref.clone().unwrap_or_default(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 0,
+            }],
+            deny_private_ranges: true,
+            max_body_bytes: PROXY_MAX_BODY_BYTES,
+        };
+        let upstream = if self.port == 443 {
+            format!("https://{}", self.host)
+        } else {
+            format!("https://{}:{}", self.host, self.port)
+        };
+        Ok(serde_json::json!({ "proxy": proxy, "upstream_base_url": upstream }).to_string())
+    }
+
+    /// Returns the loopback transport that talks to a running `srx-proxy` for this route.
+    ///
+    /// `receipt_seed` signs one declassification receipt for each request.
+    pub fn transport(
+        &self,
+        proxy: SocketAddr,
+        receipt_seed: [u8; 32],
+    ) -> Result<LoopbackProxyTransport, LlmError> {
+        Ok(
+            LoopbackProxyTransport::new(&proxy.ip().to_string(), proxy.port())?
+                .with_protocol(self.protocol)
+                .with_upstream_host(&self.host)?
+                .with_request_path(&self.path)?
+                .with_receipt_seed(receipt_seed),
+        )
+    }
+}
+
+/// A private `srx-proxy` child for one HTTPS route. Dropping it kills the process.
+#[derive(Debug)]
+pub struct RouteProxy {
+    _child: tokio::process::Child,
+}
+
+impl RouteProxy {
+    /// Starts `proxy_bin` for `route` with a fresh receipt key.
+    ///
+    /// Keep the returned handle alive for as long as the transport is in use.
+    pub async fn spawn(
+        route: &HttpsRoute,
+        proxy_bin: &Path,
+        session: SessionId,
+    ) -> Result<(Self, LoopbackProxyTransport), LlmError> {
+        let config = route.proxy_config_json(session)?;
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|_| invalid("receipt key generation failed"))?;
+        let pubkey = ed25519_dalek::SigningKey::from_bytes(&seed)
+            .verifying_key()
+            .to_bytes();
+        let config_file = PrivateConfig::write(&config)?;
+        let mut command = tokio::process::Command::new(proxy_bin);
+        command
+            .arg("--receipt-pubkey-hex")
+            .arg(hex(&pubkey))
+            .arg("--config-json")
+            .arg(&config_file.0)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true);
+        for name in PROXY_ENV {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|e| invalid(&format!("cannot start srx-proxy: {e}")))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| invalid("srx-proxy stdout is unavailable"))?;
+        let mut banner = String::new();
+        tokio::time::timeout(
+            PROXY_START_TIMEOUT,
+            BufReader::new(stdout.take(MAX_PROXY_BANNER_BYTES)).read_line(&mut banner),
+        )
+        .await
+        .map_err(|_| invalid("srx-proxy did not report a listen address in time"))?
+        .map_err(|e| invalid(&format!("cannot read srx-proxy output: {e}")))?;
+        let addr = parse_listen_addr(&banner)?;
+        let transport = route.transport(addr, seed)?;
+        Ok((Self { _child: child }, transport))
+    }
+}
+
+fn parse_listen_addr(banner: &str) -> Result<SocketAddr, LlmError> {
+    serde_json::from_str::<serde_json::Value>(banner.trim())
+        .ok()
+        .and_then(|v| v.get("listen_addr")?.as_str()?.parse().ok())
+        .ok_or_else(|| invalid("srx-proxy failed to start; see its error output"))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Owner-only temporary proxy config, removed on drop.
+struct PrivateConfig(PathBuf);
+
+impl PrivateConfig {
+    fn write(json: &str) -> Result<Self, LlmError> {
+        use std::io::Write;
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).map_err(|_| invalid("config name generation failed"))?;
+        let path = std::env::temp_dir().join(format!("srx-proxy-{}.json", hex(&nonce)));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&path)
+            .map_err(|e| invalid(&format!("cannot create proxy config: {e}")))?;
+        let config = Self(path);
+        file.write_all(json.as_bytes())
+            .map_err(|e| invalid(&format!("cannot write proxy config: {e}")))?;
+        Ok(config)
+    }
+}
+
+impl Drop for PrivateConfig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listen_banner_is_parsed_and_junk_is_refused() -> Result<(), LlmError> {
+        assert_eq!(
+            parse_listen_addr("{\"listen_addr\":\"127.0.0.1:4100\"}\n")?.port(),
+            4100
+        );
+        assert!(parse_listen_addr("").is_err());
+        assert!(parse_listen_addr("ERROR: nope").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn private_config_is_owner_only_and_removed_on_drop() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let config = PrivateConfig::write("{}")?;
+        let path = config.0.clone();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path)?.permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        drop(config);
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn spawn_refuses_airgap_before_starting_a_process() -> Result<(), LlmError> {
+        let route = HttpsRoute::preset("openai")?;
+        let res = RouteProxy::spawn(
+            &route,
+            Path::new("/nonexistent/srx-proxy"),
+            SessionId([1u8; 16]),
+        )
+        .await;
+        assert!(matches!(
+            res,
+            Err(LlmError::TransportFailed { ref detail }) if detail.contains("AirgapLocal")
+        ));
+        Ok(())
+    }
+}

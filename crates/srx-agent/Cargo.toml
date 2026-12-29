@@ -43,3 +43,8 @@ libc.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+# Test-only TLS stack: runs the real `srx-proxy` against a local test CA.
+srx-sandbox = { workspace = true, features = ["proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto", "pem"] }

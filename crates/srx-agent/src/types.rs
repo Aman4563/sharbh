@@ -237,6 +237,8 @@ pub struct LoopbackProxyTransport {
     protocol: WireProtocol,
     upstream_host: Option<String>,
     receipt_seed: Option<[u8; 32]>,
+    request_path: Option<String>,
+    idle_timeout: std::time::Duration,
 }
 
 impl fmt::Debug for LoopbackProxyTransport {
@@ -360,6 +362,9 @@ fn content_to_ephemeral_blocks(content: serde_json::Value) -> serde_json::Value 
 
 const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 const LOOPBACK_HTTP_TIMEOUT_MS: u64 = 30_000;
+/// Matches the `srx-proxy` upstream SSE idle and duration limits.
+const LOOPBACK_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const LOOPBACK_MAX_DURATION: std::time::Duration = std::time::Duration::from_secs(300);
 const MAX_LOOPBACK_CHUNKS: usize = 65_536;
 const MAX_LOOPBACK_TRAILER_BYTES: usize = 16 * 1024;
 const MAX_LOOPBACK_TRAILER_LINES: usize = 64;
@@ -820,6 +825,19 @@ fn sanitize_stream_error_code(raw: Option<&str>) -> &str {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     })
     .unwrap_or("unknown")
+}
+
+fn with_completion_token_limit(body: &str) -> Result<String, LlmError> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| LlmError::TransportFailed {
+            detail: format!("request body encoding: {e}"),
+        })?;
+    if let Some(object) = value.as_object_mut()
+        && let Some(limit) = object.remove("max_tokens")
+    {
+        object.insert("max_completion_tokens".to_owned(), limit);
+    }
+    Ok(value.to_string())
 }
 
 fn build_loopback_request_body(
@@ -1335,7 +1353,38 @@ impl LoopbackProxyTransport {
             protocol: WireProtocol::OpenAiChat,
             upstream_host: None,
             receipt_seed: None,
+            request_path: None,
+            idle_timeout: LOOPBACK_IDLE_TIMEOUT,
         })
+    }
+
+    /// Overrides the protocol default path for OpenAI-compatible bases such as `/api/v1`.
+    pub fn with_request_path(mut self, path: &str) -> Result<Self, LlmError> {
+        if !path.starts_with('/')
+            || path.len() > 512
+            || !path.bytes().all(|b| b.is_ascii_graphic())
+            || path.contains(['?', '#', '\\', '%'])
+            || path.split('/').any(|seg| seg == "." || seg == "..")
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "invalid request path".to_owned(),
+            });
+        }
+        self.request_path = Some(path.to_owned());
+        Ok(self)
+    }
+
+    /// Sets the longest silence that [`LlmTransport::stream`] and `complete` accept.
+    #[must_use]
+    pub fn with_idle_timeout(mut self, idle: std::time::Duration) -> Self {
+        self.idle_timeout = idle;
+        self
+    }
+
+    fn request_path(&self) -> &str {
+        self.request_path
+            .as_deref()
+            .unwrap_or_else(|| loopback_request_path(self.protocol))
     }
 
     /// Selects the wire dialect for requests and responses.
@@ -1373,8 +1422,14 @@ impl LoopbackProxyTransport {
     ) -> Result<(std::net::SocketAddr, String), LlmError> {
         let (addr, _) =
             validate_loopback_request(&self.host, self.port, self.protocol, account, req, stream)?;
-        let path = loopback_request_path(self.protocol);
-        let body = build_loopback_request_body(self.protocol, req, stream)?;
+        let path = self.request_path();
+        let mut body = build_loopback_request_body(self.protocol, req, stream)?;
+        // OpenAI deprecates `max_tokens`; other compatible servers still expect it.
+        if self.protocol == WireProtocol::OpenAiChat
+            && self.upstream_host.as_deref() == Some("api.openai.com")
+        {
+            body = with_completion_token_limit(&body)?;
+        }
         let host_hdr = loopback_host_header(&self.host, self.port, self.upstream_host.as_deref());
         let anth_hdr = if self.protocol == WireProtocol::AnthropicMessages {
             format!("anthropic-version: {ANTHROPIC_API_VERSION}\r\n")
@@ -1417,45 +1472,46 @@ impl LoopbackProxyTransport {
         }
         let (addr, http_req) = self.build_http_request(account, req, stream)?;
         const MAX_BODY: usize = 4 * 1024 * 1024;
-        let raw = tokio::time::timeout(
-            std::time::Duration::from_millis(LOOPBACK_HTTP_TIMEOUT_MS),
-            async {
-                let mut sock = tokio::net::TcpStream::connect(addr).await.map_err(|e| {
-                    LlmError::TransportFailed {
-                        detail: format!("connect {addr}: {e}"),
-                    }
-                })?;
-                sock.write_all(http_req.as_bytes()).await.map_err(|e| {
-                    LlmError::TransportFailed {
-                        detail: format!("write request: {e}"),
-                    }
-                })?;
-                let mut raw = Vec::new();
-                let mut buf = [0u8; 4096];
-                loop {
-                    let n = sock
-                        .read(&mut buf)
-                        .await
-                        .map_err(|e| LlmError::TransportFailed {
-                            detail: format!("read response: {e}"),
-                        })?;
-                    if n == 0 {
-                        break;
-                    }
-                    if raw.len().saturating_add(n) > MAX_BODY {
-                        return Err(LlmError::TransportFailed {
-                            detail: "response exceeded 4 MiB cap".to_owned(),
-                        });
-                    }
-                    raw.extend_from_slice(&buf[..n]);
-                }
-                Ok::<Vec<u8>, LlmError>(raw)
-            },
-        )
-        .await
-        .map_err(|_| LlmError::TransportFailed {
+        let timed_out = |_| LlmError::TransportFailed {
             detail: "loopback HTTP request timed out".to_owned(),
-        })??;
+        };
+        // A long generation is healthy while bytes arrive: bound silence, then total time.
+        let raw = tokio::time::timeout(LOOPBACK_MAX_DURATION, async {
+            let mut sock =
+                tokio::time::timeout(self.idle_timeout, tokio::net::TcpStream::connect(addr))
+                    .await
+                    .map_err(timed_out)?
+                    .map_err(|e| LlmError::TransportFailed {
+                        detail: format!("connect {addr}: {e}"),
+                    })?;
+            sock.write_all(http_req.as_bytes())
+                .await
+                .map_err(|e| LlmError::TransportFailed {
+                    detail: format!("write request: {e}"),
+                })?;
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = tokio::time::timeout(self.idle_timeout, sock.read(&mut buf))
+                    .await
+                    .map_err(timed_out)?
+                    .map_err(|e| LlmError::TransportFailed {
+                        detail: format!("read response: {e}"),
+                    })?;
+                if n == 0 {
+                    break;
+                }
+                if raw.len().saturating_add(n) > MAX_BODY {
+                    return Err(LlmError::TransportFailed {
+                        detail: "response exceeded 4 MiB cap".to_owned(),
+                    });
+                }
+                raw.extend_from_slice(&buf[..n]);
+            }
+            Ok::<Vec<u8>, LlmError>(raw)
+        })
+        .await
+        .map_err(timed_out)??;
 
         let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
             return Err(LlmError::TransportFailed {
