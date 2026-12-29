@@ -497,8 +497,23 @@ pub fn validate_workspace_attachment(
     rel_path: &str,
 ) -> Result<String, String> {
     use std::path::{Component, Path};
+    if workspace_root
+        .to_string_lossy()
+        .chars()
+        .any(srx_proto::is_invisible_or_control)
+    {
+        return Err("Workspace root contains invalid control or invisible characters.".to_owned());
+    }
+    let root_meta = std::fs::symlink_metadata(workspace_root)
+        .map_err(|e| format!("Workspace root not accessible: {e}"))?;
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err("Workspace root must be a real non-symlink directory.".to_owned());
+    }
+    if rel_path.chars().any(srx_proto::is_invisible_or_control) {
+        return Err("Attachment path must be 1..=256 printable bytes.".to_owned());
+    }
     let clean = rel_path.trim();
-    if clean.is_empty() || clean.len() > 256 || clean.chars().any(char::is_control) {
+    if clean.is_empty() || clean.len() > 256 {
         return Err("Attachment path must be 1..=256 printable bytes.".to_owned());
     }
     let rel = Path::new(clean);
@@ -942,5 +957,36 @@ mod tests {
         assert!(task_hits.contains(&"/task-create"));
         assert!(task_hits.contains(&"/task-update"));
         assert!(task_hits.contains(&"/tasks"));
+    }
+
+    #[test]
+    fn validate_workspace_attachment_rejects_symlink_root_and_tag_chars() -> Result<(), String> {
+        let base = std::env::temp_dir().join(format!("srx-tui-ag-attach-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let real_root = base.join("real");
+        std::fs::create_dir_all(&real_root).map_err(|e| e.to_string())?;
+        std::fs::write(real_root.join("ok.md"), "safe").map_err(|e| e.to_string())?;
+
+        assert_eq!(validate_workspace_attachment(&real_root, "ok.md")?, "ok.md");
+        assert!(validate_workspace_attachment(&real_root, "notes\u{E0001}.md").is_err());
+        assert!(validate_workspace_attachment(&real_root, "notes\u{202E}.md").is_err());
+        assert!(validate_workspace_attachment(&real_root, "notes\u{200B}.md").is_err());
+
+        #[cfg(unix)]
+        {
+            let link_root = base.join("link-root");
+            std::os::unix::fs::symlink(&real_root, &link_root).map_err(|e| e.to_string())?;
+            assert!(validate_workspace_attachment(&link_root, "ok.md").is_err());
+
+            let nested_dir = real_root.join("sub");
+            std::fs::create_dir_all(&nested_dir).map_err(|e| e.to_string())?;
+            std::fs::write(nested_dir.join("inside.md"), "x").map_err(|e| e.to_string())?;
+            let link_dir = real_root.join("link-dir");
+            std::os::unix::fs::symlink(&nested_dir, &link_dir).map_err(|e| e.to_string())?;
+            assert!(validate_workspace_attachment(&real_root, "link-dir/inside.md").is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
+        Ok(())
     }
 }

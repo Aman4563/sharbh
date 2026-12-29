@@ -26,10 +26,88 @@ pub const MAX_TUI_DELTA_COMMENTS: usize = 256;
 const MAX_TUI_IGNORED_UNSAFE_KEYS: usize = 256;
 const MAX_ZED_FILE_BYTES: u64 = 256 * 1024;
 
+fn is_bidi_or_invisible(ch: char) -> bool {
+    is_invisible_format(ch) || matches!(ch, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+fn skip_csi_seq(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for c in chars.by_ref() {
+        if ('@'..='~').contains(&c) {
+            break;
+        }
+    }
+}
+
+fn skip_osc_seq(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(c) = chars.next() {
+        if c == '\x07' || c == '\u{009C}' {
+            break;
+        }
+        if c == '\x1b' && chars.peek().copied() == Some('\\') {
+            let _ = chars.next();
+            break;
+        }
+    }
+}
+
+fn skip_st_seq(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(c) = chars.next() {
+        if c == '\u{009C}' {
+            break;
+        }
+        if c == '\x1b' && chars.peek().copied() == Some('\\') {
+            let _ = chars.next();
+            break;
+        }
+    }
+}
+
 fn scrub_text(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));
-    for c in raw.chars() {
-        if is_invisible_format(c) || c.is_control() {
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    skip_csi_seq(&mut chars);
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    skip_osc_seq(&mut chars);
+                }
+                Some('P' | 'X' | '^' | '_') => {
+                    let _ = chars.next();
+                    skip_st_seq(&mut chars);
+                }
+                Some(' '..='/') => {
+                    while let Some(next) = chars.peek().copied() {
+                        let _ = chars.next();
+                        if !(' '..='/').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some('0'..='~') => {
+                    let _ = chars.next();
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if c == '\u{009B}' {
+            skip_csi_seq(&mut chars);
+            continue;
+        }
+        if c == '\u{009D}' {
+            skip_osc_seq(&mut chars);
+            continue;
+        }
+        if matches!(c, '\u{0090}' | '\u{0098}' | '\u{009E}' | '\u{009F}') {
+            skip_st_seq(&mut chars);
+            continue;
+        }
+        if is_bidi_or_invisible(c) || c.is_control() {
             continue;
         }
         if out.len().saturating_add(c.len_utf8()) > max_bytes {
@@ -76,9 +154,22 @@ fn validate_tui_rel_path(path: &str) -> Result<(), String> {
 }
 
 fn validate_self_hosted_relay_url(relay_url: &str) -> Result<String, String> {
-    validate_relay_authority(relay_url.trim())
-        .map(|validated| validated.canonical_url)
-        .map_err(|err| err.to_string())
+    let validated = validate_relay_authority(relay_url.trim()).map_err(|err| err.to_string())?;
+    let rest = validated
+        .canonical_url
+        .split_once("://")
+        .map_or("", |(_, tail)| tail);
+    let path = rest.find('/').map_or("", |idx| &rest[idx..]);
+    let path_lower = path.to_ascii_lowercase();
+    if path.split('/').any(|seg| seg == "..")
+        || path_lower
+            .split('/')
+            .any(|seg| seg.replace("%2e", ".") == "..")
+        || ["%2f", "%5c"].iter().any(|tok| path_lower.contains(tok))
+    {
+        return Err("relay URL path must not contain traversal segments".to_owned());
+    }
+    Ok(validated.canonical_url)
 }
 
 fn is_safe_import_dir(dir: &Path) -> bool {
@@ -759,5 +850,48 @@ pub fn parse_tui_collab_command(arg: &str, kiosk: bool) -> Result<TuiCollabActio
             "unknown /collab subcommand: {}",
             scrub_text(other, 64)
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrub_text_strips_ansi_bodies_and_unicode_tags_before_redaction() {
+        let csi_secret = format!("ghp_\x1b[31m{}", "1234567890abcdefghijklmnop");
+        assert!(!scrub_text(&csi_secret, 256).contains("ghp_"));
+
+        let osc_secret = format!("ghp_\x1b]0;title\x07{}", "1234567890abcdefghijklmnop");
+        assert!(!scrub_text(&osc_secret, 256).contains("ghp_"));
+
+        let dcs_secret = format!("ghp_\x1bP1$q\x1b\\{}", "1234567890abcdefghijklmnop");
+        assert!(!scrub_text(&dcs_secret, 256).contains("ghp_"));
+
+        let apc_secret = format!("ghp_\x1b_apc\u{009C}{}", "1234567890abcdefghijklmnop");
+        assert!(!scrub_text(&apc_secret, 256).contains("ghp_"));
+
+        let tag_secret = format!("ghp_\u{E0061}\u{3164}{}", "1234567890abcdefghijklmnop");
+        assert!(!scrub_text(&tag_secret, 256).contains("ghp_"));
+    }
+
+    #[test]
+    fn validate_self_hosted_relay_url_blocks_unspecified_ips_and_traversal() {
+        assert_eq!(
+            validate_self_hosted_relay_url("https://relay.example.com/v1"),
+            Ok("https://relay.example.com/v1".to_owned())
+        );
+        for bad in [
+            "https://0.0.0.0/ws",
+            "https://[::]/ws",
+            "https://relay.example.com/a/../admin",
+            "https://relay.example.com/%2e%2e/admin",
+            "https://relay.example.com/%2fadmin",
+        ] {
+            assert!(
+                validate_self_hosted_relay_url(bad).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
     }
 }

@@ -32,6 +32,114 @@ pub const TUI_SPLIT_MIN_COLS: u16 = 100;
 /// Maximum editable buffer size in `srx-tui` before entering read-only `LargeFileMode` (`4 MiB`).
 pub const TUI_MAX_EDITABLE_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Maximum byte length allowed for an editor relative path.
+const MAX_EDITOR_REL_PATH_BYTES: usize = 1_024;
+
+fn skip_csi_seq(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for c in chars.by_ref() {
+        if ('@'..='~').contains(&c) {
+            break;
+        }
+    }
+}
+
+fn skip_osc_seq(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(c) = chars.next() {
+        if c == '\x07' || c == '\u{009C}' {
+            break;
+        }
+        if c == '\x1b' && chars.peek().copied() == Some('\\') {
+            let _ = chars.next();
+            break;
+        }
+    }
+}
+
+fn skip_st_seq(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(c) = chars.next() {
+        if c == '\u{009C}' {
+            break;
+        }
+        if c == '\x1b' && chars.peek().copied() == Some('\\') {
+            let _ = chars.next();
+            break;
+        }
+    }
+}
+
+fn strip_ansi_and_invisible(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    skip_csi_seq(&mut chars);
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    skip_osc_seq(&mut chars);
+                }
+                Some('P' | 'X' | '^' | '_') => {
+                    let _ = chars.next();
+                    skip_st_seq(&mut chars);
+                }
+                Some(' '..='/') => {
+                    while let Some(next) = chars.peek().copied() {
+                        let _ = chars.next();
+                        if !(' '..='/').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some('0'..='~') => {
+                    let _ = chars.next();
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if ch == '\u{009B}' {
+            skip_csi_seq(&mut chars);
+            continue;
+        }
+        if ch == '\u{009D}' {
+            skip_osc_seq(&mut chars);
+            continue;
+        }
+        if matches!(ch, '\u{0090}' | '\u{0098}' | '\u{009E}' | '\u{009F}') {
+            skip_st_seq(&mut chars);
+            continue;
+        }
+        if srx_proto::is_invisible_format(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn validate_editor_rel_path(path: &str) -> Result<(), TuiError> {
+    if path.is_empty()
+        || path.len() > MAX_EDITOR_REL_PATH_BYTES
+        || path.starts_with('/')
+        || path.ends_with('/')
+        || path.contains('\\')
+        || path.contains(':')
+        || path.contains('\0')
+        || path.chars().any(srx_proto::is_invisible_or_control)
+        || path
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+    {
+        return Err(TuiError::EditorError {
+            detail: "invalid editor relative path".to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Headless-testable editor pane state embedded inside [`crate::TuiApp`].
 #[derive(Debug, Clone)]
 pub struct TuiEditorState {
@@ -73,6 +181,12 @@ impl TuiEditorState {
     /// Creates an empty scratch editor buffer.
     pub fn new_scratch() -> Self {
         Self::open_text("scratch.txt", "")
+    }
+
+    /// Validates `rel_path` fail-closed before opening UTF-8 `text`.
+    pub fn try_open_text(rel_path: &str, text: &str) -> Result<Self, TuiError> {
+        validate_editor_rel_path(rel_path)?;
+        Ok(Self::open_text(rel_path, text))
     }
 
     /// Opens UTF-8 `text` under `rel_path`, enabling read-only `LargeFileMode` above `4 MiB`.
@@ -1794,10 +1908,17 @@ impl TuiEditorState {
         if !self.dirty {
             return Ok(false);
         }
+        validate_editor_rel_path(&self.rel_path)?;
         let bytes = self.session.buffer.to_bytes();
         let matcher = LinearSecretMatcher::default();
         if let ScrubStatus::SecretFound { .. } = matcher.scan(&bytes) {
             return Ok(false);
+        }
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            let cleaned = strip_ansi_and_invisible(text);
+            if let ScrubStatus::SecretFound { .. } = matcher.scan(cleaned.as_bytes()) {
+                return Ok(false);
+            }
         }
         let mut base_blake3_hex = String::with_capacity(64);
         for b in self.session.expected_blake3 {
@@ -1841,11 +1962,13 @@ impl TuiEditorState {
         let Some(entry) = manifest.entries.into_iter().next() else {
             return Ok(false);
         };
+        let restored_path = entry.path.unwrap_or(entry.doc_id);
+        validate_editor_rel_path(&restored_path)?;
         let buffer =
             RopeBuffer::from_bytes(&entry.delta_bytes).map_err(|e| TuiError::EditorError {
                 detail: format!("hot-exit UTF-8 failed: {e}"),
             })?;
-        self.rel_path = entry.path.unwrap_or(entry.doc_id);
+        self.rel_path = restored_path;
         self.session = EditorSession::new(
             buffer,
             TUI_MAX_EDITABLE_BYTES,
@@ -3102,6 +3225,63 @@ ensure_newline_at_eof_on_save = true
         cases.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
         cases.sort_lines(srx_editor::LinePermuteOp::RemoveEmpty)?;
         assert_eq!(cases.text(), "http_server\nend\n");
+        Ok(())
+    }
+
+    #[test]
+    fn hot_exit_strips_ansi_and_invisible_and_validates_editor_paths() -> Result<(), TuiError> {
+        let dir =
+            std::env::temp_dir().join(format!("srx-tui-hotexit-hardening-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let ansi_secret = format!("ghp_\x1b[31m{}", "1234567890abcdefghijklmnop");
+        let mut ed_ansi = TuiEditorState::open_text("sec.txt", &ansi_secret);
+        ed_ansi.dirty = true;
+        assert!(!ed_ansi.save_hot_exit(&dir, "/profile/tui", 1_700_000_000_000)?);
+
+        let zwsp_secret = format!("ghp_\u{200B}{}", "1234567890abcdefghijklmnop");
+        let mut ed_zwsp = TuiEditorState::open_text("sec.txt", &zwsp_secret);
+        ed_zwsp.dirty = true;
+        assert!(!ed_zwsp.save_hot_exit(&dir, "/profile/tui", 1_700_000_000_001)?);
+
+        for bad_path in [
+            "../evil.rs",
+            "a\0b.rs",
+            "a\u{202E}b.rs",
+            "a\u{E0001}b.rs",
+            "C:evil.rs",
+            "/etc/passwd",
+        ] {
+            assert!(
+                TuiEditorState::try_open_text(bad_path, "ok").is_err(),
+                "expected try_open_text rejection for {bad_path:?}"
+            );
+            let mut bad_ed = TuiEditorState::open_text(bad_path, "ok");
+            bad_ed.dirty = true;
+            assert!(
+                bad_ed
+                    .save_hot_exit(&dir, "/profile/tui", 1_700_000_000_002)
+                    .is_err(),
+                "expected save_hot_exit rejection for {bad_path:?}"
+            );
+        }
+
+        let manifest = HotExitManifest {
+            schema_version: HOT_EXIT_SCHEMA_VERSION,
+            profile_hash: profile_hash_8hex("/profile/tui"),
+            entries: vec![HotExitDeltaEntry {
+                doc_id: "../escape.rs".to_owned(),
+                path: Some("../escape.rs".to_owned()),
+                base_blake3_hex: "0".repeat(64),
+                delta_bytes: b"hello".to_vec(),
+                updated_unix_ms: 1_700_000_000_003,
+            }],
+        };
+        assert!(write_manifest_atomic(&dir, &manifest, HOT_EXIT_MAX_BUFFER_COMPACT_BYTES).is_ok());
+        let mut target = TuiEditorState::new_scratch();
+        assert!(target.restore_hot_exit(&dir, 1_700_000_000).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }
