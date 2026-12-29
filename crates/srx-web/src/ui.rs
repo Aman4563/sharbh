@@ -1230,7 +1230,7 @@ pub fn build_app_css() -> String {
   :root:has(#view-workbench:checked) .ws-tab[for=\"view-workbench\"], :root:has(#view-threads:checked) .ws-tab[for=\"view-threads\"], :root:has(#view-workflows:checked) .ws-tab[for=\"view-workflows\"], :root:has(#view-diff:checked) .ws-tab[for=\"view-diff\"], :root:has(#view-control:checked) .ws-tab[for=\"view-control\"], :root:has(#view-plugins:checked) .ws-tab[for=\"view-plugins\"], :root:has(#view-settings:checked) .ws-tab[for=\"view-settings\"], :root:has(#view-all:checked) .ws-tab[for=\"view-all\"], :root:has(#plan-all:checked) .plan-tab[for=\"plan-all\"], :root:has(#plan-done:checked) .plan-tab[for=\"plan-done\"], :root:has(#plan-todo:checked) .plan-tab[for=\"plan-todo\"], :root:has(#plan-backlog:checked) .plan-tab[for=\"plan-backlog\"], :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"], :root:has(#density-normal:checked) .density-pill[for=\"density-normal\"], :root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"], :root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"], :root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"], :root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"], :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"], :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"], :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"], :root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }\n\
 }\n\
 @media (pointer: coarse) { .btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, .density-pill, .morph-opt, .ws-tab, .file-row, .plan-row, a.badge { min-height: 44px; min-width: 44px; } }\n\
-@media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card { transition: none !important; animation: none !important; } }\n\
+@media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card, .srx-canvas-chrome { transition: none !important; animation: none !important; } }\n\
 .srx-widget { font-size: 0.875rem; min-width: 0; }\n\
 .srx-widget-marker { font-family: var(--font-mono); margin-right: 0.25rem; }\n\
 .srx-widget-muted { color: var(--muted); }\n\
@@ -1242,9 +1242,53 @@ pub fn build_app_css() -> String {
 .srx-widget-status-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; padding: 0.35rem 0.6rem; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); }\n\
 .srx-widget-progress { margin: 0.5rem 0; }\n\
 .srx-widget-progress-head { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; }\n\
-.srx-widget-progress-bar { width: 100%; height: 0.5rem; }\n",
+.srx-widget-progress-bar { width: 100%; height: 0.5rem; }\n\
+.srx-canvas-chrome { position: fixed; top: 0; left: 0; right: 0; opacity: 0; transition: opacity 150ms ease; z-index: 40; }\n\
+.srx-canvas-chrome:hover, .srx-canvas-chrome:focus-within { opacity: 1; }\n\
+details.srx-canvas-disclosure > summary { cursor: pointer; }\n\
+.srx-zone0-capsule { position: relative; opacity: 1 !important; visibility: visible !important; z-index: 9999; padding: 0.5rem 0.75rem; background: var(--panel); border: 1px solid var(--border-hi); border-radius: var(--r-sm); }\n\
+@media (prefers-contrast: more) { .srx-canvas-chrome, .srx-zone0-capsule, .card { border: 1px solid var(--border); } }\n",
     );
     out
+}
+
+/// Resolves the pure-canvas chrome policy for `srx-web` (`0 B` JS, `INV-SURF-02`).
+#[must_use]
+pub const fn resolve_web_chrome_policy(
+    posture: Option<srx_kit::ChromePosture>,
+    from_repo_config: bool,
+    pin_reasons: u8,
+    auto_hc: bool,
+    reduced_motion: bool,
+) -> srx_kit::ResolvedChromePolicy {
+    srx_kit::resolve_chrome_policy(srx_kit::ChromePolicyInput {
+        surface: srx_kit::ChromePolicySurface::Web,
+        requested_posture: posture,
+        from_repo_config,
+        pin_reasons,
+        auto_hc,
+        reduced_motion,
+        accesskit_active: false,
+        tabs_auto_hide: None,
+        status_bar_auto_hide: None,
+    })
+}
+
+/// Renders a top-level `Zone-0` `SafetyCapsule` banner outside hover strips and `<details>`.
+///
+/// Returns an empty string when no `Zone0PinReason` is active.
+#[must_use]
+pub fn render_web_canvas_zone0_banner(
+    policy: &srx_kit::ResolvedChromePolicy,
+    label: &str,
+) -> String {
+    if !policy.zone0_pierced {
+        return String::new();
+    }
+    let safe_label = html_escape(label);
+    format!(
+        r#"<section class="srx-zone0-capsule" role="alert" aria-live="assertive">{safe_label}</section>"#
+    )
 }
 
 /// Builds the `/assets/icons.svg` sprite sheet covering all `55` Trinity, `158` UI, and `100` File icons.

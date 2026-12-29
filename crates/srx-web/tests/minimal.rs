@@ -447,3 +447,52 @@ fn inv_surf_02_delta_strips_workspace_theme_and_density_keys()
     let _ = fs::remove_dir_all(&root);
     Ok(())
 }
+
+#[test]
+fn web_phase4_zero_js_canvas_css_and_top_level_zone0_capsule() {
+    assert!(srx_web::DOCUMENT_CSP.contains("script-src 'none'"));
+
+    let css = build_app_css();
+    assert!(gzip_len(css.as_bytes()) <= MAX_APP_CSS_GZIP_BYTES);
+    assert!(css.contains(".srx-canvas-chrome"));
+    assert!(css.contains(":focus-within"));
+    assert!(css.contains("details.srx-canvas-disclosure > summary"));
+    assert!(css.contains(".srx-zone0-capsule"));
+    assert!(css.contains("@media (prefers-contrast: more)"));
+    assert!(css.contains("prefers-reduced-motion: reduce"));
+
+    let default_policy = srx_web::resolve_web_chrome_policy(None, false, 0, false, false);
+    assert_eq!(
+        default_policy.effective_posture,
+        srx_kit::ChromePosture::Canvas
+    );
+    assert!(srx_web::render_web_canvas_zone0_banner(&default_policy, "ignored").is_empty());
+
+    let repo_rejected = srx_web::resolve_web_chrome_policy(
+        Some(srx_kit::ChromePosture::Pinned),
+        true,
+        0,
+        true,
+        true,
+    );
+    assert!(repo_rejected.repo_override_rejected);
+    assert_eq!(
+        repo_rejected.effective_posture,
+        srx_kit::ChromePosture::Canvas
+    );
+    assert!(repo_rejected.restore_hc_hairlines);
+    assert_eq!(repo_rejected.reveal_duration_ms, 0);
+
+    let pierced = srx_web::resolve_web_chrome_policy(
+        Some(srx_kit::ChromePosture::Canvas),
+        false,
+        srx_kit::Zone0PinReason::SafetyCapsulePending.bit(),
+        false,
+        false,
+    );
+    let html = srx_web::render_web_canvas_zone0_banner(&pierced, "<script>alert(1)</script>");
+    assert!(html.starts_with("<section class=\"srx-zone0-capsule\" role=\"alert\""));
+    assert!(!html.contains("<details"));
+    assert!(!html.contains("<script>"));
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+}

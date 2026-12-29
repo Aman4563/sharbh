@@ -4799,6 +4799,106 @@ const fn theme_display_name(id: srx_icons::theme::ThemeId) -> &'static str {
     }
 }
 
+/// Minimum left-edge OS back-gesture exclusion width on mobile (`design/minimal.md`).
+pub const MOBILE_LEFT_EDGE_OS_EXCLUSION_PT: u16 = 24;
+
+/// Minimum interactive touch target on iOS (`pt`, `density.rs` `touch_floors`).
+pub const MOBILE_IOS_MIN_TOUCH_TARGET_PT: u16 = 44;
+
+/// Minimum interactive touch target on Android (`dp`, `density.rs` `touch_floors`).
+pub const MOBILE_ANDROID_MIN_TOUCH_TARGET_DP: u16 = 48;
+
+/// Pure-data mobile scroll-collapse chrome state preserving frozen `srx_mobile.h` C-ABI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MobileChromeScrollState {
+    pub posture: srx_kit::ChromePosture,
+    pub bars_collapsed: bool,
+    pub pin_reasons: u8,
+}
+
+impl Default for MobileChromeScrollState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MobileChromeScrollState {
+    /// Creates the default pure-canvas mobile state with collapsed bars.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            posture: srx_kit::CANONICAL_SURFACE_DEFAULTS.chrome_posture,
+            bars_collapsed: true,
+            pin_reasons: 0,
+        }
+    }
+
+    /// Updates resting chrome posture and expands bars when leaving `Canvas` or pinned.
+    pub fn set_posture(&mut self, posture: srx_kit::ChromePosture) {
+        self.posture = posture;
+        self.bars_collapsed =
+            matches!(posture, srx_kit::ChromePosture::Canvas) && self.pin_reasons == 0;
+    }
+
+    /// Updates active `Zone-0` pin reason flags; pinned state always expands bars.
+    pub fn set_pin_reasons(&mut self, pin_reasons: u8) {
+        self.pin_reasons = pin_reasons;
+        if pin_reasons != 0 {
+            self.bars_collapsed = false;
+        }
+    }
+
+    /// Applies a vertical scroll delta (`> 0` collapses on downward scroll, `< 0` reveals).
+    ///
+    /// Active `Zone-0` pin reasons prevent collapse unconditionally.
+    pub fn on_scroll_delta(&mut self, delta_y_pt: i32) -> bool {
+        if self.pin_reasons != 0 {
+            self.bars_collapsed = false;
+        } else if matches!(self.posture, srx_kit::ChromePosture::Canvas) {
+            if delta_y_pt > 0 {
+                self.bars_collapsed = true;
+            } else if delta_y_pt < 0 {
+                self.bars_collapsed = false;
+            }
+        } else {
+            self.bars_collapsed = false;
+        }
+        self.bars_collapsed
+    }
+
+    /// Rejects reveal drags starting inside the `24 pt` left-edge OS back-swipe exclusion band.
+    #[must_use]
+    pub const fn accepts_reveal_drag_at_x_pt(x_pt: u16) -> bool {
+        x_pt >= MOBILE_LEFT_EDGE_OS_EXCLUSION_PT
+    }
+
+    /// Resolves the effective pure-canvas chrome policy for this mobile or TV surface.
+    #[must_use]
+    pub const fn resolved_policy(
+        &self,
+        is_tv: bool,
+        auto_hc: bool,
+        reduced_motion: bool,
+    ) -> srx_kit::ResolvedChromePolicy {
+        let surface = if is_tv {
+            srx_kit::ChromePolicySurface::TvKiosk
+        } else {
+            srx_kit::ChromePolicySurface::Mobile
+        };
+        srx_kit::resolve_chrome_policy(srx_kit::ChromePolicyInput {
+            surface,
+            requested_posture: Some(self.posture),
+            from_repo_config: false,
+            pin_reasons: self.pin_reasons,
+            auto_hc,
+            reduced_motion,
+            accesskit_active: false,
+            tabs_auto_hide: None,
+            status_bar_auto_hide: None,
+        })
+    }
+}
+
 /// Single-source appearance state backing the frozen ABI-v1 appearance bridge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MobileAppearanceState {
@@ -4818,6 +4918,32 @@ impl Default for MobileAppearanceState {
 }
 
 impl MobileAppearanceState {
+    /// Resolves the pure-canvas chrome policy for this mobile or TV surface.
+    #[must_use]
+    pub const fn chrome_policy(
+        &self,
+        pin_reasons: u8,
+        auto_hc: bool,
+        reduced_motion: bool,
+    ) -> srx_kit::ResolvedChromePolicy {
+        let surface = if matches!(self.surface_kind, SurfaceKind::TvKiosk) {
+            srx_kit::ChromePolicySurface::TvKiosk
+        } else {
+            srx_kit::ChromePolicySurface::Mobile
+        };
+        srx_kit::resolve_chrome_policy(srx_kit::ChromePolicyInput {
+            surface,
+            requested_posture: Some(srx_kit::CANONICAL_SURFACE_DEFAULTS.chrome_posture),
+            from_repo_config: false,
+            pin_reasons,
+            auto_hc,
+            reduced_motion,
+            accesskit_active: false,
+            tabs_auto_hide: None,
+            status_bar_auto_hide: None,
+        })
+    }
+
     /// Projects appearance palette swatches onto a [`crate::widgets::MobileColorSwatchPickerView`].
     #[must_use]
     pub fn color_swatch_picker_widget(

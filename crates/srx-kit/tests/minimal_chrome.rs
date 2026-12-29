@@ -276,3 +276,25 @@ gestures_enabled = \"false\u{200B}\"
         Some(ChromePosture::Quiet)
     );
 }
+
+#[test]
+fn tv_sanitized_view_enforces_borderless_tiles_and_safe_area_zone0_banner() {
+    let healthy = srx_kit::TvSanitizedView::new("Build Wallboard", "OK", 5, 10, None);
+    assert!(healthy.has_borderless_tiles(false));
+    assert!(!healthy.has_borderless_tiles(true));
+    assert!(!healthy.has_zone0_safe_area_banner());
+    let policy = healthy.chrome_policy(false);
+    assert_eq!(policy.override_reason, ChromePolicyOverride::TvKioskLock);
+    assert_eq!(policy.reveal_duration_ms, 0);
+    assert!(healthy.authorize_mutation().is_err());
+
+    let stale = srx_kit::TvSanitizedView::new("Build Wallboard", "OK", 5, 90, None);
+    assert!(stale.stale);
+    assert!(stale.has_zone0_safe_area_banner());
+    let stale_policy = stale.chrome_policy(false);
+    assert!(stale_policy.zone0_pierced);
+    assert_eq!(
+        stale_policy.override_reason,
+        ChromePolicyOverride::TvKioskLock
+    );
+}

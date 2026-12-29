@@ -559,6 +559,41 @@ impl TvSanitizedView {
     pub fn authorize_mutation(&self) -> Result<(), SurfaceError> {
         Err(SurfaceError::TvKioskReadOnly)
     }
+
+    /// Resolves the read-only `TvKiosk` chrome policy (`INV-SURF-10`, `INV-SURF-11`).
+    #[must_use]
+    pub const fn chrome_policy(&self, auto_hc: bool) -> crate::density::ResolvedChromePolicy {
+        let mut pin_reasons = 0u8;
+        if self.stale {
+            pin_reasons |= crate::density::Zone0PinReason::OfflineError.bit();
+        }
+        if self.step_up_challenge.is_some() {
+            pin_reasons |= crate::density::Zone0PinReason::SafetyCapsulePending.bit();
+        }
+        crate::density::resolve_chrome_policy(crate::density::ChromePolicyInput {
+            surface: crate::density::ChromePolicySurface::TvKiosk,
+            requested_posture: Some(crate::density::ChromePosture::Canvas),
+            from_repo_config: false,
+            pin_reasons,
+            auto_hc,
+            reduced_motion: true,
+            accesskit_active: false,
+            tabs_auto_hide: None,
+            status_bar_auto_hide: None,
+        })
+    }
+
+    /// Returns `true` when resting TV tiles render without decorative outer borders.
+    #[must_use]
+    pub const fn has_borderless_tiles(&self, auto_hc: bool) -> bool {
+        self.chrome_policy(auto_hc).mask.hide_outer_borders
+    }
+
+    /// Returns `true` when a read-only `Zone-0` banner (`STALE` or step-up) must appear inside `SafeViewportRect`.
+    #[must_use]
+    pub const fn has_zone0_safe_area_banner(&self) -> bool {
+        self.stale || self.step_up_challenge.is_some()
+    }
 }
 
 /// Read-only TV enrollment screen distinct from Action Step-Up QR prompts (`INV-SURF-10`).
