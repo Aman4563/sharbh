@@ -2243,6 +2243,14 @@ impl EditorDocument {
         popped
     }
 
+    /// Computes line, word, character, and byte counts for the selection(s) or full document.
+    pub fn word_count_stats(&mut self) -> Result<srx_editor::TextStats, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.cursors
+            .compute_text_stats(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,

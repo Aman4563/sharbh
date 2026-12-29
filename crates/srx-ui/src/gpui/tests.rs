@@ -12085,3 +12085,89 @@ fn gpui_sublime_wave5u_shuffle_word_brackets_codecs_and_kiosk()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn gpui_sublime_wave5v_cases_json_word_count_and_core_dispatch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5v-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/case.txt"), "httpServer")?;
+    std::fs::write(dir.join("src/json.txt"), "hi \"q\"\n")?;
+    std::fs::write(dir.join("src/wc.txt"), "one two\nthree four")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/case.txt")?;
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(
+        view.execute_palette_action("editor: screaming snake case")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "HTTP_SERVER");
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(view.execute_palette_action("editor: dot case").is_ok());
+    assert_eq!(active_text(&view), "http.server");
+
+    view.open_workspace_file("src/json.txt")?;
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(view.execute_palette_action("editor: json escape").is_ok());
+    assert_eq!(active_text(&view), "hi \\\"q\\\"\\n");
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(view.execute_palette_action("editor: json unescape").is_ok());
+    assert_eq!(active_text(&view), "hi \"q\"\n");
+
+    view.open_workspace_file("src/wc.txt")?;
+    assert!(view.execute_palette_action("editor: word count").is_ok());
+    assert_eq!(
+        view.status_message,
+        "Document: 4 words, 18 chars, 2 lines, 18 bytes"
+    );
+
+    assert!(view.dispatch_sublime_command_id("editor.add_cursor_below")?);
+    assert!(view.dispatch_sublime_command_id("editor.collapse_cursors")?);
+    assert!(view.dispatch_sublime_command_id("editor.clear_bookmarks")?);
+    assert!(view.dispatch_sublime_command_id("editor.insert_line_after")?);
+    assert!(view.dispatch_sublime_command_id("editor.undo")?);
+    assert!(view.dispatch_sublime_command_id("editor.redo")?);
+    assert!(view.dispatch_sublime_command_id("editor.word_count")?);
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/wc.txt")?;
+    assert_eq!(kiosk.word_count_active_doc()?.words, 4);
+    assert_eq!(
+        kiosk.transform_text_codec(srx_editor::TextCodecOp::JsonEscape),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.transform_case(srx_editor::CaseTransform::ScreamingSnake),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -114,6 +114,8 @@ pub const CMD_POP_LAST_CURSOR: u32 = 62;
 pub const CMD_TEXT_CODEC: u32 = 63;
 pub const CMD_EXPAND_SELECTION_TO_WORD: u32 = 64;
 pub const CMD_EXPAND_SELECTION_TO_BRACKETS: u32 = 65;
+pub const CMD_CLEAR_BOOKMARKS: u32 = 66;
+pub const CMD_WORD_COUNT: u32 = 67;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1375,6 +1377,8 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     5 => CaseTransform::Camel,
                     6 => CaseTransform::Pascal,
                     7 => CaseTransform::Kebab,
+                    8 => CaseTransform::ScreamingSnake,
+                    9 => CaseTransform::Dot,
                     _ => CaseTransform::Swap,
                 };
                 island
@@ -1659,6 +1663,8 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     3 => TextCodecOp::UrlDecode,
                     4 => TextCodecOp::HtmlEncode,
                     5 => TextCodecOp::HtmlDecode,
+                    6 => TextCodecOp::JsonEscape,
+                    7 => TextCodecOp::JsonUnescape,
                     _ => return RC_OUT_OF_RANGE,
                 };
                 island
@@ -1682,6 +1688,14 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     host.last_count = u32::from(b);
                     None
                 })
+                .map_err(|e| e.to_string()),
+            CMD_CLEAR_BOOKMARKS => {
+                host.last_count = u32::try_from(island.clear_bookmarks()).unwrap_or(u32::MAX);
+                Ok(None)
+            }
+            CMD_WORD_COUNT => island
+                .word_count()
+                .map(|s| Some(s.format_summary()))
                 .map_err(|e| e.to_string()),
             _ => return RC_OUT_OF_RANGE,
         };
@@ -2410,6 +2424,24 @@ mod tests {
             srx_web_editor_exec_command(CMD_EXPAND_SELECTION_TO_BRACKETS, 0),
             RC_OK
         );
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5v_wasm_abi_cases_json_clear_bookmarks_and_word_count() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let init = b"v.txthttpServer \"q\"";
+        assert_eq!(wasm_abi_write_input(init), RC_OK);
+        assert_eq!(srx_web_editor_open(5, (init.len() - 5) as u32), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SELECT_ALL, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_TRANSFORM_CASE, 8), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_TRANSFORM_CASE, 9), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, 6), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, 7), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_CLEAR_BOOKMARKS, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_WORD_COUNT, 0), RC_OK);
+        assert!(srx_web_editor_last_count() > 0);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

@@ -639,6 +639,8 @@ impl SharbhDesktopView {
             srx_editor::CaseTransform::Camel => "Converted to camelCase.".to_owned(),
             srx_editor::CaseTransform::Pascal => "Converted to PascalCase.".to_owned(),
             srx_editor::CaseTransform::Kebab => "Converted to kebab-case.".to_owned(),
+            srx_editor::CaseTransform::ScreamingSnake => "Converted to CONSTANT_CASE.".to_owned(),
+            srx_editor::CaseTransform::Dot => "Converted to dot.case.".to_owned(),
         };
         Ok(())
     }
@@ -1436,6 +1438,62 @@ impl SharbhDesktopView {
             }
             "editor.html_decode" => {
                 let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlDecode)?;
+                Ok(true)
+            }
+            "editor.clear_bookmarks" => {
+                self.clear_bookmarks()?;
+                Ok(true)
+            }
+            "editor.select_all" => {
+                let _ = self.select_all_in_active_doc();
+                Ok(true)
+            }
+            "editor.collapse_cursors" => {
+                let _ = self.collapse_cursors_to_primary();
+                Ok(true)
+            }
+            "editor.add_cursor_above" => {
+                let _ = self.add_cursor_vertical(true)?;
+                Ok(true)
+            }
+            "editor.add_cursor_below" => {
+                let _ = self.add_cursor_vertical(false)?;
+                Ok(true)
+            }
+            "editor.insert_line_after" => {
+                self.insert_line(false)?;
+                Ok(true)
+            }
+            "editor.insert_line_before" => {
+                self.insert_line(true)?;
+                Ok(true)
+            }
+            "editor.undo" => {
+                self.execute_palette_action("editor: undo")?;
+                Ok(true)
+            }
+            "editor.redo" => {
+                self.execute_palette_action("editor: redo")?;
+                Ok(true)
+            }
+            "editor.screaming_snake_case" => {
+                self.transform_case(srx_editor::CaseTransform::ScreamingSnake)?;
+                Ok(true)
+            }
+            "editor.dot_case" => {
+                self.transform_case(srx_editor::CaseTransform::Dot)?;
+                Ok(true)
+            }
+            "editor.json_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonEscape)?;
+                Ok(true)
+            }
+            "editor.json_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonUnescape)?;
+                Ok(true)
+            }
+            "editor.word_count" => {
+                let _ = self.word_count_active_doc()?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4140,6 +4198,8 @@ impl SharbhDesktopView {
                 srx_editor::TextCodecOp::UrlDecode => "URL decoded selection.",
                 srx_editor::TextCodecOp::HtmlEncode => "HTML encoded selection.",
                 srx_editor::TextCodecOp::HtmlDecode => "HTML decoded selection.",
+                srx_editor::TextCodecOp::JsonEscape => "JSON escaped selection.",
+                srx_editor::TextCodecOp::JsonUnescape => "JSON unescaped selection.",
             }
             .to_owned()
         } else {
@@ -4198,6 +4258,44 @@ impl SharbhDesktopView {
             "Only one cursor active.".to_owned()
         };
         popped
+    }
+
+    /// Selects the entire active document buffer.
+    pub fn select_all_in_active_doc(&mut self) -> bool {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return false;
+        };
+        doc.select_all();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Selected all text.".to_owned();
+        true
+    }
+
+    /// Collapses multiple selections down to the primary cursor.
+    pub fn collapse_cursors_to_primary(&mut self) -> bool {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return false;
+        };
+        let collapsed = doc.collapse_selections_to_primary();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if collapsed {
+            "Collapsed to single selection.".to_owned()
+        } else {
+            "Single selection active.".to_owned()
+        };
+        collapsed
+    }
+
+    /// Computes and reports word/character/line/byte counts for the active document (read-only).
+    pub fn word_count_active_doc(&mut self) -> Result<srx_editor::TextStats, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let stats = doc.word_count_stats()?;
+        self.status_message = stats.format_summary();
+        Ok(stats)
     }
 
     /// Copies the active document's basename into clipboard history after secret scan.

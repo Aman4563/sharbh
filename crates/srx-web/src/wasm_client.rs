@@ -10,7 +10,7 @@ use srx_editor::{
     ByteOffset, CaseTransform, CompoundGotoQuery, CopyCutPayload, CursorSelection, EditorSession,
     FindError, FoldIndex, IndentationStyle, LineEnding, LinePermuteOp, MAX_MULTI_CURSOR_LIMIT,
     MAX_REPLACE_EXPANDED_COMPACT_BYTES, MAX_UNDO_BYTES, MultiCursorState, RopeBuffer,
-    SnippetContext, TextBuffer, TextCodecOp, TextEdit, build_convert_indentation_edits,
+    SnippetContext, TextBuffer, TextCodecOp, TextEdit, TextStats, build_convert_indentation_edits,
     build_ensure_final_newline_edit, build_regex_replace_edits,
     build_trim_trailing_whitespace_edits, comment_prefix_for_path, detect_indentation,
     expand_snippet, find_regex_in_buffer, permute_lines_edits,
@@ -1132,6 +1132,21 @@ impl WebEditorIsland {
         let count = state.selections.len();
         self.session.cursors = state;
         count
+    }
+
+    /// Clears all bookmark anchors and returns how many were removed.
+    pub fn clear_bookmarks(&mut self) -> usize {
+        let count = self.session.bookmarks.list().len();
+        self.session.bookmarks.clear();
+        count
+    }
+
+    /// Computes line, word, character, and byte counts for the selection(s) or full document.
+    pub fn word_count(&self) -> Result<TextStats, WebError> {
+        self.session
+            .cursors
+            .compute_text_stats(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
     }
 
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
@@ -2445,6 +2460,29 @@ mod issue_1291_tests {
         assert!(ed.transform_text_codec(TextCodecOp::Base64Decode)?);
         assert_eq!(ed.text(), "foo (hello_world) bar");
         assert!(ed.expand_selection_to_brackets()?);
+        Ok(())
+    }
+
+    #[test]
+    fn wave5v_web_editor_island_cases_json_bookmarks_and_word_count() -> Result<(), WebError> {
+        let mut ed = WebEditorIsland::open_text("w.txt", "httpServer");
+        ed.select_all();
+        ed.transform_case(CaseTransform::ScreamingSnake)?;
+        assert_eq!(ed.text(), "HTTP_SERVER");
+        ed.select_all();
+        ed.transform_case(CaseTransform::Dot)?;
+        assert_eq!(ed.text(), "http.server");
+        let stats = ed.word_count()?;
+        assert_eq!(stats.words, 1);
+        assert!(ed.clear_bookmarks() == 0);
+
+        let mut j = WebEditorIsland::open_text("j.txt", "a\"b\n");
+        j.select_all();
+        assert!(j.transform_text_codec(TextCodecOp::JsonEscape)?);
+        assert_eq!(j.text(), "a\\\"b\\n");
+        j.select_all();
+        assert!(j.transform_text_codec(TextCodecOp::JsonUnescape)?);
+        assert_eq!(j.text(), "a\"b\n");
         Ok(())
     }
 }

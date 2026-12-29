@@ -381,6 +381,17 @@ impl SharbhDesktopView {
             ("Editor: URL Decode", "Sublime", "code"),
             ("Editor: HTML Encode", "Sublime", "code"),
             ("Editor: HTML Decode", "Sublime", "code"),
+            ("Editor: Select All", "Sublime", "code"),
+            (
+                "Editor: Single Selection (Collapse Cursors)",
+                "Sublime",
+                "minus",
+            ),
+            ("Editor: Convert to CONSTANT_CASE", "Sublime", "code"),
+            ("Editor: Convert to dot.case", "Sublime", "code"),
+            ("Editor: JSON Escape", "Sublime", "code"),
+            ("Editor: JSON Unescape", "Sublime", "code"),
+            ("Editor: Word Count", "Sublime", "file"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1489,6 +1500,34 @@ impl SharbhDesktopView {
             }
             "Editor: HTML Decode" => {
                 let res = self.execute_palette_action("editor: html decode");
+                self.apply_action_status(res);
+            }
+            "Editor: Select All" => {
+                let res = self.execute_palette_action("editor: select all");
+                self.apply_action_status(res);
+            }
+            "Editor: Single Selection (Collapse Cursors)" => {
+                let res = self.execute_palette_action("editor: single selection");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to CONSTANT_CASE" => {
+                let res = self.execute_palette_action("editor: screaming snake case");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to dot.case" => {
+                let res = self.execute_palette_action("editor: dot case");
+                self.apply_action_status(res);
+            }
+            "Editor: JSON Escape" => {
+                let res = self.execute_palette_action("editor: json escape");
+                self.apply_action_status(res);
+            }
+            "Editor: JSON Unescape" => {
+                let res = self.execute_palette_action("editor: json unescape");
+                self.apply_action_status(res);
+            }
+            "Editor: Word Count" => {
+                let res = self.execute_palette_action("editor: word count");
                 self.apply_action_status(res);
             }
             "Editor: Convert to snake_case" => {
@@ -2951,6 +2990,27 @@ impl SharbhDesktopView {
             }
             "editor: html decode" => {
                 let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlDecode)?;
+            }
+            "editor: select all" => {
+                let _ = self.select_all_in_active_doc();
+            }
+            "editor: single selection" => {
+                let _ = self.collapse_cursors_to_primary();
+            }
+            "editor: screaming snake case" => {
+                self.transform_case(srx_editor::CaseTransform::ScreamingSnake)?;
+            }
+            "editor: dot case" => {
+                self.transform_case(srx_editor::CaseTransform::Dot)?;
+            }
+            "editor: json escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonEscape)?;
+            }
+            "editor: json unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonUnescape)?;
+            }
+            "editor: word count" => {
+                let _ = self.word_count_active_doc()?;
             }
             "editor: snake case" => {
                 self.transform_case(srx_editor::CaseTransform::Snake)?;

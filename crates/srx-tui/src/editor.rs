@@ -1185,6 +1185,24 @@ impl TuiEditorState {
         popped
     }
 
+    /// Computes line, word, character, and byte counts for the selection(s) or full document.
+    pub fn word_count(&mut self) -> Result<srx_editor::TextStats, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Word count unavailable in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let stats = self
+            .session
+            .cursors
+            .compute_text_stats(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.status_message = stats.format_summary();
+        Ok(stats)
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -2683,6 +2701,48 @@ impl TuiEditorState {
             "editor.pop_last_cursor" => {
                 let _ = self.pop_last_cursor();
             }
+            "editor.clear_bookmarks" => {
+                self.clear_bookmarks();
+            }
+            "editor.select_all" => {
+                self.select_all();
+            }
+            "editor.collapse_cursors" => {
+                let _ = self.collapse_selections_to_primary();
+            }
+            "editor.add_cursor_above" => {
+                let _ = self.add_cursor_vertical(true);
+            }
+            "editor.add_cursor_below" => {
+                let _ = self.add_cursor_vertical(false);
+            }
+            "editor.insert_line_after" => {
+                self.insert_line(false)?;
+            }
+            "editor.insert_line_before" => {
+                self.insert_line(true)?;
+            }
+            "editor.undo" => {
+                let _ = self.undo()?;
+            }
+            "editor.redo" => {
+                let _ = self.redo()?;
+            }
+            "editor.screaming_snake_case" => {
+                self.transform_case(srx_editor::CaseTransform::ScreamingSnake)?;
+            }
+            "editor.dot_case" => {
+                self.transform_case(srx_editor::CaseTransform::Dot)?;
+            }
+            "editor.json_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonEscape)?;
+            }
+            "editor.json_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonUnescape)?;
+            }
+            "editor.word_count" => {
+                let _ = self.word_count()?;
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -3734,6 +3794,59 @@ ensure_newline_at_eof_on_save = true
         assert_eq!(html.text(), "&lt;a&amp;b&gt;");
         assert!(html.transform_text_codec(srx_editor::TextCodecOp::HtmlDecode)?);
         assert_eq!(html.text(), "<a&b>");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5v_cases_json_word_count_and_core_dispatch() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("w.txt", "httpServer");
+        let km = r#"[
+            {"keys":["alt+c"],"command":"convert_case_screaming_snake"},
+            {"keys":["alt+d"],"command":"convert_case_dot"},
+            {"keys":["alt+w"],"command":"word_count"},
+            {"keys":["alt+j"],"command":"json_escape"},
+            {"keys":["alt+u"],"command":"json_unescape"},
+            {"keys":["alt+s"],"command":"select_all"}
+        ]"#;
+        let _ = ed.import_sublime_keymap(km)?;
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+s")?,
+            Some("editor.select_all".to_owned())
+        );
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+c")?,
+            Some("editor.screaming_snake_case".to_owned())
+        );
+        assert_eq!(ed.text(), "HTTP_SERVER");
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+s")?,
+            Some("editor.select_all".to_owned())
+        );
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+d")?,
+            Some("editor.dot_case".to_owned())
+        );
+        assert_eq!(ed.text(), "http.server");
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+w")?,
+            Some("editor.word_count".to_owned())
+        );
+        assert!(ed.status_message.contains("1 words"));
+
+        let mut je = TuiEditorState::open_text("j.txt", "a\"b\n");
+        let _ = je.import_sublime_keymap(km)?;
+        je.select_all();
+        assert_eq!(
+            je.dispatch_imported_sublime_chord("alt+j")?,
+            Some("editor.json_escape".to_owned())
+        );
+        assert_eq!(je.text(), "a\\\"b\\n");
+        je.select_all();
+        assert_eq!(
+            je.dispatch_imported_sublime_chord("alt+u")?,
+            Some("editor.json_unescape".to_owned())
+        );
+        assert_eq!(je.text(), "a\"b\n");
         Ok(())
     }
 }
