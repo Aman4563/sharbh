@@ -44,6 +44,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [font.md](./font.md) | First-party clean-room `Apache-2.0` Nerd Font suite (`Normal`, `Mono`, `Symbols`, patcher, `PUA`) and 6-framework analysis. |
 | [icons.md](./icons.md) | First-party clean-room `Apache-2.0` icon system (`0.25 px` vector IR, `734` icons, BiDi-safe `FileIconResolver`, mobile export). |
 | [portal.md](./portal.md) | Three-surface web platform design (`tantrh.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`). |
+| [websites.md](./websites.md) | (Draft) Five-website polish, parity, and zero-JS overhaul (`sharbh.dev`, `prangri.dev`, `shulni.dev`, `mandrh.dev`, `tantrh.com`): literal `0 B` JS Tier-1 routes (`script-src 'none'`), byte-identical SHA-256-locked `widgets.css` (`~45%` tighter padding, pill geometry), `800px` hero fold cut, immutable SHA-256 CSS filenames, Light-mode contrast fix, and canonical `site-parity.yaml`. |
 | [pillars.md](./pillars.md) | Sharbh Trika and Mandrh `VERSION 0.0.1` public-pillars design (Track 0 P0 trust and isolation patch, dual-host two-tier CSP parity, Track 1 complete, Mandrh inclusion on `mandrh.dev`, live visual QA, and pure-Rust TLS deploy client). |
 | [settings.md](./settings.md) | Cross-ADE settings, precedence, fail-closed defaults, and keybindings matrix. |
 | [journeys.md](./journeys.md) | End-to-end developer workflow and journey analysis. |
