@@ -1049,6 +1049,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Adds remove_dir_all_nofollow and rustix fchmod/unlinkat/renameat (752ed78b1), unifies ADR-0034 Unicode guards onto srx_proto across 7 modules (e4ffe598d), eliminates MCP TOCTOU and Seatbelt Room A bypasses (3cfe366dc, 216d4e906, 31b3507f5), enforces sigstore: and manifest_jcs_sha256 revocations with positive TUF CRL expiry (784053fc3, 8548290e8), hardens Apple Morph/Keychain/Enclave/TV bounds (3544f20d0, c830403a3), and enforces fail-closed ACP browser validation (932d8984e).",
         local_cmd: "cargo test -p srx-sys --lib",
     },
+    Act1ProofAnchor {
+        title: "Cyber Dig (104-Game / 104-Kata Quartet Parity) & Mandrh K26-K27 Submodule Sync",
+        commit_ref: "dde3c1d4f",
+        anchor_rel: "learn/katas/26-strata-depth-score/solution/main.rs",
+        boundary: "Adds Cyber Dig 3D subterranean tunneler and Kata 26 (26-strata-depth-score) completing 104-game and 104-kata quartet parity with Forge Dig (fa32f5505), Prism Dig (77536c3b9), and Summit Dig (fb351badf), and syncs Mandrh submodule to K26 4 KiB L3 SMMUv3 DMA isolation (4aca0c657) and K27 SMMUv3 EVENTQ IRQ preemption (e03f7ed94).",
+        local_cmd: "cargo test -p srx-flagship --lib",
+    },
+    Act1ProofAnchor {
+        title: "Live QOI and PNG Viewport Frames on 0 B JS /browser",
+        commit_ref: "bcbac26ae",
+        anchor_rel: "crates/srx-web/src/viewport.rs",
+        boundary: "Renders live QOI and PNG viewport frames over srxd and srx-proto directly onto the 0 B JS /browser surface (bcbac26ae).",
+        local_cmd: "cargo test -p srx-web --lib",
+    },
+    Act1ProofAnchor {
+        title: "CMD_SDLC_* RPC Handlers, Item 14 Convergence Suites, & M0 Five-Site Baseline",
+        commit_ref: "2d90a04c5",
+        anchor_rel: "crates/srxd/src/lib.rs",
+        boundary: "Wires CMD_SDLC_* RPC handlers and adds Item 14 convergence test suites (2d90a04c5), records M0 five-site baseline in design/websites.md (c5a4fa89a), and closes verified rscode-w6, remote, cluster, telemetry, voice, and computer tasks (2c883a900).",
+        local_cmd: "cargo test -p srxd --lib",
+    },
+    Act1ProofAnchor {
+        title: "SRX-ASSURE-07 Wasm Section-8 Guard, Trinity Optical Unicode, & QuickOpen Perf",
+        commit_ref: "6d0b72186",
+        anchor_rel: "crates/srx-wasm/src/main.rs",
+        boundary: "Asserts SRX-ASSURE-07 rejects disallowed Wasm section 8 in self-test (6d0b72186), aligns optical SyncFrontier TOML Unicode guard with Trinity set (c8a0c8c71), rejects leading-dash peer_short_fingerprint in pair_daemon_proximity (54aebe373), hardens stale-socket CLOEXEC test (c2b5dd81e), and eliminates redundant ASCII scans in QuickOpenPathArena::rank_top_k (ed42d7fcb).",
+        local_cmd: "cargo test -p srx-wasm --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1095,7 +1123,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 148);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 152);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1263,6 +1291,12 @@ mod tests {
             "Wave 5R",
             "remove_dir_all_nofollow",
             "TUF CRL",
+            "Cyber Dig",
+            "K27",
+            "QOI and PNG",
+            "CMD_SDLC_",
+            "SRX-ASSURE-07",
+            "QuickOpenPathArena",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
