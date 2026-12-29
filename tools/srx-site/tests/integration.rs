@@ -901,6 +901,8 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     assert!(!web_home.contains("type=\"image/svg+xml\""));
     assert!(!css.contains("hero-grid-dark.svg"));
     assert!(!css.contains("hero-grid-light.svg"));
+    assert!(!web_out.join("assets/brand/hero-grid-dark.svg").exists());
+    assert!(!web_out.join("assets/brand/hero-grid-light.svg").exists());
     assert!(web_out.join("llms.txt").is_file());
     let llms_txt = fs::read_to_string(web_out.join("llms.txt"))
         .unwrap_or_else(|e| panic!("read llms.txt failed: {e}"));
