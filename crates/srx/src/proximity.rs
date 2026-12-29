@@ -233,18 +233,50 @@ pub fn parse_ttl_secs(raw: &str) -> Result<u64, String> {
     Ok(secs)
 }
 
+fn is_windows_reserved_stem(id: &str) -> bool {
+    let stem = id.split('.').next().unwrap_or(id);
+    let lower = stem.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "con"
+            | "prn"
+            | "aux"
+            | "nul"
+            | "com1"
+            | "com2"
+            | "com3"
+            | "com4"
+            | "com5"
+            | "com6"
+            | "com7"
+            | "com8"
+            | "com9"
+            | "lpt1"
+            | "lpt2"
+            | "lpt3"
+            | "lpt4"
+            | "lpt5"
+            | "lpt6"
+            | "lpt7"
+            | "lpt8"
+            | "lpt9"
+    )
+}
+
 fn validate_change_id(raw: &str) -> Result<(), String> {
     if raw.is_empty()
         || raw.len() > 64
+        || raw.starts_with('-')
         || raw.starts_with('.')
         || raw.ends_with('.')
         || raw.contains("..")
+        || is_windows_reserved_stem(raw)
         || !raw
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     {
         return Err(
-            "invalid --change identifier (expected 1..=64 ASCII [A-Za-z0-9._-] without leading/trailing '.' or '..')"
+            "invalid --change identifier (expected 1..=64 ASCII [A-Za-z0-9._-] without leading '-', leading/trailing '.', '..', or reserved device names)"
                 .to_owned(),
         );
     }
@@ -372,7 +404,12 @@ fn append_audit(state_dir: &Path, event: &str, bytes: u64, now: i64) {
 }
 
 fn remaining_ttl(state: &PersistedProximityState, now: i64) -> u64 {
-    if !state.active {
+    if !state.active
+        || now <= 0
+        || state.started_unix_ns <= 0
+        || state.ttl_secs == 0
+        || state.ttl_secs > PROXIMITY_MAX_TTL_SECS
+    {
         return 0;
     }
     let elapsed_secs = now.saturating_sub(state.started_unix_ns).max(0) as u64 / 1_000_000_000;
@@ -490,17 +527,46 @@ struct DaemonPairRespDto {
 
 impl From<DaemonStatusDto> for StatusView {
     fn from(dto: DaemonStatusDto) -> Self {
+        let valid_active = dto.active
+            && dto.posture == ProximityPosture::PairedTeamDtn
+            && dto.remaining_ttl_secs > 0;
+        if !valid_active {
+            return Self {
+                active: false,
+                posture: ProximityPosture::Disabled,
+                session_id: None,
+                remaining_ttl_secs: 0,
+                paired_peers: 0,
+                queued_payloads: dto.queued_payloads,
+                queued_bytes: dto.queued_bytes,
+                transport_mode: None,
+                spool_queued: 0,
+                spool_control: 0,
+                spool_bulk: 0,
+                spool_tombstones: 0,
+                dtn_telemetry_wire_hex: "00".repeat(srx_kit::DTN_TELEMETRY_WIRE_BYTES),
+                badge: None,
+                disclosure: dto.disclosure,
+            };
+        }
         let dtn_telemetry_wire_hex = encode_status_dtn_telemetry_hex(
-            dto.active,
+            true,
             dto.transport_mode.as_deref(),
             dto.spool_queued,
             dto.spool_control,
             dto.spool_bulk,
             dto.spool_tombstones,
         );
+        let badge = dto.badge.and_then(|raw| {
+            let cleaned: String = srx_kit::sanitize_lane_b_display(&raw)
+                .chars()
+                .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
+                .collect();
+            (!cleaned.is_empty()).then_some(cleaned)
+        });
         Self {
-            active: dto.active,
-            posture: dto.posture,
+            active: true,
+            posture: ProximityPosture::PairedTeamDtn,
             session_id: dto.session_id,
             remaining_ttl_secs: dto.remaining_ttl_secs,
             paired_peers: 0,
@@ -512,7 +578,7 @@ impl From<DaemonStatusDto> for StatusView {
             spool_bulk: dto.spool_bulk,
             spool_tombstones: dto.spool_tombstones,
             dtn_telemetry_wire_hex,
-            badge: dto.badge,
+            badge,
             disclosure: dto.disclosure,
         }
     }
@@ -917,6 +983,12 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
                     }
                 };
             }
+            if let Some(ts) = now_unix_ns
+                && ts <= 0
+            {
+                eprintln!("error: --now-unix-ns must be positive");
+                return ExitCode::FAILURE;
+            }
             let now = now_unix_ns.unwrap_or_else(now_ns);
             let mut state = match load_state(&state_path) {
                 Ok(s) => s,
@@ -950,6 +1022,8 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
             }
             if label.is_empty()
                 || label.len() > 64
+                || label != label.trim()
+                || label.starts_with('-')
                 || label.chars().any(crate::audit::is_unsafe_path_char)
             {
                 eprintln!("error: --label must be 1..=64 printable chars");
@@ -1463,5 +1537,104 @@ mod daemon_rpc_tests {
             "0205000000020000000300000001000000"
         );
         Ok(())
+    }
+
+    #[test]
+    fn hardens_reserved_change_ids_clock_ttl_status_arg_and_daemon_dto() {
+        for bad in ["-flag", "CON", "nul.txt", "COM1", "lpt9.diff"] {
+            assert!(
+                validate_change_id(bad).is_err(),
+                "expected rejection for change_id {bad:?}"
+            );
+        }
+        assert!(validate_change_id("chg-123.ok").is_ok());
+
+        let valid_state = PersistedProximityState {
+            active: true,
+            session_id: Some("sess-clk".to_owned()),
+            started_unix_ns: 1_000_000_000,
+            ttl_secs: 300,
+            paired_peers: Vec::new(),
+            queued_items: Vec::new(),
+        };
+        assert_eq!(remaining_ttl(&valid_state, 0), 0);
+        assert_eq!(remaining_ttl(&valid_state, -5), 0);
+        assert_eq!(
+            remaining_ttl(
+                &PersistedProximityState {
+                    started_unix_ns: 0,
+                    ..valid_state.clone()
+                },
+                2_000_000_000
+            ),
+            0
+        );
+        assert_eq!(
+            remaining_ttl(
+                &PersistedProximityState {
+                    ttl_secs: 0,
+                    ..valid_state.clone()
+                },
+                2_000_000_000
+            ),
+            0
+        );
+        assert_eq!(
+            remaining_ttl(
+                &PersistedProximityState {
+                    ttl_secs: PROXIMITY_MAX_TTL_SECS + 1,
+                    ..valid_state
+                },
+                2_000_000_000
+            ),
+            0
+        );
+
+        let zero_ttl_dto = DaemonStatusDto {
+            active: true,
+            posture: ProximityPosture::PairedTeamDtn,
+            session_id: Some("s".to_owned()),
+            remaining_ttl_secs: 0,
+            queued_payloads: 1,
+            queued_bytes: 16,
+            transport_mode: Some("l2cap_coc".to_owned()),
+            spool_queued: 1,
+            spool_control: 1,
+            spool_bulk: 0,
+            spool_tombstones: 0,
+            badge: Some("BLE:ACTIVE".to_owned()),
+            disclosure: PROXIMITY_DISCLOSURE.to_owned(),
+        };
+        let dis_view = StatusView::from(zero_ttl_dto.clone());
+        assert!(!dis_view.active);
+        assert_eq!(dis_view.posture, ProximityPosture::Disabled);
+        assert_eq!(dis_view.badge, None);
+        assert_eq!(dis_view.transport_mode, None);
+        assert_eq!(dis_view.dtn_telemetry_wire_hex, "00".repeat(17));
+
+        let bad_posture_view = StatusView::from(DaemonStatusDto {
+            posture: ProximityPosture::Disabled,
+            remaining_ttl_secs: 60,
+            ..zero_ttl_dto.clone()
+        });
+        assert!(!bad_posture_view.active);
+        assert_eq!(bad_posture_view.badge, None);
+
+        let dirty_badge_view = StatusView::from(DaemonStatusDto {
+            remaining_ttl_secs: 60,
+            badge: Some("\x1b[31mBLE\n:\rACTIVE\t\u{202E}".to_owned()),
+            ..zero_ttl_dto
+        });
+        assert!(dirty_badge_view.active);
+        assert_eq!(dirty_badge_view.badge.as_deref(), Some("BLE:ACTIVE"));
+
+        for bad_now in [0, -1] {
+            let code = cmd_proximity(ProximityCommand::Status {
+                now_unix_ns: Some(bad_now),
+                state_dir: None,
+                json: false,
+            });
+            assert_eq!(code, ExitCode::FAILURE);
+        }
     }
 }
