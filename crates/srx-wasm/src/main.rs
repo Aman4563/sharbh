@@ -123,10 +123,10 @@ fn run_self_test() -> Result<(), String> {
     let add_wasm = asm_fixture::add_module();
     let _ = srx_wasm::ParsedWasmModule::parse(&add_wasm)
         .map_err(|e| format!("clean-twin add module failed: {e}"))?;
-    let mut bad_sec6 = srx_wasm::WASM_MAGIC.to_vec();
-    bad_sec6.extend_from_slice(&[6, 1, 0]);
-    if srx_wasm::ParsedWasmModule::parse(&bad_sec6).is_ok() {
-        return Err("expected SRX-ASSURE-07 to reject wasm section 6".to_owned());
+    let mut bad_sec8 = srx_wasm::WASM_MAGIC.to_vec();
+    bad_sec8.extend_from_slice(&[8, 1, 0]);
+    if srx_wasm::ParsedWasmModule::parse(&bad_sec8).is_ok() {
+        return Err("expected SRX-ASSURE-07 to reject wasm section 8".to_owned());
     }
     let unsigned = make_manifest("unsigned-plugin", &add_wasm, vec![]);
     let host = SandboxedWasmHost::new(Vec::new());
