@@ -717,12 +717,12 @@ impl StickyCredentialPool {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut old_providers = std::mem::take(&mut inner.providers);
         let mut next_providers: BTreeMap<String, Vec<AccountSlot>> = BTreeMap::new();
-        let mut seen_handles: std::collections::BTreeSet<String> =
+        let mut seen_handles: std::collections::BTreeSet<(String, String)> =
             std::collections::BTreeSet::new();
 
         for acct in accounts {
             let handle = AccountHandle(acct.handle_label.clone());
-            if !seen_handles.insert(handle.0.clone()) {
+            if !seen_handles.insert((acct.provider.clone(), handle.0.clone())) {
                 continue;
             }
             if !next_providers.contains_key(&acct.provider) && next_providers.len() >= MAX_PROVIDERS

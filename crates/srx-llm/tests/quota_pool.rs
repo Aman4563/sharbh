@@ -1207,3 +1207,106 @@ async fn reconcile_hydrated_accounts_applies_switch_order_drain_reset_and_prunes
         assert_eq!(lease.handle().0, "backup-seat");
     }
 }
+
+#[tokio::test]
+async fn reconcile_hydrated_accounts_preserves_same_handle_label_across_different_providers() {
+    let now_ns = 1_760_000_000_000_000_000i64;
+    let pool = StickyCredentialPool::with_clock(Arc::new(NoopRefresher), Arc::new(move || now_ns));
+
+    let mk = |provider: &str, label: &str, weight: u32, token_epoch: u64| {
+        let id = srx_llm::canonical_account_id(provider, label);
+        srx_proto::LlmPoolHydrateAccountDto {
+            account_id: id,
+            account_fp: srx_llm::account_fingerprint(id),
+            provider: provider.to_owned(),
+            handle_label: label.to_owned(),
+            auth_kind: "oauth".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            status: "healthy".to_owned(),
+            draining: false,
+            reason_code: None,
+            consecutive_faults: 0,
+            retry_wall_ms: 0,
+            cooldown_until_ns: None,
+            weight,
+            token_epoch,
+            updated_ns: now_ns,
+        }
+    };
+
+    pool.reconcile_hydrated_accounts(&[
+        mk("anthropic", "work", 100, 1),
+        mk("openai", "work", 100, 1),
+    ]);
+
+    let anth_lease = pool
+        .select_for_thread(
+            "anthropic",
+            "t1",
+            RotationStrategy::StickyCache,
+            BlobDigest(srx_proto::ContentDigest([0x41; 32])),
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected anthropic/work lease: {e}"));
+    assert_eq!(anth_lease.handle().0, "work");
+    drop(anth_lease);
+
+    let oai_lease = pool
+        .select_for_thread(
+            "openai",
+            "t1",
+            RotationStrategy::StickyCache,
+            BlobDigest(srx_proto::ContentDigest([0x42; 32])),
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected openai/work lease: {e}"));
+    assert_eq!(oai_lease.handle().0, "work");
+    drop(oai_lease);
+
+    // Reconcile again with duplicate ("openai", "work"); first entry wins, both providers and pins survive.
+    pool.reconcile_hydrated_accounts(&[
+        mk("anthropic", "work", 120, 2),
+        mk("openai", "work", 150, 2),
+        mk("openai", "work", 50, 3),
+    ]);
+
+    let anth_meta = pool
+        .account_sync_meta("anthropic", &AccountHandle("work".to_owned()))
+        .unwrap_or_else(|| panic!("missing anthropic/work meta"));
+    let oai_meta = pool
+        .account_sync_meta("openai", &AccountHandle("work".to_owned()))
+        .unwrap_or_else(|| panic!("missing openai/work meta"));
+    assert_eq!(anth_meta.weight, 120);
+    assert_eq!(oai_meta.weight, 150);
+
+    let anth_pin = pool
+        .select_for_thread(
+            "anthropic",
+            "t1",
+            RotationStrategy::StickyCache,
+            BlobDigest(srx_proto::ContentDigest([0x41; 32])),
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected anthropic/work pin after reconcile: {e}"));
+    assert_eq!(anth_pin.handle().0, "work");
+    drop(anth_pin);
+
+    let oai_pin = pool
+        .select_for_thread(
+            "openai",
+            "t1",
+            RotationStrategy::StickyCache,
+            BlobDigest(srx_proto::ContentDigest([0x42; 32])),
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected openai/work pin after reconcile: {e}"));
+    assert_eq!(oai_pin.handle().0, "work");
+}
