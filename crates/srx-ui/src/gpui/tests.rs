@@ -14885,3 +14885,41 @@ fn lsp_start_second_language_does_not_reopen_first() {
         "starting another language reopened the first language's document"
     );
 }
+
+#[test]
+fn palette_lists_every_matching_file_when_many_commands_match() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-palette-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(dir.join("src/editor")).is_ok());
+    assert!(std::fs::write(dir.join("editor.rs"), "fn a() {}\n").is_ok());
+    assert!(std::fs::write(dir.join("editor_test.rs"), "fn b() {}\n").is_ok());
+    assert!(std::fs::write(dir.join("src/editor/mod.rs"), "fn c() {}\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_palette();
+    view.palette_query = "editor".to_owned();
+    let entries = view.filtered_palette_entries();
+    // More than 18 command labels contain "editor", so commands alone fill the old shared cap.
+    assert!(
+        entries
+            .iter()
+            .filter(|(_, hint, _)| hint != "Open File")
+            .count()
+            >= 18
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|(_, hint, _)| hint == "Open File")
+            .count(),
+        3
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
