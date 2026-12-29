@@ -86,12 +86,12 @@ fn sanitize_fed_text(raw: &str, max_chars: usize) -> String {
         return "[REDACTED]".to_owned();
     }
     let matcher = LinearSecretMatcher::new();
-    let (redacted, _) = matcher.redact(&cleaned);
-    let filtered: String = redacted
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(max_chars)
-        .collect();
+    let (redacted, count) = matcher.redact(&cleaned);
+    let clean_redacted: String = redacted.chars().filter(|c| !c.is_control()).collect();
+    if count > 0 && clean_redacted.chars().count() > max_chars {
+        return "[REDACTED]".to_owned();
+    }
+    let filtered: String = clean_redacted.chars().take(max_chars).collect();
     if contains_sensitive_identity_marker(&filtered) {
         "[REDACTED]".to_owned()
     } else {
@@ -170,9 +170,11 @@ pub struct IdentityDeviceItemView {
 impl IdentityDeviceItemView {
     /// Converts an [`IdDeviceRecord`] into a secret-scrubbed UI item view.
     pub fn from_record(record: &IdDeviceRecord) -> Self {
+        let node_id_hex = sanitize_hex_id(&record.node_id_hex);
+        let node_id_short = node_id_hex.chars().take(MAX_NODE_ID_SHORT_CHARS).collect();
         Self {
-            node_id_hex: sanitize_hex_id(&record.node_id_hex),
-            node_id_short: sanitize_fed_text(&record.node_id_hex, MAX_NODE_ID_SHORT_CHARS),
+            node_id_hex,
+            node_id_short,
             device_label: sanitize_fed_text(&record.device_label, MAX_DEVICE_LABEL_CHARS),
             surface_label: surface_kind_label(record.surface_kind).to_owned(),
             role_label: signer_role_label(record.role).to_owned(),
@@ -222,12 +224,14 @@ pub struct IdentityFederationItemView {
 impl IdentityFederationItemView {
     /// Converts a [`FederatedAttestationRecord`] into a secret-scrubbed UI item view.
     pub fn from_record(record: &FederatedAttestationRecord) -> Self {
+        let attestation_id_hex = sanitize_hex_id(&record.attestation_id_hex);
+        let attestation_id_short = attestation_id_hex
+            .chars()
+            .take(MAX_ATTESTATION_ID_SHORT_CHARS)
+            .collect();
         Self {
-            attestation_id_hex: sanitize_hex_id(&record.attestation_id_hex),
-            attestation_id_short: sanitize_fed_text(
-                &record.attestation_id_hex,
-                MAX_ATTESTATION_ID_SHORT_CHARS,
-            ),
+            attestation_id_hex,
+            attestation_id_short,
             kind_label: federation_kind_label(record.kind).to_owned(),
             issuer: sanitize_fed_text(&record.issuer, MAX_FED_FIELD_CHARS),
             subject: sanitize_fed_text(&record.subject, MAX_FED_FIELD_CHARS),
@@ -900,6 +904,7 @@ mod tests {
             revoked: false,
         });
         assert_eq!(zero_dev.node_id_hex, "");
+        assert_eq!(zero_dev.node_id_short, "");
         let zero_fed = IdentityFederationItemView::from_record(&FederatedAttestationRecord {
             attestation_id_hex: "00".repeat(32),
             kind: FederationKind::OidcJwks,
@@ -913,6 +918,33 @@ mod tests {
             revoked: false,
         });
         assert_eq!(zero_fed.attestation_id_hex, "");
+        assert_eq!(zero_fed.attestation_id_short, "");
+        for bad_id in ["not-hex!", "ghp_1234567890abcdef1234567890abcdef1234"] {
+            let bad_dev = IdentityDeviceItemView::from_record(&IdDeviceRecord {
+                node_id_hex: bad_id.to_owned(),
+                device_label: "Bad".to_owned(),
+                surface_kind: SurfaceKind::DesktopGui,
+                vault_mask: 1,
+                role: SignerRole::Operational,
+                revoked: false,
+            });
+            assert_eq!(bad_dev.node_id_hex, "");
+            assert_eq!(bad_dev.node_id_short, "");
+            let bad_fed = IdentityFederationItemView::from_record(&FederatedAttestationRecord {
+                attestation_id_hex: bad_id.to_owned(),
+                kind: FederationKind::OidcJwks,
+                issuer: "https://idp.example.com".to_owned(),
+                subject: "bob".to_owned(),
+                audience: "sharbh".to_owned(),
+                jwks_kid: "kid-bad".to_owned(),
+                did_web: None,
+                issued_ns: 1,
+                expires_ns: 2,
+                revoked: false,
+            });
+            assert_eq!(bad_fed.attestation_id_hex, "");
+            assert_eq!(bad_fed.attestation_id_short, "");
+        }
         assert_eq!(detail.devices[0].node_id_hex, "aabbccddeeff0011");
         assert_eq!(detail.federation[0].attestation_id_hex, "fed1234567890000");
     }
@@ -953,6 +985,10 @@ mod tests {
             assert_eq!(sanitize_short_srx_id(secret), None);
             assert_eq!(sanitize_profile_slug(secret), None);
         }
+        assert_eq!(
+            sanitize_fed_text("ghp_1234567890abcdef1234567890abcdef1234", 12),
+            "[REDACTED]"
+        );
 
         // Airgap derivation inherits resp.egress_tier when override is None, and respects explicit overrides.
         let airgap_resp = IdStatusResp {
