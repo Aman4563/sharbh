@@ -133,7 +133,7 @@ fn v1_to_v2_single_heavy_gpu_index() {
     assert_eq!(store.request_slot(&heavy_req, 250), Ok(None));
     assert_eq!(store.release_holder_grants(revoking_gpu.holder_id), Ok(1));
 
-    // Verify account sync/reset + audit helpers + verify_chain.
+    // Verify account sync/reset + switch clears draining, cooldown, and fault metadata.
     let acct = [0x11u8; 16];
     store
         .sync_llm_account(
@@ -150,7 +150,53 @@ fn v1_to_v2_single_heavy_gpu_index() {
             300,
         )
         .unwrap_or_else(|e| panic!("sync account: {e}"));
+    assert_eq!(store.set_llm_account_draining(acct, true, 305), Ok(true));
     assert_eq!(store.reset_llm_account(acct, 310), Ok(true));
+    let rows = store
+        .list_llm_pool_hydration()
+        .unwrap_or_else(|e| panic!("hydrate after reset: {e}"));
+    let r = rows
+        .iter()
+        .find(|row| row.account_id == acct)
+        .unwrap_or_else(|| panic!("expected acct row after reset"));
+    assert_eq!(r.status, "healthy");
+    assert!(!r.draining);
+    assert_eq!(r.cooldown_until_ns, None);
+    assert_eq!(r.consecutive_faults, 0);
+    assert_eq!(r.reason_code, None);
+
+    assert_eq!(store.set_llm_account_draining(acct, true, 312), Ok(true));
+    store
+        .sync_llm_account(
+            acct,
+            "openai",
+            "acct-1",
+            "static_key",
+            "cooldown",
+            Some("429_rate_limit"),
+            2,
+            5000,
+            Some(999_999),
+            2,
+            313,
+        )
+        .unwrap_or_else(|e| panic!("sync cooldown account: {e}"));
+    assert_eq!(
+        store.set_active_llm_account("openai", "acct-1", 315),
+        Ok(true)
+    );
+    let rows2 = store
+        .list_llm_pool_hydration()
+        .unwrap_or_else(|e| panic!("hydrate after switch: {e}"));
+    let r2 = rows2
+        .iter()
+        .find(|row| row.account_id == acct)
+        .unwrap_or_else(|| panic!("expected acct row after switch"));
+    assert_eq!(r2.status, "healthy");
+    assert!(!r2.draining);
+    assert_eq!(r2.cooldown_until_ns, None);
+    assert_eq!(r2.consecutive_faults, 0);
+    assert_eq!(r2.reason_code, None);
 
     let audit = AuditStore::open_in_memory(BreakerConfig::default())
         .unwrap_or_else(|e| panic!("audit open: {e}"));

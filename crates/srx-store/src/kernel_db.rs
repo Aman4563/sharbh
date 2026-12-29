@@ -1976,6 +1976,14 @@ impl KernelStore {
                 params![now_ns, account_id.as_slice()],
             )
             .map_err(|e| KernelError::Storage(format!("reset_llm_account: {e}")))?;
+        if updated > 0 {
+            let _ = conn
+                .execute(
+                    "UPDATE llm_account_quota_state SET draining = 0, updated_ns = ?1 WHERE account_id = ?2",
+                    params![now_ns, account_id.as_slice()],
+                )
+                .map_err(|e| KernelError::Storage(format!("reset_llm_account draining: {e}")))?;
+        }
         Ok(updated > 0)
     }
 
@@ -7726,11 +7734,27 @@ impl KernelStore {
         let conn = self.lock()?;
         let changed = conn
             .execute(
-                "UPDATE llm_accounts SET updated_ns = ?1, status = 'healthy'
+                "UPDATE llm_accounts
+                 SET updated_ns = ?1, status = 'healthy', reason_code = NULL,
+                     consecutive_faults = 0, retry_wall_ms = 0, cooldown_until_ns = NULL
                  WHERE provider = ?2 AND handle_label = ?3",
                 params![now_ns, provider, handle_label],
             )
             .map_err(|e| KernelError::Storage(format!("set_active_llm_account: {e}")))?;
+        if changed > 0 {
+            let _ = conn
+                .execute(
+                    "UPDATE llm_account_quota_state
+                     SET draining = 0, updated_ns = ?1
+                     WHERE account_id IN (
+                         SELECT account_id FROM llm_accounts WHERE provider = ?2 AND handle_label = ?3
+                     )",
+                    params![now_ns, provider, handle_label],
+                )
+                .map_err(|e| {
+                    KernelError::Storage(format!("set_active_llm_account draining: {e}"))
+                })?;
+        }
         Ok(changed > 0)
     }
 

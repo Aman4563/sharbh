@@ -683,6 +683,41 @@ async fn live_srxd_active_account_cross_provider_switch_and_drain_failover() {
         assert_eq!(q2.active_provider.as_deref(), Some("anthropic"));
         assert_eq!(q2.active_account_fp.as_deref(), Some(anth_fp.as_str()));
 
+        let get_pstat = |c: &mut LocalRpcClient| -> PoolStatusResp {
+            let out = c
+                .call_raw(CMD_POOL_STATUS, Vec::new())
+                .unwrap_or_else(|e| panic!("CMD_POOL_STATUS: {e}"));
+            serde_json::from_slice(&out).unwrap_or_else(|e| panic!("decode pstat: {e}"))
+        };
+
+        // Switch back to drained openai/work: must clear draining and promote openai/work.
+        std::thread::sleep(Duration::from_millis(2));
+        call_action(&mut client, "switch", "openai", &openai_fp);
+        let q3 = get_qsum(&mut client);
+        assert_eq!(q3.active_provider.as_deref(), Some("openai"));
+        assert_eq!(q3.active_account_fp.as_deref(), Some(openai_fp.as_str()));
+        let p3 = get_pstat(&mut client);
+        let oai3 = p3
+            .accounts
+            .iter()
+            .find(|a| a.provider == "openai" && a.account_fp == openai_fp)
+            .unwrap_or_else(|| panic!("expected openai/work in pool status"));
+        assert!(!oai3.draining);
+        assert_eq!(oai3.cooldown_until_ns, None);
+
+        // Drain then reset openai/work: reset must clear draining too.
+        std::thread::sleep(Duration::from_millis(2));
+        call_action(&mut client, "drain", "openai", &openai_fp);
+        call_action(&mut client, "reset", "openai", &openai_fp);
+        let p4 = get_pstat(&mut client);
+        let oai4 = p4
+            .accounts
+            .iter()
+            .find(|a| a.provider == "openai" && a.account_fp == openai_fp)
+            .unwrap_or_else(|| panic!("expected openai/work in pool status after reset"));
+        assert_eq!(oai4.status, "healthy");
+        assert!(!oai4.draining);
+
         let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
     })
     .await
