@@ -9495,7 +9495,7 @@ fn dispatch(
                                     ""
                                 };
                                 let html = format!(
-                                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>Confirm Approval Edit</title></head><body><h1>Confirm Approval Edit</h1><pre>{}</pre><p>edited_patch_sha256: <code>{}</code></p><form method=\"post\" action=\"/workspace/daemon/approval\"><input type=\"hidden\" name=\"session_token\" value=\"{}\"><input type=\"hidden\" name=\"approval_id\" value=\"{}\"><input type=\"hidden\" name=\"step\" value=\"confirm\"><input type=\"hidden\" name=\"edited_patch_sha256\" value=\"{}\">{step_up_field}<button type=\"submit\">Confirm Edit</button></form></body></html>",
+                                    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Confirm Approval Edit · Sharbh</title><link rel=\"stylesheet\" href=\"/assets/app.css\"><link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\"></head><body><header class=\"site-header\"><div class=\"header-inner\"><a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH WEB <span class=\"badge badge-ok\">0 B JS</span></a><nav class=\"nav-primary\" aria-label=\"Approval navigation\"><a href=\"/\">Workspace</a></nav></div></header><main class=\"wrap srx-prose\"><section class=\"card\"><h1>Confirm Approval Edit</h1><pre>{}</pre><p>edited_patch_sha256: <code>{}</code></p><form method=\"post\" action=\"/workspace/daemon/approval\"><input type=\"hidden\" name=\"session_token\" value=\"{}\"><input type=\"hidden\" name=\"approval_id\" value=\"{}\"><input type=\"hidden\" name=\"step\" value=\"confirm\"><input type=\"hidden\" name=\"edited_patch_sha256\" value=\"{}\">{step_up_field}<button type=\"submit\">Confirm Edit</button></form></section></main><footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer></body></html>",
                                     crate::ui::html_escape(&slot.edited_patch),
                                     crate::ui::html_escape(&slot.edited_patch_sha256_hex),
                                     crate::ui::html_escape(token),
@@ -9549,7 +9549,7 @@ fn dispatch(
                                     "OK",
                                 );
                                 let html = format!(
-                                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>Approval Edit Confirmed</title></head><body><h1>Approval Edit Confirmed</h1><p>Request: <code>{}</code></p><p>edited_patch_sha256: <code>{}</code></p></body></html>",
+                                    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Approval Edit Confirmed · Sharbh</title><link rel=\"stylesheet\" href=\"/assets/app.css\"><link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\"></head><body><header class=\"site-header\"><div class=\"header-inner\"><a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH WEB <span class=\"badge badge-ok\">0 B JS</span></a><nav class=\"nav-primary\" aria-label=\"Approval navigation\"><a href=\"/\">Workspace</a></nav></div></header><main class=\"wrap srx-prose\"><section class=\"card\"><h1>Approval Edit Confirmed</h1><p>Request: <code>{}</code></p><p>edited_patch_sha256: <code>{}</code></p></section></main><footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer></body></html>",
                                     crate::ui::html_escape(&slot.request_id),
                                     crate::ui::html_escape(&slot.edited_patch_sha256_hex),
                                 );
@@ -22273,7 +22273,7 @@ fn dispatch(
             HttpResponse::html(
                 200,
                 format!(
-                    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Chat Timeline</title></head><body>{html}</body></html>"
+                    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Chat Timeline · Sharbh</title><link rel=\"stylesheet\" href=\"/assets/app.css\"><link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\"></head><body><header class=\"site-header\"><div class=\"header-inner\"><a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH WEB <span class=\"badge badge-ok\">0 B JS</span></a><nav class=\"nav-primary\" aria-label=\"Chat navigation\"><a href=\"/\">Workspace</a></nav></div></header><main class=\"wrap srx-prose\"><section class=\"card\">{html}</section></main><footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer></body></html>"
                 ),
             )
         }

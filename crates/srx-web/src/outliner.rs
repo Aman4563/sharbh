@@ -753,7 +753,32 @@ fn percent_encode_query_value(input: &str) -> String {
 
 fn ssr_shell(title: &str, body: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{} — Sharbh Outliner</title></head><body><header><nav><a href=\"/notes\">Notes</a> · <a href=\"/journal\">Journal</a> · <a href=\"/agenda\">Agenda</a> · <a href=\"/neighbors\">Neighbors</a> · <a href=\"/srs\">SRS</a> · <a href=\"/graph\">Graph</a> · <a href=\"/datalog\">Datalog</a> · <a href=\"/whiteboard\">Whiteboard</a> · <a href=\"/pdf\">PDF Notes</a> · <a href=\"/outliner\">Editor</a> · <a href=\"/outliner/settings\">Settings</a></nav></header><main>{}</main></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<title>{} — Sharbh Outliner</title>\
+<link rel=\"stylesheet\" href=\"/assets/app.css\">\
+<link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\">\
+</head>\
+<body>\
+<header class=\"site-header\"><div class=\"header-inner\">\
+<a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH OUTLINER <span class=\"badge badge-ok\">0 B JS</span></a>\
+<nav class=\"nav-primary\" aria-label=\"Outliner navigation\">\
+<a href=\"/notes\">Notes</a>\
+<a href=\"/journal\">Journal</a>\
+<a href=\"/agenda\">Agenda</a>\
+<a href=\"/neighbors\">Neighbors</a>\
+<a href=\"/srs\">SRS</a>\
+<a href=\"/graph\">Graph</a>\
+<a href=\"/datalog\">Datalog</a>\
+<a href=\"/whiteboard\">Whiteboard</a>\
+<a href=\"/pdf\">PDF Notes</a>\
+<a href=\"/outliner\">Editor</a>\
+<a href=\"/outliner/settings\">Settings</a>\
+</nav>\
+</div></header>\
+<main class=\"wrap srx-prose\">{}</main>\
+<footer class=\"footer\">Sharbh Outliner &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\
+</body></html>",
         html_escape(title),
         body
     )
@@ -2127,6 +2152,8 @@ mod tests {
         };
         let notes = render_notes_page(&pages, None);
         assert_zero_js_zero_storage(&notes);
+        assert!(notes.contains("href=\"/assets/app.css\""));
+        assert!(notes.contains("href=\"/assets/theme/sharbh/dark/std.css\""));
         assert!(notes.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
 
         let journal = render_journal_page("journals/today.md", "- <img src=x onerror=1>", None);

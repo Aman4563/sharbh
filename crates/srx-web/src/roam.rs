@@ -36,11 +36,34 @@ fn pct_encode_query(raw: &str) -> String {
 
 fn page_shell(title: &str, body: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{} · Sharbh Roam</title></head>\
-<body><nav><a href=\"/roam\">Home</a> | <a href=\"/places\">Places</a> | <a href=\"/roam/plugins\">Plugins</a> | <a href=\"/roam/docs\">Docs</a> | <a href=\"/inbox\">Inbox</a> | \
-<a href=\"/invites\">Invites</a> | <a href=\"/steps\">Steps</a> | <a href=\"/session-info\">Session Info</a> | \
-<a href=\"/canvas\">Canvas</a> | <a href=\"/widgets\">Widgets</a> | <a href=\"/search\">Search</a> | \
-<a href=\"/\">Settings</a> | <a href=\"/tv\">TV</a></nav><main>{body}</main></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<title>{} · Sharbh Roam</title>\
+<link rel=\"stylesheet\" href=\"/assets/app.css\">\
+<link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\">\
+</head>\
+<body>\
+<header class=\"site-header\"><div class=\"header-inner\">\
+<a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH ROAM <span class=\"badge badge-ok\">0 B JS</span></a>\
+<nav class=\"nav-primary\" aria-label=\"Roam navigation\">\
+<a href=\"/roam\">Home</a>\
+<a href=\"/places\">Places</a>\
+<a href=\"/roam/plugins\">Plugins</a>\
+<a href=\"/roam/docs\">Docs</a>\
+<a href=\"/inbox\">Inbox</a>\
+<a href=\"/invites\">Invites</a>\
+<a href=\"/steps\">Steps</a>\
+<a href=\"/session-info\">Session Info</a>\
+<a href=\"/canvas\">Canvas</a>\
+<a href=\"/widgets\">Widgets</a>\
+<a href=\"/search\">Search</a>\
+<a href=\"/\">Settings</a>\
+<a href=\"/tv\">TV</a>\
+</nav>\
+</div></header>\
+<main class=\"wrap srx-prose\">{body}</main>\
+<footer class=\"footer\">Sharbh Roam &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\
+</body></html>",
         esc(title)
     )
 }
@@ -993,6 +1016,8 @@ mod roam_web_tests {
             assert!(!html.contains(concat!("local", "Storage")));
             assert!(!html.contains("indexedDB"));
             assert!(!html.contains("serviceWorker"));
+            assert!(html.contains("href=\"/assets/app.css\""));
+            assert!(html.contains("href=\"/assets/theme/sharbh/dark/std.css\""));
         }
     }
 

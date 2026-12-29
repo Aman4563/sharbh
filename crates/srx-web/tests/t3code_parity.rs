@@ -905,3 +905,41 @@ fn spaces_and_frontier_nav_and_form_session_token_enforce_operator_rbac() {
     assert!(fr_ok_page.contains("requires connected srxd daemon"));
     assert_eq!(fr_ok_page.matches(&tok_input).count(), 6);
 }
+
+#[test]
+fn roam_and_outliner_routes_render_sharbh_dark_theme_shell_zero_js() {
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        root_dir: None,
+        workspace_dir: None,
+        state_dir: None,
+        relay_urls: Vec::new(),
+        egress: EgressTier::AirgapLocal,
+        allow_remote: false,
+        surface_config_path: None,
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
+    let addr = server.local_addr();
+
+    for path in ["/roam", "/notes", "/journal"] {
+        let h = spawn_one_shot(Arc::clone(&server));
+        let (st, html) = send_http(addr, "GET", path, &[], "");
+        let _ = h.join();
+        assert_eq!(st, 200, "expected 200 on {path}");
+        let lower = html.to_ascii_lowercase();
+        assert!(!lower.contains("<script"), "unexpected <script> on {path}");
+        assert!(!lower.contains("style="), "unexpected style= on {path}");
+        assert!(
+            html.contains("href=\"/assets/app.css\""),
+            "missing app.css on {path}"
+        );
+        assert!(
+            html.contains("href=\"/assets/theme/sharbh/dark/std.css\""),
+            "missing dark theme css on {path}"
+        );
+        assert!(
+            html.contains("class=\"site-header\""),
+            "missing site-header on {path}"
+        );
+    }
+}
