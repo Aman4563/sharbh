@@ -11612,3 +11612,89 @@ fn zed_phase34_snippet_tab_trigger_and_named_lookup() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase34_named_layouts_save_restore_delete() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-zed-phase34-layouts-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    // Save layout A: focus mode (sidebars/bottom closed, centered enabled).
+    view.sidebar_collapsed = true;
+    view.inspector_open = false;
+    view.terminal_drawer_open = false;
+    view.centered_layout_enabled = true;
+    assert!(view.execute_palette_action("layout: save:focus").is_ok());
+
+    // Save layout B: debug mode (sidebars/bottom open on DebugConsole, centered disabled).
+    view.sidebar_collapsed = false;
+    view.inspector_open = true;
+    view.terminal_drawer_open = true;
+    view.bottom_drawer_tab = srx_kit::BottomPanelTab::DebugConsole;
+    view.centered_layout_enabled = false;
+    assert!(view.execute_palette_action("layout: save:debug").is_ok());
+
+    // Restore focus layout and verify all 5 live fields + IdeWorkbenchController sync.
+    assert!(view.execute_palette_action("layout: restore:focus").is_ok());
+    assert!(view.sidebar_collapsed);
+    assert!(!view.inspector_open);
+    assert!(!view.terminal_drawer_open);
+    assert!(view.centered_layout_enabled);
+    assert!(!view.shell.ide().secondary_sidebar.visible);
+    assert!(!view.shell.ide().bottom_panel.visible);
+    assert!(view.shell.ide().centered_layout.enabled);
+
+    // Restore debug layout and verify bottom panel tab too.
+    assert!(view.execute_palette_action("layout: restore:debug").is_ok());
+    assert!(!view.sidebar_collapsed);
+    assert!(view.inspector_open);
+    assert!(view.terminal_drawer_open);
+    assert_eq!(view.bottom_drawer_tab, srx_kit::BottomPanelTab::DebugConsole);
+    assert!(!view.centered_layout_enabled);
+    assert!(view.shell.ide().secondary_sidebar.visible);
+    assert!(view.shell.ide().bottom_panel.visible);
+    assert_eq!(
+        view.shell.ide().bottom_panel.active_tab,
+        srx_kit::BottomPanelTab::DebugConsole
+    );
+    assert!(!view.shell.ide().centered_layout.enabled);
+
+    // Delete focus layout; subsequent restore fails.
+    assert!(view.execute_palette_action("layout: delete:focus").is_ok());
+    assert!(view.execute_palette_action("layout: restore:focus").is_err());
+
+    // Reject control chars in layout name and reject mutations in TV kiosk mode.
+    assert!(view.save_named_layout(Some("bad\x07layout")).is_err());
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert_eq!(
+        kiosk.save_named_layout(Some("tv")),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.restore_named_layout(Some("tv")),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.delete_named_layout(Some("tv")),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

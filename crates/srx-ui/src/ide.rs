@@ -1034,6 +1034,12 @@ pub enum IdeAction {
     UpdateScmGraph {
         commits: Vec<ScmGraphCommit>,
     },
+    RestoreNamedLayout {
+        name: String,
+    },
+    DeleteNamedLayout {
+        name: String,
+    },
     RestoreTimelineEntry {
         path: String,
         entry_id: String,
@@ -1059,6 +1065,8 @@ impl IdeAction {
             | Self::ToggleZenMode
             | Self::SetCenteredLayout { .. }
             | Self::SaveNamedLayout { .. }
+            | Self::RestoreNamedLayout { .. }
+            | Self::DeleteNamedLayout { .. }
             | Self::BufferEdit { .. }
             | Self::BufferUndo { .. }
             | Self::BufferRedo { .. }
@@ -1265,6 +1273,22 @@ impl IdeWorkbenchController {
                     centered: self.centered_layout.enabled,
                     group_count: self.grid.groups().len() as u16,
                 })?;
+            }
+            IdeAction::RestoreNamedLayout { name } => {
+                let layout = self.named_layouts.get(&name).cloned().ok_or_else(|| {
+                    SurfaceError::Platform(format!("named layout not found: {name}"))
+                })?;
+                self.secondary_sidebar.visible = layout.secondary_sidebar;
+                self.bottom_panel.visible = layout.bottom_panel;
+                self.bottom_panel.active_tab = layout.bottom_tab;
+                self.centered_layout.enabled = layout.centered;
+            }
+            IdeAction::DeleteNamedLayout { name } => {
+                if !self.named_layouts.delete(&name) {
+                    return Err(SurfaceError::Platform(format!(
+                        "named layout not found: {name}"
+                    )));
+                }
             }
             IdeAction::SetPaletteQuery { query } => {
                 self.quick_input.set_query(query);

@@ -165,6 +165,8 @@ impl SharbhDesktopView {
             ("Preview: Simple Browser", "Preview", "globe"),
             ("View: Toggle Centered Layout", "Layout", "maximize"),
             ("Layout: Save Current Named Layout", "Layout", "layers"),
+            ("Layout: Restore Named Layout", "Layout", "layers"),
+            ("Layout: Delete Named Layout", "Layout", "trash-2"),
             ("Editor: Resolve Conflict (Ours)", "Merge", "check"),
             ("Editor: Resolve Conflict (Theirs)", "Merge", "check"),
             ("Editor: Resolve Conflict (Both)", "Merge", "check"),
@@ -772,6 +774,14 @@ impl SharbhDesktopView {
             }
             "Layout: Save Current Named Layout" => {
                 let res = self.execute_palette_action("layout: save current");
+                self.apply_action_status(res);
+            }
+            "Layout: Restore Named Layout" => {
+                let res = self.execute_palette_action("layout: restore");
+                self.apply_action_status(res);
+            }
+            "Layout: Delete Named Layout" => {
+                let res = self.execute_palette_action("layout: delete");
                 self.apply_action_status(res);
             }
             "Editor: Resolve Conflict (Ours)" => {
@@ -4700,14 +4710,13 @@ impl SharbhDesktopView {
                 );
             }
             "layout: save current" => {
-                if kiosk {
-                    return Err(SurfaceError::TvKioskReadOnly);
-                }
-                self.shell
-                    .dispatch_ide_action(crate::ide::IdeAction::SaveNamedLayout {
-                        name: "default".to_owned(),
-                    })?;
-                self.status_message = "Saved named layout 'default'.".to_owned();
+                let _ = self.save_named_layout(None)?;
+            }
+            "layout: restore" => {
+                let _ = self.restore_named_layout(None)?;
+            }
+            "layout: delete" => {
+                let _ = self.delete_named_layout(None)?;
             }
             "editor: resolve conflict ours" => {
                 let ok = self.resolve_first_active_conflict(srx_editor::MergeResolution::Ours)?;
@@ -5974,6 +5983,12 @@ impl SharbhDesktopView {
                     self.dispatch_frontier_rule_action("quarantine", Some(rule_id), kiosk)?;
                 } else if let Some(query) = action_id.strip_prefix("editor: insert snippet:") {
                     self.insert_zed_snippet_by_query(Some(query.trim()))?;
+                } else if let Some(name) = action_id.strip_prefix("layout: save:") {
+                    let _ = self.save_named_layout(Some(name.trim()))?;
+                } else if let Some(name) = action_id.strip_prefix("layout: restore:") {
+                    let _ = self.restore_named_layout(Some(name.trim()))?;
+                } else if let Some(name) = action_id.strip_prefix("layout: delete:") {
+                    let _ = self.delete_named_layout(Some(name.trim()))?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -6085,6 +6100,103 @@ impl SharbhDesktopView {
             expanded.text.len()
         );
         Ok(())
+    }
+
+    fn resolve_named_layout_name(&self, raw_name: Option<&str>, fallback_first: bool) -> String {
+        if let Some(name) = raw_name.map(str::trim).filter(|s| !s.is_empty()) {
+            return name.to_owned();
+        }
+        let buf = self.editor_line_buf.trim();
+        if !buf.is_empty() {
+            return buf.to_owned();
+        }
+        if fallback_first
+            && let Some(first) = self.shell.ide().named_layouts.list().first()
+        {
+            return first.name.clone();
+        }
+        "default".to_owned()
+    }
+
+    /// Saves the current desktop panel visibility and split count as a named layout preset.
+    pub fn save_named_layout(&mut self, raw_name: Option<&str>) -> Result<String, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let name = self.resolve_named_layout_name(raw_name, false);
+        if name.len() > 64 || name.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(SurfaceError::Platform(
+                "invalid named layout identifier".to_owned(),
+            ));
+        }
+        let mut pane_ids = Vec::new();
+        self.workspace.splits.root.leaf_ids(&mut pane_ids);
+        let layout = srx_kit::NamedLayout {
+            name: name.clone(),
+            primary_sidebar: !self.sidebar_collapsed,
+            secondary_sidebar: self.inspector_open,
+            bottom_panel: self.terminal_drawer_open,
+            bottom_tab: self.bottom_drawer_tab,
+            centered: self.centered_layout_enabled,
+            group_count: pane_ids.len().max(1) as u16,
+        };
+        let ide = self.shell.ide_mut();
+        ide.secondary_sidebar.visible = layout.secondary_sidebar;
+        ide.bottom_panel.visible = layout.bottom_panel;
+        ide.bottom_panel.active_tab = layout.bottom_tab;
+        ide.centered_layout.enabled = layout.centered;
+        ide.named_layouts.save(layout)?;
+        self.status_message = format!("Saved named layout '{name}'.");
+        Ok(name)
+    }
+
+    /// Restores a saved named layout preset across both `IdeWorkbenchController` and GPUI state.
+    pub fn restore_named_layout(
+        &mut self,
+        raw_name: Option<&str>,
+    ) -> Result<String, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let name = self.resolve_named_layout_name(raw_name, true);
+        if name.len() > 64 || name.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(SurfaceError::Platform(
+                "invalid named layout identifier".to_owned(),
+            ));
+        }
+        let layout = self
+            .shell
+            .ide()
+            .named_layouts
+            .get(&name)
+            .cloned()
+            .ok_or_else(|| SurfaceError::Platform(format!("named layout not found: {name}")))?;
+        self.shell
+            .dispatch_ide_action(crate::ide::IdeAction::RestoreNamedLayout { name: name.clone() })?;
+        self.sidebar_collapsed = !layout.primary_sidebar;
+        self.inspector_open = layout.secondary_sidebar;
+        self.terminal_drawer_open = layout.bottom_panel;
+        self.bottom_drawer_tab = layout.bottom_tab;
+        self.centered_layout_enabled = layout.centered;
+        self.status_message = format!("Restored named layout '{name}'.");
+        Ok(name)
+    }
+
+    /// Deletes a saved named layout preset by name.
+    pub fn delete_named_layout(&mut self, raw_name: Option<&str>) -> Result<String, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let name = self.resolve_named_layout_name(raw_name, false);
+        if name.len() > 64 || name.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(SurfaceError::Platform(
+                "invalid named layout identifier".to_owned(),
+            ));
+        }
+        self.shell
+            .dispatch_ide_action(crate::ide::IdeAction::DeleteNamedLayout { name: name.clone() })?;
+        self.status_message = format!("Deleted named layout '{name}'.");
+        Ok(name)
     }
 
     pub(crate) fn active_frontier_session_id(&self) -> Option<[u8; 16]> {

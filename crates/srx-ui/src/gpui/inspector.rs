@@ -3429,6 +3429,123 @@ fn render_agents_body(
                             .child(format!("#{sid} {lbl}"))
                     }))
             })
+            .child({
+                let saved_layouts: Vec<String> = view
+                    .shell
+                    .ide()
+                    .named_layouts
+                    .list()
+                    .into_iter()
+                    .map(|l| l.name.clone())
+                    .collect();
+                let layout_count = saved_layouts.len();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .child(format!("Layouts: {layout_count}")),
+                            )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id("insp-layout-save")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this.save_named_layout(None).map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("+ Save"),
+                                )
+                            }),
+                    )
+                    .when(!saved_layouts.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1()
+                                .children(saved_layouts.into_iter().take(4).enumerate().map(
+                                    |(idx, lname)| {
+                                        let restore_name = lname.clone();
+                                        let delete_name = lname.clone();
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_0p5()
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.bg_canvas))
+                                            .child(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "insp-layout-restore-{idx}"
+                                                    )))
+                                                    .hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                                                    .text_color(rgba8(chrome.fg_secondary))
+                                                    .when(!kiosk, |e| {
+                                                        e.cursor_pointer().on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                let res = this
+                                                                    .restore_named_layout(Some(
+                                                                        &restore_name,
+                                                                    ))
+                                                                    .map(|_| ());
+                                                                this.apply_action_status(res);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                    })
+                                                    .child(lname),
+                                            )
+                                            .when(!kiosk, |e| {
+                                                e.child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "insp-layout-delete-{idx}"
+                                                        )))
+                                                        .px_0p5()
+                                                        .hover(|s| {
+                                                            s.text_color(rgba8(chrome.status_fail))
+                                                        })
+                                                        .text_color(rgba8(chrome.fg_muted))
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                let res = this
+                                                                    .delete_named_layout(Some(
+                                                                        &delete_name,
+                                                                    ))
+                                                                    .map(|_| ());
+                                                                this.apply_action_status(res);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child("×"),
+                                                )
+                                            })
+                                    },
+                                )),
+                        )
+                    })
+            })
             .child(
                 div()
                     .flex()
