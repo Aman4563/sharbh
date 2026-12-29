@@ -1632,3 +1632,206 @@ fn approval_card_receipt_decisions_and_edited_patch_block_sensitive_markers() {
         Err(MobileError::SecretBlocked)
     );
 }
+
+#[test]
+fn pairing_hints_verify_receipt_and_plugin_approval_harden_zero_ids_and_secrets() {
+    let now_ns = 1_800_000_000_000_000_000i64;
+    let host_sk = SigningKey::from_bytes(&[0x5Bu8; 32]);
+    let mut guard = PairingGuard::new();
+
+    for bad_hint in [
+        "https://srx-pqc-sk1:ab.example",
+        "https://srx-pqc-wrap1:ab.example",
+        "https://relay.example/%2e%2e",
+        "https://relay.example/%2fadmin",
+    ] {
+        let mut ticket = PairingTicket {
+            ticket_id: [0x21u8; 16],
+            host_node_id: host_sk.verifying_key().to_bytes(),
+            nonce: [0x22u8; 32],
+            expires_ns: now_ns + 60_000_000_000,
+            intended_surface: SurfaceKind::Mobile,
+            max_role: PeerRole::Operator,
+            lan_hint: Some(bad_hint.to_owned()),
+            relay_hint: None,
+            host_sig: [0u8; 64],
+        };
+        ticket.host_sig = host_sk
+            .sign(&pairing_ticket_signing_bytes(&ticket))
+            .to_bytes();
+        assert_eq!(
+            guard.accept_ticket(&ticket, now_ns),
+            Err(MobileError::SecretBlocked),
+            "expected bad hint rejected: {bad_hint}"
+        );
+    }
+
+    let dev_sk = SigningKey::from_bytes(&[0x63u8; 32]);
+    let dev_pk = dev_sk.verifying_key().to_bytes();
+    for variant in 0..5u8 {
+        let mut receipt = ApprovalReceipt {
+            receipt_id: [1u8; 16],
+            host_node_id: [2u8; 32],
+            device_id: [3u8; 16],
+            session_id: SessionId([4u8; 16]),
+            request_id: [5u8; 16],
+            challenge_nonce: [6u8; 32],
+            card_display_digest: Sha256Digest([7u8; 32]),
+            action_digest: ContentDigest([8u8; 32]),
+            decision: ApprovalDecision::ApproveOnce,
+            expires_ns: now_ns + 30_000_000_000,
+            signature: HardwareSig::Ed25519([0u8; 64]),
+        };
+        match variant {
+            0 => receipt.host_node_id = [0u8; 32],
+            1 => receipt.session_id = SessionId([0u8; 16]),
+            2 => receipt.request_id = [0u8; 16],
+            3 => receipt.card_display_digest = Sha256Digest([0u8; 32]),
+            _ => receipt.action_digest = ContentDigest([0u8; 32]),
+        }
+        receipt.signature =
+            HardwareSig::Ed25519(dev_sk.sign(&approval_receipt_digest(&receipt)).to_bytes());
+        assert_eq!(
+            ApprovalVerifier::verify_receipt(&guard, &receipt, &dev_pk, now_ns),
+            Err(MobileError::InvalidSignature),
+            "expected zero receipt field variant {variant} rejected"
+        );
+    }
+
+    let card = srx_mobile::PluginPushApprovalCard {
+        request_id: [0x51; 16],
+        plugin_id: "acme/lint".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "ab".repeat(32)),
+        license_spdx: "Apache-2.0".to_owned(),
+        trust_rank: srx_proto::TrustRank::VerifiedArtifact,
+        crl_state: srx_proto::PluginCrlState::Fresh,
+        bucket_summary: vec!["Files: read-only workspace".to_owned()],
+        expires_ns: now_ns + 60_000_000_000,
+    };
+    let repo_hex = "cd".repeat(32);
+    let cap_sha = format!("sha256:{}", "ef".repeat(32));
+    let zero_hex = "0".repeat(64);
+    let zero_cap = format!("sha256:{zero_hex}");
+
+    let mut zero_req_card = card.clone();
+    zero_req_card.request_id = [0u8; 16];
+    assert_eq!(
+        ApprovalVerifier::authorize_plugin_approval(
+            &guard,
+            &zero_req_card,
+            &repo_hex,
+            &cap_sha,
+            None,
+            SurfaceKind::Mobile,
+            false,
+            true,
+            "alice",
+            None,
+            None,
+            now_ns,
+        ),
+        Err(MobileError::BlastRadiusMissing)
+    );
+
+    for (r_hex, c_sha) in [
+        (zero_hex.as_str(), cap_sha.as_str()),
+        (repo_hex.as_str(), zero_cap.as_str()),
+    ] {
+        assert!(matches!(
+            ApprovalVerifier::authorize_plugin_approval(
+                &guard,
+                &card,
+                r_hex,
+                c_sha,
+                None,
+                SurfaceKind::Mobile,
+                false,
+                true,
+                "alice",
+                None,
+                None,
+                now_ns,
+            ),
+            Err(MobileError::Codec(_))
+        ));
+    }
+
+    for secret in [
+        "SRX-RK1-MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43UOV3HO6DZPI",
+        "srx-\u{200B}pqc-sk1:ab",
+        "SRX-PQC-WRAP1:ab",
+    ] {
+        assert_eq!(
+            ApprovalVerifier::authorize_plugin_approval(
+                &guard,
+                &card,
+                &repo_hex,
+                &cap_sha,
+                None,
+                SurfaceKind::Mobile,
+                false,
+                true,
+                secret,
+                None,
+                None,
+                now_ns,
+            ),
+            Err(MobileError::SecretBlocked)
+        );
+        assert_eq!(
+            ApprovalVerifier::authorize_plugin_approval(
+                &guard,
+                &card,
+                &repo_hex,
+                &cap_sha,
+                Some(secret),
+                SurfaceKind::Mobile,
+                false,
+                true,
+                "alice",
+                None,
+                None,
+                now_ns,
+            ),
+            Err(MobileError::SecretBlocked)
+        );
+        let mut bad_plugin_card = card.clone();
+        bad_plugin_card.plugin_id = secret.to_owned();
+        assert_eq!(
+            ApprovalVerifier::authorize_plugin_approval(
+                &guard,
+                &bad_plugin_card,
+                &repo_hex,
+                &cap_sha,
+                None,
+                SurfaceKind::Mobile,
+                false,
+                true,
+                "alice",
+                None,
+                None,
+                now_ns,
+            ),
+            Err(MobileError::SecretBlocked)
+        );
+        let mut bad_bucket_card = card.clone();
+        bad_bucket_card.bucket_summary = vec![secret.to_owned()];
+        assert_eq!(
+            ApprovalVerifier::authorize_plugin_approval(
+                &guard,
+                &bad_bucket_card,
+                &repo_hex,
+                &cap_sha,
+                None,
+                SurfaceKind::Mobile,
+                false,
+                true,
+                "alice",
+                None,
+                None,
+                now_ns,
+            ),
+            Err(MobileError::SecretBlocked)
+        );
+    }
+}

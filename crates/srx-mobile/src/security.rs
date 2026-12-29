@@ -183,14 +183,13 @@ impl PairingGuard {
         {
             return Err(MobileError::SecretBlocked);
         }
-        if matches!(
-            self.secrets.scan(hint.as_bytes()),
-            ScrubStatus::SecretFound { .. }
-        ) {
+        if contains_sensitive_mobile_secret(&self.secrets, hint) {
             return Err(MobileError::SecretBlocked);
         }
         let lower = hint.to_ascii_lowercase();
-        for enc in ["%00", "%25", "%5c", "%3f", "%23", "%40", "%0d", "%0a"] {
+        for enc in [
+            "%00", "%25", "%5c", "%3f", "%23", "%40", "%0d", "%0a", "%2e", "%2f",
+        ] {
             if lower.contains(enc) {
                 return Err(MobileError::SecretBlocked);
             }
@@ -428,8 +427,13 @@ impl ApprovalVerifier {
             return Err(MobileError::DeviceRevoked);
         }
         if receipt.receipt_id == [0u8; 16]
+            || receipt.host_node_id == [0u8; 32]
             || receipt.device_id == [0u8; 16]
+            || receipt.session_id.0 == [0u8; 16]
+            || receipt.request_id == [0u8; 16]
             || receipt.challenge_nonce == [0u8; 32]
+            || receipt.card_display_digest.0 == [0u8; 32]
+            || receipt.action_digest.0 == [0u8; 32]
         {
             return Err(MobileError::InvalidSignature);
         }
@@ -668,37 +672,69 @@ impl ApprovalVerifier {
         {
             return Err(MobileError::PairingExpired);
         }
-        crate::encode_plugin_push_payload(card).map_err(|e| MobileError::Codec(e.to_string()))?;
-        if card.bucket_summary.is_empty() {
+        if card.request_id == [0u8; 16] || card.bucket_summary.is_empty() {
             return Err(MobileError::BlastRadiusMissing);
         }
+        let matcher = LinearSecretMatcher::new();
+        if contains_sensitive_mobile_secret(&matcher, &card.plugin_id)
+            || contains_sensitive_mobile_secret(&matcher, &card.bundle_cas_digest)
+            || contains_sensitive_mobile_secret(&matcher, &card.license_spdx)
+            || card
+                .bucket_summary
+                .iter()
+                .any(|entry| contains_sensitive_mobile_secret(&matcher, entry))
+        {
+            return Err(MobileError::SecretBlocked);
+        }
+        crate::encode_plugin_push_payload(card).map_err(|e| MobileError::Codec(e.to_string()))?;
         if !is_lower_hex_64(repo_root_hash_hex) {
             return Err(MobileError::Codec(
                 "repo_root_hash_hex must be 64 lowercase hex chars".to_owned(),
             ));
         }
-        if capability_set_sha256
-            .strip_prefix("sha256:")
-            .is_none_or(|h| !is_lower_hex_64(h))
-        {
+        if repo_root_hash_hex.bytes().all(|b| b == b'0') {
+            return Err(MobileError::Codec(
+                "repo_root_hash_hex must not be all-zero".to_owned(),
+            ));
+        }
+        let Some(cap_hex) = capability_set_sha256.strip_prefix("sha256:") else {
+            return Err(MobileError::Codec(
+                "capability_set_sha256 must be sha256:<64 lowercase hex>".to_owned(),
+            ));
+        };
+        if !is_lower_hex_64(cap_hex) {
             return Err(MobileError::Codec(
                 "capability_set_sha256 must be sha256:<64 lowercase hex>".to_owned(),
             ));
         }
-        if let Some(pin) = signer_key_pin
-            && (pin.trim().is_empty()
-                || pin.len() > 256
-                || pin
-                    .chars()
-                    .any(|c| c.is_control() || is_bidi_or_invisible_control(c)))
-        {
-            return Err(MobileError::Codec("invalid signer_key_pin".to_owned()));
+        if cap_hex.bytes().all(|b| b == b'0') {
+            return Err(MobileError::Codec(
+                "capability_set_sha256 must not be all-zero".to_owned(),
+            ));
         }
-        if approved_by.trim().is_empty()
-            || approved_by.len() > 128
-            || approved_by
+        if let Some(pin) = signer_key_pin {
+            if pin.trim().is_empty() || pin.len() > 256 {
+                return Err(MobileError::Codec("invalid signer_key_pin".to_owned()));
+            }
+            if contains_sensitive_mobile_secret(&matcher, pin) {
+                return Err(MobileError::SecretBlocked);
+            }
+            if pin
                 .chars()
                 .any(|c| c.is_control() || is_bidi_or_invisible_control(c))
+            {
+                return Err(MobileError::Codec("invalid signer_key_pin".to_owned()));
+            }
+        }
+        if approved_by.trim().is_empty() || approved_by.len() > 128 {
+            return Err(MobileError::Codec("invalid approved_by".to_owned()));
+        }
+        if contains_sensitive_mobile_secret(&matcher, approved_by) {
+            return Err(MobileError::SecretBlocked);
+        }
+        if approved_by
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible_control(c))
         {
             return Err(MobileError::Codec("invalid approved_by".to_owned()));
         }
