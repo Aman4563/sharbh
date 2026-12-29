@@ -194,6 +194,20 @@ pub const fn static_table_bytes() -> usize {
     STATIC_TABLE_BYTES
 }
 
+/// Budget for all static theme token tables (`specs/surfaces.md` `VER-SURF-66`: `< 20 KiB`).
+pub const STATIC_TOKEN_BUDGET_BYTES: usize = 20 * 1024;
+
+/// Static size of every generated token table: built-in plus community themes.
+pub const fn static_token_bytes() -> usize {
+    STATIC_TABLE_BYTES + COMMUNITY_TABLE_BYTES
+}
+
+// The budget fails the build, not only the tests.
+const _: () = assert!(
+    static_token_bytes() < STATIC_TOKEN_BUDGET_BYTES,
+    "static theme tokens exceed the 20 KiB budget (VER-SURF-66)"
+);
+
 /// Alpha floor at or above which translucent Zone-1 scrims snap to fully opaque (`1.0`).
 pub const ZONE1_SCRIM_OPAQUE_SNAP: f64 = 0.92;
 
