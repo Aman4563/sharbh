@@ -2264,6 +2264,27 @@ pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateVi
     );
     let eval_inspector_html =
         crate::widgets::render_property_inspector_html("eval-gate-inspector", &eval_inspector, 6);
+    let failed = total.saturating_sub(passed);
+    let eval_rating = srx_kit::RatingControlModel::new(
+        1,
+        "Gate Quality",
+        5,
+        if total > 0 && passed == total { 5 } else { 2 },
+    )
+    .with_read_only(true);
+    let eval_rating_html =
+        crate::widgets::render_rating_control_html("eval-gate-rating", &eval_rating);
+    let eval_chart = srx_kit::MetricBarChartModel::new(
+        1,
+        "Gate Metrics",
+        vec![
+            srx_kit::ChartBar::new(1, "Pass", passed as u64, srx_kit::ToastSeverity::Pass),
+            srx_kit::ChartBar::new(2, "Fail", failed as u64, srx_kit::ToastSeverity::Fail),
+        ],
+    )
+    .with_max_value(total.max(1) as u64);
+    let eval_chart_html =
+        crate::widgets::render_metric_bar_chart_html("eval-gate-chart", &eval_chart);
     format!(
         "<div class=\"card card-spacer\" id=\"eval-gate-card\">\
 <h2>Structured Output &amp; Eval Gate</h2>\
@@ -2276,6 +2297,8 @@ pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateVi
 <dt>egress</dt><dd>{egress_label}</dd>\
 </dl>\
 {progress_html}\
+{eval_rating_html}\
+{eval_chart_html}\
 {eval_inspector_html}\
 <ul>{rows}</ul>\
 </div>\n",
@@ -6315,6 +6338,23 @@ pub fn render_antigravity_workbench_html(
             srx_kit::CalendarDate::new(2026, 12, 29),
         ),
     );
+    let ade_schedule_time_html = crate::widgets::render_time_input_html(
+        "ade-schedule-time",
+        &srx_kit::TimeInputModel::new(1, "Schedule Time", srx_kit::TimeValue::new(9, 0, 0)),
+    );
+    let mut ade_inbox = srx_kit::NotificationCenterModel::new(1, "Workbench Alerts");
+    ade_inbox.push(
+        srx_kit::NotificationEntry::new(
+            1,
+            srx_kit::ToastSeverity::Info,
+            "Schedules",
+            format!("{} configured", daemon.schedule_count),
+            0,
+        )
+        .with_read(true),
+    );
+    let ade_notifications_html =
+        crate::widgets::render_notification_center_html("ade-notification-center", &ade_inbox, 4);
     let ade_drawer_html = crate::widgets::render_drawer_sheet_html(
         "ade-aux-drawer",
         &srx_kit::DrawerSheetModel::new(
@@ -6367,6 +6407,8 @@ pub fn render_antigravity_workbench_html(
 <div class=\"audit-row\">{ade_work_mode_radio}{ade_subagent_slider}</div>\
 {ade_notes_textarea}\
 {ade_calendar_html}\
+{ade_schedule_time_html}\
+{ade_notifications_html}\
 {ade_kanban_html}\
 {ade_drawer_html}\
 {ade_quick_menu}\
@@ -6929,6 +6971,7 @@ pub fn render_opencode_hub_live(
 <details id=\"oc-dx\" class=\"card card-spacer\"><summary><strong>Slash Commands &amp; DX Reference (16 Commands)</strong></summary>\
 {oc_quick_actions}\
 {oc_shortcut_sheet}\
+{oc_palette_hotkey}\
 {oc_terminal_pane}\
 <table class=\"code-table\"><tbody>{slash_rows}</tbody></table>\
 </details>\
@@ -7021,6 +7064,14 @@ pub fn render_opencode_hub_live(
             ),
             false,
             6,
+        ),
+        oc_palette_hotkey = crate::widgets::render_hotkey_recorder_html(
+            "opencode-palette-hotkey",
+            &srx_kit::HotkeyRecorderModel::new(
+                1,
+                "Command Palette",
+                Some(srx_kit::KeyBinding::new(true, false, true, false, "P")),
+            ),
         ),
         oc_env_segmented = crate::widgets::render_segmented_control_html(
             "opencode-env-segmented",
@@ -10932,6 +10983,31 @@ mod issue_1291_ui_tests {
         let hub = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
         assert!(hub.contains("data-widget-id=\"opencode-theme-swatches\""));
         assert!(hub.contains("data-widget-id=\"opencode-terminal-pane\""));
+        assert!(!hub.contains("<script"));
+        assert!(!hub.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch8_presenters_zero_js() {
+        let mut eval = srx_kit::EvalGateView::new("g-1", "deadbeef", 10);
+        eval.record_case("c1", "Output", true, "ok");
+        let eval_html = render_eval_gate_card_html(EgressTier::AirgapLocal, &eval);
+        assert!(eval_html.contains("data-widget-id=\"eval-gate-rating\""));
+        assert!(eval_html.contains("data-widget-id=\"eval-gate-chart\""));
+        assert!(!eval_html.contains("<script"));
+        assert!(!eval_html.contains("style="));
+
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-schedule-time\""));
+        assert!(ade.contains("data-widget-id=\"ade-notification-center\""));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
+
+        let hub = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
+        assert!(hub.contains("data-widget-id=\"opencode-palette-hotkey\""));
         assert!(!hub.contains("<script"));
         assert!(!hub.contains("style="));
     }
