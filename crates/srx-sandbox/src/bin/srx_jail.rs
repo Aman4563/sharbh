@@ -160,6 +160,13 @@ fn parse_jail_flags(flags: &[String]) -> Result<JailFlags, String> {
                 let Some(val) = flags.get(i + 1) else {
                     return Err("missing value for --room-a-deny".to_owned());
                 };
+                if val.is_empty()
+                    || val != val.trim()
+                    || val.starts_with('-')
+                    || val.chars().any(is_bidi_or_invisible_control)
+                {
+                    return Err("invalid --room-a-deny path".to_owned());
+                }
                 room_a_deny = Some(val.clone());
                 i += 2;
             }
@@ -167,6 +174,25 @@ fn parse_jail_flags(flags: &[String]) -> Result<JailFlags, String> {
                 return Err(format!("unknown flag '{other}'"));
             }
         }
+    }
+
+    if !room_b_wrap && room_a_deny.is_some() {
+        return Err("--room-a-deny requires --room-b-wrap".to_owned());
+    }
+    if room_b_wrap
+        && (worktree.is_some()
+            || strict
+            || !read_only_mounts.is_empty()
+            || !writable_dirs.is_empty()
+            || allow_loopback_port.is_some()
+            || allow_loopback_bind
+            || allow_network_bind
+            || allow_network_inbound
+            || allow_udp
+            || allow_unix_socket_dir.is_some()
+            || restrict_socket_umask)
+    {
+        return Err("--room-b-wrap cannot be combined with strict jail flags".to_owned());
     }
 
     Ok(JailFlags {
@@ -460,6 +486,42 @@ mod tests {
                 "/a".to_owned(),
                 "--room-a-deny".to_owned(),
                 "/b".to_owned(),
+            ])
+            .is_err()
+        );
+        assert!(parse_jail_flags(&["--room-a-deny".to_owned(), "/tmp/room-a".to_owned()]).is_err());
+        assert!(
+            parse_jail_flags(&[
+                "--room-b-wrap".to_owned(),
+                "--worktree".to_owned(),
+                "/tmp".to_owned(),
+                "--room-a-deny".to_owned(),
+                "/tmp/room-a".to_owned(),
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_jail_flags(&[
+                "--room-b-wrap".to_owned(),
+                "--strict-airgap".to_owned(),
+                "--room-a-deny".to_owned(),
+                "/tmp/room-a".to_owned(),
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_jail_flags(&[
+                "--room-b-wrap".to_owned(),
+                "--room-a-deny".to_owned(),
+                "--strict-airgap".to_owned(),
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_jail_flags(&[
+                "--room-b-wrap".to_owned(),
+                "--room-a-deny".to_owned(),
+                "/tmp/bad\u{202e}".to_owned(),
             ])
             .is_err()
         );

@@ -781,6 +781,30 @@ fn sbpl_denies_room_a_reads_last_match_wins_and_blocks_child_read() {
     assert!(generate_room_b_agent_sbpl_profile("/").is_err());
     assert!(generate_room_b_agent_sbpl_profile("relative/path").is_err());
     assert!(generate_room_b_agent_sbpl_profile("/tmp/../etc").is_err());
+    let bidi_err = generate_room_b_agent_sbpl_profile("\u{202e}/tmp/room-a")
+        .err()
+        .unwrap_or_default();
+    assert!(!bidi_err.is_empty() && !bidi_err.contains('\u{202e}') && !bidi_err.contains("room-a"));
+
+    #[cfg(target_os = "macos")]
+    {
+        let future_room_a = format!(
+            "/tmp/srx-future-room-a-nonexistent-{}/nested",
+            std::process::id()
+        );
+        let future_profile = generate_room_b_agent_sbpl_profile(&future_room_a)
+            .unwrap_or_else(|e| panic!("future room a profile: {e}"));
+        assert!(
+            future_profile.contains(&format!("(deny file-read* (subpath \"{future_room_a}\"))")),
+            "missing /tmp deny rule: {future_profile}"
+        );
+        assert!(
+            future_profile.contains(&format!(
+                "(deny file-read* (subpath \"/private{future_room_a}\"))"
+            )),
+            "missing /private/tmp deny rule: {future_profile}"
+        );
+    }
 
     #[cfg(target_os = "macos")]
     if std::path::Path::new("/usr/bin/sandbox-exec").is_file() {
@@ -788,7 +812,8 @@ fn sbpl_denies_room_a_reads_last_match_wins_and_blocks_child_read() {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let base = std::env::temp_dir().join(format!("srx-sbpl-room-a-{}-{nanos}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("srx-sbpl-room-a-{}-{nanos}", std::process::id()));
         let denied_dir = base.join("room-a");
         let ok_dir = base.join("room-b");
         std::fs::create_dir_all(&denied_dir).unwrap_or_else(|e| panic!("mkdir denied: {e}"));

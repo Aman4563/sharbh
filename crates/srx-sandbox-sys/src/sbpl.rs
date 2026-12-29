@@ -62,6 +62,27 @@ fn normalize_abs_subpath(raw: &str, allow_root: bool) -> Option<String> {
     Some(raw.trim_end_matches('/').to_owned())
 }
 
+fn canonicalize_with_ancestor_fallback(norm: &str) -> Option<String> {
+    if let Ok(canonical) = std::fs::canonicalize(norm) {
+        return Some(canonical.to_string_lossy().into_owned());
+    }
+    let mut cur = std::path::Path::new(norm);
+    let mut tail = Vec::new();
+    while let Some(name) = cur.file_name() {
+        tail.push(name.to_os_string());
+        let parent = cur.parent()?;
+        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+            let mut joined = canon_parent;
+            for seg in tail.into_iter().rev() {
+                joined.push(seg);
+            }
+            return Some(joined.to_string_lossy().into_owned());
+        }
+        cur = parent;
+    }
+    None
+}
+
 fn expand_canonical_variants(
     raw: &str,
     allow_root: bool,
@@ -77,13 +98,11 @@ fn expand_canonical_variants(
         return Vec::new();
     }
     let mut variants = vec![norm.clone()];
-    if let Ok(canonical) = std::fs::canonicalize(&norm) {
-        let canon_str = canonical.to_string_lossy().into_owned();
-        if let Some(canon_norm) = normalize_abs_subpath(&canon_str, allow_root)
-            && canon_norm != norm
-        {
-            variants.push(canon_norm);
-        }
+    if let Some(canon_str) = canonicalize_with_ancestor_fallback(&norm)
+        && let Some(canon_norm) = normalize_abs_subpath(&canon_str, allow_root)
+        && canon_norm != norm
+    {
+        variants.push(canon_norm);
     }
     variants
 }
@@ -279,17 +298,19 @@ pub fn generate_sbpl_profile_with_deny_reads(
 /// Generates a macOS Seatbelt wrapper profile for Room B agent launches that allows
 /// normal developer tooling while denying kernel reads and writes under `room_a_dir`.
 pub fn generate_room_b_agent_sbpl_profile(room_a_dir: &str) -> Result<String, String> {
+    if room_a_dir
+        .chars()
+        .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
+    {
+        return Err("Room A deny path contains control or invisible characters".to_owned());
+    }
     let trimmed = room_a_dir.trim();
     if !is_safe_abs_subpath(trimmed, false) {
-        return Err(format!(
-            "Room A deny path '{room_a_dir}' must be a safe non-root absolute path"
-        ));
+        return Err("Room A deny path must be a safe non-root absolute path".to_owned());
     }
     let variants = expand_canonical_variants(trimmed, false, false);
     if variants.is_empty() {
-        return Err(format!(
-            "Room A deny path '{room_a_dir}' produced no valid SBPL variants"
-        ));
+        return Err("Room A deny path produced no valid SBPL variants".to_owned());
     }
     let mut lines = vec!["(version 1)".to_owned(), "(allow default)".to_owned()];
     for variant in &variants {
