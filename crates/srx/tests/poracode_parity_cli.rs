@@ -233,6 +233,81 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
     );
     let _env_json: Value = serde_json::from_slice(&env_ok.stdout)?;
 
+    // Multi-run persistent --state-dir cycle: apply add -> dry-run update -> apply --allow-remove unset.
+    let env_state = temp_dir("env-state")?;
+    let env_state_str = env_state.to_string_lossy().into_owned();
+    let e1 = run_srx(&[
+        "machine",
+        "env-sync",
+        "user@example.test",
+        "--state-dir",
+        &env_state_str,
+        "--allow",
+        "APP_ENV",
+        "--set",
+        "APP_ENV=staging",
+        "--apply",
+        "--json",
+    ])?;
+    assert!(
+        e1.status.success(),
+        "env-sync apply 1 failed: {}",
+        String::from_utf8_lossy(&e1.stderr)
+    );
+    let j1: Value = serde_json::from_slice(&e1.stdout)?;
+    assert_eq!(j1["added"].as_u64(), Some(1));
+    assert_eq!(j1["persisted"].as_bool(), Some(true));
+
+    let e2 = run_srx(&[
+        "machine",
+        "env-sync",
+        "user@example.test",
+        "--state-dir",
+        &env_state_str,
+        "--allow",
+        "APP_ENV",
+        "--set",
+        "APP_ENV=prod",
+        "--json",
+    ])?;
+    assert!(
+        e2.status.success(),
+        "env-sync dry-run 2 failed: {}",
+        String::from_utf8_lossy(&e2.stderr)
+    );
+    let j2: Value = serde_json::from_slice(&e2.stdout)?;
+    assert_eq!(j2["updated"].as_u64(), Some(1));
+    assert_eq!(j2["persisted"].as_bool(), Some(false));
+    assert_eq!(j2["base_digest_hex"], j1["target_digest_hex"]);
+
+    let e3 = run_srx(&[
+        "machine",
+        "env-sync",
+        "user@example.test",
+        "--state-dir",
+        &env_state_str,
+        "--allow",
+        "APP_ENV",
+        "--allow-remove",
+        "--apply",
+        "--json",
+    ])?;
+    let _ = std::fs::remove_dir_all(&env_state);
+    assert!(
+        e3.status.success(),
+        "env-sync apply --allow-remove 3 failed: {}",
+        String::from_utf8_lossy(&e3.stderr)
+    );
+    let j3: Value = serde_json::from_slice(&e3.stdout)?;
+    assert_eq!(j3["removed"].as_u64(), Some(1));
+    assert_eq!(j3["persisted"].as_bool(), Some(true));
+    assert!(
+        j3["posix_exports"]
+            .as_str()
+            .unwrap_or("")
+            .contains("unset APP_ENV")
+    );
+
     let env_deny = run_srx(&[
         "machine",
         "env-sync",

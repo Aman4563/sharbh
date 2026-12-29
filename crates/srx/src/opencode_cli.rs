@@ -235,6 +235,9 @@ pub enum MachineAction {
         allow_remove: bool,
         #[arg(long)]
         apply: bool,
+        /// Optional state directory for persistent fail-closed `0600` SSH env snapshots.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -1229,6 +1232,7 @@ fn build_machine_env_sync_args(
     set: &[String],
     allow_remove: bool,
     apply: bool,
+    state_dir: Option<&std::path::Path>,
     json: bool,
 ) -> Result<Vec<String>, String> {
     if target.trim().is_empty() || target.chars().any(srx_proto::is_invisible_or_control) {
@@ -1258,6 +1262,26 @@ fn build_machine_env_sync_args(
     }
     if apply {
         out.push("--apply".to_owned());
+    }
+    if let Some(dir) = state_dir {
+        if dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err("invalid --state-dir: parent traversal '..' is forbidden".to_owned());
+        }
+        let dir_str = dir
+            .to_str()
+            .ok_or_else(|| "invalid --state-dir: path must be valid UTF-8".to_owned())?;
+        if dir_str.trim().is_empty()
+            || dir_str != dir_str.trim()
+            || dir_str.starts_with('-')
+            || dir_str.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err("invalid --state-dir path".to_owned());
+        }
+        out.push("--state-dir".to_owned());
+        out.push(dir_str.to_owned());
     }
     if json {
         out.push("--json".to_owned());
@@ -1398,10 +1422,18 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
             set,
             allow_remove,
             apply,
+            state_dir,
             json,
         } => {
-            let args =
-                build_machine_env_sync_args(&target, &allow, &set, allow_remove, apply, json)?;
+            let args = build_machine_env_sync_args(
+                &target,
+                &allow,
+                &set,
+                allow_remove,
+                apply,
+                state_dir.as_deref(),
+                json,
+            )?;
             run_remote_helper(&args)?;
         }
         MachineAction::ForwardCheck {
@@ -2665,11 +2697,14 @@ mod tests {
             &["RUST_LOG=info".to_owned()],
             false,
             true,
+            Some(std::path::Path::new("/tmp/srx-env-state")),
             true,
         )
         .unwrap_or_else(|e| panic!("env args: {e}"));
         assert_eq!(env_args[0], "env-sync");
         assert!(env_args.contains(&"--apply".to_owned()));
+        assert!(env_args.contains(&"--state-dir".to_owned()));
+        assert!(env_args.contains(&"/tmp/srx-env-state".to_owned()));
         assert!(
             super::build_machine_env_sync_args(
                 "node-1",
@@ -2677,6 +2712,31 @@ mod tests {
                 &["MISSING_EQ".to_owned()],
                 false,
                 false,
+                None,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_env_sync_args(
+                "node-1",
+                &["RUST_LOG".to_owned()],
+                &["RUST_LOG=info".to_owned()],
+                false,
+                false,
+                Some(std::path::Path::new("/tmp/bad/../dir")),
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_env_sync_args(
+                "node-1",
+                &["RUST_LOG".to_owned()],
+                &["RUST_LOG=info".to_owned()],
+                false,
+                false,
+                Some(std::path::Path::new("/tmp/bidi\u{202E}dir")),
                 false,
             )
             .is_err()
