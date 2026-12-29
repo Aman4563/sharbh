@@ -1347,6 +1347,27 @@ impl DesktopOutlinerState {
         self.apply_outliner_edit(edit)
     }
 
+    /// Upserts or deletes a page-level property (`key:: value` or Org `#+KEY: value`).
+    pub fn set_page_property(&mut self, key: &str, value: Option<&str>) -> Result<(), String> {
+        let matcher = LinearSecretMatcher::default();
+        if matches!(
+            matcher.scan(key.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) || value
+            .is_some_and(|v| matches!(matcher.scan(v.as_bytes()), ScrubStatus::SecretFound { .. }))
+        {
+            return Err("secret detected in page property; blocked".to_owned());
+        }
+        let edit = srx_editor::outliner::set_page_property_edit(
+            &self.source_text,
+            &self.block_tree,
+            key,
+            value,
+        )
+        .ok_or_else(|| "invalid page property key or value".to_owned())?;
+        self.apply_outliner_edit(edit)
+    }
+
     /// Zooms the view into block `idx`'s subtree.
     pub fn zoom_to_block(&mut self, idx: usize) {
         if idx < self.block_tree.blocks.len() {
@@ -2074,6 +2095,16 @@ fn render_spans_plain(spans: &[InlineSpan]) -> String {
                 out.push_str("[block: ");
                 out.push_str(s);
                 out.push(']');
+            }
+            InlineSpan::Math(s) => {
+                out.push('$');
+                out.push_str(s);
+                out.push('$');
+            }
+            InlineSpan::DisplayMath(s) => {
+                out.push_str("$$");
+                out.push_str(s);
+                out.push_str("$$");
             }
             InlineSpan::WikiLink(s) => {
                 out.push_str("[[");
@@ -3706,6 +3737,32 @@ fn render_inline_spans(
                         .child(format!("[terminal: {s}]")),
                 );
             }
+            InlineSpan::Math(s) => {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("${s}$")),
+                );
+            }
+            InlineSpan::DisplayMath(s) => {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("$${s}$$")),
+                );
+            }
         }
     }
     row
@@ -4418,5 +4475,30 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         assert_eq!(st.default_home.as_deref(), Some("Home"));
         assert!(st.preferred_workflow_later);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gpui_page_properties_and_math_spans_work_with_undo() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk("pages/math.md", "- Formula $x^2$ and $$E=mc^2$$\n", true);
+        let spans = &st.block_tree.blocks[0].spans;
+        assert!(spans.contains(&InlineSpan::Math("x^2".to_owned())));
+        assert!(spans.contains(&InlineSpan::DisplayMath("E=mc^2".to_owned())));
+        assert!(render_spans_plain(spans).contains("$x^2$"));
+        assert!(render_spans_plain(spans).contains("$$E=mc^2$$"));
+        assert!(
+            st.set_page_property("tok", Some("ghp_123456789012345678901234567890123456"))
+                .is_err()
+        );
+        assert!(st.set_page_property("alias", Some("mvp")).is_ok());
+        assert!(st.source_text.starts_with("alias:: mvp\n"));
+        assert!(
+            st.block_tree
+                .page_properties
+                .iter()
+                .any(|p| p.key == "alias" && p.value == "mvp")
+        );
+        assert!(st.undo_outliner_edit());
+        assert!(!st.source_text.contains("alias::"));
     }
 }

@@ -2358,6 +2358,98 @@ mod unix_web_outliner_live_e2e {
             .unwrap_or_else(|e| panic!("read after: {e}"));
         assert_eq!(disk_after, disk_p4);
 
+        // Wave 33: page-level property upsert/delete & inline/display math rendering (0 B JS).
+        let obs_page_prop = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p4_hex}&key=alias&value=mvp",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_page_prop.status, 403);
+
+        let op_page_prop = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p4_hex}&key=alias&value=mvp",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_page_prop, "POST /outliner/page/property set alias");
+        assert!(op_page_prop.body.contains("<dt>alias</dt><dd>mvp"));
+        let disk_pp1 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read pp1: {e}"));
+        assert!(disk_pp1.starts_with("alias:: mvp\n"));
+
+        let pp1_hex = hex_of(&disk_pp1);
+        let op_page_tags = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={pp1_hex}&key=tags&value=rust,%20logseq",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_page_tags, "POST /outliner/page/property set tags");
+        let disk_pp2 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read pp2: {e}"));
+        assert!(disk_pp2.contains("tags:: rust, logseq\n"));
+
+        let pp2_hex = hex_of(&disk_pp2);
+        let op_page_del = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={pp2_hex}&key=alias&value=",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_page_del, "POST /outliner/page/property del alias");
+        let disk_pp3 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read pp3: {e}"));
+        assert!(!disk_pp3.contains("alias::"));
+
+        let math_src = "- Inline $x^2$ and $$E=mc^2$$\n";
+        fs::write(vault.0.join("pages/math_e2e.md"), math_src)
+            .unwrap_or_else(|e| panic!("write math_e2e: {e}"));
+        let math_hex = hex_of(math_src);
+        let math_get = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/math_e2e.md&expected_blake3={math_hex}&key=title&value=Math",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&math_get, "POST /outliner/page/property math_e2e");
+        assert!(
+            math_get
+                .body
+                .contains("<code class=\"math-inline\">x^2</code>")
+        );
+        assert!(
+            math_get
+                .body
+                .contains("<pre class=\"math-display\"><code>E=mc^2</code></pre>")
+        );
+
         // Wave 32: 0 B JS Outliner Settings GET/POST enforcing Operator-only writes and preserving favorites.
         let _ = fs::create_dir_all(vault.0.join(".srx"));
         fs::write(

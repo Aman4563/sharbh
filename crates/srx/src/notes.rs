@@ -196,6 +196,19 @@ pub enum NotesAction {
         #[arg(long)]
         json: bool,
     },
+    /// Upsert or delete a page-level property (`key:: value` or Org `#+KEY: value`, `0x0817`).
+    PageProp {
+        path: String,
+        key: String,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Load, mutate, or passively import YAML whiteboards (`0x081C..=0x081D`).
     Whiteboard {
         #[command(subcommand)]
@@ -1736,6 +1749,53 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 ExitCode::SUCCESS
             })
         }
+        NotesAction::PageProp {
+            path,
+            key,
+            value,
+            vault,
+            state_dir,
+            json,
+        } => {
+            if !srx_policy::is_safe_vault_rel_path(&path) {
+                return Err(format!("unsafe vault relative path: {path}"));
+            }
+            let root = resolve_vault_root(vault)?;
+            let full = root.join(&path);
+            let bytes = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, &path)?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| format!("{path} must be valid UTF-8"))?;
+            let expected_blake3 = *blake3::hash(text.as_bytes()).as_bytes();
+            let op = compute_cli_page_property_op(
+                &text,
+                path.ends_with(".org"),
+                &key,
+                value.as_deref(),
+            )?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: OutlinerPatchFileResp = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                CMD_OUTLINER_PATCH_FILE,
+                &OutlinerPatchFileReq {
+                    vault_root: root.to_string_lossy().into_owned(),
+                    rel_path: path.clone(),
+                    expected_blake3,
+                    edits: vec![op],
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let human = format!(
+                "notes page-prop {path}: conflict={} bytes={}",
+                resp.conflict, resp.bytes_written
+            );
+            emit_json_or_text(&resp, json || global_json, &human)?;
+            Ok(if resp.conflict || resp.diagnostic.is_some() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
         NotesAction::Whiteboard { action } => match action {
             WhiteboardCliAction::Load {
                 slug,
@@ -2690,6 +2750,198 @@ fn compute_cli_plan_op(
     })
 }
 
+fn compute_cli_page_property_op(
+    text: &str,
+    is_org: bool,
+    key: &str,
+    value: Option<&str>,
+) -> Result<OutlinerPatchOp, String> {
+    let key_t = key.trim();
+    let kbytes = key_t.as_bytes();
+    if kbytes.is_empty()
+        || kbytes.len() > 64
+        || !kbytes[0].is_ascii_alphabetic()
+        || !kbytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+    {
+        return Err("invalid property key".to_owned());
+    }
+    let val_opt = value.map(str::trim).filter(|v| !v.is_empty());
+    let matcher = srx_policy::LinearSecretMatcher::default();
+    if matches!(
+        srx_policy::SecretMatcher::scan(&matcher, key_t.as_bytes()),
+        srx_policy::ScrubStatus::SecretFound { .. }
+    ) {
+        return Err("secret detected in property key".to_owned());
+    }
+    if let Some(val) = val_opt {
+        if val.len() > 512 || val.contains('\n') || val.contains('\r') {
+            return Err("invalid property value".to_owned());
+        }
+        if matches!(
+            srx_policy::SecretMatcher::scan(&matcher, val.as_bytes()),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in property value".to_owned());
+        }
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let key_lower = key_t.to_ascii_lowercase();
+    if !is_org {
+        let mut off = 0usize;
+        let mut insert_offset = 0usize;
+        for raw_line in text.split_inclusive('\n') {
+            let line_start = off;
+            let line_end = off + raw_line.len();
+            let (body, line_nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                (s, "\r\n")
+            } else if let Some(s) = raw_line.strip_suffix('\n') {
+                (s, "\n")
+            } else {
+                (raw_line, "")
+            };
+            let trimmed = body.trim();
+            let after_indent = body.trim_start();
+            if after_indent.starts_with("- ")
+                || after_indent.starts_with("* ")
+                || after_indent == "-"
+                || after_indent == "*"
+                || trimmed.starts_with("```")
+                || trimmed.starts_with("~~~")
+            {
+                break;
+            }
+            if let Some((rk, _)) = trimmed.split_once("::") {
+                let k = rk.trim().to_ascii_lowercase();
+                if k == key_lower {
+                    if let Some(val) = val_opt {
+                        let out_nl = if line_nl.is_empty() && line_end < text.len() {
+                            nl
+                        } else {
+                            line_nl
+                        };
+                        return Ok(OutlinerPatchOp {
+                            start_byte: line_start as u64,
+                            end_byte: line_end as u64,
+                            replacement: format!("{key_lower}:: {val}{out_nl}"),
+                        });
+                    }
+                    return Ok(OutlinerPatchOp {
+                        start_byte: line_start as u64,
+                        end_byte: line_end as u64,
+                        replacement: String::new(),
+                    });
+                }
+                insert_offset = line_end;
+            }
+            off = line_end;
+        }
+        let val = val_opt.ok_or_else(|| "page property not present to delete".to_owned())?;
+        let prefix = if insert_offset > 0 && text.as_bytes().get(insert_offset - 1) != Some(&b'\n')
+        {
+            nl
+        } else {
+            ""
+        };
+        return Ok(OutlinerPatchOp {
+            start_byte: insert_offset as u64,
+            end_byte: insert_offset as u64,
+            replacement: format!("{prefix}{key_lower}:: {val}{nl}"),
+        });
+    }
+    let (directive, formatted_val) = match (key_lower.as_str(), val_opt) {
+        ("title", Some(val)) => ("#+TITLE:".to_owned(), Some(val.to_owned())),
+        ("alias" | "aliases", Some(val)) => ("#+ALIAS:".to_owned(), Some(val.to_owned())),
+        ("tags" | "filetags", Some(val)) => {
+            let tokens: Vec<&str> = val
+                .split([',', ':', ' ', '\t'])
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .collect();
+            if tokens.is_empty() {
+                return Err("empty tags value".to_owned());
+            }
+            (
+                "#+FILETAGS:".to_owned(),
+                Some(format!(":{}:", tokens.join(":"))),
+            )
+        }
+        (_, Some(val)) => (
+            format!("#+{}:", key_t.to_ascii_uppercase()),
+            Some(val.to_owned()),
+        ),
+        (_, None) => (String::new(), None),
+    };
+    let matches_key = |kw: &str| {
+        let kw_l = kw.to_ascii_lowercase();
+        if matches!(key_lower.as_str(), "tags" | "filetags") {
+            matches!(kw_l.as_str(), "tags" | "filetags")
+        } else if matches!(key_lower.as_str(), "alias" | "aliases") {
+            matches!(kw_l.as_str(), "alias" | "aliases")
+        } else {
+            kw_l == key_lower
+        }
+    };
+    let mut off = 0usize;
+    let mut insert_offset = 0usize;
+    for raw_line in text.split_inclusive('\n') {
+        let line_start = off;
+        let line_end = off + raw_line.len();
+        let (body, line_nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+            (s, "\r\n")
+        } else if let Some(s) = raw_line.strip_suffix('\n') {
+            (s, "\n")
+        } else {
+            (raw_line, "")
+        };
+        let stars = body.bytes().take_while(|&b| b == b'*').count();
+        if (1..=16).contains(&stars) && body.as_bytes().get(stars) == Some(&b' ') {
+            break;
+        }
+        let trimmed = body.trim();
+        if trimmed.to_ascii_uppercase().starts_with("#+BEGIN_") {
+            break;
+        }
+        if let Some(after_hash) = trimmed.strip_prefix("#+")
+            && let Some((raw_kw, _)) = after_hash.split_once(':')
+        {
+            if matches_key(raw_kw.trim()) {
+                if let Some(val) = formatted_val {
+                    let out_nl = if line_nl.is_empty() && line_end < text.len() {
+                        nl
+                    } else {
+                        line_nl
+                    };
+                    return Ok(OutlinerPatchOp {
+                        start_byte: line_start as u64,
+                        end_byte: line_end as u64,
+                        replacement: format!("{directive} {val}{out_nl}"),
+                    });
+                }
+                return Ok(OutlinerPatchOp {
+                    start_byte: line_start as u64,
+                    end_byte: line_end as u64,
+                    replacement: String::new(),
+                });
+            }
+            insert_offset = line_end;
+        }
+        off = line_end;
+    }
+    let val = formatted_val.ok_or_else(|| "page property not present to delete".to_owned())?;
+    let prefix = if insert_offset > 0 && text.as_bytes().get(insert_offset - 1) != Some(&b'\n') {
+        nl
+    } else {
+        ""
+    };
+    Ok(OutlinerPatchOp {
+        start_byte: insert_offset as u64,
+        end_byte: insert_offset as u64,
+        replacement: format!("{prefix}{directive} {val}{nl}"),
+    })
+}
+
 fn compute_cli_property_op(
     text: &str,
     is_org: bool,
@@ -3230,5 +3482,47 @@ mod tests {
         .unwrap_or_else(|e| panic!("cli settings get: {e}"));
         assert_eq!(get_rc, ExitCode::SUCCESS);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_page_prop_upserts_deletes_and_blocks_secrets_for_md_and_org() {
+        let apply = |src: &str, op: OutlinerPatchOp| {
+            let mut out = src.to_owned();
+            out.replace_range(
+                op.start_byte as usize..op.end_byte as usize,
+                &op.replacement,
+            );
+            out
+        };
+        let md = "- Body\n";
+        assert!(
+            compute_cli_page_property_op(
+                md,
+                false,
+                "tok",
+                Some("ghp_123456789012345678901234567890123456")
+            )
+            .is_err()
+        );
+        let op1 = compute_cli_page_property_op(md, false, "alias", Some("mvp"))
+            .unwrap_or_else(|e| panic!("md upsert: {e}"));
+        let md1 = apply(md, op1);
+        assert_eq!(md1, "alias:: mvp\n- Body\n");
+        let op2 = compute_cli_page_property_op(&md1, false, "alias", None)
+            .unwrap_or_else(|e| panic!("md delete: {e}"));
+        assert_eq!(apply(&md1, op2), md);
+
+        let org = "* Heading\n";
+        let oo1 = compute_cli_page_property_op(org, true, "tags", Some("rust, math"))
+            .unwrap_or_else(|e| panic!("org tags: {e}"));
+        let org1 = apply(org, oo1);
+        assert_eq!(org1, "#+FILETAGS: :rust:math:\n* Heading\n");
+        let oo2 = compute_cli_page_property_op(&org1, true, "icon", Some("sigma"))
+            .unwrap_or_else(|e| panic!("org icon: {e}"));
+        let org2 = apply(&org1, oo2);
+        assert_eq!(org2, "#+FILETAGS: :rust:math:\n#+ICON: sigma\n* Heading\n");
+        let oo3 = compute_cli_page_property_op(&org2, true, "icon", None)
+            .unwrap_or_else(|e| panic!("org del: {e}"));
+        assert_eq!(apply(&org2, oo3), org1);
     }
 }

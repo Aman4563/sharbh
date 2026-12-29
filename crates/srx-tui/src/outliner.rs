@@ -955,6 +955,30 @@ impl TuiOutlinerState {
         self.apply_text_edit(edit)
     }
 
+    /// Upserts or deletes a page-level property (`key:: value` or Org `#+KEY: value`).
+    pub fn set_page_property(&mut self, key: &str, value: Option<&str>) -> Result<(), String> {
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if matches!(
+            srx_policy::SecretMatcher::scan(&matcher, key.as_bytes()),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) || value.is_some_and(|v| {
+            matches!(
+                srx_policy::SecretMatcher::scan(&matcher, v.as_bytes()),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            )
+        }) {
+            return Err("secret detected in page property; blocked".to_owned());
+        }
+        let edit = srx_editor::outliner::set_page_property_edit(
+            &self.source_text,
+            &self.block_tree,
+            key,
+            value,
+        )
+        .ok_or_else(|| "invalid page property key or value".to_owned())?;
+        self.apply_text_edit(edit)
+    }
+
     /// Validates a new page title and returns its vault-relative path (`pages/<slug>.md|.org`).
     pub fn create_page_rel_path(&self, raw_title: &str) -> Result<String, String> {
         let slug = srx_editor::outliner::normalize_page_slug(raw_title)
@@ -2057,6 +2081,8 @@ fn spans_to_plain(spans: &[InlineSpan]) -> String {
             InlineSpan::Query(s) => out.push_str(&format!("{{{{query {s}}}}}")),
             InlineSpan::EmbedPage(s) => out.push_str(&format!("[embed-page: {s}]")),
             InlineSpan::EmbedBlock(s) => out.push_str(&format!("[embed-block: {s}]")),
+            InlineSpan::Math(s) => out.push_str(&format!("${s}$")),
+            InlineSpan::DisplayMath(s) => out.push_str(&format!("$${s}$$")),
             InlineSpan::WikiLink(s) => {
                 out.push_str("[[");
                 out.push_str(s);
@@ -3417,6 +3443,23 @@ favorites = ["Arch", "Roadmap"]
         assert_eq!(st.default_home.as_deref(), Some("Home"));
         assert!(st.preferred_workflow_later);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tui_page_properties_and_math_spans_work() {
+        let mut st = TuiOutlinerState::default();
+        st.load_document_from_disk("pages/math.md", "- Formula $x^2$ and $$E=mc^2$$\n");
+        let plain = spans_to_plain(&st.block_tree.blocks[0].spans);
+        assert!(plain.contains("$x^2$"));
+        assert!(plain.contains("$$E=mc^2$$"));
+        assert!(
+            st.set_page_property("tok", Some("ghp_123456789012345678901234567890123456"))
+                .is_err()
+        );
+        assert!(st.set_page_property("alias", Some("mvp")).is_ok());
+        assert!(st.source_text.starts_with("alias:: mvp\n"));
+        assert!(st.set_page_property("alias", None).is_ok());
+        assert!(!st.source_text.contains("alias::"));
     }
 }
 

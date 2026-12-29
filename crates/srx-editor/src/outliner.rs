@@ -158,6 +158,8 @@ pub enum InlineSpan {
     EmbedTerminal(String),
     EmbedPage(String),
     EmbedBlock(String),
+    Math(String),
+    DisplayMath(String),
     Url(String),
     ExternalLink { label: String, url: String },
 }
@@ -510,7 +512,7 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
     };
 
     while i < bytes.len() {
-        // Inline code MUST precede links, tags, embeds, and block refs so `` `[[x]]` `` is literal.
+        // Inline code MUST precede links, tags, embeds, math, and block refs so `` `[[x]]` `` is literal.
         if bytes[i] == b'`'
             && let Some(rel_end) = text[i + 1..].find('`')
         {
@@ -518,6 +520,53 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
             spans.push(InlineSpan::Code(text[i + 1..i + 1 + rel_end].to_owned()));
             i += 1 + rel_end + 1;
             continue;
+        }
+        // Display LaTeX math: $$...$$
+        if text[i..].starts_with("$$")
+            && let Some(rel_end) = text[i + 2..].find("$$")
+        {
+            let inner = text[i + 2..i + 2 + rel_end].trim();
+            if rel_end > 0 && !inner.is_empty() {
+                flush_plain(&mut plain, &mut spans);
+                spans.push(InlineSpan::DisplayMath(inner.to_owned()));
+                i += 2 + rel_end + 2;
+                continue;
+            }
+        }
+        // Inline LaTeX math: $...$ (guards currency literals like $100, $10-$20, $5 + $6).
+        if bytes[i] == b'$'
+            && (i == 0 || !matches!(bytes[i - 1], b'\\' | b'$'))
+            && i + 1 < bytes.len()
+            && !bytes[i + 1].is_ascii_whitespace()
+            && bytes[i + 1] != b'$'
+        {
+            let rest = &text[i + 1..];
+            let rbytes = rest.as_bytes();
+            let mut close_pos = None;
+            let mut j = 0usize;
+            while j < rbytes.len() {
+                let b = rbytes[j];
+                if b == b'\n' || b == b'\r' {
+                    break;
+                }
+                if b == b'$' && (j == 0 || rbytes[j - 1] != b'\\') {
+                    close_pos = Some(j);
+                    break;
+                }
+                j += 1;
+            }
+            if let Some(rel_end) = close_pos
+                && rel_end > 0
+                && !rbytes[rel_end - 1].is_ascii_whitespace()
+                && !rbytes
+                    .get(rel_end + 1)
+                    .is_some_and(u8::is_ascii_alphanumeric)
+            {
+                flush_plain(&mut plain, &mut spans);
+                spans.push(InlineSpan::Math(rest[..rel_end].to_owned()));
+                i += 1 + rel_end + 1;
+                continue;
+            }
         }
         // Markdown alias link pointing at a Logseq page: [label]([[Page]])
         if bytes[i] == b'['
@@ -946,6 +995,7 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
     let mut line_start_byte = 0usize;
     let mut in_props_drawer = false;
     let mut in_src_block = false;
+    let mut seen_heading = false;
 
     for (line_idx, raw_seg) in text.split_inclusive('\n').enumerate() {
         let content_no_nl = raw_seg
@@ -1016,6 +1066,7 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
 
         let stars = content_no_nl.bytes().take_while(|&b| b == b'*').count();
         if (1..=16).contains(&stars) && content_no_nl.as_bytes().get(stars) == Some(&b' ') {
+            seen_heading = true;
             let depth = u16::try_from(stars - 1).unwrap_or(0);
             while stack.last().is_some_and(|(d, _)| *d >= depth) {
                 stack.pop();
@@ -1100,6 +1151,22 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
                 value: tag_val.trim().trim_matches(':').replace(':', ", "),
                 prop_type: PropertyType::Text,
             });
+        } else if !seen_heading
+            && let Some(after_hash) = trimmed.strip_prefix("#+")
+            && let Some((raw_kw, raw_val)) = after_hash.split_once(':')
+        {
+            let kw = raw_kw.trim();
+            let kw_upper = kw.to_ascii_uppercase();
+            if !kw_upper.starts_with("BEGIN_")
+                && !kw_upper.starts_with("END_")
+                && is_valid_property_key(kw)
+            {
+                page_properties.push(BlockProperty {
+                    key: kw.to_ascii_lowercase(),
+                    value: raw_val.trim().to_owned(),
+                    prop_type: PropertyType::Text,
+                });
+            }
         } else if !trimmed.is_empty()
             && let Some(last) = blocks.last_mut()
         {
@@ -2921,6 +2988,188 @@ pub fn set_block_property_edit(
     }
 }
 
+fn format_org_filetags(raw: &str) -> Option<String> {
+    let tokens: Vec<&str> = raw
+        .split([',', ':', ' ', '\t'])
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    Some(format!(":{}:", tokens.join(":")))
+}
+
+/// Upserts, updates, or deletes a page-level property (`key:: value` or Org `#+KEY: value`).
+pub fn set_page_property_edit(
+    text: &str,
+    tree: &BlockTree,
+    key: &str,
+    value: Option<&str>,
+) -> Option<TextEdit> {
+    if tree.grammar == DocumentGrammar::ProseSections {
+        return None;
+    }
+    let key_trimmed = key.trim();
+    if !is_valid_property_key(key_trimmed) {
+        return None;
+    }
+    let clean_val = match value.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => {
+            if v.len() > 512 || v.contains('\n') || v.contains('\r') {
+                return None;
+            }
+            Some(v)
+        }
+        None => None,
+    };
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let key_lower = key_trimmed.to_ascii_lowercase();
+
+    match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            let mut off = 0usize;
+            let mut insert_offset = 0usize;
+            for raw_line in text.split_inclusive('\n') {
+                let line_start = off;
+                let line_end = off + raw_line.len();
+                let (body, line_nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                    (s, "\r\n")
+                } else if let Some(s) = raw_line.strip_suffix('\n') {
+                    (s, "\n")
+                } else {
+                    (raw_line, "")
+                };
+                let trimmed = body.trim();
+                let after_indent = body.trim_start();
+                if after_indent.starts_with("- ")
+                    || after_indent.starts_with("* ")
+                    || after_indent == "-"
+                    || after_indent == "*"
+                    || trimmed.starts_with("```")
+                    || trimmed.starts_with("~~~")
+                {
+                    break;
+                }
+                if let Some(prop) = parse_property_line(trimmed) {
+                    if prop.key.eq_ignore_ascii_case(&key_lower) {
+                        if let Some(val) = clean_val {
+                            let out_nl = if line_nl.is_empty() && line_end < text.len() {
+                                nl
+                            } else {
+                                line_nl
+                            };
+                            return Some(TextEdit {
+                                range: ByteOffset(line_start as u64)..ByteOffset(line_end as u64),
+                                replacement: format!("{key_lower}:: {val}{out_nl}"),
+                            });
+                        }
+                        return Some(TextEdit {
+                            range: ByteOffset(line_start as u64)..ByteOffset(line_end as u64),
+                            replacement: String::new(),
+                        });
+                    }
+                    insert_offset = line_end;
+                }
+                off = line_end;
+            }
+            let val = clean_val?;
+            let prefix_nl =
+                if insert_offset > 0 && text.as_bytes().get(insert_offset - 1) != Some(&b'\n') {
+                    nl
+                } else {
+                    ""
+                };
+            Some(TextEdit {
+                range: ByteOffset(insert_offset as u64)..ByteOffset(insert_offset as u64),
+                replacement: format!("{prefix_nl}{key_lower}:: {val}{nl}"),
+            })
+        }
+        DocumentGrammar::OrgOutliner => {
+            let (directive, formatted_val) = match (key_lower.as_str(), clean_val) {
+                ("title", Some(val)) => ("#+TITLE:".to_owned(), Some(val.to_owned())),
+                ("alias" | "aliases", Some(val)) => ("#+ALIAS:".to_owned(), Some(val.to_owned())),
+                ("tags" | "filetags", Some(val)) => {
+                    ("#+FILETAGS:".to_owned(), Some(format_org_filetags(val)?))
+                }
+                (_, Some(val)) => (
+                    format!("#+{}:", key_trimmed.to_ascii_uppercase()),
+                    Some(val.to_owned()),
+                ),
+                (_, None) => (String::new(), None),
+            };
+            let matches_key = |kw: &str| {
+                let kw_l = kw.to_ascii_lowercase();
+                if matches!(key_lower.as_str(), "tags" | "filetags") {
+                    matches!(kw_l.as_str(), "tags" | "filetags")
+                } else if matches!(key_lower.as_str(), "alias" | "aliases") {
+                    matches!(kw_l.as_str(), "alias" | "aliases")
+                } else {
+                    kw_l == key_lower
+                }
+            };
+            let mut off = 0usize;
+            let mut insert_offset = 0usize;
+            for raw_line in text.split_inclusive('\n') {
+                let line_start = off;
+                let line_end = off + raw_line.len();
+                let (body, line_nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                    (s, "\r\n")
+                } else if let Some(s) = raw_line.strip_suffix('\n') {
+                    (s, "\n")
+                } else {
+                    (raw_line, "")
+                };
+                let stars = body.bytes().take_while(|&b| b == b'*').count();
+                if (1..=16).contains(&stars) && body.as_bytes().get(stars) == Some(&b' ') {
+                    break;
+                }
+                let trimmed = body.trim();
+                let upper = trimmed.to_ascii_uppercase();
+                if upper.starts_with("#+BEGIN_") {
+                    break;
+                }
+                if let Some(after_hash) = trimmed.strip_prefix("#+")
+                    && let Some((raw_kw, _)) = after_hash.split_once(':')
+                {
+                    let kw = raw_kw.trim();
+                    if matches_key(kw) {
+                        if let Some(val) = formatted_val {
+                            let out_nl = if line_nl.is_empty() && line_end < text.len() {
+                                nl
+                            } else {
+                                line_nl
+                            };
+                            return Some(TextEdit {
+                                range: ByteOffset(line_start as u64)..ByteOffset(line_end as u64),
+                                replacement: format!("{directive} {val}{out_nl}"),
+                            });
+                        }
+                        return Some(TextEdit {
+                            range: ByteOffset(line_start as u64)..ByteOffset(line_end as u64),
+                            replacement: String::new(),
+                        });
+                    }
+                    insert_offset = line_end;
+                }
+                off = line_end;
+            }
+            let val = formatted_val?;
+            let prefix_nl =
+                if insert_offset > 0 && text.as_bytes().get(insert_offset - 1) != Some(&b'\n') {
+                    nl
+                } else {
+                    ""
+                };
+            Some(TextEdit {
+                range: ByteOffset(insert_offset as u64)..ByteOffset(insert_offset as u64),
+                replacement: format!("{prefix_nl}{directive} {val}{nl}"),
+            })
+        }
+        DocumentGrammar::ProseSections => None,
+    }
+}
+
 /// Logseq/Org block callout / admonition kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CalloutKind {
@@ -3114,12 +3363,46 @@ pub fn link_unlinked_mention_in_block_edit(
             let bytes = line.as_bytes();
             let mut i = 0usize;
             while i < bytes.len() {
-                // Skip protected inline spans so links/code/macros/URLs are never corrupted.
+                // Skip protected inline spans so links/code/math/macros/URLs are never corrupted.
                 if bytes[i] == b'`'
                     && let Some(rel_end) = line[i + 1..].find('`')
                 {
                     i += 1 + rel_end + 1;
                     continue;
+                }
+                if line[i..].starts_with("$$")
+                    && let Some(rel_end) = line[i + 2..].find("$$")
+                {
+                    i += 2 + rel_end + 2;
+                    continue;
+                }
+                if bytes[i] == b'$'
+                    && (i == 0 || !matches!(bytes[i - 1], b'\\' | b'$'))
+                    && i + 1 < bytes.len()
+                    && !bytes[i + 1].is_ascii_whitespace()
+                    && bytes[i + 1] != b'$'
+                {
+                    let rest = &line[i + 1..];
+                    let rbytes = rest.as_bytes();
+                    let mut close_pos = None;
+                    let mut j = 0usize;
+                    while j < rbytes.len() {
+                        if rbytes[j] == b'$' && (j == 0 || rbytes[j - 1] != b'\\') {
+                            close_pos = Some(j);
+                            break;
+                        }
+                        j += 1;
+                    }
+                    if let Some(rel_end) = close_pos
+                        && rel_end > 0
+                        && !rbytes[rel_end - 1].is_ascii_whitespace()
+                        && !rbytes
+                            .get(rel_end + 1)
+                            .is_some_and(u8::is_ascii_alphanumeric)
+                    {
+                        i += 1 + rel_end + 1;
+                        continue;
+                    }
                 }
                 if line[i..].starts_with("[[")
                     && let Some(rel_end) = line[i + 2..].find("]]")
@@ -4495,6 +4778,100 @@ mod tests {
         assert!(
             set_block_planning_edit(&p_cleared, &pt3, 0, PlanningKind::Deadline, None, None)
                 .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn math_spans_and_page_property_edits_roundtrip_and_guard_currency() -> Result<(), String> {
+        let apply = |src: &str, edit: TextEdit| {
+            let mut out = src.to_owned();
+            out.replace_range(
+                edit.range.start.0 as usize..edit.range.end.0 as usize,
+                &edit.replacement,
+            );
+            out
+        };
+
+        // Math parsing + currency guards + inline code precedence.
+        let math_md = "- Formula $x^2 + y^2 = z^2$ and $$E = mc^2$$ cost $100 or $10-$20 and $5 + $6 and `$a$`\n";
+        let mt = parse_outliner("pages/math.md", true, math_md);
+        let spans = &mt.blocks.first().ok_or("math block")?.spans;
+        assert!(spans.contains(&InlineSpan::Math("x^2 + y^2 = z^2".to_owned())));
+        assert!(spans.contains(&InlineSpan::DisplayMath("E = mc^2".to_owned())));
+        assert!(spans.contains(&InlineSpan::Code("$a$".to_owned())));
+        assert!(!spans.iter().any(|s| {
+            matches!(s, InlineSpan::Math(inner) if inner.contains("100") || inner.contains("10-") || inner.contains("5 +"))
+        }));
+
+        // Mention auto-linking must skip inline and display math spans.
+        let mention_md = "- Keep $alpha$ and $$alpha$$ but link alpha\n";
+        let mention_tree = parse_outliner("pages/m.md", true, mention_md);
+        let m_edit = link_unlinked_mention_in_block_edit(mention_md, &mention_tree, 0, "alpha")
+            .ok_or("mention edit")?;
+        assert_eq!(
+            apply(mention_md, m_edit),
+            "- Keep $alpha$ and $$alpha$$ but link [[alpha]]\n"
+        );
+
+        // Markdown page properties upsert, update, delete, and reject invalid input.
+        let md = "- Body block\n";
+        let tree = parse_outliner("pages/p.md", true, md);
+        assert!(set_page_property_edit(md, &tree, "1bad", Some("x")).is_none());
+        assert!(set_page_property_edit(md, &tree, "alias", Some("a\nb")).is_none());
+        let e1 = set_page_property_edit(md, &tree, "alias", Some("mvp")).ok_or("md upsert")?;
+        let s1 = apply(md, e1);
+        assert_eq!(s1, "alias:: mvp\n- Body block\n");
+        let t1 = parse_outliner("pages/p.md", true, &s1);
+        let e2 = set_page_property_edit(&s1, &t1, "tags", Some("rust, logseq")).ok_or("md tags")?;
+        let s2 = apply(&s1, e2);
+        assert_eq!(s2, "alias:: mvp\ntags:: rust, logseq\n- Body block\n");
+        let t2 = parse_outliner("pages/p.md", true, &s2);
+        assert_eq!(t2.page_properties.len(), 2);
+        let e3 = set_page_property_edit(&s2, &t2, "alias", Some("v1")).ok_or("md update")?;
+        let s3 = apply(&s2, e3);
+        assert_eq!(s3, "alias:: v1\ntags:: rust, logseq\n- Body block\n");
+        let t3 = parse_outliner("pages/p.md", true, &s3);
+        let e4 = set_page_property_edit(&s3, &t3, "alias", None).ok_or("md delete")?;
+        assert_eq!(apply(&s3, e4), "tags:: rust, logseq\n- Body block\n");
+
+        // Org page properties upsert, update, delete, and generic #+KEY: parsing.
+        let org = "* Heading\n";
+        let ot = parse_outliner("pages/p.org", true, org);
+        let oe1 =
+            set_page_property_edit(org, &ot, "title", Some("Math Guide")).ok_or("org title")?;
+        let os1 = apply(org, oe1);
+        assert_eq!(os1, "#+TITLE: Math Guide\n* Heading\n");
+        let ot1 = parse_outliner("pages/p.org", true, &os1);
+        let oe2 =
+            set_page_property_edit(&os1, &ot1, "tags", Some("rust, math")).ok_or("org filetags")?;
+        let os2 = apply(&os1, oe2);
+        assert_eq!(
+            os2,
+            "#+TITLE: Math Guide\n#+FILETAGS: :rust:math:\n* Heading\n"
+        );
+        let ot2 = parse_outliner("pages/p.org", true, &os2);
+        let oe3 = set_page_property_edit(&os2, &ot2, "icon", Some("sigma")).ok_or("org icon")?;
+        let os3 = apply(&os2, oe3);
+        assert_eq!(
+            os3,
+            "#+TITLE: Math Guide\n#+FILETAGS: :rust:math:\n#+ICON: sigma\n* Heading\n"
+        );
+        let ot3 = parse_outliner("pages/p.org", true, &os3);
+        assert!(
+            ot3.page_properties
+                .iter()
+                .any(|p| p.key == "icon" && p.value == "sigma")
+        );
+        assert!(
+            ot3.page_properties
+                .iter()
+                .any(|p| p.key == "tags" && p.value == "rust, math")
+        );
+        let oe4 = set_page_property_edit(&os3, &ot3, "icon", None).ok_or("org del icon")?;
+        assert_eq!(
+            apply(&os3, oe4),
+            "#+TITLE: Math Guide\n#+FILETAGS: :rust:math:\n* Heading\n"
         );
         Ok(())
     }

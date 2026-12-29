@@ -1007,6 +1007,18 @@ fn render_inline_spans_html(spans: &[srx_editor::outliner::InlineSpan]) -> Strin
                     html_escape(u)
                 ));
             }
+            InlineSpan::Math(m) => {
+                out.push_str(&format!(
+                    "<code class=\"math-inline\">{}</code>",
+                    html_escape(m)
+                ));
+            }
+            InlineSpan::DisplayMath(m) => {
+                out.push_str(&format!(
+                    "<pre class=\"math-display\"><code>{}</code></pre>",
+                    html_escape(m)
+                ));
+            }
             InlineSpan::EmbedCode(c) => {
                 out.push_str(&format!(
                     "<span>Code embed: <code>{}</code></span>",
@@ -1070,12 +1082,46 @@ pub fn render_outliner_blocks_html(
         out.push_str("<dl class=\"page-props\">");
         for prop in tree.page_properties.iter().take(16) {
             out.push_str(&format!(
-                "<dt>{}</dt><dd>{}</dd>",
+                "<dt>{}</dt><dd>{}",
                 html_escape(&prop.key),
                 html_escape(&prop.value)
             ));
+            if let Some(tok) = session_token
+                && is_operator
+            {
+                out.push_str(&format!(
+                    " <form method=\"post\" action=\"/outliner/page/property\" class=\"inline-form\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"key\" value=\"{}\">\
+<input type=\"hidden\" name=\"value\" value=\"\">\
+<button type=\"submit\" title=\"Delete page property\">×</button></form>",
+                    html_escape(tok),
+                    html_escape(rel_path),
+                    html_escape(blake3_hex),
+                    html_escape(&prop.key)
+                ));
+            }
+            out.push_str("</dd>");
         }
         out.push_str("</dl>");
+    }
+    if let Some(tok) = session_token
+        && is_operator
+    {
+        out.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/page/property\" class=\"page-prop-form\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"text\" name=\"key\" placeholder=\"alias / tags / public\">\
+<input type=\"text\" name=\"value\" placeholder=\"value (blank deletes)\">\
+<button type=\"submit\">Set Page Prop</button></form>",
+            html_escape(tok),
+            html_escape(rel_path),
+            html_escape(blake3_hex)
+        ));
     }
     if tree.blocks.is_empty() {
         return out;
@@ -2477,12 +2523,25 @@ mod tests {
         );
         assert_zero_js_zero_storage(&op_html);
         assert!(op_html.contains("<dl class=\"page-props\">"));
-        assert!(op_html.contains("<dt>alias</dt><dd>mvp</dd>"));
+        assert!(op_html.contains("<dt>alias</dt><dd>mvp"));
+        assert!(op_html.contains("action=\"/outliner/page/property\""));
+        assert!(op_html.contains("Set Page Prop"));
         assert!(op_html.contains("data-collapsed=\"true\""));
         assert!(op_html.contains("(+1 hidden)"));
         assert!(op_html.contains("action=\"/outliner/block/collapse\""));
         assert!(op_html.contains("action=\"/outliner/block/plan\""));
         assert!(op_html.contains("action=\"/outliner/block/property\""));
+        let math_html = render_outliner_blocks_html(
+            "pages/math.md",
+            "- Inline $x^2$ and $$E=mc^2$$\n",
+            "00",
+            Some("obs-tok"),
+            false,
+        );
+        assert_zero_js_zero_storage(&math_html);
+        assert!(math_html.contains("<code class=\"math-inline\">x^2</code>"));
+        assert!(math_html.contains("<pre class=\"math-display\"><code>E=mc^2</code></pre>"));
+        assert!(!math_html.contains("action=\"/outliner/page/property\""));
         let obs_html = render_journal_page_interactive(
             "journals/2026_12_28.md",
             "- #+BEGIN_TIP\n  Pure Rust\n  #+END_TIP\n",

@@ -232,6 +232,7 @@ struct MobileOutlinerPage {
     rel_path: String,
     blocks: Vec<String>,
     links: BTreeSet<String>,
+    page_properties: BTreeMap<String, String>,
 }
 
 impl MobileOutlinerPage {
@@ -240,6 +241,7 @@ impl MobileOutlinerPage {
             rel_path,
             blocks: Vec::new(),
             links: BTreeSet::new(),
+            page_properties: BTreeMap::new(),
         }
     }
 
@@ -821,6 +823,67 @@ impl MobileOutlinerStore {
         }
         *block = lines.join("\n");
         page.rebuild_links();
+        self.graph_rev = self.graph_rev.saturating_add(1);
+        Ok(())
+    }
+
+    /// Returns cached page-level properties for `slug`, if present.
+    pub fn page_properties(&self, slug: &str) -> Option<&BTreeMap<String, String>> {
+        let page_key = slug.trim().to_ascii_lowercase();
+        self.pages.get(&page_key).map(|p| &p.page_properties)
+    }
+
+    /// Upserts or deletes a page-level property on a cached page (`zero srx-editor`).
+    pub fn set_page_property(
+        &mut self,
+        slug: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<(), MobileError> {
+        let key_t = key.trim();
+        let kbytes = key_t.as_bytes();
+        if kbytes.is_empty()
+            || kbytes.len() > 64
+            || !kbytes[0].is_ascii_alphabetic()
+            || !kbytes[1..]
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+        {
+            return Err(MobileError::Codec("invalid page property key".to_owned()));
+        }
+        if matches!(
+            self.secrets.scan(key_t.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(MobileError::Codec(
+                "secret detected in page property key".to_owned(),
+            ));
+        }
+        let val_opt = value.map(str::trim).filter(|v| !v.is_empty());
+        if let Some(val) = val_opt {
+            if val.len() > 512 || val.contains('\n') || val.contains('\r') {
+                return Err(MobileError::Codec("invalid page property value".to_owned()));
+            }
+            if matches!(
+                self.secrets.scan(val.as_bytes()),
+                ScrubStatus::SecretFound { .. }
+            ) {
+                return Err(MobileError::Codec(
+                    "secret detected in page property value".to_owned(),
+                ));
+            }
+        }
+        let page_key = slug.trim().to_ascii_lowercase();
+        let page = self
+            .pages
+            .get_mut(&page_key)
+            .ok_or_else(|| MobileError::Codec(format!("page not found: {slug}")))?;
+        let prop_key = key_t.to_ascii_lowercase();
+        if let Some(val) = val_opt {
+            page.page_properties.insert(prop_key, val.to_owned());
+        } else {
+            page.page_properties.remove(&prop_key);
+        }
         self.graph_rev = self.graph_rev.saturating_add(1);
         Ok(())
     }
@@ -1642,5 +1705,51 @@ mod tests {
         assert_eq!(store.settings().default_home.as_deref(), Some("Home"));
         assert_eq!(store.settings().pages_dir, "notes");
         assert_eq!(store.settings().journals_dir, "daily");
+    }
+
+    #[test]
+    fn mobile_page_properties_upsert_delete_and_block_secrets() {
+        let mut store = MobileOutlinerStore::new();
+        let _ = store.handle_frame(
+            OutlinerFrameRequest {
+                vault_root: "/vault".to_owned(),
+                action: OutlinerFrameAction::OpenPage,
+                target: Some("pages/plan.md".to_owned()),
+                query_expr: None,
+                include_unlinked: false,
+                depth: 1,
+                limit: 16,
+            },
+            SurfaceKind::Mobile,
+        );
+        assert!(
+            store
+                .set_page_property(
+                    "plan",
+                    "tok",
+                    Some("ghp_123456789012345678901234567890123456")
+                )
+                .is_err()
+        );
+        assert!(store.set_page_property("plan", "1bad", Some("v")).is_err());
+        assert!(
+            store
+                .set_page_property("plan", "alias", Some("mvp"))
+                .is_ok()
+        );
+        assert_eq!(
+            store
+                .page_properties("plan")
+                .and_then(|m| m.get("alias"))
+                .map(String::as_str),
+            Some("mvp")
+        );
+        assert!(store.set_page_property("plan", "alias", None).is_ok());
+        assert!(
+            store
+                .page_properties("plan")
+                .and_then(|m| m.get("alias"))
+                .is_none()
+        );
     }
 }

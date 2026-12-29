@@ -2187,6 +2187,38 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/page-prop" => {
+            if !app.outliner.active {
+                app.push_chat_line("[page-prop] open a note with /outliner first");
+                return TuiLoopAction::Continue;
+            }
+            let mut parts = rest.splitn(2, char::is_whitespace);
+            let Some(key) = parts.next().filter(|k| !k.is_empty()) else {
+                app.push_chat_line("[page-prop] usage: /page-prop <key> <value|clear>");
+                return TuiLoopAction::Continue;
+            };
+            let raw_val = parts.next().unwrap_or("").trim();
+            if raw_val.is_empty() {
+                app.push_chat_line("[page-prop] usage: /page-prop <key> <value|clear>");
+                return TuiLoopAction::Continue;
+            }
+            let val_opt = (!raw_val.eq_ignore_ascii_case("clear")).then_some(raw_val);
+            match app.outliner.set_page_property(key, val_opt) {
+                Ok(()) => app.push_chat_line(&format!(
+                    "[page-prop] {}",
+                    if val_opt.is_some() {
+                        "saved"
+                    } else {
+                        "deleted"
+                    }
+                )),
+                Err(err) => app.push_chat_line(&format!(
+                    "[page-prop] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
         "/template" => {
             if rest.trim().is_empty() {
                 if let Some(root) = workspace_root {
