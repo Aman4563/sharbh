@@ -2024,6 +2024,224 @@ impl MultiCursorState {
         Ok(self.selections != before_sels || self.primary != before_primary)
     }
 
+    /// Wraps each selection in `<tag>...</tag>` and selects both tag names for live renaming.
+    pub fn build_wrap_with_tag_edits(
+        &self,
+        buf: &RopeBuffer,
+        tag: &str,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let valid_tag = !tag.is_empty()
+            && is_tag_name_start(tag.as_bytes()[0])
+            && tag.bytes().all(is_tag_name_char);
+        let safe_tag = if valid_tag { tag } else { "p" };
+        let tag_chars = safe_tag.chars().count() as i128;
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let mut edits = Vec::with_capacity(norm.selections.len());
+        let mut after_sels = Vec::with_capacity(norm.selections.len().saturating_mul(2));
+        let mut delta: i128 = 0;
+
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let inner = buf.slice_utf8(sb..eb)?;
+            let inner_chars = ec.0.saturating_sub(sc.0) as i128;
+            let replacement = format!("<{safe_tag}>{inner}</{safe_tag}>");
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement,
+            });
+            let open_s = (sc.0 as i128 + delta + 1).max(0) as u64;
+            let open_e = open_s.saturating_add(tag_chars as u64);
+            let close_s = open_e
+                .saturating_add(1)
+                .saturating_add(inner_chars as u64)
+                .saturating_add(2);
+            let close_e = close_s.saturating_add(tag_chars as u64);
+            after_sels.push(CursorSelection {
+                anchor: CharOffset(open_s),
+                head: CharOffset(open_e),
+                preferred_col: None,
+            });
+            after_sels.push(CursorSelection {
+                anchor: CharOffset(close_s),
+                head: CharOffset(close_e),
+                preferred_col: None,
+            });
+            delta = delta.saturating_add(2 * tag_chars + 5);
+        }
+
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            primary: 0,
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Swaps `anchor` and `head` on every non-empty selection.
+    pub fn flip_selections(&mut self) -> bool {
+        let mut flipped = false;
+        for sel in &mut self.selections {
+            if !sel.is_empty() {
+                std::mem::swap(&mut sel.anchor, &mut sel.head);
+                sel.preferred_col = None;
+                flipped = true;
+            }
+        }
+        flipped
+    }
+
+    /// Pads the first cursor on each distinct line with spaces to align with the rightmost column.
+    pub fn build_align_cursors_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<Option<(Vec<TextEdit>, Self)>, BufferError> {
+        const MAX_ALIGN_PAD: u64 = 512;
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        if norm.selections.len() < 2 {
+            return Ok(None);
+        }
+        let total = buf.len_chars().0 as usize;
+        let mut seen_lines = std::collections::BTreeSet::new();
+        let mut line_targets: Vec<(usize, u64, u64)> = Vec::new();
+        for (idx, sel) in norm.selections.iter().enumerate() {
+            let sc = sel.ordered().0;
+            let line_idx = buf.rope.char_to_line((sc.0 as usize).min(total));
+            if seen_lines.insert(line_idx) {
+                let line_start = buf.rope.line_to_char(line_idx) as u64;
+                let col = sc.0.saturating_sub(line_start);
+                line_targets.push((idx, sc.0, col));
+            }
+        }
+        if line_targets.len() < 2 {
+            return Ok(None);
+        }
+        let target_col = line_targets.iter().map(|t| t.2).max().unwrap_or(0);
+        let mut pad_by_pos: std::collections::BTreeMap<u64, u64> =
+            std::collections::BTreeMap::new();
+        let mut any_pad = false;
+        for (_, pos, col) in line_targets {
+            let pad = target_col.saturating_sub(col).min(MAX_ALIGN_PAD);
+            if pad > 0 {
+                pad_by_pos.insert(pos, pad);
+                any_pad = true;
+            }
+        }
+        if !any_pad {
+            return Ok(None);
+        }
+
+        let mut edits = Vec::with_capacity(pad_by_pos.len());
+        for (&pos, &pad) in &pad_by_pos {
+            let sb = buf.char_to_byte(CharOffset(pos))?;
+            edits.push(TextEdit {
+                range: sb..sb,
+                replacement: " ".repeat(pad as usize),
+            });
+        }
+        let shift = |off: u64| -> u64 {
+            let add: u64 = pad_by_pos
+                .range(..=off)
+                .map(|(_, &p)| p)
+                .fold(0u64, u64::saturating_add);
+            off.saturating_add(add)
+        };
+        let after_sels: Vec<CursorSelection> = norm
+            .selections
+            .iter()
+            .map(|sel| CursorSelection {
+                anchor: CharOffset(shift(sel.anchor.0)),
+                head: CharOffset(shift(sel.head.0)),
+                preferred_col: None,
+            })
+            .collect();
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(Some((edits, after)))
+    }
+
+    /// Increments or decrements the integer at each cursor or selection by `step`.
+    pub fn build_increment_number_edits(
+        &self,
+        buf: &RopeBuffer,
+        step: i64,
+    ) -> Result<Option<(Vec<TextEdit>, Self)>, BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let total = buf.len_chars().0 as usize;
+        let mut edits = Vec::new();
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+        let mut changed_any = false;
+
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let found = if sc < ec {
+                let sb = buf.char_to_byte(sc)?;
+                let eb = buf.char_to_byte(ec)?;
+                let raw = buf.slice_utf8(sb..eb)?;
+                is_signed_int_token(&raw).then_some((sc.0, ec.0, raw))
+            } else {
+                find_number_at_caret(buf, sc.0 as usize, total)
+            };
+
+            if let Some((ns, ne, raw)) = found
+                && let Ok(cur) = raw.parse::<i128>()
+            {
+                let next_val = cur.saturating_add(i128::from(step));
+                let replacement = if next_val >= 0 && raw.starts_with('0') && raw.len() > 1 {
+                    format!("{next_val:0>width$}", width = raw.len())
+                } else {
+                    next_val.to_string()
+                };
+                let rep_chars = replacement.chars().count() as i128;
+                let orig_chars = ne.saturating_sub(ns) as i128;
+                let sb = buf.char_to_byte(CharOffset(ns))?;
+                let eb = buf.char_to_byte(CharOffset(ne))?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement,
+                });
+                let new_s = (ns as i128 + delta).max(0) as u64;
+                let new_e = (new_s as i128 + rep_chars).max(0) as u64;
+                after_sels.push(CursorSelection {
+                    anchor: CharOffset(new_s),
+                    head: CharOffset(new_e),
+                    preferred_col: None,
+                });
+                delta = delta.saturating_add(rep_chars - orig_chars);
+                changed_any = true;
+            } else {
+                let a = (sel.anchor.0 as i128 + delta).max(0) as u64;
+                let h = (sel.head.0 as i128 + delta).max(0) as u64;
+                after_sels.push(CursorSelection {
+                    anchor: CharOffset(a),
+                    head: CharOffset(h),
+                    preferred_col: None,
+                });
+            }
+        }
+
+        if !changed_any {
+            return Ok(None);
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(Some((edits, after)))
+    }
+
     /// Adds a new caret directly above (`up == true`) or below (`up == false`) the extreme cursor.
     pub fn add_cursor_vertical(
         &mut self,
@@ -4493,6 +4711,102 @@ pub enum LinePermuteOp {
     SortDesc,
     SortAscIgnoreCase,
     RemoveEmpty,
+    SortNatural,
+    CollapseBlank,
+}
+
+fn is_signed_int_token(raw: &str) -> bool {
+    let digits = raw.strip_prefix('-').unwrap_or(raw);
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn find_number_at_caret(
+    buf: &RopeBuffer,
+    caret: usize,
+    total: usize,
+) -> Option<(u64, u64, String)> {
+    let c = caret.min(total);
+    let line_idx = buf.rope.char_to_line(c);
+    let line_start = buf.rope.line_to_char(line_idx);
+    let line_slice = buf.rope.line(line_idx);
+    let line_end = line_start + line_slice.len_chars();
+
+    let mut pos = if c < line_end && buf.rope.char(c).is_ascii_digit() {
+        c
+    } else if c > line_start && buf.rope.char(c - 1).is_ascii_digit() {
+        c - 1
+    } else {
+        return None;
+    };
+    while pos > line_start && buf.rope.char(pos - 1).is_ascii_digit() {
+        pos -= 1;
+    }
+    let mut end = pos;
+    while end < line_end && buf.rope.char(end).is_ascii_digit() {
+        end += 1;
+    }
+    let mut start = pos;
+    if start > line_start && buf.rope.char(start - 1) == '-' {
+        let unary = if start - 1 == line_start {
+            true
+        } else {
+            let prev = buf.rope.char(start - 2);
+            !prev.is_alphanumeric() && !matches!(prev, ')' | ']')
+        };
+        if unary {
+            start -= 1;
+        }
+    }
+    let raw = buf.rope.slice(start..end).to_string();
+    is_signed_int_token(&raw).then_some((start as u64, end as u64, raw))
+}
+
+fn natural_line_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let (mut ia, mut ib) = (0usize, 0usize);
+    while ia < ab.len() && ib < bb.len() {
+        let a_dig = ab[ia].is_ascii_digit();
+        let b_dig = bb[ib].is_ascii_digit();
+        if a_dig && b_dig {
+            let sa = ia;
+            let sb = ib;
+            while ia < ab.len() && ab[ia].is_ascii_digit() {
+                ia += 1;
+            }
+            while ib < bb.len() && bb[ib].is_ascii_digit() {
+                ib += 1;
+            }
+            let ra = &ab[sa..ia];
+            let rb = &bb[sb..ib];
+            let ta = ra
+                .iter()
+                .position(|&x| x != b'0')
+                .map_or(&[][..], |p| &ra[p..]);
+            let tb = rb
+                .iter()
+                .position(|&x| x != b'0')
+                .map_or(&[][..], |p| &rb[p..]);
+            let ord = ta
+                .len()
+                .cmp(&tb.len())
+                .then_with(|| ta.cmp(tb))
+                .then_with(|| ra.len().cmp(&rb.len()));
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+        } else {
+            let ca = a[ia..].chars().next().unwrap_or('\0');
+            let cb = b[ib..].chars().next().unwrap_or('\0');
+            let ord = ca.to_lowercase().cmp(cb.to_lowercase());
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+            ia += ca.len_utf8();
+            ib += cb.len_utf8();
+        }
+    }
+    ab.len().cmp(&bb.len()).then_with(|| a.cmp(b))
 }
 
 /// Builds a [`TextEdit`] that wraps paragraph text inside `range` to `width` characters.
@@ -4555,6 +4869,25 @@ pub fn permute_lines_edits(
         }
         LinePermuteOp::RemoveEmpty => {
             lines.retain(|l| !l.trim().is_empty());
+        }
+        LinePermuteOp::SortNatural => {
+            lines.sort_by(|a, b| natural_line_cmp(a, b));
+        }
+        LinePermuteOp::CollapseBlank => {
+            let mut prev_blank = false;
+            let mut kept = Vec::with_capacity(lines.len());
+            for line in lines {
+                if line.trim().is_empty() {
+                    if !prev_blank {
+                        kept.push("");
+                        prev_blank = true;
+                    }
+                } else {
+                    kept.push(line);
+                    prev_blank = false;
+                }
+            }
+            lines = kept;
         }
     }
     let mut out = lines.join("\n");
@@ -6128,6 +6461,91 @@ mod wave5h_tests {
         assert_eq!(
             empty_buf.slice_utf8(ByteOffset(0)..empty_buf.len_bytes())?,
             ""
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5s_wrap_tag_flip_align_natural_collapse_and_increment() -> Result<(), BufferError> {
+        // 1. Wrap with tag creates paired tag-name selections so typing renames both tags.
+        let mut wbuf = RopeBuffer::from_str("hi");
+        let wcur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(2),
+            preferred_col: None,
+        });
+        let (wedits, wafter) = wcur.build_wrap_with_tag_edits(&wbuf, "p")?;
+        wbuf.apply_batch(wbuf.rev(), &wedits)?;
+        assert_eq!(
+            wbuf.slice_utf8(ByteOffset(0)..wbuf.len_bytes())?,
+            "<p>hi</p>"
+        );
+        let (ren_edits, _) = wafter.build_insert_edits(&wbuf, "div", MAX_MULTI_CURSOR_LIMIT)?;
+        wbuf.apply_batch(wbuf.rev(), &ren_edits)?;
+        assert_eq!(
+            wbuf.slice_utf8(ByteOffset(0)..wbuf.len_bytes())?,
+            "<div>hi</div>"
+        );
+
+        // 2. Flip selections swaps anchor and head on non-empty selections only.
+        let mut fcur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(1),
+            head: CharOffset(5),
+            preferred_col: None,
+        });
+        assert!(fcur.flip_selections());
+        assert_eq!(fcur.selections[0].anchor, CharOffset(5));
+        assert_eq!(fcur.selections[0].head, CharOffset(1));
+        let mut caret = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert!(!caret.flip_selections());
+
+        // 3. Align cursors pads uneven lines to the rightmost column.
+        let mut abuf = RopeBuffer::from_str("a = 1\nlonger = 2");
+        let mut acur = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        acur.add_cursor(CursorSelection::caret(CharOffset(13)));
+        let (aedits, _) = acur.build_align_cursors_edits(&abuf)?.expect("align edits");
+        abuf.apply_batch(abuf.rev(), &aedits)?;
+        assert_eq!(
+            abuf.slice_utf8(ByteOffset(0)..abuf.len_bytes())?,
+            "a      = 1\nlonger = 2"
+        );
+
+        // 4. Natural sort and collapse blank lines.
+        let mut nbuf = RopeBuffer::from_str("item100\nitem2\nitem10\n");
+        let nedits = permute_lines_edits(
+            &nbuf,
+            ByteOffset(0)..nbuf.len_bytes(),
+            LinePermuteOp::SortNatural,
+        )?;
+        nbuf.apply_batch(nbuf.rev(), &nedits)?;
+        assert_eq!(
+            nbuf.slice_utf8(ByteOffset(0)..nbuf.len_bytes())?,
+            "item2\nitem10\nitem100\n"
+        );
+        let mut cbuf = RopeBuffer::from_str("a\n\n   \n\nb\n");
+        let cedits = permute_lines_edits(
+            &cbuf,
+            ByteOffset(0)..cbuf.len_bytes(),
+            LinePermuteOp::CollapseBlank,
+        )?;
+        cbuf.apply_batch(cbuf.rev(), &cedits)?;
+        assert_eq!(
+            cbuf.slice_utf8(ByteOffset(0)..cbuf.len_bytes())?,
+            "a\n\nb\n"
+        );
+
+        // 5. Increment/decrement numbers: negative, zero-padded, subtraction.
+        let mut ibuf = RopeBuffer::from_str("x = -1, p = 009, d = a-5");
+        let mut icur = MultiCursorState::new(CursorSelection::caret(CharOffset(5)));
+        icur.add_cursor(CursorSelection::caret(CharOffset(14)));
+        icur.add_cursor(CursorSelection::caret(CharOffset(24)));
+        let (iedits, _) = icur
+            .build_increment_number_edits(&ibuf, 1)?
+            .expect("inc edits");
+        ibuf.apply_batch(ibuf.rev(), &iedits)?;
+        assert_eq!(
+            ibuf.slice_utf8(ByteOffset(0)..ibuf.len_bytes())?,
+            "x = 0, p = 010, d = a-6"
         );
         Ok(())
     }

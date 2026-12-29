@@ -180,6 +180,17 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "convert_case_kebab" => Some("editor.kebab_case"),
         "remove_empty_lines" => Some("editor.remove_empty_lines"),
         "close_to_left" => Some("editor.close_tabs_to_left"),
+        "wrap_with_tag" => Some("editor.wrap_with_tag"),
+        "flip_selection" => Some("editor.flip_selection"),
+        "align_cursors" => Some("editor.align_cursors"),
+        "sort_lines_natural" => Some("editor.sort_lines_natural"),
+        "collapse_blank_lines" => Some("editor.collapse_blank_lines"),
+        "increment_number" => Some("editor.increment_number"),
+        "decrement_number" => Some("editor.decrement_number"),
+        "set_ruler_80" => Some("view.ruler_80"),
+        "set_ruler_100" => Some("view.ruler_100"),
+        "set_ruler_120" => Some("view.ruler_120"),
+        "clear_rulers" => Some("view.ruler_off"),
         _ => None,
     }
 }
@@ -299,6 +310,17 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.kebab_case"
             | "editor.remove_empty_lines"
             | "editor.close_tabs_to_left"
+            | "editor.wrap_with_tag"
+            | "editor.flip_selection"
+            | "editor.align_cursors"
+            | "editor.sort_lines_natural"
+            | "editor.collapse_blank_lines"
+            | "editor.increment_number"
+            | "editor.decrement_number"
+            | "view.ruler_80"
+            | "view.ruler_100"
+            | "view.ruler_120"
+            | "view.ruler_off"
     )
 }
 
@@ -500,6 +522,7 @@ pub struct SublimeEditorSettings {
     pub trim_trailing_whitespace_on_save: Option<bool>,
     pub ensure_newline_at_eof_on_save: Option<bool>,
     pub draw_minimap_border: Option<bool>,
+    pub rulers: Vec<u16>,
 }
 
 /// Extracts typed, validated editor settings from a Sublime `[settings]` map.
@@ -527,6 +550,18 @@ pub fn extract_sublime_editor_settings(
             .get("ensure_newline_at_eof_on_save")
             .and_then(Value::as_bool),
         draw_minimap_border: settings.get("draw_minimap_border").and_then(Value::as_bool),
+        rulers: settings
+            .get("rulers")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_u64)
+                    .filter(|n| (1..=500).contains(n))
+                    .take(32)
+                    .map(|n| n as u16)
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -2353,7 +2388,8 @@ command = "editor.add_next_match"
                 "word_wrap": "auto",
                 "trim_trailing_white_space_on_save": true,
                 "ensure_newline_at_eof_on_save": true,
-                "draw_minimap_border": false
+                "draw_minimap_border": false,
+                "rulers": [80, 100]
             }
         }"#;
         let (_folders, settings, _report) = import_sublime_project_jsonc(proj, "/ws/app", false)?;
@@ -2371,6 +2407,7 @@ command = "editor.add_next_match"
                 trim_trailing_whitespace_on_save: Some(true),
                 ensure_newline_at_eof_on_save: Some(true),
                 draw_minimap_border: Some(false),
+                rulers: vec![80, 100],
             }
         );
         Ok(())
@@ -2494,6 +2531,27 @@ command = "editor.add_next_match"
             ("convert_case_kebab", "editor.kebab_case"),
             ("remove_empty_lines", "editor.remove_empty_lines"),
             ("close_to_left", "editor.close_tabs_to_left"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+    }
+
+    #[test]
+    fn wave5s_wrap_tag_align_natural_number_and_ruler_mappings() {
+        let cases = [
+            ("wrap_with_tag", "editor.wrap_with_tag"),
+            ("flip_selection", "editor.flip_selection"),
+            ("align_cursors", "editor.align_cursors"),
+            ("sort_lines_natural", "editor.sort_lines_natural"),
+            ("collapse_blank_lines", "editor.collapse_blank_lines"),
+            ("increment_number", "editor.increment_number"),
+            ("decrement_number", "editor.decrement_number"),
+            ("set_ruler_80", "view.ruler_80"),
+            ("set_ruler_100", "view.ruler_100"),
+            ("set_ruler_120", "view.ruler_120"),
+            ("clear_rulers", "view.ruler_off"),
         ];
         for (sub_cmd, srx_cmd) in cases {
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
