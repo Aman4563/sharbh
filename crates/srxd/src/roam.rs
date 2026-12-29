@@ -405,14 +405,6 @@ impl DaemonRuntime {
             return Ok(item);
         }
         let target_role = req.granted_role.unwrap_or(RoamRole::None);
-        if target_role == RoamRole::Admin {
-            let has_receipt = req
-                .approval_receipt_id
-                .as_deref()
-                .is_some_and(|s| !s.trim().is_empty());
-            check_roam_elevation(target_role, has_receipt, false)
-                .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
-        }
         let status = match req.decision.trim().to_ascii_lowercase().as_str() {
             "submitted" | "submit" | "approve" | "approved" | "grant" => "submitted",
             "declined" | "decline" | "deny" | "denied" | "reject" | "rejected" => "declined",
@@ -422,6 +414,14 @@ impl DaemonRuntime {
                 )));
             }
         };
+        if status == "submitted" && target_role == RoamRole::Admin {
+            let has_receipt = req
+                .approval_receipt_id
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty());
+            check_roam_elevation(target_role, has_receipt, false)
+                .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+        }
         let resolved = {
             let k = self.lock_roam_kernel()?;
             let res = k
@@ -1107,12 +1107,29 @@ impl DaemonRuntime {
         srx_policy::validate_roam_plugin_name(&req.name, true)
             .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         let list = self.handle_roam_plugin_list()?;
-        let Some(target) = list.plugins.iter().find(|p| p.name == req.name) else {
+        let Some(target) = list
+            .plugins
+            .iter()
+            .find(|p| p.name == req.name && p.verdict != srx_proto::RoamPluginVerdict::Shadowed)
+            .or_else(|| list.plugins.iter().find(|p| p.name == req.name))
+        else {
             return Err(DaemonError::BadRequest(format!(
                 "Unknown Roam plugin '{}'",
                 req.name
             )));
         };
+        if matches!(
+            target.verdict,
+            srx_proto::RoamPluginVerdict::Refused
+                | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                | srx_proto::RoamPluginVerdict::Shadowed
+        ) {
+            let detail = target.reason.as_deref().unwrap_or("policy or manifest verdict");
+            return Err(DaemonError::BadRequest(format!(
+                "Roam plugin '{}' cannot be toggled while {:?} ({detail})",
+                req.name, target.verdict
+            )));
+        }
         if target.required && !req.enabled {
             return Err(DaemonError::BadRequest(format!(
                 "Required Roam plugin '{}' cannot be disabled",
@@ -1154,7 +1171,13 @@ impl DaemonRuntime {
         let errors: Vec<String> = list
             .plugins
             .iter()
-            .filter(|p| p.verdict == srx_proto::RoamPluginVerdict::Refused)
+            .filter(|p| {
+                matches!(
+                    p.verdict,
+                    srx_proto::RoamPluginVerdict::Refused
+                        | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                )
+            })
             .map(|p| format!("{}: {}", p.name, p.reason.as_deref().unwrap_or("refused")))
             .collect();
         self.publish_daemon_event(
@@ -2433,6 +2456,84 @@ mod roam_daemon_tests {
         assert!(builtin.body.contains("## Overview"));
         assert!(builtin.body.contains("## State & Policy"));
         assert!(builtin.body.contains("## Workflows"));
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn plugin_toggle_refuses_denied_and_inbox_decline_skips_admin_receipt()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("roam-guards")?;
+        let state = base.join("state");
+        std::fs::write(
+            state.join("device-policy.json"),
+            r#"{"own_folder":true,"allow_sources":[],"required_plugins":[],"denied_plugins":["srx.canvas"]}"#,
+        )?;
+        assert!(
+            rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+                name: "srx.canvas".to_owned(),
+                enabled: true,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+                name: "srx.canvas".to_owned(),
+                enabled: false,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        let apply = rt.handle_roam_plugin_apply()?;
+        assert!(apply.refused_count >= 1);
+        assert!(apply.errors.iter().any(|e| e.contains("srx.canvas")));
+
+        let item1 = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+            decision: "create".to_owned(),
+            kind: Some(RoamRequestKind::Elevation),
+            title: Some("Need admin".to_owned()),
+            place_id: Some("global".to_owned()),
+            ..RoamInboxRespondReq::default()
+        })?;
+        assert!(
+            rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+                request_id: item1.request_id.clone(),
+                decision: "submitted".to_owned(),
+                granted_role: Some(RoamRole::Admin),
+                approval_receipt_id: None,
+                is_tv_kiosk: false,
+                ..RoamInboxRespondReq::default()
+            })
+            .is_err()
+        );
+        let declined = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+            request_id: item1.request_id,
+            decision: "declined".to_owned(),
+            granted_role: Some(RoamRole::Admin),
+            approval_receipt_id: None,
+            is_tv_kiosk: false,
+            ..RoamInboxRespondReq::default()
+        })?;
+        assert_eq!(declined.status, "declined");
+
+        let item2 = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+            decision: "create".to_owned(),
+            kind: Some(RoamRequestKind::Elevation),
+            title: Some("Need admin approved".to_owned()),
+            place_id: Some("global".to_owned()),
+            ..RoamInboxRespondReq::default()
+        })?;
+        let approved = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+            request_id: item2.request_id,
+            decision: "submitted".to_owned(),
+            granted_role: Some(RoamRole::Admin),
+            approval_receipt_id: Some("rcpt-1".to_owned()),
+            is_tv_kiosk: false,
+            ..RoamInboxRespondReq::default()
+        })?;
+        assert_eq!(approved.status, "submitted");
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

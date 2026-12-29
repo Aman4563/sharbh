@@ -1079,50 +1079,54 @@ pub fn render_live_daemon_plugins_section(
                             .flex()
                             .flex_row()
                             .gap_1()
-                            .child(
-                                div()
-                                    .id("roam-doc-toggle-outline")
-                                    .px_2()
-                                    .py(gpui::px(1.0))
-                                    .rounded(px(chip_r))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.accent_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(dir) = this.shell.daemon_state_dir() {
-                                            let req = srx_proto::RoamDocsReq {
-                                                doc: Some(doc_toggle_id.clone()),
-                                                outline: next_outline,
-                                                section: None,
-                                            };
-                                            spawn_plugin_rpc(
-                                                cx,
-                                                move || {
-                                                    crate::daemon::DesktopDaemonClient::new(dir)
-                                                        .roam_docs_read(&req)
-                                                },
-                                                move |this, res| match res {
-                                                    Ok(resp) => {
-                                                        this.roam.active_doc_outline = next_outline;
-                                                        this.roam.active_doc_section = None;
-                                                        this.roam.active_doc_resp = Some(resp);
-                                                    }
-                                                    Err(e) => {
-                                                        this.status_message =
-                                                            format!("Roam doc toggle failed: {e}");
-                                                    }
-                                                },
-                                            );
-                                        }
-                                    }))
-                                    .child(if view.roam.active_doc_outline {
-                                        "Full"
-                                    } else {
-                                        "Outline"
-                                    }),
-                            )
+                            .when(doc_label != "index", |el| {
+                                el.child(
+                                    div()
+                                        .id("roam-doc-toggle-outline")
+                                        .px_2()
+                                        .py(gpui::px(1.0))
+                                        .rounded(px(chip_r))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                                let req = srx_proto::RoamDocsReq {
+                                                    doc: Some(doc_toggle_id.clone()),
+                                                    outline: next_outline,
+                                                    section: None,
+                                                };
+                                                spawn_plugin_rpc(
+                                                    cx,
+                                                    move || {
+                                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                                            .roam_docs_read(&req)
+                                                    },
+                                                    move |this, res| match res {
+                                                        Ok(resp) => {
+                                                            this.roam.active_doc_outline =
+                                                                next_outline;
+                                                            this.roam.active_doc_section = None;
+                                                            this.roam.active_doc_resp = Some(resp);
+                                                        }
+                                                        Err(e) => {
+                                                            this.status_message = format!(
+                                                                "Roam doc toggle failed: {e}"
+                                                            );
+                                                        }
+                                                    },
+                                                );
+                                            }
+                                        }))
+                                        .child(if view.roam.active_doc_outline {
+                                            "Full"
+                                        } else {
+                                            "Outline"
+                                        }),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("roam-doc-close")
@@ -1661,6 +1665,7 @@ pub fn render_live_daemon_plugins_section(
                     .map(|p| p.title.clone())
                     .filter(|t| !t.is_empty() && t != "Global")
                     .unwrap_or_else(|| "handoff".to_owned());
+                let active_place_search = active_place.clone();
                 div()
                     .id("roam-search-btn")
                     .px_2()
@@ -1676,7 +1681,11 @@ pub fn render_live_daemon_plugins_section(
                         if let Some(dir) = this.shell.daemon_state_dir() {
                             let req = srx_proto::RoamSearchMessagesReq {
                                 query: q_default.clone(),
-                                place_id: None,
+                                place_id: if active_place_search == "global" {
+                                    None
+                                } else {
+                                    Some(active_place_search.clone())
+                                },
                                 limit: 8,
                             };
                             spawn_plugin_rpc(

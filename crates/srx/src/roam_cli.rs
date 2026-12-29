@@ -16,7 +16,8 @@ use srx_proto::{
     RoamInheritMode, RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp, RoamInviteRevokeReq,
     RoamOnboardingDto, RoamPlaceArchiveReq, RoamPlaceArchiveResp, RoamPlaceDto, RoamPlaceKind,
     RoamPlaceListReq, RoamPlaceListResp, RoamPlaceMoveReq, RoamPlaceMoveResp, RoamPluginApplyResp,
-    RoamPluginListResp, RoamPluginToggleReq, RoamPluginToggleResp, RoamPresenceSyncReq,
+    RoamPluginListResp, RoamPluginRowDto, RoamPluginToggleReq, RoamPluginToggleResp,
+    RoamPluginVerdict, RoamPresenceSyncReq,
     RoamPresenceSyncResp, RoamReadMarkReq, RoamRequestKind, RoamRole, RoamRoleSetReq,
     RoamRoleSetResp,
     RoamSearchMessagesReq, RoamSearchMessagesResp, RoamStepsInfoReq, RoamStepsInfoResp,
@@ -236,6 +237,10 @@ pub enum RoamAction {
         kind: Option<String>,
         #[arg(long)]
         place: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long)]
+        receipt: Option<String>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -601,6 +606,51 @@ fn emit_roam<T: serde::Serialize>(use_json: bool, val: &T, human: &str) -> Resul
     Ok(())
 }
 
+fn format_roam_plugin_info_human(row: &RoamPluginRowDto) -> String {
+    let mut lines = vec![format!(
+        "{} [{:?} · {:?}]: {}",
+        row.name, row.source, row.verdict, row.description
+    )];
+    if !row.requires.is_empty() {
+        lines.push(format!("  requires: {}", row.requires.join(", ")));
+    }
+    if let Some(reason) = row.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        lines.push(format!("  reason: {reason}"));
+    }
+    for w in &row.warnings {
+        if !w.trim().is_empty() {
+            lines.push(format!("  warning: {w}"));
+        }
+    }
+    lines.join("\n")
+}
+
+fn format_roam_docs_human(resp: &RoamDocsResp) -> String {
+    if !resp.body.is_empty() {
+        return resp.body.clone();
+    }
+    if !resp.headings.is_empty() {
+        return resp.headings.join("\n");
+    }
+    let mut lines = vec![format!("{} documented item(s)", resp.docs.len())];
+    for d in &resp.docs {
+        lines.push(format!("  {} [{}] — {}", d.id, d.state, d.title));
+    }
+    lines.join("\n")
+}
+
+fn format_roam_search_human(resp: &RoamSearchMessagesResp) -> String {
+    let mut lines = vec![format!("{} message hit(s)", resp.hits.len())];
+    for h in &resp.hits {
+        let (clean, _) = scrub_roam_text(&h.snippet);
+        lines.push(format!(
+            "  [{}] {}: {}",
+            h.session_id, h.sender_label, clean
+        ));
+    }
+    lines.join("\n")
+}
+
 /// Dispatches all `srx roam` subcommands.
 pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
     match action {
@@ -886,13 +936,14 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_LIST)?;
                     let row = resp
                         .plugins
-                        .into_iter()
-                        .find(|p| p.name == pname)
+                        .iter()
+                        .find(|p| p.name == pname && p.verdict != RoamPluginVerdict::Shadowed)
+                        .or_else(|| resp.plugins.iter().find(|p| p.name == pname))
                         .ok_or_else(|| format!("Plugin '{pname}' not found"))?;
                     emit_roam(
                         json || global_json,
-                        &row,
-                        &format!("{} ({:?}): {}", row.name, row.verdict, row.description),
+                        row,
+                        &format_roam_plugin_info_human(row),
                     )
                 }
                 _ => {
@@ -931,11 +982,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     section,
                 },
             )?;
-            let human = if !resp.body.is_empty() {
-                resp.body.clone()
-            } else {
-                format!("{} documented plugins", resp.docs.len())
-            };
+            let human = format_roam_docs_human(&resp);
             emit_roam(json || global_json, &resp, &human)
         }
         RoamAction::Invite {
@@ -1275,6 +1322,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             title,
             kind,
             place,
+            role,
+            receipt,
             state_dir,
             json,
         } => {
@@ -1313,6 +1362,10 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                 )?;
             } else if op == "respond" {
                 let req_id = id.ok_or_else(|| "--id is required for inbox respond".to_owned())?;
+                let granted_role = match role.as_deref() {
+                    Some(r) => Some(parse_role(r)?),
+                    None => None,
+                };
                 let resp: Option<RoamInboxItemDto> = rpc_call(
                     &sd,
                     SocketPlane::Client,
@@ -1321,8 +1374,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         request_id: req_id.clone(),
                         decision: decision.unwrap_or_else(|| "submit".to_owned()),
                         response_text: text.unwrap_or_default(),
-                        granted_role: None,
-                        approval_receipt_id: None,
+                        granted_role,
+                        approval_receipt_id: receipt,
                         is_tv_kiosk: false,
                         ..RoamInboxRespondReq::default()
                     },
@@ -1363,7 +1416,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             emit_roam(
                 json || global_json,
                 &resp,
-                &format!("{} message hit(s)", resp.hits.len()),
+                &format_roam_search_human(&resp),
             )
         }
         RoamAction::Handoff {
@@ -1658,5 +1711,107 @@ mod roam_cli_tests {
             }
             other => panic!("unexpected action: {other:?}"),
         }
+
+        let inb = Wrap::try_parse_from([
+            "roam",
+            "inbox",
+            "respond",
+            "--id",
+            "req-1",
+            "--decision",
+            "approve",
+            "--role",
+            "admin",
+            "--receipt",
+            "rcpt-1",
+        ])
+        .unwrap_or_else(|e| panic!("inbox respond parse failed: {e}"));
+        match inb.action {
+            RoamAction::Inbox {
+                op,
+                id,
+                decision,
+                role,
+                receipt,
+                ..
+            } => {
+                assert_eq!(op, "respond");
+                assert_eq!(id.as_deref(), Some("req-1"));
+                assert_eq!(decision.as_deref(), Some("approve"));
+                assert_eq!(role.as_deref(), Some("admin"));
+                assert_eq!(receipt.as_deref(), Some("rcpt-1"));
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
+
+        let docs_cmd = Wrap::try_parse_from(["roam", "docs", "--doc", "roam.plugins", "--outline"])
+            .unwrap_or_else(|e| panic!("docs outline parse failed: {e}"));
+        match docs_cmd.action {
+            RoamAction::Docs { doc, outline, .. } => {
+                assert_eq!(doc.as_deref(), Some("roam.plugins"));
+                assert!(outline);
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
+
+        let outline_txt = format_roam_docs_human(&RoamDocsResp {
+            docs: Vec::new(),
+            headings: vec!["# Guide".to_owned(), "## Usage".to_owned()],
+            body: String::new(),
+        });
+        assert_eq!(outline_txt, "# Guide\n## Usage");
+
+        let index_txt = format_roam_docs_human(&RoamDocsResp {
+            docs: vec![srx_proto::RoamDocSummaryDto {
+                id: "roam.plugins".to_owned(),
+                title: "Sharbh Roam Plugins".to_owned(),
+                description: "Guide".to_owned(),
+                state: "Guide".to_owned(),
+            }],
+            headings: Vec::new(),
+            body: String::new(),
+        });
+        assert!(index_txt.contains("1 documented item(s)"));
+        assert!(index_txt.contains("roam.plugins [Guide]"));
+
+        let body_txt = format_roam_docs_human(&RoamDocsResp {
+            docs: Vec::new(),
+            headings: vec!["# Ignored".to_owned()],
+            body: "Full text".to_owned(),
+        });
+        assert_eq!(body_txt, "Full text");
+
+        let info_txt = format_roam_plugin_info_human(&RoamPluginRowDto {
+            name: "acme.hello".to_owned(),
+            title: "Hello".to_owned(),
+            description: "Demo".to_owned(),
+            version: None,
+            source: srx_proto::RoamPluginSourceKind::InstanceFolder,
+            path: "/tmp/hello".to_owned(),
+            required: false,
+            enabled: false,
+            verdict: RoamPluginVerdict::Refused,
+            requires: vec!["srx.auth".to_owned()],
+            warnings: vec!["unknown field".to_owned()],
+            reason: Some("denied by device policy".to_owned()),
+        });
+        assert!(info_txt.contains("requires: srx.auth"));
+        assert!(info_txt.contains("reason: denied by device policy"));
+        assert!(info_txt.contains("warning: unknown field"));
+
+        let search_txt = format_roam_search_human(&RoamSearchMessagesResp {
+            hits: vec![srx_proto::RoamMessageHitDto {
+                msg_id: "m-1".to_owned(),
+                place_id: "global".to_owned(),
+                session_id: "s-1".to_owned(),
+                sender_label: "op".to_owned(),
+                snippet: "tok ghp_1234567890abcdefghijklmnopqrstuvwx99 ok".to_owned(),
+                committed_ns: 0,
+            }],
+            truncated: false,
+        });
+        assert!(search_txt.contains("1 message hit(s)"));
+        assert!(search_txt.contains("[s-1] op:"));
+        assert!(!search_txt.contains("ghp_1234567890"));
     }
 }

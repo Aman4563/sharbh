@@ -5276,8 +5276,17 @@ pub fn dispatch_submitted_line(
                                 if let Some(name) = parts.next() {
                                     match b.roam_plugin_list() {
                                         Ok(resp) => {
-                                            if let Some(p) =
-                                                resp.plugins.iter().find(|r| r.name == name)
+                                            if let Some(p) = resp
+                                                .plugins
+                                                .iter()
+                                                .find(|r| {
+                                                    r.name == name
+                                                        && r.verdict
+                                                            != srx_proto::RoamPluginVerdict::Shadowed
+                                                })
+                                                .or_else(|| {
+                                                    resp.plugins.iter().find(|r| r.name == name)
+                                                })
                                             {
                                                 app.push_chat_line(&format!(
                                                     "[roam] {} [{:?} · {:?}] requires=[{}]",
