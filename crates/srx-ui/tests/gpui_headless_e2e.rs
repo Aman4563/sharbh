@@ -6595,3 +6595,184 @@ fn wave23_settings_inline_custom_model_picker_and_kiosk_headless_e2e() {
         assert!(!v.oc_submit_model_add());
     });
 }
+
+#[test]
+fn prangri_interactive_settings_wave5_widgets_respond_to_clicks() {
+    use gpui::{ScrollDelta, ScrollEvent};
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    let scroll_and_click = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let mut target = must_some(vcx.debug_bounds(selector), selector);
+        for _ in 0..20 {
+            let card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+            let center = bounds_center(target);
+            let card_top = card.origin.y + px(96.0);
+            let card_bottom = card.origin.y + card.size.height - px(8.0);
+            if center.y >= card_top && center.y <= card_bottom {
+                break;
+            }
+            let dy = if center.y > card_bottom {
+                px(-240.0)
+            } else {
+                px(240.0)
+            };
+            vcx.simulate_event(ScrollEvent {
+                position: point(
+                    card.origin.x + card.size.width * 0.75,
+                    card.origin.y + card.size.height * 0.5,
+                ),
+                delta: ScrollDelta::Pixels(point(px(0.0), dy)),
+                ..Default::default()
+            });
+            vcx.run_until_parked();
+            let _ = vcx.refresh();
+            target = must_some(vcx.debug_bounds(selector), selector);
+        }
+        vcx.simulate_click(bounds_center(target), Modifiers::none());
+        vcx.run_until_parked();
+        let _ = vcx.refresh();
+    };
+
+    // Editor: BentoGrid
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "bento-grid:editor-feature-bento");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .editor_feature_bento
+                .active_index(),
+            1
+        );
+    });
+
+    // Agent: MarkdownViewer
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Agent);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "markdown-viewer:agent-policy-brief");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .agent_policy_brief
+                .scroll_row(),
+            1
+        );
+    });
+
+    // Pairing: PinCodeInput
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "pin-code-input:pairing-verify-code");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .pairing_verify_code
+                .filled_count(),
+            1
+        );
+    });
+
+    // ImportVsCode: FileDropZone
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ImportVsCode);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "file-drop-zone:import-vscode-drop");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.extra.vscode_drop_zone.files().len(),
+            2
+        );
+    });
+
+    // Diagnostics: PropertyInspector + TerminalPane
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "property-inspector:diagnostics-properties");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .diagnostics_properties
+                .active_filtered_index(),
+            1
+        );
+    });
+    scroll_and_click(vcx, "terminal-pane:diagnostics-probe-output");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .diagnostics_probe_terminal
+                .follow_tail()
+        );
+    });
+
+    // Report: TextArea + TimelineFeed
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "text-area:report-notes");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.extra.report_incident_notes.text(),
+            "Verified offline diagnostics bundle."
+        );
+    });
+    scroll_and_click(vcx, "timeline-feed:report-audit-timeline");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .report_audit_timeline
+                .active_index(),
+            1
+        );
+    });
+
+    // Kiosk fail-closed guards.
+    view.update(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.extra.step_pairing_pin_digit(true));
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .toggle_vscode_drop_sample(true)
+        );
+        assert!(!v.settings_desk.prangri.extra.toggle_report_note_stamp(true));
+    });
+}

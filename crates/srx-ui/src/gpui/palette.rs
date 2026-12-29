@@ -721,37 +721,23 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let bento = srx_kit::BentoGridModel::new(
-                            59,
-                            "Editor Architecture",
-                            vec![
-                                srx_kit::BentoCard::new(
-                                    1,
-                                    6,
-                                    "Zero-JS",
-                                    "Pure Rust Core",
-                                    "0 unsafe blocks in srx-kit.",
-                                    srx_kit::GaugeTone::Ok,
-                                )
-                                .with_foot("78/78 parity"),
-                                srx_kit::BentoCard::new(
-                                    2,
-                                    6,
-                                    "Isolated",
-                                    "Clean-Room Models",
-                                    "Zero Cargo edges into ./prangri/.",
-                                    srx_kit::GaugeTone::Info,
-                                )
-                                .with_foot("K-INV-15"),
-                            ],
-                        );
-                        crate::gpui::widgets::render_bento_grid_div(
-                            "editor-feature-bento",
-                            &bento,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-editor-bento")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.step_editor_bento();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_bento_grid_div(
+                                "editor-feature-bento",
+                                &view.settings_desk.prangri.extra.editor_feature_bento,
+                                &ctrl_style,
+                            )),
+                    )
                     .into_any_element()
             }
             SettingsSection::Agent => div()
@@ -1641,19 +1627,24 @@ pub fn render_settings(
                             &ctrl_style,
                         )),
                 )
-                .child(div().text_xs().min_w_0().w_full().child({
-                    let brief = srx_kit::MarkdownViewerModel::new(
-                        47,
-                        "Agent Policy Brief",
-                        "# Local Execution\n- Tools stay sandboxed.\n> Approvals stay explicit.",
-                    );
-                    crate::gpui::widgets::render_markdown_viewer_div(
-                        "agent-policy-brief",
-                        &brief,
-                        4,
-                        &ctrl_style,
-                    )
-                }))
+                .child(
+                    div()
+                        .id("set-prangri-agent-brief")
+                        .text_xs()
+                        .min_w_0()
+                        .w_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.settings_desk.prangri.extra.scroll_agent_policy_brief();
+                            cx.notify();
+                        }))
+                        .child(crate::gpui::widgets::render_markdown_viewer_div(
+                            "agent-policy-brief",
+                            &view.settings_desk.prangri.extra.agent_policy_brief,
+                            4,
+                            &ctrl_style,
+                        )),
+                )
                 .child(
                     div()
                         .id("set-prangri-agent-cta")
@@ -2504,16 +2495,39 @@ pub fn render_settings(
                                 )
                             }),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let pin = srx_kit::PinCodeInputModel::new(44, "Pairing Verify Code", 6)
-                            .with_masked(true)
-                            .with_disabled(kiosk);
-                        crate::gpui::widgets::render_pin_code_input_div(
-                            "pairing-verify-code",
-                            &pin,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-pairing-pin")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .step_pairing_pin_digit(kiosk)
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let pin = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .pairing_verify_code
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_pin_code_input_div(
+                                    "pairing-verify-code",
+                                    &pin,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .id("set-prangri-pairing-token")
@@ -3356,18 +3370,40 @@ pub fn render_settings(
                             &ctrl_style,
                         )),
                 );
-                col = col.child(div().text_xs().min_w_0().w_full().child({
-                    let mut zone = srx_kit::FileDropZoneModel::new(46, "VS Code Config Drop")
-                        .with_allowed_extensions(["json"])
-                        .with_disabled(kiosk);
-                    let _ = zone.try_add_file(1, "settings.json", 4_096);
-                    crate::gpui::widgets::render_file_drop_zone_div(
-                        "import-vscode-drop",
-                        &zone,
-                        4,
-                        &ctrl_style,
-                    )
-                }));
+                col = col.child(
+                    div()
+                        .id("set-prangri-vscode-drop")
+                        .text_xs()
+                        .min_w_0()
+                        .w_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let kiosk = this.shell.is_kiosk_tv();
+                            if this
+                                .settings_desk
+                                .prangri
+                                .extra
+                                .toggle_vscode_drop_sample(kiosk)
+                            {
+                                cx.notify();
+                            }
+                        }))
+                        .child({
+                            let zone = view
+                                .settings_desk
+                                .prangri
+                                .extra
+                                .vscode_drop_zone
+                                .clone()
+                                .with_disabled(kiosk);
+                            crate::gpui::widgets::render_file_drop_zone_div(
+                                "import-vscode-drop",
+                                &zone,
+                                4,
+                                &ctrl_style,
+                            )
+                        }),
+                );
                 col = col.child(
                     div()
                         .id("set-prangri-json-tree")
@@ -3564,41 +3600,31 @@ pub fn render_settings(
                                 )
                             }),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let props = srx_kit::PropertyInspectorModel::new(
-                            22,
-                            "Runtime Properties",
-                            vec![
-                                srx_kit::PropertyEntry::new(
-                                    1,
-                                    "UI",
-                                    "theme",
-                                    format!("{:?}", view.shell.theme_id()),
-                                )
-                                .with_read_only(true),
-                                srx_kit::PropertyEntry::new(
-                                    2,
-                                    "UI",
-                                    "font",
-                                    view.shell.font_profile().effective.as_str(),
-                                )
-                                .with_read_only(true),
-                                srx_kit::PropertyEntry::new(
-                                    3,
-                                    "Mesh",
-                                    "peers",
-                                    peer_table.rows().len().to_string(),
-                                )
-                                .with_read_only(true),
-                            ],
-                        );
-                        crate::gpui::widgets::render_property_inspector_div(
-                            "diagnostics-properties",
-                            &props,
-                            6,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-diag-props")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .step_diagnostics_property()
+                                    .is_some()
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child(crate::gpui::widgets::render_property_inspector_div(
+                                "diagnostics-properties",
+                                &view.settings_desk.prangri.extra.diagnostics_properties,
+                                6,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(
                         div()
                             .id("set-prangri-diagnostics-pages")
@@ -3635,30 +3661,28 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let mut term = srx_kit::TerminalPaneModel::new(37, "Probe Output");
-                        term.push_line(srx_kit::TerminalLine::new(
-                            1,
-                            srx_kit::TerminalLineKind::Command,
-                            "srx doctor",
-                        ));
-                        term.push_line(srx_kit::TerminalLine::new(
-                            2,
-                            srx_kit::TerminalLineKind::Output,
-                            "sandbox ok · zero network egress",
-                        ));
-                        term.push_line(srx_kit::TerminalLine::new(
-                            3,
-                            srx_kit::TerminalLineKind::Output,
-                            "all probes healthy",
-                        ));
-                        crate::gpui::widgets::render_terminal_pane_div(
-                            "diagnostics-probe-output",
-                            &term,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-diag-term")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .toggle_probe_terminal_follow();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_terminal_pane_div(
+                                "diagnostics-probe-output",
+                                &view.settings_desk.prangri.extra.diagnostics_probe_terminal,
+                                4,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let chart = srx_kit::MetricBarChartModel::new(
                             41,
@@ -3886,19 +3910,40 @@ pub fn render_settings(
                             &ctrl_style,
                         ),
                     ))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let notes = srx_kit::TextAreaModel::new(
-                            28,
-                            "Incident Notes",
-                            "Describe diagnostic findings...",
-                        );
-                        crate::gpui::widgets::render_text_area_div(
-                            "report-notes",
-                            &notes,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-report-notes")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .toggle_report_note_stamp(kiosk)
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let notes = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .report_incident_notes
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_text_area_div(
+                                    "report-notes",
+                                    &notes,
+                                    4,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .id("set-prangri-report-drawer")
@@ -3936,34 +3981,24 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let feed = srx_kit::TimelineFeedModel::new(
-                            52,
-                            "Audit Timeline",
-                            vec![
-                                srx_kit::TimelineEvent::new(
-                                    1,
-                                    srx_kit::ToastSeverity::Pass,
-                                    "12:00",
-                                    "gate",
-                                    "K-INV-15 wall check passed.",
-                                ),
-                                srx_kit::TimelineEvent::new(
-                                    2,
-                                    srx_kit::ToastSeverity::Info,
-                                    "12:01",
-                                    "ui",
-                                    "68/68 catalog parity active.",
-                                ),
-                            ],
-                        );
-                        crate::gpui::widgets::render_timeline_feed_div(
-                            "report-audit-timeline",
-                            &feed,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-report-timeline")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.step_audit_timeline();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_timeline_feed_div(
+                                "report-audit-timeline",
+                                &view.settings_desk.prangri.extra.report_audit_timeline,
+                                4,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(
                         div()
                             .id("set-prangri-runtime-matrix")
