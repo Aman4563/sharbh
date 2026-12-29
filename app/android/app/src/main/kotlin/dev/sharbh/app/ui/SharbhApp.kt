@@ -2035,6 +2035,48 @@ private fun ApprovalsScreen(
                 }
             }
         }
+        item {
+            var readerRunId by remember { mutableStateOf(runs.firstOrNull()?.id.orEmpty()) }
+            var readerRecipient by remember { mutableStateOf("@all") }
+            var readerPreview by remember { mutableStateOf("") }
+            var readerStatus by remember { mutableStateOf<String?>(null) }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Orca Mailbox Reader (Read-Only)", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(value = readerRunId, onValueChange = { readerRunId = it }, label = { Text("Run ID") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = readerRecipient, onValueChange = { readerRecipient = it }, label = { Text("Recipient (@all, @idle, @worktree:id)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        onClick = {
+                            val effectiveRun = readerRunId.trim().ifEmpty { runs.firstOrNull()?.id.orEmpty() }
+                            coroutineScope.launch(Dispatchers.IO) {
+                                val res = runCatching {
+                                    client.checkInbox(effectiveRun, readerRecipient.trim(), markRead = false)
+                                }
+                                mainHandler.post {
+                                    res
+                                        .onSuccess { arr ->
+                                            val lines = (0 until minOf(arr.length(), 5)).map { idx ->
+                                                val obj = arr.getJSONObject(idx)
+                                                "${obj.optString("sender", "?")}: ${obj.optString("body", "")}"
+                                            }
+                                            readerPreview = lines.joinToString(" | ")
+                                            readerStatus = "Checked ${arr.length()} message(s)"
+                                        }
+                                        .onFailure { readerStatus = it.message ?: "Check failed" }
+                                }
+                            }
+                        },
+                    ) { Text("Check Inbox (Read-Only)") }
+                    if (readerStatus != null) {
+                        Text(readerStatus.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (readerPreview.isNotEmpty()) {
+                        Text(readerPreview, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
         if (!client.tvKiosk) {
             item {
                 var orcaRunId by remember { mutableStateOf(runs.firstOrNull()?.id.orEmpty()) }

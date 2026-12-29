@@ -1771,6 +1771,7 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(html.contains("name=\"cow_seed\""));
     for action in [
         "/workspace/daemon/task/create",
+        "/workspace/daemon/task/update",
         "/workspace/daemon/worker/start",
         "/workspace/daemon/worker/done",
         "/workspace/daemon/inbox/send",
@@ -1781,6 +1782,7 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     ] {
         assert!(html.contains(action), "missing Operator form {action}");
     }
+    assert!(html.contains("Tasks:"));
     assert!(!html.to_ascii_lowercase().contains("<script"));
 
     let kiosk_session = srx_web::WebSessionSummary {
@@ -1813,6 +1815,7 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     });
     for action in [
         "/workspace/daemon/task/create",
+        "/workspace/daemon/task/update",
         "/workspace/daemon/worker/start",
         "/workspace/daemon/worker/done",
         "/workspace/daemon/inbox/send",
@@ -1827,4 +1830,23 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(kiosk_html.contains("/workspace/daemon/inbox/check"));
     assert!(kiosk_html.contains("/workspace/orca/preview"));
     assert!(!kiosk_html.to_ascii_lowercase().contains("<script"));
+    let parsed_upd = srx_tui::daemon::parse_task_update_slash_args("t-1 blocked waiting")
+        .unwrap_or_else(|e| panic!("parse_task_update_slash_args: {e}"));
+    assert_eq!(parsed_upd.task_id, "t-1");
+    assert_eq!(parsed_upd.status, srx_proto::OrchTaskStatus::Blocked);
+    assert_eq!(parsed_upd.note.as_deref(), Some("waiting"));
+    assert!(srx_tui::daemon::parse_task_update_slash_args("t-1 bogus").is_err());
+    for cmd in [
+        "/task-update",
+        "/worker-start",
+        "/inbox-send",
+        "/import-orca",
+    ] {
+        assert!(
+            srx_tui::SLASH_COMMAND_CATALOG
+                .iter()
+                .any(|spec| spec.command == cmd),
+            "missing TUI slash catalog entry {cmd}"
+        );
+    }
 }

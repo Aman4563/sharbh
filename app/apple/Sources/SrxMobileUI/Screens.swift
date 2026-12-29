@@ -1041,6 +1041,26 @@ struct ApprovalsScreen: View {
                         }
                     }
                 }
+                Section("Orca Mailbox Reader") {
+                    TextField("Run ID (optional; defaults to first run)", text: $orcaRunId)
+                    TextField("Recipient (@all, @idle, @worktree:id)", text: $orcaRecipient)
+                    Button("Check Inbox (Read-Only)") {
+                        let targetRun = orcaRunId.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let effectiveRun = targetRun.isEmpty ? (store.runs.first?.id ?? "") : targetRun
+                        Task {
+                            await store.checkOrcaInbox(
+                                runId: effectiveRun,
+                                recipient: orcaRecipient,
+                                markRead: false
+                            )
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    if !store.inboxPreview.isEmpty {
+                        Text(store.inboxPreview)
+                            .font(.system(.caption, design: .monospaced))
+                    }
+                }
                 if !store.client.tvKiosk {
                     Section("Orca Orchestration") {
                         HStack {

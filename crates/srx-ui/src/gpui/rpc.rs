@@ -262,6 +262,14 @@ impl SharbhDesktopView {
                 "unexpected srxd response for StartWorker".to_owned(),
             ));
         };
+        const MAX_ORCA_DISPATCHES_CACHED: usize = 16;
+        self.last_orca_dispatches
+            .retain(|d| d.dispatch_id != rec.dispatch_id);
+        self.last_orca_dispatches.push(rec.clone());
+        if self.last_orca_dispatches.len() > MAX_ORCA_DISPATCHES_CACHED {
+            let excess = self.last_orca_dispatches.len() - MAX_ORCA_DISPATCHES_CACHED;
+            self.last_orca_dispatches.drain(..excess);
+        }
         self.status_message = format!("Started worker dispatch {}.", rec.dispatch_id);
         self.refresh_daemon();
         Ok(rec)
@@ -288,6 +296,8 @@ impl SharbhDesktopView {
                 "unexpected srxd response for FinishWorker".to_owned(),
             ));
         };
+        self.last_orca_dispatches
+            .retain(|d| d.dispatch_id != rec.dispatch_id);
         self.status_message = format!(
             "Settled worker dispatch {} ({}).",
             rec.dispatch_id, rec.status

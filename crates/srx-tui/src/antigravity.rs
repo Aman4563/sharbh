@@ -355,6 +355,58 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         command: "/unarchive",
         summary: "Restore an archived chat session",
     },
+    SlashCommandSpec {
+        command: "/orca",
+        summary: "Create or inspect Orca orchestration run",
+    },
+    SlashCommandSpec {
+        command: "/wt-create",
+        summary: "Create Git worktree (--cow for CoW seed)",
+    },
+    SlashCommandSpec {
+        command: "/task-create",
+        summary: "Create Orca task inside a run",
+    },
+    SlashCommandSpec {
+        command: "/task-update",
+        summary: "Update Orca task status and note",
+    },
+    SlashCommandSpec {
+        command: "/tasks",
+        summary: "List Orca tasks for active or selected run",
+    },
+    SlashCommandSpec {
+        command: "/worker-start",
+        summary: "Dispatch Orca worker (--on, --inject)",
+    },
+    SlashCommandSpec {
+        command: "/worker-done",
+        summary: "Settle Orca worker dispatch outcome",
+    },
+    SlashCommandSpec {
+        command: "/inbox",
+        summary: "Check Orca run mailbox (--mark-read optional)",
+    },
+    SlashCommandSpec {
+        command: "/inbox-send",
+        summary: "Send Orca mailbox message (@all, @idle, @worktree:id)",
+    },
+    SlashCommandSpec {
+        command: "/gate-create",
+        summary: "Create Orca decision gate",
+    },
+    SlashCommandSpec {
+        command: "/gate-resolve",
+        summary: "Resolve open Orca decision gate",
+    },
+    SlashCommandSpec {
+        command: "/skills",
+        summary: "Show built-in or repo Orca skill topic",
+    },
+    SlashCommandSpec {
+        command: "/import-orca",
+        summary: "Preview passive orca.yaml import (zero script execution)",
+    },
 ];
 
 /// Returns slash command completions matching `prefix` (case-insensitive).
@@ -858,5 +910,37 @@ mod tests {
                 spec.command
             );
         }
+    }
+
+    #[test]
+    fn orca_slash_commands_present_in_catalog_and_filterable() {
+        let all = slash_completions("/");
+        for cmd in [
+            "/orca",
+            "/wt-create",
+            "/task-create",
+            "/task-update",
+            "/tasks",
+            "/worker-start",
+            "/worker-done",
+            "/inbox",
+            "/inbox-send",
+            "/gate-create",
+            "/gate-resolve",
+            "/skills",
+            "/import-orca",
+        ] {
+            assert!(
+                all.iter().any(|s| s.command == cmd),
+                "missing Orca slash command {cmd}"
+            );
+        }
+        let task_hits: Vec<&str> = slash_completions("/task")
+            .into_iter()
+            .map(|s| s.command)
+            .collect();
+        assert!(task_hits.contains(&"/task-create"));
+        assert!(task_hits.contains(&"/task-update"));
+        assert!(task_hits.contains(&"/tasks"));
     }
 }

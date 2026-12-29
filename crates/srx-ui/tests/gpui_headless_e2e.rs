@@ -2521,6 +2521,106 @@ fn orca_wave18_agents_drawer_renders_live_tasks_and_gates_with_kiosk_guard_headl
 }
 
 #[test]
+fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() {
+    let make_live = || srx_ui::daemon::DesktopLiveState {
+        runs: vec![srx_proto::RunRecord {
+            id: "run-1".to_owned(),
+            name: "orca-w20".to_owned(),
+            worktree_id: None,
+            max_depth: 1,
+            status: "active".to_owned(),
+            created_ns: 1,
+        }],
+        tasks: vec![
+            srx_proto::TaskRecord {
+                id: "t-1".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "ready-task".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+                status: srx_proto::OrchTaskStatus::Ready,
+                note: None,
+                created_ns: 1,
+                updated_ns: 1,
+            },
+            srx_proto::TaskRecord {
+                id: "t-2".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "running-task".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+                status: srx_proto::OrchTaskStatus::Dispatched,
+                note: None,
+                created_ns: 2,
+                updated_ns: 2,
+            },
+        ],
+        ..srx_ui::daemon::DesktopLiveState::default()
+    };
+    let make_disp = || {
+        vec![srx_proto::DispatchRecord {
+            dispatch_id: "d-1".to_owned(),
+            run_id: "run-1".to_owned(),
+            task_id: "t-2".to_owned(),
+            worktree_id: None,
+            session_id: None,
+            agent: "claude".to_owned(),
+            depth: 1,
+            status: "dispatched".to_owned(),
+            summary: None,
+            created_ns: 3,
+            settled_ns: None,
+        }]
+    };
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.inspector_open = true;
+        v.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
+        v.last_orca_dispatches = make_disp();
+        let _ = v.shell.apply_live_state_snapshot(make_live());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    for sel in [
+        "insp-task-run-t-1",
+        "insp-orca-workers",
+        "insp-worker-d-1",
+        "insp-worker-done-d-1",
+        "insp-worker-fail-d-1",
+    ] {
+        assert_non_zero_bounds(must_some(vcx.debug_bounds(sel), sel), sel);
+    }
+    assert!(vcx.debug_bounds("insp-task-run-t-2").is_none());
+
+    // TV kiosk hides worker run/settle/fail chips.
+    let mut kcx = TestAppContext::single();
+    let (_kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        v.last_orca_dispatches = make_disp();
+        let _ = v.shell.apply_live_state_snapshot(make_live());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    for sel in [
+        "insp-task-run-t-1",
+        "insp-worker-done-d-1",
+        "insp-worker-fail-d-1",
+    ] {
+        assert!(kvcx.debug_bounds(sel).is_none(), "unexpected {sel} on TV");
+    }
+}
+
+#[test]
 fn kiosk_tv_hides_mutating_code_tab_and_proposal_controls() {
     let mut kcx = TestAppContext::single();
     let (_kview, kvcx) = kcx.add_window_view(|window, cx| {

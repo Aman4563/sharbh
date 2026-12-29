@@ -2052,13 +2052,22 @@ fn render_agents_body(
                     .child(format!("Orca Tasks ({})", live.tasks.len())),
             );
         for task in live.tasks.iter().take(12) {
+            let tid_run = task.id.clone();
+            let task_run_id = task.run_id.clone();
             let tid_done = task.id.clone();
             let tid_block = task.id.clone();
             let task_sel = format!("insp-task-{}", task.id);
+            let run_sel = format!("insp-task-run-{}", task.id);
             let done_sel = format!("insp-task-done-{}", task.id);
             let block_sel = format!("insp-task-block-{}", task.id);
             let title = super::rpc::sanitize_and_redact_orca_text(&task.title);
             let status = task.status;
+            let can_run = matches!(
+                status,
+                srx_proto::OrchTaskStatus::Pending
+                    | srx_proto::OrchTaskStatus::Ready
+                    | srx_proto::OrchTaskStatus::Blocked
+            );
             tasks_box = tasks_box.child(
                 div()
                     .id(SharedString::from(task_sel.clone()))
@@ -2087,6 +2096,34 @@ fn render_agents_body(
                                 .flex_row()
                                 .items_center()
                                 .gap_1()
+                                .when(can_run, |row| {
+                                    row.child(
+                                        div()
+                                            .id(SharedString::from(run_sel.clone()))
+                                            .debug_selector(move || run_sel.clone())
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.bg_recessed))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let res = this
+                                                    .start_orca_worker(
+                                                        task_run_id.clone(),
+                                                        tid_run.clone(),
+                                                        "claude".to_owned(),
+                                                        this.selected_worktree.clone(),
+                                                        None,
+                                                        None,
+                                                    )
+                                                    .map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Run"),
+                                    )
+                                })
                                 .child(
                                     div()
                                         .id(SharedString::from(done_sel.clone()))
@@ -2140,6 +2177,115 @@ fn render_agents_body(
             );
         }
         col = col.child(tasks_box);
+    }
+    if !view.last_orca_dispatches.is_empty() {
+        let mut workers_box = div()
+            .id("insp-orca-workers")
+            .debug_selector(|| "insp-orca-workers".to_owned())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_1()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("Orca Workers ({})", view.last_orca_dispatches.len())),
+            );
+        for disp in view.last_orca_dispatches.iter().rev().take(8) {
+            let did_done = disp.dispatch_id.clone();
+            let did_fail = disp.dispatch_id.clone();
+            let tid_done = disp.task_id.clone();
+            let tid_fail = disp.task_id.clone();
+            let worker_sel = format!("insp-worker-{}", disp.dispatch_id);
+            let done_sel = format!("insp-worker-done-{}", disp.dispatch_id);
+            let fail_sel = format!("insp-worker-fail-{}", disp.dispatch_id);
+            let agent = super::rpc::sanitize_and_redact_orca_text(&disp.agent);
+            let task_id = super::rpc::sanitize_and_redact_orca_text(&disp.task_id);
+            let status = super::rpc::sanitize_and_redact_orca_text(&disp.status);
+            let active = disp.status == "dispatched";
+            workers_box = workers_box.child(
+                div()
+                    .id(SharedString::from(worker_sel.clone()))
+                    .debug_selector(move || worker_sel.clone())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .text_xs()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!("{agent} · {task_id} ({status})")),
+                    )
+                    .when(!kiosk && active, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(done_sel.clone()))
+                                        .debug_selector(move || done_sel.clone())
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .finish_orca_worker(
+                                                    tid_done.clone(),
+                                                    did_done.clone(),
+                                                    srx_proto::OrchTaskStatus::Completed,
+                                                    "settled from desktop".to_owned(),
+                                                )
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Settle"),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(fail_sel.clone()))
+                                        .debug_selector(move || fail_sel.clone())
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.status_fail))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .finish_orca_worker(
+                                                    tid_fail.clone(),
+                                                    did_fail.clone(),
+                                                    srx_proto::OrchTaskStatus::Failed,
+                                                    "failed from desktop".to_owned(),
+                                                )
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Fail"),
+                                ),
+                        )
+                    }),
+            );
+        }
+        col = col.child(workers_box);
     }
     if !live.gates.is_empty() {
         let mut gates_box = div()

@@ -4330,7 +4330,7 @@ impl DaemonBridge {
                 Ok(summary)
             }
             _ => Err(
-                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /task-create, /inbox, /inbox-send, /worker-start, or /worker-done"
+                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /task-create, /task-update, /tasks, /inbox, /inbox-send, /worker-start, or /worker-done"
                     .to_owned(),
             ),
         }
