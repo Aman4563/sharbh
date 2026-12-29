@@ -1040,6 +1040,46 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
     }
     assert!(tests_swift.contains("func testQuotaPoolWireDecodingAndTvKioskGuard()"));
     assert!(tests_kt.contains("fun quotaPoolWireDecodingAndTvKioskGuard()"));
+
+    let q_start = sharbh_kt
+        .find("private fun QuotaScreen(")
+        .unwrap_or_else(|| panic!("SharbhApp.kt missing private fun QuotaScreen("));
+    let q_end = sharbh_kt[q_start..]
+        .find("@Composable\nfun RoamParitySheetScreen")
+        .map(|rel| q_start + rel)
+        .unwrap_or_else(|| panic!("SharbhApp.kt missing RoamParitySheetScreen boundary"));
+    let quota_fn = &sharbh_kt[q_start..q_end];
+    assert!(
+        quota_fn.contains("rememberCoroutineScope()"),
+        "QuotaScreen must use rememberCoroutineScope() for pool actions"
+    );
+    let action_io = quota_fn
+        .find("withContext(Dispatchers.IO)")
+        .unwrap_or_else(|| panic!("QuotaScreen missing withContext(Dispatchers.IO)"));
+    let action_pos = quota_fn
+        .find("client.runPoolAction(")
+        .unwrap_or_else(|| panic!("QuotaScreen missing client.runPoolAction("));
+    assert!(
+        action_io < action_pos,
+        "QuotaScreen must dispatch client.runPoolAction on Dispatchers.IO"
+    );
+    let launched_start = quota_fn
+        .find("LaunchedEffect(reloadTick, quotaRefreshSeq)")
+        .unwrap_or_else(|| panic!("QuotaScreen missing LaunchedEffect"));
+    let launched_body = &quota_fn[launched_start..];
+    let launched_io = launched_body
+        .find("withContext(Dispatchers.IO)")
+        .unwrap_or_else(|| panic!("QuotaScreen LaunchedEffect missing withContext(Dispatchers.IO)"));
+    let fetch_q_pos = launched_body
+        .find("client.fetchQuotaSummary()")
+        .unwrap_or_else(|| panic!("QuotaScreen missing client.fetchQuotaSummary()"));
+    let fetch_p_pos = launched_body
+        .find("client.fetchPoolStatus()")
+        .unwrap_or_else(|| panic!("QuotaScreen missing client.fetchPoolStatus()"));
+    assert!(
+        launched_io < fetch_q_pos && launched_io < fetch_p_pos,
+        "QuotaScreen must fetch quota and pool on Dispatchers.IO"
+    );
 }
 
 #[test]

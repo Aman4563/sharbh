@@ -5182,14 +5182,42 @@ private fun QuotaScreen(
     client: GatewayClient,
     quotaRefreshSeq: Int = 0,
 ) {
+    val scope = rememberCoroutineScope()
     var quotaSummary by remember { mutableStateOf<QuotaSummaryDto?>(null) }
     var poolStatus by remember { mutableStateOf<PoolStatusDto?>(null) }
     var lastActiveAccount by remember { mutableStateOf<dev.sharbh.app.net.QuotaFormatting.QuotaActiveRef?>(null) }
     var rotationNotice by remember { mutableStateOf<dev.sharbh.app.net.QuotaFormatting.QuotaRotationNotice?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
+    fun dispatchPoolAction(
+        action: String,
+        provider: String,
+        accountFp: String,
+        clearNotice: Boolean = false,
+    ) {
+        scope.launch {
+            val res = runCatching {
+                withContext(Dispatchers.IO) {
+                    client.runPoolAction(action, provider, accountFp)
+                }
+            }
+            res.fold(
+                onSuccess = {
+                    actionError = null
+                    if (clearNotice) rotationNotice = null
+                    reloadTick += 1
+                },
+                onFailure = { err ->
+                    actionError = err.message ?: "Pool action failed"
+                },
+            )
+        }
+    }
     LaunchedEffect(reloadTick, quotaRefreshSeq) {
-        val nextQuota = runCatching { client.fetchQuotaSummary() }.getOrNull()
-        val nextPool = runCatching { client.fetchPoolStatus() }.getOrNull()
+        val (nextQuota, nextPool) = withContext(Dispatchers.IO) {
+            runCatching { client.fetchQuotaSummary() }.getOrNull() to
+                runCatching { client.fetchPoolStatus() }.getOrNull()
+        }
         quotaSummary = nextQuota
         poolStatus = nextPool
         if (nextQuota != null) {
@@ -5207,6 +5235,15 @@ private fun QuotaScreen(
     val nowNs = dev.sharbh.app.net.QuotaFormatting.currentNowNs(poolStatus, quotaSummary)
     LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text("Subscription Quota", style = MaterialTheme.typography.titleLarge) }
+        actionError?.let { err ->
+            item {
+                Text(
+                    "Pool action error: $err",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         val q = quotaSummary
         if (q == null) {
             item {
@@ -5266,9 +5303,7 @@ private fun QuotaScreen(
                                 Button(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     onClick = {
-                                        runCatching { client.runPoolAction("switch", notice.provider, notice.fromAccountFp) }
-                                        rotationNotice = null
-                                        reloadTick += 1
+                                        dispatchPoolAction("switch", notice.provider, notice.fromAccountFp, clearNotice = true)
                                     },
                                 ) { Text("Pin Back") }
                             }
@@ -5315,22 +5350,19 @@ private fun QuotaScreen(
                                 OutlinedButton(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     onClick = {
-                                        runCatching { client.runPoolAction(drainAction, acct.provider, acct.accountFp) }
-                                        reloadTick += 1
+                                        dispatchPoolAction(drainAction, acct.provider, acct.accountFp)
                                     },
                                 ) { Text(drainLabel) }
                                 OutlinedButton(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     onClick = {
-                                        runCatching { client.runPoolAction("reset", acct.provider, acct.accountFp) }
-                                        reloadTick += 1
+                                        dispatchPoolAction("reset", acct.provider, acct.accountFp)
                                     },
                                 ) { Text(resetLabel) }
                                 Button(
                                     modifier = Modifier.minimumInteractiveComponentSize(),
                                     onClick = {
-                                        runCatching { client.runPoolAction("switch", acct.provider, acct.accountFp) }
-                                        reloadTick += 1
+                                        dispatchPoolAction("switch", acct.provider, acct.accountFp)
                                     },
                                 ) { Text("Switch") }
                             }
