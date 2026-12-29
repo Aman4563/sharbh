@@ -1997,6 +1997,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "mandrh" => Some("Guide &middot; Agentic OS Substrate"),
         "vyuha" => Some("Guide &middot; Sharbh Vyuha"),
         "convergence" => Some("Guide &middot; Convergence Architecture"),
+        "reality" => Some("Guide &middot; Reality-to-Proof ADE"),
         "toolkit" => Some("Guide &middot; Toolkit &amp; Golden Vectors"),
         "protocols" => Some("Guide &middot; Protocols"),
         "bots" => Some("Guide &middot; Persistent Teammates"),
