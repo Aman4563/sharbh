@@ -85,6 +85,23 @@ fn validate_id_state_dir(dir: &Path) -> Result<(), String> {
     }
 }
 
+fn contains_sensitive_key_marker(raw: &str) -> bool {
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(raw) {
+        return true;
+    }
+    let stripped: String = raw
+        .chars()
+        .filter(|c| !is_unsafe_identity_char(*c))
+        .collect();
+    check(&stripped)
+}
+
 fn validate_label(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -108,11 +125,11 @@ fn validate_label(raw: &str) -> Result<String, String> {
             "Remove hidden or control characters from --label",
         ));
     }
-    if trimmed.to_ascii_lowercase().contains("srx-rk1-") {
+    if contains_sensitive_key_marker(trimmed) {
         return Err(ste_err(
             "Invalid device label",
-            "The device label contains SRX-RK1- recovery kit material",
-            "Use a plain device name without recovery kit text",
+            "The device label contains sensitive key or recovery kit material",
+            "Use a plain device name without key or recovery kit text",
         ));
     }
     Ok(trimmed.to_owned())
@@ -136,11 +153,11 @@ fn validate_reason(raw: Option<String>) -> Result<Option<String>, String> {
             "Remove hidden or control characters from --reason",
         ));
     }
-    if reason.to_ascii_lowercase().contains("srx-rk1-") {
+    if contains_sensitive_key_marker(&reason) {
         return Err(ste_err(
             "Invalid revocation reason",
-            "The reason contains SRX-RK1- recovery kit material",
-            "Use a plain revocation note without recovery kit text",
+            "The reason contains sensitive key or recovery kit material",
+            "Use a plain revocation note without key or recovery kit text",
         ));
     }
     Ok(Some(reason))
@@ -1408,6 +1425,13 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             json,
         } => {
             let trimmed = code.trim();
+            if contains_sensitive_key_marker(trimmed) {
+                return Err(ste_err(
+                    "Invalid TV pairing code",
+                    "The code contains sensitive key or recovery kit material",
+                    "Enter the 8-character code displayed on the TV screen",
+                ));
+            }
             let parts: Vec<&str> = trimmed.split('-').collect();
             if parts.len() != 2
                 || parts[0].len() != 4

@@ -1912,6 +1912,60 @@ fn identity_rpcs_never_brick_append_only_id_log_and_enforce_bounds()
             .is_err()
     );
 
+    // 6. PQC secret markers rejected on device add, device revoke, and link-tv.
+    for marker in ["srx-pqc-sk1:deadbeef", "srx-pqc-wrap1:cafebabe"] {
+        let add_bad = serde_json::to_vec(&IdDeviceAddReq {
+            node_id_hex: "cc".repeat(32),
+            device_label: marker.to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: None,
+        })?;
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, add_bad))
+                .is_err()
+        );
+        let rev_bad = serde_json::to_vec(&IdDeviceRevokeReq {
+            node_id_hex: "cc".repeat(32),
+            reason: Some(marker.to_owned()),
+        })?;
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_REVOKE, rev_bad))
+                .is_err()
+        );
+        let tv_bad = serde_json::to_vec(&IdLinkTvReq {
+            pairing_code: marker.to_owned(),
+            device_label: "TV".to_owned(),
+            tv_node_id_hex: None,
+        })?;
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_LINK_TV, tv_bad))
+                .is_err()
+        );
+    }
+
+    // 7. CMD_ID_LINK_TV rejects uppercase/padded tv_node_id_hex and returns canonical lowercase hex.
+    let tv_bytes = SigningKey::from_bytes(&[0x55u8; 32])
+        .verifying_key()
+        .to_bytes();
+    let canon_tv_hex: String = tv_bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let upper_tv = serde_json::to_vec(&IdLinkTvReq {
+        pairing_code: "TV01-ABCD".to_owned(),
+        device_label: "LivingRoom".to_owned(),
+        tv_node_id_hex: Some(format!("  {}  ", canon_tv_hex.to_ascii_uppercase())),
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_LINK_TV, upper_tv))
+            .is_err()
+    );
+    let ok_tv = serde_json::to_vec(&IdLinkTvReq {
+        pairing_code: "TV01-ABCD".to_owned(),
+        device_label: "LivingRoom".to_owned(),
+        tv_node_id_hex: Some(canon_tv_hex.clone()),
+    })?;
+    let (tv_resp_bytes, _) = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_LINK_TV, ok_tv))?;
+    let tv_resp: IdLinkTvResp = serde_json::from_slice(&tv_resp_bytes)?;
+    assert_eq!(tv_resp.tv_node_id_hex, canon_tv_hex);
+
     drop(rt);
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&workspace);

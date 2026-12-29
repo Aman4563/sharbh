@@ -42,7 +42,20 @@ fn is_unsafe_identity_char(c: char) -> bool {
 }
 
 fn contains_recovery_kit_prefix(raw: &str) -> bool {
-    raw.to_ascii_lowercase().contains("srx-rk1-")
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(raw) {
+        return true;
+    }
+    let stripped: String = raw
+        .chars()
+        .filter(|c| !is_unsafe_identity_char(*c))
+        .collect();
+    check(&stripped)
 }
 
 fn validate_device_label(raw: &str, default_if_empty: Option<&str>) -> Result<String, DaemonError> {
@@ -916,7 +929,7 @@ impl DaemonRuntime {
                         "tv_node_id_hex must not be all-zero".to_owned(),
                     ));
                 }
-                hex
+                encode_hex(&tv_node)
             }
             None => encode_hex(blake3::hash(req.pairing_code.trim().as_bytes()).as_bytes()),
         };
@@ -1434,7 +1447,7 @@ impl DaemonRuntime {
                 }
                 let mut named = Vec::new();
                 if let Ok(entries) = std::fs::read_dir(&profiles_root) {
-                    for entry in entries.flatten() {
+                    for entry in entries.take(4_096).flatten() {
                         let Ok(file_name) = entry.file_name().into_string() else {
                             continue;
                         };
@@ -1456,6 +1469,7 @@ impl DaemonRuntime {
                     }
                 }
                 named.sort_by(|a, b| a.slug.cmp(&b.slug));
+                named.truncate(255);
                 profiles.extend(named);
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
