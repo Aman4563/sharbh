@@ -439,6 +439,7 @@ async fn run_h3_check(as_json: bool) -> Result<(), String> {
         return Err("WebTransport session table did not empty after CloseSession".to_owned());
     }
 
+    let quic_quinn = cfg!(feature = "quic-quinn");
     if as_json {
         println!(
             "{}",
@@ -450,11 +451,13 @@ async fn run_h3_check(as_json: bool) -> Result<(), String> {
                 "wt_capsule": "pass",
                 "wt_datagram": "pass",
                 "wt_udp_loopback": "pass",
+                "quic_quinn": quic_quinn,
             })
         );
     } else {
+        let quic_label = if quic_quinn { "enabled" } else { "disabled" };
         println!(
-            "srx-relay h3-check OK: alpn={H3_ALPN} h3_settings=pass wt_airgap=blocked wt_capsule=pass wt_datagram=pass wt_udp_loopback=pass"
+            "srx-relay h3-check OK: alpn={H3_ALPN} h3_settings=pass wt_airgap=blocked wt_capsule=pass wt_datagram=pass wt_udp_loopback=pass quic_quinn={quic_label}"
         );
     }
     Ok(())

@@ -536,6 +536,10 @@ pub mod rpc_kind {
     // Live ACP turn, cancel, and permission RPCs (`0x0355..=0x036F`, avoiding `0x0350..=0x0354`).
     pub const ACP_RANGE_START: u16 = 0x0355;
     pub const ACP_RANGE_END: u16 = 0x036F;
+    pub const CMD_PROTOCOL_SURFACE_GET: u16 = crate::protocols::CMD_PROTOCOL_SURFACE_GET;
+    pub const CMD_PROTOCOL_SURFACE_INGEST: u16 = crate::protocols::CMD_PROTOCOL_SURFACE_INGEST;
+    pub const CMD_PROTOCOL_SURFACE_CLEAR_LSP: u16 =
+        crate::protocols::CMD_PROTOCOL_SURFACE_CLEAR_LSP;
     // Live DAP debug worker RPCs (`CapFlags::PROTOCOL_WAVE2_V1`, `0x0370..=0x037F`, `ADR-0035`).
     pub const DAP_RANGE_START: u16 = 0x0370;
     pub const DAP_RANGE_END: u16 = 0x037F;
@@ -811,6 +815,17 @@ mod mandrh_reservation_tests {
             assert!(rpc_kind::TELEMETRY_RANGE_START > rpc_kind::CMD_VERIFY_STATUS);
             assert!(rpc_kind::TELEMETRY_RANGE_END < rpc_kind::COLLAB_START);
         };
+        let surface_ops = [
+            rpc_kind::CMD_PROTOCOL_SURFACE_GET,
+            rpc_kind::CMD_PROTOCOL_SURFACE_INGEST,
+            rpc_kind::CMD_PROTOCOL_SURFACE_CLEAR_LSP,
+        ];
+        for (i, &op) in surface_ops.iter().enumerate() {
+            assert!((rpc_kind::ACP_RANGE_START..=rpc_kind::ACP_RANGE_END).contains(&op));
+            for &other in &surface_ops[i + 1..] {
+                assert_ne!(op, other);
+            }
+        }
     }
 
     #[test]

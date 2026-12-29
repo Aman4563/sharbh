@@ -3227,6 +3227,20 @@ mod plugin_render_tests {
         assert!(joined.contains("UntrustedExternal"));
         assert!(!joined.contains('\u{202e}'));
         assert!(!joined.contains('\x1b'));
+
+        let mut poisoned = srx_proto::ProtocolSurfaceState::default();
+        poisoned.a2a_tasks.push(srx_proto::A2aTaskSummary {
+            id: "a2a-2".to_owned(),
+            context_id: "ctx".to_owned(),
+            status: srx_proto::A2aTaskStatus::Submitted,
+            trust_rank: srx_proto::TrustRank::OperatorSigned,
+            summary: "bad\u{202e}\x1bmsg".to_owned(),
+        });
+        app.apply_protocol_surface_snapshot(poisoned);
+        let snap_lines = render_protocol_summary_lines(&app.protocols).join("\n");
+        assert!(snap_lines.contains("UntrustedExternal"));
+        assert!(!snap_lines.contains('\u{202e}'));
+        assert!(!snap_lines.contains('\x1b'));
     }
 
     #[test]

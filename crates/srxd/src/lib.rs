@@ -133,7 +133,8 @@ pub use srx_proto::{
     CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
     CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
     CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING,
-    CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE,
+    CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PROTOCOL_SURFACE_CLEAR_LSP, CMD_PROTOCOL_SURFACE_GET,
+    CMD_PROTOCOL_SURFACE_INGEST, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE,
     CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE,
     CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE,
     CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE,
@@ -1182,6 +1183,7 @@ pub struct DaemonRuntime {
     pub(crate) delta_state: Mutex<delta::DeltaDaemonState>,
     pub(crate) collab_state: Mutex<collab::CollabDaemonState>,
     pub(crate) dap_state: Mutex<dap::DapDaemonState>,
+    pub(crate) protocol_surface: Mutex<srx_proto::ProtocolSurfaceState>,
     pub(crate) bot_proxies: Mutex<bots::LazyProfileProxyPool>,
     pub(crate) routine_workers: Mutex<bots::RoutineWorkerPool>,
     wait_broker: Mutex<WaitHandleBroker>,
@@ -1552,6 +1554,7 @@ impl DaemonRuntime {
             delta_state: Mutex::new(delta_state),
             collab_state: Mutex::new(collab::CollabDaemonState::default()),
             dap_state: Mutex::new(dap::DapDaemonState::default()),
+            protocol_surface: Mutex::new(srx_proto::ProtocolSurfaceState::default()),
             bot_proxies: Mutex::new(bots::LazyProfileProxyPool::new()),
             routine_workers: Mutex::new(bots::RoutineWorkerPool::new()),
             axes,
@@ -3006,6 +3009,39 @@ impl DaemonRuntime {
                     accepted: ack.is_some_and(|a| a.ok),
                     connected_peers,
                 })
+            }
+            CMD_PROTOCOL_SURFACE_GET => {
+                let st = self
+                    .protocol_surface
+                    .lock()
+                    .map_err(|_| DaemonError::Io("protocol surface lock poisoned".to_owned()))?;
+                encode_json(&srx_proto::ProtocolSurfaceSnapshotResp { state: st.clone() })
+            }
+            CMD_PROTOCOL_SURFACE_INGEST => {
+                let req: srx_proto::ProtocolSurfaceIngestReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .protocol_surface
+                    .lock()
+                    .map_err(|_| DaemonError::Io("protocol surface lock poisoned".to_owned()))?;
+                if let Some(task) = req.a2a_task {
+                    st.apply_a2a_task(task);
+                }
+                if let Some(event) = req.ag_ui_event {
+                    st.apply_ag_ui_event(event);
+                }
+                if let Some(diag) = req.lsp_diag {
+                    st.apply_lsp_diag(diag);
+                }
+                encode_json(&srx_proto::ProtocolSurfaceSnapshotResp { state: st.clone() })
+            }
+            CMD_PROTOCOL_SURFACE_CLEAR_LSP => {
+                let req: srx_proto::ProtocolSurfaceClearLspReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .protocol_surface
+                    .lock()
+                    .map_err(|_| DaemonError::Io("protocol surface lock poisoned".to_owned()))?;
+                st.clear_lsp_uri(&req.uri);
+                encode_json(&srx_proto::ProtocolSurfaceSnapshotResp { state: st.clone() })
             }
             CMD_DAP_START => {
                 if plane == SocketPlane::Worker {
@@ -13292,5 +13328,96 @@ mod inline_edit_tests {
             sanitize_ide_import_key("editor.tab\u{3164}\u{FFA0}\u{202E}\u{E0061}Size", 64),
             "editor.tabSize"
         );
+    }
+
+    #[test]
+    fn protocol_surface_rpc_roundtrips_clamps_trust_and_clears_lsp() -> Result<(), DaemonError> {
+        let root = std::env::temp_dir().join(format!(
+            "srxd-protocol-surface-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("state");
+        let vault = root.join("vault");
+        std::fs::create_dir_all(&vault).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, vault))?;
+
+        let ingest_env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: CMD_PROTOCOL_SURFACE_INGEST,
+            body_bytes: serde_json::to_vec(&srx_proto::ProtocolSurfaceIngestReq {
+                a2a_task: Some(srx_proto::A2aTaskSummary {
+                    id: "a2a-\u{202e}1".to_owned(),
+                    context_id: "ctx".to_owned(),
+                    status: srx_proto::A2aTaskStatus::Working,
+                    trust_rank: srx_proto::TrustRank::OperatorSigned,
+                    summary: "ok\x1b[31mmsg".to_owned(),
+                }),
+                ag_ui_event: Some(srx_proto::AgUiSurfaceEvent::RunStarted {
+                    thread_id: "t1".to_owned(),
+                    run_id: "r1".to_owned(),
+                }),
+                lsp_diag: Some(srx_proto::LspDiagSummary {
+                    uri: "file:///a.rs".to_owned(),
+                    line: 4,
+                    character: 1,
+                    severity: 9,
+                    code: Some("E01".to_owned()),
+                    message: "bad\u{200b}text".to_owned(),
+                }),
+            })
+            .map_err(|e| DaemonError::Io(e.to_string()))?,
+            ext_bytes: Vec::new(),
+        };
+        let (ingest_bytes, is_err) = rt.handle_rpc(SocketPlane::Client, &ingest_env)?;
+        assert!(!is_err);
+        let ingested: srx_proto::ProtocolSurfaceSnapshotResp =
+            serde_json::from_slice(&ingest_bytes).map_err(|e| DaemonError::Io(e.to_string()))?;
+        assert_eq!(ingested.state.a2a_tasks.len(), 1);
+        assert_eq!(ingested.state.a2a_tasks[0].id, "a2a-1");
+        assert_eq!(
+            ingested.state.a2a_tasks[0].trust_rank,
+            srx_proto::TrustRank::UntrustedExternal
+        );
+        assert_eq!(ingested.state.a2a_tasks[0].summary, "ok[31mmsg");
+        assert_eq!(ingested.state.ag_ui_events.len(), 1);
+        assert_eq!(ingested.state.lsp_diags.len(), 1);
+        assert_eq!(ingested.state.lsp_diags[0].severity, 4);
+        assert_eq!(ingested.state.lsp_diags[0].message, "badtext");
+
+        let get_env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: CMD_PROTOCOL_SURFACE_GET,
+            body_bytes: Vec::new(),
+            ext_bytes: Vec::new(),
+        };
+        let (get_bytes, is_err) = rt.handle_rpc(SocketPlane::Client, &get_env)?;
+        assert!(!is_err);
+        let snap: srx_proto::ProtocolSurfaceSnapshotResp =
+            serde_json::from_slice(&get_bytes).map_err(|e| DaemonError::Io(e.to_string()))?;
+        assert_eq!(snap, ingested);
+
+        let clear_env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: CMD_PROTOCOL_SURFACE_CLEAR_LSP,
+            body_bytes: serde_json::to_vec(&srx_proto::ProtocolSurfaceClearLspReq {
+                uri: "file:///a.rs".to_owned(),
+            })
+            .map_err(|e| DaemonError::Io(e.to_string()))?,
+            ext_bytes: Vec::new(),
+        };
+        let (clear_bytes, is_err) = rt.handle_rpc(SocketPlane::Client, &clear_env)?;
+        assert!(!is_err);
+        let cleared: srx_proto::ProtocolSurfaceSnapshotResp =
+            serde_json::from_slice(&clear_bytes).map_err(|e| DaemonError::Io(e.to_string()))?;
+        assert!(cleared.state.lsp_diags.is_empty());
+        assert_eq!(cleared.state.a2a_tasks.len(), 1);
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
     }
 }

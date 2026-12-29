@@ -2858,6 +2858,25 @@ pub fn render_workspace_page_with_ptc_trace(
     }
 }
 
+/// Renders the interactive workspace page with a sanitized, XSS-escaped protocol events card.
+pub fn render_workspace_page_with_protocols(
+    view: &WorkspaceView<'_>,
+    state: &srx_proto::ProtocolSurfaceState,
+) -> String {
+    let html = render_workspace_page(view);
+    let clean = srx_proto::ProtocolSurfaceState::sanitized_from(state.clone());
+    let card = render_protocol_events_card_html(&clean);
+    if let Some(pos) = html.rfind("</main>") {
+        let mut out = String::with_capacity(html.len() + card.len());
+        out.push_str(&html[..pos]);
+        out.push_str(&card);
+        out.push_str(&html[pos..]);
+        out
+    } else {
+        format!("{html}{card}")
+    }
+}
+
 /// Renders the read-only 10-foot TV wallboard with a strictly read-only PTC status pill.
 pub fn render_tv_wallboard_with_ptc_trace(
     view: &TvWallboardView<'_>,
@@ -8081,7 +8100,8 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
 
         // ANSI CSI/OSC and BiDi overrides are stripped before HTML escaping in tooltip and card.
         let mut dirty_ble = active_ble_tel;
-        dirty_ble.hostname_exposure_warning = "\x1b[31mBLE 0x2A00\u{202E} exposed\x1b[0m".to_owned();
+        dirty_ble.hostname_exposure_warning =
+            "\x1b[31mBLE 0x2A00\u{202E} exposed\x1b[0m".to_owned();
         dirty_ble.oversize_fallback_hint = "srx bundle\u{202E} export".to_owned();
         let dirty_header =
             render_posture_badges_html(EgressTier::LanVpnMesh, &daemon.airgap_view, &dirty_ble);
@@ -9601,14 +9621,62 @@ mod issue_1291_ui_tests {
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("&lt;b&gt;tag&lt;/b&gt;"));
+
+        let sess = WebSessionSummary {
+            session_token: "tok-proto".to_owned(),
+            sas_code: "123456".to_owned(),
+            role: "Operator".to_owned(),
+            expires_ns: 9_999_999_999,
+            gpu_backend: "CPU".to_owned(),
+            theme_family: "sharbh".to_owned(),
+            theme_slug: "sharbh-dark".to_owned(),
+            cvd_safe: false,
+            ui_density: UiDensity::Normal,
+            morph_profile: "f2".to_owned(),
+        };
+        let board = WorkspacePlanBoard::default();
+        let probe = PolicyProbeInput::default();
+        let daemon = DaemonSnapshot {
+            connected: true,
+            ..DaemonSnapshot::default()
+        };
+        let page_html = render_workspace_page_with_protocols(
+            &WorkspaceView {
+                egress: EgressTier::AirgapLocal,
+                session: &sess,
+                active_sessions: 1,
+                workspace_label: "sharbh",
+                current_dir: "",
+                entries: &[],
+                open_file: None,
+                highlight_line: None,
+                diff_view: None,
+                search_query: "",
+                search_scope_dir: false,
+                search_hits: &[],
+                plan_board: &board,
+                daemon: &daemon,
+                active_session_output: None,
+                worktree_diff: None,
+                audit_events: &[],
+                probe_form: &probe,
+                decision: None,
+                minted_invite: None,
+                notice: None,
+                browser_snapshot: None,
+            },
+            &state,
+        );
+        assert!(page_html.contains("<section class=\"card\" id=\"protocol-events\">"));
+        assert!(page_html.contains("UntrustedExternal"));
+        assert!(!page_html.contains("<script>alert(1)</script>"));
+        assert!(page_html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     }
 
     #[test]
     fn proximity_and_optical_cards_render_prangri_status_widgets() {
-        let airgap = AirgapSurfaceView::from_posture(
-            EgressTier::LanVpnMesh,
-            HostRadioAdvisory::Partial,
-        );
+        let airgap =
+            AirgapSurfaceView::from_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
         let proximity = ProximitySurfaceView {
             radio_active: true,
             ttl_remaining_secs: 120,

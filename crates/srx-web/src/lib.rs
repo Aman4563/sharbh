@@ -50,10 +50,10 @@ pub use daemon::{
     kill_daemon_subagent, list_daemon_customizations, list_daemon_gates, list_daemon_graph_pages,
     list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plugin_slots,
     list_daemon_plugins, list_daemon_schedules, list_daemon_subagents, message_daemon_subagent,
-    parse_frontier_hex_16, parse_frontier_hex_32, patch_daemon_outliner_file, query_daemon_blob_surface,
-    query_daemon_graph_backlinks, query_daemon_graph_neighbors, query_daemon_graph_status,
-    query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_snapshot,
-    query_daemon_swarm_events, read_daemon_session, read_daemon_session_v2,
+    parse_frontier_hex_16, parse_frontier_hex_32, patch_daemon_outliner_file,
+    query_daemon_blob_surface, query_daemon_graph_backlinks, query_daemon_graph_neighbors,
+    query_daemon_graph_status, query_daemon_mcp_grants, query_daemon_mcp_status,
+    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, read_daemon_session_v2,
     reindex_daemon_graph_path, remove_daemon_worktree, resolve_daemon_gate,
     resolve_daemon_graph_ref, revoke_daemon_mcp_tool, revoke_daemon_pair, run_daemon_graph_query,
     run_daemon_mcp_probe, run_daemon_pool_action, run_daemon_relay_probe, run_daemon_schedule_now,
@@ -102,8 +102,8 @@ pub use ui::{
     render_proximity_disclosure_card_html, render_ptc_trace_card_html,
     render_ptc_trace_card_html_with_controls, render_sandboxed_plugin_iframe_html,
     render_tv_plugin_approval_chip_html, render_tv_wallboard, render_tv_wallboard_with_ptc_trace,
-    render_workspace_page, render_workspace_page_for_view, render_workspace_page_with_ptc_trace,
-    theme_css_href,
+    render_workspace_page, render_workspace_page_for_view, render_workspace_page_with_protocols,
+    render_workspace_page_with_ptc_trace, theme_css_href,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use viewport::{BrowserTakeoverViewModel, render_browser_takeover_page};

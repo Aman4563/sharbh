@@ -1013,6 +1013,7 @@ async fn handle_client(
             "protocols": {
                 "h3_alpn": crate::H3_ALPN,
                 "webtransport_framing": true,
+                "quic_quinn": cfg!(feature = "quic-quinn"),
                 "sse": true,
                 "ws": true,
             }

@@ -975,6 +975,7 @@ pub struct IdeWorkbenchController {
     pub keybindings_editor: KeybindingEditorModel,
     pub i18n: I18nCatalog,
     pub lsp_overlay: LspOverlayState,
+    pub protocols: srx_proto::ProtocolSurfaceState,
     pub multi_diff: MultiDiffToggle,
     pub scm_graph: ScmGraphModel,
     pub timeline: FileTimelineModel,
@@ -1009,6 +1010,7 @@ impl IdeWorkbenchController {
             keybindings_editor: KeybindingEditorModel::default(),
             i18n: I18nCatalog::new(),
             lsp_overlay: LspOverlayState::default(),
+            protocols: srx_proto::ProtocolSurfaceState::default(),
             multi_diff: MultiDiffToggle::default(),
             scm_graph: ScmGraphModel::default(),
             timeline: FileTimelineModel::default(),
@@ -1017,6 +1019,15 @@ impl IdeWorkbenchController {
             minimap_visible: true,
             macro_recording: false,
             goto_preview_query: None,
+        }
+    }
+
+    /// Replaces projected protocol surface state with a sanitized snapshot and syncs LSP overlays.
+    pub fn apply_protocol_surface_snapshot(&mut self, state: srx_proto::ProtocolSurfaceState) {
+        self.protocols = srx_proto::ProtocolSurfaceState::sanitized_from(state);
+        self.lsp_overlay.diagnostics.clear();
+        for diag in &self.protocols.lsp_diags {
+            self.lsp_overlay.ingest_protocol_lsp_diag(diag);
         }
     }
 
@@ -1383,5 +1394,14 @@ mod sublime_ide_tests {
         let lines = format_protocol_panel_lines(&state);
         assert!(lines.iter().any(|l| l.contains("a2a=1 ag_ui=0 lsp=1")));
         assert!(lines.iter().any(|l| l.contains("UntrustedExternal")));
+
+        let mut controller = IdeWorkbenchController::new();
+        controller.apply_protocol_surface_snapshot(state);
+        assert_eq!(controller.protocols.a2a_tasks.len(), 1);
+        assert_eq!(controller.lsp_overlay.diagnostics.len(), 1);
+        assert_eq!(
+            controller.lsp_overlay.diagnostics[0].path,
+            "file:///main.rs"
+        );
     }
 }

@@ -16,6 +16,13 @@ pub const MAX_SURFACE_LSP_DIAGS: usize = 256;
 /// Maximum UTF-8 bytes retained for a single protocol text summary/message field.
 pub const MAX_PROTOCOL_TEXT_BYTES: usize = 512;
 
+/// Fetch the current sanitized [`ProtocolSurfaceState`] snapshot from `srxd` (`0x0360`).
+pub const CMD_PROTOCOL_SURFACE_GET: u16 = 0x0360;
+/// Ingest one sanitized A2A task, AG-UI event, or LSP diagnostic into `srxd` (`0x0361`).
+pub const CMD_PROTOCOL_SURFACE_INGEST: u16 = 0x0361;
+/// Remove projected LSP diagnostics matching a URI from `srxd` (`0x0362`).
+pub const CMD_PROTOCOL_SURFACE_CLEAR_LSP: u16 = 0x0362;
+
 fn sanitize_protocol_text(raw: &str, max_bytes: usize) -> String {
     let mut out = String::new();
     for ch in raw.chars() {
@@ -187,6 +194,42 @@ impl ProtocolSurfaceState {
         let clean = sanitize_protocol_text(uri, MAX_PROTOCOL_TEXT_BYTES);
         self.lsp_diags.retain(|d| d.uri != clean);
     }
+
+    /// Replays all entries through sanitization, bounds caps, and `UntrustedExternal` clamping.
+    #[must_use]
+    pub fn sanitized_from(raw: Self) -> Self {
+        let mut clean = Self::default();
+        for task in raw.a2a_tasks {
+            clean.apply_a2a_task(task);
+        }
+        for event in raw.ag_ui_events {
+            clean.apply_ag_ui_event(event);
+        }
+        for diag in raw.lsp_diags {
+            clean.apply_lsp_diag(diag);
+        }
+        clean
+    }
+}
+
+/// Request payload for [`CMD_PROTOCOL_SURFACE_INGEST`] (`0x0361`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolSurfaceIngestReq {
+    pub a2a_task: Option<A2aTaskSummary>,
+    pub ag_ui_event: Option<AgUiSurfaceEvent>,
+    pub lsp_diag: Option<LspDiagSummary>,
+}
+
+/// Request payload for [`CMD_PROTOCOL_SURFACE_CLEAR_LSP`] (`0x0362`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolSurfaceClearLspReq {
+    pub uri: String,
+}
+
+/// Response payload returned by protocol surface RPCs (`0x0360..=0x0362`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolSurfaceSnapshotResp {
+    pub state: ProtocolSurfaceState,
 }
 
 #[cfg(test)]
@@ -250,5 +293,73 @@ mod tests {
             });
         }
         assert_eq!(state.a2a_tasks.len(), MAX_SURFACE_A2A_TASKS);
+    }
+
+    #[test]
+    fn protocol_surface_rpc_payloads_roundtrip_and_sanitize() {
+        let mut poisoned = ProtocolSurfaceState::default();
+        poisoned.a2a_tasks.push(A2aTaskSummary {
+            id: "t\u{202e}1".to_string(),
+            context_id: "c1".to_string(),
+            status: A2aTaskStatus::Working,
+            trust_rank: TrustRank::OperatorSigned,
+            summary: "bad\x1bmsg".to_string(),
+        });
+        poisoned.lsp_diags.push(LspDiagSummary {
+            uri: "file:///x.rs".to_string(),
+            line: 1,
+            character: 2,
+            severity: 0,
+            code: Some("E\n1".to_string()),
+            message: "diag\u{200b}!".to_string(),
+        });
+        let clean = ProtocolSurfaceState::sanitized_from(poisoned);
+        assert_eq!(clean.a2a_tasks[0].id, "t1");
+        assert_eq!(clean.a2a_tasks[0].trust_rank, TrustRank::UntrustedExternal);
+        assert_eq!(clean.a2a_tasks[0].summary, "badmsg");
+        assert_eq!(clean.lsp_diags[0].severity, 1);
+        assert_eq!(clean.lsp_diags[0].code.as_deref(), Some("E1"));
+        assert_eq!(clean.lsp_diags[0].message, "diag!");
+
+        let ingest = ProtocolSurfaceIngestReq {
+            a2a_task: clean.a2a_tasks.first().cloned(),
+            ag_ui_event: Some(AgUiSurfaceEvent::ToolCallEnd {
+                tool_call_id: "tc-1".to_string(),
+            }),
+            lsp_diag: clean.lsp_diags.first().cloned(),
+        };
+        let clear = ProtocolSurfaceClearLspReq {
+            uri: "file:///x.rs".to_string(),
+        };
+        let resp = ProtocolSurfaceSnapshotResp { state: clean };
+
+        assert_eq!(
+            serde_json::from_str::<ProtocolSurfaceIngestReq>(
+                &serde_json::to_string(&ingest).unwrap_or_default()
+            )
+            .ok(),
+            Some(ingest.clone())
+        );
+        assert_eq!(
+            postcard::from_bytes::<ProtocolSurfaceIngestReq>(
+                &postcard::to_allocvec(&ingest).unwrap_or_default()
+            )
+            .ok(),
+            Some(ingest)
+        );
+        assert_eq!(
+            postcard::from_bytes::<ProtocolSurfaceClearLspReq>(
+                &postcard::to_allocvec(&clear).unwrap_or_default()
+            )
+            .ok(),
+            Some(clear)
+        );
+        assert_eq!(
+            postcard::from_bytes::<ProtocolSurfaceSnapshotResp>(
+                &postcard::to_allocvec(&resp).unwrap_or_default()
+            )
+            .ok(),
+            Some(resp)
+        );
     }
 }

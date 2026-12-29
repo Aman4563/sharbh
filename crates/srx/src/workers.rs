@@ -193,6 +193,13 @@ pub enum ProtocolsAction {
     },
     /// Verify MCP Apps ui:// HTML frame and bridge checks via srx-webview.
     McpUiCheck,
+    /// Fetch the live sanitized protocol surface state from srxd.
+    Surface {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -608,7 +615,27 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
         ProtocolsAction::McpUiCheck => {
             exec_sibling_helper("srx-webview", &["--self-test".to_owned()])
         }
+        ProtocolsAction::Surface { state_dir, json } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: srx_proto::ProtocolSurfaceSnapshotResp = rpc_call_empty(
+                &dir,
+                SocketPlane::Client,
+                srx_proto::CMD_PROTOCOL_SURFACE_GET,
+            )?;
+            let human = format_protocol_surface_summary(&resp.state);
+            emit_worker_output(&resp, json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
+}
+
+fn format_protocol_surface_summary(state: &srx_proto::ProtocolSurfaceState) -> String {
+    format!(
+        "srx protocols surface: a2a={} ag_ui={} lsp_diags={}",
+        state.a2a_tasks.len(),
+        state.ag_ui_events.len(),
+        state.lsp_diags.len()
+    )
 }
 
 fn escalate_disposition(current: &mut Disposition, next: Disposition) {
@@ -986,6 +1013,10 @@ mod tests {
         assert!(validate_cli_path_arg(Path::new("bad\u{202e}.scip"), "--file").is_err());
         assert!(validate_cli_path_arg(Path::new(""), "--file").is_err());
         assert_eq!(sanitize_probe_line("ok\u{202e}\nsecond".as_bytes()), "ok");
+        assert_eq!(
+            format_protocol_surface_summary(&srx_proto::ProtocolSurfaceState::default()),
+            "srx protocols surface: a2a=0 ag_ui=0 lsp_diags=0"
+        );
         Ok(())
     }
 

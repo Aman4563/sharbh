@@ -1881,6 +1881,10 @@ impl TuiApp {
     }
 
     /// Selects the initial [`LayoutMode`] (`Minimal`, `Full`, or `Mini`).
+    pub fn apply_protocol_surface_snapshot(&mut self, state: srx_proto::ProtocolSurfaceState) {
+        self.protocols = srx_proto::ProtocolSurfaceState::sanitized_from(state);
+    }
+
     pub fn with_layout_mode(mut self, mode: LayoutMode) -> Self {
         self.layout_mode = mode;
         self
