@@ -315,6 +315,12 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `Sheridan/smartctl_exporter` | [smartctl-exporter](./smartctl-exporter/README.md) | Transferred to `prometheus-community/smartctl_exporter` (verified 2026-12-28) |
 | `povilasv/systemd_exporter` | [systemd-exporter](./systemd-exporter/README.md) | Transferred to `prometheus-community/systemd_exporter` (verified 2026-12-28) |
 | `aws/aws-fsx-csi-driver` | [aws-fsx-csi-driver](./aws-fsx-csi-driver/README.md) | Transferred to `kubernetes-sigs/aws-fsx-csi-driver` (verified 2026-12-28) |
+| `nginxinc/nginx-prometheus-exporter` | [nginx-prometheus-exporter](./nginx-prometheus-exporter/README.md) | Transferred to `nginx/nginx-prometheus-exporter` (verified 2026-12-29) |
+| `nerdswords/yet-another-cloudwatch-exporter` | [yet-another-cloudwatch-exporter](./yet-another-cloudwatch-exporter/README.md) | Transferred to `prometheus-community/yet-another-cloudwatch-exporter` (verified 2026-12-29) |
+| `ivx/yet-another-cloudwatch-exporter` | [yet-another-cloudwatch-exporter](./yet-another-cloudwatch-exporter/README.md) | Transferred to `prometheus-community/yet-another-cloudwatch-exporter` (verified 2026-12-29) |
+| `brancz/kube-rbac-proxy` | [kube-rbac-proxy](./kube-rbac-proxy/README.md) | Transferred to `kube-rbac-proxy/kube-rbac-proxy` (verified 2026-12-29) |
+| `soundcloud/ipmi_exporter` | [ipmi-exporter](./ipmi-exporter/README.md) | Transferred to `prometheus-community/ipmi_exporter` (verified 2026-12-29) |
+| `RobustPerception/PushProx` | [pushprox](./pushprox/README.md) | Transferred to `prometheus-community/PushProx` (verified 2026-12-29) |
 
 ---
 

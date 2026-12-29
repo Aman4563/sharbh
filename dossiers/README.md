@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1077 (7 manual source-level audits + 1070 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 617 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1085 (7 manual source-level audits + 1078 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 625 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1288,3 +1288,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Secrets Store CSI Driver Provider Azure | [secrets-store-csi-driver-provider-azure](./secrets-store-csi-driver-provider-azure/README.md) | Open-source, **MIT** *(Azure Key Vault provider for Secrets Store CSI)* | **Interop** |
 | Secrets Store CSI Driver Provider GCP | [secrets-store-csi-driver-provider-gcp](./secrets-store-csi-driver-provider-gcp/README.md) | Open-source, **Apache-2.0** *(Google Secret Manager provider for Secrets Store CSI)* | **Interop** |
 | AWS FSx for Lustre CSI Driver | [aws-fsx-csi-driver](./aws-fsx-csi-driver/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for Amazon FSx for Lustre)* | **Interop** |
+| Process Exporter | [process-exporter](./process-exporter/README.md) | Open-source, **MIT** *(Prometheus exporter mining Linux /proc for grouped processes)* | **Interop** |
+| NGINX Prometheus Exporter | [nginx-prometheus-exporter](./nginx-prometheus-exporter/README.md) | Open-source, **Apache-2.0** *(Official Prometheus exporter for NGINX and NGINX Plus)* | **Interop** |
+| Yet Another CloudWatch Exporter | [yet-another-cloudwatch-exporter](./yet-another-cloudwatch-exporter/README.md) | Open-source, **Apache-2.0** *(Tag-driven Go Prometheus exporter for AWS CloudWatch)* | **Interop** |
+| CloudWatch Exporter | [cloudwatch-exporter](./cloudwatch-exporter/README.md) | Open-source, **Apache-2.0** *(Legacy unmaintained Java Prometheus exporter for CloudWatch)* | **Interop** |
+| PushProx | [pushprox](./pushprox/README.md) | Open-source, **Apache-2.0** *(Prometheus NAT and firewall scrape-traversal proxy)* | **Interop** |
+| kube-rbac-proxy | [kube-rbac-proxy](./kube-rbac-proxy/README.md) | Open-source, **Apache-2.0** *(Kubernetes RBAC-authorizing HTTP sidecar proxy)* | **Interop** |
+| IPMI Exporter | [ipmi-exporter](./ipmi-exporter/README.md) | Open-source, **MIT** *(Prometheus exporter for remote and local IPMI/BMC hardware)* | **Interop** |
+| SQL Exporter | [sql-exporter](./sql-exporter/README.md) | Open-source, **MIT** *(Database-agnostic Prometheus SQL query exporter)* | **Interop** |
