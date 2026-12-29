@@ -535,6 +535,19 @@ pub struct OfflineDraft {
     pub capture_utc_date: Option<String>,
 }
 
+impl OfflineDraft {
+    /// Projects this offline draft body onto a [`crate::widgets::MobileTextFieldView`] snapshot.
+    #[must_use]
+    pub fn text_field_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTextFieldView {
+        let mut model = srx_kit::TextFieldModel::new(1, "Offline Draft", "Write note...", 4096);
+        let _ = model.insert_str(&self.body);
+        crate::widgets::MobileTextFieldView::from_model("offline-draft", &model, form)
+    }
+}
+
 impl Drop for OfflineDraft {
     fn drop(&mut self) {
         self.body.zeroize();
@@ -1877,6 +1890,67 @@ impl MobileSettingsProfile {
             ),
         ]
     }
+    /// Projects choice settings onto [`crate::widgets::MobileSelectView`] snapshots.
+    #[must_use]
+    pub fn select_widgets(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> Vec<crate::widgets::MobileSelectView> {
+        let providers = ["anthropic", "openai", "google", "local"];
+        let provider_idx = providers
+            .iter()
+            .position(|p| *p == self.default_provider)
+            .unwrap_or(0);
+        let provider_items = providers
+            .iter()
+            .enumerate()
+            .map(|(i, p)| srx_kit::ActionItemModel::new((i + 1) as u64, *p, ""))
+            .collect();
+        let provider_model =
+            srx_kit::SelectModel::new(1, "Provider", "Choose provider", provider_items)
+                .with_selected(provider_idx);
+
+        let modes = ["Build", "Plan", "Review"];
+        let mode_idx = modes
+            .iter()
+            .position(|m| *m == self.default_agent_mode)
+            .unwrap_or(0);
+        let mode_items = modes
+            .iter()
+            .enumerate()
+            .map(|(i, m)| srx_kit::ActionItemModel::new((i + 1) as u64, *m, ""))
+            .collect();
+        let mode_model = srx_kit::SelectModel::new(2, "Agent Mode", "Choose mode", mode_items)
+            .with_selected(mode_idx);
+
+        let efforts = ["low", "medium", "high"];
+        let effort_idx = efforts
+            .iter()
+            .position(|e| *e == self.reasoning_effort)
+            .unwrap_or(1);
+        let effort_items = efforts
+            .iter()
+            .enumerate()
+            .map(|(i, e)| srx_kit::ActionItemModel::new((i + 1) as u64, *e, ""))
+            .collect();
+        let effort_model =
+            srx_kit::SelectModel::new(3, "Reasoning Effort", "Choose effort", effort_items)
+                .with_selected(effort_idx);
+
+        vec![
+            crate::widgets::MobileSelectView::from_model(
+                "settings-provider",
+                &provider_model,
+                form,
+            ),
+            crate::widgets::MobileSelectView::from_model("settings-agent-mode", &mode_model, form),
+            crate::widgets::MobileSelectView::from_model(
+                "settings-reasoning-effort",
+                &effort_model,
+                form,
+            ),
+        ]
+    }
 }
 
 /// Fail-closed air-gap, proximity, and compute-mesh posture state for mobile, tablet, and TV.
@@ -3182,6 +3256,29 @@ impl MobileAmbientUsageState {
             .map_err(|e| MobileError::Codec(format!("encode ambient usage: {e}")))
     }
 
+    /// Packs ambient usage chips onto a [`crate::widgets::MobileOverflowBarView`] snapshot.
+    #[must_use]
+    pub fn overflow_bar_widget(&self, budget_px: u32) -> crate::widgets::MobileOverflowBarView {
+        let items = [
+            srx_kit::OverflowBarItem {
+                id: "usage-badge",
+                min_width_px: 120,
+                priority: 0,
+            },
+            srx_kit::OverflowBarItem {
+                id: "usage-tokens",
+                min_width_px: 110,
+                priority: 1,
+            },
+            srx_kit::OverflowBarItem {
+                id: "usage-breaker",
+                min_width_px: 96,
+                priority: 2,
+            },
+        ];
+        crate::widgets::MobileOverflowBarView::pack("ambient-usage", budget_px, 6, &items)
+    }
+
     /// Decodes ambient usage state from JSON and recomputes `badge_label` and `alert`.
     pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, MobileError> {
         let decoded: Self = serde_json::from_slice(bytes)
@@ -3826,6 +3923,32 @@ pub struct MobileAskQuestionCard {
     pub question: String,
     pub options: Vec<String>,
     pub multi_select: bool,
+}
+
+impl MobileAskQuestionCard {
+    /// Projects this prompt onto a [`crate::widgets::MobileDialogSheetView`] snapshot.
+    #[must_use]
+    pub fn dialog_sheet_widget(
+        &self,
+        viewport_w: u32,
+        safety_sealed: bool,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileDialogSheetView {
+        let actions = self
+            .options
+            .iter()
+            .enumerate()
+            .map(|(idx, opt)| srx_kit::ActionItemModel::new((idx + 1) as u64, opt.as_str(), ""))
+            .collect();
+        let model = srx_kit::DialogSheetModel::new(1, "Question", &self.question, actions, true);
+        crate::widgets::MobileDialogSheetView::from_model(
+            "ask-question",
+            &model,
+            viewport_w,
+            safety_sealed,
+            form,
+        )
+    }
 }
 
 /// Pure-Rust adaptive fidelity controller for phone, tablet, and TV companion surfaces.
@@ -5986,14 +6109,9 @@ mod sse_and_escape_tests {
         assert!(MobileBrowserGuard::build_close_req("default", true).is_err());
         assert!(MobileBrowserGuard::build_close_req("work-1", false).is_ok());
 
-        let input = MobileBrowserGuard::build_input_req(
-            "main",
-            3,
-            "Pinch",
-            r#"{"scale":1.5}"#,
-            false,
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
+        let input =
+            MobileBrowserGuard::build_input_req("main", 3, "Pinch", r#"{"scale":1.5}"#, false)
+                .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(input.profile, "main");
         assert_eq!(input.frame_epoch, 3);
         assert_eq!(input.kind, "pinch");
@@ -6175,6 +6293,62 @@ mod sse_and_escape_tests {
             serde_json::to_string(&thread_tbl),
             serde_json::to_string(&acc),
             serde_json::to_string(&phone_toggles),
+        ] {
+            match res {
+                Ok(json) => assert!(!json.is_empty()),
+                Err(e) => panic!("serialization failed: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn companion_select_dialog_text_and_overflow_complete_widget_coverage() {
+        let settings = MobileSettingsProfile::default();
+        let selects = settings.select_widgets(crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(selects.len(), 3);
+        assert_eq!(selects[0].display_label, "anthropic");
+        assert_eq!(selects[1].display_label, "Build");
+        assert_eq!(selects[2].display_label, "medium");
+        assert_eq!(selects[0].min_target_pt, 44);
+
+        let draft = OfflineDraft {
+            idempotency_key: IdempotencyKey([1u8; 16]),
+            body: "Ship widget parity".to_owned(),
+            requires_approval: false,
+            target_vault_id: None,
+            target_rel_path: None,
+            capture_utc_date: None,
+        };
+        let field = draft.text_field_widget(crate::widgets::MobileSurfaceForm::Tablet);
+        assert_eq!(field.id, "offline-draft");
+        assert_eq!(field.text, "Ship widget parity");
+        assert!(field.error.is_none());
+
+        let ask = MobileAskQuestionCard {
+            question: "Proceed with release?".to_owned(),
+            options: vec!["Yes".to_owned(), "No".to_owned()],
+            multi_select: false,
+        };
+        let phone_sheet =
+            ask.dialog_sheet_widget(390, false, crate::widgets::MobileSurfaceForm::Phone);
+        assert!(phone_sheet.visible);
+        assert!(phone_sheet.bottom_sheet);
+        assert_eq!(phone_sheet.actions.len(), 2);
+        let sealed_sheet =
+            ask.dialog_sheet_widget(390, true, crate::widgets::MobileSurfaceForm::Phone);
+        assert!(!sealed_sheet.visible);
+        assert!(sealed_sheet.actions.is_empty());
+
+        let usage = MobileAmbientUsageState::from_usage(1200, 300, 50_000, 200_000, "closed");
+        let narrow = usage.overflow_bar_widget(240);
+        assert_eq!(narrow.visible_ids, vec!["usage-badge", "usage-tokens"]);
+        assert_eq!(narrow.overflow_ids, vec!["usage-breaker"]);
+
+        for res in [
+            serde_json::to_string(&selects),
+            serde_json::to_string(&field),
+            serde_json::to_string(&phone_sheet),
+            serde_json::to_string(&narrow),
         ] {
             match res {
                 Ok(json) => assert!(!json.is_empty()),

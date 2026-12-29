@@ -628,6 +628,56 @@ impl MobileOutlinerStore {
         }
     }
 
+    /// Projects cached vault pages onto a [`crate::widgets::MobileTreeView`] snapshot.
+    #[must_use]
+    pub fn tree_view_widget(
+        &self,
+        filter: &str,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTreeView {
+        let mut nodes = vec![srx_kit::TreeNodeModel::branch(1, None, 0, "vault", true)];
+        for (idx, (slug, page)) in self.pages.iter().enumerate() {
+            let label = if page.rel_path.is_empty() {
+                slug.as_str()
+            } else {
+                page.rel_path.as_str()
+            };
+            nodes.push(srx_kit::TreeNodeModel::leaf(
+                (idx + 2) as u64,
+                Some(0),
+                1,
+                label,
+            ));
+        }
+        let mut model = srx_kit::TreeViewModel::new(1, "Vault Pages", nodes);
+        if !filter.is_empty() {
+            model.set_filter(filter);
+        }
+        crate::widgets::MobileTreeView::from_model("outliner-tree", &model, form)
+    }
+
+    /// Projects the active vault page path onto a [`crate::widgets::MobileCrumbTrailView`] snapshot.
+    #[must_use]
+    pub fn crumb_trail_widget(&self, max_chars: usize) -> crate::widgets::MobileCrumbTrailView {
+        let path = self
+            .active_rel_path
+            .as_deref()
+            .or_else(|| {
+                self.active_slug
+                    .as_deref()
+                    .and_then(|s| self.pages.get(s).map(|p| p.rel_path.as_str()))
+            })
+            .unwrap_or("vault");
+        let segments: Vec<srx_kit::CrumbSegment> = path
+            .split('/')
+            .filter(|seg| !seg.is_empty())
+            .enumerate()
+            .map(|(idx, seg)| srx_kit::CrumbSegment::new((idx + 1) as u64, seg))
+            .collect();
+        let model = srx_kit::CrumbTrailModel::new(1, "Outliner Path", segments);
+        crate::widgets::MobileCrumbTrailView::from_model("outliner-crumbs", &model, max_chars)
+    }
+
     /// Applies one replayed offline outliner draft if it does not require approval.
     pub fn apply_replayed_draft(
         &mut self,
@@ -777,5 +827,38 @@ mod tests {
             "tags:: rust, core",
             "{{query (page-tags rust)}}"
         ));
+    }
+
+    #[test]
+    fn outliner_store_projects_tree_and_crumb_widget_snapshots() {
+        let mut store = MobileOutlinerStore::new();
+        let req = OutlinerFrameRequest {
+            vault_root: "/vault".to_owned(),
+            action: OutlinerFrameAction::OpenPage,
+            target: Some("notes/daily/2026-12-29.md".to_owned()),
+            query_expr: None,
+            include_unlinked: false,
+            depth: 1,
+            limit: 16,
+        };
+        if let Err(e) = store.handle_frame(req, SurfaceKind::Mobile) {
+            panic!("open page failed: {e}");
+        }
+        let tree = store.tree_view_widget("daily", crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(tree.rows.len(), 1);
+        assert!(tree.rows[0].label.contains("2026-12-29.md"));
+        assert_eq!(tree.rows[0].min_target_pt, 44);
+        assert!(!tree.read_only);
+
+        let tv_tree = store.tree_view_widget("", crate::widgets::MobileSurfaceForm::Tv10ft);
+        assert_eq!(tv_tree.rows.len(), 2);
+        assert_eq!(tv_tree.rows[0].label, "vault");
+        assert_eq!(tv_tree.rows[0].min_target_pt, 64);
+        assert!(tv_tree.read_only);
+
+        let crumbs = store.crumb_trail_widget(64);
+        assert_eq!(crumbs.id, "outliner-crumbs");
+        assert!(crumbs.folded.contains("notes"));
+        assert!(crumbs.folded.contains("2026-12-29.md"));
     }
 }
