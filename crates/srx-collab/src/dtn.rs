@@ -1834,21 +1834,23 @@ impl ProximityDtnSpool {
         }
     }
 
-    /// Evicts expired bundles (`expires_ns <= now_ns`) and returns how many were dropped.
+    /// Evicts expired bundles (`expires_ns <= now_ns`), zeroizing payloads before drop.
     pub fn evict_expired(&mut self, now_ns: i64) -> usize {
-        if now_ns < 0 {
+        if now_ns <= 0 {
             return 0;
         }
         let before = self.entries.len();
         let mut removed_bytes = 0usize;
-        self.entries.retain(|b| {
+        let mut kept = Vec::with_capacity(self.entries.len());
+        for mut b in self.entries.drain(..) {
             if b.expires_ns <= now_ns {
                 removed_bytes = removed_bytes.saturating_add(b.padded_wire.len());
-                false
+                b.padded_wire.zeroize();
             } else {
-                true
+                kept.push(b);
             }
-        });
+        }
+        self.entries = kept;
         self.total_bytes = self.total_bytes.saturating_sub(removed_bytes);
         before.saturating_sub(self.entries.len())
     }
@@ -1875,8 +1877,9 @@ impl ProximityDtnSpool {
             .max_by_key(|(_, b)| (b.hop_count, std::cmp::Reverse(b.expires_ns)))
             .map(|(idx, _)| idx);
         if let Some(idx) = non_local_victim {
-            let removed = self.entries.remove(idx);
+            let mut removed = self.entries.remove(idx);
             self.total_bytes = self.total_bytes.saturating_sub(removed.padded_wire.len());
+            removed.padded_wire.zeroize();
             return true;
         }
         // Only evict a local-origin bundle when incoming is also local or reserved slots are full.
@@ -1888,8 +1891,9 @@ impl ProximityDtnSpool {
                 .min_by_key(|(_, b)| b.expires_ns)
                 .map(|(idx, _)| idx);
             if let Some(idx) = local_victim {
-                let removed = self.entries.remove(idx);
+                let mut removed = self.entries.remove(idx);
                 self.total_bytes = self.total_bytes.saturating_sub(removed.padded_wire.len());
+                removed.padded_wire.zeroize();
                 return true;
             }
         }
@@ -2012,7 +2016,7 @@ impl ProximityDtnSpool {
         let peer_set: BTreeSet<[u8; DTN_HAVE_PREFIX_BYTES]> = peer_have
             .prefixes
             .iter()
-            .take(DTN_SPOOL_MAX_ENTRIES)
+            .take(DTN_MAX_SEEN_IDS)
             .copied()
             .collect();
         let mut out = Vec::new();
@@ -2125,14 +2129,16 @@ impl ProximityDtnSpool {
             .retain(|id| *id != tombstone.bundle_id);
 
         let mut removed_bytes = 0usize;
-        self.entries.retain(|b| {
+        let mut kept = Vec::with_capacity(self.entries.len());
+        for mut b in self.entries.drain(..) {
             if b.bundle_id == tombstone.bundle_id {
                 removed_bytes = removed_bytes.saturating_add(b.padded_wire.len());
-                false
+                b.padded_wire.zeroize();
             } else {
-                true
+                kept.push(b);
             }
-        });
+        }
+        self.entries = kept;
         self.total_bytes = self.total_bytes.saturating_sub(removed_bytes);
         if self.tombstoned_ids.insert(tombstone.bundle_id) {
             if self.tombstone_order.len() >= DTN_MAX_TOMBSTONES
@@ -3776,6 +3782,43 @@ mod tests {
         dup_wire.extend_from_slice(&p1);
         dup_wire.extend_from_slice(&p1);
         assert!(DtnHaveSummary::decode_wire(&dup_wire).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn dtn_spool_evict_rejects_non_positive_clock_and_missing_honors_seen_id_cap()
+    -> Result<(), CollabError> {
+        let mut spool = ProximityDtnSpool::new();
+        let now_ns = 1_000i64;
+        let padded = pad_proximity_envelope(b"wave39-dtn-payload")?;
+        let bundle_id = compute_dtn_bundle_id(&padded);
+        assert!(spool.insert(
+            DtnSpoolBundle {
+                bundle_id,
+                hop_count: 0,
+                max_hops: 2,
+                expires_ns: now_ns + 500,
+                local_origin: true,
+                padded_wire: padded,
+            },
+            now_ns,
+        )?);
+        assert_eq!(spool.evict_expired(0), 0);
+        assert_eq!(spool.evict_expired(-1), 0);
+        assert_eq!(spool.len(), 1);
+
+        let mut prefixes = Vec::with_capacity(DTN_SPOOL_MAX_ENTRIES + 6);
+        for i in 0..(DTN_SPOOL_MAX_ENTRIES + 5) {
+            let mut p = [0u8; DTN_HAVE_PREFIX_BYTES];
+            p[..4].copy_from_slice(&(i as u32).to_le_bytes());
+            prefixes.push(p);
+        }
+        prefixes.push(DtnHaveSummary::prefix_of(&bundle_id));
+        let have = DtnHaveSummary { prefixes };
+        assert!(spool.missing_for_peer(&have, now_ns).is_empty());
+
+        assert_eq!(spool.evict_expired(now_ns + 500), 1);
+        assert_eq!(spool.len(), 0);
         Ok(())
     }
 }
