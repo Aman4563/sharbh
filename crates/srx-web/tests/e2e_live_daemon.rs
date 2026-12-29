@@ -5844,6 +5844,61 @@ done\n",
             .and_then(|a| a["draining"].as_bool());
         assert_eq!(final_flag, Some(false), "{}", p_final.body);
 
+        // Read-only /tv surfaces quota pill while telemetry is enabled, with zero forms/scripts/styles.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let tv = send_http(addr, "GET", "/tv", &[], "");
+        let _ = h.join();
+        assert_eq!(tv.status, 200, "{}", tv.body);
+        assert!(
+            tv.body.contains("data-quota-pill=\"true\""),
+            "expected quota pill on /tv: {}",
+            tv.body
+        );
+        assert!(!tv.body.contains("<form"), "unexpected <form> on /tv");
+        assert!(!tv.body.contains("<script"), "unexpected <script> on /tv");
+        assert!(!tv.body.contains("style=\""), "unexpected inline style on /tv");
+
+        // Disabling show_byo_quota_telemetry hides the pill on /tv until re-enabled.
+        let hide_form = format!("session_token={op_tok}&dir=&show_byo_quota_telemetry=false");
+        let h = spawn_one_shot(Arc::clone(&server));
+        let hide_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/settings",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &hide_form,
+        );
+        let _ = h.join();
+        assert_eq!(hide_resp.status, 200, "{}", hide_resp.body);
+        let h = spawn_one_shot(Arc::clone(&server));
+        let tv_hidden = send_http(addr, "GET", "/tv", &[], "");
+        let _ = h.join();
+        assert_eq!(tv_hidden.status, 200, "{}", tv_hidden.body);
+        assert!(
+            !tv_hidden.body.contains("data-quota-pill=\"true\""),
+            "expected quota pill hidden on /tv when telemetry disabled"
+        );
+
+        let show_form = format!("session_token={op_tok}&dir=&show_byo_quota_telemetry=true");
+        let h = spawn_one_shot(Arc::clone(&server));
+        let show_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/settings",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &show_form,
+        );
+        let _ = h.join();
+        assert_eq!(show_resp.status, 200, "{}", show_resp.body);
+        let h = spawn_one_shot(Arc::clone(&server));
+        let tv_restored = send_http(addr, "GET", "/tv", &[], "");
+        let _ = h.join();
+        assert_eq!(tv_restored.status, 200, "{}", tv_restored.body);
+        assert!(
+            tv_restored.body.contains("data-quota-pill=\"true\""),
+            "expected quota pill restored on /tv after re-enabling telemetry"
+        );
+
         drop(_srxd);
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
