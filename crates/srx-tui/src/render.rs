@@ -901,6 +901,15 @@ fn render_sessions(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Pad
             6,
             &widget_theme,
         ));
+        let total_pages = u32::try_from(app.threads.len().div_ceil(6))
+            .unwrap_or(1)
+            .max(1);
+        let pager = srx_kit::PaginationBarModel::new(1, "Pages", 1, total_pages);
+        lines.push(crate::widgets::render_pagination_bar_line(
+            &pager,
+            32,
+            &widget_theme,
+        ));
     }
     for s in &app.sessions {
         lines.push(Line::from(app.scrub_text(s)));
@@ -1574,7 +1583,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let popup = if app.overlay == crate::app::TuiOverlay::Identity {
         centered_rect(72, 72, area)
     } else if app.overlay == crate::app::TuiOverlay::Settings {
-        modal_rect_for_lines(area, 76, 24)
+        modal_rect_for_lines(area, 76, 26)
     } else {
         centered_rect(64, 52, area)
     };
@@ -1707,6 +1716,36 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     .with_unit("ms"),
                     &widget_theme,
                 ),
+                crate::widgets::render_range_slider_line(
+                    &srx_kit::RangeSliderModel::single(
+                        1,
+                        "Text Zoom",
+                        50,
+                        200,
+                        10,
+                        i64::from(app.settings_model.roam_text_zoom_pct),
+                    )
+                    .with_unit("%"),
+                    &widget_theme,
+                ),
+                crate::widgets::render_radio_group_lines(
+                    &srx_kit::RadioGroupModel::new(
+                        1,
+                        "Prompt Mode",
+                        vec![
+                            srx_kit::RadioOption::new(1, "steer"),
+                            srx_kit::RadioOption::new(2, "queue"),
+                        ],
+                        srx_kit::RadioOrientation::Horizontal,
+                    )
+                    .with_selected(usize::from(
+                        app.settings_model.default_prompt_delivery != "steer",
+                    )),
+                    &widget_theme,
+                )
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| Line::from("")),
                 Line::from(
                     "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|work_mode|browser_tab_muted|roam_*> <val>",
                 ),
@@ -1883,6 +1922,42 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 Line::from(format!("Status: {}", app.eval_gate.summary_badge())),
                 Line::from(format!("Verdict: {verdict}")),
             ];
+            let alert = srx_kit::AlertBannerModel::new(
+                1,
+                if app.eval_gate.can_promote() {
+                    srx_kit::ToastSeverity::Pass
+                } else {
+                    srx_kit::ToastSeverity::Warn
+                },
+                verdict,
+                app.eval_gate.summary_badge(),
+            );
+            if let Some(alert_line) =
+                crate::widgets::render_alert_banner_line(&alert, &widget_theme)
+            {
+                lines.push(alert_line);
+            }
+            let inspector = srx_kit::PropertyInspectorModel::new(
+                1,
+                "Gate Summary",
+                vec![
+                    srx_kit::PropertyEntry::new(1, "Eval", "grammar", &app.eval_gate.grammar_id)
+                        .with_read_only(true),
+                    srx_kit::PropertyEntry::new(2, "Eval", "verdict", verdict).with_read_only(true),
+                    srx_kit::PropertyEntry::new(
+                        3,
+                        "Eval",
+                        "cases",
+                        app.eval_gate.cases.len().to_string(),
+                    )
+                    .with_read_only(true),
+                ],
+            );
+            lines.extend(crate::widgets::render_property_inspector_lines(
+                &inspector,
+                4,
+                &widget_theme,
+            ));
             for case in &app.eval_gate.cases {
                 let tag = if case.passed { "PASS" } else { "FAIL" };
                 lines.push(Line::from(app.scrub_single_line(&format!(
@@ -3655,5 +3730,55 @@ mod plugin_render_tests {
         app.overlay = crate::app::TuiOverlay::IdeWorkbench(crate::app::IdeOverlayTab::Tasks);
         let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
         assert!(buf_text(&terminal).contains("Task Actions"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch4_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.threads.push(srx_proto::ThreadRecord {
+            id: "t1".to_owned(),
+            title: "Batch4".to_owned(),
+            provider: "claude".to_owned(),
+            model: "sonnet".to_owned(),
+            env_mode: srx_proto::ThreadEnvMode::Worktree,
+            worktree_id: None,
+            session_id: None,
+            status: srx_proto::ThreadStatus::Active,
+            turn_count: 1,
+            queued_count: 0,
+            created_ns: 0,
+            updated_ns: 0,
+        });
+
+        let backend = TestBackend::new(96, 32);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let _ = terminal.draw(|f| render_sessions(f, f.area(), &app, Padding::ZERO));
+        assert!(buf_text(&terminal).contains("Pages:"));
+
+        app.overlay = crate::app::TuiOverlay::Settings;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let settings_text = buf_text(&terminal);
+        assert!(settings_text.contains("Text Zoom:"));
+        assert!(settings_text.contains("Prompt Mode:"));
+
+        app.overlay = crate::app::TuiOverlay::EvalGate;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let gate_text = buf_text(&terminal);
+        assert!(gate_text.contains("Gate Summary"));
+        assert!(gate_text.contains("[Eval] verdict:"));
     }
 }
