@@ -1166,6 +1166,9 @@ pub struct TierAOpenOutcome {
     pub transport: String,
 }
 
+/// Maximum accepted Tier A PNG screenshot payload size (`2 MiB`).
+const MAX_TIER_A_PNG_BYTES: usize = 2 * 1024 * 1024;
+
 /// Outcome returned when pulling a frame from [`TierACdpSessionPool`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TierAFrameOutcome {
@@ -1173,6 +1176,8 @@ pub struct TierAFrameOutcome {
     pub dirty_rect_count: usize,
     pub byte_len: u64,
     pub transport: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub png_bytes: Option<Vec<u8>>,
 }
 
 enum TierASessionSlot {
@@ -1318,11 +1323,18 @@ impl TierACdpSessionPool {
         match slot {
             TierASessionSlot::Live(child) => {
                 let png = child.capture_screenshot(now_ns)?;
+                if png.len() > MAX_TIER_A_PNG_BYTES {
+                    return Err(WebviewError::ImageRejected(format!(
+                        "Tier A screenshot ({} bytes) exceeds {MAX_TIER_A_PNG_BYTES} byte cap",
+                        png.len()
+                    )));
+                }
                 Ok(TierAFrameOutcome {
                     session_id: session_id.to_owned(),
                     dirty_rect_count: 1,
                     byte_len: png.len() as u64,
                     transport: "cdp-pipe".to_owned(),
+                    png_bytes: Some(png),
                 })
             }
             TierASessionSlot::Staged {
@@ -1334,6 +1346,7 @@ impl TierACdpSessionPool {
                     dirty_rect_count: 0,
                     byte_len: 0,
                     transport: "cdp-staged".to_owned(),
+                    png_bytes: None,
                 })
             }
         }

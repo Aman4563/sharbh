@@ -12,10 +12,10 @@ use srx_policy::{
 use srx_proto::{
     CMD_VIEWPORT_FRAME_PULL, CMD_VIEWPORT_INPUT_SEND, CMD_VIEWPORT_SESSION_CLOSE,
     CMD_VIEWPORT_SESSION_OPEN, CMD_VIEWPORT_TAKEOVER_REQUEST, CMD_VIEWPORT_TAKEOVER_RESUME,
-    MAX_VIEWPORT_INPUT_PAYLOAD_BYTES, SessionId, SurfaceKind, ViewportFramePullReq,
-    ViewportFramePullResp, ViewportInputSendReq, ViewportInputSendResp, ViewportSessionCloseReq,
-    ViewportSessionCloseResp, ViewportSessionDto, ViewportSessionOpenReq, ViewportTakeoverReq,
-    ViewportTakeoverResumeReq, ViewportTakeoverStateDto, ViewportTierDto,
+    MAX_VIEWPORT_INPUT_PAYLOAD_BYTES, SessionId, SurfaceKind, ViewportDirtyTileDto,
+    ViewportFramePullReq, ViewportFramePullResp, ViewportInputSendReq, ViewportInputSendResp,
+    ViewportSessionCloseReq, ViewportSessionCloseResp, ViewportSessionDto, ViewportSessionOpenReq,
+    ViewportTakeoverReq, ViewportTakeoverResumeReq, ViewportTakeoverStateDto, ViewportTierDto,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -31,6 +31,9 @@ pub const TAKEOVER_REQUEST_TTL_NS: i64 = 300 * 1_000_000_000;
 pub const VIEWPORT_IDLE_REAP_NS: i64 = 120 * 1_000_000_000;
 /// Maximum viewport width or height (`4096`).
 pub const MAX_VIEWPORT_DIM: u32 = 4096;
+/// Maximum accepted Tier A PNG screenshot payload size (`2 MiB`).
+const MAX_TIER_A_PNG_BYTES: usize = 2 * 1024 * 1024;
+const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 
 const BLOCKED_VAULT_HOSTS: &[&str] = &[
     "1password.com",
@@ -553,45 +556,72 @@ impl DaemonRuntime {
             req.surface_kind,
             false,
         )?;
-        let (dirty_rect_count, byte_len, tier_b_tiles) = if tier == ViewportTierDto::TierA {
-            let ipc = serde_json::json!({
-                "op": "TierAViewportFramePull",
-                "session_id": sid,
-            });
-            match self.forward_webview_json(&ipc)? {
-                Some(val) => (
-                    val.get("dirty_rect_count")
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or(0) as usize,
-                    val.get("byte_len")
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or(0),
+        let (dirty_rect_count, byte_len, tier_b_tiles, tier_a_png) =
+            if tier == ViewportTierDto::TierA {
+                let ipc = serde_json::json!({
+                    "op": "TierAViewportFramePull",
+                    "session_id": sid,
+                });
+                match self.forward_webview_json(&ipc)? {
+                    Some(val) => {
+                        let png_opt = match val.get("png_bytes") {
+                            Some(raw_val) if !raw_val.is_null() => {
+                                let bytes: Vec<u8> = serde_json::from_value(raw_val.clone())
+                                    .map_err(|e| {
+                                        DaemonError::Io(format!(
+                                            "Tier A viewport PNG decode failed: {e}"
+                                        ))
+                                    })?;
+                                if bytes.len() < 33
+                                    || bytes.len() > MAX_TIER_A_PNG_BYTES
+                                    || !bytes.starts_with(&PNG_SIGNATURE)
+                                    || &bytes[12..16] != b"IHDR"
+                                {
+                                    return Err(DaemonError::Io(
+                                        "Tier A viewport PNG frame invalid or exceeds 2 MiB"
+                                            .to_owned(),
+                                    ));
+                                }
+                                Some(bytes)
+                            }
+                            _ => None,
+                        };
+                        (
+                            val.get("dirty_rect_count")
+                                .and_then(serde_json::Value::as_u64)
+                                .unwrap_or(0) as usize,
+                            val.get("byte_len")
+                                .and_then(serde_json::Value::as_u64)
+                                .unwrap_or(0),
+                            None,
+                            png_opt,
+                        )
+                    }
+                    None => (0, 0, None, None),
+                }
+            } else if let Some((sock, seq)) = mandrh_call {
+                let payload = crate::mandrh_viewport::encode_pull_payload(&sid, ts.max(0) as u64)?;
+                let reply = crate::mandrh_viewport::call_mandrh_viewport_unix(
+                    &sock,
+                    seq,
+                    CMD_VIEWPORT_FRAME_PULL,
+                    &payload,
+                )?;
+                let summary = crate::mandrh_viewport::decode_pull_reply_for_session(
+                    &reply,
+                    Some(&sid),
+                    vp_w,
+                    vp_h,
+                )?;
+                (
+                    summary.dirty_rect_count,
+                    summary.total_bytes,
+                    Some(summary.tiles),
                     None,
-                ),
-                None => (0, 0, None),
-            }
-        } else if let Some((sock, seq)) = mandrh_call {
-            let payload = crate::mandrh_viewport::encode_pull_payload(&sid, ts.max(0) as u64)?;
-            let reply = crate::mandrh_viewport::call_mandrh_viewport_unix(
-                &sock,
-                seq,
-                CMD_VIEWPORT_FRAME_PULL,
-                &payload,
-            )?;
-            let summary = crate::mandrh_viewport::decode_pull_reply_for_session(
-                &reply,
-                Some(&sid),
-                vp_w,
-                vp_h,
-            )?;
-            (
-                summary.dirty_rect_count,
-                summary.total_bytes,
-                Some(summary.tiles),
-            )
-        } else {
-            (0, 0, None)
-        };
+                )
+            } else {
+                (0, 0, None, None)
+            };
         let mut reg = self
             .viewport_sessions
             .lock()
@@ -599,7 +629,11 @@ impl DaemonRuntime {
         let entry = reg.sessions.get_mut(&sid).ok_or_else(|| {
             DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
         })?;
-        if let Some(tiles) = tier_b_tiles {
+        // Preserve the last rendered Tier B tiles across idle polls so follow-up GET /browser/frame
+        // still receives the latest surface frame after GET /browser drains the dirty queue.
+        if let Some(tiles) = tier_b_tiles
+            && !tiles.is_empty()
+        {
             for prev in &mut entry.last_tier_b_tiles {
                 prev.qoi_bytes.fill(0);
             }
@@ -607,10 +641,27 @@ impl DaemonRuntime {
         }
         entry.dto.frame_seq = entry.dto.frame_seq.saturating_add(1);
         entry.last_activity_ns = ts;
+        let tiles: Vec<ViewportDirtyTileDto> = if entry.dto.tier == ViewportTierDto::TierB {
+            entry
+                .last_tier_b_tiles
+                .iter()
+                .map(|t| ViewportDirtyTileDto {
+                    x: t.x,
+                    y: t.y,
+                    width: t.width,
+                    height: t.height,
+                    qoi_bytes: t.qoi_bytes.clone(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Ok(ViewportFramePullResp {
             session: entry.dto.clone(),
             dirty_rect_count,
             byte_len,
+            tiles,
+            png_bytes: tier_a_png,
         })
     }
 

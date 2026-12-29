@@ -39,6 +39,7 @@ mod unix_browser_takeover_web_e2e {
         status: u16,
         head: String,
         body: String,
+        body_bytes: Vec<u8>,
     }
 
     fn temp_dir(tag: &str) -> TempDirGuard {
@@ -87,8 +88,14 @@ mod unix_browser_takeover_web_e2e {
             .unwrap_or_else(|e| panic!("write: {e}"));
         let mut raw = Vec::new();
         let _ = s.read_to_end(&mut raw);
-        let text = String::from_utf8_lossy(&raw).into_owned();
-        let (head, resp_body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        let sep = b"\r\n\r\n";
+        let (head_bytes, resp_body_bytes) = raw
+            .windows(sep.len())
+            .position(|w| w == sep)
+            .map(|idx| (&raw[..idx], &raw[idx + sep.len()..]))
+            .unwrap_or((raw.as_slice(), &[]));
+        let head = String::from_utf8_lossy(head_bytes).into_owned();
+        let body = String::from_utf8_lossy(resp_body_bytes).into_owned();
         let status = head
             .lines()
             .next()
@@ -97,9 +104,48 @@ mod unix_browser_takeover_web_e2e {
             .unwrap_or(0);
         RawResp {
             status,
-            head: head.to_owned(),
-            body: resp_body.to_owned(),
+            head,
+            body,
+            body_bytes: resp_body_bytes.to_vec(),
         }
+    }
+
+    fn assert_valid_png(bytes: &[u8], expected_dims: Option<(u32, u32)>) {
+        const SIG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+        assert!(bytes.len() >= 33, "PNG too short: {}", bytes.len());
+        assert!(bytes.starts_with(&SIG), "PNG signature invalid");
+        let mut pos = 8usize;
+        let mut saw_ihdr = false;
+        let mut saw_idat = false;
+        let mut saw_iend = false;
+        while pos + 12 <= bytes.len() {
+            let len =
+                u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+                    as usize;
+            let ty = &bytes[pos + 4..pos + 8];
+            let end = pos + 12 + len;
+            assert!(end <= bytes.len(), "PNG chunk truncated at {pos}");
+            let data = &bytes[pos + 8..pos + 8 + len];
+            match ty {
+                b"IHDR" => {
+                    assert_eq!(len, 13, "IHDR must be 13 bytes");
+                    let w = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+                    let h = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
+                    if let Some((ew, eh)) = expected_dims {
+                        assert_eq!((w, h), (ew, eh), "PNG dims mismatch");
+                    }
+                    saw_ihdr = true;
+                }
+                b"IDAT" => saw_idat = true,
+                b"IEND" => saw_iend = true,
+                _ => {}
+            }
+            pos = end;
+        }
+        assert!(saw_ihdr, "PNG missing IHDR");
+        assert!(saw_idat, "PNG missing IDAT");
+        assert!(saw_iend, "PNG missing IEND");
+        assert_eq!(pos, bytes.len(), "PNG has trailing bytes");
     }
 
     fn call(
@@ -278,6 +324,49 @@ mod unix_browser_takeover_web_e2e {
                 .body
                 .contains("<tr><th>byte_len</th><td>68</td></tr>")
         );
+        assert!(
+            get_live
+                .body
+                .contains("<img src=\"/browser/frame?session=web-vp-1&amp;seq=")
+        );
+
+        let frame = call(
+            &server,
+            addr,
+            "GET",
+            "/browser/frame?session=web-vp-1",
+            &[],
+            "",
+        );
+        assert_eq!(frame.status, 200, "Tier A frame failed: {}", frame.body);
+        assert_eq!(header_value(&frame.head, "content-type"), Some("image/png"));
+        assert_eq!(
+            header_value(&frame.head, "content-security-policy"),
+            Some("sandbox")
+        );
+        assert_eq!(
+            header_value(&frame.head, "x-content-type-options"),
+            Some("nosniff")
+        );
+        assert_eq!(
+            header_value(&frame.head, "cross-origin-resource-policy"),
+            Some("same-origin")
+        );
+        assert_eq!(header_value(&frame.head, "cache-control"), Some("no-store"));
+        assert_valid_png(&frame.body_bytes, None);
+        assert_eq!(frame.body_bytes.len(), 68);
+
+        let missing_sid = call(&server, addr, "GET", "/browser/frame", &[], "");
+        assert_eq!(missing_sid.status, 400);
+        let bad_sid = call(
+            &server,
+            addr,
+            "GET",
+            "/browser/frame?session=bad/id",
+            &[],
+            "",
+        );
+        assert_eq!(bad_sid.status, 400);
 
         let req_to = call(
             &server,
@@ -432,7 +521,7 @@ mod unix_browser_takeover_web_e2e {
                 "--min-tier",
                 "measured",
                 "--max-requests",
-                "9",
+                "11",
                 "--json",
             ])
             .stdout(Stdio::piped())
@@ -521,6 +610,43 @@ mod unix_browser_takeover_web_e2e {
         assert!(get_open.body.contains("AgentActive"));
         assert!(get_open.body.contains("<tr><th>dirty_rect_count</th><td>1</td></tr>"));
         assert!(!get_open.body.contains("<tr><th>byte_len</th><td>0</td></tr>"));
+        assert!(
+            get_open
+                .body
+                .contains("<img src=\"/browser/frame?session=tb-web-1&amp;seq=")
+        );
+        assert!(get_open.body.contains("QOI -&gt; PNG"));
+
+        let frame1 = call(
+            &server,
+            addr,
+            "GET",
+            "/browser/frame?session=tb-web-1",
+            &[],
+            "",
+        );
+        assert_eq!(frame1.status, 200, "Tier B frame1 failed: {}", frame1.body);
+        assert_eq!(
+            header_value(&frame1.head, "content-type"),
+            Some("image/png")
+        );
+        assert_eq!(
+            header_value(&frame1.head, "content-security-policy"),
+            Some("sandbox")
+        );
+        assert_eq!(
+            header_value(&frame1.head, "x-content-type-options"),
+            Some("nosniff")
+        );
+        assert_eq!(
+            header_value(&frame1.head, "cross-origin-resource-policy"),
+            Some("same-origin")
+        );
+        assert_eq!(
+            header_value(&frame1.head, "cache-control"),
+            Some("no-store")
+        );
+        assert_valid_png(&frame1.body_bytes, Some((16, 16)));
 
         // 3. Pull (0x0DA1).
         let pulled = call(
@@ -554,6 +680,25 @@ mod unix_browser_takeover_web_e2e {
         assert_eq!(
             header_value(&input_resp.head, "location"),
             Some("/browser?session=tb-web-1&msg=input_sent")
+        );
+
+        let frame2 = call(
+            &server,
+            addr,
+            "GET",
+            "/browser/frame?session=tb-web-1",
+            &[],
+            "",
+        );
+        assert_eq!(frame2.status, 200, "Tier B frame2 failed: {}", frame2.body);
+        assert_eq!(
+            header_value(&frame2.head, "content-type"),
+            Some("image/png")
+        );
+        assert_valid_png(&frame2.body_bytes, Some((16, 16)));
+        assert_ne!(
+            frame2.body_bytes, frame1.body_bytes,
+            "Tier B PNG frame must reflect updated QOI tile pixels after input"
         );
 
         // 5. Takeover request (0x0DA3, accept=false).
@@ -629,6 +774,6 @@ mod unix_browser_takeover_web_e2e {
             String::from_utf8_lossy(&out.stderr)
         );
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("\"served\":9"), "stdout: {stdout}");
+        assert!(stdout.contains("\"served\":11"), "stdout: {stdout}");
     }
 }

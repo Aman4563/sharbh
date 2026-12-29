@@ -6641,6 +6641,8 @@ fn dispatch(
             let mut session_opt: Option<srx_proto::ViewportSessionDto> = None;
             let mut dirty_rect_count = 0usize;
             let mut byte_len = 0u64;
+            let mut has_frame = false;
+            let mut frame_format: Option<&'static str> = None;
             let mut err_live: Option<String> = err_q;
             if let Some(sd) = cfg.state_dir.as_deref()
                 && !sid.is_empty()
@@ -6656,6 +6658,13 @@ fn dispatch(
                     Ok(resp) => {
                         dirty_rect_count = resp.dirty_rect_count;
                         byte_len = resp.byte_len;
+                        if !resp.tiles.is_empty() {
+                            has_frame = true;
+                            frame_format = Some("QOI -> PNG");
+                        } else if resp.png_bytes.is_some() {
+                            has_frame = true;
+                            frame_format = Some("PNG");
+                        }
                         session_opt = Some(resp.session);
                     }
                     Err(e) => {
@@ -6670,6 +6679,8 @@ fn dispatch(
                     session: session_opt.as_ref(),
                     dirty_rect_count,
                     byte_len,
+                    has_frame,
+                    frame_format,
                     status_message: msg.as_deref(),
                     error_message: err_live.as_deref(),
                     daemon_connected: cfg.state_dir.is_some(),
@@ -6681,6 +6692,65 @@ fn dispatch(
                 content_type: "text/html; charset=utf-8",
                 headers: document_headers(),
                 body: html.into_bytes(),
+            }
+        }
+        ("GET", "/browser/frame") => {
+            let Some(sid) = req
+                .query
+                .get("session")
+                .map(|s| s.trim())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 64
+                        && s.bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+                })
+            else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Invalid or missing 'session' query parameter.".to_owned(),
+                ));
+            };
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotConnected,
+                    "Browser viewport frame requires connected srxd daemon.",
+                )));
+            };
+            let resp = match viewport_daemon_frame_pull(
+                sd,
+                &srx_proto::ViewportFramePullReq {
+                    session_id: sid.to_owned(),
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(SurfaceKind::Web),
+                },
+            ) {
+                Ok(v) => v,
+                Err(err) => return HttpResponse::err_json(&err),
+            };
+            match crate::viewport::render_viewport_frame_png(&resp) {
+                Ok(Some(png_bytes)) => HttpResponse {
+                    status: 200,
+                    reason: "OK",
+                    content_type: "image/png",
+                    headers: vec![
+                        ("Content-Security-Policy", "sandbox".to_owned()),
+                        ("X-Content-Type-Options", "nosniff".to_owned()),
+                        ("X-Frame-Options", "DENY".to_owned()),
+                        ("Referrer-Policy", "no-referrer".to_owned()),
+                        ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+                        ("Cache-Control", "no-store".to_owned()),
+                        ("Content-Disposition", "inline".to_owned()),
+                    ],
+                    body: png_bytes,
+                },
+                Ok(None) => HttpResponse::json(
+                    404,
+                    json!({
+                        "error_code": "SRX-WEB-NOT-FOUND",
+                        "message": "No viewport frame available for session.",
+                    }),
+                ),
+                Err(err) => HttpResponse::err_json(&err),
             }
         }
         (

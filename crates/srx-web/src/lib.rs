@@ -107,7 +107,10 @@ pub use ui::{
     render_workspace_page_with_ptc_trace, theme_css_href,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use viewport::{BrowserTakeoverViewModel, render_browser_takeover_page};
+pub use viewport::{
+    BrowserTakeoverViewModel, decode_qoi_rgba, encode_rgba_png, render_browser_takeover_page,
+    render_viewport_frame_png,
+};
 pub use wasm_abi::{
     MAX_WASM_IO_BYTES, RC_EDIT_FAILED, RC_INVALID_UTF8, RC_NO_CHANGE, RC_OK, RC_OUT_OF_RANGE,
     RC_POISONED, RC_REGEX_ERROR, RC_SERIALIZE_ERROR, RC_TOO_LARGE, RC_UNINIT,
