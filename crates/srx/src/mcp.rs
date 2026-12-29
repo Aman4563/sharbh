@@ -552,14 +552,10 @@ fn build_app_control_args(
     repo_root: Option<&Path>,
 ) -> Result<Vec<String>, String> {
     if !matches!(mode, "plan" | "explore" | "build") {
-        return Err(format!(
-            "invalid --mode '{mode}'; expected plan, explore, or build"
-        ));
+        return Err("invalid --mode; expected plan, explore, or build".to_owned());
     }
     if !matches!(egress, "airgap" | "lan" | "internet") {
-        return Err(format!(
-            "invalid --egress '{egress}'; expected airgap, lan, or internet"
-        ));
+        return Err("invalid --egress; expected airgap, lan, or internet".to_owned());
     }
     let mut args = vec![
         "app-control".to_owned(),
@@ -997,7 +993,11 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
             )?;
             let bin = srx_sys::resolve_helper_bin("srx-mcp")
                 .ok_or_else(|| "helper binary 'srx-mcp' not found next to srx".to_owned())?;
-            let status = std::process::Command::new(&bin)
+            let mut cmd = std::process::Command::new(&bin);
+            for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
+                cmd.env_remove(key);
+            }
+            let status = cmd
                 .args(&args)
                 .status()
                 .map_err(|e| format!("failed to launch 'srx-mcp': {e}"))?;
@@ -2653,8 +2653,14 @@ mod serve_ptc_tests {
                 "/tmp/repo",
             ]
         );
-        assert!(build_app_control_args("root", "airgap", false, None, None).is_err());
-        assert!(build_app_control_args("plan", "public", false, None, None).is_err());
+        let bad_mode = build_app_control_args("root\u{202e}", "airgap", false, None, None)
+            .err()
+            .unwrap_or_default();
+        assert!(!bad_mode.is_empty() && !bad_mode.contains("root"));
+        let bad_egress = build_app_control_args("plan", "public\u{202e}", false, None, None)
+            .err()
+            .unwrap_or_default();
+        assert!(!bad_egress.is_empty() && !bad_egress.contains("public"));
         assert!(
             build_app_control_args("plan", "lan", false, Some(Path::new("../escape")), None)
                 .is_err()

@@ -306,6 +306,17 @@ pub fn cmd_index(action: IndexAction) -> Result<ExitCode, String> {
     }
 }
 
+const MAX_ORACLE_SUITE_BYTES: usize = 128;
+const MAX_ORACLE_ARM_ID_BYTES: usize = 64;
+const MAX_ORACLE_CMD_BYTES: usize = 512;
+const MAX_ORACLE_CMD_ARGS: usize = 64;
+const MAX_ORACLE_CMD_ARG_BYTES: usize = 4_096;
+const MAX_ORACLE_EVAL_UTC_BYTES: usize = 64;
+const MAX_ORACLE_TIMEOUT_MS: u64 = 3_600_000;
+const MAX_ORACLE_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_RELAY_ZONE_BYTES: usize = 253;
+const MAX_RELAY_ROUTE_BYTES: usize = 512;
+
 #[allow(clippy::too_many_arguments)]
 fn build_oracle_experiment_args(
     db: &Path,
@@ -319,14 +330,31 @@ fn build_oracle_experiment_args(
     json: bool,
 ) -> Result<Vec<String>, String> {
     let db_str = validate_cli_path_arg(db, "--db")?;
-    if suite.trim().is_empty() || suite.chars().any(srx_proto::is_invisible_or_control) {
+    if suite.is_empty()
+        || suite.len() > MAX_ORACLE_SUITE_BYTES
+        || suite != suite.trim()
+        || suite.starts_with('-')
+        || suite
+            .chars()
+            .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+    {
         return Err("invalid --suite identifier".to_owned());
     }
     if arms.is_empty() || arms.len() > 8 {
         return Err("--arm count must be between 1 and 8".to_owned());
     }
-    if cmd.trim().is_empty() || cmd.chars().any(srx_proto::is_invisible_or_control) {
+    if cmd.is_empty()
+        || cmd.len() > MAX_ORACLE_CMD_BYTES
+        || cmd != cmd.trim()
+        || cmd.starts_with('-')
+        || cmd.chars().any(srx_proto::is_invisible_or_control)
+    {
         return Err("invalid --cmd program".to_owned());
+    }
+    if cmd_args.len() > MAX_ORACLE_CMD_ARGS {
+        return Err(format!(
+            "too many --arg entries (max {MAX_ORACLE_CMD_ARGS})"
+        ));
     }
     let mut out = vec![
         "experiment".to_owned(),
@@ -335,12 +363,23 @@ fn build_oracle_experiment_args(
         "--suite".to_owned(),
         suite.to_owned(),
     ];
+    let mut seen_arms = std::collections::BTreeSet::new();
     for arm in arms {
         let Some((arm_id, dir)) = arm.split_once('=') else {
-            return Err(format!("invalid --arm '{arm}': expected <arm_id>=<dir>"));
+            return Err("invalid --arm: expected <arm_id>=<dir>".to_owned());
         };
-        if arm_id.trim().is_empty() || arm_id.chars().any(srx_proto::is_invisible_or_control) {
-            return Err(format!("invalid --arm id '{arm_id}'"));
+        if arm_id.is_empty()
+            || arm_id.len() > MAX_ORACLE_ARM_ID_BYTES
+            || arm_id != arm_id.trim()
+            || arm_id.starts_with('-')
+            || arm_id
+                .chars()
+                .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+        {
+            return Err("invalid --arm id".to_owned());
+        }
+        if !seen_arms.insert(arm_id) {
+            return Err("duplicate --arm id".to_owned());
         }
         let dir_clean = validate_cli_path_arg(Path::new(dir), "--arm dir")?;
         out.push("--arm".to_owned());
@@ -349,18 +388,41 @@ fn build_oracle_experiment_args(
     out.push("--cmd".to_owned());
     out.push(cmd.to_owned());
     for a in cmd_args {
+        if a.len() > MAX_ORACLE_CMD_ARG_BYTES || a.chars().any(srx_proto::is_invisible_or_control) {
+            return Err("invalid --arg value".to_owned());
+        }
         out.push("--arg".to_owned());
         out.push(a.clone());
     }
     if let Some(ts) = eval_utc {
+        if ts.is_empty()
+            || ts.len() > MAX_ORACLE_EVAL_UTC_BYTES
+            || ts != ts.trim()
+            || ts.starts_with('-')
+            || ts
+                .chars()
+                .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+        {
+            return Err("invalid --eval-utc value".to_owned());
+        }
         out.push("--eval-utc".to_owned());
         out.push(ts.to_owned());
     }
     if let Some(ms) = timeout_ms {
+        if ms == 0 || ms > MAX_ORACLE_TIMEOUT_MS {
+            return Err(format!(
+                "--timeout-ms must be between 1 and {MAX_ORACLE_TIMEOUT_MS}"
+            ));
+        }
         out.push("--timeout-ms".to_owned());
         out.push(ms.to_string());
     }
     if let Some(bytes) = max_output_bytes {
+        if bytes == 0 || bytes > MAX_ORACLE_OUTPUT_BYTES {
+            return Err(format!(
+                "--max-output-bytes must be between 1 and {MAX_ORACLE_OUTPUT_BYTES}"
+            ));
+        }
         out.push("--max-output-bytes".to_owned());
         out.push(bytes.to_string());
     }
@@ -371,23 +433,45 @@ fn build_oracle_experiment_args(
 }
 
 fn build_relay_preview_check_args(zone: &str, routes: &[String]) -> Result<Vec<String>, String> {
-    if zone.trim().is_empty()
+    if zone.is_empty()
+        || zone.len() > MAX_RELAY_ZONE_BYTES
         || zone != zone.trim()
+        || zone.starts_with('-')
+        || !zone.contains('.')
         || zone
             .chars()
             .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
     {
-        return Err(format!("invalid --zone '{zone}'"));
+        return Err("invalid --zone domain".to_owned());
     }
     if routes.len() > 64 {
         return Err("too many --route entries (max 64)".to_owned());
     }
+    let mut seen_snis = std::collections::BTreeSet::new();
     let mut out = vec![
         "serve".to_owned(),
         "--preview-zone".to_owned(),
         zone.to_owned(),
     ];
     for r in routes {
+        if r.is_empty()
+            || r.len() > MAX_RELAY_ROUTE_BYTES
+            || r != r.trim()
+            || r.starts_with('-')
+            || r.chars()
+                .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+        {
+            return Err("invalid --route entry".to_owned());
+        }
+        let Some((sni, target)) = r.split_once('=') else {
+            return Err("invalid --route entry: expected <sni>=<host:port>".to_owned());
+        };
+        if sni.is_empty() || target.is_empty() {
+            return Err("invalid --route entry: expected <sni>=<host:port>".to_owned());
+        }
+        if !seen_snis.insert(sni.to_ascii_lowercase()) {
+            return Err("duplicate --route SNI".to_owned());
+        }
         out.push("--preview-route".to_owned());
         out.push(r.clone());
     }
@@ -1259,6 +1343,114 @@ mod tests {
         assert_eq!(
             build_computer_args(&ComputerAction::OverlayDemo { json: true }),
             vec!["overlay-demo", "--json"]
+        );
+
+        // Tightened oracle experiment validation.
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("/tmp/oracle.db"),
+                "-suite",
+                &["a=/tmp/a".to_owned()],
+                "true",
+                &[],
+                None,
+                None,
+                None,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("/tmp/oracle.db"),
+                "s",
+                &["dup=/tmp/a".to_owned(), "dup=/tmp/b".to_owned()],
+                "true",
+                &[],
+                None,
+                None,
+                None,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("/tmp/oracle.db"),
+                "s",
+                &["a=/tmp/a".to_owned()],
+                "true",
+                &[],
+                None,
+                Some(0),
+                None,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("/tmp/oracle.db"),
+                "s",
+                &["a=/tmp/a".to_owned()],
+                "true",
+                &[],
+                None,
+                None,
+                Some(0),
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("/tmp/oracle.db"),
+                "s",
+                &["a=/tmp/a".to_owned()],
+                "true",
+                &[],
+                Some("-bad"),
+                None,
+                None,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("/tmp/oracle.db"),
+                "s",
+                &["a=/tmp/a".to_owned()],
+                "true",
+                &["ok\u{202e}".to_owned()],
+                None,
+                None,
+                None,
+                false,
+            )
+            .is_err()
+        );
+
+        // Tightened relay preview-check validation with static errors.
+        let bad_zone = build_relay_preview_check_args("localhost\u{202e}", &[])
+            .err()
+            .unwrap_or_default();
+        assert!(!bad_zone.is_empty() && !bad_zone.contains("localhost"));
+        assert!(build_relay_preview_check_args("localhost", &[]).is_err());
+        assert!(build_relay_preview_check_args("-preview.example.com", &[]).is_err());
+        assert!(
+            build_relay_preview_check_args("preview.example.com", &["no-equals".to_owned()])
+                .is_err()
+        );
+        assert!(
+            build_relay_preview_check_args(
+                "preview.example.com",
+                &[
+                    "f-0123456789abcdef01234567.preview.example.com=127.0.0.1:4443".to_owned(),
+                    "F-0123456789ABCDEF01234567.preview.example.com=127.0.0.1:4444".to_owned(),
+                ],
+            )
+            .is_err()
         );
     }
 }
