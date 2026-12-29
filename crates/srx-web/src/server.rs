@@ -5163,22 +5163,7 @@ fn dispatch(
                 };
             let is_org = safe_path.ends_with(".org");
             let fallback_title = slug_from_rel_path(safe_path);
-            let old_title = current
-                .lines()
-                .take(5)
-                .find_map(|line| {
-                    let t = line.trim_start();
-                    if !is_org && t.len() >= 7 && t[..7].eq_ignore_ascii_case("title::") {
-                        let v = t[7..].trim();
-                        (!v.is_empty()).then(|| v.to_owned())
-                    } else if is_org && t.len() >= 8 && t[..8].eq_ignore_ascii_case("#+TITLE:") {
-                        let v = t[8..].trim();
-                        (!v.is_empty()).then(|| v.to_owned())
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(fallback_title);
+            let old_title = extract_outliner_page_title(&current, is_org, &fallback_title);
             let vault_root = workspace_dir.to_string_lossy().into_owned();
             let rename_req = srx_proto::OutlinerRenamePageReq {
                 vault_root: vault_root.clone(),
@@ -5670,24 +5655,61 @@ fn dispatch(
             }
             let tree = srx_editor::outliner::parse_outliner(safe_path, true, &current);
             let edit_opt = if is_plan {
-                let kind = match form.get("kind").map(|s| s.to_ascii_lowercase()).as_deref() {
-                    Some("deadline") => srx_editor::outliner::PlanningKind::Deadline,
-                    _ => srx_editor::outliner::PlanningKind::Scheduled,
+                let raw_kind = form.get("kind").map(String::as_str).unwrap_or("");
+                if raw_kind.chars().any(srx_proto::is_invisible_or_control) {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest(
+                            "Invalid planning kind; expected 'scheduled' or 'deadline'.".to_owned(),
+                        ),
+                    );
+                }
+                let kind = match raw_kind.trim().to_ascii_lowercase().as_str() {
+                    "scheduled" => srx_editor::outliner::PlanningKind::Scheduled,
+                    "deadline" => srx_editor::outliner::PlanningKind::Deadline,
+                    _ => {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest(
+                                "Invalid planning kind; expected 'scheduled' or 'deadline'."
+                                    .to_owned(),
+                            ),
+                        );
+                    }
                 };
-                let date_opt = form.get("date").map(|s| s.trim()).filter(|s| !s.is_empty());
-                let rep_opt = form
-                    .get("repeater")
-                    .map(|s| s.trim())
-                    .filter(|s| !s.is_empty());
+                let raw_date = form.get("date").map(String::as_str).unwrap_or("");
+                let raw_rep = form.get("repeater").map(String::as_str).unwrap_or("");
+                if raw_date.chars().any(srx_proto::is_invisible_or_control)
+                    || raw_rep.chars().any(srx_proto::is_invisible_or_control)
+                {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest(
+                            "Invalid planning date or repeater characters.".to_owned(),
+                        ),
+                    );
+                }
+                let date_opt = Some(raw_date.trim()).filter(|s| !s.is_empty());
+                let rep_opt = Some(raw_rep.trim()).filter(|s| !s.is_empty());
                 srx_editor::outliner::set_block_planning_edit(
                     &current, &tree, block_idx, kind, date_opt, rep_opt,
                 )
             } else {
-                let key = form.get("key").map(|s| s.trim()).unwrap_or("");
-                let val_opt = form
-                    .get("value")
-                    .map(|s| s.trim())
-                    .filter(|s| !s.is_empty());
+                let raw_key = form.get("key").map(String::as_str).unwrap_or("");
+                let raw_val = form.get("value").map(String::as_str).unwrap_or("");
+                if raw_key.chars().any(srx_proto::is_invisible_or_control)
+                    || raw_val.chars().any(srx_proto::is_invisible_or_control)
+                {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest(
+                            "Property key or value contains forbidden control or invisible characters."
+                                .to_owned(),
+                        ),
+                    );
+                }
+                let key = raw_key.trim();
+                let val_opt = Some(raw_val.trim()).filter(|s| !s.is_empty());
                 let matcher = srx_policy::LinearSecretMatcher::default();
                 if matches!(
                     srx_policy::SecretMatcher::scan(&matcher, key.as_bytes()),
@@ -26625,6 +26647,53 @@ mod editor_web_tests {
         assert!(!is_unsafe_drawer_char('a'));
         assert!(serve_confined_file(&std::env::temp_dir(), "src/\u{3164}lib.rs").is_err());
     }
+
+    #[test]
+    fn extract_outliner_page_title_handles_multibyte_utf8_without_panic() {
+        assert_eq!(
+            extract_outliner_page_title("日本語テスト\n🔥 emoji\n", false, "fallback"),
+            "fallback"
+        );
+        assert_eq!(
+            extract_outliner_page_title("日本語テスト\n🔥 emoji\n", true, "fallback"),
+            "fallback"
+        );
+        assert_eq!(
+            extract_outliner_page_title("日本語テスト\nTITLE:: Design Notes\n", false, "fallback"),
+            "Design Notes"
+        );
+        assert_eq!(
+            extract_outliner_page_title("🔥\n#+title: Org Page\n", true, "fallback"),
+            "Org Page"
+        );
+    }
+}
+
+fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
+    content
+        .lines()
+        .take(5)
+        .find_map(|line| {
+            let t = line.trim_start();
+            if !is_org
+                && t.as_bytes()
+                    .get(..7)
+                    .is_some_and(|p| p.eq_ignore_ascii_case(b"title::"))
+            {
+                let v = t.get(7..).unwrap_or("").trim();
+                (!v.is_empty()).then(|| v.to_owned())
+            } else if is_org
+                && t.as_bytes()
+                    .get(..8)
+                    .is_some_and(|p| p.eq_ignore_ascii_case(b"#+title:"))
+            {
+                let v = t.get(8..).unwrap_or("").trim();
+                (!v.is_empty()).then(|| v.to_owned())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 fn map_frontier_status_code(raw: &str) -> Option<&'static str> {

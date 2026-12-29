@@ -2259,6 +2259,72 @@ mod unix_web_outliner_live_e2e {
             .unwrap_or_else(|e| panic!("read p4: {e}"));
         assert!(!disk_p4.contains("owner::"));
 
+        // Reject invalid planning kind, BiDi char in date, zero-width-split secret, and plain secret.
+        let p4_hex = hex_of(&disk_p4);
+        let bad_kind = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/plan",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p4_hex}&block_idx=0&kind=bogus&date=2026-12-30",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(bad_kind.status, 400);
+
+        let bidi_date = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/plan",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p4_hex}&block_idx=0&kind=scheduled&date={}",
+                percent_encode(&op_tok),
+                percent_encode("2026-12-30\u{202e}")
+            ),
+        );
+        assert_eq!(bidi_date.status, 400);
+
+        let split_secret = format!(
+            "{}{}\u{200b}{}",
+            "ghp", "_", "1234567890abcdefghijklmnopqrstuvwxyz"
+        );
+        let bad_split = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p4_hex}&block_idx=0&key=tok&value={}",
+                percent_encode(&op_tok),
+                percent_encode(&split_secret)
+            ),
+        );
+        assert_eq!(bad_split.status, 400);
+
+        let plain_secret = format!("{}{}", "ghp_", "1234567890abcdefghijklmnopqrstuvwxyz");
+        let bad_secret = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/property",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/plan_e2e.md&expected_blake3={p4_hex}&block_idx=0&key=tok&value={}",
+                percent_encode(&op_tok),
+                percent_encode(&plain_secret)
+            ),
+        );
+        assert_eq!(bad_secret.status, 403);
+
+        let disk_after = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
+            .unwrap_or_else(|e| panic!("read after: {e}"));
+        assert_eq!(disk_after, disk_p4);
+
         // Wave 32: 0 B JS Outliner Settings GET/POST enforcing Operator-only writes and preserving favorites.
         let _ = fs::create_dir_all(vault.0.join(".srx"));
         fs::write(
