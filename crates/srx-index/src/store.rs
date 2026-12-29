@@ -2,7 +2,9 @@
 
 use crate::embed::{EmbedError, EmbeddingProvider};
 use crate::scip::{
-    ScipDocument, ScipGraphSummary, resolve_cross_file_edges, scan_workspace_scip_documents,
+    ReverseQueryLimits, ReverseReachabilityOutcome, ScipDocument, ScipGraphSummary,
+    query_reverse_protected_reachability_in_graph, resolve_cross_file_edges,
+    scan_workspace_scip_documents,
 };
 use crate::types::{
     CODE_GRAPH_MAX_INLINE_TOKENS, CanonicalFact, CasSpanStore, CodeGraphQueryKind,
@@ -986,6 +988,48 @@ impl SqliteSearchIndex {
         self.ingest_scip_documents(tree_oid, &docs, truncated)
     }
 
+    /// Runs a bounded reverse transitive caller reachability report over indexed SCIP data (`RFC-A`).
+    pub fn query_reverse_protected_reachability_report(
+        &self,
+        symbols: &[String],
+        touched_files: &[String],
+        protected_roots: &[String],
+        limits: ReverseQueryLimits,
+    ) -> Result<ReverseReachabilityOutcome, IndexError> {
+        let base_completeness = *self.completeness.lock().map_err(|_| lock_err())?;
+        let edges = self.load_edges()?;
+        let raw_symbols = self.load_symbol_map()?;
+        let symbol_files: BTreeMap<String, String> = raw_symbols
+            .into_iter()
+            .map(|(sym_id, (_kind, file_id, _line))| (sym_id, file_id))
+            .collect();
+        Ok(query_reverse_protected_reachability_in_graph(
+            symbols,
+            touched_files,
+            protected_roots,
+            &symbol_files,
+            &edges,
+            base_completeness,
+            limits,
+        ))
+    }
+
+    /// Returns `(reached_protected_roots, completeness)` for bounded reverse SCIP callers (`RFC-A`).
+    pub fn query_reverse_protected_reachability(
+        &self,
+        symbols: &[String],
+        protected_roots: &[String],
+        limits: ReverseQueryLimits,
+    ) -> Result<(Vec<String>, srx_proto::GraphCompleteness), IndexError> {
+        let outcome = self.query_reverse_protected_reachability_report(
+            symbols,
+            &[],
+            protected_roots,
+            limits,
+        )?;
+        Ok((outcome.reached_protected_roots, outcome.completeness))
+    }
+
     fn load_symbol_map(&self) -> Result<BTreeMap<String, (String, String, u32)>, IndexError> {
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
@@ -1899,6 +1943,61 @@ mod hardening_tests {
         let reopened = SqliteSearchIndex::open(&db, Arc::clone(&embedder));
         assert!(reopened.is_ok(), "reopen after drop must succeed");
         drop(reopened);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reverse_protected_reachability_queries_persisted_scip_graph() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-index-rev-reach-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let db = dir.join("srx-index.db");
+        let embedder: Arc<dyn EmbeddingProvider> =
+            Arc::new(crate::embed::OfflineEmbedder::unavailable());
+
+        let idx = SqliteSearchIndex::open(&db, embedder)
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        let leaf_doc = crate::scip::extract_scip_document(
+            "crates/srx-lint/src/helper.rs",
+            "pub fn parse_flag() -> bool { true }\n",
+        );
+        let protected_doc = crate::scip::extract_scip_document(
+            "crates/srx-policy/src/guard.rs",
+            "pub fn check() -> bool { parse_flag() }\n",
+        );
+        let oid = Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: [0x42; 32],
+        };
+        let summary = idx
+            .ingest_scip_documents(oid, &[leaf_doc, protected_doc], false)
+            .unwrap_or_else(|e| panic!("ingest: {e}"));
+        assert_eq!(summary.completeness, GraphCompleteness::Complete);
+
+        let (hits, completeness) = idx
+            .query_reverse_protected_reachability(
+                &["scip:crates/srx-lint/src/helper.rs#parse_flag".to_owned()],
+                &[],
+                ReverseQueryLimits::default(),
+            )
+            .unwrap_or_else(|e| panic!("reverse query: {e}"));
+        assert_eq!(completeness, srx_proto::GraphCompleteness::Exact);
+        assert_eq!(hits, vec!["crates/srx-policy/src/guard.rs".to_owned()]);
+
+        let report = idx
+            .query_reverse_protected_reachability_report(
+                &["scip:crates/srx-lint/src/helper.rs#parse_flag".to_owned()],
+                &["crates/srx-lint/src/helper.rs".to_owned()],
+                &[],
+                ReverseQueryLimits::default(),
+            )
+            .unwrap_or_else(|e| panic!("reverse report: {e}"));
+        assert_eq!(report.call_chain.len(), 2);
+
+        drop(idx);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

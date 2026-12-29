@@ -140,6 +140,245 @@ pub fn is_supported_scip_file(file_id: &str) -> bool {
     detect_language(file_id).is_some()
 }
 
+/// Default traversal depth cap for bounded reverse SCIP reachability queries (`RFC-A`).
+pub const DEFAULT_REVERSE_MAX_DEPTH: usize = 16;
+/// Default visited-node cap for bounded reverse SCIP reachability queries (`RFC-A`).
+pub const DEFAULT_REVERSE_MAX_NODES: usize = 4_096;
+/// Default wall-clock budget in milliseconds for reverse SCIP reachability queries (`RFC-A`).
+pub const DEFAULT_REVERSE_TIMEOUT_MS: u64 = 500;
+
+/// Bounds applied to reverse transitive SCIP caller traversal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReverseQueryLimits {
+    pub max_depth: usize,
+    pub max_nodes: usize,
+    pub timeout_ms: u64,
+}
+
+impl Default for ReverseQueryLimits {
+    fn default() -> Self {
+        Self {
+            max_depth: DEFAULT_REVERSE_MAX_DEPTH,
+            max_nodes: DEFAULT_REVERSE_MAX_NODES,
+            timeout_ms: DEFAULT_REVERSE_TIMEOUT_MS,
+        }
+    }
+}
+
+/// Result returned by a bounded reverse transitive SCIP caller query (`RFC-A`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReverseReachabilityOutcome {
+    pub reached_protected_roots: Vec<String>,
+    pub call_chain: Vec<String>,
+    pub completeness: srx_proto::GraphCompleteness,
+    pub visited_nodes: usize,
+    pub truncated: bool,
+}
+
+/// Returns `true` when `file_id` is a code/source file outside the supported SCIP language set.
+///
+/// Documentation and static asset files return `false` so `DocsOnly` edits can stay `Exact`.
+pub fn is_unsupported_code_file(file_id: &str) -> bool {
+    if is_supported_scip_file(file_id) {
+        return false;
+    }
+    let lower = file_id.to_ascii_lowercase();
+    !matches!(
+        lower.rsplit('.').next(),
+        Some(
+            "md" | "markdown"
+                | "txt"
+                | "rst"
+                | "adoc"
+                | "svg"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "webp"
+                | "ico"
+        )
+    )
+}
+
+/// Maps `srx-index` [`GraphCompleteness`] and traversal flags to `srx_proto::GraphCompleteness`.
+pub fn map_index_completeness_to_proto(
+    base: GraphCompleteness,
+    unsupported_lang: bool,
+    truncated: bool,
+) -> srx_proto::GraphCompleteness {
+    if unsupported_lang {
+        srx_proto::GraphCompleteness::UnsupportedLang
+    } else if truncated {
+        srx_proto::GraphCompleteness::Truncated
+    } else {
+        match base {
+            GraphCompleteness::Complete => srx_proto::GraphCompleteness::Exact,
+            GraphCompleteness::Partial | GraphCompleteness::Stale => {
+                srx_proto::GraphCompleteness::Partial
+            }
+        }
+    }
+}
+
+fn normalize_rel_path(path: &str) -> String {
+    let mut normalized = path;
+    while let Some(rest) = normalized
+        .strip_prefix("./")
+        .or_else(|| normalized.strip_prefix('/'))
+    {
+        normalized = rest;
+    }
+    normalized.to_ascii_lowercase()
+}
+
+fn matches_protected_root(file_id: &str, extra_protected_roots: &[String]) -> bool {
+    if srx_policy::is_review_protected_path(file_id) {
+        return true;
+    }
+    let file_norm = normalize_rel_path(file_id);
+    extra_protected_roots.iter().any(|root| {
+        let root_norm = normalize_rel_path(root.trim_end_matches('/'));
+        !root_norm.is_empty()
+            && (file_norm == root_norm
+                || file_norm
+                    .strip_prefix(&root_norm)
+                    .is_some_and(|rest| rest.starts_with('/')))
+    })
+}
+
+fn file_id_from_symbol<'a>(
+    symbol_id: &'a str,
+    symbol_files: &'a BTreeMap<String, String>,
+) -> Option<&'a str> {
+    if let Some(file_id) = symbol_files.get(symbol_id) {
+        return Some(file_id.as_str());
+    }
+    symbol_id
+        .strip_prefix("scip:")
+        .and_then(|rest| rest.split_once('#').map(|(file_id, _)| file_id))
+}
+
+fn reconstruct_call_chain(reached: &str, parent: &BTreeMap<String, String>) -> Vec<String> {
+    let mut chain = vec![reached.to_owned()];
+    let mut cur = reached;
+    while let Some(prev) = parent.get(cur) {
+        chain.push(prev.clone());
+        cur = prev.as_str();
+    }
+    chain
+}
+
+/// Runs a bounded reverse transitive caller BFS over SCIP edges to detect protected-root reachability.
+pub fn query_reverse_protected_reachability_in_graph(
+    target_symbols: &[String],
+    touched_files: &[String],
+    extra_protected_roots: &[String],
+    symbol_files: &BTreeMap<String, String>,
+    edges: &[(String, String, String)],
+    base_completeness: GraphCompleteness,
+    limits: ReverseQueryLimits,
+) -> ReverseReachabilityOutcome {
+    let start = std::time::Instant::now();
+    let mut reached_protected = BTreeSet::new();
+    let mut unsupported_lang = false;
+    let mut truncated = false;
+    let mut missing_symbol = false;
+    let mut call_chain = Vec::new();
+
+    for file_id in touched_files {
+        if is_unsupported_code_file(file_id) {
+            unsupported_lang = true;
+        }
+        if matches_protected_root(file_id, extra_protected_roots) {
+            reached_protected.insert(file_id.clone());
+        }
+    }
+
+    let mut reverse_adj: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut known_symbols: BTreeSet<&str> = BTreeSet::new();
+    for sym in symbol_files.keys() {
+        known_symbols.insert(sym.as_str());
+    }
+    for (from_caller, to_callee, _) in edges {
+        known_symbols.insert(from_caller.as_str());
+        known_symbols.insert(to_callee.as_str());
+        reverse_adj
+            .entry(to_callee.as_str())
+            .or_default()
+            .insert(from_caller.as_str());
+    }
+
+    let mut visited: BTreeSet<String> = BTreeSet::new();
+    let mut parent: BTreeMap<String, String> = BTreeMap::new();
+    let mut queue: std::collections::VecDeque<(String, usize)> = std::collections::VecDeque::new();
+
+    for target in target_symbols {
+        if target.trim().is_empty() {
+            continue;
+        }
+        if !known_symbols.contains(target.as_str()) {
+            missing_symbol = true;
+            continue;
+        }
+        if visited.len() >= limits.max_nodes {
+            truncated = true;
+            break;
+        }
+        if visited.insert(target.clone()) {
+            queue.push_back((target.clone(), 0));
+        }
+    }
+
+    while let Some((sym, depth)) = queue.pop_front() {
+        if limits.timeout_ms == 0 || start.elapsed().as_millis() >= u128::from(limits.timeout_ms) {
+            truncated = true;
+            break;
+        }
+        if let Some(file_id) = file_id_from_symbol(&sym, symbol_files) {
+            if is_unsupported_code_file(file_id) {
+                unsupported_lang = true;
+            }
+            if matches_protected_root(file_id, extra_protected_roots) {
+                reached_protected.insert(file_id.to_owned());
+                if call_chain.is_empty() {
+                    call_chain = reconstruct_call_chain(&sym, &parent);
+                }
+            }
+        }
+        if let Some(callers) = reverse_adj.get(sym.as_str()) {
+            for &caller in callers {
+                if visited.contains(caller) {
+                    continue;
+                }
+                if depth >= limits.max_depth || visited.len() >= limits.max_nodes {
+                    truncated = true;
+                    continue;
+                }
+                visited.insert(caller.to_owned());
+                parent.insert(caller.to_owned(), sym.clone());
+                queue.push_back((caller.to_owned(), depth + 1));
+            }
+        }
+    }
+
+    let effective_base = if missing_symbol && base_completeness == GraphCompleteness::Complete {
+        GraphCompleteness::Partial
+    } else {
+        base_completeness
+    };
+    let completeness = map_index_completeness_to_proto(effective_base, unsupported_lang, truncated);
+
+    ReverseReachabilityOutcome {
+        reached_protected_roots: reached_protected.into_iter().collect(),
+        call_chain,
+        completeness,
+        visited_nodes: visited.len(),
+        truncated,
+    }
+}
+
 /// Normalizes ASCII whitespace in a signature span without truncating below `16 KiB`.
 ///
 /// Returns `(normalized, truncated)`.
@@ -1698,5 +1937,182 @@ def top_fn():
         assert!(py_names.contains(&("top_fn", ScipSymbolKind::Function)));
         assert!(!py_names.iter().any(|(n, _)| *n == "fake_py"));
         assert!(!py_doc.edges.iter().any(|e| e.to_symbol == "bad_py"));
+    }
+
+    #[test]
+    fn reverse_reachability_detects_protected_root_cycles_limits_and_languages() {
+        let mut sym_files = BTreeMap::new();
+        sym_files.insert(
+            "scip:crates/app/src/a.rs#target".to_owned(),
+            "crates/app/src/a.rs".to_owned(),
+        );
+        sym_files.insert(
+            "scip:crates/app/src/b.rs#mid".to_owned(),
+            "crates/app/src/b.rs".to_owned(),
+        );
+        sym_files.insert(
+            "scip:crates/srx-policy/src/engine.rs#eval".to_owned(),
+            "crates/srx-policy/src/engine.rs".to_owned(),
+        );
+        let edges = vec![
+            (
+                "scip:crates/app/src/b.rs#mid".to_owned(),
+                "scip:crates/app/src/a.rs#target".to_owned(),
+                "calls".to_owned(),
+            ),
+            (
+                "scip:crates/srx-policy/src/engine.rs#eval".to_owned(),
+                "scip:crates/app/src/b.rs#mid".to_owned(),
+                "calls".to_owned(),
+            ),
+        ];
+
+        let outcome = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/a.rs#target".to_owned()],
+            &["crates/app/src/a.rs".to_owned()],
+            &[],
+            &sym_files,
+            &edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits::default(),
+        );
+        assert_eq!(outcome.completeness, srx_proto::GraphCompleteness::Exact);
+        assert_eq!(
+            outcome.reached_protected_roots,
+            vec!["crates/srx-policy/src/engine.rs".to_owned()]
+        );
+        assert_eq!(outcome.call_chain.len(), 3);
+        assert!(!outcome.truncated);
+
+        // Cycle terminates cleanly.
+        let cyclic_edges = vec![
+            (
+                "scip:crates/app/src/a.rs#x".to_owned(),
+                "scip:crates/app/src/b.rs#y".to_owned(),
+                "calls".to_owned(),
+            ),
+            (
+                "scip:crates/app/src/b.rs#y".to_owned(),
+                "scip:crates/app/src/a.rs#x".to_owned(),
+                "calls".to_owned(),
+            ),
+        ];
+        let mut cyc_files = BTreeMap::new();
+        cyc_files.insert(
+            "scip:crates/app/src/a.rs#x".to_owned(),
+            "crates/app/src/a.rs".to_owned(),
+        );
+        cyc_files.insert(
+            "scip:crates/app/src/b.rs#y".to_owned(),
+            "crates/app/src/b.rs".to_owned(),
+        );
+        let cyc = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/a.rs#x".to_owned()],
+            &[],
+            &[],
+            &cyc_files,
+            &cyclic_edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits::default(),
+        );
+        assert_eq!(cyc.completeness, srx_proto::GraphCompleteness::Exact);
+        assert_eq!(cyc.visited_nodes, 2);
+        assert!(cyc.reached_protected_roots.is_empty());
+
+        // Depth cap triggers Truncated.
+        let depth_cap = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/a.rs#target".to_owned()],
+            &[],
+            &[],
+            &sym_files,
+            &edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits {
+                max_depth: 1,
+                max_nodes: 100,
+                timeout_ms: 500,
+            },
+        );
+        assert_eq!(
+            depth_cap.completeness,
+            srx_proto::GraphCompleteness::Truncated
+        );
+        assert!(depth_cap.truncated);
+
+        // Node cap triggers Truncated.
+        let node_cap = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/a.rs#target".to_owned()],
+            &[],
+            &[],
+            &sym_files,
+            &edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits {
+                max_depth: 16,
+                max_nodes: 2,
+                timeout_ms: 500,
+            },
+        );
+        assert_eq!(
+            node_cap.completeness,
+            srx_proto::GraphCompleteness::Truncated
+        );
+
+        // Zero timeout fails closed to Truncated.
+        let timed_out = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/a.rs#target".to_owned()],
+            &[],
+            &[],
+            &sym_files,
+            &edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits {
+                max_depth: 16,
+                max_nodes: 100,
+                timeout_ms: 0,
+            },
+        );
+        assert_eq!(
+            timed_out.completeness,
+            srx_proto::GraphCompleteness::Truncated
+        );
+
+        // Unsupported source file returns UnsupportedLang; docs (.md) stays Exact.
+        let c_file = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/a.rs#x".to_owned()],
+            &["native/helper.c".to_owned()],
+            &[],
+            &cyc_files,
+            &cyclic_edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits::default(),
+        );
+        assert_eq!(
+            c_file.completeness,
+            srx_proto::GraphCompleteness::UnsupportedLang
+        );
+
+        let md_file = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/a.rs#x".to_owned()],
+            &["docs/guide.md".to_owned()],
+            &[],
+            &cyc_files,
+            &cyclic_edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits::default(),
+        );
+        assert_eq!(md_file.completeness, srx_proto::GraphCompleteness::Exact);
+
+        // Unindexed symbol fails closed to Partial (V-IDX-06).
+        let missing = query_reverse_protected_reachability_in_graph(
+            &["scip:crates/app/src/missing.rs#ghost".to_owned()],
+            &[],
+            &[],
+            &cyc_files,
+            &cyclic_edges,
+            GraphCompleteness::Complete,
+            ReverseQueryLimits::default(),
+        );
+        assert_eq!(missing.completeness, srx_proto::GraphCompleteness::Partial);
     }
 }

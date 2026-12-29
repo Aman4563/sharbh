@@ -17,6 +17,7 @@ pub mod pqc;
 pub mod quality;
 pub mod replay;
 pub mod replay_tape;
+pub mod review_proof;
 pub mod sarif;
 pub mod sbom;
 pub mod types;
@@ -118,6 +119,11 @@ pub use replay_tape::{
     compute_normalized_output_sha256, fork_replay_tape_v2, normalize_live_output,
     record_replay_tape_v2, replay_tape_v2_offline, validate_canonical_replay_env,
     verify_cache_v2_key,
+};
+pub use review_proof::{
+    CounterexampleWitnessInput, EscalationPathInput, WalkthroughInput, WalkthroughOracleView,
+    WitnessSource, build_review_receipt_card, build_walkthrough_payload,
+    can_bucket_satisfy_obligation, can_evidence_auto_clear, evaluate_review_tier,
 };
 pub use sarif::{
     FindingLocation, IncidentAlert, MAX_INCIDENT_PAYLOAD_BYTES, MAX_SARIF_BYTES, MAX_SARIF_RESULTS,
