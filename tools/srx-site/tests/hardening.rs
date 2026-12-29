@@ -638,6 +638,12 @@ fn verify_site_rejects_malicious_emitted_svg_in_output() {
     std::fs::write(out.join(".nojekyll"), "").unwrap_or_else(|e| panic!("write .nojekyll: {e}"));
     std::fs::write(out.join("assets/prefs.js"), "(()=>{})();")
         .unwrap_or_else(|e| panic!("write prefs.js: {e}"));
+    srx_site::theme::write_hashed_css(
+        &out.join("assets"),
+        "nx",
+        srx_site::theme::NX_CSS.as_bytes(),
+    )
+    .unwrap_or_else(|e| panic!("write nx css: {e}"));
     std::fs::write(
         out.join("index.html"),
         r#"<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'"><title>Test</title></head><body><main>ok</main></body></html>"#,

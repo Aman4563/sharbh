@@ -990,6 +990,7 @@ fn page_shell_with_meta(
 <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"{}\">\n\
 {hero_preload_link}<link rel=\"stylesheet\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
+<link rel=\"stylesheet\" href=\"{}\">\n\
 {studio_css_link}{arcade_css_link}{flagship_css_link}{extra_head}</head>\n\
 <body class=\"{body_cls}\">\n\
 <a class=\"skip-link\" href=\"#content\">Skip to content</a>\n\
@@ -1063,6 +1064,7 @@ fn page_shell_with_meta(
         html_escape(&resolver.asset("apple-touch-icon.png")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.asset("themes.css")),
+        html_escape(&resolver.asset("nx.css")),
         html_escape(&resolver.href("/")),
         html_escape(&resolver.asset("brand/icon.jpg")),
         html_escape(&pill_text),

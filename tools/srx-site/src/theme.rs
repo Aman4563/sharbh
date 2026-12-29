@@ -711,8 +711,6 @@ pub fn write_theme_and_assets(
         core_css.push('\n');
     }
     core_css.push_str(SITE_CSS);
-    core_css.push('\n');
-    core_css.push_str(NX_CSS);
     let mut studio_css = String::from(
         "/* --- /brand/ 11-Family Theme Studio + High Contrast + 48 CVD States --- */\n",
     );
@@ -733,6 +731,7 @@ pub fn write_theme_and_assets(
     let themes_css = emit_community_themes_css();
     write_hashed_css(&assets_dir, "site", compacted.as_bytes())?;
     write_hashed_css(&assets_dir, "themes", themes_css.as_bytes())?;
+    write_hashed_css(&assets_dir, "nx", NX_CSS.as_bytes())?;
     write_hashed_css(&assets_dir, "studio", studio_compacted.as_bytes())?;
     fs::write(assets_dir.join("prefs.js"), PREFS_JS)?;
     if target == SiteTarget::Website {

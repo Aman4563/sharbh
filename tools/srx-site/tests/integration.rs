@@ -119,6 +119,22 @@ fn live_repo_dual_target_check_passes() {
         assert!(json.contains("\"css_assets\": ["));
         assert!(
             m.css_assets.iter().any(|e| {
+                e.path.starts_with("assets/nx.")
+                    && e.path.ends_with(".css")
+                    && e.path != "assets/nx.css"
+                    && e.sha256 == srx_site::verify::EXPECTED_NX_CSS_SHA256
+                    && e.gzip_bytes <= srx_site::verify::NX_CSS_GZIP_HARD_CAP as u64
+            }),
+            "expected locked hashed nx.<sha12>.css in css_assets: {:?}",
+            m.css_assets
+        );
+        assert!(
+            m.css_assets[0].path.starts_with("assets/nx."),
+            "nx.<sha12>.css must sort before site and themes: {:?}",
+            m.css_assets
+        );
+        assert!(
+            m.css_assets.iter().any(|e| {
                 e.path.starts_with("assets/site.")
                     && e.path.ends_with(".css")
                     && e.path != "assets/site.css"
@@ -757,10 +773,15 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
 
     let css = fs::read_to_string(hashed_css_path(&web_out, "site"))
         .unwrap_or_else(|e| panic!("read site.css failed: {e}"));
+    let nx_css = fs::read_to_string(hashed_css_path(&web_out, "nx"))
+        .unwrap_or_else(|e| panic!("read nx.css failed: {e}"));
     let studio_css = fs::read_to_string(hashed_css_path(&web_out, "studio"))
         .unwrap_or_else(|e| panic!("read studio.css failed: {e}"));
+    assert!(
+        nx_css.contains("@view-transition"),
+        "nx.css missing '@view-transition'"
+    );
     for needle in [
-        "@view-transition",
         "@property --srx-beam",
         "--srx-info-ink",
         "@counter-style srx-cedar-rank",
@@ -4113,6 +4134,31 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
             .unwrap_or_else(|e| panic!("read {name} index: {e}"));
         let css = fs::read_to_string(hashed_css_path(&out, "site"))
             .unwrap_or_else(|e| panic!("read {name} site.css: {e}"));
+        let themes_path = hashed_css_path(&out, "themes");
+        let themes_name = themes_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_else(|| panic!("missing {name} themes filename"));
+        let nx_path = hashed_css_path(&out, "nx");
+        let nx_name = nx_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_else(|| panic!("missing {name} nx filename"));
+        let nx_css =
+            fs::read_to_string(&nx_path).unwrap_or_else(|e| panic!("read {name} nx.css: {e}"));
+        assert_eq!(nx_css, srx_site::theme::NX_CSS);
+        assert_eq!(
+            srx_research::sha256::sha256_hex(nx_css.as_bytes()),
+            srx_site::verify::EXPECTED_NX_CSS_SHA256
+        );
+        let prefix = if name == "nx-gh" { "/sharbh" } else { "" };
+        let themes_tag =
+            format!("<link rel=\"stylesheet\" href=\"{prefix}/assets/{themes_name}\">");
+        let nx_tag = format!("<link rel=\"stylesheet\" href=\"{prefix}/assets/{nx_name}\">");
+        assert!(
+            home.contains(&format!("{themes_tag}\n{nx_tag}")),
+            "{name} index.html must link nx.<sha12>.css immediately after themes.<sha12>.css"
+        );
         for cls in [
             "nx-stepper",
             "nx-compare",
@@ -4127,8 +4173,16 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
             "{name} site.css missing --nx-accent"
         );
         assert!(
-            css.contains("nx-step-enter"),
-            "{name} site.css missing nx-step-enter"
+            !css.contains("nx-step-enter"),
+            "{name} site.css must not inline nx-step-enter"
+        );
+        assert!(
+            nx_css.contains("--nx-accent"),
+            "{name} nx.css missing --nx-accent"
+        );
+        assert!(
+            nx_css.contains("nx-step-enter"),
+            "{name} nx.css missing nx-step-enter"
         );
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(

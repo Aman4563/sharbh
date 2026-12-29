@@ -15,6 +15,9 @@ pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
 pub const LANDSCAPE_GZIP_HARD_CAP: usize = 204_800;
 pub const INDEX_RAW_HARD_CAP: usize = 131_072;
 pub const SITE_CSS_GZIP_HARD_CAP: usize = 32_768;
+pub const NX_CSS_GZIP_HARD_CAP: usize = 12_288;
+pub const EXPECTED_NX_CSS_SHA256: &str =
+    "1104b91ba98b2af55f69ebdbb8181480f865d9683bcb1638866111870ca37b1f";
 pub const ARCADE_WASM_GZIP_HARD_CAP: usize = 512_000;
 pub const ARCADE_BOOT_JS_GZIP_HARD_CAP: usize = 4_096;
 pub const ISLAND_WASM_GZIP_HARD_CAP: usize = 122_880;
@@ -452,6 +455,7 @@ pub fn verify_site_all(
         let mut css_entries: Vec<_> = fs::read_dir(&assets_dir)?.filter_map(Result::ok).collect();
         css_entries.sort_by_key(|e| e.file_name());
         let mut seen_keyframes: HashSet<String> = HashSet::new();
+        let mut nx_count = 0usize;
         for entry in css_entries {
             let Ok(ft) = entry.file_type() else {
                 continue;
@@ -466,6 +470,12 @@ pub fn verify_site_all(
             if !file_name.ends_with(".css") {
                 continue;
             }
+            if file_name == "nx.css" {
+                return Err(SiteError::SecurityViolation(
+                    "Unhashed assets/nx.css is forbidden; emit locked assets/nx.<sha12>.css."
+                        .to_owned(),
+                ));
+            }
             let css = fs::read_to_string(&css_path)?;
             check_duplicate_keyframes_into(&css_path, &css, &mut seen_keyframes)?;
             check_css_urls(out_dir, &css_path, &css)?;
@@ -478,6 +488,27 @@ pub fn verify_site_all(
                     )));
                 }
             }
+            if stem == "nx" {
+                nx_count += 1;
+                let digest = srx_research::sha256::sha256_hex(css.as_bytes());
+                let expected_name = format!("nx.{}.css", &digest[..12]);
+                if file_name != expected_name {
+                    return Err(SiteError::SecurityViolation(format!(
+                        "assets/{file_name} hash mismatch: expected '{expected_name}'."
+                    )));
+                }
+                if digest != EXPECTED_NX_CSS_SHA256 {
+                    return Err(SiteError::SecurityViolation(format!(
+                        "assets/{file_name} SHA-256 mismatch: expected '{EXPECTED_NX_CSS_SHA256}', got '{digest}'."
+                    )));
+                }
+                let gz_len = deterministic_gzip_len(css.as_bytes())?;
+                if gz_len > NX_CSS_GZIP_HARD_CAP {
+                    return Err(SiteError::BudgetExceeded(format!(
+                        "assets/{file_name} gzip size {gz_len} B exceeds {NX_CSS_GZIP_HARD_CAP} B cap."
+                    )));
+                }
+            }
             if stem == "flagship" {
                 let gz_len = deterministic_gzip_len(css.as_bytes())?;
                 if gz_len > FLAGSHIP_CSS_GZIP_HARD_CAP {
@@ -486,6 +517,11 @@ pub fn verify_site_all(
                     )));
                 }
             }
+        }
+        if nx_count != 1 {
+            return Err(SiteError::SecurityViolation(format!(
+                "Expected exactly 1 locked assets/nx.<sha12>.css, found {nx_count}."
+            )));
         }
     }
 
