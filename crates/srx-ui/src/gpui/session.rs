@@ -886,4 +886,87 @@ impl SharbhDesktopView {
             self.mark_region_dirty(PartRegion::StatusBar);
         }
     }
+
+    /// Creates a desktop view with an optional workspace root and verified sidecar font profile.
+    pub fn with_workspace_and_fonts(
+        state_dir: Option<std::path::PathBuf>,
+        workspace_root: Option<std::path::PathBuf>,
+        kiosk_tv: bool,
+        theme_id: srx_icons::theme::ThemeId,
+        cvd_safe: bool,
+        font_profile: Option<&str>,
+        font_dirs: &[std::path::PathBuf],
+    ) -> Self {
+        Self::with_workspace_and_fonts_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            font_profile,
+            font_dirs,
+            false,
+        )
+    }
+
+    /// Creates a desktop view with sidecar fonts while deferring daemon and workspace scans off frame 0 (`FF-175`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_workspace_and_fonts_deferred(
+        state_dir: Option<std::path::PathBuf>,
+        workspace_root: Option<std::path::PathBuf>,
+        kiosk_tv: bool,
+        theme_id: srx_icons::theme::ThemeId,
+        cvd_safe: bool,
+        font_profile: Option<&str>,
+        font_dirs: &[std::path::PathBuf],
+    ) -> Self {
+        Self::with_workspace_and_fonts_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            font_profile,
+            font_dirs,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_workspace_and_fonts_inner(
+        state_dir: Option<std::path::PathBuf>,
+        workspace_root: Option<std::path::PathBuf>,
+        kiosk_tv: bool,
+        theme_id: srx_icons::theme::ThemeId,
+        cvd_safe: bool,
+        font_profile: Option<&str>,
+        font_dirs: &[std::path::PathBuf],
+        defer_initial_sync: bool,
+    ) -> Self {
+        let mut view = Self::with_workspace_inner(
+            state_dir,
+            workspace_root,
+            kiosk_tv,
+            theme_id,
+            cvd_safe,
+            defer_initial_sync,
+        );
+        if let Some(slug) = font_profile {
+            let fp = view.shell.apply_font_profile(slug, font_dirs);
+            view.status_message = match fp.fallback_reason {
+                Some(reason) => format!(
+                    "Font: {} (fallback: {})",
+                    fp.effective.as_str(),
+                    reason.as_str()
+                ),
+                None => format!(
+                    "Font: {} ({} sidecars)",
+                    fp.effective.as_str(),
+                    fp.sidecar_fonts.len()
+                ),
+            };
+        }
+        view.observe_quota_rotation();
+        view
+    }
 }

@@ -441,6 +441,157 @@ impl Render for ComposerView {
     }
 }
 
+/// Inline chat-turn error state displayed above the composer with a 1:1 recovery action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatTurnErrorBanner {
+    pub code: srx_proto::ChatErrorCode,
+    pub message: String,
+    pub turn_id: Option<String>,
+    pub allow_local_secret_override: bool,
+}
+
+/// Returns the user-facing trust-tier badge label for a chat backend.
+#[must_use]
+pub const fn trust_tier_label(tier: srx_proto::BackendTrustTier) -> &'static str {
+    match tier {
+        srx_proto::BackendTrustTier::NativeLocal => "Local",
+        srx_proto::BackendTrustTier::NativeCloudProxy => "Cloud",
+        srx_proto::BackendTrustTier::InteropByoAcp => "Interop / BYO",
+    }
+}
+
+impl crate::gpui_app::SharbhDesktopView {
+    /// Pastes sanitized plain text into the chat composer, collapsing large pastes into chips.
+    pub fn paste_into_chat_composer(&mut self, raw: &str) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let clean = DropPasteGuard::new().sanitize_plain_text(raw)?;
+        self.pending_secret_override = false;
+        if clean.collapsed_to_chip {
+            self.chat_composer_model.insert_text(raw)?;
+            self.status_message = format!(
+                "Collapsed large paste ({} B) into attachment chip.",
+                clean.text.len()
+            );
+            return Ok(true);
+        }
+        crate::gpui::state::append_bounded_utf8(
+            &mut self.oc.chat_composer.input,
+            &clean.text,
+            crate::gpui::state::MAX_INPUT_BUF_BYTES,
+        );
+        let _ = self.chat_composer_model.insert_text(&clean.text);
+        Ok(false)
+    }
+
+    /// Resolves the model id corresponding to `selected_backend_id`.
+    #[must_use]
+    pub fn selected_chat_model_id(&self) -> Option<String> {
+        let sel = self.selected_backend_id.as_deref()?;
+        if let Some(entry) = self.chat_backends.iter().find(|b| b.profile_id == sel) {
+            return entry
+                .models
+                .first()
+                .cloned()
+                .or_else(|| Some(entry.profile_id.clone()));
+        }
+        Some(sel.to_owned())
+    }
+
+    /// Returns the trust tier for `selected_backend_id`, defaulting to `NativeLocal`.
+    #[must_use]
+    pub fn selected_backend_trust_tier(&self) -> srx_proto::BackendTrustTier {
+        if let Some(sel) = self.selected_backend_id.as_deref()
+            && let Some(entry) = self.chat_backends.iter().find(|b| b.profile_id == sel)
+        {
+            return entry.trust_tier;
+        }
+        srx_proto::BackendTrustTier::NativeLocal
+    }
+
+    /// Computes the effective egress tier for submit-time secret scanning.
+    #[must_use]
+    pub fn effective_submit_egress_tier(&self) -> srx_proto::EgressTier {
+        match self.selected_backend_trust_tier() {
+            srx_proto::BackendTrustTier::NativeCloudProxy
+            | srx_proto::BackendTrustTier::InteropByoAcp => {
+                if self.chat_egress_tier == EgressTier::AirgapLocal {
+                    EgressTier::InternetRelay
+                } else {
+                    self.chat_egress_tier
+                }
+            }
+            srx_proto::BackendTrustTier::NativeLocal => self.chat_egress_tier,
+        }
+    }
+
+    /// Runs the single 1:1 recovery action associated with a [`srx_proto::ChatErrorCode`].
+    pub fn execute_chat_error_recovery(&mut self, code: srx_proto::ChatErrorCode) {
+        self.last_chat_error = None;
+        match code {
+            srx_proto::ChatErrorCode::RateLimited
+            | srx_proto::ChatErrorCode::AcpCrashed
+            | srx_proto::ChatErrorCode::SseIdleTimeout
+            | srx_proto::ChatErrorCode::SseMaxDuration => {
+                if self.oc.chat_composer.input.trim().is_empty()
+                    && let Some(prev) = self.last_submitted_prompt.clone()
+                {
+                    self.oc.chat_composer.input = prev;
+                }
+                self.submit_chat_composer_live();
+            }
+            srx_proto::ChatErrorCode::LocalOffline => {
+                self.status_message = "Probing local loopback engines...".to_owned();
+                self.refresh_chat_backends_live();
+            }
+            srx_proto::ChatErrorCode::StreamReset => {
+                self.oc_refresh_all();
+                self.status_message = "Reloaded active session state.".to_owned();
+            }
+            srx_proto::ChatErrorCode::LocalOom
+            | srx_proto::ChatErrorCode::PolicyBlocked
+            | srx_proto::ChatErrorCode::AcpMissing => {
+                let current = self.selected_backend_id.as_deref();
+                let next = self
+                    .chat_backends
+                    .iter()
+                    .find(|b| b.available && Some(b.profile_id.as_str()) != current)
+                    .map(|b| (b.profile_id.clone(), b.label.clone()));
+                if let Some((profile_id, label)) = next {
+                    self.selected_backend_id = Some(profile_id);
+                    self.pending_secret_override = false;
+                    self.status_message = format!("Switched backend to {label}.");
+                } else {
+                    self.open_settings();
+                }
+            }
+            srx_proto::ChatErrorCode::AirgapDenied => {
+                self.open_settings();
+                self.status_message =
+                    "Cloud egress blocked under AirgapLocal; opt in under Settings or run `srx config set egress`."
+                        .to_owned();
+            }
+            srx_proto::ChatErrorCode::KeychainLocked
+            | srx_proto::ChatErrorCode::KeyMissing
+            | srx_proto::ChatErrorCode::AuthRejected => {
+                self.open_settings();
+                self.status_message =
+                    "Update credentials in Settings or run `srx auth login`.".to_owned();
+            }
+            srx_proto::ChatErrorCode::AcpAuthRequired => {
+                self.open_settings();
+                self.status_message =
+                    "Re-authenticate the external ACP CLI and refresh backends.".to_owned();
+            }
+            srx_proto::ChatErrorCode::CapabilityMissing => {
+                self.status_message =
+                    "Daemon lacks CHAT_STREAM_V1 capability; upgrade srxd.".to_owned();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

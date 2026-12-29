@@ -598,6 +598,25 @@ pub fn render_integrated_top_bar(
         .child(drawer_toggles)
 }
 
+#[cfg(not(test))]
+pub(crate) fn default_user_surface_config_path() -> Option<std::path::PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
+        && !xdg.is_empty()
+    {
+        return Some(
+            std::path::PathBuf::from(xdg)
+                .join("srx")
+                .join("config.toml"),
+        );
+    }
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| {
+        std::path::PathBuf::from(h)
+            .join(".config")
+            .join("srx")
+            .join("config.toml")
+    })
+}
+
 impl SharbhDesktopView {
     /// Attaches a user-global `config.toml` path and restores saved workbench preferences.
     pub fn attach_user_surface_config_path(&mut self, path: std::path::PathBuf) {

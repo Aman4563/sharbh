@@ -2475,4 +2475,86 @@ impl SharbhDesktopView {
             .child(worker_controls)
             .child(workers_panel)
     }
+
+    pub(crate) fn ime_and_overlay_elements(
+        &mut self,
+        viewport_w_u32: u32,
+        viewport_h_u32: u32,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<gpui::AnyElement> {
+        let mut out = Vec::new();
+        if let Some(handle) = self.focus_handle.clone() {
+            let entity = cx.entity();
+            let bounds_cell = self.ime_state.bounds_cell();
+            let term_bounds = if self.active_input == crate::gpui_app::InputTarget::TerminalLive {
+                self.last_term_bounds_cell.get()
+            } else {
+                None
+            };
+            out.push(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_0()
+                    .h_0()
+                    .child(gpui::canvas(
+                        |_, _, _| {},
+                        move |bounds, (), window, cx| {
+                            let effective_bounds = term_bounds.unwrap_or_else(|| {
+                                bounds_cell
+                                    .get()
+                                    .filter(|b| b.size.width > px(1.0) && b.size.height > px(1.0))
+                                    .unwrap_or(bounds)
+                            });
+                            bounds_cell.set(Some(effective_bounds));
+                            window.handle_input(
+                                &handle,
+                                gpui::ElementInputHandler::new(effective_bounds, entity.clone()),
+                                cx,
+                            );
+                        },
+                    ))
+                    .into_any_element(),
+            );
+        }
+
+        match self.shell.overlays.top() {
+            Some(srx_kit::OverlayKind::ApprovalCard) => {
+                out.push(
+                    crate::gpui::capsule::render_approval_capsule(self, cx).into_any_element(),
+                );
+            }
+            Some(srx_kit::OverlayKind::Palette) => {
+                out.push(
+                    crate::gpui::palette::render_palette(self, viewport_w_u32, viewport_h_u32, cx)
+                        .into_any_element(),
+                );
+            }
+            Some(srx_kit::OverlayKind::Modal) => {
+                out.push(
+                    crate::gpui::palette::render_settings(self, viewport_w_u32, viewport_h_u32, cx)
+                        .into_any_element(),
+                );
+            }
+            Some(srx_kit::OverlayKind::MorphPopover) => {
+                out.push(crate::gpui::palette::render_morph_popover(self, cx).into_any_element());
+            }
+            None if self.quota_panel.popover_open && !self.approval_capsule_open => {
+                out.push(crate::gpui::palette::render_quota_popover(self, cx).into_any_element());
+            }
+            None if self.identity_popover_open && !self.approval_capsule_open => {
+                out.push(
+                    crate::gpui::palette::render_identity_popover(self, cx).into_any_element(),
+                );
+            }
+            _ => {}
+        }
+        if self.pending_thread_join.is_some()
+            && self.shell.overlays.top() != Some(srx_kit::OverlayKind::ApprovalCard)
+        {
+            out.push(crate::gpui::capsule::render_thread_join_capsule(self, cx).into_any_element());
+        }
+        out
+    }
 }

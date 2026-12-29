@@ -8,6 +8,7 @@ use crate::backend::GpuiSurfaceBackend;
 #[cfg(test)]
 use crate::daemon::{DesktopLiveResult, DesktopLiveState};
 use crate::fonts::DesktopFontProfile;
+pub use crate::gpui::composer::{ChatTurnErrorBanner, trust_tier_label};
 use crate::gpui::daemon_bridge::{BgIpcDispatcher, WakeupFlag};
 use crate::shell::DesktopShell;
 #[cfg(test)]
@@ -41,8 +42,8 @@ use gpui::{WindowBackgroundAppearance, point};
 use srx_editor::TextBuffer;
 use srx_icons::theme::ThemeId;
 #[cfg(test)]
-use srx_kit::{DiffScopeMode, PacingTier, ReviewHunkEntry, SurfaceError};
-use srx_kit::{OverlayKind, PartFlushReport, PartRegion, PlanDagLayout, WorkspaceMode};
+use srx_kit::{DiffScopeMode, OverlayKind, PacingTier, ReviewHunkEntry, SurfaceError};
+use srx_kit::{PartFlushReport, PartRegion, PlanDagLayout, WorkspaceMode};
 #[cfg(test)]
 use srx_proto::ChangeId;
 use srx_proto::{
@@ -330,7 +331,7 @@ impl SharbhDesktopView {
         )
     }
 
-    fn with_workspace_inner(
+    pub(crate) fn with_workspace_inner(
         state_dir: Option<PathBuf>,
         workspace_root: Option<PathBuf>,
         kiosk_tv: bool,
@@ -534,7 +535,7 @@ impl SharbhDesktopView {
         let bg_ipc = BgIpcDispatcher::new(std::sync::Arc::clone(&daemon_wakeup));
         #[cfg(not(test))]
         let (user_surface_config_path, workbench_surface_cfg) = {
-            let path = default_user_surface_config_path();
+            let path = crate::gpui::tabs::default_user_surface_config_path();
             let cfg = path
                 .as_deref()
                 .and_then(|p| crate::state::load_user_surface_config(p).ok())
@@ -797,89 +798,6 @@ impl SharbhDesktopView {
         {
             let _ = view.hydrate_session_headers_from_path(&dir.join(SESSION_HEADERS_FILENAME));
         }
-        view
-    }
-
-    /// Creates a desktop view with an optional workspace root and verified sidecar font profile.
-    pub fn with_workspace_and_fonts(
-        state_dir: Option<PathBuf>,
-        workspace_root: Option<PathBuf>,
-        kiosk_tv: bool,
-        theme_id: ThemeId,
-        cvd_safe: bool,
-        font_profile: Option<&str>,
-        font_dirs: &[PathBuf],
-    ) -> Self {
-        Self::with_workspace_and_fonts_inner(
-            state_dir,
-            workspace_root,
-            kiosk_tv,
-            theme_id,
-            cvd_safe,
-            font_profile,
-            font_dirs,
-            false,
-        )
-    }
-
-    /// Creates a desktop view with sidecar fonts while deferring daemon and workspace scans off frame 0 (`FF-175`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn with_workspace_and_fonts_deferred(
-        state_dir: Option<PathBuf>,
-        workspace_root: Option<PathBuf>,
-        kiosk_tv: bool,
-        theme_id: ThemeId,
-        cvd_safe: bool,
-        font_profile: Option<&str>,
-        font_dirs: &[PathBuf],
-    ) -> Self {
-        Self::with_workspace_and_fonts_inner(
-            state_dir,
-            workspace_root,
-            kiosk_tv,
-            theme_id,
-            cvd_safe,
-            font_profile,
-            font_dirs,
-            true,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn with_workspace_and_fonts_inner(
-        state_dir: Option<PathBuf>,
-        workspace_root: Option<PathBuf>,
-        kiosk_tv: bool,
-        theme_id: ThemeId,
-        cvd_safe: bool,
-        font_profile: Option<&str>,
-        font_dirs: &[PathBuf],
-        defer_initial_sync: bool,
-    ) -> Self {
-        let mut view = Self::with_workspace_inner(
-            state_dir,
-            workspace_root,
-            kiosk_tv,
-            theme_id,
-            cvd_safe,
-            defer_initial_sync,
-        );
-        if let Some(slug) = font_profile {
-            let fp = view.shell.apply_font_profile(slug, font_dirs);
-            view.status_message = match fp.fallback_reason {
-                Some(reason) => format!(
-                    "Font: {} (fallback: {})",
-                    fp.effective.as_str(),
-                    reason.as_str()
-                ),
-                None => format!(
-                    "Font: {} ({} sidecars)",
-                    fp.effective.as_str(),
-                    fp.sidecar_fonts.len()
-                ),
-            };
-        }
-        view.observe_quota_rotation();
         view
     }
 }
@@ -1522,70 +1440,8 @@ impl Render for SharbhDesktopView {
             ));
         }
 
-        if let Some(handle) = self.focus_handle.clone() {
-            let entity = cx.entity();
-            let bounds_cell = self.ime_state.bounds_cell();
-            let term_bounds = if self.active_input == InputTarget::TerminalLive {
-                self.last_term_bounds_cell.get()
-            } else {
-                None
-            };
-            root = root.child(div().absolute().top_0().left_0().w_0().h_0().child(canvas(
-                |_, _, _| {},
-                move |bounds, (), window, cx| {
-                    let effective_bounds = term_bounds.unwrap_or_else(|| {
-                        bounds_cell
-                            .get()
-                            .filter(|b| {
-                                b.size.width > gpui::px(1.0) && b.size.height > gpui::px(1.0)
-                            })
-                            .unwrap_or(bounds)
-                    });
-                    bounds_cell.set(Some(effective_bounds));
-                    window.handle_input(
-                        &handle,
-                        gpui::ElementInputHandler::new(effective_bounds, entity.clone()),
-                        cx,
-                    );
-                },
-            )));
-        }
-
-        match self.shell.overlays.top() {
-            Some(OverlayKind::ApprovalCard) => {
-                root = root.child(crate::gpui::capsule::render_approval_capsule(self, cx));
-            }
-            Some(OverlayKind::Palette) => {
-                root = root.child(crate::gpui::palette::render_palette(
-                    self,
-                    viewport_w_u32,
-                    viewport_h_u32,
-                    cx,
-                ));
-            }
-            Some(OverlayKind::Modal) => {
-                root = root.child(crate::gpui::palette::render_settings(
-                    self,
-                    viewport_w_u32,
-                    viewport_h_u32,
-                    cx,
-                ));
-            }
-            Some(OverlayKind::MorphPopover) => {
-                root = root.child(crate::gpui::palette::render_morph_popover(self, cx));
-            }
-            None if self.quota_panel.popover_open && !self.approval_capsule_open => {
-                root = root.child(crate::gpui::palette::render_quota_popover(self, cx));
-            }
-            None if self.identity_popover_open && !self.approval_capsule_open => {
-                root = root.child(crate::gpui::palette::render_identity_popover(self, cx));
-            }
-            _ => {}
-        }
-        if self.pending_thread_join.is_some()
-            && self.shell.overlays.top() != Some(OverlayKind::ApprovalCard)
-        {
-            root = root.child(crate::gpui::capsule::render_thread_join_capsule(self, cx));
+        for el in self.ime_and_overlay_elements(viewport_w_u32, viewport_h_u32, cx) {
+            root = root.child(el);
         }
         if !self.window_dormant {
             let frame_us = frame_start.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
@@ -1597,172 +1453,6 @@ impl Render for SharbhDesktopView {
             }
         }
         root.into_any_element()
-    }
-}
-
-#[cfg(not(test))]
-fn default_user_surface_config_path() -> Option<PathBuf> {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
-        && !xdg.is_empty()
-    {
-        return Some(PathBuf::from(xdg).join("srx").join("config.toml"));
-    }
-    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| {
-        PathBuf::from(h)
-            .join(".config")
-            .join("srx")
-            .join("config.toml")
-    })
-}
-
-/// Inline chat-turn error state displayed above the composer with a 1:1 recovery action.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChatTurnErrorBanner {
-    pub code: srx_proto::ChatErrorCode,
-    pub message: String,
-    pub turn_id: Option<String>,
-    pub allow_local_secret_override: bool,
-}
-
-/// Returns the user-facing trust-tier badge label for a chat backend.
-#[must_use]
-pub const fn trust_tier_label(tier: srx_proto::BackendTrustTier) -> &'static str {
-    match tier {
-        srx_proto::BackendTrustTier::NativeLocal => "Local",
-        srx_proto::BackendTrustTier::NativeCloudProxy => "Cloud",
-        srx_proto::BackendTrustTier::InteropByoAcp => "Interop / BYO",
-    }
-}
-
-impl SharbhDesktopView {
-    /// Pastes sanitized plain text into the chat composer, collapsing large pastes into chips.
-    pub fn paste_into_chat_composer(&mut self, raw: &str) -> Result<bool, srx_kit::SurfaceError> {
-        if self.shell.is_kiosk_tv() {
-            return Err(srx_kit::SurfaceError::TvKioskReadOnly);
-        }
-        let clean = crate::security::DropPasteGuard::new().sanitize_plain_text(raw)?;
-        self.pending_secret_override = false;
-        if clean.collapsed_to_chip {
-            self.chat_composer_model.insert_text(raw)?;
-            self.status_message = format!(
-                "Collapsed large paste ({} B) into attachment chip.",
-                clean.text.len()
-            );
-            return Ok(true);
-        }
-        append_bounded_utf8(
-            &mut self.oc.chat_composer.input,
-            &clean.text,
-            MAX_INPUT_BUF_BYTES,
-        );
-        let _ = self.chat_composer_model.insert_text(&clean.text);
-        Ok(false)
-    }
-
-    /// Resolves the model id corresponding to `selected_backend_id`.
-    #[must_use]
-    pub fn selected_chat_model_id(&self) -> Option<String> {
-        let sel = self.selected_backend_id.as_deref()?;
-        if let Some(entry) = self.chat_backends.iter().find(|b| b.profile_id == sel) {
-            return entry
-                .models
-                .first()
-                .cloned()
-                .or_else(|| Some(entry.profile_id.clone()));
-        }
-        Some(sel.to_owned())
-    }
-
-    /// Returns the trust tier for `selected_backend_id`, defaulting to `NativeLocal`.
-    #[must_use]
-    pub fn selected_backend_trust_tier(&self) -> srx_proto::BackendTrustTier {
-        if let Some(sel) = self.selected_backend_id.as_deref()
-            && let Some(entry) = self.chat_backends.iter().find(|b| b.profile_id == sel)
-        {
-            return entry.trust_tier;
-        }
-        srx_proto::BackendTrustTier::NativeLocal
-    }
-
-    /// Computes the effective egress tier for submit-time secret scanning.
-    #[must_use]
-    pub fn effective_submit_egress_tier(&self) -> srx_proto::EgressTier {
-        match self.selected_backend_trust_tier() {
-            srx_proto::BackendTrustTier::NativeCloudProxy
-            | srx_proto::BackendTrustTier::InteropByoAcp => {
-                if self.chat_egress_tier == srx_proto::EgressTier::AirgapLocal {
-                    srx_proto::EgressTier::InternetRelay
-                } else {
-                    self.chat_egress_tier
-                }
-            }
-            srx_proto::BackendTrustTier::NativeLocal => self.chat_egress_tier,
-        }
-    }
-
-    /// Runs the single 1:1 recovery action associated with a [`srx_proto::ChatErrorCode`].
-    pub fn execute_chat_error_recovery(&mut self, code: srx_proto::ChatErrorCode) {
-        self.last_chat_error = None;
-        match code {
-            srx_proto::ChatErrorCode::RateLimited
-            | srx_proto::ChatErrorCode::AcpCrashed
-            | srx_proto::ChatErrorCode::SseIdleTimeout
-            | srx_proto::ChatErrorCode::SseMaxDuration => {
-                if self.oc.chat_composer.input.trim().is_empty()
-                    && let Some(prev) = self.last_submitted_prompt.clone()
-                {
-                    self.oc.chat_composer.input = prev;
-                }
-                self.submit_chat_composer_live();
-            }
-            srx_proto::ChatErrorCode::LocalOffline => {
-                self.status_message = "Probing local loopback engines...".to_owned();
-                self.refresh_chat_backends_live();
-            }
-            srx_proto::ChatErrorCode::StreamReset => {
-                self.oc_refresh_all();
-                self.status_message = "Reloaded active session state.".to_owned();
-            }
-            srx_proto::ChatErrorCode::LocalOom
-            | srx_proto::ChatErrorCode::PolicyBlocked
-            | srx_proto::ChatErrorCode::AcpMissing => {
-                let current = self.selected_backend_id.as_deref();
-                let next = self
-                    .chat_backends
-                    .iter()
-                    .find(|b| b.available && Some(b.profile_id.as_str()) != current)
-                    .map(|b| (b.profile_id.clone(), b.label.clone()));
-                if let Some((profile_id, label)) = next {
-                    self.selected_backend_id = Some(profile_id);
-                    self.pending_secret_override = false;
-                    self.status_message = format!("Switched backend to {label}.");
-                } else {
-                    self.open_settings();
-                }
-            }
-            srx_proto::ChatErrorCode::AirgapDenied => {
-                self.open_settings();
-                self.status_message =
-                    "Cloud egress blocked under AirgapLocal; opt in under Settings or run `srx config set egress`."
-                        .to_owned();
-            }
-            srx_proto::ChatErrorCode::KeychainLocked
-            | srx_proto::ChatErrorCode::KeyMissing
-            | srx_proto::ChatErrorCode::AuthRejected => {
-                self.open_settings();
-                self.status_message =
-                    "Update credentials in Settings or run `srx auth login`.".to_owned();
-            }
-            srx_proto::ChatErrorCode::AcpAuthRequired => {
-                self.open_settings();
-                self.status_message =
-                    "Re-authenticate the external ACP CLI and refresh backends.".to_owned();
-            }
-            srx_proto::ChatErrorCode::CapabilityMissing => {
-                self.status_message =
-                    "Daemon lacks CHAT_STREAM_V1 capability; upgrade srxd.".to_owned();
-            }
-        }
     }
 }
 
