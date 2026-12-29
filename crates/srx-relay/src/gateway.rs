@@ -1771,8 +1771,9 @@ async fn handle_client(
         let signed_req: ApprovalDecideSignedReq = match serde_json::from_slice(&req.body) {
             Ok(v) => v,
             Err(e) => {
-                let err =
-                    serde_json::json!({ "error": format!("invalid signed approval payload: {e}") });
+                let err = serde_json::json!({
+                    "error": sanitize_gateway_error(&format!("invalid signed approval payload: {e}"))
+                });
                 return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
             }
         };
@@ -2087,10 +2088,23 @@ fn is_kiosk_forbidden_get(path: &str) -> bool {
 }
 
 fn filter_kiosk_identity_status(resp_bytes: &[u8]) -> Option<Vec<u8>> {
+    const REDACTED_PREFIXES: [&str; 3] = ["srx-rk1-", "srx-pqc-sk1:", "srx-pqc-wrap1:"];
     if resp_bytes.len() > MAX_IDENTITY_BODY_BYTES {
         return None;
     }
     let mut status: srx_proto::IdStatusResp = serde_json::from_slice(resp_bytes).ok()?;
+    if let Some(ref srx_id) = status.srx_id {
+        let lower_raw = srx_id.to_ascii_lowercase();
+        let lower_clean = strip_escaped_and_raw_invisible(srx_id).to_ascii_lowercase();
+        if srx_id.len() > 128
+            || srx_id.chars().any(has_unsafe_gateway_char)
+            || REDACTED_PREFIXES
+                .iter()
+                .any(|p| lower_raw.contains(p) || lower_clean.contains(p))
+        {
+            return None;
+        }
+    }
     status
         .vault_epochs
         .retain(|v| v.vault_id == srx_proto::VaultId::AppearanceWallboard);
@@ -6045,6 +6059,25 @@ mod opencode_tests {
         assert!(filter_kiosk_identity_status(b"not-json").is_none());
         let oversized_status = vec![b' '; MAX_IDENTITY_BODY_BYTES + 1];
         assert!(filter_kiosk_identity_status(&oversized_status).is_none());
+        for bad_id in ["srx-rk1-leak", "srx-pqc-sk1:leak", "srx1\u{202E}bad"] {
+            let bad_status = srx_proto::IdStatusResp {
+                srx_id: Some(bad_id.to_owned()),
+                ..status.clone()
+            };
+            let bad_bytes = serde_json::to_vec(&bad_status).unwrap_or_else(|e| panic!("ser: {e}"));
+            assert!(
+                filter_kiosk_identity_status(&bad_bytes).is_none(),
+                "expected rejection for kiosk srx_id {bad_id:?}"
+            );
+        }
+
+        assert_eq!(
+            sanitize_gateway_error(&format!(
+                "invalid signed approval payload: {}",
+                r"expected value at S\u{200b}RX-RK1-secret"
+            )),
+            "redacted internal error"
+        );
 
         assert_eq!(
             sanitize_gateway_error("normal daemon error"),
