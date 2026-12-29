@@ -29,7 +29,7 @@ pub fn render_text_area_div(
 ) -> Div {
     let id = id.into();
     let selector = format!("text-area:{id}");
-    let ring = model.is_focused() && show_ring(style);
+    let ring = model.is_focused() && !model.is_disabled() && show_ring(style);
     let fg = if model.is_disabled() {
         style.muted
     } else {
@@ -48,7 +48,8 @@ pub fn render_text_area_div(
                 .child(model.placeholder().to_owned()),
         );
     } else {
-        for line in model.lines().iter().take(max_rows) {
+        for idx in 0..model.line_count().min(max_rows) {
+            let line = model.display_line(idx).unwrap_or_default();
             body = body.child(
                 div()
                     .min_w_0()
@@ -57,7 +58,7 @@ pub fn render_text_area_div(
                     .child(if line.is_empty() {
                         " ".to_owned()
                     } else {
-                        line.clone()
+                        line
                     }),
             );
         }
@@ -195,7 +196,9 @@ pub fn render_combobox_div(
                         .px(px(8.0))
                         .py(px(3.0))
                         .rounded(px(4.0))
-                        .when(is_active, |el| el.border_1().border_color(style.accent))
+                        .when(is_active && ring && !opt.disabled, |el| {
+                            el.border_1().border_color(style.accent)
+                        })
                         .text_xs()
                         .text_color(fg)
                         .child(opt.label.clone()),

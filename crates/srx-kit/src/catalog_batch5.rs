@@ -96,6 +96,14 @@ impl TextAreaModel {
         &self.lines
     }
 
+    /// Returns a scrubbed, bounded display copy of line `idx` (`cccd729b`).
+    #[must_use]
+    pub fn display_line(&self, idx: usize) -> Option<String> {
+        self.lines
+            .get(idx)
+            .map(|raw| sanitize_scrubbed_bounded(raw, MAX_TEXT_AREA_LINE_BYTES))
+    }
+
     #[must_use]
     pub fn text(&self) -> String {
         self.lines.join("\n")

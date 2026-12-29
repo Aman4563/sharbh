@@ -658,4 +658,35 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         vec![PipelineStage::new(1, "01", "In", "Key", GaugeTone::Accent)],
     );
     let _ = render_pipeline_flow_diagram("test-pipe", &flow, &style);
+
+    // Hardening smoke checks (75accd6c, cccd729b): disabled-focused, blocked secondary, live scrub.
+    let mut chip_dis = CopyableCodeChipModel::new(68, "Dis", "tok").with_disabled(true);
+    chip_dis.set_focused(true);
+    let _ = render_copyable_code_chip("test-chip-dis", &chip_dis, &style);
+
+    let mut slider_dis =
+        DualRangeSliderModel::new(69, "Dis", 0, 100, 10, 50, 5).with_disabled(true);
+    slider_dis.set_focused(true);
+    let _ = render_dual_range_slider("test-slider-dis", &slider_dis, &style);
+
+    let mut link_dis =
+        LinkButtonModel::new(70, "Dis", "/ok", LinkTargetKind::Internal).with_disabled(true);
+    link_dis.set_focused(true);
+    let _ = render_link_button("test-link-dis", &link_dis, &style);
+
+    let mut shuttle_dis =
+        TransferListModel::new(71, "Dis", vec![TransferItem::new(1, "a")], Vec::new())
+            .with_disabled(true);
+    shuttle_dis.set_focused(true);
+    let _ = render_transfer_list("test-transfer-dis", &shuttle_dis, 4, &style);
+
+    let cta_blocked_sec = IslandCtaCardModel::new(72, "Ey", "Ti", "Bo", "Go", "/ok")
+        .with_secondary("Bad", "/\\evil.example");
+    let _ = render_island_cta_card("test-cta-blocked-sec", &cta_blocked_sec, &style);
+
+    let mut area = TextAreaModel::new(73, "Live", "Type");
+    for ch in "hello".chars() {
+        assert!(area.insert_char(ch));
+    }
+    let _ = render_text_area("test-textarea-live", &area, 4, &style);
 }

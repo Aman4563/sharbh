@@ -25,7 +25,7 @@ pub fn render_copyable_code_chip_div(
 ) -> Div {
     let id = id.into();
     let selector = format!("copyable-code-chip:{id}");
-    let ring = model.is_focused() && show_ring(style);
+    let ring = model.is_focused() && !model.is_disabled() && show_ring(style);
     let fg = if model.is_disabled() {
         style.muted
     } else {
@@ -90,7 +90,7 @@ pub fn render_dual_range_slider_div(
 ) -> Div {
     let id = id.into();
     let selector = format!("dual-range-slider:{id}");
-    let ring = model.is_focused() && show_ring(style);
+    let ring = model.is_focused() && !model.is_disabled() && show_ring(style);
     let track_w = 220.0_f32;
     let lo_px = (f32::from(model.low_ratio_bps()) / 10_000.0) * track_w;
     let hi_px = (f32::from(model.high_ratio_bps()) / 10_000.0) * track_w;
@@ -169,7 +169,7 @@ pub fn render_link_button_div(
 ) -> Div {
     let id = id.into();
     let selector = format!("link-button:{id}");
-    let ring = model.is_focused() && show_ring(style);
+    let ring = model.is_focused() && !model.is_disabled() && show_ring(style);
     let fg = if model.is_disabled() {
         style.muted
     } else {
@@ -295,7 +295,7 @@ pub fn render_transfer_list_div(
 ) -> Div {
     let id = id.into();
     let selector = format!("transfer-list:{id}");
-    let ring = model.is_focused() && show_ring(style);
+    let ring = model.is_focused() && !model.is_disabled() && show_ring(style);
     let limit = max_visible.max(1);
     let fg = if model.is_disabled() {
         style.muted

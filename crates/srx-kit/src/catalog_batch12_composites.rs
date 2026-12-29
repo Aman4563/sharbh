@@ -284,6 +284,9 @@ impl IslandCtaCardModel {
     pub fn with_secondary(mut self, label: impl Into<String>, href: impl AsRef<str>) -> Self {
         self.secondary_label = Some(sanitize_scrubbed_bounded(&label.into(), MAX_CTA_TEXT_BYTES));
         self.secondary_href = validate_safe_href(href.as_ref());
+        if self.primary_href.is_none() && self.secondary_href.is_some() {
+            self.active_action = 1;
+        }
         self
     }
 
@@ -298,10 +301,29 @@ impl IslandCtaCardModel {
         self
     }
 
-    /// Sets the active action slot (`0` = primary, `1` = secondary when present).
+    /// Sets the active action slot (`0` = primary, `1` = secondary), restricted to valid targets.
     pub const fn set_active_action(&mut self, slot: usize) {
-        let max_slot = if self.secondary_label.is_some() { 1 } else { 0 };
-        self.active_action = if slot > max_slot { max_slot } else { slot };
+        let has_primary = self.primary_href.is_some();
+        let has_secondary = self.secondary_label.is_some() && self.secondary_href.is_some();
+        self.active_action = if has_primary && has_secondary {
+            if slot > 0 { 1 } else { 0 }
+        } else if has_primary {
+            0
+        } else if has_secondary {
+            1
+        } else {
+            0
+        };
+    }
+
+    /// Borrows the validated `href` for the currently active action slot.
+    #[must_use]
+    pub fn active_href(&self) -> Option<&str> {
+        if self.active_action == 0 {
+            self.primary_href.as_deref()
+        } else {
+            self.secondary_href.as_deref()
+        }
     }
 
     /// Updates keyboard focus state.

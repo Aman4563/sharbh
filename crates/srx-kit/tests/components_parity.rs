@@ -1478,3 +1478,51 @@ fn m3b_batch12_radial_bento_compare_cta_and_pipeline() {
     assert!(flow.move_active(10));
     assert_eq!(flow.active_index(), MAX_PIPELINE_STAGES - 1);
 }
+
+#[test]
+fn m3b_hardening_href_open_redirect_cta_fallback_and_live_textarea_scrub() {
+    use srx_kit::{IslandCtaCardModel, TextAreaModel, validate_safe_href};
+
+    // 75accd6c: block backslash open-redirects and malformed HTTP(S) authorities.
+    for bad in [
+        "/\\evil.example",
+        "https://",
+        "https:///path",
+        "https://\\evil",
+        "https://?q=1",
+        "https://#frag",
+        "http://",
+        "http:///a",
+        "http://\\a",
+    ] {
+        assert_eq!(validate_safe_href(bad), None, "expected reject for {bad:?}");
+    }
+    for good in [
+        "https://sharbh.dev/docs",
+        "http://127.0.0.1:8080/ok",
+        "/local/path",
+        "#anchor",
+    ] {
+        assert_eq!(validate_safe_href(good), Some(good.to_owned()));
+    }
+
+    // 75accd6c: IslandCtaCard falls back to valid secondary and refuses blocked primary focus.
+    let mut cta = IslandCtaCardModel::new(100, "Ey", "Ti", "Bo", "Bad", "https://\\evil")
+        .with_secondary("Safe", "/safe");
+    assert_eq!(cta.active_action(), 1);
+    assert_eq!(cta.active_href(), Some("/safe"));
+    cta.set_active_action(0);
+    assert_eq!(cta.active_action(), 1);
+
+    // cccd729b: TextArea live insert_char secret assembly is scrubbed on display_line.
+    let mut area = TextAreaModel::new(101, "Notes", "Write");
+    let secret = format!("ghp_{}", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
+    for ch in secret.chars() {
+        assert!(area.insert_char(ch));
+    }
+    let shown = area.display_line(0).unwrap_or_default();
+    assert!(
+        !shown.contains("A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"),
+        "expected scrubbed live secret, got {shown:?}"
+    );
+}

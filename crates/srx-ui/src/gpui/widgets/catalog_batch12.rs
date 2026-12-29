@@ -270,11 +270,13 @@ pub fn render_island_cta_card_div(
             .py(px(2.0))
             .rounded(px(3.0))
             .border_1()
-            .border_color(if model.primary_href().is_some() {
-                style.accent
-            } else {
-                style.border
-            })
+            .border_color(
+                if model.primary_href().is_some() && model.active_action() == 0 {
+                    style.accent
+                } else {
+                    style.border
+                },
+            )
             .text_color(if model.primary_href().is_some() {
                 style.fg
             } else {
@@ -288,15 +290,24 @@ pub fn render_island_cta_card_div(
     );
 
     if let Some(sec) = model.secondary_label() {
+        let sec_valid = model.secondary_href().is_some();
         actions = actions.child(
             div()
                 .px(px(6.0))
                 .py(px(2.0))
                 .rounded(px(3.0))
                 .border_1()
-                .border_color(style.border)
+                .border_color(if sec_valid && model.active_action() == 1 {
+                    style.accent
+                } else {
+                    style.border
+                })
                 .text_color(style.muted)
-                .child(format!("[{sec}]")),
+                .child(if sec_valid {
+                    format!("[{sec}]")
+                } else {
+                    format!("[{sec}] [BLOCKED]")
+                }),
         );
     }
 
