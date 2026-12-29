@@ -6,10 +6,9 @@ use srx_xtask::package::tv::parse_rustc_minor;
 use srx_xtask::package::web::has_forbidden_web_deps;
 use srx_xtask::package::{self, parse_opts};
 use srx_xtask::release::{
-    BumpKind, ReleasePhase, USABLE_ADE_CORE_CRATES, USABLE_ADE_CORE_TASKS,
-    USABLE_ADE_GA_EXTRA_CRATES, USABLE_ADE_GA_EXTRA_TASKS, bump_semver, check_usable_ade_gate,
-    check_version_consistency, cut_changelog_release, parse_semver, release_phase,
-    update_c_version_macro, update_gradle_version_name, update_plist_short_version,
+    BumpKind, ReleasePhase, USABLE_ADE_CORE_CRATES, USABLE_ADE_GA_EXTRA_CRATES, bump_semver,
+    check_usable_ade_gate, check_version_consistency, cut_changelog_release, parse_semver,
+    release_phase, update_c_version_macro, update_gradle_version_name, update_plist_short_version,
     update_root_cargo_toml, update_standalone_cargo_toml,
 };
 use srx_xtask::sha256::sha256_hex;
@@ -18,6 +17,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+mod common;
 
 fn temp_dir(tag: &str) -> PathBuf {
     let nanos = SystemTime::now()
@@ -604,45 +605,7 @@ fn pre_ade_001_semver_bumps_and_usable_ade_gate() {
     let dir = temp_dir("ade-gate");
     seed_valid_repo(&dir);
     let _ = fs::write(dir.join("VERSION"), "0.0.1\n");
-    let members_list: Vec<String> = USABLE_ADE_CORE_CRATES
-        .iter()
-        .chain(USABLE_ADE_GA_EXTRA_CRATES.iter())
-        .map(|c| format!("    \"{c}\","))
-        .collect();
-    let root_toml = format!(
-        "[workspace]\nmembers = [\n{}\n]\n\n[workspace.package]\nversion = \"0.0.1\"\n",
-        members_list.join("\n")
-    );
-    let _ = fs::write(dir.join("Cargo.toml"), root_toml);
-    for c in USABLE_ADE_CORE_CRATES
-        .iter()
-        .chain(USABLE_ADE_GA_EXTRA_CRATES.iter())
-    {
-        let name = c.trim_start_matches("crates/");
-        let _ = fs::create_dir_all(dir.join(c));
-        let _ = fs::write(
-            dir.join(c).join("Cargo.toml"),
-            format!("[package]\nname = \"{name}\"\nversion.workspace = true\n"),
-        );
-    }
-    let _ = fs::create_dir_all(dir.join("plan/tasks"));
-    let write_task = |key: &str, status: &str| {
-        let content = format!(
-            "<!-- srx:plan:meta -->\n```toml\nschema_version = 1\nid = \"01940000-0000-7000-8000-000000000001\"\nkey = \"{key}\"\nkind = \"task\"\ntitle = \"Task {key}\"\nstatus = \"{status}\"\npriority = \"p0\"\ndepends_on = []\nlabels = []\n```\n\n# {key}\n"
-        );
-        let _ = fs::write(dir.join("plan/tasks").join(format!("{key}.md")), content);
-    };
-    for key in USABLE_ADE_CORE_TASKS {
-        let st = if *key == "t-crate-srx-tui" {
-            "backlog"
-        } else {
-            "done"
-        };
-        write_task(key, st);
-    }
-    for key in USABLE_ADE_GA_EXTRA_TASKS {
-        write_task(key, "backlog");
-    }
+    common::seed_usable_ade_crates(&dir);
 
     let alpha_args: Vec<String> = ["prepare", "--bump", "alpha", "--dry-run"]
         .into_iter()
@@ -652,8 +615,8 @@ fn pre_ade_001_semver_bumps_and_usable_ade_gate() {
         .err()
         .unwrap_or_default();
     assert!(
-        alpha_err.contains("t-crate-srx-tui"),
-        "expected incomplete task error, got: {alpha_err}"
+        alpha_err.contains("missing evidence") && alpha_err.contains("0C:bench:proof"),
+        "expected missing evidence error, got: {alpha_err}"
     );
 
     let patch_args: Vec<String> = ["prepare", "--bump", "patch", "--dry-run"]
@@ -662,15 +625,14 @@ fn pre_ade_001_semver_bumps_and_usable_ade_gate() {
         .collect();
     assert!(srx_xtask::release::run(&dir, &patch_args).is_ok());
 
-    write_task("t-crate-srx-tui", "done");
     let v_alpha1 = parse_semver("0.1.0-alpha.1").unwrap_or_else(|e| panic!("{e}"));
     let v_ga = parse_semver("0.1.0").unwrap_or_else(|e| panic!("{e}"));
+    common::commit_and_collect(&dir, false);
     assert!(check_usable_ade_gate(&dir, &v_alpha1).is_ok());
-    assert!(check_usable_ade_gate(&dir, &v_ga).is_err());
+    let ga_err = check_usable_ade_gate(&dir, &v_ga).err().unwrap_or_default();
+    assert!(ga_err.contains("0F:drive:def005"), "{ga_err}");
 
-    for key in USABLE_ADE_GA_EXTRA_TASKS {
-        write_task(key, "done");
-    }
+    common::commit_and_collect(&dir, true);
     assert!(check_usable_ade_gate(&dir, &v_ga).is_ok());
 
     let _ = fs::remove_dir_all(&dir);
@@ -1388,37 +1350,7 @@ fn working_code_gate_blocks_minor_major_and_allows_prerelease() {
         "expected 0.1.0-alpha.1 readiness to fail closed when usable-ADE crates/tasks are missing"
     );
 
-    // Seed usable-ADE core crates and completed required tasks.
-    let members_list: Vec<String> = USABLE_ADE_CORE_CRATES
-        .iter()
-        .chain(USABLE_ADE_GA_EXTRA_CRATES.iter())
-        .map(|c| format!("    \"{c}\","))
-        .collect();
-    let root_toml = format!(
-        "[workspace]\nmembers = [\n{}\n]\n\n[workspace.package]\nversion = \"0.0.1\"\n",
-        members_list.join("\n")
-    );
-    let _ = fs::write(dir.join("Cargo.toml"), root_toml);
-    for c in USABLE_ADE_CORE_CRATES
-        .iter()
-        .chain(USABLE_ADE_GA_EXTRA_CRATES.iter())
-    {
-        let name = c.trim_start_matches("crates/");
-        let _ = fs::create_dir_all(dir.join(c));
-        let _ = fs::write(
-            dir.join(c).join("Cargo.toml"),
-            format!("[package]\nname = \"{name}\"\nversion.workspace = true\n"),
-        );
-    }
-    for key in USABLE_ADE_CORE_TASKS
-        .iter()
-        .chain(USABLE_ADE_GA_EXTRA_TASKS.iter())
-    {
-        let content = format!(
-            "<!-- srx:plan:meta -->\n```toml\nschema_version = 1\nid = \"01940000-0000-7000-8000-000000000001\"\nkey = \"{key}\"\nkind = \"task\"\ntitle = \"Task {key}\"\nstatus = \"done\"\npriority = \"p0\"\ndepends_on = []\nlabels = []\n```\n\n# {key}\n"
-        );
-        let _ = fs::write(dir.join("plan/tasks").join(format!("{key}.md")), content);
-    }
+    common::seed_usable_ade_crates(&dir);
 
     let task_path = dir.join("plan/tasks/t-demo-gate.md");
     let make_task = |status: &str| {
@@ -1454,6 +1386,7 @@ fn working_code_gate_blocks_minor_major_and_allows_prerelease() {
     check_milestone_backlog_ready(&dir, &target)
         .unwrap_or_else(|e| panic!("expected done task to pass gate: {e}"));
 
+    common::commit_and_collect(&dir, true);
     let ready_args: Vec<String> = ["readiness", "--version", "0.1.0", "--skip-tests"]
         .into_iter()
         .map(str::to_owned)
@@ -2946,45 +2879,12 @@ fn usable_ade_gate_matches_adr0034_l0_l1_21_crate_cut() {
         "usable-ADE gate crates must equal the exact 21 L0+L1 crates in arch::LAYER_MAP"
     );
 
-    let core_tasks: BTreeSet<&str> = USABLE_ADE_CORE_TASKS.iter().copied().collect();
-    let ga_extra_tasks: BTreeSet<&str> = USABLE_ADE_GA_EXTRA_TASKS.iter().copied().collect();
-    assert!(
-        core_tasks.is_disjoint(&ga_extra_tasks),
-        "USABLE_ADE_CORE_TASKS and USABLE_ADE_GA_EXTRA_TASKS must be disjoint"
-    );
-    let all_tasks: BTreeSet<&str> = core_tasks.union(&ga_extra_tasks).copied().collect();
-    for forbidden in [
-        "t-crate-srx-mcp",
-        "t-crate-srx-ui",
-        "t-v01-opencode-core",
-        "t-zed-wave1-editor-lsp",
-        "t-t3code-w1-proto-kernel-daemon",
-    ] {
-        assert!(
-            !all_tasks.contains(forbidden),
-            "L2+ task '{forbidden}' must not block ADR-0034 v0.1.0"
-        );
-    }
-
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(|p| p.parent())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("resolve repo root"));
-    let items = srx_xtask::backlog::load_all_items(&root)
-        .unwrap_or_else(|e| panic!("load backlog items: {e}"));
-    for key in all_tasks {
-        let item = items
-            .iter()
-            .find(|it| it.key == key)
-            .unwrap_or_else(|| panic!("missing task '{key}' in plan/tasks/"));
-        let milestone = match item.ext.get("milestone") {
-            Some(srx_xtask::backlog::ExtValue::Str(s)) => s.as_str(),
-            _ => "",
-        };
-        assert!(
-            matches!(milestone, "v0.0.x" | "v0.1.0"),
-            "task '{key}' has milestone '{milestone}', expected v0.0.x or v0.1.0"
-        );
+    for item in srx_xtask::evidence::required(true) {
+        if let srx_xtask::evidence::EvidenceSource::Test { package, .. } = item.source {
+            assert!(
+                gate_union.contains(package),
+                "evidence test package '{package}' is outside the L0+L1 cut"
+            );
+        }
     }
 }

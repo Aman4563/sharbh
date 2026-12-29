@@ -1,4 +1,4 @@
-use crate::{backlog, dispatch, package, validate};
+use crate::{backlog, dispatch, evidence, package, validate};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -452,57 +452,28 @@ pub const USABLE_ADE_CORE_CRATES: &[&str] = &[
     "crates/srx",
 ];
 
-/// `v0.0.x` (`0A`/`0B`/`0C`) tasks required before `v0.1.0-alpha.N` (`ADR-0034`).
-pub const USABLE_ADE_CORE_TASKS: &[&str] = &[
-    "t-cp0a-foundation",
-    "t-cp0b-sandbox-pty",
-    "t-crate-srx-llm",
-    "t-crate-srx-vcs",
-    "t-crate-srx-agent",
-    "t-crate-srx-tui",
-    "t-crate-srx-lint",
-    "t-cli-plan-sync",
-    "t-cli-report-flow",
-];
-
 /// Remaining `L1` crates required alongside [`USABLE_ADE_CORE_CRATES`] for the `21`-crate `v0.1.0` GA cut (`ADR-0034`).
 pub const USABLE_ADE_GA_EXTRA_CRATES: &[&str] = &["crates/srx-editor", "crates/srx-verify"];
-
-/// `v0.1.0` GA tasks required on top of [`USABLE_ADE_CORE_TASKS`] for `v0.1.0` (`ADR-0034`; `L2`–`L4` ship in `v0.2.0`–`v0.4.0`).
-pub const USABLE_ADE_GA_EXTRA_TASKS: &[&str] = &[
-    "t-crate-srx-editor",
-    "t-crate-srx-verify-index",
-    "t-def-004-cvc5-proofs",
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsableAdeGateReport {
     pub ready: bool,
     pub missing_crates: Vec<String>,
-    pub incomplete_tasks: Vec<String>,
+    pub missing_evidence: Vec<String>,
 }
 
 fn is_pre_ade_version(v: &SemVer) -> bool {
     v.major == 0 && v.minor == 0
 }
 
-fn requires_ga_extra_tasks(target: &SemVer) -> bool {
+fn requires_ga_scope(target: &SemVer) -> bool {
     target.major > 0 || target.minor > 1 || (target.minor == 1 && target.pre.is_none())
 }
 
-pub fn evaluate_usable_ade_gate(
-    repo_root: &Path,
-    target: &SemVer,
-) -> Result<UsableAdeGateReport, String> {
+fn missing_usable_ade_crates(repo_root: &Path, target: &SemVer) -> Vec<String> {
     if is_pre_ade_version(target) {
-        return Ok(UsableAdeGateReport {
-            ready: true,
-            missing_crates: Vec::new(),
-            incomplete_tasks: Vec::new(),
-        });
+        return Vec::new();
     }
-
-    let mut missing_crates = Vec::new();
     let root_manifest = repo_root.join("Cargo.toml");
     let ws_members = if root_manifest.is_file() {
         read_regular_utf8_nofollow_capped(&root_manifest, MAX_RELEASE_TEXT_BYTES)
@@ -511,8 +482,14 @@ pub fn evaluate_usable_ade_gate(
     } else {
         None
     };
+    let ga_extra: &[&str] = if requires_ga_scope(target) {
+        USABLE_ADE_GA_EXTRA_CRATES
+    } else {
+        &[]
+    };
 
-    for rel in USABLE_ADE_CORE_CRATES {
+    let mut missing_crates = Vec::new();
+    for rel in USABLE_ADE_CORE_CRATES.iter().chain(ga_extra) {
         let manifest = repo_root.join(rel).join("Cargo.toml");
         if !manifest.is_file() {
             missing_crates.push((*rel).to_owned());
@@ -525,46 +502,29 @@ pub fn evaluate_usable_ade_gate(
             missing_crates.push(format!("{rel} (not in workspace members)"));
         }
     }
+    missing_crates
+}
 
-    let mut required_tasks: Vec<&str> = USABLE_ADE_CORE_TASKS.to_vec();
-    if requires_ga_extra_tasks(target) {
-        for rel in USABLE_ADE_GA_EXTRA_CRATES {
-            let manifest = repo_root.join(rel).join("Cargo.toml");
-            if !manifest.is_file() {
-                missing_crates.push((*rel).to_owned());
-                continue;
-            }
-            if let Some(members) = ws_members.as_ref()
-                && !members.is_empty()
-                && !members.iter().any(|m| m == rel)
-            {
-                missing_crates.push(format!("{rel} (not in workspace members)"));
-            }
-        }
-        required_tasks.extend_from_slice(USABLE_ADE_GA_EXTRA_TASKS);
-    }
-
-    let mut incomplete_tasks = Vec::new();
-    if !repo_root.join("plan").is_dir() {
-        for key in required_tasks {
-            incomplete_tasks.push(format!("{key} (missing plan/)"));
-        }
+/// Evaluates crate presence plus executable evidence at `HEAD`. `plan/` status is not proof.
+pub fn evaluate_usable_ade_gate(
+    repo_root: &Path,
+    target: &SemVer,
+) -> Result<UsableAdeGateReport, String> {
+    let missing_crates = missing_usable_ade_crates(repo_root, target);
+    let missing_evidence = if is_pre_ade_version(target) {
+        Vec::new()
     } else {
-        let items = backlog::load_all_items(repo_root)?;
-        for key in required_tasks {
-            match items.iter().find(|it| it.key == key) {
-                Some(it) if it.status == "done" => {}
-                Some(it) => incomplete_tasks.push(format!("{key} ({})", it.status)),
-                None => incomplete_tasks.push(format!("{key} (missing)")),
-            }
-        }
-    }
-
-    let ready = missing_crates.is_empty() && incomplete_tasks.is_empty();
+        let commit = evidence::head_commit(repo_root);
+        evidence::missing(
+            &evidence::evidence_dir(repo_root),
+            commit.as_deref().map_err(String::as_str),
+            &evidence::required(requires_ga_scope(target)),
+        )
+    };
     Ok(UsableAdeGateReport {
-        ready,
+        ready: missing_crates.is_empty() && missing_evidence.is_empty(),
         missing_crates,
-        incomplete_tasks,
+        missing_evidence,
     })
 }
 
@@ -580,14 +540,14 @@ pub fn check_usable_ade_gate(repo_root: &Path, target: &SemVer) -> Result<(), St
             report.missing_crates.join(", ")
         ));
     }
-    if !report.incomplete_tasks.is_empty() {
+    if !report.missing_evidence.is_empty() {
         parts.push(format!(
-            "incomplete tasks: {}",
-            report.incomplete_tasks.join(", ")
+            "missing evidence: {}",
+            report.missing_evidence.join(", ")
         ));
     }
     Err(format!(
-        "Target version '{target}' requires a usable ADE; gate blocked ({}).",
+        "Target version '{target}' requires a usable ADE; gate blocked ({}). Run `cargo xtask release readiness --version {target}` on a clean commit to collect evidence.",
         parts.join("; ")
     ))
 }
@@ -771,15 +731,15 @@ fn print_gate_summary(label: &str, gate: &UsableAdeGateReport) {
         return;
     }
     println!(
-        "ADE gate ({label}): BLOCKED ({} task(s), {} crate(s))",
-        gate.incomplete_tasks.len(),
+        "ADE gate ({label}): BLOCKED ({} evidence item(s), {} crate(s))",
+        gate.missing_evidence.len(),
         gate.missing_crates.len()
     );
     if !gate.missing_crates.is_empty() {
         println!("  Missing crates:   {}", gate.missing_crates.join(", "));
     }
-    if !gate.incomplete_tasks.is_empty() {
-        println!("  Incomplete tasks: {}", gate.incomplete_tasks.join(", "));
+    if !gate.missing_evidence.is_empty() {
+        println!("  Missing evidence: {}", gate.missing_evidence.join(", "));
     }
 }
 
@@ -1073,11 +1033,13 @@ pub fn check_version_consistency(repo_root: &Path) -> Result<Vec<String>, String
         }
     }
 
-    if !is_pre_ade_version(&current)
-        && repo_root.join("plan").is_dir()
-        && let Err(msg) = check_usable_ade_gate(repo_root, &current)
-    {
-        errors.push(msg);
+    // Version parity is structural; `release readiness` checks the runtime evidence.
+    let missing_crates = missing_usable_ade_crates(repo_root, &current);
+    if repo_root.join("plan").is_dir() && !missing_crates.is_empty() {
+        errors.push(format!(
+            "Version '{current}' requires a usable ADE; missing crates: {}.",
+            missing_crates.join(", ")
+        ));
     }
 
     Ok(errors)
@@ -1919,7 +1881,10 @@ pub fn check_working_code_readiness(
     target: &SemVer,
     skip_tests: bool,
 ) -> Result<(), String> {
-    check_usable_ade_gate(repo_root, target)?;
+    let missing_crates = missing_usable_ade_crates(repo_root, target);
+    if skip_tests || !missing_crates.is_empty() {
+        check_usable_ade_gate(repo_root, target)?;
+    }
     if requires_working_code_gate(target) {
         check_milestone_backlog_ready(repo_root, target)?;
     }
@@ -2039,6 +2004,11 @@ pub fn check_working_code_readiness(
 
     crate::bench::run_bench_proof(repo_root, &readiness_bench_proof_opts())?;
 
+    if !is_pre_ade_version(target) {
+        evidence::collect_from_repo(repo_root, requires_ga_scope(target))?;
+        check_usable_ade_gate(repo_root, target)?;
+    }
+
     Ok(())
 }
 
@@ -2133,7 +2103,7 @@ fn publish_release_dir(
     }
 
     if let Ok(ver) = parse_semver(version) {
-        if !is_pre_ade_version(&ver) {
+        if !is_pre_ade_version(&ver) && !requires_working_code_gate(&ver) {
             check_usable_ade_gate(repo_root, &ver)?;
         }
         if requires_working_code_gate(&ver) {
@@ -3405,7 +3375,7 @@ fn cmd_prepare(repo_root: &Path, args: &[String]) -> Result<(), String> {
             "Invalid date '{release_date}'. Expected YYYY-MM-DD."
         ));
     }
-    if !skip_verify {
+    if !skip_verify && (dry_run || !requires_working_code_gate(&target)) {
         check_usable_ade_gate(repo_root, &target)?;
     }
 

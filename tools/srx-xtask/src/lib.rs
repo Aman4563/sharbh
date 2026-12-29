@@ -7,6 +7,7 @@ pub mod bench;
 pub mod cuj1;
 pub mod dispatch;
 pub mod enterprise;
+pub mod evidence;
 pub mod flagship;
 pub mod gui;
 pub mod hook;
