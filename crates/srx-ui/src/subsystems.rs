@@ -466,6 +466,136 @@ impl TestExplorerPanel {
     pub fn visible_cases(&self) -> Vec<&TestCaseNode> {
         self.model.filter(self.status_filter, &self.filter_query)
     }
+
+    /// Updates the status filter (`None` shows all cases).
+    pub fn set_status_filter(&mut self, filter: Option<TestCaseStatus>) {
+        self.status_filter = filter;
+    }
+
+    /// Updates the substring filter query.
+    pub fn set_filter_query(&mut self, query: impl Into<String>) {
+        self.filter_query = query.into();
+    }
+
+    /// Dismisses any active failure peek panel.
+    pub fn clear_peek(&mut self) {
+        self.active_peek = None;
+    }
+
+    /// Looks up a test case by its stable `id`.
+    pub fn find_case(&self, test_id: &str) -> Option<&TestCaseNode> {
+        self.model
+            .filter(None, "")
+            .into_iter()
+            .find(|c| c.id == test_id)
+    }
+}
+
+/// Discovers Rust, Python, and JS/TS tests in source text (capped at 128 cases).
+pub fn discover_tests_in_source(rel_path: &str, text: &str) -> Vec<TestCaseNode> {
+    const MAX_DISCOVERED_TESTS: usize = 128;
+    let suite = std::path::Path::new(rel_path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("suite")
+        .to_owned();
+    let mut out = Vec::new();
+    let mut pending_rust_test_attr = false;
+    for (idx, raw_line) in text.lines().enumerate() {
+        if out.len() >= MAX_DISCOVERED_TESTS {
+            break;
+        }
+        let line = raw_line.trim();
+        let line_1based = u32::try_from(idx.saturating_add(1)).unwrap_or(u32::MAX);
+
+        if line.starts_with("#[test]")
+            || line.starts_with("#[tokio::test")
+            || line.starts_with("#[rstest")
+        {
+            pending_rust_test_attr = true;
+            continue;
+        }
+        if pending_rust_test_attr {
+            if line.is_empty() || line.starts_with("#[") || line.starts_with("//") {
+                continue;
+            }
+            let after_vis = line
+                .strip_prefix("pub ")
+                .unwrap_or(line)
+                .strip_prefix("async ")
+                .unwrap_or(line.strip_prefix("pub ").unwrap_or(line));
+            if let Some(rest) = after_vis.strip_prefix("fn ") {
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                if !name.is_empty() {
+                    out.push(TestCaseNode {
+                        id: format!("{rel_path}::{name}"),
+                        suite: suite.clone(),
+                        name,
+                        file_path: rel_path.to_owned(),
+                        line: line_1based,
+                        status: TestCaseStatus::Unknown,
+                        duration_ms: 0,
+                    });
+                }
+            }
+            pending_rust_test_attr = false;
+            continue;
+        }
+
+        if let Some(rest) = line
+            .strip_prefix("async def ")
+            .or_else(|| line.strip_prefix("def "))
+            && rest.starts_with("test_")
+        {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() {
+                out.push(TestCaseNode {
+                    id: format!("{rel_path}::{name}"),
+                    suite: suite.clone(),
+                    name,
+                    file_path: rel_path.to_owned(),
+                    line: line_1based,
+                    status: TestCaseStatus::Unknown,
+                    duration_ms: 0,
+                });
+            }
+            continue;
+        }
+
+        for prefix in ["test(\"", "test('", "it(\"", "it('"] {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                let quote = if prefix.ends_with('"') { '"' } else { '\'' };
+                if let Some((raw_name, _)) = rest.split_once(quote) {
+                    let clean: String = raw_name
+                        .trim()
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(80)
+                        .collect();
+                    if !clean.is_empty() {
+                        out.push(TestCaseNode {
+                            id: format!("{rel_path}::{clean}"),
+                            suite: suite.clone(),
+                            name: clean,
+                            file_path: rel_path.to_owned(),
+                            line: line_1based,
+                            status: TestCaseStatus::Unknown,
+                            duration_ms: 0,
+                        });
+                    }
+                }
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// Outline heading extracted from a [`NotebookDocument`].

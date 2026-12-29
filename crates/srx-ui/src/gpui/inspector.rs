@@ -4292,6 +4292,123 @@ fn render_tests_body(
             }),
     );
 
+    col = col.child(
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .child(
+                div()
+                    .id("insp-tests-discover")
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_color(rgba8(chrome.accent_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.execute_palette_action("tests: discover");
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Discover"),
+            )
+            .when(!kiosk, |el| {
+                el.child(
+                    div()
+                        .id("insp-tests-run-all")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("tests: run all");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child("Run All"),
+                )
+                .child(
+                    div()
+                        .id("insp-tests-run-failed")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("tests: run failed");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child("Run Failed"),
+                )
+            }),
+    );
+
+    let active_filter = tests.status_filter;
+    col = col.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .children(
+                [
+                    ("insp-tests-filter-all", "All", "tests: filter all", None),
+                    (
+                        "insp-tests-filter-failed",
+                        "Failed",
+                        "tests: filter failed",
+                        Some(srx_editor::TestCaseStatus::Failed),
+                    ),
+                    (
+                        "insp-tests-filter-passed",
+                        "Passed",
+                        "tests: filter passed",
+                        Some(srx_editor::TestCaseStatus::Passed),
+                    ),
+                ]
+                .into_iter()
+                .map(|(id, label, action, filter_val)| {
+                    let is_active = active_filter == filter_val;
+                    div()
+                        .id(id)
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if is_active {
+                            chrome.bg_selection
+                        } else {
+                            chrome.bg_canvas
+                        }))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(if is_active {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_muted
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let res = this.execute_palette_action(action);
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child(label)
+                }),
+            ),
+    );
+
     if let Some(peek) = &tests.active_peek {
         col = col.child(
             div()
@@ -4306,9 +4423,29 @@ fn render_tests_body(
                 .text_xs()
                 .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba8(chrome.status_fail))
-                        .child(format!("Failure: {}", peek.test_id)),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.status_fail))
+                                .child(format!("Failure: {}", peek.test_id)),
+                        )
+                        .child(
+                            div()
+                                .id("insp-tests-clear-peek")
+                                .px_1()
+                                .hover(|s| s.text_color(rgba8(chrome.fg_primary)))
+                                .text_color(rgba8(chrome.fg_muted))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.shell.subsystems_mut().tests.clear_peek();
+                                    cx.notify();
+                                }))
+                                .child("×"),
+                        ),
                 )
                 .child(
                     div()
@@ -4318,13 +4455,15 @@ fn render_tests_body(
         );
     }
 
-    for case in visible.into_iter().take(16) {
+    for (idx, case) in visible.into_iter().take(16).enumerate() {
         let color = match case.status {
             srx_editor::TestCaseStatus::Passed => chrome.status_pass,
             srx_editor::TestCaseStatus::Failed => chrome.status_fail,
             srx_editor::TestCaseStatus::Skipped => chrome.status_warn,
             srx_editor::TestCaseStatus::Unknown => chrome.fg_muted,
         };
+        let jump_id = case.id.clone();
+        let run_id = case.id.clone();
         col = col.child(
             div()
                 .flex()
@@ -4338,13 +4477,45 @@ fn render_tests_body(
                 .text_xs()
                 .child(
                     div()
+                        .id(SharedString::from(format!("insp-tests-jump-{idx}")))
                         .text_color(rgba8(chrome.fg_primary))
+                        .hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let res = this.jump_to_test_case(&jump_id);
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
                         .child(format!("{}::{}", case.suite, case.name)),
                 )
                 .child(
                     div()
-                        .text_color(rgba8(color))
-                        .child(format!("{:?}", case.status)),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_color(rgba8(color))
+                                .child(format!("{:?}", case.status)),
+                        )
+                        .when(!kiosk, |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("insp-tests-run-{idx}")))
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.run_test_case_by_id(&run_id);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Run"),
+                            )
+                        }),
                 ),
         );
     }

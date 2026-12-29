@@ -472,6 +472,12 @@ impl SharbhDesktopView {
             ("REPL: Revoke Trust", "REPL", "shield"),
             ("REPL: Next Cell", "REPL", "chevron-down"),
             ("REPL: Previous Cell", "REPL", "chevron-up"),
+            ("Tests: Discover in Active File", "Tests", "refresh"),
+            ("Tests: Run All", "Tests", "play"),
+            ("Tests: Run Failed", "Tests", "play"),
+            ("Tests: Filter All", "Tests", "filter"),
+            ("Tests: Filter Failed", "Tests", "filter"),
+            ("Tests: Filter Passed", "Tests", "filter"),
             ("Remote: List Sessions", "SSH/WSL", "globe"),
             ("Remote: Connect Session", "Remote", "globe"),
             ("Remote: Disconnect Session", "Remote", "x"),
@@ -1903,6 +1909,30 @@ impl SharbhDesktopView {
             }
             "REPL: Previous Cell" => {
                 let res = self.execute_palette_action("repl: prev cell");
+                self.apply_action_status(res);
+            }
+            "Tests: Discover in Active File" => {
+                let res = self.execute_palette_action("tests: discover");
+                self.apply_action_status(res);
+            }
+            "Tests: Run All" => {
+                let res = self.execute_palette_action("tests: run all");
+                self.apply_action_status(res);
+            }
+            "Tests: Run Failed" => {
+                let res = self.execute_palette_action("tests: run failed");
+                self.apply_action_status(res);
+            }
+            "Tests: Filter All" => {
+                let res = self.execute_palette_action("tests: filter all");
+                self.apply_action_status(res);
+            }
+            "Tests: Filter Failed" => {
+                let res = self.execute_palette_action("tests: filter failed");
+                self.apply_action_status(res);
+            }
+            "Tests: Filter Passed" => {
+                let res = self.execute_palette_action("tests: filter passed");
                 self.apply_action_status(res);
             }
             "Remote: List Sessions" => {
@@ -3522,6 +3552,33 @@ impl SharbhDesktopView {
             }
             "repl: prev cell" => {
                 let _ = self.jump_to_repl_cell(false)?;
+            }
+            "tests: discover" => {
+                let _ = self.discover_tests_in_active_file()?;
+            }
+            "tests: run all" => {
+                let _ = self.run_tests_batch(false)?;
+            }
+            "tests: run failed" => {
+                let _ = self.run_tests_batch(true)?;
+            }
+            "tests: filter all" => {
+                self.shell.subsystems_mut().tests.set_status_filter(None);
+                self.status_message = "Test filter: All.".to_owned();
+            }
+            "tests: filter failed" => {
+                self.shell
+                    .subsystems_mut()
+                    .tests
+                    .set_status_filter(Some(srx_editor::TestCaseStatus::Failed));
+                self.status_message = "Test filter: Failed.".to_owned();
+            }
+            "tests: filter passed" => {
+                self.shell
+                    .subsystems_mut()
+                    .tests
+                    .set_status_filter(Some(srx_editor::TestCaseStatus::Passed));
+                self.status_message = "Test filter: Passed.".to_owned();
             }
             "remote: list" => {
                 self.inspector_open = true;
@@ -6171,6 +6228,10 @@ impl SharbhDesktopView {
                         SurfaceError::Platform(format!("invalid breakpoint id: {raw_id}"))
                     })?;
                     self.jump_to_dap_breakpoint(id)?;
+                } else if let Some(test_id) = action_id.strip_prefix("tests: run:") {
+                    self.run_test_case_by_id(test_id.trim())?;
+                } else if let Some(test_id) = action_id.strip_prefix("tests: jump:") {
+                    self.jump_to_test_case(test_id.trim())?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -6492,6 +6553,159 @@ impl SharbhDesktopView {
         self.select_editor_line(line_0)?;
         self.status_message = format!("REPL cell #{idx}: {title} (L{line_1}).");
         Ok(line_1)
+    }
+
+    /// Discovers test cases inside the active editor document while preserving known statuses.
+    pub fn discover_tests_in_active_file(&mut self) -> Result<usize, SurfaceError> {
+        let Some((rel_path, full_text)) = self.workspace.active_doc.as_ref().map(|doc| {
+            let text = doc
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+                .unwrap_or_default();
+            (doc.rel_path.clone(), text)
+        }) else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let discovered = crate::subsystems::discover_tests_in_source(&rel_path, &full_text);
+        let count = discovered.len();
+        let panel = &mut self.shell.subsystems_mut().tests;
+        for mut case in discovered {
+            if let Some(existing) = panel.find_case(&case.id) {
+                case.status = existing.status;
+                case.duration_ms = existing.duration_ms;
+            }
+            panel.upsert_case(case);
+        }
+        self.status_message = format!("Discovered {count} test(s) in {rel_path}.");
+        Ok(count)
+    }
+
+    /// Jumps the active editor to a discovered test case (read-only; allowed in TV kiosk).
+    pub fn jump_to_test_case(&mut self, test_id: &str) -> Result<(), SurfaceError> {
+        let Some((file_path, line, name)) = self
+            .shell
+            .subsystems()
+            .tests
+            .find_case(test_id)
+            .map(|c| (c.file_path.clone(), c.line, c.name.clone()))
+        else {
+            return Err(SurfaceError::Platform("test case not found".to_owned()));
+        };
+        let same = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.rel_path == file_path);
+        if !same {
+            self.open_workspace_file(&file_path)?;
+        }
+        self.select_editor_line(line.saturating_sub(1) as usize)?;
+        self.status_message = format!("Jumped to test {name} ({file_path}:{line}).");
+        Ok(())
+    }
+
+    /// Runs a single discovered test case in the terminal dock (trust- and kiosk-gated).
+    pub fn run_test_case_by_id(&mut self, test_id: &str) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if !self.zed_delta.workspace_trusted {
+            return Err(SurfaceError::Platform(
+                "untrusted workspace: grant trust before running tests".to_owned(),
+            ));
+        }
+        let Some((file_path, name)) = self
+            .shell
+            .subsystems()
+            .tests
+            .find_case(test_id)
+            .map(|c| (c.file_path.clone(), c.name.clone()))
+        else {
+            return Err(SurfaceError::Platform("test case not found".to_owned()));
+        };
+        if name.chars().any(|c| {
+            srx_proto::is_invisible_or_control(c)
+                || matches!(c, ';' | '|' | '&' | '`' | '$' | '\n' | '\r' | '"')
+        }) {
+            return Err(SurfaceError::Platform(
+                "test name contains unsafe characters".to_owned(),
+            ));
+        }
+        let cmd = if file_path.ends_with(".py") {
+            format!("pytest -k \"{name}\"\n")
+        } else if file_path.ends_with(".ts")
+            || file_path.ends_with(".tsx")
+            || file_path.ends_with(".js")
+            || file_path.ends_with(".jsx")
+        {
+            format!("npm test -- \"{name}\"\n")
+        } else {
+            format!("cargo test {name} -- --nocapture\n")
+        };
+        self.terminal_drawer_open = true;
+        self.mark_region_dirty(PartRegion::TerminalDock);
+        if self.selected_session.is_some() {
+            let _ = self.send_session_input(cmd);
+        }
+        self.status_message = format!("Running test '{name}'.");
+        Ok(())
+    }
+
+    /// Runs all discovered tests or only failed tests (trust- and kiosk-gated).
+    pub fn run_tests_batch(&mut self, failed_only: bool) -> Result<usize, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if !self.zed_delta.workspace_trusted {
+            return Err(SurfaceError::Platform(
+                "untrusted workspace: grant trust before running tests".to_owned(),
+            ));
+        }
+        let status_filter = if failed_only {
+            Some(srx_editor::TestCaseStatus::Failed)
+        } else {
+            None
+        };
+        let names: Vec<String> = self
+            .shell
+            .subsystems()
+            .tests
+            .model
+            .filter(status_filter, "")
+            .into_iter()
+            .map(|c| c.name.clone())
+            .collect();
+        if failed_only && names.is_empty() {
+            return Err(SurfaceError::Platform(
+                "no failed tests to rerun".to_owned(),
+            ));
+        }
+        let count = names.len();
+        self.terminal_drawer_open = true;
+        self.mark_region_dirty(PartRegion::TerminalDock);
+        if self.selected_session.is_some() {
+            let cmd = if failed_only && count == 1 {
+                let single = &names[0];
+                if single.chars().any(|c| {
+                    srx_proto::is_invisible_or_control(c)
+                        || matches!(c, ';' | '|' | '&' | '`' | '$' | '\n' | '\r' | '"')
+                }) {
+                    "cargo test\n".to_owned()
+                } else {
+                    format!("cargo test {single} -- --nocapture\n")
+                }
+            } else {
+                "cargo test\n".to_owned()
+            };
+            let _ = self.send_session_input(cmd);
+        }
+        self.status_message = format!(
+            "Running {count} {}test(s).",
+            if failed_only { "failed " } else { "" }
+        );
+        Ok(count)
     }
 
     fn resolve_named_layout_name(&self, raw_name: Option<&str>, fallback_first: bool) -> String {

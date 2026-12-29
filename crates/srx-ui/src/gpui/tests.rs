@@ -12171,3 +12171,93 @@ fn gpui_sublime_wave5v_cases_json_word_count_and_core_dispatch()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase36_test_explorer_discover_filter_jump_and_run() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-zed-phase36-tests-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let src = "#[test]\nfn test_alpha() {\n    assert_eq!(1, 1);\n}\n\n#[test]\nfn test_beta() {\n    assert_eq!(2, 2);\n}\n";
+    assert!(std::fs::write(dir.join("sample.rs"), src).is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("sample.rs").is_ok());
+    assert!(view.execute_palette_action("tests: discover").is_ok());
+    assert_eq!(view.shell.subsystems().tests.visible_cases().len(), 2);
+
+    // Mark test_beta as Failed and verify filtering + jump.
+    let beta_id = "sample.rs::test_beta";
+    view.shell
+        .subsystems_mut()
+        .tests
+        .upsert_case(srx_editor::TestCaseNode {
+            id: beta_id.to_owned(),
+            suite: "sample".to_owned(),
+            name: "test_beta".to_owned(),
+            file_path: "sample.rs".to_owned(),
+            line: 7,
+            status: srx_editor::TestCaseStatus::Failed,
+            duration_ms: 12,
+        });
+    assert!(view.execute_palette_action("tests: filter failed").is_ok());
+    assert_eq!(view.shell.subsystems().tests.visible_cases().len(), 1);
+    assert!(view.execute_palette_action("tests: filter all").is_ok());
+    assert_eq!(view.shell.subsystems().tests.visible_cases().len(), 2);
+    assert!(
+        view.execute_palette_action(&format!("tests: jump:{beta_id}"))
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(6)
+    );
+
+    // Running fails closed until workspace is trusted, then succeeds.
+    assert!(
+        view.execute_palette_action(&format!("tests: run:{beta_id}"))
+            .is_err()
+    );
+    assert!(view.execute_palette_action("tests: run all").is_err());
+    assert!(view.zed_delta.grant_workspace_trust(false).is_ok());
+    assert!(
+        view.execute_palette_action(&format!("tests: run:{beta_id}"))
+            .is_ok()
+    );
+    assert!(view.execute_palette_action("tests: run failed").is_ok());
+    assert!(view.execute_palette_action("tests: run all").is_ok());
+
+    // TV kiosk allows discover and jump, blocks run.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("sample.rs").is_ok());
+    assert!(kiosk.execute_palette_action("tests: discover").is_ok());
+    assert!(
+        kiosk
+            .execute_palette_action(&format!("tests: jump:{beta_id}"))
+            .is_ok()
+    );
+    assert_eq!(
+        kiosk.execute_palette_action(&format!("tests: run:{beta_id}")),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("tests: run all"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
