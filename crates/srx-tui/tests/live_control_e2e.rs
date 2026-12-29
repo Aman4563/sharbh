@@ -1695,14 +1695,18 @@ done\n",
         assert!(PathBuf::from(&wt.path).join("local/ok.txt").is_file());
         assert!(!PathBuf::from(&wt.path).join(".env").exists());
 
-        // 2. Create run + inspect via /orca.
-        let run = bridge
-            .create_run(&RunCreateReq {
-                name: "tui-orca-run".to_owned(),
-                worktree_id: Some(wt_id),
-                max_depth: Some(2),
-            })
-            .unwrap_or_else(|e| panic!("create_run: {e}"));
+        // 2. Create run via /run-create + inspect via /orca.
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/run-create tui-orca-run --worktree {wt_id} --max-depth 2"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let rc_line = app.chat_lines.last().cloned().unwrap_or_default();
+        let run_id = extract_kv(&rc_line, "id")
+            .unwrap_or_else(|| panic!("missing run id in: {rc_line}"))
+            .to_owned();
         dispatch_submitted_line(&mut app, "/orca", &ctx, Some(&work_dir), Some(&bridge));
         let orca_line = app.chat_lines.last().cloned().unwrap_or_default();
         assert!(orca_line.contains("runs=1"), "orca_line={orca_line}");
@@ -1710,7 +1714,7 @@ done\n",
         // 3. Task create -> update -> list.
         dispatch_submitted_line(
             &mut app,
-            &format!("/task-create {} tui-task", run.id),
+            &format!("/task-create {run_id} tui-task"),
             &ctx,
             Some(&work_dir),
             Some(&bridge),
@@ -1735,7 +1739,7 @@ done\n",
 
         dispatch_submitted_line(
             &mut app,
-            &format!("/tasks {}", run.id),
+            &format!("/tasks {run_id}"),
             &ctx,
             Some(&work_dir),
             Some(&bridge),
@@ -1746,13 +1750,10 @@ done\n",
             "tl_line={tl_line}"
         );
 
-        // 4. Worker start with --on and --inject.
+        // 4. Worker start with --on and --inject, then verify /worker-list and /orca.
         dispatch_submitted_line(
             &mut app,
-            &format!(
-                "/worker-start {} {task_id} claude --on local --inject check",
-                run.id
-            ),
+            &format!("/worker-start {run_id} {task_id} claude --on local --inject check"),
             &ctx,
             Some(&work_dir),
             Some(&bridge),
@@ -1762,17 +1763,40 @@ done\n",
             .unwrap_or_else(|| panic!("missing dispatch id in: {ws_line}"))
             .to_owned();
 
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/worker-list {run_id}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let wl_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            wl_line.contains(&dispatch_id)
+                && wl_line.contains("[dispatched]")
+                && wl_line.contains("claude")
+                && wl_line.contains(&format!("task={task_id}")),
+            "wl_line={wl_line}"
+        );
+
+        dispatch_submitted_line(&mut app, "/orca", &ctx, Some(&work_dir), Some(&bridge));
+        let orca_line2 = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            orca_line2.contains("workers_first_run=1"),
+            "orca_line2={orca_line2}"
+        );
+
         // 5. Mailbox send with secret -> check redacts secret.
         dispatch_submitted_line(
             &mut app,
-            &format!("/inbox-send {} @all token {FAKE_SECRET}", run.id),
+            &format!("/inbox-send {run_id} @all token {FAKE_SECRET}"),
             &ctx,
             Some(&work_dir),
             Some(&bridge),
         );
         dispatch_submitted_line(
             &mut app,
-            &format!("/inbox {} @all", run.id),
+            &format!("/inbox {run_id} @all"),
             &ctx,
             Some(&work_dir),
             Some(&bridge),
@@ -1786,7 +1810,7 @@ done\n",
         // 6. Gate create -> resolve.
         dispatch_submitted_line(
             &mut app,
-            &format!("/gate-create {} ship-tui?", run.id),
+            &format!("/gate-create {run_id} ship-tui?"),
             &ctx,
             Some(&work_dir),
             Some(&bridge),
@@ -1808,7 +1832,7 @@ done\n",
             "gr_line={gr_line}"
         );
 
-        // 7. Settle worker.
+        // 7. Settle worker and verify /worker-list reports [settled].
         dispatch_submitted_line(
             &mut app,
             &format!("/worker-done {task_id} {dispatch_id} completed all-green"),
@@ -1818,6 +1842,19 @@ done\n",
         );
         let wd_line = app.chat_lines.last().cloned().unwrap_or_default();
         assert!(wd_line.contains("status=settled"), "wd_line={wd_line}");
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/worker-list {run_id}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let wl_line2 = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            wl_line2.contains(&dispatch_id) && wl_line2.contains("[settled]"),
+            "wl_line2={wl_line2}"
+        );
 
         // 8. Passive orca.yaml preview.
         dispatch_submitted_line(

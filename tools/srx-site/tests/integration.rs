@@ -6386,6 +6386,11 @@ fn orca_migration_page_builds_cleanly_for_website() {
     assert!(html.contains("/worker-done"));
     assert!(html.contains("/import-orca"));
     assert!(html.contains("/tasks"));
+    assert!(html.contains("/run-create"));
+    assert!(html.contains("/worker-list"));
+    assert!(html.contains("srx worker list"));
+    assert!(html.contains("/api/v1/daemon/workers"));
+    assert!(html.contains("Orca Workers"));
     assert!(html.contains("/workspace/orca/preview"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(

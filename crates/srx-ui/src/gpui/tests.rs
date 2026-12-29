@@ -5722,6 +5722,7 @@ fn orca_gpui_wave17_palette_and_task_gate_composers_enforce_kiosk_guard() {
     desk.palette_query = "orca:".to_owned();
     let entries = desk.filtered_palette_entries();
     for expected in [
+        "Orca: Start Run",
         "Orca: Create CoW Worktree",
         "Orca: Check Selected Run Inbox",
         "Orca: Preview Passive orca.yaml Import",
@@ -5785,6 +5786,7 @@ fn orca_gpui_wave17_palette_and_task_gate_composers_enforce_kiosk_guard() {
 
     // TV kiosk rejects all new palette actions and composer mutators.
     for action in [
+        "orca: start run",
         "orca: send mailbox",
         "orca: create task",
         "orca: create gate",
@@ -5795,6 +5797,10 @@ fn orca_gpui_wave17_palette_and_task_gate_composers_enforce_kiosk_guard() {
             "kiosk should reject {action}"
         );
     }
+    assert!(matches!(
+        desk.execute_palette_action("orca: start run"),
+        Err(SurfaceError::Platform(_))
+    ));
     assert_eq!(
         kiosk.orca_open_task_composer(),
         Err(SurfaceError::TvKioskReadOnly)

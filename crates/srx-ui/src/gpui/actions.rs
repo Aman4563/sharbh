@@ -536,6 +536,7 @@ impl SharbhDesktopView {
             ("Delta: Resolve Review Comment", "Delta", "check"),
             ("Delta: Share Self-Hosted Thread Link", "Delta", "globe"),
             ("Delta: Toggle Embedded Preview", "Delta", "globe"),
+            ("Orca: Start Run", "Orca", "play"),
             ("Orca: Create CoW Worktree", "Orca", "layers"),
             ("Orca: Check Selected Run Inbox", "Orca", "chat"),
             ("Orca: Preview Passive orca.yaml Import", "Orca", "refresh"),
@@ -2127,6 +2128,10 @@ impl SharbhDesktopView {
             }
             "Orca: Check Selected Run Inbox" => {
                 let res = self.execute_palette_action("orca: check inbox");
+                self.apply_action_status(res);
+            }
+            "Orca: Start Run" => {
+                let res = self.execute_palette_action("orca: start run");
                 self.apply_action_status(res);
             }
             "Orca: Preview Passive orca.yaml Import" => {
@@ -5867,6 +5872,13 @@ impl SharbhDesktopView {
                 } else {
                     self.status_message = "Open a workspace to preview orca.yaml.".to_owned();
                 }
+            }
+            "orca: start run" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                self.open_tool(srx_kit::ToolId::BackgroundTasks)?;
+                let _ = self.start_run(None)?;
             }
             "orca: send mailbox" => {
                 if kiosk {

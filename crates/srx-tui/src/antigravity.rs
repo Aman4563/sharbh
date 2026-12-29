@@ -360,6 +360,10 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Create or inspect Orca orchestration run",
     },
     SlashCommandSpec {
+        command: "/run-create",
+        summary: "Create Orca orchestration run (--worktree, --max-depth)",
+    },
+    SlashCommandSpec {
         command: "/wt-create",
         summary: "Create Git worktree (--cow for CoW seed)",
     },
@@ -382,6 +386,10 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         command: "/worker-done",
         summary: "Settle Orca worker dispatch outcome",
+    },
+    SlashCommandSpec {
+        command: "/worker-list",
+        summary: "List Orca worker dispatches for active or selected run",
     },
     SlashCommandSpec {
         command: "/inbox",
@@ -932,12 +940,14 @@ mod tests {
         let all = slash_completions("/");
         for cmd in [
             "/orca",
+            "/run-create",
             "/wt-create",
             "/task-create",
             "/task-update",
             "/tasks",
             "/worker-start",
             "/worker-done",
+            "/worker-list",
             "/inbox",
             "/inbox-send",
             "/gate-create",

@@ -22,9 +22,9 @@ use srx_proto::{
     SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
     SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, VerifySelfTestResp,
     VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
-    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
-    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
-    WorktreeRecord, WorktreeRemoveReq,
+    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerListReq,
+    WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq,
+    WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -40,7 +40,7 @@ use srx_proto::{
     CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL,
     CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SRS_DUE_LIST,
     CMD_SRS_RECORD_REVIEW, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
+    CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE, CMD_WORKER_LIST,
     CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
     CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq,
     SocketPlane, rpc_kind,
@@ -1912,6 +1912,22 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn finish_worker(&self, _req: &WorkerDoneReq) -> Result<DispatchRecord, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_WORKER_LIST` (`0x003D`) to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_workers(&self, run_id: &str) -> Result<Vec<DispatchRecord>, String> {
+        self.call_json(
+            CMD_WORKER_LIST,
+            &WorkerListReq {
+                run_id: run_id.to_owned(),
+            },
+        )
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_workers(&self, _run_id: &str) -> Result<Vec<DispatchRecord>, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
@@ -4260,18 +4276,32 @@ impl DaemonBridge {
             "/orca" => {
                 let runs = self.list_runs()?;
                 let worktrees = self.list_worktrees()?;
-                let task_count = if let Some(first_run) = runs.first() {
-                    self.list_tasks(&first_run.id)
-                        .map(|t| t.len())
-                        .unwrap_or(0)
+                let (task_count, worker_count) = if let Some(first_run) = runs.first() {
+                    (
+                        self.list_tasks(&first_run.id).map(|t| t.len()).unwrap_or(0),
+                        self.list_workers(&first_run.id)
+                            .map(|w| w.len())
+                            .unwrap_or(0),
+                    )
                 } else {
-                    0
+                    (0, 0)
                 };
                 let summary = app.scrub_text(&format!(
-                    "[srxd] orca runs={} worktrees={} tasks_first_run={} (selectors: @all @idle @worktree:<id>)",
+                    "[srxd] orca runs={} worktrees={} tasks_first_run={} workers_first_run={} (selectors: @all @idle @worktree:<id>)",
                     runs.len(),
                     worktrees.len(),
-                    task_count
+                    task_count,
+                    worker_count
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
+            "/run-create" => {
+                let req = parse_run_create_slash_args(rest)?;
+                let rec = self.create_run(&req)?;
+                let summary = app.scrub_text(&format!(
+                    "[srxd] run created id={} name={} status={}",
+                    rec.id, rec.name, rec.status
                 ));
                 app.push_chat_line(&summary);
                 Ok(summary)
@@ -4445,8 +4475,42 @@ impl DaemonBridge {
                 app.push_chat_line(&summary);
                 Ok(summary)
             }
+            "/worker-list" => {
+                let run_id = if let Some(explicit) = rest.split_whitespace().next() {
+                    explicit.to_owned()
+                } else {
+                    self.list_runs()?
+                        .into_iter()
+                        .next()
+                        .map(|r| r.id)
+                        .ok_or_else(|| "no active runs (usage: /worker-list <run_id>)".to_owned())?
+                };
+                let workers = self.list_workers(&run_id)?;
+                let preview = workers
+                    .iter()
+                    .take(10)
+                    .map(|w| {
+                        format!(
+                            "{} [{}] {} task={}",
+                            w.dispatch_id, w.status, w.agent, w.task_id
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let body = if preview.is_empty() {
+                    "empty".to_owned()
+                } else {
+                    preview
+                };
+                let summary = app.scrub_text(&format!(
+                    "[srxd] workers run={run_id} count={}: {body}",
+                    workers.len()
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
             _ => Err(
-                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /task-create, /task-update, /tasks, /inbox, /inbox-send, /worker-start, or /worker-done"
+                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /run-create, /task-create, /task-update, /tasks, /inbox, /inbox-send, /worker-start, /worker-done, or /worker-list"
                     .to_owned(),
             ),
         }
@@ -5271,6 +5335,56 @@ pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String>
     })
 }
 
+/// Parses `/run-create <name> [--worktree <wt_id>] [--max-depth <n>]`.
+pub fn parse_run_create_slash_args(rest: &str) -> Result<RunCreateReq, String> {
+    let usage = "usage: /run-create <name> [--worktree <wt_id>] [--max-depth <n>]";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid run-create arguments — {usage}"));
+    }
+    let mut tokens = rest.split_whitespace();
+    let mut name: Option<String> = None;
+    let mut worktree_id: Option<String> = None;
+    let mut max_depth: Option<u32> = None;
+    while let Some(tok) = tokens.next() {
+        match tok {
+            "--worktree" => {
+                let val = tokens
+                    .next()
+                    .ok_or_else(|| format!("missing --worktree value — {usage}"))?;
+                validate_orca_id_token(val, "worktree_id", false)?;
+                worktree_id = Some(val.to_owned());
+            }
+            "--max-depth" => {
+                let val = tokens
+                    .next()
+                    .ok_or_else(|| format!("missing --max-depth value — {usage}"))?;
+                let parsed = val
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|&n| n >= 1)
+                    .ok_or_else(|| format!("--max-depth must be an integer >= 1 — {usage}"))?;
+                max_depth = Some(parsed);
+            }
+            _ if tok.starts_with("--") => {
+                return Err(format!("unknown flag '{tok}' — {usage}"));
+            }
+            _ if name.is_none() => {
+                validate_orca_id_token(tok, "name", false)?;
+                name = Some(tok.to_owned());
+            }
+            _ => {
+                return Err(format!("unexpected argument '{tok}' — {usage}"));
+            }
+        }
+    }
+    let name = name.ok_or_else(|| usage.to_owned())?;
+    Ok(RunCreateReq {
+        name,
+        worktree_id,
+        max_depth,
+    })
+}
+
 /// Parses `/inbox <run_id> <recipient> [--mark-read]`.
 pub fn parse_inbox_check_slash_args(rest: &str) -> Result<MailboxCheckReq, String> {
     let usage = "usage: /inbox <run_id> <recipient> [--mark-read]";
@@ -5658,6 +5772,29 @@ mod approval_binding_tests {
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn parse_run_create_handles_optional_flags_and_rejects_invalid() {
+        let plain =
+            parse_run_create_slash_args("demo").unwrap_or_else(|e| panic!("plain run-create: {e}"));
+        assert_eq!(plain.name, "demo");
+        assert!(plain.worktree_id.is_none());
+        assert!(plain.max_depth.is_none());
+
+        let full = parse_run_create_slash_args("demo --worktree wt-1 --max-depth 4")
+            .unwrap_or_else(|e| panic!("full run-create: {e}"));
+        assert_eq!(full.name, "demo");
+        assert_eq!(full.worktree_id.as_deref(), Some("wt-1"));
+        assert_eq!(full.max_depth, Some(4));
+
+        assert!(parse_run_create_slash_args("").is_err());
+        assert!(parse_run_create_slash_args("demo --worktree").is_err());
+        assert!(parse_run_create_slash_args("demo --max-depth").is_err());
+        assert!(parse_run_create_slash_args("demo --max-depth 0").is_err());
+        assert!(parse_run_create_slash_args("demo --max-depth abc").is_err());
+        assert!(parse_run_create_slash_args("demo --bogus").is_err());
+        assert!(parse_run_create_slash_args("demo extra").is_err());
     }
 
     #[test]

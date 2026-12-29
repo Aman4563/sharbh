@@ -1855,9 +1855,18 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert_eq!(parsed_upd.status, srx_proto::OrchTaskStatus::Blocked);
     assert_eq!(parsed_upd.note.as_deref(), Some("waiting"));
     assert!(srx_tui::daemon::parse_task_update_slash_args("t-1 bogus").is_err());
+    let parsed_rc =
+        srx_tui::daemon::parse_run_create_slash_args("demo --worktree wt-1 --max-depth 3")
+            .unwrap_or_else(|e| panic!("parse_run_create_slash_args: {e}"));
+    assert_eq!(parsed_rc.name, "demo");
+    assert_eq!(parsed_rc.worktree_id.as_deref(), Some("wt-1"));
+    assert_eq!(parsed_rc.max_depth, Some(3));
+    assert!(srx_tui::daemon::parse_run_create_slash_args("").is_err());
     for cmd in [
+        "/run-create",
         "/task-update",
         "/worker-start",
+        "/worker-list",
         "/inbox-send",
         "/import-orca",
     ] {
