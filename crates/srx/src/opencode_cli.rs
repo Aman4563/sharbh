@@ -1650,7 +1650,7 @@ pub fn run_skill(action: SkillAction) -> Result<(), String> {
 const BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
     (
         "orchestration",
-        "# Sharbh Orchestration\n\nRun: `srx run create <name> --max-depth 4`\nTask: `srx task create --run <run> --title <title> --spec <spec>`\nDispatch: `srx worker start --run <run> --task <task> --worktree <wt> --on local --inject \"<prompt>\"`\nSettle: `srx worker done --task <task> --dispatch <dispatch> --outcome completed`\nMailbox: `srx inbox send|check|ask --run <run> --from <me> --to <target> ...`\n",
+        "# Sharbh Orchestration\n\nRun: `srx run create <name> --max-depth 4`, `srx run list`, `srx run update <id> active|stopped|completed`\nTask: `srx task create --run <run> --title <title> --spec <spec>`, `srx task update <id> <status>`, `srx task list --run <run>`\nDispatch: `srx worker start --run <run> --task <task> --worktree <wt> --on local --inject \"<prompt>\"` (blocked if run is not active, task is pending on `depends_on`, or task has an open gate)\nList: `srx worker list --run <run> [--json]`\nSettle: `srx worker done --task <task> --dispatch <dispatch> --outcome completed`\nMailbox: `srx inbox send|check|ask --run <run> --from <me> --to <target> ...`\n",
     ),
     (
         "worktrees",
@@ -1662,7 +1662,7 @@ const BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
     ),
     (
         "gates",
-        "# Sharbh Decision Gates\n\nCreate: `srx gate create --run <run> --question \"<q>\" --option yes --option no`\nResolve (first-wins): `srx gate resolve <id> --actor <actor> --decision yes`\nList: `srx gate list --run <run>`\n",
+        "# Sharbh Decision Gates\n\nCreate: `srx gate create --run <run> [--task <task>] --question \"<q>\" --option yes --option no` (open task-scoped gates block `srx worker start` until resolved)\nResolve (first-wins): `srx gate resolve <id> --actor <actor> --decision yes`\nList: `srx gate list --run <run>`\n",
     ),
     (
         "pairing",

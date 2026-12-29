@@ -5335,7 +5335,7 @@ const MAX_TUI_SKILL_BYTES: u64 = 64 * 1024;
 pub const TUI_BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
     (
         "orchestration",
-        "Use `srx worker start <run> <task> <agent> [--on <server>] [--inject <prompt>]` and `srx inbox ask` with `@all`, `@idle`, or `@worktree:<id>`.",
+        "Use `srx worker start <run> <task> <agent> [--on <server>] [--inject <prompt>]`, `srx worker list --run <run>`, and `srx inbox ask` (`@all`, `@idle`, `@worktree:<id>`). TUI slash commands: `/run-create`, `/runs`, `/run-update`, `/task-create`, `/task-update`, `/tasks`, `/worker-start`, `/worker-list`, `/worker-done`.",
     ),
     (
         "worktrees",
@@ -5347,7 +5347,7 @@ pub const TUI_BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
     ),
     (
         "gates",
-        "Create and resolve decision gates via `/gates <run_id>` and `/gate-resolve <gate_id> <decision>`.",
+        "Create, list, and resolve decision gates via `/gate-create <run_id> <question>`, `/gates <run_id>`, and `/gate-resolve <gate_id> <decision>`. Open task-scoped gates block worker dispatch until resolved.",
     ),
     (
         "pairing",

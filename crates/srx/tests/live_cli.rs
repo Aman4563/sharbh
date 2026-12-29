@@ -1287,7 +1287,9 @@ mod unix_cli_tests {
             "skills get failed: {}",
             String::from_utf8_lossy(&sk_out.stderr)
         );
-        assert!(String::from_utf8_lossy(&sk_out.stdout).contains("srx worker start"));
+        let sk_stdout = String::from_utf8_lossy(&sk_out.stdout);
+        assert!(sk_stdout.contains("srx worker start"), "{sk_stdout}");
+        assert!(sk_stdout.contains("srx worker list"), "{sk_stdout}");
 
         // 10. Passive `srx import orca --write` writes 0600 file and drops unsafe keys.
         let orca_path = work_dir.join("orca.yaml");

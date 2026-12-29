@@ -1243,16 +1243,22 @@ impl OrchestrationStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(store_err)?;
-        let max_depth: u32 = tx
+        let (max_depth_i64, run_status): (i64, String) = tx
             .query_row(
-                "SELECT max_depth FROM runs WHERE id = ?1",
+                "SELECT max_depth, status FROM runs WHERE id = ?1",
                 params![req.run_id],
-                |r| r.get::<_, i64>(0),
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()
             .map_err(store_err)?
-            .ok_or_else(|| DaemonError::BadRequest(format!("run not found: {}", req.run_id)))?
-            .max(1) as u32;
+            .ok_or_else(|| DaemonError::BadRequest(format!("run not found: {}", req.run_id)))?;
+        if run_status != "active" {
+            return Err(DaemonError::BadRequest(format!(
+                "run {} is {run_status} and cannot dispatch workers",
+                req.run_id
+            )));
+        }
+        let max_depth = max_depth_i64.max(1) as u32;
         let next_depth = req.parent_depth.saturating_add(1);
         if next_depth > max_depth {
             return Err(DaemonError::BadRequest(format!(
@@ -1276,6 +1282,26 @@ impl OrchestrationStore {
         if task_status == "completed" {
             return Err(DaemonError::BadRequest(format!(
                 "task {} is already completed",
+                req.task_id
+            )));
+        }
+        if task_status == "pending" {
+            return Err(DaemonError::BadRequest(format!(
+                "task {} has unresolved dependencies (status=pending)",
+                req.task_id
+            )));
+        }
+        let open_gate_id: Option<String> = tx
+            .query_row(
+                "SELECT id FROM gates WHERE run_id = ?1 AND task_id = ?2 AND status = 'open' LIMIT 1",
+                params![req.run_id, req.task_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(store_err)?;
+        if let Some(gate_id) = open_gate_id {
+            return Err(DaemonError::BadRequest(format!(
+                "task {} is blocked by open decision gate {gate_id}",
                 req.task_id
             )));
         }
@@ -4869,6 +4895,177 @@ mod tests {
                 })
                 .is_ok()
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn worker_start_enforces_active_run_dag_dependencies_and_open_gates() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-ws-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let store = OrchestrationStore::open(&dir, dir.clone())
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+
+        let r1 = store
+            .run_create(&RunCreateReq {
+                name: "r1".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run r1: {e}"));
+        let t1 = store
+            .task_create(&TaskCreateReq {
+                run_id: r1.id.clone(),
+                title: "t1".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task t1: {e}"));
+        let t2 = store
+            .task_create(&TaskCreateReq {
+                run_id: r1.id.clone(),
+                title: "t2".to_owned(),
+                spec: String::new(),
+                depends_on: vec![t1.id.clone()],
+            })
+            .unwrap_or_else(|e| panic!("task t2: {e}"));
+        assert_eq!(t2.status, OrchTaskStatus::Pending);
+
+        // 1. Pending task with unresolved depends_on is rejected.
+        let pending_err = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: r1.id.clone(),
+                    task_id: t2.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .err()
+            .unwrap_or_else(|| panic!("expected pending task rejection"));
+        assert!(
+            matches!(&pending_err, DaemonError::BadRequest(msg) if msg.contains("pending")),
+            "unexpected pending error: {pending_err:?}"
+        );
+
+        // 2. Open task-scoped gate blocks worker_start until resolved.
+        let gate = store
+            .gate_create(&GateCreateReq {
+                run_id: r1.id.clone(),
+                task_id: Some(t1.id.clone()),
+                question: "approve t1?".to_owned(),
+                options: vec!["approve".to_owned()],
+            })
+            .unwrap_or_else(|e| panic!("gate_create: {e}"));
+        let gate_err = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: r1.id.clone(),
+                    task_id: t1.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .err()
+            .unwrap_or_else(|| panic!("expected open gate rejection"));
+        assert!(
+            matches!(&gate_err, DaemonError::BadRequest(msg) if msg.contains("open decision gate")),
+            "unexpected gate error: {gate_err:?}"
+        );
+
+        store
+            .gate_resolve(&GateResolveReq {
+                gate_id: gate.id,
+                actor: "op".to_owned(),
+                decision: "approve".to_owned(),
+                note: None,
+            })
+            .unwrap_or_else(|e| panic!("gate_resolve: {e}"));
+        let d1 = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: r1.id.clone(),
+                    task_id: t1.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start t1 after resolve: {e}"));
+
+        // 3. Completing t1 promotes t2 to Ready; stopping r1 blocks dispatch until reactivated.
+        store
+            .worker_done(&WorkerDoneReq {
+                task_id: t1.id,
+                dispatch_id: d1.dispatch_id,
+                outcome: OrchTaskStatus::Completed,
+                summary: "done".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("worker_done t1: {e}"));
+        store
+            .run_update(&RunUpdateReq {
+                run_id: r1.id.clone(),
+                status: "stopped".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("run_update stopped: {e}"));
+        let stopped_err = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: r1.id.clone(),
+                    task_id: t2.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .err()
+            .unwrap_or_else(|| panic!("expected stopped run rejection"));
+        assert!(
+            matches!(&stopped_err, DaemonError::BadRequest(msg) if msg.contains("stopped")),
+            "unexpected stopped error: {stopped_err:?}"
+        );
+
+        store
+            .run_update(&RunUpdateReq {
+                run_id: r1.id.clone(),
+                status: "active".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("run_update active: {e}"));
+        let d2 = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: r1.id,
+                    task_id: t2.id,
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start t2 after reactivate: {e}"));
+        assert_eq!(d2.status, "dispatched");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

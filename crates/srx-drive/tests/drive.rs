@@ -1710,6 +1710,12 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
         .unwrap_or_else(|e| panic!("resolve_tui_skill_topic: {e}"));
     assert_eq!(src, "builtin");
     assert!(body.contains("srx worker start"));
+    assert!(body.contains("/worker-list"));
+    assert!(body.contains("/run-update"));
+    let (gate_src, gate_body) = srx_tui::daemon::resolve_tui_skill_topic("gates", None)
+        .unwrap_or_else(|e| panic!("resolve_tui_skill_topic gates: {e}"));
+    assert_eq!(gate_src, "builtin");
+    assert!(gate_body.contains("/gate-create"));
     assert!(srx_tui::daemon::resolve_tui_skill_topic("../etc/passwd", None).is_err());
     let inbox_ro = srx_tui::daemon::parse_inbox_check_slash_args("r1 @all")
         .unwrap_or_else(|e| panic!("parse_inbox_check_slash_args ro: {e}"));

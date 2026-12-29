@@ -179,6 +179,57 @@ mod unix_tests {
                 serde_json::from_slice(&task_b_bytes).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(task_b.status, OrchTaskStatus::Pending);
 
+            // Completed run blocks worker dispatch until reactivated; pending task_b is also blocked.
+            assert!(
+                client
+                    .call_raw(
+                        CMD_WORKER_START,
+                        serde_json::to_vec(&WorkerStartReq {
+                            run_id: run.id.clone(),
+                            task_id: task_a.id.clone(),
+                            worktree_id: None,
+                            agent: "claude".to_owned(),
+                            command: vec![],
+                            parent_depth: 0,
+                            target_server: None,
+                            inject_prompt: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .is_err()
+            );
+            let reactivated_bytes = client
+                .call_raw(
+                    CMD_RUN_UPDATE,
+                    serde_json::to_vec(&RunUpdateReq {
+                        run_id: run.id.clone(),
+                        status: "active".to_owned(),
+                    })
+                    .unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("run_update active: {e}"));
+            let reactivated: RunRecord =
+                serde_json::from_slice(&reactivated_bytes).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(reactivated.status, "active");
+            assert!(
+                client
+                    .call_raw(
+                        CMD_WORKER_START,
+                        serde_json::to_vec(&WorkerStartReq {
+                            run_id: run.id.clone(),
+                            task_id: task_b.id.clone(),
+                            worktree_id: None,
+                            agent: "claude".to_owned(),
+                            command: vec![],
+                            parent_depth: 0,
+                            target_server: None,
+                            inject_prompt: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .is_err()
+            );
+
             // Depth cap enforced.
             assert!(
                 client
