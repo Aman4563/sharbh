@@ -46,6 +46,34 @@ fn collect_tree(dir: &Path, base: &Path, out: &mut Vec<(String, Vec<u8>)>) {
     }
 }
 
+fn hashed_css_path(out_dir: &Path, stem: &str) -> PathBuf {
+    let assets_dir = out_dir.join("assets");
+    let prefix = format!("{stem}.");
+    assert!(
+        !assets_dir.join(format!("{stem}.css")).exists(),
+        "unhashed assets/{stem}.css must not be emitted"
+    );
+    let matches: Vec<PathBuf> = fs::read_dir(&assets_dir)
+        .unwrap_or_else(|e| panic!("read assets dir failed: {e}"))
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    n.starts_with(&prefix)
+                        && srx_site::theme::unhashed_css_key(n).as_deref()
+                            == Some(&format!("{stem}.css"))
+                })
+        })
+        .collect();
+    assert_eq!(
+        matches.len(),
+        1,
+        "expected exactly 1 hashed assets/{stem}.<sha12>.css, found {matches:?}"
+    );
+    matches[0].clone()
+}
+
 #[test]
 fn live_repo_dual_target_check_passes() {
     let root = repo_root();
@@ -74,6 +102,34 @@ fn live_repo_dual_target_check_passes() {
         assert_eq!(m.subtrack_count, 20);
         assert_eq!(m.scenario_round_count, 50);
         assert_eq!(m.dossier_count, m.ledger_source_count);
+        assert_eq!(
+            m.nx_css_sha256,
+            srx_research::sha256::sha256_hex(srx_site::theme::NX_CSS.as_bytes())
+        );
+        assert_eq!(m.tier1_js_bytes, srx_site::theme::PREFS_JS.len() as u64);
+        assert!(!m.css_assets.is_empty());
+        let mut sorted = m.css_assets.iter().map(|e| &e.path).collect::<Vec<_>>();
+        sorted.sort();
+        let actual = m.css_assets.iter().map(|e| &e.path).collect::<Vec<_>>();
+        assert_eq!(actual, sorted, "css_assets must be sorted by path");
+        let json = m.to_json_string();
+        assert!(json.contains("\"schema_version\": 2"));
+        assert!(json.contains(&format!("\"nx_css_sha256\": \"{}\"", m.nx_css_sha256)));
+        assert!(json.contains(&format!("\"tier1_js_bytes\": {}", m.tier1_js_bytes)));
+        assert!(json.contains("\"css_assets\": ["));
+        assert!(
+            m.css_assets.iter().any(|e| {
+                e.path.starts_with("assets/site.")
+                    && e.path.ends_with(".css")
+                    && e.path != "assets/site.css"
+                    && e.sha256.len() == 64
+                    && e.raw_bytes > 0
+                    && e.gzip_bytes > 0
+                    && e.gzip_bytes <= srx_site::verify::SITE_CSS_GZIP_HARD_CAP as u64
+            }),
+            "expected hashed site.<sha12>.css in css_assets: {:?}",
+            m.css_assets
+        );
     }
 }
 
@@ -474,7 +530,13 @@ fn gh_pages_404_uses_rooted_base_path_assets() {
 
     let html =
         fs::read_to_string(out.join("404.html")).unwrap_or_else(|e| panic!("read 404 failed: {e}"));
-    assert!(html.contains("/sharbh/assets/site.css?v="));
+    let site_css_file = hashed_css_path(&out, "site");
+    let site_css_name = site_css_file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    assert!(html.contains(&format!("/sharbh/assets/{site_css_name}\"")));
+    assert!(!html.contains(&format!("{site_css_name}?v=")));
     assert!(out.join(".nojekyll").is_file());
     assert!(out.join("llms.txt").is_file());
 
@@ -519,7 +581,7 @@ fn drill_score_banner_follows_round_cards_in_dom() {
     assert!(html.contains("<span class=\"nowrap\">0 B JS</span>"));
     assert!(html.contains("<span class=\"nowrap\">0 B WASM</span>"));
 
-    let css = fs::read_to_string(out.join("assets/site.css"))
+    let css = fs::read_to_string(hashed_css_path(&out, "site"))
         .unwrap_or_else(|e| panic!("read site.css failed: {e}"));
     assert!(css.contains("order:-1"));
     assert!(css.contains(".nowrap"));
@@ -690,9 +752,9 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     })
     .unwrap_or_else(|e| panic!("gh-pages build failed: {e}"));
 
-    let css = fs::read_to_string(web_out.join("assets/site.css"))
+    let css = fs::read_to_string(hashed_css_path(&web_out, "site"))
         .unwrap_or_else(|e| panic!("read site.css failed: {e}"));
-    let studio_css = fs::read_to_string(web_out.join("assets/studio.css"))
+    let studio_css = fs::read_to_string(hashed_css_path(&web_out, "studio"))
         .unwrap_or_else(|e| panic!("read studio.css failed: {e}"));
     for needle in [
         "@view-transition",
@@ -873,7 +935,13 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     assert!(redirects.contains("/investors/* https://tantrh.com/investors/ 301"));
     let web_brand = fs::read_to_string(web_out.join("brand/index.html"))
         .unwrap_or_else(|e| panic!("read web brand failed: {e}"));
-    assert!(web_brand.contains("studio.css?v="));
+    let studio_css_file = hashed_css_path(&web_out, "studio");
+    let studio_css_name = studio_css_file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    assert!(web_brand.contains(&format!("/assets/{studio_css_name}\"")));
+    assert!(!web_brand.contains(&format!("{studio_css_name}?v=")));
     for needle in [
         "id=\"fam-sharbh\" checked",
         "id=\"fam-shulni\"",
@@ -2141,7 +2209,7 @@ fn dual_targets_surface_wallpapers_appropriately() {
     assert!(web_brand.contains("social-preview.png"));
     assert!(web_brand.contains("wp-stage"));
     assert!(web_brand.contains("id=\"origin\""));
-    let web_css = fs::read_to_string(web_out.join("assets/site.css"))
+    let web_css = fs::read_to_string(hashed_css_path(&web_out, "site"))
         .unwrap_or_else(|e| panic!("read website assets/site.css failed: {e}"));
     assert!(web_css.contains("@keyframes brand-marquee"));
     assert!(web_brand.contains("/assets/wallpapers/desktop-trinity-2560x1440.jpg"));
@@ -3359,7 +3427,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
             .is_ok()
         );
     }
-    let web_css = fs::read_to_string(web_out.join("assets/site.css"))
+    let web_css = fs::read_to_string(hashed_css_path(&web_out, "site"))
         .unwrap_or_else(|e| panic!("read site.css: {e}"));
     assert!(web_css.contains("grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)"));
     for band in 1..=5 {
@@ -4038,7 +4106,7 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
         .unwrap_or_else(|e| panic!("{name} build failed: {e}"));
         let home = fs::read_to_string(out.join("index.html"))
             .unwrap_or_else(|e| panic!("read {name} index: {e}"));
-        let css = fs::read_to_string(out.join("assets/site.css"))
+        let css = fs::read_to_string(hashed_css_path(&out, "site"))
             .unwrap_or_else(|e| panic!("read {name} site.css: {e}"));
         for cls in [
             "nx-stepper",
@@ -4783,8 +4851,9 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
         assert!(fonts_html.contains("fl-lig"));
         assert!(fonts_html.contains("23 deterministic slices"));
 
-        let site_css = fs::read_to_string(out.join("assets/site.css"))
-            .unwrap_or_else(|e| panic!("read site.css: {e}"));
+        let site_css_path = hashed_css_path(&out, "site");
+        let site_css =
+            fs::read_to_string(&site_css_path).unwrap_or_else(|e| panic!("read site.css: {e}"));
         assert!(site_css.contains("@font-face"));
         assert!(site_css.contains("#fl-st-med:checked ~ .font-lab-stage"));
         assert!(site_css.contains(".font-w500"));
@@ -4809,7 +4878,7 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
         }
         // Broken CSS url() must fail verify_site.
         let bad_css = format!("{site_css}\n@font-face {{ src: url('./fonts/missing.woff'); }}\n");
-        fs::write(out.join("assets/site.css"), bad_css).unwrap_or_default();
+        fs::write(&site_css_path, bad_css).unwrap_or_default();
         assert!(
             srx_site::verify::verify_site(&root, &out, target, BuildMode::Slim, base_path, false,)
                 .is_err()
@@ -6185,7 +6254,7 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
             .is_ok()
         );
         assert!(home.contains("type=\"application/ld+json\""));
-        let css = fs::read_to_string(out.join("assets/site.css"))
+        let css = fs::read_to_string(hashed_css_path(&out, "site"))
             .unwrap_or_else(|e| panic!("{label} read site.css: {e}"));
         assert!(css.contains(":root:has(#density-compact:checked)"));
         assert!(css.contains(":root:has(#density-comfortable:checked)"));

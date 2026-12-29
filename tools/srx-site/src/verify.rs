@@ -40,6 +40,7 @@ pub struct VerifyStats {
     pub flagship_js_file_count: usize,
     pub flagship_wasm_file_count: usize,
     pub tools_page_gzip_bytes: usize,
+    pub tier1_js_bytes: u64,
     pub total_bytes: u64,
     pub broken_link_count: usize,
 }
@@ -163,6 +164,7 @@ pub fn verify_site_all(
         )));
     }
     let prefs_bytes = fs::read(out_dir.join(crate::theme::PREFS_JS_REL))?;
+    let tier1_js_bytes = prefs_bytes.len() as u64;
     let prefs_gz = deterministic_gzip_len(&prefs_bytes)?;
     if prefs_gz > PREFS_JS_GZIP_HARD_CAP {
         return Err(SiteError::BudgetExceeded(format!(
@@ -443,38 +445,44 @@ pub fn verify_site_all(
         }
     }
 
-    // Fail on duplicate @keyframes declarations in emitted CSS.
-    for css_name in [
-        "assets/site.css",
-        "assets/themes.css",
-        "assets/studio.css",
-        "assets/pitch.css",
-        "assets/arcade.css",
-        "assets/flagship.css",
-    ] {
-        let css_path = out_dir.join(css_name);
-        if css_path.is_file() {
-            let css = fs::read_to_string(&css_path)?;
-            check_duplicate_keyframes(&css_path, &css)?;
-            if css_name == "assets/site.css"
-                || css_name == "assets/themes.css"
-                || css_name == "assets/studio.css"
-            {
-                check_css_urls(out_dir, &css_path, &css)?;
+    // Fail on duplicate @keyframes declarations across all emitted top-level CSS,
+    // verify CSS url(...) references, and enforce per-file gzip budgets.
+    let assets_dir = out_dir.join("assets");
+    if assets_dir.is_dir() {
+        let mut css_entries: Vec<_> = fs::read_dir(&assets_dir)?.filter_map(Result::ok).collect();
+        css_entries.sort_by_key(|e| e.file_name());
+        let mut seen_keyframes: HashSet<String> = HashSet::new();
+        for entry in css_entries {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
             }
-            if css_name == "assets/site.css" {
+            let css_path = entry.path();
+            let Some(file_name) = css_path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !file_name.ends_with(".css") {
+                continue;
+            }
+            let css = fs::read_to_string(&css_path)?;
+            check_duplicate_keyframes_into(&css_path, &css, &mut seen_keyframes)?;
+            check_css_urls(out_dir, &css_path, &css)?;
+            let stem = crate::theme::css_logical_stem(file_name);
+            if stem == "site" {
                 let gz_len = deterministic_gzip_len(css.as_bytes())?;
                 if gz_len > SITE_CSS_GZIP_HARD_CAP {
                     return Err(SiteError::BudgetExceeded(format!(
-                        "{css_name} gzip size {gz_len} B exceeds {SITE_CSS_GZIP_HARD_CAP} B cap."
+                        "assets/{file_name} gzip size {gz_len} B exceeds {SITE_CSS_GZIP_HARD_CAP} B cap."
                     )));
                 }
             }
-            if css_name == "assets/flagship.css" {
+            if stem == "flagship" {
                 let gz_len = deterministic_gzip_len(css.as_bytes())?;
                 if gz_len > FLAGSHIP_CSS_GZIP_HARD_CAP {
                     return Err(SiteError::BudgetExceeded(format!(
-                        "{css_name} gzip size {gz_len} B exceeds {FLAGSHIP_CSS_GZIP_HARD_CAP} B cap."
+                        "assets/{file_name} gzip size {gz_len} B exceeds {FLAGSHIP_CSS_GZIP_HARD_CAP} B cap."
                     )));
                 }
             }
@@ -809,6 +817,7 @@ pub fn verify_site_all(
         flagship_js_file_count: flagship_js_rels.len(),
         flagship_wasm_file_count: flagship_wasm_rels.len(),
         tools_page_gzip_bytes: tools_gzip,
+        tier1_js_bytes,
         total_bytes,
         broken_link_count: broken,
     })
@@ -2308,8 +2317,11 @@ fn strip_style_and_svg(html: &str) -> String {
     out
 }
 
-fn check_duplicate_keyframes(path: &Path, css: &str) -> Result<(), SiteError> {
-    let mut seen: HashSet<String> = HashSet::new();
+fn check_duplicate_keyframes_into(
+    path: &Path,
+    css: &str,
+    seen: &mut HashSet<String>,
+) -> Result<(), SiteError> {
     let mut rest = css;
     while let Some(pos) = rest.find("@keyframes ") {
         let after = &rest[pos + 11..];
@@ -3420,5 +3432,43 @@ mod tests {
                 "must reject: {bad}"
             );
         }
+    }
+
+    #[test]
+    fn duplicate_keyframes_check_spans_multiple_css_files() {
+        let mut seen = std::collections::HashSet::new();
+        assert!(
+            super::check_duplicate_keyframes_into(
+                Path::new("assets/site.0123456789ab.css"),
+                "@keyframes pulse { from { opacity: 0; } to { opacity: 1; } }",
+                &mut seen
+            )
+            .is_ok()
+        );
+        assert!(
+            super::check_duplicate_keyframes_into(
+                Path::new("assets/themes.abcdef012345.css"),
+                "@keyframes spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }",
+                &mut seen
+            )
+            .is_ok()
+        );
+        assert!(
+            super::check_duplicate_keyframes_into(
+                Path::new("assets/studio.fedcba987654.css"),
+                "@keyframes pulse { from { opacity: 1; } to { opacity: 0; } }",
+                &mut seen
+            )
+            .is_err()
+        );
+        assert_eq!(
+            crate::theme::css_logical_stem("site.0123456789ab.css"),
+            "site"
+        );
+        assert_eq!(crate::theme::css_logical_stem("site.css"), "site");
+        assert_eq!(
+            crate::theme::css_logical_stem("flagship.abcdef012345.css"),
+            "flagship"
+        );
     }
 }

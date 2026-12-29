@@ -182,6 +182,7 @@ pub struct UrlResolver {
     pub origin: String,
     pub base_path: String,
     pub asset_versions: BTreeMap<String, String>,
+    pub css_files: BTreeMap<String, String>,
     pub arcade_integrity: Option<ArcadeIntegrity>,
     pub replay_sri: Option<String>,
     pub island_assets: Option<IslandAssets>,
@@ -201,6 +202,7 @@ impl UrlResolver {
             origin: clean_origin,
             base_path: clean_base,
             asset_versions: BTreeMap::new(),
+            css_files: BTreeMap::new(),
             arcade_integrity: None,
             replay_sri: None,
             island_assets: None,
@@ -215,6 +217,11 @@ impl UrlResolver {
 
     pub fn with_asset_versions(mut self, versions: BTreeMap<String, String>) -> Self {
         self.asset_versions = versions;
+        self
+    }
+
+    pub fn with_css_files(mut self, css_files: BTreeMap<String, String>) -> Self {
+        self.css_files = css_files;
         self
     }
 
@@ -255,6 +262,9 @@ impl UrlResolver {
 
     pub fn asset(&self, rel: &str) -> String {
         let clean = rel.trim_start_matches('/');
+        if let Some(hashed) = self.css_files.get(clean) {
+            return self.href(&format!("/assets/{hashed}"));
+        }
         let base = self.href(&format!("/assets/{clean}"));
         match self.asset_versions.get(clean) {
             Some(ver) => format!("{base}?v={ver}"),

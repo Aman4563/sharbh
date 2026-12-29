@@ -4,6 +4,14 @@ use std::env;
 use std::fs;
 use std::path::Path;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CssAssetEntry {
+    pub path: String,
+    pub raw_bytes: u64,
+    pub gzip_bytes: u64,
+    pub sha256: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct BuildManifest {
     pub target: String,
@@ -37,6 +45,9 @@ pub struct BuildManifest {
     pub cli_commands: usize,
     pub diagnostics: usize,
     pub total_bytes: u64,
+    pub nx_css_sha256: String,
+    pub tier1_js_bytes: u64,
+    pub css_assets: Vec<CssAssetEntry>,
     pub release_manifest_sha256: Option<String>,
     pub bench_receipt_sha256: Option<String>,
     pub attack_proof_sha256: Option<String>,
@@ -46,7 +57,7 @@ pub struct BuildManifest {
 impl BuildManifest {
     pub fn to_json_string(&self) -> String {
         let mut obj = JsonValue::empty_object();
-        obj.set("schema_version", JsonValue::Int(1));
+        obj.set("schema_version", JsonValue::Int(2));
         obj.set("pillar", JsonValue::String("sharbh".to_owned()));
         obj.set("license", JsonValue::String("Apache-2.0".to_owned()));
         obj.set("maturity", JsonValue::String(self.maturity.clone()));
@@ -143,6 +154,25 @@ impl BuildManifest {
         obj.set("cli_commands", JsonValue::Int(self.cli_commands as i64));
         obj.set("diagnostics", JsonValue::Int(self.diagnostics as i64));
         obj.set("total_bytes", JsonValue::Int(self.total_bytes as i64));
+        obj.set(
+            "nx_css_sha256",
+            JsonValue::String(self.nx_css_sha256.clone()),
+        );
+        obj.set("tier1_js_bytes", JsonValue::Int(self.tier1_js_bytes as i64));
+        let mut sorted_css: Vec<&CssAssetEntry> = self.css_assets.iter().collect();
+        sorted_css.sort_by(|a, b| a.path.cmp(&b.path));
+        let css_arr = sorted_css
+            .into_iter()
+            .map(|entry| {
+                let mut item = JsonValue::empty_object();
+                item.set("path", JsonValue::String(entry.path.clone()));
+                item.set("raw_bytes", JsonValue::Int(entry.raw_bytes as i64));
+                item.set("gzip_bytes", JsonValue::Int(entry.gzip_bytes as i64));
+                item.set("sha256", JsonValue::String(entry.sha256.clone()));
+                item
+            })
+            .collect();
+        obj.set("css_assets", JsonValue::Array(css_arr));
         obj.set(
             "release_manifest_sha256",
             JsonValue::opt_string(self.release_manifest_sha256.as_deref()),

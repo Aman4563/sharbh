@@ -39,9 +39,10 @@ use crate::cli::{BuildOptions, CheckOptions};
 use crate::error::SiteError;
 use crate::ingest::{SUBTRACK_DEFS, ingest_repo};
 use crate::learn::validate_tracks_and_scenarios;
-use crate::manifest::{BuildManifest, resolve_git_sha};
+use crate::manifest::{BuildManifest, CssAssetEntry, resolve_git_sha};
 use crate::routes::{UrlResolver, emit_site};
-use crate::theme::{prune_unreferenced_brand_assets, write_theme_and_assets};
+use crate::theme::{prune_unreferenced_brand_assets, sha256_hex12, write_theme_and_assets};
+use srx_research::sha256::sha256_hex;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -488,9 +489,12 @@ pub fn build_site_with_replay(
     } else {
         None
     };
-    let asset_versions = compute_asset_versions(&opts.out.join("assets"))?;
+    let assets_dir = opts.out.join("assets");
+    let asset_versions = compute_asset_versions(&assets_dir)?;
+    let (css_files, css_assets) = collect_css_assets(&assets_dir)?;
     let resolver = UrlResolver::new(&opts.origin, &opts.base_path)
         .with_asset_versions(asset_versions)
+        .with_css_files(css_files)
         .with_arcade_integrity(arcade_integrity.clone())
         .with_replay_sri(replay_sri.clone())
         .with_island_assets(island_assets.clone())
@@ -561,6 +565,9 @@ pub fn build_site_with_replay(
         cli_commands: data.ref_facts.cmds.len(),
         diagnostics: data.ref_facts.diags.len(),
         total_bytes: stats.total_bytes,
+        nx_css_sha256: sha256_hex(crate::theme::NX_CSS.as_bytes()),
+        tier1_js_bytes: stats.tier1_js_bytes,
+        css_assets,
         release_manifest_sha256: data.release_manifest.map(|m| m.manifest_sha256),
         bench_receipt_sha256: data.bench_receipt.map(|r| r.receipt_sha256),
         attack_proof_sha256: data.attack_proof.map(|r| r.receipt_sha256),
@@ -601,15 +608,51 @@ fn collect_asset_hashes(
         {
             let key = rel.to_string_lossy().replace('\\', "/");
             let bytes = read_regular_bytes_capped(&path, MAX_SITE_BINARY_FILE_BYTES)?;
-            let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-            for byte in bytes {
-                hash ^= u64::from(byte);
-                hash = hash.wrapping_mul(0x0100_0000_01b3);
-            }
-            out.insert(key, format!("{hash:016x}")[..12].to_owned());
+            out.insert(key, sha256_hex12(&bytes));
         }
     }
     Ok(())
+}
+
+fn collect_css_assets(
+    assets_dir: &Path,
+) -> Result<(BTreeMap<String, String>, Vec<CssAssetEntry>), SiteError> {
+    let mut css_files = BTreeMap::new();
+    let mut css_assets = Vec::new();
+    if !assets_dir.is_dir() {
+        return Ok((css_files, css_assets));
+    }
+    let mut entries: Vec<_> = fs::read_dir(assets_dir)?.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() || !ft.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.ends_with(".css") {
+            continue;
+        }
+        let bytes = read_regular_bytes_capped(&path, MAX_SITE_BINARY_FILE_BYTES)?;
+        let sha256 = sha256_hex(&bytes);
+        let gzip_bytes = crate::verify::deterministic_gzip_len(&bytes)? as u64;
+        if let Some(unhashed) = crate::theme::unhashed_css_key(name) {
+            css_files.insert(unhashed, name.to_owned());
+        }
+        css_assets.push(CssAssetEntry {
+            path: format!("assets/{name}"),
+            raw_bytes: bytes.len() as u64,
+            gzip_bytes,
+            sha256,
+        });
+    }
+    css_assets.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((css_files, css_assets))
 }
 
 pub fn check_site(opts: &CheckOptions) -> Result<CheckReport, SiteError> {
@@ -711,5 +754,61 @@ mod tests {
             elapsed < Duration::from_secs(5),
             "bounded command timeout took too long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn collect_css_assets_hashes_and_sorts_and_non_css_uses_sha256() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("srx-site-css-assets-{nanos}"));
+        let assets = dir.join("assets");
+        fs::create_dir_all(&assets).unwrap_or_else(|e| panic!("mkdir failed: {e}"));
+
+        let themes_bytes = b":root{color:#fff}\n";
+        let site_bytes = b"body{margin:0}\n";
+        let logo_bytes = b"<svg/>";
+        let themes_name = crate::theme::write_hashed_css(&assets, "themes", themes_bytes)
+            .unwrap_or_else(|e| panic!("write themes failed: {e}"));
+        let site_name = crate::theme::write_hashed_css(&assets, "site", site_bytes)
+            .unwrap_or_else(|e| panic!("write site failed: {e}"));
+        fs::write(assets.join("logo.svg"), logo_bytes)
+            .unwrap_or_else(|e| panic!("write logo failed: {e}"));
+
+        let asset_versions = compute_asset_versions(&assets)
+            .unwrap_or_else(|e| panic!("compute_asset_versions failed: {e}"));
+        assert_eq!(
+            asset_versions.get("logo.svg").map(String::as_str),
+            Some(sha256_hex12(logo_bytes).as_str())
+        );
+
+        let (css_files, css_assets) = collect_css_assets(&assets)
+            .unwrap_or_else(|e| panic!("collect_css_assets failed: {e}"));
+        assert_eq!(css_files.get("site.css"), Some(&site_name));
+        assert_eq!(css_files.get("themes.css"), Some(&themes_name));
+        assert_eq!(css_assets.len(), 2);
+        assert!(css_assets[0].path < css_assets[1].path);
+        assert_eq!(css_assets[0].path, format!("assets/{site_name}"));
+        assert_eq!(css_assets[0].raw_bytes, site_bytes.len() as u64);
+        assert_eq!(css_assets[0].sha256, sha256_hex(site_bytes));
+        assert_eq!(
+            css_assets[0].gzip_bytes,
+            crate::verify::deterministic_gzip_len(site_bytes)
+                .unwrap_or_else(|e| panic!("gzip failed: {e}")) as u64
+        );
+        assert_eq!(css_assets[1].path, format!("assets/{themes_name}"));
+        assert_eq!(css_assets[1].sha256, sha256_hex(themes_bytes));
+
+        let resolver = UrlResolver::new("https://sharbh.dev", "/")
+            .with_asset_versions(asset_versions)
+            .with_css_files(css_files);
+        assert_eq!(resolver.asset("site.css"), format!("/assets/{site_name}"));
+        assert_eq!(
+            resolver.asset("logo.svg"),
+            format!("/assets/logo.svg?v={}", sha256_hex12(logo_bytes))
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

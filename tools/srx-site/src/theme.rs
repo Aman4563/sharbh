@@ -489,7 +489,7 @@ pub fn stage_flagship_assets(
     ensure_non_symlink_dir(&dst_dir, "assets/flagship")?;
     write_site_file_nofollow(&dst_dir.join(&wasm_name), &wasm_bytes)?;
     write_site_file_nofollow(&dst_dir.join(&boot_name), &boot_bytes)?;
-    write_site_file_nofollow(&assets_dir.join("flagship.css"), FLAGSHIP_CSS.as_bytes())?;
+    write_hashed_css(&assets_dir, "flagship", FLAGSHIP_CSS.as_bytes())?;
     Ok(FlagshipAssets {
         wasm_rel: format!("flagship/{wasm_name}"),
         boot_rel: format!("flagship/{boot_name}"),
@@ -508,6 +508,47 @@ pub fn sha256_hex12(bytes: &[u8]) -> String {
         let _ = write!(&mut out, "{b:02x}");
     }
     out
+}
+
+/// Writes a top-level stylesheet as `<stem>.<sha12>.css` and returns the emitted filename.
+pub fn write_hashed_css(assets_dir: &Path, stem: &str, bytes: &[u8]) -> Result<String, SiteError> {
+    let hash12 = sha256_hex12(bytes);
+    let filename = format!("{stem}.{hash12}.css");
+    write_site_file_nofollow(&assets_dir.join(&filename), bytes)?;
+    Ok(filename)
+}
+
+/// If `filename` is `<stem>.<12-lowercase-hex>.css`, returns `<stem>.css`.
+pub fn unhashed_css_key(filename: &str) -> Option<String> {
+    let base = filename.strip_suffix(".css")?;
+    let (stem, hash) = base.rsplit_once('.')?;
+    if !stem.is_empty()
+        && hash.len() == 12
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        Some(format!("{stem}.css"))
+    } else {
+        None
+    }
+}
+
+/// Extracts the logical stem from either `<stem>.<sha12>.css` or `<stem>.css`.
+pub fn css_logical_stem(filename: &str) -> &str {
+    let Some(base) = filename.strip_suffix(".css") else {
+        return filename;
+    };
+    if let Some((stem, hash)) = base.rsplit_once('.')
+        && !stem.is_empty()
+        && hash.len() == 12
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return stem;
+    }
+    base
 }
 
 pub fn stage_island_assets(island_dir: &Path, out_dir: &Path) -> Result<IslandAssets, SiteError> {
@@ -725,12 +766,13 @@ pub fn write_theme_and_assets(
     studio_css.push_str(STUDIO_ROUTE_CSS);
     let compacted = strip_css_comments_and_blank_lines(&core_css);
     let studio_compacted = strip_css_comments_and_blank_lines(&studio_css);
-    fs::write(assets_dir.join("site.css"), compacted)?;
-    fs::write(assets_dir.join("themes.css"), emit_community_themes_css())?;
-    fs::write(assets_dir.join("studio.css"), studio_compacted)?;
+    let themes_css = emit_community_themes_css();
+    write_hashed_css(&assets_dir, "site", compacted.as_bytes())?;
+    write_hashed_css(&assets_dir, "themes", themes_css.as_bytes())?;
+    write_hashed_css(&assets_dir, "studio", studio_compacted.as_bytes())?;
     fs::write(assets_dir.join("prefs.js"), PREFS_JS)?;
     if target == SiteTarget::Website {
-        fs::write(assets_dir.join("pitch.css"), PITCH_CSS)?;
+        write_hashed_css(&assets_dir, "pitch", PITCH_CSS.as_bytes())?;
         let pitch_src = repo_root.join("pitch/assets");
         if pitch_src.is_dir() {
             let pitch_dst = assets_dir.join("pitch");
@@ -778,7 +820,7 @@ pub fn write_theme_and_assets(
         fs::create_dir_all(&arcade_dst)?;
         fs::write(arcade_dst.join("srx_arcade.wasm"), &wasm_bytes)?;
         fs::write(arcade_dst.join("boot.js"), &boot_bytes)?;
-        fs::write(assets_dir.join("arcade.css"), ARCADE_CSS)?;
+        write_hashed_css(&assets_dir, "arcade", ARCADE_CSS.as_bytes())?;
         arcade_integrity = Some(ArcadeIntegrity {
             boot_js_sri: sha256_sri(&boot_bytes),
             wasm_sri: sha256_sri(&wasm_bytes),
@@ -934,17 +976,21 @@ pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> 
     for p in html_files {
         scan_files.push((p, false));
     }
-    for css_name in [
-        "assets/site.css",
-        "assets/themes.css",
-        "assets/studio.css",
-        "assets/arcade.css",
-        "assets/flagship.css",
-        "assets/pitch.css",
-    ] {
-        let css_path = out_dir.join(css_name);
-        if css_path.is_file() {
-            scan_files.push((css_path, true));
+    let assets_dir = out_dir.join("assets");
+    if assets_dir.is_dir() {
+        let mut entries: Vec<_> = fs::read_dir(&assets_dir)?.filter_map(Result::ok).collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("css") {
+                scan_files.push((path, true));
+            }
         }
     }
 
