@@ -1824,9 +1824,19 @@ pub fn render_identity_detail_card_html(
 <dt>inspect</dt><dd><code>srx id status</code></dd>"
         )
     };
+    let presence = if effective.status.is_airgap_paused() {
+        srx_kit::PresenceStatus::Away
+    } else {
+        srx_kit::PresenceStatus::Online
+    };
+    let avatar_html = crate::widgets::render_avatar_badge_html(
+        "identity-avatar-badge",
+        &srx_kit::AvatarBadgeModel::new(1, srx_id, presence).with_subtitle(&badge),
+    );
     format!(
         "<div class=\"card card-spacer\" id=\"srx-identity-detail\" data-readonly=\"true\">\
 <h2>Sharbh Identity ({badge})</h2>\
+{avatar_html}\
 <dl class=\"kv\">\
 <dt>srx_id</dt><dd>{srx_id}</dd>\
 <dt>pqc_xwing</dt><dd>{pqc_state}</dd>\
@@ -2812,11 +2822,16 @@ pub fn render_pairing_page(
         )
     };
 
+    let pairing_pin_html = crate::widgets::render_pin_code_input_html(
+        "pairing-pin-input",
+        &srx_kit::PinCodeInputModel::new(1, "Pairing PIN", 6).with_masked(true),
+    );
     let body = format!(
         "<section class=\"hero-pair\">\
 <span class=\"badge badge-ok\">{ic_shield_ok}Zero-JS ADE &middot; Strict CSP</span>\
 <h1>Sharbh Web Console</h1>\
 <p>Inspect code, review diffs, orchestrate worktrees, and run live shell sessions from an origin-isolated browser workbench.</p>\
+{pairing_pin_html}\
 <div class=\"pills\">\
 <span class=\"badge\">COOP: same-origin</span>\
 <span class=\"badge\">COEP: require-corp</span>\
@@ -6433,6 +6448,26 @@ pub fn render_antigravity_workbench_html(
     );
     let ade_notifications_html =
         crate::widgets::render_notification_center_html("ade-notification-center", &ade_inbox, 4);
+    let ade_skeleton_html = crate::widgets::render_skeleton_placeholder_html(
+        "ade-subagents-skeleton",
+        &srx_kit::SkeletonPlaceholderModel::new(1, "Subagents", srx_kit::SkeletonVariant::Lines, 2)
+            .with_active(daemon.subagents.is_empty()),
+    );
+    let ade_drop_zone_html = crate::widgets::render_file_drop_zone_html(
+        "ade-file-drop-zone",
+        &srx_kit::FileDropZoneModel::new(1, "Attachments")
+            .with_allowed_extensions(["md", "txt", "rs", "yaml"])
+            .with_disabled(!is_operator),
+    );
+    let ade_markdown_html = crate::widgets::render_markdown_viewer_html(
+        "ade-workbench-markdown",
+        &srx_kit::MarkdownViewerModel::new(
+            1,
+            "Workbench Summary",
+            &format!("# Active Model\n- {ade_model}\n- preset: {ade_preset}"),
+        ),
+        3,
+    );
     let ade_drawer_html = crate::widgets::render_drawer_sheet_html(
         "ade-aux-drawer",
         &srx_kit::DrawerSheetModel::new(
@@ -6487,6 +6522,9 @@ pub fn render_antigravity_workbench_html(
 {ade_calendar_html}\
 {ade_schedule_time_html}\
 {ade_notifications_html}\
+{ade_skeleton_html}\
+{ade_drop_zone_html}\
+{ade_markdown_html}\
 {ade_kanban_html}\
 {ade_drawer_html}\
 {ade_quick_menu}\
@@ -11088,5 +11126,38 @@ mod issue_1291_ui_tests {
         assert!(hub.contains("data-widget-id=\"opencode-palette-hotkey\""));
         assert!(!hub.contains("<script"));
         assert!(!hub.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch9_presenters_zero_js() {
+        let mut status = srx_kit::IdentityStatusView::inactive();
+        status.active = true;
+        status.srx_id_short = Some("SRX-1234".to_owned());
+        status.device_count = 1;
+        let detail = IdentityDetailView {
+            status,
+            ..IdentityDetailView::inactive()
+        };
+        let id_html = render_identity_detail_card_html(EgressTier::AirgapLocal, false, &detail);
+        assert!(id_html.contains("data-widget-id=\"identity-avatar-badge\""));
+        assert!(!id_html.contains("<script"));
+        assert!(!id_html.contains("style="));
+        assert!(!id_html.contains("<form"));
+        assert!(!id_html.contains("<button"));
+
+        let pair_html = render_pairing_page(EgressTier::AirgapLocal, true, "deadbeef", None, 0);
+        assert!(pair_html.contains("data-widget-id=\"pairing-pin-input\""));
+        assert!(!pair_html.contains("<script"));
+        assert!(!pair_html.contains("style="));
+
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-subagents-skeleton\""));
+        assert!(ade.contains("data-widget-id=\"ade-file-drop-zone\""));
+        assert!(ade.contains("data-widget-id=\"ade-workbench-markdown\""));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
     }
 }
