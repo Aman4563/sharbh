@@ -292,38 +292,84 @@ impl DaemonRuntime {
         &self,
         req: &RoamPresenceSyncReq,
     ) -> Result<RoamPresenceSyncResp, DaemonError> {
+        let sid = req.session_id.trim();
+        if sid.is_empty() {
+            return Err(DaemonError::BadRequest(
+                "presence session_id must be non-empty".to_owned(),
+            ));
+        }
         let ts = now_ns();
-        let mut map = presence_registry()
-            .lock()
-            .map_err(|_| DaemonError::Store("presence lock poisoned".to_owned()))?;
-        let members = map.entry(req.session_id.clone()).or_default();
-        members.retain(|cur| ts.saturating_sub(cur.last_seen_ns) <= ROAM_PRESENCE_TTL_NS);
-        if let Some(m) = &req.member {
-            if m.last_seen_ns < 0 {
-                members.retain(|cur| cur.principal_id != m.principal_id);
+        let (snapshot, changed) = {
+            let mut map = presence_registry()
+                .lock()
+                .map_err(|_| DaemonError::Store("presence lock poisoned".to_owned()))?;
+            let Some(m) = &req.member else {
+                let out = if let Some(members) = map.get_mut(sid) {
+                    members.retain(|cur| ts.saturating_sub(cur.last_seen_ns) <= ROAM_PRESENCE_TTL_NS);
+                    let snap = members.clone();
+                    if members.is_empty() {
+                        map.remove(sid);
+                    }
+                    snap
+                } else {
+                    Vec::new()
+                };
+                return Ok(RoamPresenceSyncResp {
+                    session_id: sid.to_owned(),
+                    members: out,
+                });
+            };
+            let pid = m.principal_id.trim();
+            if pid.is_empty() {
+                return Err(DaemonError::BadRequest(
+                    "presence principal_id must be non-empty".to_owned(),
+                ));
+            }
+            map.retain(|_, v| {
+                v.retain(|cur| ts.saturating_sub(cur.last_seen_ns) <= ROAM_PRESENCE_TTL_NS);
+                !v.is_empty()
+            });
+            let snap = if m.last_seen_ns < 0 {
+                if let Some(members) = map.get_mut(sid) {
+                    members.retain(|cur| cur.principal_id != pid);
+                    let snap = members.clone();
+                    if members.is_empty() {
+                        map.remove(sid);
+                    }
+                    snap
+                } else {
+                    Vec::new()
+                }
             } else {
+                if !map.contains_key(sid) && map.len() >= 256 {
+                    return Err(DaemonError::BadRequest(
+                        "presence session capacity reached".to_owned(),
+                    ));
+                }
+                let members = map.entry(sid.to_owned()).or_default();
                 let mut next = m.clone();
+                next.principal_id = pid.to_owned();
                 let (clean_name, _) = scrub_roam_text(&next.display_name);
                 next.display_name = clean_name.chars().take(128).collect();
                 next.last_seen_ns = ts;
-                if let Some(slot) = members
-                    .iter_mut()
-                    .find(|cur| cur.principal_id == next.principal_id)
-                {
+                if let Some(slot) = members.iter_mut().find(|cur| cur.principal_id == pid) {
                     *slot = next;
                 } else if members.len() < 64 {
                     members.push(next);
                 }
-            }
+                members.clone()
+            };
+            (snap, true)
+        };
+        if changed {
             self.publish_daemon_event(
                 "roam.presence",
-                serde_json::json!({ "session_id": req.session_id, "count": members.len() })
-                    .to_string(),
+                serde_json::json!({ "session_id": sid, "count": snapshot.len() }).to_string(),
             );
         }
         Ok(RoamPresenceSyncResp {
-            session_id: req.session_id.clone(),
-            members: members.clone(),
+            session_id: sid.to_owned(),
+            members: snapshot,
         })
     }
 
@@ -548,15 +594,26 @@ impl DaemonRuntime {
                 "canvas place_id must be non-empty".to_owned(),
             ));
         }
-        if req.is_tv_kiosk && req.action != "list" {
+        let action = req.action.trim();
+        if !matches!(action, "list" | "undo" | "append" | "add") {
+            return Err(DaemonError::BadRequest(format!(
+                "Unknown canvas action '{action}'; expected list, append, add, or undo"
+            )));
+        }
+        if req.is_tv_kiosk && action != "list" {
             return Err(DaemonError::BadRequest(
                 "TV kiosk read-only surface cannot edit canvas".to_owned(),
+            ));
+        }
+        if action != "list" && req.author_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "canvas author_id must be non-empty".to_owned(),
             ));
         }
         let ts = now_ns();
         let ops = {
             let k = self.lock_roam_kernel()?;
-            match req.action.as_str() {
+            match action {
                 "undo" => {
                     k.undo_last_roam_canvas_op(&req.place_id, &req.author_id)
                         .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -585,10 +642,10 @@ impl DaemonRuntime {
             k.list_roam_canvas_ops(&req.place_id, MAX_ROAM_LIST_LIMIT)
                 .map_err(|e| DaemonError::Store(e.to_string()))?
         };
-        if matches!(req.action.as_str(), "undo" | "append" | "add") {
+        if matches!(action, "undo" | "append" | "add") {
             self.publish_daemon_event(
                 "roam.canvas",
-                serde_json::json!({ "place_id": req.place_id, "action": req.action }).to_string(),
+                serde_json::json!({ "place_id": req.place_id, "action": action }).to_string(),
             );
         }
         Ok(ops)
@@ -603,13 +660,24 @@ impl DaemonRuntime {
                 "TV kiosk read-only surface cannot trigger handoff".to_owned(),
             ));
         }
+        let sid = req.session_id.trim();
+        if sid.is_empty() {
+            return Err(DaemonError::BadRequest(
+                "handoff session_id must be non-empty".to_owned(),
+            ));
+        }
+        if req.summary.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "handoff summary must be non-empty".to_owned(),
+            ));
+        }
         let (scrubbed, redacted) = sanitize_roam_handoff(&req.summary)
             .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         let ts = now_ns();
         self.lock_roam_kernel()?
             .index_roam_message(
                 &format!("handoff-{}", Uuid::now_v7().simple()),
-                &req.session_id,
+                sid,
                 "global",
                 "handoff",
                 &scrubbed,
@@ -617,7 +685,7 @@ impl DaemonRuntime {
             )
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         Ok(RoamHandoffResetResp {
-            session_id: req.session_id.clone(),
+            session_id: sid.to_owned(),
             scrubbed_bytes: scrubbed.len(),
             secrets_redacted: redacted,
             prior_messages_preserved: true,
@@ -666,9 +734,11 @@ impl DaemonRuntime {
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
             return Ok(zero);
         }
-        if req.completed_mask != 0 || req.current_step != 0 || req.dismissed {
+        let masked = req.completed_mask & 0x0FFF;
+        if masked != 0 || req.current_step != 0 || req.dismissed {
             let mut next = req.clone();
             next.profile_id = profile.to_owned();
+            next.completed_mask = masked;
             next.current_step = next.current_step.min(11);
             next.reset = false;
             next.updated_ns = ts;
@@ -1316,13 +1386,22 @@ Roles progress from Viewer to Participant, Editor, and Admin. Invite links never
                 })
                 .or_else(|| {
                     list.plugins.iter().find(|p| {
-                        p.name == plugin_name && p.verdict != srx_proto::RoamPluginVerdict::Refused
+                        p.name == plugin_name
+                            && !matches!(
+                                p.verdict,
+                                srx_proto::RoamPluginVerdict::Refused
+                                    | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                            )
                     })
                 })
                 .or_else(|| list.plugins.iter().find(|p| p.name == plugin_name));
             if let Some(p) = found {
                 let raw_md = if !p.path.starts_with("builtin://")
-                    && p.verdict != srx_proto::RoamPluginVerdict::Refused
+                    && !matches!(
+                        p.verdict,
+                        srx_proto::RoamPluginVerdict::Refused
+                            | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                    )
                 {
                     let plugin_root = std::path::PathBuf::from(&p.path);
                     if !Self::is_non_symlink_dir(&plugin_root) {
@@ -1438,7 +1517,11 @@ Roles progress from Viewer to Participant, Editor, and Admin. Invite links never
                 state: state.clone(),
             });
             if !p.path.starts_with("builtin://")
-                && p.verdict != srx_proto::RoamPluginVerdict::Refused
+                && !matches!(
+                    p.verdict,
+                    srx_proto::RoamPluginVerdict::Refused
+                        | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                )
             {
                 let docs_dir = std::path::Path::new(&p.path).join("docs");
                 if Self::is_non_symlink_dir(&docs_dir)
@@ -2542,6 +2625,99 @@ mod roam_daemon_tests {
             ..RoamInboxRespondReq::default()
         })?;
         assert_eq!(approved.status, "submitted");
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn presence_canvas_handoff_and_onboarding_enforce_strict_guards()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("roam-wave26-guards")?;
+
+        let probe = "wave26-ro-probe";
+        let ro = rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
+            session_id: probe.to_owned(),
+            member: None,
+        })?;
+        assert!(ro.members.is_empty());
+        assert!(
+            !presence_registry()
+                .lock()
+                .map_err(|_| "presence lock poisoned")?
+                .contains_key(probe),
+            "read-only presence query must not insert unknown session"
+        );
+        assert!(
+            rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
+                session_id: "   ".to_owned(),
+                member: None,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
+                session_id: "s-valid".to_owned(),
+                member: Some(RoamPresenceDto {
+                    principal_id: " ".to_owned(),
+                    display_name: "Blank".to_owned(),
+                    is_agent: false,
+                    role: RoamRole::Participant,
+                    cursor_x: None,
+                    cursor_y: None,
+                    last_seen_ns: 0,
+                }),
+            })
+            .is_err()
+        );
+
+        assert!(
+            rt.handle_roam_canvas_op(&RoamCanvasOpReq {
+                place_id: "global".to_owned(),
+                author_id: "op".to_owned(),
+                action: "bogus".to_owned(),
+                tool: srx_proto::RoamCanvasTool::Text,
+                payload_json: String::new(),
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_canvas_op(&RoamCanvasOpReq {
+                place_id: "global".to_owned(),
+                author_id: "  ".to_owned(),
+                action: "append".to_owned(),
+                tool: srx_proto::RoamCanvasTool::Text,
+                payload_json: r#"{"text":"hi"}"#.to_owned(),
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+
+        assert!(
+            rt.handle_roam_handoff_reset(&RoamHandoffResetReq {
+                session_id: " ".to_owned(),
+                summary: "summary".to_owned(),
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_handoff_reset(&RoamHandoffResetReq {
+                session_id: "s-1".to_owned(),
+                summary: "   ".to_owned(),
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+
+        let onb = rt.handle_roam_onboarding_sync(&RoamOnboardingDto {
+            profile_id: "default".to_owned(),
+            completed_mask: u32::MAX,
+            current_step: 2,
+            ..RoamOnboardingDto::default()
+        })?;
+        assert_eq!(onb.completed_mask, 0x0FFF);
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

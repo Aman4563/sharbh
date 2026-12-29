@@ -230,11 +230,18 @@ pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator:
         } else {
             notes_parts.join("; ")
         };
-        let docs_link = format!("<a href=\"/roam/docs?doc={}\">Docs</a>", esc(&p.name));
+        let docs_link = format!(
+            "<a href=\"/roam/docs?doc={}\">Docs</a>",
+            pct_encode_query(&p.name)
+        );
         let action = if is_operator
             && !p.required
-            && p.verdict != srx_proto::RoamPluginVerdict::Refused
-            && p.verdict != srx_proto::RoamPluginVerdict::Shadowed
+            && !matches!(
+                p.verdict,
+                srx_proto::RoamPluginVerdict::Refused
+                    | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                    | srx_proto::RoamPluginVerdict::Shadowed
+            )
         {
             let next_val = if p.enabled { "false" } else { "true" };
             let btn_lbl = if p.enabled { "Disable" } else { "Enable" };
@@ -623,6 +630,9 @@ pub fn render_roam_invites_live(
     }
     let mut html = String::new();
     for inv in invites {
+        let exhausted =
+            inv.revoked_ns.is_none() && inv.max_uses > 0 && inv.used_count >= inv.max_uses;
+        let exhausted_lbl = if exhausted { " [exhausted]" } else { "" };
         let revoke = if inv.revoked_ns.is_none() {
             format!(
                 " <form method=\"post\" action=\"/invites/revoke\">\
@@ -634,11 +644,12 @@ pub fn render_roam_invites_live(
             " [revoked]".to_owned()
         };
         html.push_str(&format!(
-            "<li><code><a href=\"/r/{slug}\">/r/{slug}</a></code> — place={} role={:?} uses={}/{}{revoke}</li>",
+            "<li><code><a href=\"/r/{slug_q}\">/r/{slug}</a></code> — place={} role={:?} uses={}/{}{exhausted_lbl}{revoke}</li>",
             esc(&inv.scope_place_id),
             inv.role,
             inv.used_count,
             inv.max_uses,
+            slug_q = pct_encode_query(&inv.slug),
             slug = esc(&inv.slug)
         ));
     }
@@ -775,18 +786,31 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
 /// Renders `GET /r/<slug>` invite landing page without JavaScript.
 pub fn render_roam_invite_landing(slug: &str, invite: Option<&srx_proto::RoamInviteDto>) -> String {
     let body = match invite {
+        Some(inv)
+            if inv.revoked_ns.is_none()
+                && inv.max_uses > 0
+                && inv.used_count >= inv.max_uses =>
+        {
+            format!(
+                "<h1>Invite Exhausted</h1><p>Link <code>/r/{}</code> has reached its maximum uses ({}/{}).</p>",
+                esc(slug),
+                inv.used_count,
+                inv.max_uses
+            )
+        }
         Some(inv) if inv.revoked_ns.is_none() => format!(
             "<h1>Sharbh Invite</h1><p>Link: <code>/r/{slug_e}</code></p>\
 <p>Place: <code>{}</code> · Role: <strong>{:?}</strong> · Uses: {}/{}</p>\
 <p>Invite links never grant Admin directly.</p>\
-<form method=\"post\" action=\"/r/{slug_e}/redeem\">\
+<form method=\"post\" action=\"/r/{slug_q}/redeem\">\
 <label>Principal <input name=\"principal_id\" required></label>\
 <button type=\"submit\">Accept Invite</button></form>",
             esc(&inv.scope_place_id),
             inv.role,
             inv.used_count,
             inv.max_uses,
-            slug_e = esc(slug)
+            slug_e = esc(slug),
+            slug_q = pct_encode_query(slug)
         ),
         Some(_) => format!(
             "<h1>Invite Revoked</h1><p>Link <code>/r/{}</code> is revoked.</p>",
@@ -1088,5 +1112,47 @@ mod roam_web_tests {
         let sess_html = render_roam_session_info_live(&info);
         assert!(sess_html.contains("action=\"/session-info\""));
         assert!(sess_html.contains("value=\"s-&lt;x&gt;\""));
+    }
+
+    #[test]
+    fn plugins_hide_toggle_for_refused_still_running_and_invites_show_exhausted() {
+        let html = render_roam_plugins(
+            &[srx_proto::RoamPluginRowDto {
+                name: "acme.stale".to_owned(),
+                title: "Stale".to_owned(),
+                description: "Needs reload".to_owned(),
+                version: Some("1.0.0".to_owned()),
+                source: srx_proto::RoamPluginSourceKind::InstanceFolder,
+                path: "inst/acme.stale".to_owned(),
+                required: false,
+                enabled: false,
+                verdict: srx_proto::RoamPluginVerdict::RefusedStillRunning,
+                requires: Vec::new(),
+                warnings: Vec::new(),
+                reason: Some("refused".to_owned()),
+            }],
+            true,
+        );
+        assert!(!html.contains("action=\"/roam/plugins/toggle\""));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("style="));
+
+        let inv = srx_proto::RoamInviteDto {
+            invite_id: "inv-1".to_owned(),
+            slug: "slug-1".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: srx_proto::RoamRole::Participant,
+            max_uses: 1,
+            used_count: 1,
+            expires_ns: 100,
+            revoked_ns: None,
+        };
+        let landing = render_roam_invite_landing("slug-1", Some(&inv));
+        assert!(landing.contains("Invite Exhausted"));
+        assert!(!landing.contains("/redeem"));
+
+        let list = render_roam_invites_live(&[inv], &[]);
+        assert!(list.contains("[exhausted]"));
     }
 }
