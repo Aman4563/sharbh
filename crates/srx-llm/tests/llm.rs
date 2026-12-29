@@ -5047,3 +5047,353 @@ fn bloodgate_gcra_bucket_and_stream_commit_tracker_enforce_burst_and_failover_bo
     assert!(!tracker.can_failover());
     assert_eq!(tracker.estimated_output_tokens(), 3);
 }
+
+#[derive(Clone, Copy)]
+enum Wave6iMode {
+    PreCommitFailThenSecondaryOk,
+    PostCommitFailNoFailover,
+    PostCommitCancelSettles,
+    PreCommitCancelReleases,
+}
+
+struct Wave6iStreamTransport {
+    mode: Wave6iMode,
+    primary_calls: Arc<AtomicU64>,
+    secondary_calls: Arc<AtomicU64>,
+}
+
+#[async_trait]
+impl LlmTransport for Wave6iStreamTransport {
+    async fn complete(
+        &self,
+        _account: &AccountHandle,
+        _req: LlmRequest,
+    ) -> Result<(String, LlmUsage), LlmError> {
+        Err(LlmError::TransportFailed {
+            detail: "stream-only mock".to_owned(),
+        })
+    }
+
+    async fn stream(
+        &self,
+        account: &AccountHandle,
+        _req: LlmRequest,
+        _cancel: CancelToken,
+    ) -> Result<mpsc::Receiver<Result<StreamChunk, LlmError>>, LlmError> {
+        let is_primary = account.0.starts_with("pri");
+        if is_primary {
+            self.primary_calls.fetch_add(1, Ordering::SeqCst);
+        } else {
+            self.secondary_calls.fetch_add(1, Ordering::SeqCst);
+        }
+        let (tx, rx) = mpsc::channel(8);
+        let mode = self.mode;
+        tokio::spawn(async move {
+            if is_primary {
+                match mode {
+                    Wave6iMode::PreCommitFailThenSecondaryOk => {
+                        let _ = tx
+                            .send(Ok(StreamChunk {
+                                seq: 0,
+                                text_delta: String::new(),
+                                done: false,
+                                usage: None,
+                            }))
+                            .await;
+                        let _ = tx
+                            .send(Err(LlmError::TransportFailed {
+                                detail: "dropped before first byte".to_owned(),
+                            }))
+                            .await;
+                    }
+                    Wave6iMode::PostCommitFailNoFailover => {
+                        let _ = tx
+                            .send(Ok(StreamChunk {
+                                seq: 0,
+                                text_delta: "hello world!!".to_owned(),
+                                done: false,
+                                usage: None,
+                            }))
+                            .await;
+                        let _ = tx
+                            .send(Err(LlmError::TransportFailed {
+                                detail: "mid-stream reset".to_owned(),
+                            }))
+                            .await;
+                    }
+                    Wave6iMode::PostCommitCancelSettles => {
+                        let _ = tx
+                            .send(Ok(StreamChunk {
+                                seq: 0,
+                                text_delta: "partial text!".to_owned(),
+                                done: false,
+                                usage: None,
+                            }))
+                            .await;
+                        let _ = tx.send(Err(LlmError::StreamCancelled)).await;
+                    }
+                    Wave6iMode::PreCommitCancelReleases => {
+                        let _ = tx
+                            .send(Ok(StreamChunk {
+                                seq: 0,
+                                text_delta: String::new(),
+                                done: false,
+                                usage: None,
+                            }))
+                            .await;
+                        let _ = tx.send(Err(LlmError::StreamCancelled)).await;
+                    }
+                }
+            } else {
+                let _ = tx
+                    .send(Ok(StreamChunk {
+                        seq: 0,
+                        text_delta: "ok from secondary".to_owned(),
+                        done: true,
+                        usage: Some(LlmUsage {
+                            input_tokens: 100,
+                            cached_input_tokens: 0,
+                            cache_creation_input_tokens: 0,
+                            output_tokens: 10,
+                            cache_miss_reason: None,
+                            estimated_usd_micros: 123,
+                        }),
+                    }))
+                    .await;
+            }
+        });
+        Ok(rx)
+    }
+
+    async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), LlmError> {
+        Ok(())
+    }
+}
+
+fn wave6i_spend_ledger(budget_micro_usd: u64) -> Arc<srx_llm::SpendLeaseLedger> {
+    let lease = srx_proto::SpendLeaseV1 {
+        schema_ver: srx_proto::SPEND_LEASE_V1_SCHEMA_VER,
+        lease_id: "01950000-0000-7000-8000-000000000609".to_owned(),
+        org_scope: "acme".to_owned(),
+        signer_set_epoch: 1,
+        cost_center: Some("eng-core".to_owned()),
+        principal_scope: "agent:wave6i".to_owned(),
+        budget_micro_usd,
+        max_request_micro_usd: None,
+        issued_ns: 1_000,
+        expires_ns: 9_000_000_000_000,
+        allow_local_fallback: false,
+        signature: srx_proto::OrgKeySig {
+            key_id: "k1".to_owned(),
+            signature_hex: "00".repeat(64),
+        },
+    };
+    Arc::new(
+        srx_llm::SpendLeaseLedger::new(lease, 0)
+            .unwrap_or_else(|e| panic!("spend lease ledger: {e}")),
+    )
+}
+
+async fn wave6i_router(
+    mode: Wave6iMode,
+) -> (
+    srx_llm::LlmRouter,
+    Arc<srx_llm::SpendLeaseLedger>,
+    Arc<AtomicU64>,
+    Arc<AtomicU64>,
+) {
+    let pri_calls = Arc::new(AtomicU64::new(0));
+    let sec_calls = Arc::new(AtomicU64::new(0));
+    let pool = Arc::new(StickyCredentialPool::new(Arc::new(CountingRefresher {
+        calls: AtomicU64::new(0),
+    })));
+    pool.add_account("anthropic", AccountHandle("pri-1".to_owned()), 100)
+        .await;
+    pool.add_account("openai", AccountHandle("sec-1".to_owned()), 100)
+        .await;
+    let mut ladder = srx_llm::FallbackLadder::default();
+    *ladder.candidates_for_mut(ModelIntent::Standard) = vec![
+        srx_llm::RouteCandidate {
+            provider: "anthropic".to_owned(),
+            model_id: "claude-sonnet-4".to_owned(),
+            family: "claude".to_owned(),
+            is_local: false,
+            strategy: RotationStrategy::StickyCache,
+            billing_class: srx_llm::BillingClass::MeteredPayg,
+            allow_dynamic_routing: false,
+        },
+        srx_llm::RouteCandidate {
+            provider: "openai".to_owned(),
+            model_id: "gpt-5".to_owned(),
+            family: "gpt".to_owned(),
+            is_local: false,
+            strategy: RotationStrategy::StickyCache,
+            billing_class: srx_llm::BillingClass::MeteredPayg,
+            allow_dynamic_routing: false,
+        },
+    ];
+    let ledger = wave6i_spend_ledger(1_000_000);
+    let router = srx_llm::LlmRouter::new(
+        Arc::new(StaticModelCatalog::new()),
+        pool,
+        Arc::new(Wave6iStreamTransport {
+            mode,
+            primary_calls: Arc::clone(&pri_calls),
+            secondary_calls: Arc::clone(&sec_calls),
+        }),
+        Arc::new(srx_llm::QuotaTracker::default()),
+        ladder,
+        EgressTier::InternetRelay,
+    )
+    .with_spend_lease(Arc::clone(&ledger))
+    .with_clock(Arc::new(|| 5_000_000_000));
+    (router, ledger, pri_calls, sec_calls)
+}
+
+#[tokio::test]
+async fn wave6i_route_stream_live_fails_over_before_first_byte_and_commits_after_first_byte() {
+    // Case A: pre-first-byte failure after empty metadata chunk fails over cleanly.
+    let (r_pre, ledger_pre, pri_pre, sec_pre) =
+        wave6i_router(Wave6iMode::PreCommitFailThenSecondaryOk).await;
+    let mut out = r_pre
+        .route_stream_live(
+            make_req(
+                61,
+                1,
+                1,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected pre-commit failover success: {e}"));
+    assert_eq!(out.provider, "openai");
+    assert_eq!(out.attempts, 2);
+    let mut text = String::new();
+    while let Some(item) = out.value.recv().await {
+        let chunk = item.unwrap_or_else(|e| panic!("unexpected stream err: {e}"));
+        text.push_str(&chunk.text_delta);
+    }
+    assert_eq!(text, "ok from secondary");
+    assert_eq!(pri_pre.load(Ordering::SeqCst), 1);
+    assert_eq!(sec_pre.load(Ordering::SeqCst), 1);
+    let snap_pre = ledger_pre.snapshot();
+    assert_eq!(snap_pre.settled_micro_usd, 123);
+    assert_eq!(snap_pre.reserved_micro_usd, 0);
+
+    // Case B: post-first-byte failure commits, forbids failover, and settles partial spend honestly.
+    let (r_post, ledger_post, pri_post, sec_post) =
+        wave6i_router(Wave6iMode::PostCommitFailNoFailover).await;
+    let mut out_post = r_post
+        .route_stream_live(
+            make_req(
+                61,
+                2,
+                2,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected committed live stream: {e}"));
+    assert_eq!(out_post.provider, "anthropic");
+    let mut saw_text = String::new();
+    let mut saw_err = false;
+    while let Some(item) = out_post.value.recv().await {
+        match item {
+            Ok(chunk) => saw_text.push_str(&chunk.text_delta),
+            Err(LlmError::TransportFailed { .. }) => saw_err = true,
+            Err(other) => panic!("unexpected err: {other}"),
+        }
+    }
+    assert_eq!(saw_text, "hello world!!");
+    assert!(saw_err);
+    assert_eq!(pri_post.load(Ordering::SeqCst), 1);
+    assert_eq!(sec_post.load(Ordering::SeqCst), 0);
+    let snap_post = ledger_post.snapshot();
+    assert!(snap_post.settled_micro_usd > 0);
+    assert_eq!(snap_post.reserved_micro_usd, 0);
+}
+
+#[tokio::test]
+async fn wave6i_route_stream_cancelled_mid_stream_settles_partial_spend_honestly() {
+    // route_stream mid-stream cancel settles partial spend and forbids failover.
+    let (r_buf, ledger_buf, _pri, sec_buf) =
+        wave6i_router(Wave6iMode::PostCommitCancelSettles).await;
+    let res = r_buf
+        .route_stream(
+            make_req(
+                62,
+                1,
+                1,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+            CancelToken::new(),
+        )
+        .await;
+    assert!(matches!(res, Err(LlmError::StreamCancelled)));
+    assert_eq!(sec_buf.load(Ordering::SeqCst), 0);
+    let snap_buf = ledger_buf.snapshot();
+    assert!(snap_buf.settled_micro_usd > 0);
+    assert_eq!(snap_buf.reserved_micro_usd, 0);
+
+    // route_stream_live mid-stream cancel settles partial spend honestly.
+    let (r_live, ledger_live, _pri, sec_live) =
+        wave6i_router(Wave6iMode::PostCommitCancelSettles).await;
+    let mut out = r_live
+        .route_stream_live(
+            make_req(
+                62,
+                2,
+                2,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected committed live stream: {e}"));
+    let mut saw_cancel = false;
+    while let Some(item) = out.value.recv().await {
+        if matches!(item, Err(LlmError::StreamCancelled)) {
+            saw_cancel = true;
+        }
+    }
+    assert!(saw_cancel);
+    assert_eq!(sec_live.load(Ordering::SeqCst), 0);
+    let snap_live = ledger_live.snapshot();
+    assert!(snap_live.settled_micro_usd > 0);
+    assert_eq!(snap_live.reserved_micro_usd, 0);
+
+    // Pre-first-byte cancel releases spend reservation as $0.
+    let (r_pre, ledger_pre, _pri, _sec) = wave6i_router(Wave6iMode::PreCommitCancelReleases).await;
+    let res_pre = r_pre
+        .route_stream_live(
+            make_req(
+                62,
+                3,
+                3,
+                ModelIntent::Standard,
+                CacheRetention::Default,
+                GrammarConstraint::None,
+            ),
+            None,
+            CancelToken::new(),
+        )
+        .await;
+    assert!(matches!(res_pre, Err(LlmError::StreamCancelled)));
+    let snap_pre = ledger_pre.snapshot();
+    assert_eq!(snap_pre.settled_micro_usd, 0);
+    assert_eq!(snap_pre.reserved_micro_usd, 0);
+}

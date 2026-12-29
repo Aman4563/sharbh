@@ -6,8 +6,9 @@ use crate::{
     AccountHandle, AirgapLlmGate, BillingClass, BlobDigest, CacheMissReason, CacheRetention,
     CancelToken, CredentialPool, EngineKind, GrammarValidator, LlmError, LlmRequest, LlmTransport,
     LlmUsage, MAX_RETRY_WALL_MS, ModelCatalog, ModelIntent, QuotaDecision, QuotaTracker,
-    RotationStrategy, RuntimeClass, SpendLeaseLedger, StreamChunk,
-    estimate_max_request_cost_micros, has_dynamic_aggregator_suffix, quota_key,
+    RotationStrategy, RuntimeClass, SpendLeaseLedger, SpendReservationGuard, StreamChunk,
+    StreamCommitTracker, estimate_max_request_cost_micros, has_dynamic_aggregator_suffix,
+    quota_key,
 };
 use serde::{Deserialize, Serialize};
 use srx_proto::{EgressTier, HoldReason, MeshPrivateScope, StandardProfile};
@@ -15,6 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 /// Price multiplier in basis points for cached input tokens (`1_000` = `10%`).
 pub const DEFAULT_CACHED_INPUT_DISCOUNT_BPS: u16 = 1_000;
@@ -28,6 +30,8 @@ pub const MAX_POOL_ROTATIONS_PER_CANDIDATE: usize = 8;
 pub const MAX_ROUTE_ATTEMPTS: usize = 12;
 /// Maximum number of session cache-affinity entries retained in memory.
 pub const MAX_TRACKED_SESSIONS: usize = 1_024;
+/// Maximum metadata-only chunks buffered before the first output byte commits a live stream.
+const MAX_PRE_COMMIT_META_CHUNKS: usize = 16;
 
 const SCALE_PER_MTOK_BPS: u128 = 10_000_000_000;
 
@@ -666,51 +670,30 @@ impl LlmRouter {
         })
     }
 
-    async fn route_inner(
+    /// Routes a live incremental stream with pre-first-byte failover and post-first-byte commitment.
+    pub async fn route_stream_live(
         &self,
         req: LlmRequest,
         author_family: Option<&str>,
-        is_stream: bool,
+        cancel: CancelToken,
+    ) -> Result<RouteOutcome<mpsc::Receiver<Result<StreamChunk, LlmError>>>, LlmError> {
+        self.route_stream_live_bulk(req, author_family, cancel, false)
+            .await
+    }
+
+    /// Routes a live incremental stream with `BillingClass::QuotaPack` bulk-wave enforcement.
+    pub async fn route_stream_live_bulk(
+        &self,
+        req: LlmRequest,
+        author_family: Option<&str>,
         cancel: CancelToken,
         is_bulk_wave: bool,
-    ) -> Result<RouteOutcome<RouteResult>, LlmError> {
+    ) -> Result<RouteOutcome<mpsc::Receiver<Result<StreamChunk, LlmError>>>, LlmError> {
         if cancel.is_cancelled() {
             return Err(LlmError::StreamCancelled);
         }
-        let gate = AirgapLlmGate::new(self.egress_tier);
-        let effective_intent = gate.route_intent(req.intent);
-        let inferred_family = author_family
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                if req.intent == ModelIntent::Verify {
-                    crate::StaticModelCatalog::new().family_for_model(&req.model_id)
-                } else {
-                    None
-                }
-            });
-        let mut candidates = self
-            .ladder
-            .resolve(req.intent, self.egress_tier, inferred_family)?;
-        let has_local = candidates.iter().any(|c| c.is_local);
-        let any_local_offload = has_local
-            && candidates.iter().any(|c| {
-                !c.is_local
-                    && self
-                        .backpressure
-                        .should_route_intent_locally(&c.provider, effective_intent)
-            });
-        candidates.sort_by_key(|c| {
-            if c.is_local {
-                u8::from(!any_local_offload)
-            } else {
-                match self.backpressure.state_of(&c.provider) {
-                    srx_proto::QuotaBackpressureState::Red => 3,
-                    srx_proto::QuotaBackpressureState::Amber if any_local_offload => 2,
-                    _ => 1,
-                }
-            }
-        });
+        let (gate, effective_intent, candidates) =
+            self.resolve_sorted_candidates(&req, author_family)?;
 
         let mut last_root_error: Option<LlmError> = None;
         let mut attempts: u8 = 0;
@@ -774,6 +757,636 @@ impl LlmRouter {
                     &cancel,
                 )
                 .await?
+                || !self
+                    .handle_local_rate_limit(
+                        &candidate.provider,
+                        &mut wall_waited_ms,
+                        &mut last_root_error,
+                        &cancel,
+                    )
+                    .await?
+            {
+                continue;
+            }
+
+            let transport = if candidate.is_local {
+                if let Some(local) = self.local_transport.as_deref() {
+                    local
+                } else if self.egress_tier == EgressTier::AirgapLocal
+                    || effective_intent == ModelIntent::LocalPrivate
+                {
+                    set_root_error(&mut last_root_error, LlmError::AirgapBlocked);
+                    continue;
+                } else {
+                    self.transport.as_ref()
+                }
+            } else {
+                self.transport.as_ref()
+            };
+
+            let mut tried_accounts: HashSet<String> = HashSet::new();
+
+            'rotations: for _rot in 0..MAX_POOL_ROTATIONS_PER_CANDIDATE {
+                if cancel.is_cancelled() {
+                    return Err(LlmError::StreamCancelled);
+                }
+                if attempts >= MAX_ROUTE_ATTEMPTS as u8 {
+                    set_root_error(
+                        &mut last_root_error,
+                        LlmError::RetryCapExceeded { attempts },
+                    );
+                    break 'candidates;
+                }
+
+                let account_guard = match self
+                    .pool
+                    .select(&candidate.provider, candidate.strategy, req.prefix_hash)
+                    .await
+                {
+                    Ok(acct) => acct,
+                    Err(err) => {
+                        set_root_error(&mut last_root_error, err);
+                        break;
+                    }
+                };
+                let account = account_guard.handle().clone();
+
+                if !tried_accounts.insert(account.0.clone()) {
+                    break;
+                }
+
+                let acct_quota_key = quota_key(&candidate.provider, &account);
+                if !self
+                    .handle_quota_decision(
+                        &acct_quota_key,
+                        &mut wall_waited_ms,
+                        &mut last_root_error,
+                        &cancel,
+                    )
+                    .await?
+                    || !self
+                        .handle_local_rate_limit(
+                            &acct_quota_key,
+                            &mut wall_waited_ms,
+                            &mut last_root_error,
+                            &cancel,
+                        )
+                        .await?
+                {
+                    continue;
+                }
+
+                let mut allow_same_account_retry = true;
+                while allow_same_account_retry {
+                    allow_same_account_retry = false;
+                    if cancel.is_cancelled() {
+                        return Err(LlmError::StreamCancelled);
+                    }
+                    if attempts >= MAX_ROUTE_ATTEMPTS as u8 {
+                        set_root_error(
+                            &mut last_root_error,
+                            LlmError::RetryCapExceeded { attempts },
+                        );
+                        break 'candidates;
+                    }
+
+                    let mut candidate_req = req.clone();
+                    candidate_req.model_id = candidate.model_id.clone();
+                    let spend_guard = match self.reserve_spend_leg(
+                        &req,
+                        candidate,
+                        &candidate_req,
+                        is_free_local,
+                        attempts,
+                        &mut last_root_error,
+                    ) {
+                        Ok(Some(g)) => Some(g),
+                        Ok(None) => None,
+                        Err(ReserveAction::BreakRotations) => {
+                            spend_cap_tripped = true;
+                            break 'rotations;
+                        }
+                        Err(ReserveAction::Fatal(err)) => return Err(err),
+                    };
+                    attempts = attempts.saturating_add(1);
+
+                    let mut upstream_rx = match transport
+                        .stream(&account, candidate_req.clone(), cancel.clone())
+                        .await
+                    {
+                        Ok(rx) => rx,
+                        Err(err) => {
+                            drop(spend_guard);
+                            match self
+                                .handle_attempt_error(
+                                    err,
+                                    candidate,
+                                    &account,
+                                    &acct_quota_key,
+                                    &mut refreshed_accounts,
+                                    attempts,
+                                    &mut quota_pack_exhausted,
+                                    &mut last_root_error,
+                                )
+                                .await?
+                            {
+                                AttemptErrorAction::RetrySameAccount => {
+                                    allow_same_account_retry = true;
+                                }
+                                AttemptErrorAction::BreakRotations => break 'rotations,
+                                AttemptErrorAction::NextAccount => {}
+                            }
+                            continue;
+                        }
+                    };
+
+                    let mut tracker = StreamCommitTracker::new();
+                    let mut pre_commit_chunks: Vec<StreamChunk> = Vec::new();
+                    let mut usage = LlmUsage {
+                        input_tokens: 0,
+                        cached_input_tokens: 0,
+                        cache_creation_input_tokens: 0,
+                        output_tokens: 0,
+                        cache_miss_reason: None,
+                        estimated_usd_micros: 0,
+                    };
+                    let mut prev_seq: Option<u64> = None;
+                    let mut pre_commit_err: Option<LlmError> = None;
+
+                    let commit_chunk = loop {
+                        match upstream_rx.recv().await {
+                            Some(Ok(chunk)) => {
+                                if let Some(prev) = prev_seq
+                                    && chunk.seq <= prev
+                                {
+                                    pre_commit_err = Some(LlmError::TransportFailed {
+                                        detail: "non-monotonic stream chunk sequence".to_owned(),
+                                    });
+                                    break None;
+                                }
+                                prev_seq = Some(chunk.seq);
+                                if let Some(ref u) = chunk.usage {
+                                    crate::sse::merge_stream_usage(&mut usage, u);
+                                }
+                                tracker.observe_chunk(&chunk);
+                                if tracker.is_committed() || chunk.done {
+                                    break Some(chunk);
+                                }
+                                if pre_commit_chunks.len() >= MAX_PRE_COMMIT_META_CHUNKS {
+                                    pre_commit_err = Some(LlmError::TransportFailed {
+                                        detail: "too many metadata-only chunks before first byte"
+                                            .to_owned(),
+                                    });
+                                    break None;
+                                }
+                                pre_commit_chunks.push(chunk);
+                            }
+                            Some(Err(err)) => {
+                                pre_commit_err = Some(err);
+                                break None;
+                            }
+                            None => {
+                                pre_commit_err = Some(LlmError::TransportFailed {
+                                    detail: "stream closed before first byte".to_owned(),
+                                });
+                                break None;
+                            }
+                        }
+                    };
+
+                    if let Some(first_commit_chunk) = commit_chunk {
+                        self.record_cache_attribution(
+                            &req,
+                            &candidate.provider,
+                            &account,
+                            &mut usage,
+                        );
+                        let initial_usage = usage.clone();
+                        let (out_tx, out_rx) = mpsc::channel::<Result<StreamChunk, LlmError>>(64);
+                        let catalog = Arc::clone(&self.catalog);
+                        let pool = Arc::clone(&self.pool);
+                        let quota = Arc::clone(&self.quota);
+                        let now_ns_fn = Arc::clone(&self.now_ns_fn);
+                        let provider_owned = candidate.provider.clone();
+                        let model_id_owned = candidate.model_id.clone();
+                        let acct_quota_key_owned = acct_quota_key.clone();
+                        let account_owned = account.clone();
+                        let messages_json_len = candidate_req.messages_json.len();
+                        let mut task_spend_guard = spend_guard;
+
+                        tokio::spawn(async move {
+                            let _hold_account = account_guard;
+                            let mut saw_done = first_commit_chunk.done;
+                            let mut downstream_closed = false;
+                            let mut stream_err: Option<LlmError> = None;
+
+                            for meta in pre_commit_chunks {
+                                if out_tx.send(Ok(meta)).await.is_err() {
+                                    downstream_closed = true;
+                                    break;
+                                }
+                            }
+                            if !downstream_closed
+                                && out_tx.send(Ok(first_commit_chunk)).await.is_err()
+                            {
+                                downstream_closed = true;
+                            }
+
+                            if !saw_done && !downstream_closed {
+                                while let Some(item) = upstream_rx.recv().await {
+                                    match item {
+                                        Ok(chunk) => {
+                                            if saw_done {
+                                                stream_err = Some(LlmError::TransportFailed {
+                                                    detail:
+                                                        "stream chunk received after done marker"
+                                                            .to_owned(),
+                                                });
+                                                break;
+                                            }
+                                            if let Some(prev) = prev_seq
+                                                && chunk.seq <= prev
+                                            {
+                                                stream_err = Some(LlmError::TransportFailed {
+                                                    detail: "non-monotonic stream chunk sequence"
+                                                        .to_owned(),
+                                                });
+                                                break;
+                                            }
+                                            prev_seq = Some(chunk.seq);
+                                            saw_done = chunk.done;
+                                            if let Some(ref u) = chunk.usage {
+                                                crate::sse::merge_stream_usage(&mut usage, u);
+                                            }
+                                            tracker.observe_chunk(&chunk);
+                                            if out_tx.send(Ok(chunk)).await.is_err() {
+                                                downstream_closed = true;
+                                                break;
+                                            }
+                                        }
+                                        Err(err) => {
+                                            stream_err = Some(err);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+
+                            let now_ns = (now_ns_fn)();
+                            if stream_err.is_none() && saw_done && !downstream_closed {
+                                let was_estimated = usage.estimated_usd_micros == 0;
+                                if was_estimated {
+                                    usage.estimated_usd_micros = estimate_cost_micros_for_provider(
+                                        catalog.as_ref(),
+                                        &provider_owned,
+                                        &model_id_owned,
+                                        usage.input_tokens,
+                                        usage.cached_input_tokens,
+                                        usage.cache_creation_input_tokens,
+                                        usage.output_tokens,
+                                    );
+                                }
+                                if let Some(guard) = task_spend_guard.take() {
+                                    let _ = guard.settle(
+                                        usage.estimated_usd_micros,
+                                        was_estimated,
+                                        now_ns,
+                                    );
+                                }
+                                let total_tokens = u64::from(usage.input_tokens)
+                                    .saturating_add(u64::from(usage.output_tokens));
+                                quota.charge_local_tokens_at(&provider_owned, total_tokens, now_ns);
+                                quota.charge_local_tokens_at(
+                                    &acct_quota_key_owned,
+                                    total_tokens,
+                                    now_ns,
+                                );
+                                let _ = pool.report_status(&account_owned, 200, None).await;
+                            } else {
+                                settle_partial_stream_usage_and_spend(
+                                    catalog.as_ref(),
+                                    quota.as_ref(),
+                                    &provider_owned,
+                                    &acct_quota_key_owned,
+                                    &model_id_owned,
+                                    messages_json_len,
+                                    &tracker,
+                                    &mut usage,
+                                    &mut task_spend_guard,
+                                    now_ns,
+                                );
+                            }
+
+                            if let Some(err) = stream_err {
+                                let _ = out_tx.send(Err(err)).await;
+                            }
+                            drop(out_tx);
+                        });
+
+                        return Ok(RouteOutcome {
+                            value: out_rx,
+                            usage: initial_usage,
+                            provider: candidate.provider.clone(),
+                            model_id: candidate.model_id.clone(),
+                            account,
+                            attempts,
+                        });
+                    }
+
+                    drop(spend_guard);
+                    if let Some(err) = pre_commit_err {
+                        match self
+                            .handle_attempt_error(
+                                err,
+                                candidate,
+                                &account,
+                                &acct_quota_key,
+                                &mut refreshed_accounts,
+                                attempts,
+                                &mut quota_pack_exhausted,
+                                &mut last_root_error,
+                            )
+                            .await?
+                        {
+                            AttemptErrorAction::RetrySameAccount => {
+                                allow_same_account_retry = true;
+                            }
+                            AttemptErrorAction::BreakRotations => break 'rotations,
+                            AttemptErrorAction::NextAccount => {}
+                        }
+                    }
+                }
+            }
+        }
+
+        Err(last_root_error.unwrap_or(LlmError::NoEligibleCandidate {
+            intent: effective_intent,
+        }))
+    }
+
+    fn resolve_sorted_candidates(
+        &self,
+        req: &LlmRequest,
+        author_family: Option<&str>,
+    ) -> Result<(AirgapLlmGate, ModelIntent, Vec<RouteCandidate>), LlmError> {
+        let gate = AirgapLlmGate::new(self.egress_tier);
+        let effective_intent = gate.route_intent(req.intent);
+        let inferred_family = author_family
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                if req.intent == ModelIntent::Verify {
+                    crate::StaticModelCatalog::new().family_for_model(&req.model_id)
+                } else {
+                    None
+                }
+            });
+        let mut candidates = self
+            .ladder
+            .resolve(req.intent, self.egress_tier, inferred_family)?;
+        let has_local = candidates.iter().any(|c| c.is_local);
+        let any_local_offload = has_local
+            && candidates.iter().any(|c| {
+                !c.is_local
+                    && self
+                        .backpressure
+                        .should_route_intent_locally(&c.provider, effective_intent)
+            });
+        candidates.sort_by_key(|c| {
+            if c.is_local {
+                u8::from(!any_local_offload)
+            } else {
+                match self.backpressure.state_of(&c.provider) {
+                    srx_proto::QuotaBackpressureState::Red => 3,
+                    srx_proto::QuotaBackpressureState::Amber if any_local_offload => 2,
+                    _ => 1,
+                }
+            }
+        });
+        Ok((gate, effective_intent, candidates))
+    }
+
+    fn reserve_spend_leg(
+        &self,
+        req: &LlmRequest,
+        candidate: &RouteCandidate,
+        candidate_req: &LlmRequest,
+        is_free_local: bool,
+        attempts: u8,
+        last_root_error: &mut Option<LlmError>,
+    ) -> Result<Option<SpendReservationGuard>, ReserveAction> {
+        let Some(ledger) = self.spend_lease.as_ref().filter(|_| !is_free_local) else {
+            return Ok(None);
+        };
+        let est_micros = match estimate_max_request_cost_micros(
+            self.catalog.as_ref(),
+            &candidate.provider,
+            &candidate.model_id,
+            candidate_req.messages_json.len(),
+            candidate_req.max_output_tokens,
+        ) {
+            Ok(v) => v,
+            Err(err) => {
+                if req.intent == ModelIntent::Verify || !ledger.allow_local_fallback() {
+                    return Err(ReserveAction::Fatal(err));
+                }
+                set_root_error(last_root_error, err);
+                return Err(ReserveAction::BreakRotations);
+            }
+        };
+        let req_id_hex = hex_lower_bytes(&req.idempotency_key.0);
+        let leg_id = format!(
+            "{req_id_hex}:{}:{}",
+            attempts.saturating_add(1),
+            candidate.model_id
+        );
+        let target_id = format!("spend-lease:{}", ledger.lease().lease_id);
+        match ledger.reserve(
+            &leg_id,
+            &req_id_hex,
+            &target_id,
+            est_micros,
+            (self.now_ns_fn)(),
+        ) {
+            Ok(guard) => Ok(Some(guard)),
+            Err(
+                err @ (LlmError::SpendLeaseExceeded { .. } | LlmError::SpendLeaseExpired { .. }),
+            ) => {
+                if req.intent == ModelIntent::Verify || !ledger.allow_local_fallback() {
+                    return Err(ReserveAction::Fatal(err));
+                }
+                set_root_error(last_root_error, err);
+                Err(ReserveAction::BreakRotations)
+            }
+            Err(other) => Err(ReserveAction::Fatal(other)),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn handle_attempt_error(
+        &self,
+        err: LlmError,
+        candidate: &RouteCandidate,
+        account: &AccountHandle,
+        acct_quota_key: &str,
+        refreshed_accounts: &mut HashSet<String>,
+        attempts: u8,
+        quota_pack_exhausted: &mut bool,
+        last_root_error: &mut Option<LlmError>,
+    ) -> Result<AttemptErrorAction, LlmError> {
+        match err {
+            err @ (LlmError::GrammarRejected | LlmError::StreamCancelled) => Err(err),
+            LlmError::PermissionDenied { status: 401 } => {
+                let _ = self.pool.report_status(account, 401, None).await;
+                if refreshed_accounts.insert(account.0.clone())
+                    && self.pool.refresh_once(account).await.is_ok()
+                    && attempts < MAX_ROUTE_ATTEMPTS as u8
+                {
+                    return Ok(AttemptErrorAction::RetrySameAccount);
+                }
+                set_root_error(last_root_error, LlmError::PermissionDenied { status: 401 });
+                Ok(AttemptErrorAction::NextAccount)
+            }
+            LlmError::PermissionDenied { status: 403 } => {
+                let _ = self.pool.report_status(account, 403, None).await;
+                set_root_error(last_root_error, LlmError::PermissionDenied { status: 403 });
+                Ok(AttemptErrorAction::NextAccount)
+            }
+            LlmError::BillingExhausted => {
+                let _ = self.pool.report_status(account, 402, None).await;
+                set_root_error(last_root_error, LlmError::BillingExhausted);
+                Ok(AttemptErrorAction::NextAccount)
+            }
+            LlmError::QuotaWindowExhausted {
+                window,
+                reset_at_ns,
+            } => {
+                let now_ns = (self.now_ns_fn)();
+                let reset_after_ms = ((reset_at_ns.saturating_sub(now_ns).max(1) as u128)
+                    .div_ceil(1_000_000))
+                .min(u128::from(u64::MAX)) as u64;
+                let _ = self
+                    .pool
+                    .report_quota_window_exhausted(account, window, reset_after_ms)
+                    .await;
+                if candidate.billing_class == BillingClass::QuotaPack {
+                    *quota_pack_exhausted = true;
+                }
+                set_root_error(
+                    last_root_error,
+                    LlmError::QuotaWindowExhausted {
+                        window,
+                        reset_at_ns,
+                    },
+                );
+                Ok(AttemptErrorAction::NextAccount)
+            }
+            LlmError::RateLimited { retry_after_ms } => {
+                let _ = self
+                    .pool
+                    .report_status(account, 429, Some(retry_after_ms))
+                    .await;
+                self.quota
+                    .record_retry_after(acct_quota_key, retry_after_ms);
+                set_root_error(last_root_error, LlmError::RateLimited { retry_after_ms });
+                Ok(AttemptErrorAction::NextAccount)
+            }
+            LlmError::AirgapBlocked => {
+                set_root_error(last_root_error, LlmError::AirgapBlocked);
+                Ok(AttemptErrorAction::BreakRotations)
+            }
+            err @ LlmError::RouteAttestationInvalid { .. } => Err(err),
+            other => {
+                set_root_error(last_root_error, other);
+                Ok(AttemptErrorAction::NextAccount)
+            }
+        }
+    }
+
+    async fn route_inner(
+        &self,
+        req: LlmRequest,
+        author_family: Option<&str>,
+        is_stream: bool,
+        cancel: CancelToken,
+        is_bulk_wave: bool,
+    ) -> Result<RouteOutcome<RouteResult>, LlmError> {
+        if cancel.is_cancelled() {
+            return Err(LlmError::StreamCancelled);
+        }
+        let (gate, effective_intent, candidates) =
+            self.resolve_sorted_candidates(&req, author_family)?;
+
+        let mut last_root_error: Option<LlmError> = None;
+        let mut attempts: u8 = 0;
+        let mut wall_waited_ms: u64 = 0;
+        let mut refreshed_accounts: HashSet<String> = HashSet::new();
+        let mut quota_pack_exhausted = false;
+        let mut spend_cap_tripped = false;
+
+        'candidates: for candidate in &candidates {
+            let is_free_local =
+                candidate.is_local && candidate.billing_class == BillingClass::LocalFree;
+            if spend_cap_tripped && !is_free_local {
+                continue;
+            }
+            if attempts >= MAX_ROUTE_ATTEMPTS as u8 {
+                set_root_error(
+                    &mut last_root_error,
+                    LlmError::RetryCapExceeded { attempts },
+                );
+                break;
+            }
+            if quota_pack_exhausted
+                && !self.allow_paid_spillover
+                && matches!(
+                    candidate.billing_class,
+                    BillingClass::MeteredPayg | BillingClass::ByokDirect
+                )
+            {
+                continue;
+            }
+            if let Err(err) =
+                crate::check_pack_bulk_admission(candidate.billing_class, is_bulk_wave)
+            {
+                set_root_error(&mut last_root_error, err);
+                continue;
+            }
+            if has_dynamic_aggregator_suffix(&candidate.model_id)
+                && !candidate.allow_dynamic_routing
+            {
+                set_root_error(
+                    &mut last_root_error,
+                    LlmError::DynamicAggregatorSuffixBlocked {
+                        model_id: candidate.model_id.clone(),
+                    },
+                );
+                continue;
+            }
+            let class = candidate.is_local.then_some(RuntimeClass::SupervisedAirgap);
+            if let Err(err) =
+                gate.check_remote_allowed(effective_intent, class, MeshPrivateScope::LocalOnly)
+            {
+                set_root_error(&mut last_root_error, err);
+                continue;
+            }
+
+            if !self
+                .handle_quota_decision(
+                    &candidate.provider,
+                    &mut wall_waited_ms,
+                    &mut last_root_error,
+                    &cancel,
+                )
+                .await?
+                || !self
+                    .handle_local_rate_limit(
+                        &candidate.provider,
+                        &mut wall_waited_ms,
+                        &mut last_root_error,
+                        &cancel,
+                    )
+                    .await?
             {
                 continue;
             }
@@ -834,6 +1447,14 @@ impl LlmRouter {
                         &cancel,
                     )
                     .await?
+                    || !self
+                        .handle_local_rate_limit(
+                            &acct_quota_key,
+                            &mut wall_waited_ms,
+                            &mut last_root_error,
+                            &cancel,
+                        )
+                        .await?
                 {
                     continue;
                 }
@@ -918,6 +1539,7 @@ impl LlmRouter {
                         {
                             Ok(mut rx) => {
                                 let mut chunks = Vec::new();
+                                let mut tracker = StreamCommitTracker::new();
                                 let mut usage = LlmUsage {
                                     input_tokens: 0,
                                     cached_input_tokens: 0,
@@ -933,6 +1555,7 @@ impl LlmRouter {
                                             if let Some(u) = chunk.usage.clone() {
                                                 crate::sse::merge_stream_usage(&mut usage, &u);
                                             }
+                                            tracker.observe_chunk(&chunk);
                                             chunks.push(chunk);
                                         }
                                         Err(e) => {
@@ -942,6 +1565,21 @@ impl LlmRouter {
                                     }
                                 }
                                 match stream_err {
+                                    Some(e) if !tracker.can_failover() => {
+                                        settle_partial_stream_usage_and_spend(
+                                            self.catalog.as_ref(),
+                                            self.quota.as_ref(),
+                                            &candidate.provider,
+                                            &acct_quota_key,
+                                            &candidate.model_id,
+                                            candidate_req.messages_json.len(),
+                                            &tracker,
+                                            &mut usage,
+                                            &mut spend_guard,
+                                            (self.now_ns_fn)(),
+                                        );
+                                        return Err(e);
+                                    }
                                     Some(e) => Err(e),
                                     None => Ok(RouteResult::Stream(chunks, usage)),
                                 }
@@ -980,6 +1618,19 @@ impl LlmRouter {
                                     (self.now_ns_fn)(),
                                 )?;
                             }
+                            let now_ns = (self.now_ns_fn)();
+                            let total_tokens = u64::from(usage.input_tokens)
+                                .saturating_add(u64::from(usage.output_tokens));
+                            self.quota.charge_local_tokens_at(
+                                &candidate.provider,
+                                total_tokens,
+                                now_ns,
+                            );
+                            self.quota.charge_local_tokens_at(
+                                &acct_quota_key,
+                                total_tokens,
+                                now_ns,
+                            );
                             match &payload {
                                 RouteResult::Complete(text, _) => {
                                     GrammarValidator::validate(&candidate_req.grammar, text)?;
@@ -1089,6 +1740,72 @@ impl LlmRouter {
         Err(last_root_error.unwrap_or(LlmError::NoEligibleCandidate {
             intent: effective_intent,
         }))
+    }
+
+    async fn handle_local_rate_limit(
+        &self,
+        key: &str,
+        wall_waited_ms: &mut u64,
+        last_root_error: &mut Option<LlmError>,
+        cancel: &CancelToken,
+    ) -> Result<bool, LlmError> {
+        match self
+            .quota
+            .admit_local_rate_limit_at(key, (self.now_ns_fn)())
+        {
+            QuotaDecision::Allow => Ok(true),
+            QuotaDecision::Pause { wait_ms, .. } => {
+                if wall_waited_ms.saturating_add(wait_ms) > MAX_RETRY_WALL_MS {
+                    set_root_error(
+                        last_root_error,
+                        LlmError::RateLimited {
+                            retry_after_ms: wait_ms,
+                        },
+                    );
+                    return Ok(false);
+                }
+                if wait_ms > 0 {
+                    tokio::select! {
+                        _ = cancel.cancelled() => return Err(LlmError::StreamCancelled),
+                        _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+                    }
+                    *wall_waited_ms = wall_waited_ms.saturating_add(wait_ms);
+                }
+                match self
+                    .quota
+                    .admit_local_rate_limit_at(key, (self.now_ns_fn)())
+                {
+                    QuotaDecision::Allow => Ok(true),
+                    QuotaDecision::Pause { wait_ms: retry, .. } => {
+                        set_root_error(
+                            last_root_error,
+                            LlmError::RateLimited {
+                                retry_after_ms: retry,
+                            },
+                        );
+                        Ok(false)
+                    }
+                    QuotaDecision::Fallback { wait_ms: retry, .. } => {
+                        set_root_error(
+                            last_root_error,
+                            LlmError::RateLimited {
+                                retry_after_ms: retry.unwrap_or(0),
+                            },
+                        );
+                        Ok(false)
+                    }
+                }
+            }
+            QuotaDecision::Fallback { wait_ms, .. } => {
+                set_root_error(
+                    last_root_error,
+                    LlmError::RateLimited {
+                        retry_after_ms: wait_ms.unwrap_or(0),
+                    },
+                );
+                Ok(false)
+            }
+        }
     }
 
     async fn handle_quota_decision(
@@ -1360,4 +2077,68 @@ fn ceil_div(num: u128, den: u128) -> u128 {
 
 fn ceil_scaled_to_micros(scaled: u128) -> u128 {
     ceil_div(scaled, SCALE_PER_MTOK_BPS)
+}
+
+enum ReserveAction {
+    BreakRotations,
+    Fatal(LlmError),
+}
+
+enum AttemptErrorAction {
+    RetrySameAccount,
+    BreakRotations,
+    NextAccount,
+}
+
+const fn estimate_tokens_from_bytes(bytes: usize) -> u32 {
+    if bytes == 0 {
+        return 0;
+    }
+    let est = (bytes as u64).div_ceil(4);
+    if est > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        est as u32
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settle_partial_stream_usage_and_spend(
+    catalog: &dyn ModelCatalog,
+    quota: &QuotaTracker,
+    provider: &str,
+    acct_quota_key: &str,
+    model_id: &str,
+    messages_json_len: usize,
+    tracker: &StreamCommitTracker,
+    usage: &mut LlmUsage,
+    spend_guard: &mut Option<SpendReservationGuard>,
+    now_ns: i64,
+) {
+    if tracker.can_failover() {
+        return;
+    }
+    if usage.output_tokens == 0 {
+        usage.output_tokens = tracker.estimated_output_tokens();
+    }
+    if usage.input_tokens == 0 {
+        usage.input_tokens = estimate_tokens_from_bytes(messages_json_len);
+    }
+    if usage.estimated_usd_micros == 0 {
+        usage.estimated_usd_micros = estimate_cost_micros_for_provider(
+            catalog,
+            provider,
+            model_id,
+            usage.input_tokens,
+            usage.cached_input_tokens,
+            usage.cache_creation_input_tokens,
+            usage.output_tokens,
+        );
+    }
+    if let Some(guard) = spend_guard.take() {
+        let _ = guard.settle(usage.estimated_usd_micros, true, now_ns);
+    }
+    let total_tokens = u64::from(usage.input_tokens).saturating_add(u64::from(usage.output_tokens));
+    quota.charge_local_tokens_at(provider, total_tokens, now_ns);
+    quota.charge_local_tokens_at(acct_quota_key, total_tokens, now_ns);
 }

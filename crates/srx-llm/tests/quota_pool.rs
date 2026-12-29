@@ -1310,3 +1310,134 @@ async fn reconcile_hydrated_accounts_preserves_same_handle_label_across_differen
         .unwrap_or_else(|e| panic!("expected openai/work pin after reconcile: {e}"));
     assert_eq!(oai_pin.handle().0, "work");
 }
+
+struct RecordingCompleteTransport;
+
+#[async_trait]
+impl srx_llm::LlmTransport for RecordingCompleteTransport {
+    async fn complete(
+        &self,
+        account: &AccountHandle,
+        _req: srx_llm::LlmRequest,
+    ) -> Result<(String, srx_llm::LlmUsage), LlmError> {
+        Ok((
+            format!("ok-{}", account.0),
+            srx_llm::LlmUsage {
+                input_tokens: 1_200,
+                cached_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: 300,
+                cache_miss_reason: None,
+                estimated_usd_micros: 10,
+            },
+        ))
+    }
+
+    async fn stream(
+        &self,
+        _account: &AccountHandle,
+        _req: srx_llm::LlmRequest,
+        _cancel: srx_llm::CancelToken,
+    ) -> Result<tokio::sync::mpsc::Receiver<Result<srx_llm::StreamChunk, LlmError>>, LlmError> {
+        Err(LlmError::TransportFailed {
+            detail: "not used".to_owned(),
+        })
+    }
+
+    async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), LlmError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn wave6i_router_local_gcra_rpm_and_tpm_fallback_across_providers() {
+    let clock = Arc::new(AtomicI64::new(50_000_000_000));
+    let c_quota = Arc::clone(&clock);
+    let c_router = Arc::clone(&clock);
+
+    let quota = Arc::new(QuotaTracker::with_clock(
+        QuotaPolicy {
+            max_pause_ms: 0,
+            ..QuotaPolicy::default()
+        },
+        Arc::new(move || c_quota.load(Ordering::Relaxed)),
+    ));
+    quota.set_local_rate_limit(
+        "anthropic",
+        srx_llm::LocalRateLimit {
+            rpm: 60,
+            burst_requests: 1,
+            tpm: 60_000,
+            burst_tokens: 1_000,
+        },
+    );
+
+    let pool = Arc::new(StickyCredentialPool::new(Arc::new(NoopRefresher)));
+    pool.add_account("anthropic", AccountHandle("anth-1".to_owned()), 100)
+        .await;
+    pool.add_account("openai", AccountHandle("oai-1".to_owned()), 100)
+        .await;
+
+    let mut ladder = srx_llm::FallbackLadder::default();
+    *ladder.candidates_for_mut(srx_llm::ModelIntent::Standard) = vec![
+        srx_llm::RouteCandidate {
+            provider: "anthropic".to_owned(),
+            model_id: "claude-sonnet-4".to_owned(),
+            family: "claude".to_owned(),
+            is_local: false,
+            strategy: RotationStrategy::StickyCache,
+            billing_class: srx_llm::BillingClass::MeteredPayg,
+            allow_dynamic_routing: false,
+        },
+        srx_llm::RouteCandidate {
+            provider: "openai".to_owned(),
+            model_id: "gpt-5".to_owned(),
+            family: "gpt".to_owned(),
+            is_local: false,
+            strategy: RotationStrategy::StickyCache,
+            billing_class: srx_llm::BillingClass::MeteredPayg,
+            allow_dynamic_routing: false,
+        },
+    ];
+
+    let router = srx_llm::LlmRouter::new(
+        Arc::new(srx_llm::StaticModelCatalog::new()),
+        pool,
+        Arc::new(RecordingCompleteTransport),
+        Arc::clone(&quota),
+        ladder,
+        srx_proto::EgressTier::InternetRelay,
+    )
+    .with_clock(Arc::new(move || c_router.load(Ordering::Relaxed)));
+
+    let make_req = |id: u8| srx_llm::LlmRequest {
+        session: srx_proto::SessionId([id; 16]),
+        idempotency_key: srx_proto::IdempotencyKey([id; 16]),
+        prefix_hash: BlobDigest(ContentDigest([id; 32])),
+        model_id: "claude-sonnet-4".to_owned(),
+        intent: srx_llm::ModelIntent::Standard,
+        cache_retention: srx_llm::CacheRetention::Default,
+        grammar: srx_llm::GrammarConstraint::None,
+        max_output_tokens: 128,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        declassification_receipt_b64: None,
+        upstream_host: None,
+        upstream_scheme: None,
+        upstream_path: None,
+        wire_protocol: None,
+        trace_ctx: None,
+    };
+
+    let first = router
+        .route_complete(make_req(1), None)
+        .await
+        .unwrap_or_else(|e| panic!("first route: {e}"));
+    assert_eq!(first.provider, "anthropic");
+
+    // Second request hits local GCRA limit immediately and fails over to openai.
+    let second = router
+        .route_complete(make_req(2), None)
+        .await
+        .unwrap_or_else(|e| panic!("second route: {e}"));
+    assert_eq!(second.provider, "openai");
+}

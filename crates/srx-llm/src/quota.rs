@@ -826,8 +826,24 @@ fn is_recognized_rate_limit_header(name: &str) -> bool {
 /// Bounded in-memory tracker for standard `Retry-After` and `x-ratelimit-*` headers (`FF-031`).
 pub struct QuotaTracker {
     entries: Mutex<BTreeMap<String, QuotaSnapshot>>,
+    local_limits: Mutex<BTreeMap<String, LocalLimitEntry>>,
     policy: QuotaPolicy,
     now_ns_fn: Arc<dyn Fn() -> i64 + Send + Sync>,
+}
+
+/// Opt-in local GCRA burst rate limits for one provider or account quota key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalRateLimit {
+    pub rpm: u64,
+    pub burst_requests: u64,
+    pub tpm: u64,
+    pub burst_tokens: u64,
+}
+
+struct LocalLimitEntry {
+    limit: LocalRateLimit,
+    rpm_bucket: Arc<GcraBucket>,
+    tpm_bucket: Arc<GcraBucket>,
 }
 
 impl Default for QuotaTracker {
@@ -856,9 +872,139 @@ impl QuotaTracker {
     pub fn with_clock(policy: QuotaPolicy, now_ns_fn: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
         Self {
             entries: Mutex::new(BTreeMap::new()),
+            local_limits: Mutex::new(BTreeMap::new()),
             policy,
             now_ns_fn,
         }
+    }
+
+    /// Configures opt-in local GCRA burst limits for `key`.
+    ///
+    /// Passing zero for both `rpm` and `tpm` clears any existing limit for `key`.
+    pub fn set_local_rate_limit(&self, key: &str, limit: LocalRateLimit) {
+        let trimmed = key.trim();
+        if !is_valid_quota_key(trimmed) {
+            return;
+        }
+        let mut map = self.local_limits.lock().unwrap_or_else(|e| e.into_inner());
+        if limit.rpm == 0 && limit.tpm == 0 {
+            map.remove(trimmed);
+            return;
+        }
+        if !map.contains_key(trimmed) && map.len() >= self.policy.max_tracked_keys {
+            return;
+        }
+        map.insert(
+            trimmed.to_owned(),
+            LocalLimitEntry {
+                limit,
+                rpm_bucket: Arc::new(GcraBucket::new()),
+                tpm_bucket: Arc::new(GcraBucket::new()),
+            },
+        );
+    }
+
+    /// Removes any configured local GCRA limit for `key`.
+    pub fn clear_local_rate_limit(&self, key: &str) {
+        let trimmed = key.trim();
+        if !is_valid_quota_key(trimmed) {
+            return;
+        }
+        let mut map = self.local_limits.lock().unwrap_or_else(|e| e.into_inner());
+        map.remove(trimmed);
+    }
+
+    /// Returns the configured local GCRA limit for `key`, if any.
+    pub fn local_rate_limit(&self, key: &str) -> Option<LocalRateLimit> {
+        let trimmed = key.trim();
+        if !is_valid_quota_key(trimmed) {
+            return None;
+        }
+        let map = self.local_limits.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(trimmed).map(|entry| entry.limit)
+    }
+
+    /// Checks opt-in local GCRA TPM and RPM limits for `key` at the current tracker time.
+    pub fn admit_local_rate_limit(&self, key: &str) -> QuotaDecision {
+        self.admit_local_rate_limit_at(key, self.now_ns())
+    }
+
+    /// Checks opt-in local GCRA TPM and RPM limits for `key` at explicit timestamp `now_ns`.
+    pub fn admit_local_rate_limit_at(&self, key: &str, now_ns: i64) -> QuotaDecision {
+        let trimmed = key.trim();
+        if !is_valid_quota_key(trimmed) {
+            return QuotaDecision::Allow;
+        }
+        let entry = {
+            let map = self.local_limits.lock().unwrap_or_else(|e| e.into_inner());
+            map.get(trimmed).map(|e| {
+                (
+                    e.limit,
+                    Arc::clone(&e.rpm_bucket),
+                    Arc::clone(&e.tpm_bucket),
+                )
+            })
+        };
+        let Some((limit, rpm_bucket, tpm_bucket)) = entry else {
+            return QuotaDecision::Allow;
+        };
+        let now_u64 = u64::try_from(now_ns.max(0)).unwrap_or(0);
+        // Check TPM read-only first so denied requests do not consume an RPM burst slot.
+        if let Err(wait_ns) = tpm_bucket.tpm_open(now_u64, limit.tpm, limit.burst_tokens) {
+            let wait_ms = GcraBucket::retry_after_ms(wait_ns).max(1);
+            return if wait_ms <= self.policy.max_pause_ms {
+                QuotaDecision::Pause {
+                    wait_ms,
+                    reason: "local_gcra_tpm_limited".to_owned(),
+                }
+            } else {
+                QuotaDecision::Fallback {
+                    wait_ms: Some(wait_ms),
+                    reason: "local_gcra_tpm_limited".to_owned(),
+                }
+            };
+        }
+        if let Err(wait_ns) = rpm_bucket.admit_rpm(now_u64, limit.rpm, limit.burst_requests) {
+            let wait_ms = GcraBucket::retry_after_ms(wait_ns).max(1);
+            return if wait_ms <= self.policy.max_pause_ms {
+                QuotaDecision::Pause {
+                    wait_ms,
+                    reason: "local_gcra_rpm_limited".to_owned(),
+                }
+            } else {
+                QuotaDecision::Fallback {
+                    wait_ms: Some(wait_ms),
+                    reason: "local_gcra_rpm_limited".to_owned(),
+                }
+            };
+        }
+        QuotaDecision::Allow
+    }
+
+    /// Post-charges observed token consumption into the local GCRA TPM bucket for `key`.
+    pub fn charge_local_tokens(&self, key: &str, tokens: u64) {
+        self.charge_local_tokens_at(key, tokens, self.now_ns());
+    }
+
+    /// Post-charges observed token consumption for `key` at explicit timestamp `now_ns`.
+    pub fn charge_local_tokens_at(&self, key: &str, tokens: u64, now_ns: i64) {
+        if tokens == 0 {
+            return;
+        }
+        let trimmed = key.trim();
+        if !is_valid_quota_key(trimmed) {
+            return;
+        }
+        let entry = {
+            let map = self.local_limits.lock().unwrap_or_else(|e| e.into_inner());
+            map.get(trimmed)
+                .map(|e| (e.limit.tpm, Arc::clone(&e.tpm_bucket)))
+        };
+        let Some((tpm, tpm_bucket)) = entry else {
+            return;
+        };
+        let now_u64 = u64::try_from(now_ns.max(0)).unwrap_or(0);
+        tpm_bucket.charge_tpm(now_u64, tokens, tpm);
     }
 
     /// Returns the active [`QuotaPolicy`].
@@ -1454,7 +1600,7 @@ impl GcraBucket {
 
 #[cfg(test)]
 mod gcra_tests {
-    use super::GcraBucket;
+    use super::{GcraBucket, LocalRateLimit, QuotaDecision, QuotaPolicy, QuotaTracker};
 
     #[test]
     fn admit_rpm_enforces_exact_burst_and_recovery() {
@@ -1499,5 +1645,72 @@ mod gcra_tests {
         let bucket = GcraBucket::new();
         assert_eq!(bucket.admit(u64::MAX - 5, 100, 0), Ok(()));
         assert_eq!(bucket.tat_ns(), u64::MAX);
+    }
+
+    #[test]
+    fn quota_tracker_local_gcra_rpm_and_tpm_decisions_and_clear() {
+        let tracker = QuotaTracker::new(QuotaPolicy {
+            max_pause_ms: 500,
+            ..QuotaPolicy::default()
+        });
+        let now = 10_000_000_000i64;
+        assert_eq!(
+            tracker.admit_local_rate_limit_at("openai", now),
+            QuotaDecision::Allow
+        );
+
+        tracker.set_local_rate_limit(
+            "openai",
+            LocalRateLimit {
+                rpm: 60, // 1_000 ms emission
+                burst_requests: 1,
+                tpm: 60_000, // 1_000 tokens = 1_000 ms
+                burst_tokens: 1_000,
+            },
+        );
+        assert!(tracker.local_rate_limit("openai").is_some());
+        assert_eq!(
+            tracker.admit_local_rate_limit_at("openai", now),
+            QuotaDecision::Allow
+        );
+        // Immediate next request waits 1_000 ms > max_pause_ms (500) -> Fallback.
+        assert!(matches!(
+            tracker.admit_local_rate_limit_at("openai", now),
+            QuotaDecision::Fallback {
+                wait_ms: Some(1_000),
+                ..
+            }
+        ));
+        // At now + 700 ms, remaining wait is 300 ms <= 500 ms -> Pause.
+        assert!(matches!(
+            tracker.admit_local_rate_limit_at("openai", now + 700_000_000),
+            QuotaDecision::Pause { wait_ms: 300, .. }
+        ));
+
+        // Fresh key verifies TPM gate runs read-only before consuming an RPM slot.
+        tracker.set_local_rate_limit(
+            "anthropic",
+            LocalRateLimit {
+                rpm: 60,
+                burst_requests: 1,
+                tpm: 60_000,
+                burst_tokens: 1_000,
+            },
+        );
+        tracker.charge_local_tokens_at("anthropic", 1_400, now);
+        assert!(matches!(
+            tracker.admit_local_rate_limit_at("anthropic", now),
+            QuotaDecision::Pause { wait_ms: 400, .. }
+        ));
+        // Once TPM recovers at +400 ms, the untouched RPM slot admits immediately.
+        assert_eq!(
+            tracker.admit_local_rate_limit_at("anthropic", now + 400_000_000),
+            QuotaDecision::Allow
+        );
+
+        tracker.clear_local_rate_limit("openai");
+        assert!(tracker.local_rate_limit("openai").is_none());
+        tracker.set_local_rate_limit("anthropic", LocalRateLimit::default());
+        assert!(tracker.local_rate_limit("anthropic").is_none());
     }
 }
