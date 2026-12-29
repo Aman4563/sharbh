@@ -2116,8 +2116,12 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     /// Lists Roam Places & Things (`GET /api/v1/roam/places`).
-    public func fetchRoamPlaces() async throws -> Data {
-        try await getData("/api/v1/roam/places")
+    public func fetchRoamPlaces(includeArchived: Bool = false, includeConfigThings: Bool = false) async throws -> Data {
+        var params: [String] = []
+        if includeArchived { params.append("include_archived=1") }
+        if includeConfigThings { params.append("all=1") }
+        let path = params.isEmpty ? "/api/v1/roam/places" : "/api/v1/roam/places?\(params.joined(separator: "&"))"
+        return try await getData(path)
     }
 
     /// Lists Roam Unified Inbox requests (`GET /api/v1/roam/inbox`).
@@ -2274,7 +2278,7 @@ public final class GatewayClient: @unchecked Sendable {
             body: [
                 "place_id": "global",
                 "principal_id": principalId,
-                "principal_kind": "User",
+                "principal_kind": "person",
                 "role": 2,
                 "invite_slug": slug,
                 "is_tv_kiosk": false,
@@ -2407,7 +2411,7 @@ public final class GatewayClient: @unchecked Sendable {
     public func setRoamRole(placeId: String, principalId: String, role: Int = 2) async throws -> Data {
         try ensureWritable()
         return try await postData("/api/v1/roam/roles", body: [
-            "place_id": placeId, "principal_id": principalId, "principal_kind": "User", "role": role, "is_tv_kiosk": false,
+            "place_id": placeId, "principal_id": principalId, "principal_kind": "person", "role": role, "is_tv_kiosk": false,
         ])
     }
 }

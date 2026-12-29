@@ -2473,7 +2473,31 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/media/open") => Some((CMD_MEDIA_STAT_RANGE, req.body.clone())),
         ("POST", "/api/v1/files/list") => Some((CMD_WORKSPACE_FILE_LIST, req.body.clone())),
         ("POST", "/api/v1/files/read") => Some((CMD_WORKSPACE_FILE_READ, req.body.clone())),
-        ("GET", "/api/v1/roam/places") | ("POST", "/api/v1/roam/places/list") => {
+        ("GET", "/api/v1/roam/places") => {
+            let include_archived = matches!(
+                req.query.get("include_archived").map(String::as_str),
+                Some("1" | "true")
+            );
+            let include_config_things = matches!(
+                req.query
+                    .get("all")
+                    .or_else(|| req.query.get("include_config_things"))
+                    .map(String::as_str),
+                Some("1" | "true")
+            );
+            if include_archived || include_config_things {
+                let bytes = serde_json::to_vec(&srx_proto::RoamPlaceListReq {
+                    include_archived,
+                    include_config_things,
+                    limit: 100,
+                })
+                .ok()?;
+                Some((rpc_kind::CMD_ROAM_PLACE_LIST, bytes))
+            } else {
+                Some((rpc_kind::CMD_ROAM_PLACE_LIST, req.body.clone()))
+            }
+        }
+        ("POST", "/api/v1/roam/places/list") => {
             Some((rpc_kind::CMD_ROAM_PLACE_LIST, req.body.clone()))
         }
         ("POST", "/api/v1/roam/places") => {

@@ -53,6 +53,7 @@ pub struct RoamDesktopState {
     pub move_preview: Option<srx_proto::RoamPlaceMoveResp>,
     pub search_hits: Vec<srx_proto::RoamMessageHitDto>,
     pub last_read_mark_ns: Option<i64>,
+    pub show_archived_places: bool,
     pub apps: Vec<RoamAppSpecDto>,
     pub ui_extensions: RoamUiExtensionRegistry,
     pub reclaimed_prompts: Vec<String>,
@@ -141,6 +142,7 @@ impl Default for RoamDesktopState {
             move_preview: None,
             search_hits: Vec::new(),
             last_read_mark_ns: None,
+            show_archived_places: false,
             apps,
             ui_extensions: RoamUiExtensionRegistry::default(),
             reclaimed_prompts: Vec::new(),
@@ -170,6 +172,11 @@ impl RoamDesktopState {
     /// Toggles `Content first` vs `All things` in `WorkspaceRail`.
     pub fn toggle_show_all_things(&mut self) {
         self.workspace.show_all_things = !self.workspace.show_all_things;
+    }
+
+    /// Toggles visibility of archived Places in `WorkspaceRail`.
+    pub fn toggle_show_archived_places(&mut self) {
+        self.show_archived_places = !self.show_archived_places;
     }
 
     /// Switches `Chat Mode` (`Normal` vs `ChatMode`) in `MainStage`.
@@ -277,6 +284,9 @@ mod roam_ui_tests {
         assert_eq!(st.onboarding_step_label(), ROAM_ONBOARDING_STEPS[0]);
         st.toggle_show_all_things();
         assert!(st.workspace.show_all_things);
+        assert!(!st.show_archived_places);
+        st.toggle_show_archived_places();
+        assert!(st.show_archived_places);
         st.record_stop_returns(vec!["retry build".to_owned()]);
         assert_eq!(st.reclaimed_prompts.len(), 1);
 

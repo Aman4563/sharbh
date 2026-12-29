@@ -795,6 +795,48 @@ pub fn render_live_daemon_plugins_section(
                             }))
                             .child("Places Guide"),
                     )
+                    .child(
+                        div()
+                            .id("roam-all-docs-btn")
+                            .px_2()
+                            .py(gpui::px(2.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(dir) = this.shell.daemon_state_dir() {
+                                    let req = srx_proto::RoamDocsReq {
+                                        doc: None,
+                                        outline: false,
+                                        section: None,
+                                    };
+                                    spawn_plugin_rpc(
+                                        cx,
+                                        move || {
+                                            crate::daemon::DesktopDaemonClient::new(dir)
+                                                .roam_docs_read(&req)
+                                        },
+                                        |this, res| match res {
+                                            Ok(resp) => {
+                                                this.roam.active_doc_id = Some("index".to_owned());
+                                                this.roam.active_doc_outline = false;
+                                                this.roam.active_doc_section = None;
+                                                this.roam.active_doc_resp = Some(resp);
+                                            }
+                                            Err(e) => {
+                                                this.status_message =
+                                                    format!("Roam docs index failed: {e}");
+                                            }
+                                        },
+                                    );
+                                }
+                            }))
+                            .child("All Docs"),
+                    )
                     .when(!kiosk, |el| {
                         el.child(
                             div()
@@ -1310,6 +1352,29 @@ pub fn render_live_daemon_plugins_section(
                             } else {
                                 "Content First"
                             }),
+                    )
+                    .child(
+                        div()
+                            .id("roam-toggle-show-archived")
+                            .px_2()
+                            .py(gpui::px(1.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.roam.toggle_show_archived_places();
+                                this.refresh_roam_from_daemon();
+                                cx.notify();
+                            }))
+                            .child(if view.roam.show_archived_places {
+                                "Hide Archived"
+                            } else {
+                                "Show Archived"
+                            }),
                     ),
             ),
     );
@@ -1383,7 +1448,11 @@ pub fn render_live_daemon_plugins_section(
                     this.refresh_roam_from_daemon();
                     cx.notify();
                 }))
-                .child(p.title.clone()),
+                .child(if p.archived {
+                    format!("{} [archived]", p.title)
+                } else {
+                    p.title.clone()
+                }),
         );
     }
     if !kiosk {
@@ -1480,7 +1549,13 @@ pub fn render_live_daemon_plugins_section(
                         }))
                         .child("Preview Move"),
                 )
-                .child(
+                .child({
+                    let is_active_archived = view
+                        .roam
+                        .workspace
+                        .places
+                        .iter()
+                        .any(|p| p.place_id == active_place && p.archived);
                     div()
                         .id("roam-place-archive-btn")
                         .px_2()
@@ -1496,7 +1571,7 @@ pub fn render_live_daemon_plugins_section(
                             if let Some(dir) = this.shell.daemon_state_dir() {
                                 let req = srx_proto::RoamPlaceArchiveReq {
                                     place_id: active_place_arch.clone(),
-                                    restore: false,
+                                    restore: is_active_archived,
                                     is_tv_kiosk: false,
                                 };
                                 spawn_plugin_rpc(
@@ -1505,22 +1580,32 @@ pub fn render_live_daemon_plugins_section(
                                         crate::daemon::DesktopDaemonClient::new(dir)
                                             .roam_place_archive(&req)
                                     },
-                                    |this, res| {
+                                    move |this, res| {
                                         this.status_message = match res {
                                             Ok(r) => {
-                                                this.roam.workspace.active_place_id =
-                                                    "global".to_owned();
+                                                if !is_active_archived {
+                                                    this.roam.workspace.active_place_id =
+                                                        "global".to_owned();
+                                                }
                                                 this.refresh_roam_from_daemon();
-                                                format!("Archived place {}.", r.place_id)
+                                                if is_active_archived {
+                                                    format!("Restored place {}.", r.place_id)
+                                                } else {
+                                                    format!("Archived place {}.", r.place_id)
+                                                }
                                             }
-                                            Err(e) => format!("Archive place failed: {e}"),
+                                            Err(e) => format!("Archive/restore place failed: {e}"),
                                         };
                                     },
                                 );
                             }
                         }))
-                        .child("Archive Place"),
-                )
+                        .child(if is_active_archived {
+                            "Restore Place"
+                        } else {
+                            "Archive Place"
+                        })
+                })
             })
             .child({
                 let sid_read = active_place.clone();

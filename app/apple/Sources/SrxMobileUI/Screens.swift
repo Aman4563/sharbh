@@ -3313,12 +3313,16 @@ public struct RoamSheetView: View {
                 }
             }
             Section("Places & Presence") {
+                Button(store.showArchivedRoamPlaces ? "Hide Archived" : "Show Archived") {
+                    Task { await store.toggleShowArchivedRoamPlaces() }
+                }
+                .buttonStyle(.bordered)
                 if store.roamPlaces.isEmpty {
                     Text("Global Place (inherited defaults)")
                 } else {
                     ForEach(store.roamPlaces) { place in
                         HStack {
-                            Button("\(place.title) (\(place.placeId))\(store.selectedRoamPlaceId == place.placeId ? " *" : "")") {
+                            Button("\(place.title) (\(place.placeId))\(place.archived ? " [archived]" : "")\(store.selectedRoamPlaceId == place.placeId ? " *" : "")") {
                                 Task { await store.selectRoamPlace(place.placeId) }
                             }
                             .buttonStyle(.plain)

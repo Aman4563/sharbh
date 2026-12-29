@@ -84,6 +84,8 @@ pub enum RoamAction {
         #[arg(long)]
         all_things: bool,
         #[arg(long)]
+        archived: bool,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
@@ -707,6 +709,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             target,
             dry_run,
             all_things,
+            archived,
             state_dir,
             json,
         } => {
@@ -788,7 +791,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         SocketPlane::Client,
                         CMD_ROAM_PLACE_LIST,
                         &RoamPlaceListReq {
-                            include_archived: false,
+                            include_archived: archived,
                             include_config_things: all_things,
                             limit: 100,
                         },
@@ -981,7 +984,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         CMD_ROAM_ROLE_SET,
                         &RoamRoleSetReq {
                             principal_id,
-                            principal_kind: "User".to_owned(),
+                            principal_kind: "person".to_owned(),
                             invite_slug: Some(slug.clone()),
                             ..RoamRoleSetReq::default()
                         },
@@ -1637,6 +1640,21 @@ mod roam_cli_tests {
                 assert_eq!(title.as_deref(), Some("Lab"));
                 assert_eq!(parent.as_deref(), Some("global"));
                 assert!(isolated);
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
+        let plist = Wrap::try_parse_from(["roam", "place", "list", "--archived", "--all-things"])
+            .unwrap_or_else(|e| panic!("place list parse failed: {e}"));
+        match plist.action {
+            RoamAction::Place {
+                op,
+                all_things,
+                archived,
+                ..
+            } => {
+                assert_eq!(op, "list");
+                assert!(all_things);
+                assert!(archived);
             }
             other => panic!("unexpected action: {other:?}"),
         }

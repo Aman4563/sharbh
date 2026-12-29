@@ -318,6 +318,29 @@ mod unix_roam_relay_tests {
 
         let (h, b) = http_post(
             port,
+            "/api/v1/roam/things",
+            root_token,
+            r#"{"thing_id":"cfg-relay-1","place_id":"global","kind":3,"inherit_mode":1,"title":"Relay Rules","payload_json":"{}","updated_ns":0}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+
+        let (h, b) = http_get_host(port, "/api/v1/roam/places", "localhost", root_token).await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+        assert!(!b.contains("\"p-b\"") && !b.contains("cfg-relay-1"), "{b}");
+
+        let (h, b) = http_get_host(
+            port,
+            "/api/v1/roam/places?include_archived=1&all=1",
+            "localhost",
+            root_token,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+        assert!(b.contains("\"p-b\"") && b.contains("cfg-relay-1"), "{b}");
+
+        let (h, b) = http_post(
+            port,
             "/api/v1/roam/places/archive",
             root_token,
             r#"{"place_id":"p-b","restore":true,"is_tv_kiosk":false}"#,

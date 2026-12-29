@@ -5168,6 +5168,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
     val scope = rememberCoroutineScope()
     var selectedChip by remember { mutableStateOf("Chat") }
     var selectedPlaceId by remember { mutableStateOf("global") }
+    var showArchivedPlaces by remember { mutableStateOf(false) }
     var agSettings by remember { mutableStateOf(AntigravitySettings()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var places by remember { mutableStateOf<List<RoamPlaceDto>>(emptyList()) }
@@ -5191,11 +5192,11 @@ fun RoamParitySheetScreen(client: GatewayClient) {
     var handoffSummary by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
 
-    LaunchedEffect(refreshTick, selectedPlaceId) {
+    LaunchedEffect(refreshTick, selectedPlaceId, showArchivedPlaces) {
         withContext(Dispatchers.IO) {
             runCatching { agSettings = client.getAntigravitySettings() }
             runCatching {
-                val pObj = JSONObject(client.fetchRoamPlaces())
+                val pObj = JSONObject(client.fetchRoamPlaces(showArchivedPlaces, agSettings.roamShowAllThings))
                 val pArr = pObj.optJSONArray("places") ?: JSONArray()
                 places = (0 until pArr.length()).mapNotNull { pArr.optJSONObject(it)?.let(RoamPlaceDto::fromJson) }
                 val tArr = pObj.optJSONArray("things") ?: JSONArray()
@@ -5455,14 +5456,22 @@ fun RoamParitySheetScreen(client: GatewayClient) {
             }
         }
         if (places.isNotEmpty()) {
-            Text("Places (${places.size}) · Things: ${things.size}", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Places (${places.size}) · Things: ${things.size}", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = { showArchivedPlaces = !showArchivedPlaces }) {
+                    Text(if (showArchivedPlaces) "Hide Archived" else "Show Archived")
+                }
+            }
             places.forEach { p ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     OutlinedButton(onClick = { selectedPlaceId = p.placeId }) {
-                        Text("${p.title} (${p.placeId})" + if (selectedPlaceId == p.placeId) " *" else "")
+                        Text("${p.title} (${p.placeId})" + (if (p.archived) " [archived]" else "") + (if (selectedPlaceId == p.placeId) " *" else ""))
                     }
                     if (!client.tvKiosk && p.placeId != "global") {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -5736,7 +5745,10 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 OutlinedButton(onClick = {
                     scope.launch(Dispatchers.IO) {
                         runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamShowAllThings = !agSettings.roamShowAllThings)) }
-                            .onSuccess { notice = "Show all things: ${agSettings.roamShowAllThings}" }
+                            .onSuccess {
+                                notice = "Show all things: ${agSettings.roamShowAllThings}"
+                                refreshTick++
+                            }
                             .onFailure { notice = it.message }
                     }
                 }) { Text(if (agSettings.roamShowAllThings) "All Things *" else "Content First") }

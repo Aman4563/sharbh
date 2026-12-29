@@ -7370,7 +7370,7 @@ fn dispatch(
                             Some(&srx_proto::RoamRoleSetReq {
                                 place_id: place_id.to_owned(),
                                 principal_id: principal_id.to_owned(),
-                                principal_kind: "User".to_owned(),
+                                principal_kind: "person".to_owned(),
                                 role,
                                 approval_receipt_id: receipt,
                                 is_tv_kiosk: false,
@@ -7461,7 +7461,7 @@ fn dispatch(
                             srx_proto::CMD_ROAM_ROLE_SET,
                             Some(&srx_proto::RoamRoleSetReq {
                                 principal_id: principal_id.to_owned(),
-                                principal_kind: "User".to_owned(),
+                                principal_kind: "person".to_owned(),
                                 invite_slug: Some(slug.to_owned()),
                                 ..srx_proto::RoamRoleSetReq::default()
                             }),

@@ -2725,7 +2725,7 @@ impl SharbhDesktopView {
             self.roam.plugins = resp.plugins;
         }
         if let Ok(resp) = bridge.roam_place_list(&srx_proto::RoamPlaceListReq {
-            include_archived: false,
+            include_archived: self.roam.show_archived_places,
             include_config_things: self.roam.workspace.show_all_things,
             limit: 100,
         }) {

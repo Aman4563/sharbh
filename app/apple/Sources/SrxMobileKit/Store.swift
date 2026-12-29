@@ -91,6 +91,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var lastMediaMeta: MediaOpenRespDto?
     @Published public var roamPlaces: [RoamPlaceDto] = []
     @Published public var selectedRoamPlaceId: String = "global"
+    @Published public var showArchivedRoamPlaces: Bool = false
     @Published public var roamThings: [RoamThingDto] = []
     @Published public var roamInbox: [RoamInboxItemDto] = []
     @Published public var roamPlugins: [RoamPluginRowDto] = []
@@ -1625,7 +1626,10 @@ public final class SharbhStore: ObservableObject {
 
     public func refreshRoam() async {
         do {
-            let placesData = try await client.fetchRoamPlaces()
+            let placesData = try await client.fetchRoamPlaces(
+                includeArchived: showArchivedRoamPlaces,
+                includeConfigThings: antigravitySettings.roamShowAllThings
+            )
             if let obj = try? JSONSerialization.jsonObject(with: placesData) as? [String: Any] {
                 if let arr = obj["places"],
                    let raw = try? JSONSerialization.data(withJSONObject: arr) {
@@ -1729,6 +1733,11 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
+    public func toggleShowArchivedRoamPlaces() async {
+        showArchivedRoamPlaces.toggle()
+        await refreshRoam()
+    }
+
     public func selectRoamPlace(_ placeId: String) async {
         selectedRoamPlaceId = placeId
         if !client.tvKiosk {
@@ -1768,11 +1777,15 @@ public final class SharbhStore: ObservableObject {
 
     public func updateRoamSettings(_ transform: (inout AntigravitySettings) -> Void) async {
         guard !client.tvKiosk else { return }
+        let prevShowAll = antigravitySettings.roamShowAllThings
         var updated = antigravitySettings
         transform(&updated)
         do {
             antigravitySettings = try await client.updateAntigravitySettings(updated)
             orcaNotice = "Saved Roam settings."
+            if antigravitySettings.roamShowAllThings != prevShowAll {
+                await refreshRoam()
+            }
         } catch {
             lastErrorMessage = error.localizedDescription
         }

@@ -1763,7 +1763,13 @@ class GatewayClient(
         return PluginUiSlotActionRespDto.fromJson(JSONObject(postRaw("/api/v1/plugins/slot-action", body)))
     }
 
-    fun fetchRoamPlaces(): String = getRaw("/api/v1/roam/places")
+    fun fetchRoamPlaces(includeArchived: Boolean = false, includeConfigThings: Boolean = false): String {
+        val params = mutableListOf<String>()
+        if (includeArchived) params.add("include_archived=1")
+        if (includeConfigThings) params.add("all=1")
+        val path = if (params.isEmpty()) "/api/v1/roam/places" else "/api/v1/roam/places?${params.joinToString("&")}"
+        return getRaw(path)
+    }
 
     fun fetchRoamInbox(): String = getRaw("/api/v1/roam/inbox")
 
@@ -1864,7 +1870,7 @@ class GatewayClient(
         val body = JSONObject()
             .put("place_id", "global")
             .put("principal_id", principalId)
-            .put("principal_kind", "User")
+            .put("principal_kind", "person")
             .put("role", 2)
             .put("invite_slug", slug)
             .put("is_tv_kiosk", false)
@@ -1965,7 +1971,7 @@ class GatewayClient(
     fun setRoamRole(placeId: String, principalId: String, role: Int = 2): String {
         ensureWritable()
         val body = JSONObject().put("place_id", placeId).put("principal_id", principalId)
-            .put("principal_kind", "User").put("role", role).put("is_tv_kiosk", false)
+            .put("principal_kind", "person").put("role", role).put("is_tv_kiosk", false)
         return postRaw("/api/v1/roam/roles", body)
     }
 
