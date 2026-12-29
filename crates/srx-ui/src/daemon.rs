@@ -1156,11 +1156,7 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::SpaceDagAppendReq,
     ) -> Result<srx_proto::SpaceDagAppendResp, SurfaceError> {
-        self.call_json_rpc(
-            srx_proto::CMD_SPACE_DAG_APPEND,
-            req,
-            "CMD_SPACE_DAG_APPEND",
-        )
+        self.call_json_rpc(srx_proto::CMD_SPACE_DAG_APPEND, req, "CMD_SPACE_DAG_APPEND")
     }
 
     /// Syncs missing DAG nodes and detached epoch header (`CMD_SPACE_DAG_SYNC`, `0x0DC3`).
@@ -1188,11 +1184,7 @@ impl UiDaemonBridge {
         &self,
         req: &srx_proto::SpaceRoleGrantReq,
     ) -> Result<srx_proto::SpaceDagAppendResp, SurfaceError> {
-        self.call_json_rpc(
-            srx_proto::CMD_SPACE_ROLE_GRANT,
-            req,
-            "CMD_SPACE_ROLE_GRANT",
-        )
+        self.call_json_rpc(srx_proto::CMD_SPACE_ROLE_GRANT, req, "CMD_SPACE_ROLE_GRANT")
     }
 
     /// Removes a member and rotates the Space DEK atomically (`CMD_SPACE_MEMBER_REMOVE`, `0x0DC6`).

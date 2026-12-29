@@ -368,7 +368,10 @@ fn frontier_range_all_12_rpcs_end_to_end_and_fail_closed() {
             now_ns: Some(2_750),
         },
     );
-    assert!(matches!(mismatch_promote, Err(srxd::DaemonError::Policy(_))));
+    assert!(matches!(
+        mismatch_promote,
+        Err(srxd::DaemonError::Policy(_))
+    ));
 
     let active: RulePromoteResp = call_rpc(
         &rt,
@@ -425,7 +428,12 @@ fn frontier_range_all_12_rpcs_end_to_end_and_fail_closed() {
         .filter(|row| row.record["actor"] == "srxd.frontier")
         .filter_map(|row| row.record["ext_jcs"].as_str())
         .filter_map(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-        .filter(|v| matches!(v["action"].as_str(), Some("rule_promote" | "rule_quarantine")))
+        .filter(|v| {
+            matches!(
+                v["action"].as_str(),
+                Some("rule_promote" | "rule_quarantine")
+            )
+        })
         .collect();
     assert_eq!(rule_exts.len(), 2);
     assert_eq!(rule_exts[0]["action"], "rule_promote");
@@ -703,11 +711,8 @@ fn ordered_commit_appends_ext_jcs_audit_receipts_and_aborts_on_cas_failure() {
     assert_eq!(frontier_rows.len(), 2);
     assert!(frontier_rows[0].seq < frontier_rows[1].seq);
 
-    let expected_order = serde_json::json!([
-        "scrubbed_cas_blob",
-        "kernel_sqlite",
-        "audit_sqlite_ext_jcs"
-    ]);
+    let expected_order =
+        serde_json::json!(["scrubbed_cas_blob", "kernel_sqlite", "audit_sqlite_ext_jcs"]);
     for (row, expected_op) in frontier_rows
         .iter()
         .zip(["replay_branch_fork", "outbox_promote"])
@@ -724,8 +729,8 @@ fn ordered_commit_appends_ext_jcs_audit_receipts_and_aborts_on_cas_failure() {
             .as_str()
             .unwrap_or_else(|| panic!("missing cas_sha256"));
         let blob_path = dir.join("cas").join(format!("frontier-{cas_hex}.blob"));
-        let blob_meta = std::fs::symlink_metadata(&blob_path)
-            .unwrap_or_else(|e| panic!("stat cas blob: {e}"));
+        let blob_meta =
+            std::fs::symlink_metadata(&blob_path).unwrap_or_else(|e| panic!("stat cas blob: {e}"));
         assert!(blob_meta.file_type().is_file() && !blob_meta.file_type().is_symlink());
     }
 

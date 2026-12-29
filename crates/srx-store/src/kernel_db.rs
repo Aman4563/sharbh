@@ -8612,9 +8612,7 @@ impl KernelStore {
         validate_clean_field("tap_id", &rec.tap_id, 128)?;
         validate_clean_field("actor", actor, 128)?;
         let target_value = match rec.target_kind {
-            PluginRevocationTargetKind::SignerKeyPin => {
-                normalize_signer_key_pin(&rec.target_value)
-            }
+            PluginRevocationTargetKind::SignerKeyPin => normalize_signer_key_pin(&rec.target_value),
             PluginRevocationTargetKind::BundleDigest => normalize_digest_target(&rec.target_value),
             PluginRevocationTargetKind::PluginId => rec.target_value.clone(),
         };

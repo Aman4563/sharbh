@@ -555,7 +555,12 @@ pub fn render_browser_takeover_page(vm: &BrowserTakeoverViewModel<'_>) -> String
     let token_input = vm
         .session_token
         .filter(|t| !t.is_empty())
-        .map(|t| format!("<input type=\"hidden\" name=\"session_token\" value=\"{}\">", esc(t)))
+        .map(|t| {
+            format!(
+                "<input type=\"hidden\" name=\"session_token\" value=\"{}\">",
+                esc(t)
+            )
+        })
         .unwrap_or_default();
     let has_operator = !token_input.is_empty();
 
@@ -843,7 +848,8 @@ mod tests {
         assert!(!lower.contains("style="));
         assert!(html.contains("href=\"/assets/app.css\""));
         assert!(html.contains("Operator session active"));
-        let needle = "<input type=\"hidden\" name=\"session_token\" value=\"tok-&quot;op&quot;&amp;1\">";
+        let needle =
+            "<input type=\"hidden\" name=\"session_token\" value=\"tok-&quot;op&quot;&amp;1\">";
         // 7 action forms (/browser/open, /browser/pull, 2x /browser/takeover, /browser/resume, /browser/close, /browser/input) + 1 nav form (/browser)
         assert_eq!(html.matches(needle).count(), 8);
     }

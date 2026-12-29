@@ -195,14 +195,8 @@ async fn route_with_prefix_lease_pins_live_lease_and_respects_expiry_and_provide
 
     // Wrong provider on a live lease does not match or bump hit_count.
     let openai_acct = AccountHandle("acct-oai".to_owned());
-    pool.add_account_with_ring(
-        "openai",
-        openai_acct,
-        1,
-        AuthKind::OAuth,
-        TrustRing::OrgZdr,
-    )
-    .await;
+    pool.add_account_with_ring("openai", openai_acct, 1, AuthKind::OAuth, TrustRing::OrgZdr)
+        .await;
     let (_g_oai, wrong_provider) = pool
         .route_with_prefix_lease(
             "openai",
@@ -263,21 +257,36 @@ fn run_shadow_eval_bounded_settles_ok_and_releases_on_err() {
     assert!(!called);
 
     // Error inside closure auto-releases reservation.
-    let aborted: Result<(), LlmError> =
-        ledger.run_shadow_eval_bounded("leg-err", "req-err", "tgt-err", 50_000, 100_000, now_ns, || {
+    let aborted: Result<(), LlmError> = ledger.run_shadow_eval_bounded(
+        "leg-err",
+        "req-err",
+        "tgt-err",
+        50_000,
+        100_000,
+        now_ns,
+        || {
             assert_eq!(ledger.snapshot().reserved_micro_usd, 50_000);
             Err(LlmError::StreamCancelled)
-        });
+        },
+    );
     assert!(matches!(aborted, Err(LlmError::StreamCancelled)));
     assert_eq!(ledger.snapshot().reserved_micro_usd, 0);
     assert_eq!(ledger.snapshot().settled_micro_usd, 0);
 
     // Ok closure settles actual cost and leaves zero reserved.
     let value = ledger
-        .run_shadow_eval_bounded("leg-ok", "req-ok", "tgt-ok", 50_000, 100_000, now_ns, || {
-            assert_eq!(ledger.snapshot().reserved_micro_usd, 50_000);
-            Ok((42u32, 12_345))
-        })
+        .run_shadow_eval_bounded(
+            "leg-ok",
+            "req-ok",
+            "tgt-ok",
+            50_000,
+            100_000,
+            now_ns,
+            || {
+                assert_eq!(ledger.snapshot().reserved_micro_usd, 50_000);
+                Ok((42u32, 12_345))
+            },
+        )
         .unwrap_or_else(|e| panic!("shadow ok: {e}"));
     assert_eq!(value, 42);
     assert_eq!(ledger.snapshot().reserved_micro_usd, 0);

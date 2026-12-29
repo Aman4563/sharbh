@@ -1069,7 +1069,9 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
     let launched_body = &quota_fn[launched_start..];
     let launched_io = launched_body
         .find("withContext(Dispatchers.IO)")
-        .unwrap_or_else(|| panic!("QuotaScreen LaunchedEffect missing withContext(Dispatchers.IO)"));
+        .unwrap_or_else(|| {
+            panic!("QuotaScreen LaunchedEffect missing withContext(Dispatchers.IO)")
+        });
     let fetch_q_pos = launched_body
         .find("client.fetchQuotaSummary()")
         .unwrap_or_else(|| panic!("QuotaScreen missing client.fetchQuotaSummary()"));

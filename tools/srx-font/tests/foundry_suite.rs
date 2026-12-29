@@ -88,7 +88,9 @@ fn foundry_verify_accepts_real_metrics_and_rejects_ofl() -> Result<(), String> {
     }
     base_with_gdef.push((
         *b"GDEF",
-        vec![0, 1, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 1],
+        vec![
+            0, 1, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 1,
+        ],
     ));
     let clean_gdef = assemble_sfnt(&mut base_with_gdef);
     let pair = patch_ttf_pair(&clean_gdef, true)?;
@@ -300,7 +302,14 @@ fn foundry_latin_owns_common_math_operators_without_scripts_overlap() {
         );
     }
     let scripts = srx_font::FOUNDRY_SCRIPTS_UNICODE_RANGE;
-    for excluded in ["U+2200-22FF", "U+2212", "U+2248", "U+2260", "U+2264", "U+2265"] {
+    for excluded in [
+        "U+2200-22FF",
+        "U+2212",
+        "U+2248",
+        "U+2260",
+        "U+2264",
+        "U+2265",
+    ] {
         assert!(
             !scripts.contains(excluded),
             "FOUNDRY_SCRIPTS_UNICODE_RANGE must exclude {excluded}: {scripts}"

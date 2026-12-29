@@ -150,11 +150,7 @@ fn cmd_env_sync(args: &[String]) -> Result<ExitCode, String> {
             .map_err(|e| e.to_string())?;
         (loaded, snap, epoch)
     } else {
-        (
-            TransactionalSshEnvSyncer::new(),
-            SshEnvSnapshot::empty(),
-            0,
-        )
+        (TransactionalSshEnvSyncer::new(), SshEnvSnapshot::empty(), 0)
     };
     let desired = SshEnvSnapshot::from_entries(entries, &policy).map_err(|e| e.to_string())?;
     if active_epoch == i64::MAX {

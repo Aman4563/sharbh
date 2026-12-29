@@ -730,14 +730,12 @@ impl StickyCredentialPool {
                 continue;
             }
             let (auth_kind, trust_ring, state) = Self::parse_hydrated_slot_fields(acct);
-            let existing = old_providers
-                .get_mut(&acct.provider)
-                .and_then(|slots| {
-                    slots
-                        .iter()
-                        .position(|s| s.handle == handle)
-                        .map(|idx| slots.remove(idx))
-                });
+            let existing = old_providers.get_mut(&acct.provider).and_then(|slots| {
+                slots
+                    .iter()
+                    .position(|s| s.handle == handle)
+                    .map(|idx| slots.remove(idx))
+            });
             let slot = match existing {
                 Some(mut s) => {
                     s.auth_kind = auth_kind;

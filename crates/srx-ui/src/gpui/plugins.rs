@@ -999,28 +999,31 @@ pub fn render_live_daemon_plugins_section(
                                         && p.verdict != srx_proto::RoamPluginVerdict::Refused
                                         && p.verdict != srx_proto::RoamPluginVerdict::Shadowed,
                                     |el| {
-                                    el.child(
-                                        div()
-                                            .id(SharedString::from(format!(
-                                                "roam-plugin-toggle-{idx}"
-                                            )))
-                                            .px_2()
-                                            .py(gpui::px(1.0))
-                                            .rounded(px(chip_r))
-                                            .bg(rgba8(chrome.bg_recessed))
-                                            .border_1()
-                                            .border_color(rgba8(border))
-                                            .text_xs()
-                                            .text_color(rgba8(chrome.fg_primary))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let _ = this
-                                                    .toggle_roam_plugin_live(&pname, next_enabled);
-                                                cx.notify();
-                                            }))
-                                            .child(state_lbl),
-                                    )
-                                })
+                                        el.child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "roam-plugin-toggle-{idx}"
+                                                )))
+                                                .px_2()
+                                                .py(gpui::px(1.0))
+                                                .rounded(px(chip_r))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .border_1()
+                                                .border_color(rgba8(border))
+                                                .text_xs()
+                                                .text_color(rgba8(chrome.fg_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let _ = this.toggle_roam_plugin_live(
+                                                        &pname,
+                                                        next_enabled,
+                                                    );
+                                                    cx.notify();
+                                                }))
+                                                .child(state_lbl),
+                                        )
+                                    },
+                                )
                                 .when(p.required, |el| {
                                     el.child(
                                         div()
@@ -1698,7 +1701,8 @@ pub fn render_live_daemon_plugins_section(
                                     Ok(resp) => {
                                         let count = resp.hits.len();
                                         this.roam.search_hits = resp.hits;
-                                        this.status_message = format!("Search found {count} hit(s).");
+                                        this.status_message =
+                                            format!("Search found {count} hit(s).");
                                     }
                                     Err(e) => {
                                         this.status_message = format!("Search failed: {e}");
@@ -2893,8 +2897,7 @@ pub fn render_live_daemon_plugins_section(
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let k = this.shell.is_kiosk_tv();
-                                        let res =
-                                            this.zed_extensions.uninstall(&remove_id, k);
+                                        let res = this.zed_extensions.uninstall(&remove_id, k);
                                         this.apply_action_status(res);
                                         cx.notify();
                                     }))

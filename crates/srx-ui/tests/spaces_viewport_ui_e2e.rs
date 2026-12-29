@@ -47,8 +47,7 @@ mod unix_spaces_viewport_ui_e2e {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
             % 1_000_000_000;
-        let dir =
-            std::env::temp_dir().join(format!("srx-uv-{tag}-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("srx-uv-{tag}-{}-{nanos}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {tag}: {e}"));
         TempDirGuard(dir)
@@ -72,8 +71,8 @@ mod unix_spaces_viewport_ui_e2e {
                 return Some(p);
             }
         }
-        let default = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../mandrh/target/debug/mn");
+        let default =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mandrh/target/debug/mn");
         if default.is_file() {
             return Some(default);
         }

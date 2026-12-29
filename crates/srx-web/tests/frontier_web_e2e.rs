@@ -163,8 +163,7 @@ mod unix_frontier_web_e2e {
         let sock = state_dir.join("client.sock");
         let listener = UnixListener::bind(&sock)?;
 
-        let recorded: Arc<Mutex<Vec<(u16, serde_json::Value)>>> =
-            Arc::new(Mutex::new(Vec::new()));
+        let recorded: Arc<Mutex<Vec<(u16, serde_json::Value)>>> = Arc::new(Mutex::new(Vec::new()));
         let recorded_bg = Arc::clone(&recorded);
         let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
@@ -409,7 +408,10 @@ mod unix_frontier_web_e2e {
         assert_eq!(promote_call.1["rule_id"], "no_unsafe_exec");
         assert_eq!(promote_call.1["clean_control_ok"], true);
         assert_eq!(promote_call.1["planted_positive_ok"], true);
-        assert_eq!(promote_call.1["liveness_receipt"]["detector_id"], "ast-exec");
+        assert_eq!(
+            promote_call.1["liveness_receipt"]["detector_id"],
+            "ast-exec"
+        );
         assert_eq!(
             promote_call.1["liveness_receipt"]["bucket_deterministic"],
             true

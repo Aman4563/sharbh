@@ -899,12 +899,12 @@ impl KernelStore {
                 .map_err(|e| {
                     KernelError::Storage(format!("archive_roam_place_subtree scan: {e}"))
                 })?;
-            stmt.query_map([], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0))
-            })
-            .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree query: {e}")))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree row: {e}")))?
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)))
+                .map_err(|e| {
+                    KernelError::Storage(format!("archive_roam_place_subtree query: {e}"))
+                })?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree row: {e}")))?
         };
         let Some((_, target_parent_opt, _)) = all_edges.iter().find(|(id, _, _)| id == place_id)
         else {

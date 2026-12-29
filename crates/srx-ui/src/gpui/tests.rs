@@ -5460,7 +5460,8 @@ fn spaces_and_viewport_slash_commands_validate_and_deny_kiosk() {
     view.submit_chat_composer_live();
     assert!(view.status_message.contains("invalid JSON"));
 
-    view.oc.chat_composer.input = "/viewport open vp-1 https://portal.example.com 5000 720".to_owned();
+    view.oc.chat_composer.input =
+        "/viewport open vp-1 https://portal.example.com 5000 720".to_owned();
     view.submit_chat_composer_live();
     assert!(view.status_message.contains("width must be"));
 
@@ -5486,14 +5487,16 @@ fn spaces_and_viewport_slash_commands_validate_and_deny_kiosk() {
     assert!(!kiosk.space_list_async(srx_proto::SpaceListReq { limit: Some(8) }));
     assert!(kiosk.status_message.contains("inv-18b"));
 
-    assert!(!kiosk.viewport_open_async(srx_proto::ViewportSessionOpenReq {
-        session_id: "vp-1".to_owned(),
-        url: "https://portal.example.com".to_owned(),
-        width: None,
-        height: None,
-        actor_role: Some("Operator".to_owned()),
-        surface_kind: Some(srx_proto::SurfaceKind::TvKiosk),
-    }));
+    assert!(
+        !kiosk.viewport_open_async(srx_proto::ViewportSessionOpenReq {
+            session_id: "vp-1".to_owned(),
+            url: "https://portal.example.com".to_owned(),
+            width: None,
+            height: None,
+            actor_role: Some("Operator".to_owned()),
+            surface_kind: Some(srx_proto::SurfaceKind::TvKiosk),
+        })
+    );
     assert!(kiosk.status_message.contains("inv-19b"));
 }
 
@@ -11573,10 +11576,7 @@ fn gpui_sublime_wave5t_arithmetic_unwrap_sort_length_trim_pop_cursor_and_copy()
 
 #[test]
 fn zed_phase34_snippet_tab_trigger_and_named_lookup() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-zed-phase34-snip-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-zed-phase34-snip-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(&dir).is_ok());
     assert!(std::fs::write(dir.join("main.rs"), "log\n").is_ok());
@@ -11620,7 +11620,10 @@ fn zed_phase34_snippet_tab_trigger_and_named_lookup() {
         })
         .unwrap_or_default();
     assert!(text.contains("tracing::info!(\"msg\");"), "got: {text}");
-    assert!(!text.starts_with("log"), "trigger should be replaced: {text}");
+    assert!(
+        !text.starts_with("log"),
+        "trigger should be replaced: {text}"
+    );
     assert!(view.zed_delta.ops().len() > ops_before);
 
     // Named/prefix lookup inserts the second/specified snippet instead of always `.first()`.
@@ -11628,7 +11631,10 @@ fn zed_phase34_snippet_tab_trigger_and_named_lookup() {
         doc.move_cursor_line(1);
         doc.move_cursor_line_boundary(false, false);
     }
-    assert!(view.execute_palette_action("editor: insert snippet:fn").is_ok());
+    assert!(
+        view.execute_palette_action("editor: insert snippet:fn")
+            .is_ok()
+    );
     let text2 = view
         .workspace
         .active_doc
@@ -11643,8 +11649,14 @@ fn zed_phase34_snippet_tab_trigger_and_named_lookup() {
 
     // Case-insensitive name lookup works, unknown and control chars fail.
     assert!(view.insert_zed_snippet_by_query(Some("trace info")).is_ok());
-    assert!(view.execute_palette_action("editor: insert snippet:missing").is_err());
-    assert!(view.insert_zed_snippet_by_query(Some("bad\x07name")).is_err());
+    assert!(
+        view.execute_palette_action("editor: insert snippet:missing")
+            .is_err()
+    );
+    assert!(
+        view.insert_zed_snippet_by_query(Some("bad\x07name"))
+            .is_err()
+    );
 
     // TV kiosk mode rejects snippet expansion and insertion.
     let mut kiosk = SharbhDesktopView::with_workspace(
@@ -11669,10 +11681,7 @@ fn zed_phase34_snippet_tab_trigger_and_named_lookup() {
 
 #[test]
 fn zed_phase34_named_layouts_save_restore_delete() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-zed-phase34-layouts-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-zed-phase34-layouts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(&dir).is_ok());
 
@@ -11714,7 +11723,10 @@ fn zed_phase34_named_layouts_save_restore_delete() {
     assert!(!view.sidebar_collapsed);
     assert!(view.inspector_open);
     assert!(view.terminal_drawer_open);
-    assert_eq!(view.bottom_drawer_tab, srx_kit::BottomPanelTab::DebugConsole);
+    assert_eq!(
+        view.bottom_drawer_tab,
+        srx_kit::BottomPanelTab::DebugConsole
+    );
     assert!(!view.centered_layout_enabled);
     assert!(view.shell.ide().secondary_sidebar.visible);
     assert!(view.shell.ide().bottom_panel.visible);
@@ -11726,7 +11738,10 @@ fn zed_phase34_named_layouts_save_restore_delete() {
 
     // Delete focus layout; subsequent restore fails.
     assert!(view.execute_palette_action("layout: delete:focus").is_ok());
-    assert!(view.execute_palette_action("layout: restore:focus").is_err());
+    assert!(
+        view.execute_palette_action("layout: restore:focus")
+            .is_err()
+    );
 
     // Reject control chars in layout name and reject mutations in TV kiosk mode.
     assert!(view.save_named_layout(Some("bad\x07layout")).is_err());

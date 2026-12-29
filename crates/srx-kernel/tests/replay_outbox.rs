@@ -322,7 +322,11 @@ fn classify_mcp_tool_outbox_policy_and_ptc_rollback_degraded_wiring() {
     let recorded = coord.calls.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].0, cp_id);
-    assert!(recorded[0].1.contains("ptc lifo unwind failed: step 2 failed"));
+    assert!(
+        recorded[0]
+            .1
+            .contains("ptc lifo unwind failed: step 2 failed")
+    );
     assert_eq!(recorded[0].2, 250);
     drop(recorded);
 

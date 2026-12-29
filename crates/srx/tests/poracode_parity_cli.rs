@@ -39,10 +39,7 @@ fn temp_dir(tag: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     static SEQ: AtomicU64 = AtomicU64::new(1);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "sx-pc-{tag}-{}-{n}-{nanos}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("sx-pc-{tag}-{}-{n}-{nanos}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
@@ -646,7 +643,11 @@ mod unix_mcp_live_tests {
                 r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"srx.session.create","arguments":{"name":"blocked-in-plan"}}}"#,
             ],
         )?;
-        assert_eq!(lan_resps.len(), 5, "expected 5 NDJSON responses: {lan_resps:?}");
+        assert_eq!(
+            lan_resps.len(),
+            5,
+            "expected 5 NDJSON responses: {lan_resps:?}"
+        );
 
         let init = &lan_resps[0];
         assert!(init.get("error").is_none(), "initialize failed: {init}");
@@ -660,11 +661,15 @@ mod unix_mcp_live_tests {
             .as_array()
             .ok_or("tools/list missing tools array")?;
         assert!(
-            tools.iter().any(|t| t["name"].as_str() == Some("srx.session.list")),
+            tools
+                .iter()
+                .any(|t| t["name"].as_str() == Some("srx.session.list")),
             "tools/list missing srx.session.list"
         );
         assert!(
-            tools.iter().any(|t| t["name"].as_str() == Some("srx.worktree.list")),
+            tools
+                .iter()
+                .any(|t| t["name"].as_str() == Some("srx.worktree.list")),
             "tools/list missing srx.worktree.list"
         );
 

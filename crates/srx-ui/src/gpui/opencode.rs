@@ -893,9 +893,7 @@ impl SharbhDesktopView {
                     return;
                 }
                 if payload_json.len() > 4096
-                    || payload_json
-                        .chars()
-                        .any(srx_proto::is_invisible_or_control)
+                    || payload_json.chars().any(srx_proto::is_invisible_or_control)
                 {
                     self.status_message =
                         "Browser input payload exceeds 4096 bytes or contains invalid characters."
@@ -1774,14 +1772,16 @@ impl SharbhDesktopView {
                     existing.status = "active".to_owned();
                     existing.auth_kind = "keychain".to_owned();
                 } else {
-                    self.oc.auth_accounts.push(srx_proto::AuthAccountSummaryDto {
-                        account_id: format!("local-{clean_provider}-{clean_label}"),
-                        provider: clean_provider.clone(),
-                        handle_label: clean_label.clone(),
-                        auth_kind: "keychain".to_owned(),
-                        status: "active".to_owned(),
-                        updated_ns: 0,
-                    });
+                    self.oc
+                        .auth_accounts
+                        .push(srx_proto::AuthAccountSummaryDto {
+                            account_id: format!("local-{clean_provider}-{clean_label}"),
+                            provider: clean_provider.clone(),
+                            handle_label: clean_label.clone(),
+                            auth_kind: "keychain".to_owned(),
+                            status: "active".to_owned(),
+                            updated_ns: 0,
+                        });
                 }
                 self.status_message = format!("Saved keychain ref {clean_provider}/{clean_label}.");
                 Some(kref)
@@ -1860,12 +1860,17 @@ impl SharbhDesktopView {
         }
         if self.oc.settings.voice_safety_gate {
             let lower = clean.to_ascii_lowercase();
-            let dangerous = ["rm -rf", "git push --force", "force-push", "sudo ", "drop table"]
-                .iter()
-                .any(|pat| lower.contains(pat));
+            let dangerous = [
+                "rm -rf",
+                "git push --force",
+                "force-push",
+                "sudo ",
+                "drop table",
+            ]
+            .iter()
+            .any(|pat| lower.contains(pat));
             if redacted_changed > 0 || dangerous {
-                self.oc.voice_status =
-                    "blocked (safety gate requires confirmation)".to_owned();
+                self.oc.voice_status = "blocked (safety gate requires confirmation)".to_owned();
                 self.status_message = self.oc.voice_status.clone();
                 return false;
             }
@@ -1936,9 +1941,8 @@ impl SharbhDesktopView {
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
                         }
-                        view.status_message = format!(
-                            "Moved session {req_sid} to {req_repo} (moved={moved})."
-                        );
+                        view.status_message =
+                            format!("Moved session {req_sid} to {req_repo} (moved={moved}).");
                     }
                     Err(e) => view.status_message = format!("Move session failed: {e}"),
                 })
@@ -2236,9 +2240,8 @@ impl SharbhDesktopView {
             }
             "append" | "rotate" | "remove" => {
                 let Some((id_raw, payload_raw)) = rest.split_once(char::is_whitespace) else {
-                    self.status_message = format!(
-                        "Usage: /spaces {sub} <id> <node_json> [| <header_json>]"
-                    );
+                    self.status_message =
+                        format!("Usage: /spaces {sub} <id> <node_json> [| <header_json>]");
                     return;
                 };
                 let space_id = match validate_ui_slug(id_raw, "space_id") {
@@ -2511,8 +2514,7 @@ impl SharbhDesktopView {
             }
             "input" => {
                 let Some((id_raw, after_id)) = rest.split_once(char::is_whitespace) else {
-                    self.status_message =
-                        "Usage: /viewport input <id> <kind> <payload>".to_owned();
+                    self.status_message = "Usage: /viewport input <id> <kind> <payload>".to_owned();
                     return;
                 };
                 let (kind_raw, payload_raw) = match after_id.trim().split_once(char::is_whitespace)
@@ -2538,9 +2540,7 @@ impl SharbhDesktopView {
                     return;
                 }
                 if payload_raw.len() > srx_proto::MAX_VIEWPORT_INPUT_PAYLOAD_BYTES
-                    || payload_raw
-                        .chars()
-                        .any(srx_proto::is_invisible_or_control)
+                    || payload_raw.chars().any(srx_proto::is_invisible_or_control)
                 {
                     self.status_message =
                         "Viewport input payload exceeds 4096 bytes or contains invalid characters."
@@ -2573,8 +2573,7 @@ impl SharbhDesktopView {
                     None | Some("request") => false,
                     Some("accept") => true,
                     Some(_) => {
-                        self.status_message =
-                            "Takeover mode must be request or accept.".to_owned();
+                        self.status_message = "Takeover mode must be request or accept.".to_owned();
                         return;
                     }
                 };
@@ -2614,7 +2613,9 @@ impl SharbhDesktopView {
                 });
             }
             _ => {
-                self.status_message = "Usage: /viewport status | open | pull | input | takeover | resume | close".to_owned();
+                self.status_message =
+                    "Usage: /viewport status | open | pull | input | takeover | resume | close"
+                        .to_owned();
             }
         }
     }
@@ -2660,9 +2661,7 @@ fn validate_ui_json_doc(raw: &str, label: &str) -> Result<String, String> {
         return Err(format!("{label} exceeds 65536 bytes."));
     }
     if trimmed.chars().any(srx_proto::is_invisible_or_control) {
-        return Err(format!(
-            "{label} contains control or invisible characters."
-        ));
+        return Err(format!("{label} contains control or invisible characters."));
     }
     let _: serde_json::Value =
         serde_json::from_str(trimmed).map_err(|e| format!("{label} invalid JSON: {e}"))?;

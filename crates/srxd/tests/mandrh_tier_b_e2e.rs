@@ -50,8 +50,8 @@ mod unix_tests {
                 return Some(p);
             }
         }
-        let default = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../mandrh/target/debug/mn");
+        let default =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mandrh/target/debug/mn");
         if default.is_file() {
             return Some(default);
         }
@@ -62,8 +62,11 @@ mod unix_tests {
     fn tier_b_bridge_fails_closed_without_attest_or_socket() {
         let state_dir = temp_dir("fc-st");
         let work_dir = temp_dir("fc-wk");
-        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), work_dir.clone()))
-            .unwrap_or_else(|e| panic!("open runtime: {e}"));
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))
+        .unwrap_or_else(|e| panic!("open runtime: {e}"));
 
         // Unattested socket fails closed (no silent Tier A downgrade).
         let missing_sock = state_dir.join("absent.sock");
@@ -99,7 +102,9 @@ mod unix_tests {
     #[test]
     fn tier_b_bridge_live_mn_viewport_serve_e2e() {
         let Some(mn_bin) = locate_mn_bin() else {
-            eprintln!("NOTE: skipping live mn E2E (set SRX_MANDRH_BIN or build ./mandrh/target/debug/mn)");
+            eprintln!(
+                "NOTE: skipping live mn E2E (set SRX_MANDRH_BIN or build ./mandrh/target/debug/mn)"
+            );
             return;
         };
 
@@ -112,7 +117,8 @@ mod unix_tests {
             .args([
                 "viewport-serve",
                 "--socket",
-                sock.to_str().unwrap_or_else(|| panic!("non-utf8 sock path")),
+                sock.to_str()
+                    .unwrap_or_else(|| panic!("non-utf8 sock path")),
                 "--allowlist",
                 "untrusted.example.invalid",
                 "--min-tier",
@@ -134,8 +140,11 @@ mod unix_tests {
         }
         assert!(sock.exists(), "mn viewport-serve did not bind socket");
 
-        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), work_dir.clone()))
-            .unwrap_or_else(|e| panic!("open runtime: {e}"));
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))
+        .unwrap_or_else(|e| panic!("open runtime: {e}"));
         rt.configure_browser_mandrh_viewport_endpoint(Some(sock.clone()), Some(valid_attest_tlv()))
             .unwrap_or_else(|e| panic!("configure endpoint: {e}"));
 
@@ -163,7 +172,11 @@ mod unix_tests {
             .unwrap_or_else(|e| panic!("pull: {e}"));
         assert_eq!(pulled.session.frame_seq, 1);
         assert_eq!(pulled.dirty_rect_count, 1);
-        assert!(pulled.byte_len >= 22, "expected real QOI tile bytes, got {}", pulled.byte_len);
+        assert!(
+            pulled.byte_len >= 22,
+            "expected real QOI tile bytes, got {}",
+            pulled.byte_len
+        );
 
         // 3. InputSend (0x0DA2) - maps "type" -> "text"
         let input = rt

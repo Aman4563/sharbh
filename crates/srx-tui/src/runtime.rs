@@ -7417,9 +7417,7 @@ pub fn dispatch_submitted_line(
                                 "[browser] input kind must be click, type, key, scroll, or pinch.",
                             );
                         } else if payload_json.len() > 4096
-                            || payload_json
-                                .chars()
-                                .any(srx_proto::is_invisible_or_control)
+                            || payload_json.chars().any(srx_proto::is_invisible_or_control)
                         {
                             app.push_chat_line(
                                 "[browser] input payload exceeds 4096 bytes or contains invalid characters.",
@@ -8705,11 +8703,7 @@ fn push_viewport_usage(app: &mut TuiApp) {
 }
 
 /// Dispatches `/spaces` (`/space`) slash commands against `srxd` (`ADR-0036`, `0x0DC0..=0x0DC7`).
-pub(crate) fn handle_spaces_slash_cmd(
-    app: &mut TuiApp,
-    arg: &str,
-    bridge: Option<&DaemonBridge>,
-) {
+pub(crate) fn handle_spaces_slash_cmd(app: &mut TuiApp, arg: &str, bridge: Option<&DaemonBridge>) {
     let trimmed = arg.trim();
     if trimmed == "help" {
         push_spaces_usage(app);

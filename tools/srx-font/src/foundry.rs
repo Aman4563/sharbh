@@ -4,7 +4,9 @@
 //! Zero external crates, `#![forbid(unsafe_code)]`, zero `OFL-1.1`, zero font binaries in Git.
 
 use crate::devanagari::build_devanagari;
-use crate::latin::{FontStyle, FontWeight, GeneratedGlyph, GlyphMetricMode, build_latin_and_symbols};
+use crate::latin::{
+    FontStyle, FontWeight, GeneratedGlyph, GlyphMetricMode, build_latin_and_symbols,
+};
 use crate::ligatures::{LigatureSpec, build_coding_ligatures};
 use crate::masters::ligatures::build_mono_coding_ligatures_interpolated;
 use crate::nerd::build_nerd_font_glyphs;
@@ -34,27 +36,22 @@ const SHORT_LOCA_MAX_BYTES: usize = 131_070;
 pub const FOUNDRY_SPDX: &str = "Apache-2.0 AND BSD-3-Clause";
 
 /// Foundry `unicode-range` for `Sharbh Nerd Font` Regular `Latin` (Roboto + IAST + math + Box + status).
-pub const FOUNDRY_SANS_LATIN_REGULAR_RANGE: &str =
-    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
+pub const FOUNDRY_SANS_LATIN_REGULAR_RANGE: &str = "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
 
 /// Foundry `unicode-range` for `Sharbh Nerd Font` non-Regular `Latin` (100% native Roboto).
-pub const FOUNDRY_SANS_LATIN_CORE_RANGE: &str =
-    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
+pub const FOUNDRY_SANS_LATIN_CORE_RANGE: &str = "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
 
 /// Foundry `unicode-range` for `Sharbh Mono Nerd Font` Regular `Latin` (Go Mono + math + Box + status).
-pub const FOUNDRY_MONO_LATIN_REGULAR_RANGE: &str =
-    "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
+pub const FOUNDRY_MONO_LATIN_REGULAR_RANGE: &str = "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
 
 /// Foundry `unicode-range` for `Sharbh Mono Nerd Font` non-Regular `Latin` (100% native Go Mono).
-pub const FOUNDRY_MONO_LATIN_CORE_RANGE: &str =
-    "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
+pub const FOUNDRY_MONO_LATIN_CORE_RANGE: &str = "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
 
 /// Backwards-compatible alias for [`FOUNDRY_SANS_LATIN_REGULAR_RANGE`].
 pub const FOUNDRY_LATIN_UNICODE_RANGE: &str = FOUNDRY_SANS_LATIN_REGULAR_RANGE;
 
 /// Foundry `unicode-range` for `Scripts` slices (Greek + Devanagari + blackboard/math operators).
-pub const FOUNDRY_SCRIPTS_UNICODE_RANGE: &str =
-    "U+0391-03C9, U+0900-097F, U+2102, U+2115, U+211A, U+211D, U+2124, U+2200-2211, U+2213-2247, U+2249-225F, U+2261-2263, U+2266-22FF";
+pub const FOUNDRY_SCRIPTS_UNICODE_RANGE: &str = "U+0391-03C9, U+0900-097F, U+2102, U+2115, U+211A, U+211D, U+2124, U+2200-2211, U+2213-2247, U+2249-225F, U+2261-2263, U+2266-22FF";
 
 /// One pinned permissive upstream foundry font asset verified by SHA-256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,7 +252,11 @@ pub fn fetch_foundry_assets(out_dir: &Path) -> Result<(), String> {
         }
         if let Err(e) = fs::rename(&tmp, &dst) {
             let _ = fs::remove_file(&tmp);
-            return Err(format!("Cannot rename {} to {}: {e}", tmp.display(), dst.display()));
+            return Err(format!(
+                "Cannot rename {} to {}: {e}",
+                tmp.display(),
+                dst.display()
+            ));
         }
         println!(
             "  fetched {:<25} {:>7} B  sha256={}",
@@ -358,7 +359,10 @@ fn is_box_or_block_cp(cp: u32) -> bool {
 }
 
 fn is_pua_cp(cp: u32) -> bool {
-    (0xE000..=0xF8FF).contains(&cp) || cp >= 0xF0000 || (0x23FB..=0x23FE).contains(&cp) || cp == 0x2B58
+    (0xE000..=0xF8FF).contains(&cp)
+        || cp >= 0xF0000
+        || (0x23FB..=0x23FE).contains(&cp)
+        || cp == 0x2B58
 }
 
 /// Computes the transitive closure of component GIDs referenced by composite glyphs (`numberOfContours == -1`).
@@ -483,7 +487,8 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
     }
 
     let last_adv = read_u16(base_hmtx, (num_hmetrics_orig - 1) * 4)?;
-    let mut hmtx_entries: Vec<(u16, i16)> = Vec::with_capacity(num_glyphs_orig + fallback_glyphs.len());
+    let mut hmtx_entries: Vec<(u16, i16)> =
+        Vec::with_capacity(num_glyphs_orig + fallback_glyphs.len());
     for gid in 0..num_glyphs_orig {
         if gid < num_hmetrics_orig {
             let adv = read_u16(base_hmtx, gid * 4)?;
@@ -550,8 +555,16 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
     let mut head_y_min = i16::from_be_bytes([head[38], head[39]]);
     let mut head_x_max = i16::from_be_bytes([head[40], head[41]]);
     let mut head_y_max = i16::from_be_bytes([head[42], head[43]]);
-    let mut max_points = if maxp.len() >= 8 { read_u16(&maxp, 6)? } else { 0 };
-    let mut max_contours = if maxp.len() >= 10 { read_u16(&maxp, 8)? } else { 0 };
+    let mut max_points = if maxp.len() >= 8 {
+        read_u16(&maxp, 6)?
+    } else {
+        0
+    };
+    let mut max_contours = if maxp.len() >= 10 {
+        read_u16(&maxp, 8)?
+    } else {
+        0
+    };
 
     let y_scale = f64::from(upem) / f64::from(UPEM);
     let mono_x_scale = f64::from(cell_adv) / f64::from(MONO_ADVANCE);
@@ -580,10 +593,14 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
         let orig_adv = glyph.advance;
 
         let scaled_adv = if any_box && opts.mono_cell {
-            glyph.outline.scale_and_translate(mono_x_scale, y_scale, 0.0, 0.0);
+            glyph
+                .outline
+                .scale_and_translate(mono_x_scale, y_scale, 0.0, 0.0);
             cell_adv
         } else if opts.mono_cell && (!any_pua || opts.icon_mode == IconWidthMode::Mono) {
-            glyph.outline.scale_and_translate(y_scale, y_scale, 0.0, 0.0);
+            glyph
+                .outline
+                .scale_and_translate(y_scale, y_scale, 0.0, 0.0);
             glyph.outline.fit_in_box(
                 f64::from(cell_adv) * 0.05,
                 0.0,
@@ -592,8 +609,14 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
             );
             cell_adv
         } else {
-            glyph.outline.scale_and_translate(y_scale, y_scale, 0.0, 0.0);
-            ((f64::from(orig_adv) * y_scale).round() as u16).max(if any_pua { cell_adv / 2 } else { 1 })
+            glyph
+                .outline
+                .scale_and_translate(y_scale, y_scale, 0.0, 0.0);
+            ((f64::from(orig_adv) * y_scale).round() as u16).max(if any_pua {
+                cell_adv / 2
+            } else {
+                1
+            })
         };
 
         let b = glyph.outline.bbox();
@@ -639,7 +662,12 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
             .scale_and_translate(mono_x_scale, y_scale, 0.0, 0.0);
         let lig_adv = cell_adv.saturating_mul(u16::try_from(inputs.len()).unwrap_or(2));
         let b = lig.glyph.outline.bbox();
-        let non_empty = lig.glyph.outline.contours.iter().filter(|c| !c.0.is_empty());
+        let non_empty = lig
+            .glyph
+            .outline
+            .contours
+            .iter()
+            .filter(|c| !c.0.is_empty());
         let contour_count = non_empty.clone().count();
         let point_count: usize = non_empty.map(|c| c.0.len()).sum();
         if contour_count > 0 {
@@ -671,13 +699,13 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
     }
     loca_offsets.push(new_glyf.len());
 
-    let use_short_loca = new_glyf.len() <= SHORT_LOCA_MAX_BYTES
-        && loca_offsets.iter().all(|&off| off % 2 == 0);
+    let use_short_loca =
+        new_glyf.len() <= SHORT_LOCA_MAX_BYTES && loca_offsets.iter().all(|&off| off % 2 == 0);
     let loca_bytes = if use_short_loca {
         let mut lb = Vec::with_capacity(loca_offsets.len() * 2);
         for off in loca_offsets {
-            let word = u16::try_from(off / 2)
-                .map_err(|_| "Short loca offset overflow.".to_owned())?;
+            let word =
+                u16::try_from(off / 2).map_err(|_| "Short loca offset overflow.".to_owned())?;
             lb.extend_from_slice(&word.to_be_bytes());
         }
         lb
@@ -726,9 +754,7 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
     }
 
     let orig_fixed = read_u32(post, 12).unwrap_or(0);
-    let fixed_pitch = opts
-        .force_fixed_pitch
-        .map_or(orig_fixed, u32::from);
+    let fixed_pitch = opts.force_fixed_pitch.map_or(orig_fixed, u32::from);
     let mut new_post = vec![0u8; 32];
     new_post[0..4].copy_from_slice(&0x0003_0000u32.to_be_bytes());
     new_post[4..12].copy_from_slice(&post[4..12]);
@@ -749,7 +775,9 @@ pub fn subset_and_patch_foundry_ttf_with_ligatures(
         (*b"name", new_name_bytes),
         (*b"post", new_post),
     ];
-    for tag in [*b"GDEF", *b"GPOS", *b"kern", *b"cvt ", *b"fpgm", *b"prep", *b"gasp"] {
+    for tag in [
+        *b"GDEF", *b"GPOS", *b"kern", *b"cvt ", *b"fpgm", *b"prep", *b"gasp",
+    ] {
         if let Ok(slice) = table_slice(base_ttf, &tables, &tag) {
             out_tables.push((tag, slice.to_vec()));
         }
@@ -809,7 +837,9 @@ fn select_foundry_source<'a>(
 ///
 /// # Errors
 /// Returns an error if any foundry font fails verification or subset generation fails.
-pub fn build_all_web_subsets_with_foundry(foundry_dir: &Path) -> Result<Vec<BuiltWebSubset>, String> {
+pub fn build_all_web_subsets_with_foundry(
+    foundry_dir: &Path,
+) -> Result<Vec<BuiltWebSubset>, String> {
     let bundle = FoundryBundle::load_verified(foundry_dir)?;
     let sans_reg_keep = sans_latin_regular_codepoints();
     let sans_core_keep = sans_latin_core_codepoints();
@@ -842,21 +872,13 @@ pub fn build_all_web_subsets_with_foundry(foundry_dir: &Path) -> Result<Vec<Buil
                         FOUNDRY_SANS_LATIN_REGULAR_RANGE,
                         build_latin_and_symbols(variant.weight, variant.style, variant.metric_mode),
                     ),
-                    (true, false) => (
-                        &sans_core_keep,
-                        FOUNDRY_SANS_LATIN_CORE_RANGE,
-                        Vec::new(),
-                    ),
+                    (true, false) => (&sans_core_keep, FOUNDRY_SANS_LATIN_CORE_RANGE, Vec::new()),
                     (false, true) => (
                         &mono_reg_keep,
                         FOUNDRY_MONO_LATIN_REGULAR_RANGE,
                         build_latin_and_symbols(variant.weight, variant.style, variant.metric_mode),
                     ),
-                    (false, false) => (
-                        &mono_core_keep,
-                        FOUNDRY_MONO_LATIN_CORE_RANGE,
-                        Vec::new(),
-                    ),
+                    (false, false) => (&mono_core_keep, FOUNDRY_MONO_LATIN_CORE_RANGE, Vec::new()),
                 };
                 let subfamily = if spec.weight_override == Some(500) && !variant.style.is_italic() {
                     "Medium"
@@ -926,7 +948,11 @@ pub fn build_all_variants_with_foundry(foundry_dir: &Path) -> Result<Vec<BuiltVa
         }
         let base_ttf = select_foundry_source(&bundle, spec.family, spec.weight, spec.style, None)?;
         let mut extras = build_latin_and_symbols(spec.weight, spec.style, spec.metric_mode);
-        extras.extend(build_extended_scripts(spec.weight, spec.style, spec.metric_mode));
+        extras.extend(build_extended_scripts(
+            spec.weight,
+            spec.style,
+            spec.metric_mode,
+        ));
         extras.extend(build_devanagari(spec.weight, spec.style, spec.metric_mode));
         extras.extend(build_nerd_font_glyphs(spec.weight, spec.icon_mode));
 

@@ -1578,10 +1578,16 @@ mod serve_impl {
         let retry_wall_ms = meta.map_or(0u64, |m| m.retry_wall_ms);
         let in_cooldown = snap.retry_after_until_ns.is_some_and(|t| t > now_ns);
         let (status, reason_code, cooldown_until_ns) = match meta {
-            Some(m) if matches!(m.status_wire(), "quarantined" | "auth_expired") => {
-                (m.status_wire(), m.reason_code.as_deref(), m.cooldown_until_ns)
-            }
-            _ if in_cooldown => ("cooldown", Some("rate_limit_header"), snap.retry_after_until_ns),
+            Some(m) if matches!(m.status_wire(), "quarantined" | "auth_expired") => (
+                m.status_wire(),
+                m.reason_code.as_deref(),
+                m.cooldown_until_ns,
+            ),
+            _ if in_cooldown => (
+                "cooldown",
+                Some("rate_limit_header"),
+                snap.retry_after_until_ns,
+            ),
             Some(m) if m.status_wire() == "cooldown" => {
                 ("cooldown", m.reason_code.as_deref(), m.cooldown_until_ns)
             }
@@ -1729,7 +1735,10 @@ mod serve_impl {
                 quota.record_at(&key, &headers, w.updated_ns);
             }
         }
-        pool_epoch.store(hydrated.pool_epoch.max(1), std::sync::atomic::Ordering::Release);
+        pool_epoch.store(
+            hydrated.pool_epoch.max(1),
+            std::sync::atomic::Ordering::Release,
+        );
         true
     }
 

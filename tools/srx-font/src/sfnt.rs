@@ -2425,105 +2425,108 @@ pub fn verify_ttf_with_mode(data: &[u8], mode: FontVerifyMode) -> Result<FontAud
         }
     }
 
-    let (has_gdef, gdef_base_count, gdef_ligature_count, gdef_mark_count) =
-        match table_slice(data, &tables, b"GDEF") {
-            Ok(gdef) => {
-                if gdef.len() < 12 {
-                    return Err("SFNT GDEF table truncated (< 12 bytes).".to_owned());
+    let (has_gdef, gdef_base_count, gdef_ligature_count, gdef_mark_count) = match table_slice(
+        data, &tables, b"GDEF",
+    ) {
+        Ok(gdef) => {
+            if gdef.len() < 12 {
+                return Err("SFNT GDEF table truncated (< 12 bytes).".to_owned());
+            }
+            let major = read_u16(gdef, 0)?;
+            let minor = read_u16(gdef, 2)?;
+            let version_ok = if strict_procedural {
+                major == 1 && minor == 0
+            } else {
+                major == 1 && matches!(minor, 0 | 2 | 3)
+            };
+            if !version_ok {
+                return Err(format!("Unsupported GDEF version {major}.{minor}."));
+            }
+            let class_off = read_u16(gdef, 4)? as usize;
+            let mut bases = 0usize;
+            let mut ligs = 0usize;
+            let mut marks = 0usize;
+            if class_off != 0 {
+                if class_off.checked_add(4).is_none_or(|e| e > gdef.len()) {
+                    return Err("SFNT GDEF glyphClassDefOffset out of bounds.".to_owned());
                 }
-                let major = read_u16(gdef, 0)?;
-                let minor = read_u16(gdef, 2)?;
-                let version_ok = if strict_procedural {
-                    major == 1 && minor == 0
-                } else {
-                    major == 1 && matches!(minor, 0 | 2 | 3)
-                };
-                if !version_ok {
-                    return Err(format!("Unsupported GDEF version {major}.{minor}."));
-                }
-                let class_off = read_u16(gdef, 4)? as usize;
-                let mut bases = 0usize;
-                let mut ligs = 0usize;
-                let mut marks = 0usize;
-                if class_off != 0 {
-                    if class_off.checked_add(4).is_none_or(|e| e > gdef.len()) {
-                        return Err("SFNT GDEF glyphClassDefOffset out of bounds.".to_owned());
+                let fmt = read_u16(gdef, class_off)?;
+                if fmt == 1 && !strict_procedural {
+                    if class_off.checked_add(6).is_none_or(|e| e > gdef.len()) {
+                        return Err("SFNT GDEF ClassDef format 1 truncated.".to_owned());
                     }
-                    let fmt = read_u16(gdef, class_off)?;
-                    if fmt == 1 && !strict_procedural {
-                        if class_off.checked_add(6).is_none_or(|e| e > gdef.len()) {
-                            return Err("SFNT GDEF ClassDef format 1 truncated.".to_owned());
+                    let start_gid = read_u16(gdef, class_off + 2)?;
+                    let count = usize::from(read_u16(gdef, class_off + 4)?);
+                    let end_gid = u32::from(start_gid) + count as u32;
+                    if end_gid > u32::from(glyph_count) {
+                        return Err(format!(
+                            "Invalid GDEF ClassDef format 1 range {start_gid}..{end_gid} (glyph_count={glyph_count})."
+                        ));
+                    }
+                    let values_end = class_off
+                        .checked_add(6)
+                        .and_then(|o| o.checked_add(count.checked_mul(2)?))
+                        .ok_or_else(|| "SFNT GDEF ClassDef format 1 overflow.".to_owned())?;
+                    if values_end > gdef.len() {
+                        return Err("SFNT GDEF ClassDef format 1 array out of bounds.".to_owned());
+                    }
+                    for i in 0..count {
+                        let cls = read_u16(gdef, class_off + 6 + i * 2)?;
+                        match cls {
+                            0 | 4 => {}
+                            1 => bases += 1,
+                            2 => ligs += 1,
+                            3 => marks += 1,
+                            _ => return Err(format!("Invalid GDEF glyph class {cls}.")),
                         }
-                        let start_gid = read_u16(gdef, class_off + 2)?;
-                        let count = usize::from(read_u16(gdef, class_off + 4)?);
-                        let end_gid = u32::from(start_gid) + count as u32;
-                        if end_gid > u32::from(glyph_count) {
+                    }
+                } else if fmt == 2 {
+                    let range_count = usize::from(read_u16(gdef, class_off + 2)?);
+                    let ranges_end = class_off
+                        .checked_add(4)
+                        .and_then(|o| o.checked_add(range_count.checked_mul(6)?))
+                        .ok_or_else(|| "SFNT GDEF ClassRangeRecord overflow.".to_owned())?;
+                    if ranges_end > gdef.len() {
+                        return Err("SFNT GDEF ClassRangeRecord array out of bounds.".to_owned());
+                    }
+                    let mut prev_end: Option<u16> = None;
+                    for i in 0..range_count {
+                        let rec = class_off + 4 + i * 6;
+                        let start = read_u16(gdef, rec)?;
+                        let end = read_u16(gdef, rec + 2)?;
+                        let cls = read_u16(gdef, rec + 4)?;
+                        if start > end || end >= glyph_count {
                             return Err(format!(
-                                "Invalid GDEF ClassDef format 1 range {start_gid}..{end_gid} (glyph_count={glyph_count})."
+                                "Invalid GDEF range {start}..={end} (glyph_count={glyph_count})."
                             ));
                         }
-                        let values_end = class_off
-                            .checked_add(6)
-                            .and_then(|o| o.checked_add(count.checked_mul(2)?))
-                            .ok_or_else(|| "SFNT GDEF ClassDef format 1 overflow.".to_owned())?;
-                        if values_end > gdef.len() {
-                            return Err("SFNT GDEF ClassDef format 1 array out of bounds.".to_owned());
+                        if let Some(pe) = prev_end
+                            && start <= pe
+                        {
+                            return Err(format!(
+                                "Unsorted or overlapping GDEF range starting at {start} after {pe}."
+                            ));
                         }
-                        for i in 0..count {
-                            let cls = read_u16(gdef, class_off + 6 + i * 2)?;
-                            match cls {
-                                0 | 4 => {}
-                                1 => bases += 1,
-                                2 => ligs += 1,
-                                3 => marks += 1,
-                                _ => return Err(format!("Invalid GDEF glyph class {cls}.")),
-                            }
+                        if !(1..=4).contains(&cls) {
+                            return Err(format!("Invalid GDEF glyph class {cls}."));
                         }
-                    } else if fmt == 2 {
-                        let range_count = usize::from(read_u16(gdef, class_off + 2)?);
-                        let ranges_end = class_off
-                            .checked_add(4)
-                            .and_then(|o| o.checked_add(range_count.checked_mul(6)?))
-                            .ok_or_else(|| "SFNT GDEF ClassRangeRecord overflow.".to_owned())?;
-                        if ranges_end > gdef.len() {
-                            return Err("SFNT GDEF ClassRangeRecord array out of bounds.".to_owned());
+                        let span = usize::from(end - start) + 1;
+                        match cls {
+                            1 => bases += span,
+                            2 => ligs += span,
+                            3 => marks += span,
+                            _ => {}
                         }
-                        let mut prev_end: Option<u16> = None;
-                        for i in 0..range_count {
-                            let rec = class_off + 4 + i * 6;
-                            let start = read_u16(gdef, rec)?;
-                            let end = read_u16(gdef, rec + 2)?;
-                            let cls = read_u16(gdef, rec + 4)?;
-                            if start > end || end >= glyph_count {
-                                return Err(format!(
-                                    "Invalid GDEF range {start}..={end} (glyph_count={glyph_count})."
-                                ));
-                            }
-                            if let Some(pe) = prev_end && start <= pe {
-                                return Err(format!(
-                                    "Unsorted or overlapping GDEF range starting at {start} after {pe}."
-                                ));
-                            }
-                            if !(1..=4).contains(&cls) {
-                                return Err(format!("Invalid GDEF glyph class {cls}."));
-                            }
-                            let span = usize::from(end - start) + 1;
-                            match cls {
-                                1 => bases += span,
-                                2 => ligs += span,
-                                3 => marks += span,
-                                _ => {}
-                            }
-                            prev_end = Some(end);
-                        }
-                    } else {
-                        return Err(format!("Unsupported GDEF ClassDef format {fmt}."));
+                        prev_end = Some(end);
                     }
+                } else {
+                    return Err(format!("Unsupported GDEF ClassDef format {fmt}."));
                 }
-                (true, bases, ligs, marks)
             }
-            Err(_) => (false, 0, 0, 0),
-        };
+            (true, bases, ligs, marks)
+        }
+        Err(_) => (false, 0, 0, 0),
+    };
     let (has_gsub, gsub_lookup_count, gsub_scripts, gsub_features) =
         match table_slice(data, &tables, b"GSUB") {
             Ok(gsub) => {

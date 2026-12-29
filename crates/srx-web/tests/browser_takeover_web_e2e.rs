@@ -314,7 +314,11 @@ mod unix_browser_takeover_web_e2e {
         let get_live = call(&server, addr, "GET", "/browser?session=web-vp-1", &[], "");
         assert_eq!(get_live.status, 200);
         assert!(get_live.body.contains("TierA"));
-        assert!(get_live.body.contains("<dt>dirty_rect_count</dt><dd>1</dd>"));
+        assert!(
+            get_live
+                .body
+                .contains("<dt>dirty_rect_count</dt><dd>1</dd>")
+        );
         assert!(get_live.body.contains("<dt>byte_len</dt><dd>68</dd>"));
         assert!(
             get_live
@@ -465,8 +469,8 @@ mod unix_browser_takeover_web_e2e {
                 return Some(p);
             }
         }
-        let default = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../mandrh/target/debug/mn");
+        let default =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mandrh/target/debug/mn");
         if default.is_file() {
             return Some(default);
         }
@@ -589,7 +593,14 @@ mod unix_browser_takeover_web_e2e {
             "session_id=tb-web-1&url={}&width=1280&height=720",
             pct_encode("https://untrusted.example.invalid/app")
         );
-        let opened = call(&server, addr, "POST", "/browser/open", &form_hdr, &open_body);
+        let opened = call(
+            &server,
+            addr,
+            "POST",
+            "/browser/open",
+            &form_hdr,
+            &open_body,
+        );
         assert_eq!(opened.status, 303, "Tier B open failed: {}", opened.body);
         assert_eq!(
             header_value(&opened.head, "location"),
@@ -600,7 +611,11 @@ mod unix_browser_takeover_web_e2e {
         assert_eq!(get_open.status, 200);
         assert!(get_open.body.contains("TierB"));
         assert!(get_open.body.contains("AgentActive"));
-        assert!(get_open.body.contains("<dt>dirty_rect_count</dt><dd>1</dd>"));
+        assert!(
+            get_open
+                .body
+                .contains("<dt>dirty_rect_count</dt><dd>1</dd>")
+        );
         assert!(!get_open.body.contains("<dt>byte_len</dt><dd>0</dd>"));
         assert!(
             get_open

@@ -5856,7 +5856,10 @@ done\n",
         );
         assert!(!tv.body.contains("<form"), "unexpected <form> on /tv");
         assert!(!tv.body.contains("<script"), "unexpected <script> on /tv");
-        assert!(!tv.body.contains("style=\""), "unexpected inline style on /tv");
+        assert!(
+            !tv.body.contains("style=\""),
+            "unexpected inline style on /tv"
+        );
 
         // Disabling show_byo_quota_telemetry hides the pill on /tv until re-enabled.
         let hide_form = format!("session_token={op_tok}&dir=&show_byo_quota_telemetry=false");

@@ -2,6 +2,9 @@
 
 pub mod bars;
 pub mod catalog;
+pub mod catalog_batch10;
+pub mod catalog_batch11;
+pub mod catalog_batch12;
 pub mod catalog_batch3;
 pub mod catalog_batch4;
 pub mod catalog_batch5;
@@ -9,9 +12,6 @@ pub mod catalog_batch6;
 pub mod catalog_batch7;
 pub mod catalog_batch8;
 pub mod catalog_batch9;
-pub mod catalog_batch10;
-pub mod catalog_batch11;
-pub mod catalog_batch12;
 pub mod composites;
 pub mod controls;
 pub mod input;

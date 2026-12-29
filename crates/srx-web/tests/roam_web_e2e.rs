@@ -257,12 +257,9 @@ mod unix_roam_web_e2e {
             p_page.body.contains("WebPlace"),
             "missing WebPlace in /places"
         );
-        let new_place_id =
-            extract_first_between(&p_page.body, "/places?place=place-", "&amp;all=")
-                .map(|s| format!("place-{s}"))
-                .unwrap_or_else(|| {
-                    panic!("missing created place_id link in /places: {}", p_page.body)
-                });
+        let new_place_id = extract_first_between(&p_page.body, "/places?place=place-", "&amp;all=")
+            .map(|s| format!("place-{s}"))
+            .unwrap_or_else(|| panic!("missing created place_id link in /places: {}", p_page.body));
 
         let t_post = call(
             &server,
@@ -364,7 +361,11 @@ mod unix_roam_web_e2e {
             &form_hdr,
             "principal_id=web-webop",
         );
-        assert_eq!(pr_leave.status, 303, "presence/leave: {} {}", pr_leave.head, pr_leave.body);
+        assert_eq!(
+            pr_leave.status, 303,
+            "presence/leave: {} {}",
+            pr_leave.head, pr_leave.body
+        );
         assert_eq!(location_header(&pr_leave.head), Some("/places"));
         let pr_after_leave = call(&server, addr, "GET", "/places", &auth_hdr, "");
         assert_zero_js(&pr_after_leave, "/places after presence/leave");
@@ -381,7 +382,11 @@ mod unix_roam_web_e2e {
             &form_hdr,
             "session_id=global&principal_id=web-operator",
         );
-        assert_eq!(rm_post.status, 303, "read-mark: {} {}", rm_post.head, rm_post.body);
+        assert_eq!(
+            rm_post.status, 303,
+            "read-mark: {} {}",
+            rm_post.head, rm_post.body
+        );
         assert_eq!(location_header(&rm_post.head), Some("/places"));
 
         let w_post = call(

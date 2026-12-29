@@ -1413,11 +1413,7 @@ pub(crate) fn resolve_status_quota_and_alert(
     let now_ns = sys_now_ns.max(latest_updated_ns);
     let pool_exhausted = if show_quota {
         live.pool_status.as_ref().and_then(|pool| {
-            crate::gpui::palette::pool_exhaustion_summary(
-                pool,
-                live.quota_summary.as_ref(),
-                now_ns,
-            )
+            crate::gpui::palette::pool_exhaustion_summary(pool, live.quota_summary.as_ref(), now_ns)
         })
     } else {
         None

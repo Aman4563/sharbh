@@ -1510,9 +1510,7 @@ impl AcpServer {
                     .unwrap_or("{}")
                     .to_owned();
                 if payload_json.len() > 4096
-                    || payload_json
-                        .chars()
-                        .any(srx_proto::is_invisible_or_control)
+                    || payload_json.chars().any(srx_proto::is_invisible_or_control)
                 {
                     return vec![Self::err_response(
                         id,
@@ -2652,12 +2650,30 @@ mod tests {
         }
         let oversized_payload = "x".repeat(4097);
         for (method, params) in [
-            ("browser/resize", json!({ "profile": "default", "width": 0, "height": 720 })),
-            ("browser/resize", json!({ "profile": "default", "width": 1280, "height": 4097 })),
-            ("browser/input", json!({ "profile": "default", "kind": "teleport" })),
-            ("browser/input", json!({ "profile": "default", "kind": "key", "payload_json": "a\nb" })),
-            ("browser/input", json!({ "profile": "default", "kind": "type", "payload_json": oversized_payload })),
-            ("browser/history", json!({ "profile": "default", "action": "clear_all" })),
+            (
+                "browser/resize",
+                json!({ "profile": "default", "width": 0, "height": 720 }),
+            ),
+            (
+                "browser/resize",
+                json!({ "profile": "default", "width": 1280, "height": 4097 }),
+            ),
+            (
+                "browser/input",
+                json!({ "profile": "default", "kind": "teleport" }),
+            ),
+            (
+                "browser/input",
+                json!({ "profile": "default", "kind": "key", "payload_json": "a\nb" }),
+            ),
+            (
+                "browser/input",
+                json!({ "profile": "default", "kind": "type", "payload_json": oversized_payload }),
+            ),
+            (
+                "browser/history",
+                json!({ "profile": "default", "action": "clear_all" }),
+            ),
         ] {
             let bad = json!({
                 "jsonrpc": "2.0",

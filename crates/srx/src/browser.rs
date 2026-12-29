@@ -341,9 +341,7 @@ mod tests {
             );
         }
         assert!(build_input_req("".to_owned(), "click".to_owned(), "{}".to_owned()).is_err());
-        assert!(
-            build_input_req("vp-1".to_owned(), "eval".to_owned(), "{}".to_owned()).is_err()
-        );
+        assert!(build_input_req("vp-1".to_owned(), "eval".to_owned(), "{}".to_owned()).is_err());
         assert!(
             build_input_req(
                 "vp-1".to_owned(),
@@ -353,8 +351,12 @@ mod tests {
             .is_err()
         );
         assert!(
-            build_input_req("vp-1".to_owned(), "text".to_owned(), "bad\u{202E}txt".to_owned())
-                .is_err()
+            build_input_req(
+                "vp-1".to_owned(),
+                "text".to_owned(),
+                "bad\u{202E}txt".to_owned()
+            )
+            .is_err()
         );
     }
 }

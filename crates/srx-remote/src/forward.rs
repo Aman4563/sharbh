@@ -580,11 +580,8 @@ pub struct ForwardLeaseStore {
 impl ForwardLeaseStore {
     /// Loads and strictly validates persisted redacted leases from `state_dir`.
     pub fn load_state_dir(state_dir: &Path) -> Result<Self, RemoteError> {
-        let Some(buf) = crate::read_bounded_state_file(
-            state_dir,
-            FORWARD_STATE_FILE,
-            MAX_FORWARD_STATE_BYTES,
-        )?
+        let Some(buf) =
+            crate::read_bounded_state_file(state_dir, FORWARD_STATE_FILE, MAX_FORWARD_STATE_BYTES)?
         else {
             return Ok(Self::default());
         };
@@ -712,7 +709,10 @@ impl ForwardLeaseStore {
     }
 
     /// Revokes one lease matching lowercase `forward_uuid_hex` or lowercase `fqdn`.
-    pub fn revoke(&mut self, id_or_fqdn: &str) -> Result<Option<PersistedForwardLease>, RemoteError> {
+    pub fn revoke(
+        &mut self,
+        id_or_fqdn: &str,
+    ) -> Result<Option<PersistedForwardLease>, RemoteError> {
         crate::validate_short_id("lease_id", id_or_fqdn, 253)?;
         let needle = id_or_fqdn.to_ascii_lowercase();
         let Some(key) = self

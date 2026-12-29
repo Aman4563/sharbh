@@ -2113,18 +2113,47 @@ fn render_agents_body(
                             .text_color(rgba8(chrome.fg_primary))
                             .child(format!("{title} ({})", status.as_str())),
                     )
-                    .when(!kiosk && status != srx_proto::OrchTaskStatus::Completed, |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1()
-                                .when(can_run, |row| {
-                                    row.child(
+                    .when(
+                        !kiosk && status != srx_proto::OrchTaskStatus::Completed,
+                        |el| {
+                            el.child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .when(can_run, |row| {
+                                        row.child(
+                                            div()
+                                                .id(SharedString::from(run_sel.clone()))
+                                                .debug_selector(move || run_sel.clone())
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(chrome.accent_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let res = this
+                                                        .start_orca_worker(
+                                                            task_run_id.clone(),
+                                                            tid_run.clone(),
+                                                            "claude".to_owned(),
+                                                            this.selected_worktree.clone(),
+                                                            None,
+                                                            None,
+                                                        )
+                                                        .map(|_| ());
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Run"),
+                                        )
+                                    })
+                                    .child(
                                         div()
-                                            .id(SharedString::from(run_sel.clone()))
-                                            .debug_selector(move || run_sel.clone())
+                                            .id(SharedString::from(done_sel.clone()))
+                                            .debug_selector(move || done_sel.clone())
                                             .px_1()
                                             .rounded(px(chip_r))
                                             .bg(rgba8(chrome.bg_recessed))
@@ -2133,71 +2162,45 @@ fn render_agents_body(
                                             .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 let res = this
-                                                    .start_orca_worker(
-                                                        task_run_id.clone(),
-                                                        tid_run.clone(),
-                                                        "claude".to_owned(),
-                                                        this.selected_worktree.clone(),
-                                                        None,
-                                                        None,
-                                                    )
-                                                    .map(|_| ());
-                                                this.apply_action_status(res);
-                                                cx.notify();
-                                            }))
-                                            .child("Run"),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .id(SharedString::from(done_sel.clone()))
-                                        .debug_selector(move || done_sel.clone())
-                                        .px_1()
-                                        .rounded(px(chip_r))
-                                        .bg(rgba8(chrome.bg_recessed))
-                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                        .text_color(rgba8(chrome.accent_primary))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let res = this
-                                                .update_orca_task(
-                                                    tid_done.clone(),
-                                                    srx_proto::OrchTaskStatus::Completed,
-                                                    None,
-                                                )
-                                                .map(|_| ());
-                                            this.apply_action_status(res);
-                                            cx.notify();
-                                        }))
-                                        .child("Done"),
-                                )
-                                .when(status != srx_proto::OrchTaskStatus::Blocked, |row| {
-                                    row.child(
-                                        div()
-                                            .id(SharedString::from(block_sel.clone()))
-                                            .debug_selector(move || block_sel.clone())
-                                            .px_1()
-                                            .rounded(px(chip_r))
-                                            .bg(rgba8(chrome.bg_recessed))
-                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                            .text_color(rgba8(chrome.fg_secondary))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let res = this
                                                     .update_orca_task(
-                                                        tid_block.clone(),
-                                                        srx_proto::OrchTaskStatus::Blocked,
+                                                        tid_done.clone(),
+                                                        srx_proto::OrchTaskStatus::Completed,
                                                         None,
                                                     )
                                                     .map(|_| ());
                                                 this.apply_action_status(res);
                                                 cx.notify();
                                             }))
-                                            .child("Block"),
+                                            .child("Done"),
                                     )
-                                }),
-                        )
-                    }),
+                                    .when(status != srx_proto::OrchTaskStatus::Blocked, |row| {
+                                        row.child(
+                                            div()
+                                                .id(SharedString::from(block_sel.clone()))
+                                                .debug_selector(move || block_sel.clone())
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(chrome.fg_secondary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let res = this
+                                                        .update_orca_task(
+                                                            tid_block.clone(),
+                                                            srx_proto::OrchTaskStatus::Blocked,
+                                                            None,
+                                                        )
+                                                        .map(|_| ());
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Block"),
+                                        )
+                                    }),
+                            )
+                        },
+                    ),
             );
         }
         col = col.child(tasks_box);
@@ -2639,8 +2642,8 @@ fn render_agents_body(
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            let res = this
-                                                .execute_palette_action("delta: fork worktree");
+                                            let res =
+                                                this.execute_palette_action("delta: fork worktree");
                                             this.apply_action_status(res);
                                             cx.notify();
                                         }))
@@ -2687,9 +2690,8 @@ fn render_agents_body(
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            let res = this.execute_palette_action(
-                                                "delta: share thread link",
-                                            );
+                                            let res = this
+                                                .execute_palette_action("delta: share thread link");
                                             this.apply_action_status(res);
                                             cx.notify();
                                         }))
@@ -2711,8 +2713,7 @@ fn render_agents_body(
                         view.zed_agent.transcript().len()
                     )))
                     .when(!kiosk, |el| {
-                        let pred_label =
-                            format!("Edit Pred: {}", view.zed_prediction.mode.label());
+                        let pred_label = format!("Edit Pred: {}", view.zed_prediction.mode.label());
                         el.child(
                             div()
                                 .flex()
@@ -2827,8 +2828,7 @@ fn render_agents_body(
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            let res =
-                                                this.execute_palette_action("repl: run cell");
+                                            let res = this.execute_palette_action("repl: run cell");
                                             this.apply_action_status(res);
                                             cx.notify();
                                         }))
@@ -2859,8 +2859,7 @@ fn render_agents_body(
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            let res =
-                                                this.execute_palette_action("repl: restart");
+                                            let res = this.execute_palette_action("repl: restart");
                                             this.apply_action_status(res);
                                             cx.notify();
                                         }))
@@ -3303,38 +3302,45 @@ fn render_agents_body(
                             .flex_wrap()
                             .items_center()
                             .gap_1()
-                            .children(view.zed_delta.snippets.entries().iter().take(4).enumerate().map(
-                                |(idx, entry)| {
-                                    let query_name = entry.name.clone();
-                                    let display = entry
-                                        .prefixes
-                                        .first()
-                                        .unwrap_or(&entry.name);
-                                    let chip_lbl = format!("S: {display}");
-                                    div()
-                                        .id(SharedString::from(format!(
-                                            "insp-zed-snippet-item-{idx}"
-                                        )))
-                                        .px_1()
-                                        .rounded(px(chip_r))
-                                        .bg(rgba8(chrome.bg_canvas))
-                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                        .text_color(rgba8(chrome.fg_secondary))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let res = this
-                                                .insert_zed_snippet_by_query(Some(&query_name));
-                                            this.apply_action_status(res);
-                                            cx.notify();
-                                        }))
-                                        .child(chip_lbl)
-                                },
-                            )),
+                            .children(
+                                view.zed_delta
+                                    .snippets
+                                    .entries()
+                                    .iter()
+                                    .take(4)
+                                    .enumerate()
+                                    .map(|(idx, entry)| {
+                                        let query_name = entry.name.clone();
+                                        let display = entry.prefixes.first().unwrap_or(&entry.name);
+                                        let chip_lbl = format!("S: {display}");
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "insp-zed-snippet-item-{idx}"
+                                            )))
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.bg_canvas))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.fg_secondary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let res = this
+                                                    .insert_zed_snippet_by_query(Some(&query_name));
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child(chip_lbl)
+                                    }),
+                            ),
                     )
                 },
             )
             .child({
-                let active_rel = view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str());
+                let active_rel = view
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| d.rel_path.as_str());
                 let (snap_count, recent_snaps): (usize, Vec<(u64, String)>) = active_rel
                     .and_then(|rel| view.shell.ide().buffers.get(rel))
                     .map(|b| {
@@ -3383,8 +3389,8 @@ fn render_agents_body(
                                             .text_color(rgba8(chrome.accent_primary))
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                let res =
-                                                    this.execute_palette_action("timeline: refresh");
+                                                let res = this
+                                                    .execute_palette_action("timeline: refresh");
                                                 this.apply_action_status(res);
                                                 cx.notify();
                                             }))
@@ -3411,23 +3417,28 @@ fn render_agents_body(
                                     }),
                             ),
                     )
-                    .children(recent_snaps.into_iter().enumerate().map(|(idx, (sid, lbl))| {
-                        div()
-                            .id(SharedString::from(format!("insp-history-snap-{idx}")))
-                            .px_1()
-                            .rounded(px(chip_r))
-                            .text_color(rgba8(chrome.fg_muted))
-                            .when(!kiosk, |el| {
-                                el.hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let res = this.restore_local_history_snapshot(sid);
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                            })
-                            .child(format!("#{sid} {lbl}"))
-                    }))
+                    .children(
+                        recent_snaps
+                            .into_iter()
+                            .enumerate()
+                            .map(|(idx, (sid, lbl))| {
+                                div()
+                                    .id(SharedString::from(format!("insp-history-snap-{idx}")))
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .when(!kiosk, |el| {
+                                        el.hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let res = this.restore_local_history_snapshot(sid);
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                    })
+                                    .child(format!("#{sid} {lbl}"))
+                            }),
+                    )
             })
             .child({
                 let saved_layouts: Vec<String> = view
@@ -3498,7 +3509,9 @@ fn render_agents_body(
                                                     .id(SharedString::from(format!(
                                                         "insp-layout-restore-{idx}"
                                                     )))
-                                                    .hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                                                    .hover(|s| {
+                                                        s.text_color(rgba8(chrome.accent_primary))
+                                                    })
                                                     .text_color(rgba8(chrome.fg_secondary))
                                                     .when(!kiosk, |e| {
                                                         e.cursor_pointer().on_click(cx.listener(

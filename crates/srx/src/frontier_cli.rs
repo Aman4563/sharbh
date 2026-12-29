@@ -251,10 +251,9 @@ pub fn parse_hex_32(raw: &str) -> Result<[u8; 32], String> {
     }
     let mut out = [0u8; 32];
     for (i, chunk) in trimmed.as_bytes().as_chunks::<2>().0.iter().enumerate() {
-        let pair = std::str::from_utf8(chunk)
-            .map_err(|_| "digest must be valid ASCII hex".to_owned())?;
-        out[i] =
-            u8::from_str_radix(pair, 16).map_err(|_| format!("invalid hex byte '{pair}'"))?;
+        let pair =
+            std::str::from_utf8(chunk).map_err(|_| "digest must be valid ASCII hex".to_owned())?;
+        out[i] = u8::from_str_radix(pair, 16).map_err(|_| format!("invalid hex byte '{pair}'"))?;
     }
     Ok(out)
 }
@@ -784,11 +783,7 @@ pub fn cmd_frontier(action: FrontierAction, global_json: bool) -> Result<(), Str
             )
             .map_err(|e| e.to_string())?;
             let expires = val["lease"]["expires_ns"].as_i64().unwrap_or(0);
-            print_or_json(
-                &val,
-                json || global_json,
-                &format!("expires_ns={expires}"),
-            )
+            print_or_json(&val, json || global_json, &format!("expires_ns={expires}"))
         }
         FrontierAction::RulesList {
             state,
@@ -1021,9 +1016,8 @@ mod frontier_cli_tests {
         );
         assert!(build_rules_list_req(Some("unknown")).is_err());
 
-        let promote_none =
-            build_rules_promote_req("r1", false, false, None, None, None, false)
-                .unwrap_or_else(|e| panic!("promote none: {e}"));
+        let promote_none = build_rules_promote_req("r1", false, false, None, None, None, false)
+            .unwrap_or_else(|e| panic!("promote none: {e}"));
         assert!(promote_none["liveness_receipt"].is_null());
 
         let hex32_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -1047,8 +1041,16 @@ mod frontier_cli_tests {
                 .is_err()
         );
         assert!(
-            build_rules_promote_req("r1", true, true, Some("ast-det"), Some("bad"), Some(hex32_b), true)
-                .is_err()
+            build_rules_promote_req(
+                "r1",
+                true,
+                true,
+                Some("ast-det"),
+                Some("bad"),
+                Some(hex32_b),
+                true
+            )
+            .is_err()
         );
     }
 }

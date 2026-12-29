@@ -698,9 +698,7 @@ fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
         "POST",
         "/browser/open",
         &[("Content-Type", "application/x-www-form-urlencoded")],
-        &format!(
-            "{obs_form}&session_id=vp-1&url=https%3A%2F%2Fportal.example.com"
-        ),
+        &format!("{obs_form}&session_id=vp-1&url=https%3A%2F%2Fportal.example.com"),
     );
     let _ = h.join();
     assert_eq!(deny_st, 403);
@@ -712,9 +710,7 @@ fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
         "POST",
         "/browser/open",
         &[("Content-Type", "application/x-www-form-urlencoded")],
-        &format!(
-            "{op_form}&session_id=vp-1&url=https%3A%2F%2Fportal.example.com"
-        ),
+        &format!("{op_form}&session_id=vp-1&url=https%3A%2F%2Fportal.example.com"),
     );
     let _ = h.join();
     assert_eq!(ok_st, 200);

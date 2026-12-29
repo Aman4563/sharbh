@@ -703,8 +703,7 @@ impl SharbhDesktopView {
             return false;
         };
         self.dispatch_bg_ipc(move || {
-            let result =
-                crate::daemon::UiDaemonBridge::new(dir).space_approval_edit_confirm(&req);
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_approval_edit_confirm(&req);
             Box::new(move |view| {
                 match result {
                     Ok(resp) => {
@@ -906,10 +905,8 @@ impl SharbhDesktopView {
                             view.browser_tool.active_viewport_bytes = 0;
                             view.browser_tool.active_viewport_png_bytes = 0;
                         }
-                        view.browser_tool.status = format!(
-                            "Viewport '{}' closed={}.",
-                            resp.session_id, resp.closed
-                        );
+                        view.browser_tool.status =
+                            format!("Viewport '{}' closed={}.", resp.session_id, resp.closed);
                         view.status_message = view.browser_tool.status.clone();
                     }
                     Err(err) => {

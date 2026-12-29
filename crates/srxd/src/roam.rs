@@ -1124,7 +1124,10 @@ impl DaemonRuntime {
                 | srx_proto::RoamPluginVerdict::RefusedStillRunning
                 | srx_proto::RoamPluginVerdict::Shadowed
         ) {
-            let detail = target.reason.as_deref().unwrap_or("policy or manifest verdict");
+            let detail = target
+                .reason
+                .as_deref()
+                .unwrap_or("policy or manifest verdict");
             return Err(DaemonError::BadRequest(format!(
                 "Roam plugin '{}' cannot be toggled while {:?} ({detail})",
                 req.name, target.verdict
@@ -2287,7 +2290,9 @@ mod roam_daemon_tests {
 
         // Stale entries older than ROAM_PRESENCE_TTL_NS are pruned on sync.
         {
-            let mut map = presence_registry().lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = presence_registry()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             map.entry(sid.clone()).or_default().push(RoamPresenceDto {
                 principal_id: "stale-op".to_owned(),
                 display_name: "StaleOp".to_owned(),
@@ -2391,7 +2396,10 @@ mod roam_daemon_tests {
             is_tv_kiosk: false,
         })?;
         assert!(!ops.is_empty());
-        assert!(ops.iter().all(|o| !o.payload_json.contains("ghp_1234567890")));
+        assert!(
+            ops.iter()
+                .all(|o| !o.payload_json.contains("ghp_1234567890"))
+        );
 
         let pres = rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
             session_id: sid,

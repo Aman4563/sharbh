@@ -1161,10 +1161,7 @@ pub fn render_manifest_toml_with_spdx(variants: &[BuiltVariant], spdx: &str) -> 
     let version = env!("CARGO_PKG_VERSION");
     let mut out = String::new();
     let _ = writeln!(out, "# Sharbh Nerd Font build manifest.");
-    let _ = writeln!(
-        out,
-        "# Generated deterministically by `cargo xtask font`."
-    );
+    let _ = writeln!(out, "# Generated deterministically by `cargo xtask font`.");
     let _ = writeln!(
         out,
         "# Font binaries are emitted into gitignored `dist/fonts/`."
@@ -1177,11 +1174,13 @@ pub fn render_manifest_toml_with_spdx(variants: &[BuiltVariant], spdx: &str) -> 
     let _ = writeln!(out, "variant_count = {}", variants.len());
 
     for v in variants {
-        let variant_spdx = if spdx == "Apache-2.0" || !v.spec.include_latin || v.spec.family == "Sharbh Nerd Font" {
-            "Apache-2.0"
-        } else {
-            "BSD-3-Clause"
-        };
+        let variant_spdx =
+            if spdx == "Apache-2.0" || !v.spec.include_latin || v.spec.family == "Sharbh Nerd Font"
+            {
+                "Apache-2.0"
+            } else {
+                "BSD-3-Clause"
+            };
         let _ = writeln!(out);
         let _ = writeln!(out, "[[fonts]]");
         let _ = writeln!(out, "file = \"{}\"", v.spec.filename);
@@ -1977,12 +1976,8 @@ fn build_web_subset_inner(
                 let scale_i16 =
                     |v: i16| -> i16 { (f64::from(v) * DEVA_FOUNDRY_SCALE).round() as i16 };
                 for g in glyphs.iter_mut().skip(deva_start_gid) {
-                    g.outline.scale_and_translate(
-                        DEVA_FOUNDRY_SCALE,
-                        DEVA_FOUNDRY_SCALE,
-                        0.0,
-                        0.0,
-                    );
+                    g.outline
+                        .scale_and_translate(DEVA_FOUNDRY_SCALE, DEVA_FOUNDRY_SCALE, 0.0, 0.0);
                     if g.advance > 0 {
                         g.advance = (f64::from(g.advance) * DEVA_FOUNDRY_SCALE).round() as u16;
                     }

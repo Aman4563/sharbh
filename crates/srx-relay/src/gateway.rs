@@ -2067,10 +2067,8 @@ fn is_kiosk_readonly_post(req: &HttpRequest) -> bool {
         return false;
     }
     match req.path.as_str() {
-        "/api/v1/inbox/check" => {
-            serde_json::from_slice::<srx_proto::MailboxCheckReq>(&req.body)
-                .is_ok_and(|p| !p.mark_read)
-        }
+        "/api/v1/inbox/check" => serde_json::from_slice::<srx_proto::MailboxCheckReq>(&req.body)
+            .is_ok_and(|p| !p.mark_read),
         "/api/v1/roam/places/list" => {
             req.body.is_empty()
                 || serde_json::from_slice::<srx_proto::RoamPlaceListReq>(&req.body).is_ok()
@@ -2078,9 +2076,7 @@ fn is_kiosk_readonly_post(req: &HttpRequest) -> bool {
         "/api/v1/roam/steps" | "/api/v1/roam/session-info" => {
             serde_json::from_slice::<srx_proto::RoamStepsInfoReq>(&req.body).is_ok()
         }
-        "/api/v1/roam/docs" => {
-            serde_json::from_slice::<srx_proto::RoamDocsReq>(&req.body).is_ok()
-        }
+        "/api/v1/roam/docs" => serde_json::from_slice::<srx_proto::RoamDocsReq>(&req.body).is_ok(),
         "/api/v1/roam/search" => {
             serde_json::from_slice::<srx_proto::RoamSearchMessagesReq>(&req.body).is_ok()
         }
@@ -2088,10 +2084,8 @@ fn is_kiosk_readonly_post(req: &HttpRequest) -> bool {
             serde_json::from_slice::<srx_proto::RoamPresenceSyncReq>(&req.body)
                 .is_ok_and(|p| p.member.is_none())
         }
-        "/api/v1/roam/canvas" => {
-            serde_json::from_slice::<srx_proto::RoamCanvasOpReq>(&req.body)
-                .is_ok_and(|p| p.action.eq_ignore_ascii_case("list"))
-        }
+        "/api/v1/roam/canvas" => serde_json::from_slice::<srx_proto::RoamCanvasOpReq>(&req.body)
+            .is_ok_and(|p| p.action.eq_ignore_ascii_case("list")),
         _ => false,
     }
 }

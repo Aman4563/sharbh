@@ -136,11 +136,9 @@ fn demo_lab_org_mdm_and_optical_run_offline_without_sibling_bins() {
     assert!(opt_json.contains("\"tamper_detected\": true"));
     assert!(opt_json.contains("\"g17_5_frame_count\": 3"));
     assert!(opt_json.contains("\"g17_5_out_of_order_ok\": true"));
-    assert!(
-        opt_json.contains(
-            "\"summary_line\": \"[QR:1/1 SIG:UNVERIFIED AIRGAP] sharbh-airgap-ws.1 @ abababababab\""
-        )
-    );
+    assert!(opt_json.contains(
+        "\"summary_line\": \"[QR:1/1 SIG:UNVERIFIED AIRGAP] sharbh-airgap-ws.1 @ abababababab\""
+    ));
     assert!(opt_json.contains("\"passed\": true"));
 
     let bad_mix = Command::new(SRX_BIN)

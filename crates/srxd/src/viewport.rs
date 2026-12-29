@@ -556,72 +556,72 @@ impl DaemonRuntime {
             req.surface_kind,
             false,
         )?;
-        let (dirty_rect_count, byte_len, tier_b_tiles, tier_a_png) =
-            if tier == ViewportTierDto::TierA {
-                let ipc = serde_json::json!({
-                    "op": "TierAViewportFramePull",
-                    "session_id": sid,
-                });
-                match self.forward_webview_json(&ipc)? {
-                    Some(val) => {
-                        let png_opt = match val.get("png_bytes") {
-                            Some(raw_val) if !raw_val.is_null() => {
-                                let bytes: Vec<u8> = serde_json::from_value(raw_val.clone())
-                                    .map_err(|e| {
-                                        DaemonError::Io(format!(
-                                            "Tier A viewport PNG decode failed: {e}"
-                                        ))
-                                    })?;
-                                if bytes.len() < 33
-                                    || bytes.len() > MAX_TIER_A_PNG_BYTES
-                                    || !bytes.starts_with(&PNG_SIGNATURE)
-                                    || &bytes[12..16] != b"IHDR"
-                                {
-                                    return Err(DaemonError::Io(
-                                        "Tier A viewport PNG frame invalid or exceeds 2 MiB"
-                                            .to_owned(),
-                                    ));
-                                }
-                                Some(bytes)
+        let (dirty_rect_count, byte_len, tier_b_tiles, tier_a_png) = if tier
+            == ViewportTierDto::TierA
+        {
+            let ipc = serde_json::json!({
+                "op": "TierAViewportFramePull",
+                "session_id": sid,
+            });
+            match self.forward_webview_json(&ipc)? {
+                Some(val) => {
+                    let png_opt = match val.get("png_bytes") {
+                        Some(raw_val) if !raw_val.is_null() => {
+                            let bytes: Vec<u8> =
+                                serde_json::from_value(raw_val.clone()).map_err(|e| {
+                                    DaemonError::Io(format!(
+                                        "Tier A viewport PNG decode failed: {e}"
+                                    ))
+                                })?;
+                            if bytes.len() < 33
+                                || bytes.len() > MAX_TIER_A_PNG_BYTES
+                                || !bytes.starts_with(&PNG_SIGNATURE)
+                                || &bytes[12..16] != b"IHDR"
+                            {
+                                return Err(DaemonError::Io(
+                                    "Tier A viewport PNG frame invalid or exceeds 2 MiB".to_owned(),
+                                ));
                             }
-                            _ => None,
-                        };
-                        (
-                            val.get("dirty_rect_count")
-                                .and_then(serde_json::Value::as_u64)
-                                .unwrap_or(0) as usize,
-                            val.get("byte_len")
-                                .and_then(serde_json::Value::as_u64)
-                                .unwrap_or(0),
-                            None,
-                            png_opt,
-                        )
-                    }
-                    None => (0, 0, None, None),
+                            Some(bytes)
+                        }
+                        _ => None,
+                    };
+                    (
+                        val.get("dirty_rect_count")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0) as usize,
+                        val.get("byte_len")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0),
+                        None,
+                        png_opt,
+                    )
                 }
-            } else if let Some((sock, seq)) = mandrh_call {
-                let payload = crate::mandrh_viewport::encode_pull_payload(&sid, ts.max(0) as u64)?;
-                let reply = crate::mandrh_viewport::call_mandrh_viewport_unix(
-                    &sock,
-                    seq,
-                    CMD_VIEWPORT_FRAME_PULL,
-                    &payload,
-                )?;
-                let summary = crate::mandrh_viewport::decode_pull_reply_for_session(
-                    &reply,
-                    Some(&sid),
-                    vp_w,
-                    vp_h,
-                )?;
-                (
-                    summary.dirty_rect_count,
-                    summary.total_bytes,
-                    Some(summary.tiles),
-                    None,
-                )
-            } else {
-                (0, 0, None, None)
-            };
+                None => (0, 0, None, None),
+            }
+        } else if let Some((sock, seq)) = mandrh_call {
+            let payload = crate::mandrh_viewport::encode_pull_payload(&sid, ts.max(0) as u64)?;
+            let reply = crate::mandrh_viewport::call_mandrh_viewport_unix(
+                &sock,
+                seq,
+                CMD_VIEWPORT_FRAME_PULL,
+                &payload,
+            )?;
+            let summary = crate::mandrh_viewport::decode_pull_reply_for_session(
+                &reply,
+                Some(&sid),
+                vp_w,
+                vp_h,
+            )?;
+            (
+                summary.dirty_rect_count,
+                summary.total_bytes,
+                Some(summary.tiles),
+                None,
+            )
+        } else {
+            (0, 0, None, None)
+        };
         let mut reg = self
             .viewport_sessions
             .lock()

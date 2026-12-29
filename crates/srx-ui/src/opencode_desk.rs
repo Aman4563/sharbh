@@ -691,9 +691,9 @@ impl OpenCodeDeskState {
         let suffix = trimmed.strip_prefix("keychain://")?;
         if suffix.is_empty()
             || trimmed.len() > 160
-            || trimmed.chars().any(|c| {
-                c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c)
-            })
+            || trimmed
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c))
         {
             return None;
         }
@@ -709,9 +709,9 @@ impl OpenCodeDeskState {
             || trimmed.contains("..")
             || trimmed.contains('/')
             || trimmed.contains('\\')
-            || trimmed.chars().any(|c| {
-                c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c)
-            })
+            || trimmed
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c))
         {
             return None;
         }
@@ -1516,9 +1516,9 @@ impl OpenCodeDeskState {
             || trimmed.starts_with('/')
             || trimmed.contains("..")
             || trimmed.contains('\\')
-            || trimmed.chars().any(|c| {
-                c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c)
-            })
+            || trimmed
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c))
         {
             return None;
         }
@@ -1539,7 +1539,12 @@ impl OpenCodeDeskState {
     /// Toggles favorite status for a model identifier (cap 16).
     pub fn toggle_favorite_model(&mut self, model_id: &str) -> Option<bool> {
         let clean = Self::sanitize_model_id(model_id)?;
-        if let Some(pos) = self.settings.favorite_models.iter().position(|m| m == &clean) {
+        if let Some(pos) = self
+            .settings
+            .favorite_models
+            .iter()
+            .position(|m| m == &clean)
+        {
             self.settings.favorite_models.remove(pos);
             return Some(false);
         }
@@ -1975,11 +1980,13 @@ mod tests {
             OpenCodeDeskState::sanitize_session_title("  Refactored\u{202E} Auth\n  "),
             Some("Refactored Auth".to_owned())
         );
-        assert_eq!(OpenCodeDeskState::sanitize_session_title("   \u{200B}\t "), None);
+        assert_eq!(
+            OpenCodeDeskState::sanitize_session_title("   \u{200B}\t "),
+            None
+        );
         let long = "a".repeat(150);
         assert_eq!(
-            OpenCodeDeskState::sanitize_session_title(&long)
-                .map(|s| s.chars().count()),
+            OpenCodeDeskState::sanitize_session_title(&long).map(|s| s.chars().count()),
             Some(120)
         );
     }
@@ -2014,9 +2021,7 @@ mod tests {
         assert!(
             OpenCodeDeskState::validate_machine_spec("box", "ssh", "-oProxyCommand=id").is_none()
         );
-        assert!(
-            OpenCodeDeskState::validate_machine_spec("b\u{202E}ox", "ssh", "host").is_none()
-        );
+        assert!(OpenCodeDeskState::validate_machine_spec("b\u{202E}ox", "ssh", "host").is_none());
         assert_eq!(
             OpenCodeDeskState::validate_keychain_ref("keychain://openai/work"),
             Some("keychain://openai/work".to_owned())

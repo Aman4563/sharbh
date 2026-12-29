@@ -366,8 +366,8 @@ fn forward_lease_store_redacts_cookie_enforces_0600_and_rejects_tampering() {
         "expected cookie_token_sha256_hex digest on disk"
     );
 
-    let reloaded = ForwardLeaseStore::load_state_dir(&dir)
-        .unwrap_or_else(|e| panic!("reload: {e}"));
+    let reloaded =
+        ForwardLeaseStore::load_state_dir(&dir).unwrap_or_else(|e| panic!("reload: {e}"));
     assert_eq!(reloaded.active_count(now), 1);
     assert_eq!(reloaded.active_count(lease.expires_ns + 1), 0);
 

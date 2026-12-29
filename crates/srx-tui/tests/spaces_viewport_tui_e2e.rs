@@ -41,8 +41,7 @@ mod unix_spaces_viewport_tui_e2e {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
             % 1_000_000_000;
-        let dir =
-            std::env::temp_dir().join(format!("srx-tv-{tag}-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("srx-tv-{tag}-{}-{nanos}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {tag}: {e}"));
         TempDirGuard(dir)
@@ -66,8 +65,8 @@ mod unix_spaces_viewport_tui_e2e {
                 return Some(p);
             }
         }
-        let default = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../mandrh/target/debug/mn");
+        let default =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mandrh/target/debug/mn");
         if default.is_file() {
             return Some(default);
         }
@@ -264,7 +263,10 @@ mod unix_spaces_viewport_tui_e2e {
             ),
             &bridge,
         );
-        assert!(out.contains("rotated team-tui") && out.contains("epoch=2"), "rotate: {out}");
+        assert!(
+            out.contains("rotated team-tui") && out.contains("epoch=2"),
+            "rotate: {out}"
+        );
 
         let hdr3 = DetachedEpochHeader {
             space_id: "team-tui".to_owned(),
@@ -302,7 +304,9 @@ mod unix_spaces_viewport_tui_e2e {
             &bridge,
         );
         assert!(
-            out.contains("removed team-tui") && out.contains("epoch=3") && out.contains("revoked=1"),
+            out.contains("removed team-tui")
+                && out.contains("epoch=3")
+                && out.contains("revoked=1"),
             "remove: {out}"
         );
 
@@ -322,7 +326,10 @@ mod unix_spaces_viewport_tui_e2e {
         assert!(first.contains("accepted=true"), "confirm 1: {first}");
 
         let replay = run_cmd(&mut app, &confirm_cmd, &bridge);
-        assert!(replay.contains("accepted=false"), "confirm replay: {replay}");
+        assert!(
+            replay.contains("accepted=false"),
+            "confirm replay: {replay}"
+        );
     }
 
     #[test]
@@ -390,7 +397,10 @@ mod unix_spaces_viewport_tui_e2e {
         assert!(out.contains("input failed:"), "F12 must fail closed: {out}");
 
         let out = run_cmd(&mut app, "/viewport resume tui-vp-1", &bridge);
-        assert!(out.contains("resumed tui-vp-1 state=AgentActive"), "resume: {out}");
+        assert!(
+            out.contains("resumed tui-vp-1 state=AgentActive"),
+            "resume: {out}"
+        );
 
         let out = run_cmd(&mut app, "/viewport close tui-vp-1", &bridge);
         assert!(out.contains("closed tui-vp-1 closed=true"), "close: {out}");
@@ -468,7 +478,10 @@ mod unix_spaces_viewport_tui_e2e {
         assert!(out.contains("opened tui-tb-1 tier=TierB"), "open: {out}");
 
         let out = run_cmd(&mut app, "/viewport pull tui-tb-1", &bridge);
-        assert!(out.contains("tiles=1") && !out.contains("bytes=0 "), "pull 1: {out}");
+        assert!(
+            out.contains("tiles=1") && !out.contains("bytes=0 "),
+            "pull 1: {out}"
+        );
 
         let out = run_cmd(
             &mut app,
@@ -487,7 +500,10 @@ mod unix_spaces_viewport_tui_e2e {
         assert!(out.contains("HumanTakeoverActive"), "accept: {out}");
 
         let out = run_cmd(&mut app, "/viewport resume tui-tb-1", &bridge);
-        assert!(out.contains("resumed tui-tb-1 state=AgentActive"), "resume: {out}");
+        assert!(
+            out.contains("resumed tui-tb-1 state=AgentActive"),
+            "resume: {out}"
+        );
 
         let out = run_cmd(&mut app, "/viewport close tui-tb-1", &bridge);
         assert!(out.contains("closed tui-tb-1 closed=true"), "close: {out}");

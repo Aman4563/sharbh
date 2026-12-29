@@ -124,15 +124,7 @@ async fn live_prompt_cache_plan_compaction_header_and_cross_family_handoff() {
         .unwrap_or_else(|e| panic!("assemble: {e}"));
     let repo_spec = "spec ".repeat(1_500);
     let plan = plan_assembled_prompt_cache(
-        &assembler,
-        &assembled,
-        &repo_spec,
-        10_000,
-        256,
-        100_000,
-        false,
-        1_024,
-        false,
+        &assembler, &assembled, &repo_spec, 10_000, 256, 100_000, false, 1_024, false,
     );
     assert!(plan.cache_enabled);
     assert!(plan.zone0_within_cap);
@@ -141,15 +133,7 @@ async fn live_prompt_cache_plan_compaction_header_and_cross_family_handoff() {
     assert!(!plan.zone3_cached);
 
     let tainted_plan = plan_assembled_prompt_cache(
-        &assembler,
-        &assembled,
-        &repo_spec,
-        10_000,
-        256,
-        100_000,
-        true,
-        1_024,
-        false,
+        &assembler, &assembled, &repo_spec, 10_000, 256, 100_000, true, 1_024, false,
     );
     assert!(!tainted_plan.cache_enabled);
     assert!(!tainted_plan.breakpoint_1_after_zone1);

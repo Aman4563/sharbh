@@ -591,9 +591,8 @@ impl TransactionalSshEnvSyncer {
         else {
             return Ok(Self::new());
         };
-        let persisted: PersistedEnvSyncState = serde_json::from_slice(&buf).map_err(|e| {
-            RemoteError::InvalidInput(format!("invalid env sync state JSON: {e}"))
-        })?;
+        let persisted: PersistedEnvSyncState = serde_json::from_slice(&buf)
+            .map_err(|e| RemoteError::InvalidInput(format!("invalid env sync state JSON: {e}")))?;
         let targets = validate_persisted_state(persisted)?;
         Ok(Self {
             state: Mutex::new(SyncerState {

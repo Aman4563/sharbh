@@ -397,8 +397,7 @@ impl SharbhDesktopView {
         if kiosk {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        if self.imported_sublime_snippets.is_empty()
-            && self.zed_delta.snippets.entries().is_empty()
+        if self.imported_sublime_snippets.is_empty() && self.zed_delta.snippets.entries().is_empty()
         {
             return Ok(false);
         }

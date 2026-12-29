@@ -3187,7 +3187,8 @@ mod unix_gateway_tests {
         let client_sock = state_dir.join("client.sock");
         let admin_sock = state_dir.join("admin.sock");
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while std::time::Instant::now() < deadline && (!client_sock.exists() || !admin_sock.exists())
+        while std::time::Instant::now() < deadline
+            && (!client_sock.exists() || !admin_sock.exists())
         {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }

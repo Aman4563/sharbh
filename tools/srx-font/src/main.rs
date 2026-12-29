@@ -244,9 +244,7 @@ fn print_usage() {
     println!(
         "  fetch-foundry [--out-dir <dir>]               Download and SHA-256-verify Roboto + Go Mono"
     );
-    println!(
-        "  build [--out-dir <dir>] [--foundry-dir <dir>] [--write-manifest]"
-    );
+    println!("  build [--out-dir <dir>] [--foundry-dir <dir>] [--write-manifest]");
     println!(
         "                                                Build and verify all 14 Nerd Font TTFs"
     );
@@ -264,18 +262,14 @@ fn print_usage() {
         "                                                Patch 4-font BSD-3-Clause Go/Go Mono suite"
     );
     println!("  inspect <path.ttf>                            Print SFNT audit report");
-    println!(
-        "  install [--dir <path>] [--foundry-dir <dir>] [--procedural]"
-    );
+    println!("  install [--dir <path>] [--foundry-dir <dir>] [--procedural]");
     println!(
         "                                                Install 14 TTFs locally (defaults to pinned foundry)"
     );
     println!(
         "  specimen [--out <path.html> | --out-dir <dir>]\n                                                Generate offline HTML specimen page"
     );
-    println!(
-        "  web-subset [--out-dir <dir>] [--foundry-dir <dir>] [--procedural]"
-    );
+    println!("  web-subset [--out-dir <dir>] [--foundry-dir <dir>] [--procedural]");
     println!(
         "                                                Build 23 SFNT webfont slices (defaults to pinned foundry)"
     );
@@ -732,7 +726,8 @@ fn cmd_install(
     let (variants, spdx) = if procedural {
         (build_all_variants()?, "Apache-2.0")
     } else {
-        let dir = foundry_dir.map_or_else(|| PathBuf::from("target/foundry-fonts"), Path::to_path_buf);
+        let dir =
+            foundry_dir.map_or_else(|| PathBuf::from("target/foundry-fonts"), Path::to_path_buf);
         fetch_foundry_assets(&dir)?;
         (build_all_variants_with_foundry(&dir)?, FOUNDRY_SPDX)
     };

@@ -986,7 +986,7 @@ async fn record_headers_retains_malformed_only_fallbacks_and_wires_pool_telemetr
 
 #[tokio::test]
 async fn hydrate_account_preserves_quarantine_cooldown_auth_expired_without_sync_and_exposes_sync_meta()
-{
+ {
     struct CountingSink(Arc<std::sync::atomic::AtomicUsize>);
     impl PoolSyncSink for CountingSink {
         fn sync_account(&self, _row: PoolSyncUpdate) {
@@ -995,10 +995,7 @@ async fn hydrate_account_preserves_quarantine_cooldown_auth_expired_without_sync
     }
 
     let now_ns = 1_760_000_000_000_000_000i64;
-    let pool = StickyCredentialPool::with_clock(
-        Arc::new(NoopRefresher),
-        Arc::new(move || now_ns),
-    );
+    let pool = StickyCredentialPool::with_clock(Arc::new(NoopRefresher), Arc::new(move || now_ns));
     let sync_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     pool.set_sync_sink(Arc::new(CountingSink(Arc::clone(&sync_count))));
 
@@ -1076,15 +1073,7 @@ async fn hydrate_account_preserves_quarantine_cooldown_auth_expired_without_sync
         7,
     ));
     pool.hydrate_account(&mk(
-        "ok-seat",
-        "oauth",
-        "org_zdr",
-        "healthy",
-        false,
-        None,
-        0,
-        None,
-        8,
+        "ok-seat", "oauth", "org_zdr", "healthy", false, None, 0, None, 8,
     ));
 
     assert_eq!(sync_count.load(Ordering::SeqCst), 0);
@@ -1123,7 +1112,7 @@ async fn hydrate_account_preserves_quarantine_cooldown_auth_expired_without_sync
 
 #[tokio::test]
 async fn reconcile_hydrated_accounts_applies_switch_order_drain_reset_and_prunes_removed_without_sync()
-{
+ {
     struct CountingSink(Arc<std::sync::atomic::AtomicUsize>);
     impl PoolSyncSink for CountingSink {
         fn sync_account(&self, _row: PoolSyncUpdate) {
@@ -1132,10 +1121,7 @@ async fn reconcile_hydrated_accounts_applies_switch_order_drain_reset_and_prunes
     }
 
     let now_ns = 1_760_000_000_000_000_000i64;
-    let pool = StickyCredentialPool::with_clock(
-        Arc::new(NoopRefresher),
-        Arc::new(move || now_ns),
-    );
+    let pool = StickyCredentialPool::with_clock(Arc::new(NoopRefresher), Arc::new(move || now_ns));
     pool.add_account_with_kind(
         "local",
         AccountHandle("supervised-local".to_owned()),

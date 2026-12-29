@@ -310,7 +310,9 @@ pub fn render_roam_places_live(
             } else {
                 ""
             };
-            place_options.push_str(&format!("<option value=\"{id_e}\">{id_e} — {title_e}</option>"));
+            place_options.push_str(&format!(
+                "<option value=\"{id_e}\">{id_e} — {title_e}</option>"
+            ));
             thing_place_options.push_str(&format!(
                 "<option value=\"{id_e}\"{sel}>{id_e} — {title_e}</option>"
             ));

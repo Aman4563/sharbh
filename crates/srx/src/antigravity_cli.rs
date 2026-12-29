@@ -759,9 +759,7 @@ pub fn cmd_browser(action: BrowserAction) -> Result<(), String> {
                 ));
             }
             if payload_json.len() > 4096
-                || payload_json
-                    .chars()
-                    .any(srx_proto::is_invisible_or_control)
+                || payload_json.chars().any(srx_proto::is_invisible_or_control)
             {
                 return Err(
                     "Browser input payload exceeds 4096 bytes or contains control/invisible characters."

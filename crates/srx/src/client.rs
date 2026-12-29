@@ -276,42 +276,38 @@ pub fn ensure_daemon_running(state_dir: &Path, workspace_root: &Path) -> Result<
         let matcher = srx_policy::LinearSecretMatcher::new();
         matcher.redact(line).0
     };
-    let outcome = srx_sys::ensure_daemon_ready(
-        &opts,
-        probe_daemon_ready,
-        |dir| {
-            let srxd_bin = find_srxd_binary();
-            let mut cmd = Command::new(&srxd_bin);
-            cmd.arg("--state-dir")
-                .arg(dir)
-                .arg("--workspace")
-                .arg(&ws)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
-                cmd.env_remove(key);
+    let outcome = srx_sys::ensure_daemon_ready(&opts, probe_daemon_ready, |dir| {
+        let srxd_bin = find_srxd_binary();
+        let mut cmd = Command::new(&srxd_bin);
+        cmd.arg("--state-dir")
+            .arg(dir)
+            .arg("--workspace")
+            .arg(&ws)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
+            cmd.env_remove(key);
+        }
+        match cmd.spawn() {
+            Ok(_child) => {
+                let _ = log.append_line(
+                    &format!(
+                        "srxd spawned workspace={} bin={}",
+                        ws.display(),
+                        srxd_bin.display()
+                    ),
+                    Some(&scrub),
+                );
+                Ok(())
             }
-            match cmd.spawn() {
-                Ok(_child) => {
-                    let _ = log.append_line(
-                        &format!(
-                            "srxd spawned workspace={} bin={}",
-                            ws.display(),
-                            srxd_bin.display()
-                        ),
-                        Some(&scrub),
-                    );
-                    Ok(())
-                }
-                Err(e) => {
-                    let msg = format!("failed to spawn {}: {e}", srxd_bin.display());
-                    let _ = log.append_line(&msg, Some(&scrub));
-                    Err(srx_sys::SysError::Io(msg))
-                }
+            Err(e) => {
+                let msg = format!("failed to spawn {}: {e}", srxd_bin.display());
+                let _ = log.append_line(&msg, Some(&scrub));
+                Err(srx_sys::SysError::Io(msg))
             }
-        },
-    )
+        }
+    })
     .map_err(|e| e.to_string())?;
     if outcome == srx_sys::DaemonBootOutcome::ReapedStaleAndStarted {
         let _ = log.append_line("reaped stale srxd sockets before start", Some(&scrub));
@@ -363,10 +359,7 @@ mod tests {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::Duration;
-        let dir = std::env::temp_dir().join(format!(
-            "srx-cli-boot-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("srx-cli-boot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let stale = dir.join("client.sock");
@@ -392,7 +385,10 @@ mod tests {
                 Ok(())
             },
         );
-        assert_eq!(out.ok(), Some(srx_sys::DaemonBootOutcome::ReapedStaleAndStarted));
+        assert_eq!(
+            out.ok(),
+            Some(srx_sys::DaemonBootOutcome::ReapedStaleAndStarted)
+        );
         let _ = std::fs::remove_dir_all(&opts.state_dir);
     }
 }

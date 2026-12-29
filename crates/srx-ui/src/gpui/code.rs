@@ -1466,15 +1466,12 @@ pub fn render_code_pane(
                             .flex()
                             .flex_col()
                             .min_w_0()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .child(format!(
-                                        "Inline Assistant (gen {}): {}",
-                                        draft.generation, draft.prompt
-                                    )),
-                            )
+                            .child(div().text_xs().text_color(rgba8(chrome.fg_primary)).child(
+                                format!(
+                                    "Inline Assistant (gen {}): {}",
+                                    draft.generation, draft.prompt
+                                ),
+                            ))
                             .when(!preview_line.is_empty(), |el| {
                                 el.child(
                                     div()
@@ -1812,9 +1809,15 @@ pub fn render_code_pane(
             } else if !lsp_overlay.rename_preview.is_empty() {
                 format!("{} rename preview(s)", lsp_overlay.rename_preview.len())
             } else if !lsp_overlay.call_hierarchy.is_empty() {
-                format!("{} call hierarchy node(s)", lsp_overlay.call_hierarchy.len())
+                format!(
+                    "{} call hierarchy node(s)",
+                    lsp_overlay.call_hierarchy.len()
+                )
             } else if !lsp_overlay.type_hierarchy.is_empty() {
-                format!("{} type hierarchy node(s)", lsp_overlay.type_hierarchy.len())
+                format!(
+                    "{} type hierarchy node(s)",
+                    lsp_overlay.type_hierarchy.len()
+                )
             } else {
                 format!("{} code actions", lsp_overlay.code_actions.len())
             };
@@ -1854,13 +1857,29 @@ pub fn render_code_pane(
                 .call_hierarchy
                 .iter()
                 .take(6)
-                .map(|n| (n.name.clone(), n.detail.clone(), n.path.clone(), n.line, n.depth))
+                .map(|n| {
+                    (
+                        n.name.clone(),
+                        n.detail.clone(),
+                        n.path.clone(),
+                        n.line,
+                        n.depth,
+                    )
+                })
                 .collect();
             let lsp_type_hierarchy: Vec<(String, Option<String>, String, u32, u16)> = lsp_overlay
                 .type_hierarchy
                 .iter()
                 .take(6)
-                .map(|n| (n.name.clone(), n.detail.clone(), n.path.clone(), n.line, n.depth))
+                .map(|n| {
+                    (
+                        n.name.clone(),
+                        n.detail.clone(),
+                        n.path.clone(),
+                        n.line,
+                        n.depth,
+                    )
+                })
                 .collect();
 
             let side_strip = if view.minimap_visible || view.outline_visible {
@@ -2091,9 +2110,21 @@ pub fn render_code_pane(
                                     [
                                         ("Prev", "code-conflict-prev", "editor: prev conflict"),
                                         ("Next", "code-conflict-next", "editor: next conflict"),
-                                        ("Accept Ours", "merge-Accept Ours", "editor: resolve conflict ours"),
-                                        ("Accept Theirs", "merge-Accept Theirs", "editor: resolve conflict theirs"),
-                                        ("Accept Both", "merge-Accept Both", "editor: resolve conflict both"),
+                                        (
+                                            "Accept Ours",
+                                            "merge-Accept Ours",
+                                            "editor: resolve conflict ours",
+                                        ),
+                                        (
+                                            "Accept Theirs",
+                                            "merge-Accept Theirs",
+                                            "editor: resolve conflict theirs",
+                                        ),
+                                        (
+                                            "Accept Both",
+                                            "merge-Accept Both",
+                                            "editor: resolve conflict both",
+                                        ),
                                     ]
                                     .into_iter()
                                     .map(|(lbl, id, act)| {

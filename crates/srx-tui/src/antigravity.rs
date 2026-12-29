@@ -1027,7 +1027,11 @@ mod tests {
                 "missing slash command {cmd}"
             );
         }
-        assert!(slash_completions("/sp").iter().any(|s| s.command == "/spaces"));
+        assert!(
+            slash_completions("/sp")
+                .iter()
+                .any(|s| s.command == "/spaces")
+        );
         assert!(
             slash_completions("/vp").is_empty()
                 || slash_completions("/view")

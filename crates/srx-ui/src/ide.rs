@@ -866,7 +866,11 @@ impl IdeBufferSession {
     }
 
     /// Reverts the single diff hunk covering `line_1based` back to `base_snapshot`.
-    pub fn revert_hunk_at_line(&mut self, current_text: &str, line_1based: usize) -> Option<String> {
+    pub fn revert_hunk_at_line(
+        &mut self,
+        current_text: &str,
+        line_1based: usize,
+    ) -> Option<String> {
         let report = compute_line_diff(&self.base_snapshot, current_text);
         let target = u32::try_from(line_1based).unwrap_or(u32::MAX);
         let hunk = report.hunks.iter().find(|h| {

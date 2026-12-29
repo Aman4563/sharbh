@@ -2765,7 +2765,8 @@ mod unix_desktop_tests {
         let client_sock = state_dir.join("client.sock");
         let admin_sock = state_dir.join("admin.sock");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while std::time::Instant::now() < deadline && (!client_sock.exists() || !admin_sock.exists())
+        while std::time::Instant::now() < deadline
+            && (!client_sock.exists() || !admin_sock.exists())
         {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
@@ -2917,20 +2918,16 @@ mod unix_desktop_tests {
         );
 
         // Daemon-side fail-closed guard rejects tv_kiosk pool mutations even from non-kiosk shell.
-        let kiosk_denied = shell.dispatch_live_action(DesktopLiveAction::PoolAction(
-            srx_proto::PoolActionReq {
+        let kiosk_denied =
+            shell.dispatch_live_action(DesktopLiveAction::PoolAction(srx_proto::PoolActionReq {
                 action: "drain".to_owned(),
                 provider: "openai".to_owned(),
                 account_fp: work_fp.clone(),
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("tv_kiosk".to_owned()),
-            },
-        ));
-        assert!(
-            kiosk_denied.is_err(),
-            "srxd must deny tv_kiosk pool action"
-        );
+            }));
+        assert!(kiosk_denied.is_err(), "srxd must deny tv_kiosk pool action");
 
         #[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]
         {

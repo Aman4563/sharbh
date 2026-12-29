@@ -6000,10 +6000,7 @@ impl SharbhDesktopView {
     }
 
     /// Inserts a loaded Zed snippet matched by prefix, name, substring, or cursor trigger.
-    pub fn insert_zed_snippet_by_query(
-        &mut self,
-        query: Option<&str>,
-    ) -> Result<(), SurfaceError> {
+    pub fn insert_zed_snippet_by_query(&mut self, query: Option<&str>) -> Result<(), SurfaceError> {
         let kiosk = self.shell.is_kiosk_tv();
         if kiosk {
             return Err(SurfaceError::TvKioskReadOnly);
@@ -6110,9 +6107,7 @@ impl SharbhDesktopView {
         if !buf.is_empty() {
             return buf.to_owned();
         }
-        if fallback_first
-            && let Some(first) = self.shell.ide().named_layouts.list().first()
-        {
+        if fallback_first && let Some(first) = self.shell.ide().named_layouts.list().first() {
             return first.name.clone();
         }
         "default".to_owned()
@@ -6151,10 +6146,7 @@ impl SharbhDesktopView {
     }
 
     /// Restores a saved named layout preset across both `IdeWorkbenchController` and GPUI state.
-    pub fn restore_named_layout(
-        &mut self,
-        raw_name: Option<&str>,
-    ) -> Result<String, SurfaceError> {
+    pub fn restore_named_layout(&mut self, raw_name: Option<&str>) -> Result<String, SurfaceError> {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
@@ -6172,7 +6164,9 @@ impl SharbhDesktopView {
             .cloned()
             .ok_or_else(|| SurfaceError::Platform(format!("named layout not found: {name}")))?;
         self.shell
-            .dispatch_ide_action(crate::ide::IdeAction::RestoreNamedLayout { name: name.clone() })?;
+            .dispatch_ide_action(crate::ide::IdeAction::RestoreNamedLayout {
+                name: name.clone(),
+            })?;
         self.sidebar_collapsed = !layout.primary_sidebar;
         self.inspector_open = layout.secondary_sidebar;
         self.terminal_drawer_open = layout.bottom_panel;
