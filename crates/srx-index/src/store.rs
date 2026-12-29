@@ -655,6 +655,19 @@ impl SqliteSearchIndex {
         Ok(())
     }
 
+    /// Validates every fact against `min(prompt_input_ranks)` before rebuilding the index (`SRX-ASSURE-04`).
+    pub async fn rebuild_from_canonical_checked(
+        &self,
+        facts: &[CanonicalFact],
+        prompt_input_ranks: &[TrustRank],
+        transcripts: &[TranscriptImportRecord],
+    ) -> Result<(), IndexError> {
+        for fact in facts {
+            fact.check_non_amplifying(prompt_input_ranks)?;
+        }
+        self.rebuild_from_canonical(facts, transcripts).await
+    }
+
     /// Computes canonical BLAKE3 digest and stores raw bytes idempotently in `cas_blobs`.
     pub fn put_cas_blob_sync(&self, bytes: &[u8]) -> Result<ContentDigest, IndexError> {
         if bytes.len() > MAX_CAS_BLOB_BYTES {

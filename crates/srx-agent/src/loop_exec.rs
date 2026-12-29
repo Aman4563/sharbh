@@ -2174,6 +2174,29 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         self.taint.observe(rank);
     }
 
+    /// Clamps a derived memory candidate's trust rank to this session's minimum observed rank (`SRX-ASSURE-04`).
+    pub fn derive_memory_trust_rank(&self, proposed: TrustRank) -> TrustRank {
+        TrustRank::clamp_non_amplifying(proposed, self.taint.min_rank())
+    }
+
+    /// Rejects memory writes whose `proposed` rank exceeds this session's minimum observed rank (`SRX-ASSURE-04`).
+    pub fn check_memory_write_non_amplifying(
+        &self,
+        proposed: TrustRank,
+    ) -> Result<TrustRank, AgentError> {
+        let session_min = self.taint.min_rank();
+        if TrustRank::is_amplification(proposed, session_min) {
+            let ext_jcs =
+                crate::ingress::build_memory_amplification_denial_ext_jcs().unwrap_or_default();
+            return Err(AgentError::PolicyDenied {
+                reason: format!(
+                    "SRX-ASSURE-04: proposed memory trust_rank {proposed:?} exceeds session min rank {session_min:?} [{ext_jcs}]"
+                ),
+            });
+        }
+        Ok(proposed)
+    }
+
     /// Stores untrusted external bytes in CAS and appends a `LaneC` CAS-stub-only entry (`V-AGT-13`).
     pub fn ingest_untrusted_external(
         &mut self,
@@ -4533,5 +4556,76 @@ mod batch_ag_tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn loop_exec_blocks_and_audits_memory_rank_amplification() {
+        struct MemTestTransport;
+        #[async_trait::async_trait]
+        impl LlmTransport for MemTestTransport {
+            async fn complete(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+            ) -> Result<(String, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "unused".to_owned(),
+                })
+            }
+            async fn stream(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+                _cancel: CancelToken,
+            ) -> Result<(Vec<crate::StreamChunk>, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "unused".to_owned(),
+                })
+            }
+            async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), crate::LlmError> {
+                Ok(())
+            }
+        }
+        let root = std::env::temp_dir().join(format!(
+            "srx-agent-assure04-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _ = std::fs::create_dir_all(&root);
+        let cfg = AgentLoopConfig::for_workspace(root.clone(), "test-model");
+        let mut runner =
+            AgentLoopRunner::new(MemTestTransport, cfg).unwrap_or_else(|e| panic!("runner: {e}"));
+
+        assert_eq!(
+            runner
+                .check_memory_write_non_amplifying(TrustRank::OperatorSigned)
+                .ok(),
+            Some(TrustRank::OperatorSigned)
+        );
+        runner.observe_taint(TrustRank::RepoUnverified);
+        assert_eq!(
+            runner.derive_memory_trust_rank(TrustRank::OperatorSigned),
+            TrustRank::RepoUnverified
+        );
+        let err = runner
+            .check_memory_write_non_amplifying(TrustRank::OperatorSigned)
+            .err()
+            .unwrap_or_else(|| panic!("expected amplification denial"));
+        match err {
+            AgentError::PolicyDenied { reason } => {
+                assert!(reason.contains("SRX-ASSURE-04"));
+                assert!(reason.contains("srx_assure_v1"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert_eq!(
+            runner
+                .check_memory_write_non_amplifying(TrustRank::RepoUnverified)
+                .ok(),
+            Some(TrustRank::RepoUnverified)
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

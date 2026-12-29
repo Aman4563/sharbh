@@ -126,6 +126,22 @@ pub fn build_ingress_denial_ext_jcs() -> Result<String, AgentError> {
     })
 }
 
+/// Builds a canonical `"srx_assure_v1"` denial extension for `SRX-ASSURE-04` memory amplification.
+pub fn build_memory_amplification_denial_ext_jcs() -> Result<String, AgentError> {
+    AssuranceExtV1 {
+        schema_ver: ASSURANCE_EXT_SCHEMA_VER,
+        control_id: "SRX-ASSURE-04".to_owned(),
+        outcome: "deny".to_owned(),
+        tree_oid: None,
+        liveness_digest_hex: None,
+        evidence_cas_blake3: None,
+    }
+    .merge_into_ext_jcs("{}")
+    .map_err(|e| AgentError::PolicyDenied {
+        reason: format!("SRX-ASSURE-04: audit ext failed: {e}"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,5 +178,9 @@ mod tests {
         let ext = build_ingress_denial_ext_jcs().unwrap_or_else(|e| panic!("ext err: {e}"));
         assert!(ext.contains(r#""srx_assure_v1""#));
         assert!(ext.contains(r#""SRX-ASSURE-01""#));
+        let mem_ext = build_memory_amplification_denial_ext_jcs()
+            .unwrap_or_else(|e| panic!("mem ext err: {e}"));
+        assert!(mem_ext.contains(r#""srx_assure_v1""#));
+        assert!(mem_ext.contains(r#""SRX-ASSURE-04""#));
     }
 }

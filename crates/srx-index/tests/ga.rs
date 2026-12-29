@@ -175,6 +175,51 @@ async fn v_idx_08_cqrs_rebuild_from_canonical_and_retire_prevents_stale_leaks()
 }
 
 #[tokio::test]
+async fn srx_assure_04_rebuild_from_canonical_checked_rejects_amplified_without_wiping()
+-> Result<(), Box<dyn std::error::Error>> {
+    let idx =
+        SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::deterministic_hash384()))?;
+    idx.index_blob(
+        "fact/seed",
+        "existing verified baseline entry",
+        TrustRank::VerifiedArtifact,
+        10,
+    )
+    .await?;
+
+    let elevated = vec![CanonicalFact {
+        key: "fact/amplified".to_owned(),
+        text: "attempted rank amplification".to_owned(),
+        trust_rank: TrustRank::OperatorSigned,
+        event_ns: 20,
+    }];
+    assert!(
+        idx.rebuild_from_canonical_checked(&elevated, &[TrustRank::RepoUnverified], &[])
+            .await
+            .is_err()
+    );
+    // Existing indexed row must remain intact after fail-closed rejection.
+    assert_eq!(idx.search_rrf("verified baseline", 5, 0.0).await?.len(), 1);
+
+    let clamped = vec![CanonicalFact::from_derived(
+        "fact/clamped".to_owned(),
+        "derived clamped entry".to_owned(),
+        TrustRank::OperatorSigned,
+        &[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified],
+        30,
+    )];
+    idx.rebuild_from_canonical_checked(&clamped, &[TrustRank::RepoUnverified], &[])
+        .await?;
+    assert!(
+        idx.search_rrf("verified baseline", 5, 0.0)
+            .await?
+            .is_empty()
+    );
+    assert_eq!(idx.search_rrf("derived clamped", 5, 0.0).await?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn v_idx_09_zero_sql_triggers_with_explicit_fts5_writes()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = temp_dir("triggers")?;

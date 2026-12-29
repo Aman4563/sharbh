@@ -325,16 +325,19 @@ pub fn run_look_around(
         }
 
         store
-            .upsert_bot_memory_index(&BotMemoryIndexRecord {
-                entry_id: Uuid::now_v7(),
-                bot_id: req.bot_id.clone(),
-                file_path: rel_path.clone(),
-                trust_rank: doc.trust_rank as u8,
-                content_sha256: doc.sha256,
-                updated_ns: now_ns,
-            })
+            .upsert_bot_memory_index_checked(
+                &BotMemoryIndexRecord {
+                    entry_id: Uuid::now_v7(),
+                    bot_id: req.bot_id.clone(),
+                    file_path: rel_path.clone(),
+                    trust_rank: doc.trust_rank as u8,
+                    content_sha256: doc.sha256,
+                    updated_ns: now_ns,
+                },
+                &[doc.trust_rank],
+            )
             .map_err(|e| BotError::Storage(e.to_string()))?;
-        min_rank = min_rank.min(doc.trust_rank);
+        min_rank = TrustRank::min_rank(min_rank, doc.trust_rank);
         indexed += 1;
     }
 
@@ -529,6 +532,24 @@ pub fn run_memory_upkeep(
     })
 }
 
+/// Clamps every candidate memory entry to `min(prompt_input_ranks)` before running zero-tool upkeep (`SRX-ASSURE-04`).
+pub fn run_memory_upkeep_checked(
+    entries: &[MemoryEntry],
+    prompt_input_ranks: &[TrustRank],
+    cfg: &MemoryUpkeepConfig,
+    matcher: &LinearSecretMatcher,
+) -> Result<MemoryUpkeepResult, BotError> {
+    let input_min = TrustRank::propagate_min(prompt_input_ranks);
+    let clamped: Vec<MemoryEntry> = entries
+        .iter()
+        .map(|entry| MemoryEntry {
+            trust_rank: TrustRank::clamp_non_amplifying(entry.trust_rank, input_min),
+            ..entry.clone()
+        })
+        .collect();
+    run_memory_upkeep(&clamped, cfg, matcher)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,6 +575,39 @@ mod tests {
         assert!(res.secrets_scrubbed >= 1);
         assert!(!res.rendered_markdown.contains("ghp_"));
         assert!(res.rendered_markdown.contains("[REDACTED:SRX]"));
+        Ok(())
+    }
+
+    #[test]
+    fn srx_assure_04_memory_upkeep_checked_clamps_to_min_input_rank() -> Result<(), BotError> {
+        let matcher = LinearSecretMatcher::new();
+        let elevated = MemoryEntry {
+            text: "Prefer strict validation.".to_owned(),
+            trust_rank: TrustRank::OperatorSigned,
+            updated_ns: 200,
+            source_id: None,
+        };
+        let clamped = run_memory_upkeep_checked(
+            std::slice::from_ref(&elevated),
+            &[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified],
+            &MemoryUpkeepConfig::default(),
+            &matcher,
+        )?;
+        assert_eq!(clamped.kept_entries.len(), 1);
+        assert_eq!(
+            clamped.kept_entries[0].trust_rank,
+            TrustRank::RepoUnverified
+        );
+        assert!(clamped.rendered_markdown.contains("[rank:1]"));
+
+        let empty =
+            run_memory_upkeep_checked(&[elevated], &[], &MemoryUpkeepConfig::default(), &matcher)?;
+        assert_eq!(empty.kept_entries.len(), 1);
+        assert_eq!(
+            empty.kept_entries[0].trust_rank,
+            TrustRank::UntrustedExternal
+        );
+        assert!(empty.rendered_markdown.contains("[rank:0]"));
         Ok(())
     }
 }

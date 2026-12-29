@@ -76,8 +76,8 @@ pub use goal::{
     SESSION_SNAPSHOT_SCHEMA_VERSION, SteerHandle, TranscriptEntry, is_context_overflow_error,
 };
 pub use ingress::{
-    CONTENT_VALUE_KEYS, MAX_TOOL_ARGS_BYTES, build_ingress_denial_ext_jcs, canonicalize_tool_args,
-    validate_tool_call_identity,
+    CONTENT_VALUE_KEYS, MAX_TOOL_ARGS_BYTES, build_ingress_denial_ext_jcs,
+    build_memory_amplification_denial_ext_jcs, canonicalize_tool_args, validate_tool_call_identity,
 };
 pub use ipc::{AgentIpcClient, default_worker_sock};
 pub use loop_exec::{

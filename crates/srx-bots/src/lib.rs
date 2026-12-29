@@ -857,7 +857,8 @@ pub use memory::{
     MAX_EXTERNAL_LANE_ENTRIES, MAX_LOOK_AROUND_FILES, MAX_LOOK_AROUND_TOOLS, MAX_MEMORY_BYTES,
     MAX_SOUL_BYTES, MAX_TOOL_LANE_ENTRIES, MAX_UPKEEP_ENTRY_BYTES, MAX_UPKEEP_INPUT_ENTRIES,
     MAX_VERIFIED_LANE_ENTRIES, MemoryEntry, MemoryUpkeepConfig, MemoryUpkeepResult,
-    load_bot_markdown, run_look_around, run_memory_upkeep, trust_rank_for_origin,
+    load_bot_markdown, run_look_around, run_memory_upkeep, run_memory_upkeep_checked,
+    trust_rank_for_origin,
 };
 pub use profile_space::{
     DEFAULT_MEMORY_READ_FLOOR, MAX_ACTIVE_PROFILES_PER_HOST, MAX_PROXY_SESSIONS_PER_HOST,
