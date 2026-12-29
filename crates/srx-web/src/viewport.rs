@@ -535,6 +535,7 @@ pub struct BrowserTakeoverViewModel<'a> {
     pub status_message: Option<&'a str>,
     pub error_message: Option<&'a str>,
     pub daemon_connected: bool,
+    pub session_token: Option<&'a str>,
 }
 
 fn state_label(state: &ViewportTakeoverStateDto) -> String {
@@ -549,45 +550,71 @@ fn state_label(state: &ViewportTakeoverStateDto) -> String {
     }
 }
 
-/// Renders `GET /browser` as strict zero-JS HTML compatible with `DOCUMENT_CSP`.
+/// Renders `GET /browser` and `POST /browser` as strict zero-JS HTML compatible with `DOCUMENT_CSP`.
 pub fn render_browser_takeover_page(vm: &BrowserTakeoverViewModel<'_>) -> String {
-    let mut body = String::new();
-    body.push_str("<h1>Browser Takeover Supervision</h1>");
-    body.push_str(
-        "<p><strong>Posture (ADR-0037):</strong> 0 B JS | form-action &#x27;self&#x27; | \
-Tier A Allowlist Only | Tier B Fail-Closed | TvKiosk Denied</p>",
-    );
-    if !vm.daemon_connected {
-        body.push_str("<p><strong>Daemon:</strong> disconnected</p>");
+    let token_input = vm
+        .session_token
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("<input type=\"hidden\" name=\"session_token\" value=\"{}\">", esc(t)))
+        .unwrap_or_default();
+    let has_operator = !token_input.is_empty();
+
+    let daemon_badge = if vm.daemon_connected {
+        "<span class=\"badge badge-ok\">Daemon: connected</span>"
     } else {
-        body.push_str("<p><strong>Daemon:</strong> connected</p>");
-    }
+        "<span class=\"badge badge-warn\">Daemon: disconnected</span>"
+    };
+    let auth_badge = if has_operator {
+        "<span class=\"badge badge-ok\">Operator session active</span>"
+    } else {
+        "<span class=\"badge\">Read-only session</span>"
+    };
+
+    let mut body = String::new();
+    body.push_str("<section class=\"card\">");
+    body.push_str("<h1>Browser Takeover Supervision</h1>");
+    body.push_str("<div class=\"vp-meta-row\">");
+    body.push_str(daemon_badge);
+    body.push_str(auth_badge);
+    body.push_str("<span class=\"badge\">0 B JS</span>");
+    body.push_str("<span class=\"badge\">form-action &#x27;self&#x27;</span>");
+    body.push_str("<span class=\"badge\">Tier A Allowlist</span>");
+    body.push_str("<span class=\"badge\">Tier B Fail-Closed</span>");
+    body.push_str("<span class=\"badge\">TvKiosk Denied</span>");
+    body.push_str("</div>");
+    body.push_str(
+        "<p class=\"muted\"><strong>Posture (ADR-0037):</strong> Zero-JS supervised browser viewport \
+with strict CSP, Operator RBAC, and fail-closed egress controls.</p>",
+    );
     if let Some(msg) = vm.status_message {
-        body.push_str("<p><strong>Status:</strong> ");
+        body.push_str("<div class=\"alert alert-ok\" role=\"status\"><strong>Status:</strong> ");
         body.push_str(&esc(msg));
-        body.push_str("</p>");
+        body.push_str("</div>");
     }
     if let Some(err) = vm.error_message {
-        body.push_str("<p><strong>Error:</strong> ");
+        body.push_str("<div class=\"alert alert-bad\" role=\"alert\"><strong>Error:</strong> ");
         body.push_str(&esc(err));
-        body.push_str("</p>");
+        body.push_str("</div>");
     }
+    body.push_str("</section>");
 
     let active_sid = vm.session.map(|s| s.session_id.as_str()).unwrap_or("");
     let esc_sid = esc(active_sid);
 
+    body.push_str("<section class=\"card card-spacer\">");
     if let Some(sess) = vm.session {
         body.push_str("<h2>Active Viewport Session</h2>");
-        body.push_str("<table><tbody>");
         body.push_str(&format!(
-            "<tr><th>session_id</th><td>{}</td></tr>\
-<tr><th>tier</th><td>{}</td></tr>\
-<tr><th>origin</th><td>{}</td></tr>\
-<tr><th>viewport</th><td>{}x{}</td></tr>\
-<tr><th>frame_seq</th><td>{}</td></tr>\
-<tr><th>dirty_rect_count</th><td>{}</td></tr>\
-<tr><th>byte_len</th><td>{}</td></tr>\
-<tr><th>state</th><td>{}</td></tr>",
+            "<dl class=\"kv\">\
+<dt>session_id</dt><dd>{}</dd>\
+<dt>tier</dt><dd>{}</dd>\
+<dt>origin</dt><dd>{}</dd>\
+<dt>viewport</dt><dd>{}x{}</dd>\
+<dt>frame_seq</dt><dd>{}</dd>\
+<dt>dirty_rect_count</dt><dd>{}</dd>\
+<dt>byte_len</dt><dd>{}</dd>\
+<dt>state</dt><dd>{}</dd>\
+</dl>",
             esc(&sess.session_id),
             esc(sess.tier.as_cedar_str()),
             esc(&sess.origin),
@@ -598,75 +625,135 @@ Tier A Allowlist Only | Tier B Fail-Closed | TvKiosk Denied</p>",
             vm.byte_len,
             esc(&state_label(&sess.state)),
         ));
-        body.push_str("</tbody></table>");
         if vm.has_frame {
             let fmt_label = esc(vm.frame_format.unwrap_or("PNG"));
             body.push_str(&format!(
-                "<figure><img src=\"/browser/frame?session={esc_sid}&amp;seq={}\" \
+                "<figure class=\"vp-frame\"><img src=\"/browser/frame?session={esc_sid}&amp;seq={}\" \
 alt=\"Viewport frame for {esc_sid}\"><figcaption>Live {fmt_label} frame (seq {})</figcaption></figure>",
                 sess.frame_seq, sess.frame_seq
             ));
         } else {
-            body.push_str("<p>No rendered frame available yet.</p>");
+            body.push_str("<div class=\"alert\">No rendered frame available yet.</div>");
         }
     } else {
-        body.push_str("<p>No active viewport session selected.</p>");
+        body.push_str("<h2>Active Viewport Session</h2>");
+        body.push_str("<p class=\"muted\">No active viewport session selected.</p>");
     }
+    body.push_str("</section>");
 
+    body.push_str("<section class=\"card card-spacer\">");
     body.push_str("<h2>Open Viewport Session</h2>");
-    body.push_str(
+    body.push_str(&format!(
         "<form method=\"post\" action=\"/browser/open\">\
-<label>Session ID <input name=\"session_id\" value=\"vp-1\" required></label> \
-<label>URL <input name=\"url\" placeholder=\"https://portal.example.com\" required></label> \
-<label>Width <input name=\"width\" value=\"1280\"></label> \
-<label>Height <input name=\"height\" value=\"720\"></label> \
-<button type=\"submit\">Open</button></form>",
-    );
+{token_input}\
+<div class=\"row\">\
+<div><label class=\"field-lbl\" for=\"vp-open-sid\">Session ID</label>\
+<input id=\"vp-open-sid\" type=\"text\" name=\"session_id\" value=\"vp-1\" required></div>\
+<div><label class=\"field-lbl\" for=\"vp-open-url\">URL</label>\
+<input id=\"vp-open-url\" type=\"text\" name=\"url\" placeholder=\"https://portal.example.com\" required></div>\
+<div><label class=\"field-lbl\" for=\"vp-open-w\">Width</label>\
+<input id=\"vp-open-w\" type=\"text\" name=\"width\" value=\"1280\"></div>\
+<div><label class=\"field-lbl\" for=\"vp-open-h\">Height</label>\
+<input id=\"vp-open-h\" type=\"text\" name=\"height\" value=\"720\"></div>\
+</div>\
+<div class=\"btn-row\"><button class=\"btn btn-primary\" type=\"submit\">Open</button></div>\
+</form>"
+    ));
+    body.push_str("</section>");
 
+    body.push_str("<section class=\"card card-spacer\">");
     body.push_str("<h2>Session Controls</h2>");
+    body.push_str("<div class=\"vp-controls\">");
     body.push_str(&format!(
-        "<form method=\"post\" action=\"/browser/pull\">\
-<input name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required> \
-<button type=\"submit\">Pull Frame</button></form>"
+        "<form class=\"vp-ctrl-form\" method=\"post\" action=\"/browser/pull\">\
+<h3>Pull Frame</h3>\
+{token_input}\
+<label class=\"field-lbl\" for=\"vp-pull-sid\">Session ID</label>\
+<input id=\"vp-pull-sid\" type=\"text\" name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required>\
+<div class=\"btn-row\"><button class=\"btn\" type=\"submit\">Pull Frame</button></div></form>"
     ));
     body.push_str(&format!(
-        "<form method=\"post\" action=\"/browser/takeover\">\
-<input name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required> \
-<input type=\"hidden\" name=\"accept\" value=\"false\"> \
-<button type=\"submit\">Request Takeover</button></form>"
+        "<form class=\"vp-ctrl-form\" method=\"post\" action=\"/browser/takeover\">\
+<h3>Request Takeover</h3>\
+{token_input}\
+<label class=\"field-lbl\" for=\"vp-req-sid\">Session ID</label>\
+<input id=\"vp-req-sid\" type=\"text\" name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required>\
+<input type=\"hidden\" name=\"accept\" value=\"false\">\
+<div class=\"btn-row\"><button class=\"btn\" type=\"submit\">Request Takeover</button></div></form>"
     ));
     body.push_str(&format!(
-        "<form method=\"post\" action=\"/browser/takeover\">\
-<input name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required> \
-<input type=\"hidden\" name=\"accept\" value=\"true\"> \
-<button type=\"submit\">Accept Takeover</button></form>"
+        "<form class=\"vp-ctrl-form\" method=\"post\" action=\"/browser/takeover\">\
+<h3>Accept Takeover</h3>\
+{token_input}\
+<label class=\"field-lbl\" for=\"vp-acc-sid\">Session ID</label>\
+<input id=\"vp-acc-sid\" type=\"text\" name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required>\
+<input type=\"hidden\" name=\"accept\" value=\"true\">\
+<div class=\"btn-row\"><button class=\"btn btn-primary\" type=\"submit\">Accept Takeover</button></div></form>"
     ));
     body.push_str(&format!(
-        "<form method=\"post\" action=\"/browser/input\">\
-<input name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required> \
-<select name=\"kind\"><option value=\"click\">click</option><option value=\"move\">move</option>\
+        "<form class=\"vp-ctrl-form\" method=\"post\" action=\"/browser/resume\">\
+<h3>Resume Agent</h3>\
+{token_input}\
+<label class=\"field-lbl\" for=\"vp-res-sid\">Session ID</label>\
+<input id=\"vp-res-sid\" type=\"text\" name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required>\
+<div class=\"btn-row\"><button class=\"btn\" type=\"submit\">Resume Agent</button></div></form>"
+    ));
+    body.push_str(&format!(
+        "<form class=\"vp-ctrl-form\" method=\"post\" action=\"/browser/close\">\
+<h3>Close Session</h3>\
+{token_input}\
+<label class=\"field-lbl\" for=\"vp-cls-sid\">Session ID</label>\
+<input id=\"vp-cls-sid\" type=\"text\" name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required>\
+<div class=\"btn-row\"><button class=\"btn btn-danger\" type=\"submit\">Close Session</button></div></form>"
+    ));
+    body.push_str(&format!(
+        "<form class=\"vp-ctrl-form vp-ctrl-form--wide\" method=\"post\" action=\"/browser/input\">\
+<h3>Send Input</h3>\
+{token_input}\
+<div class=\"vp-input-row\">\
+<div><label class=\"field-lbl\" for=\"vp-inp-sid\">Session ID</label>\
+<input id=\"vp-inp-sid\" type=\"text\" name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required></div>\
+<div><label class=\"field-lbl\" for=\"vp-inp-kind\">Event Kind</label>\
+<select id=\"vp-inp-kind\" name=\"kind\"><option value=\"click\">click</option><option value=\"move\">move</option>\
 <option value=\"type\">type</option><option value=\"text\">text</option>\
 <option value=\"key\">key</option><option value=\"scroll\">scroll</option>\
-<option value=\"pinch\">pinch</option></select> \
-<input name=\"payload_json\" value=\"{{}}\" required> \
-<button type=\"submit\">Send Input</button></form>"
+<option value=\"pinch\">pinch</option></select></div>\
+<div><label class=\"field-lbl\" for=\"vp-inp-payload\">Payload JSON</label>\
+<input id=\"vp-inp-payload\" type=\"text\" name=\"payload_json\" value=\"{{}}\" required></div>\
+<button class=\"btn btn-primary\" type=\"submit\">Send Input</button>\
+</div></form>"
     ));
-    body.push_str(&format!(
-        "<form method=\"post\" action=\"/browser/resume\">\
-<input name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required> \
-<button type=\"submit\">Resume Agent</button></form>"
-    ));
-    body.push_str(&format!(
-        "<form method=\"post\" action=\"/browser/close\">\
-<input name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required> \
-<button type=\"submit\">Close Session</button></form>"
-    ));
+    body.push_str("</div></section>");
+
+    let browser_nav = if has_operator {
+        format!(
+            "<form method=\"post\" action=\"/browser\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Browser</button></form>"
+        )
+    } else {
+        "<a href=\"/browser\">Browser</a>".to_owned()
+    };
 
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-<title>Browser Takeover · Sharbh</title></head>\
-<body><nav><a href=\"/\">Workspace</a> | <a href=\"/roam\">Roam</a> | \
-<a href=\"/browser\">Browser</a> | <a href=\"/spaces\">Spaces</a></nav><main>{body}</main></body></html>"
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<title>Browser Takeover · Sharbh</title>\
+<link rel=\"stylesheet\" href=\"/assets/app.css\">\
+<link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\">\
+</head>\
+<body>\
+<header class=\"site-header\"><div class=\"header-inner\">\
+<a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH WEB <span class=\"badge badge-ok\">ADR-0037</span></a>\
+<nav class=\"nav-primary\" aria-label=\"Browser takeover navigation\">\
+<a href=\"/\">Workspace</a>\
+<a href=\"/roam\">Roam</a>\
+{browser_nav}\
+<a href=\"/spaces\">Spaces</a>\
+</nav>\
+</div></header>\
+<main class=\"wrap\">{body}</main>\
+<footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\
+</body></html>"
     )
 }
 
@@ -695,6 +782,7 @@ mod tests {
             status_message: Some("ok <b>done</b>"),
             error_message: Some("err\u{202E}\"'"),
             daemon_connected: true,
+            session_token: None,
         });
         let lower = html.to_ascii_lowercase();
         assert!(!lower.contains("<script"));
@@ -704,10 +792,13 @@ mod tests {
         assert!(html.contains("HumanTakeoverActive"));
         assert!(html.contains("TierA"));
         assert!(html.contains("href=\"/spaces\""));
+        assert!(html.contains("href=\"/assets/app.css\""));
+        assert!(html.contains("href=\"/assets/theme/sharbh/dark/std.css\""));
         assert!(html.contains("value=\"text\""));
         assert!(html.contains("value=\"move\""));
         assert!(html.contains("<img src=\"/browser/frame?session=vp-1&amp;seq=4\""));
         assert!(html.contains("Live QOI -&gt; PNG frame (seq 4)"));
+        assert!(!html.contains("name=\"session_token\""));
         for action in [
             "action=\"/browser/open\"",
             "action=\"/browser/pull\"",
@@ -728,9 +819,33 @@ mod tests {
             status_message: None,
             error_message: None,
             daemon_connected: true,
+            session_token: None,
         });
         assert!(!no_frame.contains("<img"));
         assert!(no_frame.contains("No rendered frame available yet."));
+    }
+
+    #[test]
+    fn renders_session_token_in_all_action_forms_when_operator_active() {
+        let html = render_browser_takeover_page(&BrowserTakeoverViewModel {
+            session: None,
+            dirty_rect_count: 0,
+            byte_len: 0,
+            has_frame: false,
+            frame_format: None,
+            status_message: None,
+            error_message: None,
+            daemon_connected: false,
+            session_token: Some("tok-\"op\"&1"),
+        });
+        let lower = html.to_ascii_lowercase();
+        assert!(!lower.contains("<script"));
+        assert!(!lower.contains("style="));
+        assert!(html.contains("href=\"/assets/app.css\""));
+        assert!(html.contains("Operator session active"));
+        let needle = "<input type=\"hidden\" name=\"session_token\" value=\"tok-&quot;op&quot;&amp;1\">";
+        // 7 action forms (/browser/open, /browser/pull, 2x /browser/takeover, /browser/resume, /browser/close, /browser/input) + 1 nav form (/browser)
+        assert_eq!(html.matches(needle).count(), 8);
     }
 
     fn test_qoi_with_all_ops() -> (Vec<u8>, Vec<[u8; 4]>) {

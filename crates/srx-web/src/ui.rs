@@ -563,6 +563,19 @@ textarea { min-height: 112px; resize: vertical; }
 .nav-primary { display: inline-flex; align-items: center; gap: 0.2rem; flex-wrap: wrap; }
 .nav-primary a { padding: 0.28rem 0.62rem; border-radius: var(--r-sm); text-decoration: none; color: var(--prose); font-size: 0.8rem; font-weight: 560; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease; }
 .nav-primary a:hover { background: var(--elev); color: var(--ink); }
+.nav-primary form { display: inline-flex; margin: 0; }
+.nav-primary .nav-btn { padding: 0.28rem 0.62rem; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--prose); font-family: inherit; font-size: 0.8rem; font-weight: 560; line-height: inherit; white-space: nowrap; cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
+.nav-primary .nav-btn:hover { background: var(--elev); color: var(--ink); }
+.vp-frame { margin: 0.9rem 0 0; border: 1px solid var(--border); border-radius: var(--r-ctrl); overflow: hidden; background: var(--term-bg); }
+.vp-frame img { display: block; width: 100%; height: auto; }
+.vp-frame figcaption { padding: 0.48rem 0.78rem; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); background: var(--elev); }
+.vp-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.35rem 0 0.85rem; }
+.vp-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
+.vp-ctrl-form { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.85rem; border: 1px solid var(--border); border-radius: var(--r-ctrl); background: var(--bg); }
+.vp-ctrl-form h3 { margin: 0; font-size: 0.82rem; font-weight: 680; color: var(--ink); }
+.vp-ctrl-form--wide { grid-column: 1 / -1; }
+.vp-input-row { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(120px, 140px) minmax(180px, 2fr) auto; gap: 0.5rem; align-items: end; }
+@media (max-width: 767px) { .vp-input-row { grid-template-columns: minmax(0, 1fr); } }
 .cvd-toggle { display: inline-flex; align-items: center; gap: 0.25rem; height: 30px; padding: 0 0.56rem; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--elev); color: var(--muted); font-size: 0.72rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
 :root:has(#cvd-safe:checked) .cvd-toggle { border-color: var(--border-hi); color: var(--ink); }
 .site-footer { border-top: 1px solid var(--border); background: var(--panel); margin-top: 2rem; }
@@ -2474,8 +2487,19 @@ fn render_shell(
         String::new()
     };
     let primary_nav = if kind == ShellKind::Workspace {
+        let browser_nav = if let Some(tok) = appearance.session_token {
+            format!(
+                "<form method=\"post\" action=\"/browser\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<button type=\"submit\" class=\"nav-btn\">Browser</button></form>",
+                html_escape(tok)
+            )
+        } else {
+            "<a href=\"/browser\">Browser</a>".to_owned()
+        };
         format!(
             "<nav class=\"nav-primary\" aria-label=\"Workspace navigation\">\
+{browser_nav}\
 <a href=\"/marketplace\">{market_icon}Marketplace</a>\
 <a href=\"/delta\">Delta</a>\
 <a href=\"/?mode=tv\">{tv_icon}TV</a>\
@@ -2487,6 +2511,7 @@ fn render_shell(
 <a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">Website</a>\
 <a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Hub</a>\
 <a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+<a href=\"/browser\">Browser</a>\
 <a href=\"/marketplace\">{market_icon}Marketplace</a>\
 <a href=\"/delta\">Delta</a>\
 <a href=\"/?mode=tv\">{tv_icon}TV</a>\

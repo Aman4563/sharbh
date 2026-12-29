@@ -314,16 +314,8 @@ mod unix_browser_takeover_web_e2e {
         let get_live = call(&server, addr, "GET", "/browser?session=web-vp-1", &[], "");
         assert_eq!(get_live.status, 200);
         assert!(get_live.body.contains("TierA"));
-        assert!(
-            get_live
-                .body
-                .contains("<tr><th>dirty_rect_count</th><td>1</td></tr>")
-        );
-        assert!(
-            get_live
-                .body
-                .contains("<tr><th>byte_len</th><td>68</td></tr>")
-        );
+        assert!(get_live.body.contains("<dt>dirty_rect_count</dt><dd>1</dd>"));
+        assert!(get_live.body.contains("<dt>byte_len</dt><dd>68</dd>"));
         assert!(
             get_live
                 .body
@@ -608,8 +600,8 @@ mod unix_browser_takeover_web_e2e {
         assert_eq!(get_open.status, 200);
         assert!(get_open.body.contains("TierB"));
         assert!(get_open.body.contains("AgentActive"));
-        assert!(get_open.body.contains("<tr><th>dirty_rect_count</th><td>1</td></tr>"));
-        assert!(!get_open.body.contains("<tr><th>byte_len</th><td>0</td></tr>"));
+        assert!(get_open.body.contains("<dt>dirty_rect_count</dt><dd>1</dd>"));
+        assert!(!get_open.body.contains("<dt>byte_len</dt><dd>0</dd>"));
         assert!(
             get_open
                 .body

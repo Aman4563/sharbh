@@ -7021,61 +7021,30 @@ fn dispatch(
                 .query
                 .get("err")
                 .map(|s| s.chars().take(256).collect::<String>());
-            let mut session_opt: Option<srx_proto::ViewportSessionDto> = None;
-            let mut dirty_rect_count = 0usize;
-            let mut byte_len = 0u64;
-            let mut has_frame = false;
-            let mut frame_format: Option<&'static str> = None;
-            let mut err_live: Option<String> = err_q;
-            if let Some(sd) = cfg.state_dir.as_deref()
-                && !sid.is_empty()
-            {
-                match viewport_daemon_frame_pull(
-                    sd,
-                    &srx_proto::ViewportFramePullReq {
-                        session_id: sid.to_owned(),
-                        actor_role: Some("Operator".to_owned()),
-                        surface_kind: Some(SurfaceKind::Web),
-                    },
-                ) {
-                    Ok(resp) => {
-                        dirty_rect_count = resp.dirty_rect_count;
-                        byte_len = resp.byte_len;
-                        if !resp.tiles.is_empty() {
-                            has_frame = true;
-                            frame_format = Some("QOI -> PNG");
-                        } else if resp.png_bytes.is_some() {
-                            has_frame = true;
-                            frame_format = Some("PNG");
-                        }
-                        session_opt = Some(resp.session);
-                    }
-                    Err(e) => {
-                        if err_live.is_none() {
-                            err_live = Some(e.to_string());
-                        }
-                    }
-                }
-            }
-            let html = crate::viewport::render_browser_takeover_page(
-                &crate::viewport::BrowserTakeoverViewModel {
-                    session: session_opt.as_ref(),
-                    dirty_rect_count,
-                    byte_len,
-                    has_frame,
-                    frame_format,
-                    status_message: msg.as_deref(),
-                    error_message: err_live.as_deref(),
-                    daemon_connected: cfg.state_dir.is_some(),
-                },
-            );
-            HttpResponse {
-                status: 200,
-                reason: "OK",
-                content_type: "text/html; charset=utf-8",
-                headers: document_headers(),
-                body: html.into_bytes(),
-            }
+            render_browser_page_response(cfg, sid, msg.as_deref(), err_q.as_deref(), None)
+        }
+        ("POST", "/browser") => {
+            let form = parse_form(&req.body);
+            let sid = form
+                .get("session")
+                .or_else(|| form.get("session_id"))
+                .or_else(|| req.query.get("session"))
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && s.len() <= 64)
+                .unwrap_or("");
+            let cand_tok = bearer_token(&req.headers).or_else(|| {
+                form.get("session_token")
+                    .map(String::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            });
+            let op_tok = cand_tok.filter(|tok| {
+                auth.lock()
+                    .ok()
+                    .and_then(|mut a| a.get_session(tok, now_ns))
+                    .is_some_and(|s| s.role == "Operator")
+            });
+            render_browser_page_response(cfg, sid, None, None, op_tok)
         }
         ("GET", "/browser/frame") => {
             let Some(sid) = req.query.get("session").map(|s| s.trim()).filter(|s| {
@@ -7137,7 +7106,19 @@ fn dispatch(
             "/browser/open" | "/browser/pull" | "/browser/takeover" | "/browser/input"
             | "/browser/resume" | "/browser/close",
         ) => {
-            let authed_op = bearer_token(&req.headers)
+            let form = parse_form(&req.body);
+            let bearer = bearer_token(&req.headers);
+            let (via_bearer, tok_opt) = match bearer {
+                Some(tok) => (true, Some(tok)),
+                None => (
+                    false,
+                    form.get("session_token")
+                        .map(String::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty()),
+                ),
+            };
+            let authed_op = tok_opt
                 .and_then(|tok| {
                     auth.lock()
                         .ok()
@@ -7161,21 +7142,22 @@ fn dispatch(
                 );
             }
             let Some(sd) = cfg.state_dir.as_deref() else {
-                return HttpResponse::err_html(
-                    cfg.egress,
-                    &WebError::Io(std::io::Error::new(
-                        std::io::ErrorKind::NotConnected,
-                        "Browser takeover requires connected srxd daemon.",
-                    )),
-                );
+                let err = WebError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotConnected,
+                    "Browser takeover requires connected srxd daemon.",
+                ));
+                return if via_bearer {
+                    HttpResponse::err_html(cfg.egress, &err)
+                } else {
+                    render_browser_page_response(cfg, "", None, Some(&err.to_string()), tok_opt)
+                };
             };
-            let form = parse_form(&req.body);
             let sid = form
                 .get("session_id")
                 .map(|s| s.trim())
                 .unwrap_or("")
                 .to_owned();
-            let result: Result<String, WebError> = if sid.is_empty() || sid.len() > 64 {
+            let result: Result<&'static str, WebError> = if sid.is_empty() || sid.len() > 64 {
                 Err(WebError::BadRequest(
                     "session_id must be 1..=64 bytes.".to_owned(),
                 ))
@@ -7196,7 +7178,7 @@ fn dispatch(
                                 surface_kind: Some(SurfaceKind::Web),
                             },
                         )
-                        .map(|_| format!("/browser?session={sid}&msg=opened"))
+                        .map(|_| "opened")
                     }
                     "/browser/pull" => viewport_daemon_frame_pull(
                         sd,
@@ -7206,7 +7188,7 @@ fn dispatch(
                             surface_kind: Some(SurfaceKind::Web),
                         },
                     )
-                    .map(|_| format!("/browser?session={sid}&msg=pulled")),
+                    .map(|_| "pulled"),
                     "/browser/takeover" => {
                         let accept = form
                             .get("accept")
@@ -7223,9 +7205,9 @@ fn dispatch(
                         )
                         .map(|_| {
                             if accept {
-                                format!("/browser?session={sid}&msg=takeover_active")
+                                "takeover_active"
                             } else {
-                                format!("/browser?session={sid}&msg=takeover_requested")
+                                "takeover_requested"
                             }
                         })
                     }
@@ -7246,7 +7228,7 @@ fn dispatch(
                                 surface_kind: Some(SurfaceKind::Web),
                             },
                         )
-                        .map(|_| format!("/browser?session={sid}&msg=input_sent"))
+                        .map(|_| "input_sent")
                     }
                     "/browser/resume" => viewport_daemon_resume(
                         sd,
@@ -7256,7 +7238,7 @@ fn dispatch(
                             surface_kind: Some(SurfaceKind::Web),
                         },
                     )
-                    .map(|_| format!("/browser?session={sid}&msg=resumed")),
+                    .map(|_| "resumed"),
                     "/browser/close" => viewport_daemon_close(
                         sd,
                         &srx_proto::ViewportSessionCloseReq {
@@ -7265,14 +7247,14 @@ fn dispatch(
                             surface_kind: Some(SurfaceKind::Web),
                         },
                     )
-                    .map(|_| format!("/browser?session={sid}&msg=closed")),
+                    .map(|_| "closed"),
                     _ => Err(WebError::BadRequest(
                         "Unknown browser takeover route.".to_owned(),
                     )),
                 }
             };
             match result {
-                Ok(dest) => {
+                Ok(status_msg) => {
                     record_audit(
                         auth,
                         now_ns,
@@ -7281,7 +7263,12 @@ fn dispatch(
                         &req.path,
                         "ALLOW",
                     );
-                    HttpResponse::see_other(&dest)
+                    if via_bearer {
+                        let dest = format!("/browser?session={sid}&msg={status_msg}");
+                        HttpResponse::see_other(&dest)
+                    } else {
+                        render_browser_page_response(cfg, &sid, Some(status_msg), None, tok_opt)
+                    }
                 }
                 Err(err) => {
                     record_audit(
@@ -7292,7 +7279,17 @@ fn dispatch(
                         &req.path,
                         "DENY",
                     );
-                    HttpResponse::err_html(cfg.egress, &err)
+                    if via_bearer {
+                        HttpResponse::err_html(cfg.egress, &err)
+                    } else {
+                        render_browser_page_response(
+                            cfg,
+                            &sid,
+                            None,
+                            Some(&err.to_string()),
+                            tok_opt,
+                        )
+                    }
                 }
             }
         }
@@ -25421,6 +25418,70 @@ fn is_valid_plugin_id_param(plugin_id: &str) -> bool {
                 b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
             })
     })
+}
+
+fn render_browser_page_response(
+    cfg: &WebSecurityConfig,
+    sid: &str,
+    msg: Option<&str>,
+    err_q: Option<&str>,
+    session_token: Option<&str>,
+) -> HttpResponse {
+    let mut session_opt: Option<srx_proto::ViewportSessionDto> = None;
+    let mut dirty_rect_count = 0usize;
+    let mut byte_len = 0u64;
+    let mut has_frame = false;
+    let mut frame_format: Option<&'static str> = None;
+    let mut err_live: Option<String> = err_q.map(str::to_owned);
+    if let Some(sd) = cfg.state_dir.as_deref()
+        && !sid.is_empty()
+    {
+        match viewport_daemon_frame_pull(
+            sd,
+            &srx_proto::ViewportFramePullReq {
+                session_id: sid.to_owned(),
+                actor_role: Some("Operator".to_owned()),
+                surface_kind: Some(SurfaceKind::Web),
+            },
+        ) {
+            Ok(resp) => {
+                dirty_rect_count = resp.dirty_rect_count;
+                byte_len = resp.byte_len;
+                if !resp.tiles.is_empty() {
+                    has_frame = true;
+                    frame_format = Some("QOI -> PNG");
+                } else if resp.png_bytes.is_some() {
+                    has_frame = true;
+                    frame_format = Some("PNG");
+                }
+                session_opt = Some(resp.session);
+            }
+            Err(e) => {
+                if err_live.is_none() {
+                    err_live = Some(e.to_string());
+                }
+            }
+        }
+    }
+    let html =
+        crate::viewport::render_browser_takeover_page(&crate::viewport::BrowserTakeoverViewModel {
+            session: session_opt.as_ref(),
+            dirty_rect_count,
+            byte_len,
+            has_frame,
+            frame_format,
+            status_message: msg,
+            error_message: err_live.as_deref(),
+            daemon_connected: cfg.state_dir.is_some(),
+            session_token,
+        });
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers: document_headers(),
+        body: html.into_bytes(),
+    }
 }
 
 fn bearer_token(headers: &BTreeMap<String, String>) -> Option<&str> {

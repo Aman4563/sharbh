@@ -581,3 +581,145 @@ fn media_blob_route_enforces_auth_raster_allowlist_and_sandbox_headers() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        root_dir: None,
+        workspace_dir: None,
+        state_dir: None,
+        relay_urls: Vec::new(),
+        egress: EgressTier::AirgapLocal,
+        allow_remote: false,
+        surface_config_path: None,
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
+    let addr = server.local_addr();
+
+    // /pair/local workspace nav includes a POST /browser form with hidden session_token.
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (pair_st, op_html) = send_http(addr, "POST", "/pair/local", &[], "");
+    let _ = h.join();
+    assert_eq!(pair_st, 200);
+    let op_tok = extract_hidden_token(&op_html);
+    let expected_nav = format!(
+        "<form method=\"post\" action=\"/browser\"><input type=\"hidden\" name=\"session_token\" value=\"{op_tok}\"><button type=\"submit\" class=\"nav-btn\">Browser</button></form>"
+    );
+    assert!(
+        op_html.contains(&expected_nav),
+        "expected Browser POST nav form in /pair/local"
+    );
+
+    // POST /browser with Operator session_token renders styled page with session_token in all forms.
+    let op_form = format!("session_token={}", url_encode_simple(&op_tok));
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (st, html) = send_http(
+        addr,
+        "POST",
+        "/browser",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &op_form,
+    );
+    let _ = h.join();
+    assert_eq!(st, 200);
+    assert!(html.contains("href=\"/assets/app.css\""));
+    assert!(html.contains("Operator session active"));
+    let tok_input = format!("<input type=\"hidden\" name=\"session_token\" value=\"{op_tok}\">");
+    assert_eq!(html.matches(&tok_input).count(), 8);
+
+    // Observer session_token on POST /browser omits Operator session_token.
+    let op_bearer = format!("Bearer {op_tok}");
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (inv_st, inv_body) = send_http(
+        addr,
+        "POST",
+        "/api/v1/workspace/invite",
+        &[
+            ("Content-Type", "application/json"),
+            ("Authorization", &op_bearer),
+        ],
+        r#"{"role":"Observer","ttl_secs":60}"#,
+    );
+    let _ = h.join();
+    assert_eq!(inv_st, 200);
+    let iv: Value = serde_json::from_str(&inv_body).unwrap_or_else(|e| panic!("{e}"));
+    let handoff = iv["handoff_path"].as_str().unwrap_or("").to_owned();
+
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (_, obs_html) = send_http(addr, "POST", &handoff, &[], "");
+    let _ = h.join();
+    let obs_tok = extract_hidden_token(&obs_html);
+    let obs_form = format!("session_token={}", url_encode_simple(&obs_tok));
+
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (obs_st, obs_page) = send_http(
+        addr,
+        "POST",
+        "/browser",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &obs_form,
+    );
+    let _ = h.join();
+    assert_eq!(obs_st, 200);
+    assert!(obs_page.contains("Read-only session"));
+    assert!(!obs_page.contains("name=\"session_token\""));
+
+    // Invalid token on POST /browser also omits session_token.
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (bad_st, bad_page) = send_http(
+        addr,
+        "POST",
+        "/browser",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        "session_token=invalid-token",
+    );
+    let _ = h.join();
+    assert_eq!(bad_st, 200);
+    assert!(!bad_page.contains("name=\"session_token\""));
+
+    // Missing token on POST /browser/open -> 403.
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (miss_st, miss_body) = send_http(
+        addr,
+        "POST",
+        "/browser/open",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        "session_id=vp-1&url=https%3A%2F%2Fportal.example.com",
+    );
+    let _ = h.join();
+    assert_eq!(miss_st, 403);
+    assert!(miss_body.contains("Operator role"));
+
+    // Observer token on POST /browser/open -> 403.
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (deny_st, _) = send_http(
+        addr,
+        "POST",
+        "/browser/open",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &format!(
+            "{obs_form}&session_id=vp-1&url=https%3A%2F%2Fportal.example.com"
+        ),
+    );
+    let _ = h.join();
+    assert_eq!(deny_st, 403);
+
+    // Operator form session_token passes RBAC (not 403) and renders styled page with daemon error.
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (ok_st, ok_page) = send_http(
+        addr,
+        "POST",
+        "/browser/open",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &format!(
+            "{op_form}&session_id=vp-1&url=https%3A%2F%2Fportal.example.com"
+        ),
+    );
+    let _ = h.join();
+    assert_eq!(ok_st, 200);
+    assert!(ok_page.contains("href=\"/assets/app.css\""));
+    assert!(ok_page.contains("Operator session active"));
+    assert!(ok_page.contains("requires connected srxd daemon"));
+    assert_eq!(ok_page.matches(&tok_input).count(), 8);
+}
