@@ -345,18 +345,37 @@ impl MobileOutlinerStore {
         old_title: &str,
         new_title: &str,
     ) -> Result<usize, MobileError> {
+        if old_slug.is_empty()
+            || old_slug.trim().is_empty()
+            || old_slug.len() > 128
+            || old_slug.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err(MobileError::Codec("invalid source page slug".to_owned()));
+        }
         if !is_safe_vault_rel_path(new_rel_path) {
-            return Err(MobileError::Codec(format!(
-                "unsafe outliner target path: {new_rel_path}"
-            )));
+            return Err(MobileError::Codec("unsafe outliner target path".to_owned()));
+        }
+        if new_rel_path.starts_with("journals/") {
+            return Err(MobileError::Codec(
+                "journal pages cannot be targeted by rename".to_owned(),
+            ));
+        }
+        if !new_rel_path.ends_with(".md") && !new_rel_path.ends_with(".org") {
+            return Err(MobileError::Codec(
+                "rename destination must end in .md or .org".to_owned(),
+            ));
         }
         let old_t = old_title.trim();
         let new_t = new_title.trim();
-        if new_t.is_empty()
+        if new_title.chars().any(srx_proto::is_invisible_or_control)
+            || new_t.is_empty()
             || new_t.len() > 128
             || new_t.contains('\n')
             || new_t.contains('\r')
-            || new_t.chars().any(char::is_control)
+            || new_t.contains("[[")
+            || new_t.contains("]]")
+            || new_t.contains("][")
+            || new_t.contains('`')
         {
             return Err(MobileError::Codec(
                 "new page title must be 1..=128 clean UTF-8 bytes".to_owned(),
@@ -372,16 +391,21 @@ impl MobileOutlinerStore {
         }
         let old_key = old_slug.trim().to_ascii_lowercase();
         let new_key = slug_from_rel_path(new_rel_path);
-        if !self.pages.contains_key(&old_key) {
-            return Err(MobileError::Codec(format!("page not found: {old_slug}")));
+        let Some(existing) = self.pages.get(&old_key) else {
+            return Err(MobileError::Codec("page not found".to_owned()));
+        };
+        if existing.rel_path.starts_with("journals/") {
+            return Err(MobileError::Codec(
+                "journal pages cannot be renamed".to_owned(),
+            ));
         }
         if new_key != old_key && self.pages.contains_key(&new_key) {
-            return Err(MobileError::Codec(format!(
-                "destination page already exists: {new_key}"
-            )));
+            return Err(MobileError::Codec(
+                "destination page already exists".to_owned(),
+            ));
         }
         let Some(mut moved) = self.pages.remove(&old_key) else {
-            return Err(MobileError::Codec(format!("page not found: {old_slug}")));
+            return Err(MobileError::Codec("page not found".to_owned()));
         };
         moved.rel_path = new_rel_path.to_owned();
         self.pages.insert(new_key.clone(), moved);
@@ -1240,6 +1264,61 @@ mod tests {
         assert_eq!(
             store.page_blocks("ref"),
             Some(&["- See [[New Note]] and `[[Old Note]]`".to_owned()][..])
+        );
+
+        // BiDi-split secret, BiDi override, and wikilink/backtick delimiters fail closed.
+        for bad_title in [
+            "ghp_\u{200B}1234567890abcdefghijklmnop",
+            "New\u{202E}Title",
+            "Bad]] [[Injected",
+            "A][B",
+            "Back`tick",
+        ] {
+            assert!(
+                store
+                    .rename_page("new_note", "pages/other.md", "New Note", bad_title)
+                    .is_err(),
+                "expected error for title {bad_title:?}"
+            );
+        }
+
+        // Unsafe path error does not echo raw payload; journals/ and non-.md/.org fail closed.
+        let unsafe_err = store
+            .rename_page("new_note", "../escape.md", "New Note", "Safe")
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(!unsafe_err.is_empty() && !unsafe_err.contains("escape"));
+        assert!(
+            store
+                .rename_page("new_note", "journals/2026_12_29.md", "New Note", "Safe")
+                .is_err()
+        );
+        assert!(
+            store
+                .rename_page("new_note", "pages/bad.txt", "New Note", "Safe")
+                .is_err()
+        );
+        assert!(
+            store
+                .handle_frame(
+                    OutlinerFrameRequest {
+                        vault_root: "/vault".to_owned(),
+                        action: OutlinerFrameAction::OpenPage,
+                        target: Some("journals/2026_12_29.md".to_owned()),
+                        query_expr: None,
+                        include_unlinked: false,
+                        depth: 1,
+                        limit: 16,
+                    },
+                    SurfaceKind::Mobile,
+                )
+                .is_ok()
+        );
+        assert!(
+            store
+                .rename_page("2026_12_29", "pages/from_journal.md", "2026_12_29", "Moved")
+                .is_err()
         );
     }
 
