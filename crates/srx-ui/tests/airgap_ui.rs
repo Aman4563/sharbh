@@ -530,3 +530,61 @@ fn desktop_shell_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_in
     assert!(shell.optical_frontier_summary().is_none());
     Ok(())
 }
+
+#[test]
+fn desktop_shell_sanitizes_proximity_badges_and_fails_closed_on_invalid_posture() {
+    let mut shell = DesktopShell::new(
+        Box::new(HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+
+    let mut dirty = ProximitySurfaceView::active(
+        600,
+        Some(srx_kit::ProximityPairingSheetView {
+            peer_short_fingerprint: "-leading-dash".to_owned(),
+            session_ttl_secs: 600,
+            foreground_manual_only: true,
+        }),
+    );
+    dirty.badge_label = "\x1b[31mBLE:ACTIVE\nSPOOF\u{202E}".to_owned();
+    shell.set_proximity_view(dirty);
+    assert_eq!(shell.proximity_view.badge_label, "BLE:ACTIVESPOOF");
+    assert!(shell.proximity_view.pairing_sheet.is_none());
+    assert_eq!(shell.posture_badges(), vec!["BLE:ACTIVESPOOF".to_owned()]);
+
+    let mut bad_manual = ProximitySurfaceView::active(600, None);
+    bad_manual.pairing_sheet = Some(srx_kit::ProximityPairingSheetView {
+        peer_short_fingerprint: "ABCD-1234".to_owned(),
+        session_ttl_secs: 600,
+        foreground_manual_only: false,
+    });
+    shell.set_proximity_view(bad_manual);
+    assert!(shell.proximity_view.pairing_sheet.is_none());
+
+    let mut zero_ttl = ProximitySurfaceView::active(600, None);
+    zero_ttl.ttl_remaining_secs = 0;
+    shell.set_proximity_view(zero_ttl);
+    assert_eq!(shell.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut bad_posture = ProximitySurfaceView::active(600, None);
+    bad_posture.posture = srx_proto::ProximityPosture::Disabled;
+    shell.set_proximity_view(bad_posture);
+    assert_eq!(shell.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut bad_dtn = ProximitySurfaceView::active(600, None);
+    bad_dtn.transport_mode = Some("l2cap_coc".to_owned());
+    bad_dtn.spool_control = 2;
+    bad_dtn.spool_bulk = 2;
+    bad_dtn.spool_queued = 1;
+    shell.set_proximity_view(bad_dtn);
+    assert_eq!(shell.proximity_view, ProximitySurfaceView::disabled());
+
+    // Direct mutation of pub proximity_view still fails closed on read paths.
+    shell.set_proximity_view(ProximitySurfaceView::active(600, None));
+    shell.proximity_view.ttl_remaining_secs = 0;
+    assert!(shell.posture_badges().is_empty());
+    assert!(shell.proximity_disclosures().is_empty());
+    assert_eq!(shell.dtn_spool_summary(), None);
+}

@@ -568,12 +568,38 @@ impl DesktopShell {
         self.tv_enrollment = view;
     }
 
+    fn sanitize_single_line_badge(raw: &str) -> String {
+        srx_kit::sanitize_lane_b_display(raw)
+            .chars()
+            .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
+            .collect()
+    }
+
     /// Updates proximity posture while enforcing `AirgapLocal` fail-closed override.
-    pub fn set_proximity_view(&mut self, view: srx_kit::ProximitySurfaceView) {
+    pub fn set_proximity_view(&mut self, mut view: srx_kit::ProximitySurfaceView) {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
         } else {
-            self.proximity_view = view;
+            view.badge_label = Self::sanitize_single_line_badge(&view.badge_label);
+            view.hostname_exposure_warning =
+                srx_kit::sanitize_lane_b_display(&view.hostname_exposure_warning);
+            view.controller_power_disclosure =
+                srx_kit::sanitize_lane_b_display(&view.controller_power_disclosure);
+            view.oversize_fallback_hint =
+                srx_kit::sanitize_lane_b_display(&view.oversize_fallback_hint);
+            if !view.radio_active
+                || view
+                    .pairing_sheet
+                    .as_ref()
+                    .is_some_and(|s| s.validate().is_err())
+            {
+                view.pairing_sheet = None;
+            }
+            if view.validate().is_err() {
+                self.proximity_view = srx_kit::ProximitySurfaceView::disabled();
+            } else {
+                self.proximity_view = view;
+            }
         }
     }
 
@@ -608,15 +634,15 @@ impl DesktopShell {
         if airgap_local {
             badges.push(srx_kit::AIRGAP_BADGE_LOCAL.to_owned());
         }
-        if !airgap_local
-            && self.proximity_view.radio_active
-            && !self.proximity_view.badge_label.is_empty()
-        {
-            badges.push(self.proximity_view.badge_label.clone());
-            if self.proximity_view.transport_mode.is_some()
-                && let Some(spool) = self.dtn_spool_summary()
-            {
-                badges.push(spool);
+        if !airgap_local && self.proximity_view.is_active_posture_valid() {
+            let label = Self::sanitize_single_line_badge(&self.proximity_view.badge_label);
+            if !label.is_empty() {
+                badges.push(label);
+                if self.proximity_view.transport_mode.is_some()
+                    && let Some(spool) = self.dtn_spool_summary()
+                {
+                    badges.push(spool);
+                }
             }
         }
         if let Some(ref frontier) = self.optical_frontier
@@ -639,7 +665,7 @@ impl DesktopShell {
     /// Returns the compact DTN spool HUD badge when proximity radio is active outside `AirgapLocal`.
     pub fn dtn_spool_summary(&self) -> Option<String> {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
-            || !self.proximity_view.radio_active
+            || !self.proximity_view.is_active_posture_valid()
         {
             return None;
         }
@@ -706,7 +732,7 @@ impl DesktopShell {
     /// Returns mandatory sanitized proximity disclosure lines while active outside `AirgapLocal`.
     pub fn proximity_disclosures(&self) -> Vec<String> {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
-            || !self.proximity_view.radio_active
+            || !self.proximity_view.is_active_posture_valid()
         {
             return Vec::new();
         }

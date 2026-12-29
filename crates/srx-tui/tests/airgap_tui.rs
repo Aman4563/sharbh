@@ -588,3 +588,57 @@ fn tui_render_fails_closed_on_direct_airgap_proximity_and_forged_optical_mutatio
     );
     assert!(app.optical_frontier_summary().is_none());
 }
+
+#[test]
+fn tui_sanitizes_proximity_badges_and_fails_closed_on_invalid_posture() {
+    let mut app = TuiApp::new();
+    app.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+
+    let mut dirty = ProximitySurfaceView::active(
+        600,
+        Some(srx_kit::ProximityPairingSheetView {
+            peer_short_fingerprint: "-leading-dash".to_owned(),
+            session_ttl_secs: 600,
+            foreground_manual_only: true,
+        }),
+    );
+    dirty.badge_label = "\x1b[31mBLE:ACTIVE\nSPOOF\u{202E}".to_owned();
+    app.set_proximity_view(dirty);
+    assert_eq!(app.proximity_view.badge_label, "BLE:ACTIVESPOOF");
+    assert!(app.proximity_view.pairing_sheet.is_none());
+
+    let mut zero_ttl = ProximitySurfaceView::active(600, None);
+    zero_ttl.ttl_remaining_secs = 0;
+    app.set_proximity_view(zero_ttl);
+    assert_eq!(app.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut bad_posture = ProximitySurfaceView::active(600, None);
+    bad_posture.posture = srx_proto::ProximityPosture::Disabled;
+    app.set_proximity_view(bad_posture);
+    assert_eq!(app.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut bad_dtn = ProximitySurfaceView::active(600, None);
+    bad_dtn.transport_mode = Some("gatt".to_owned());
+    bad_dtn.spool_control = 2;
+    bad_dtn.spool_bulk = 2;
+    bad_dtn.spool_queued = 1;
+    app.set_proximity_view(bad_dtn);
+    assert_eq!(app.proximity_view, ProximitySurfaceView::disabled());
+
+    // Direct mutation of pub proximity_view still fails closed on disclosure and header render.
+    app.set_proximity_view(ProximitySurfaceView::active(600, None));
+    app.proximity_view.ttl_remaining_secs = 0;
+    assert_eq!(app.proximity_disclosure_line(), None);
+    let backend = TestBackend::new(140, 24);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let Ok(_) = terminal.draw(|frame| render_app(frame, &app));
+    let buf = terminal.backend().buffer();
+    let mut header = String::new();
+    for y in 0..3u16 {
+        for x in 0..140u16 {
+            header.push_str(buf[(x, y)].symbol());
+        }
+        header.push('\n');
+    }
+    assert!(!header.contains("[BLE:ACTIVE]"), "header was:\n{header}");
+}

@@ -255,20 +255,22 @@ fn build_header_line<'a>(
         ));
     }
     if app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
-        && app.proximity_view.radio_active
-        && !app.proximity_view.badge_label.is_empty()
+        && app.proximity_view.is_active_posture_valid()
     {
-        p2_warnings.push((
-            format!("[{}]", app.scrub_text(&app.proximity_view.badge_label)),
-            safety_badge_style_for_palette(spec, true, app.output_cap),
-        ));
-        if app.proximity_view.transport_mode.is_some()
-            && let Some(summary) = app.proximity_view.dtn_spool_summary()
-        {
+        let label = app.scrub_single_line(&app.proximity_view.badge_label);
+        if !label.is_empty() {
             p2_warnings.push((
-                app.scrub_text(&summary),
+                format!("[{label}]"),
                 safety_badge_style_for_palette(spec, true, app.output_cap),
             ));
+            if app.proximity_view.transport_mode.is_some()
+                && let Some(summary) = app.proximity_view.dtn_spool_summary()
+            {
+                p2_warnings.push((
+                    app.scrub_single_line(&summary),
+                    safety_badge_style_for_palette(spec, true, app.output_cap),
+                ));
+            }
         }
     }
     if let Some(ref frontier) = app.optical_frontier
