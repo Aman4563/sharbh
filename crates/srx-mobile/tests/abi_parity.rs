@@ -983,8 +983,20 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         root.join("app/android/app/src/test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt"),
     )
     .unwrap_or_else(|e| panic!("read GatewayAndThemeTest.kt: {e}"));
+    let main_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/MainActivity.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read MainActivity.kt: {e}"));
 
-    for token in ["refreshQuotaAndPool", "runPoolAction", "!client.tvKiosk"] {
+    for token in [
+        "refreshQuotaAndPool",
+        "runPoolAction",
+        "!client.tvKiosk",
+        "quotaRotationNotice",
+        "dismissQuotaRotationNotice",
+        "pinBackRotatedQuotaAccount",
+        "detectRotation",
+    ] {
         assert!(
             store_swift.contains(token),
             "Store.swift missing quota/pool token {token}"
@@ -996,10 +1008,18 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         "store.quotaSummary",
         "store.poolStatus",
         "!store.client.tvKiosk",
+        "store.quotaRotationNotice",
+        "Pin Back",
     ] {
         assert!(
             screens_swift.contains(token),
             "Screens.swift missing quota/pool token {token}"
+        );
+    }
+    for token in ["quotaRefreshSeq", "MobileEvent.QuotaRevisionChanged"] {
+        assert!(
+            main_kt.contains(token),
+            "MainActivity.kt missing quota/pool token {token}"
         );
     }
     for token in [
@@ -1009,6 +1029,9 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         "client.fetchPoolStatus()",
         "client.runPoolAction(",
         "!client.tvKiosk",
+        "quotaRefreshSeq",
+        "detectRotation",
+        "Pin Back",
     ] {
         assert!(
             sharbh_kt.contains(token),
