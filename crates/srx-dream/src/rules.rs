@@ -4,10 +4,9 @@ use crate::budget::DreamError;
 use serde::{Deserialize, Serialize};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{LocalAstRuleRecord, LocalRuleState, TrustRank};
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use srx_sys::{NativeFs, OsFs};
+use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Maximum serialized byte size for one local AST rule file (`16 KiB`).
 pub const MAX_LOCAL_RULE_BYTES: usize = 16 * 1024;
@@ -19,97 +18,6 @@ pub const MAX_RULE_ID_BYTES: usize = 96;
 pub const DEFAULT_MIN_RULE_TRUST_RANK: TrustRank = TrustRank::VerifiedArtifact;
 const MAX_SOURCE_ENVELOPE_IDS: usize = 64;
 const MAX_RULE_DIR_ENTRIES: usize = 4_096;
-
-static RULE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-struct TempFileGuard(Option<PathBuf>);
-
-impl TempFileGuard {
-    fn new(path: PathBuf) -> Self {
-        Self(Some(path))
-    }
-
-    fn disarm(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
-#[cfg(unix)]
-const fn unix_o_nofollow_flag() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0100
-    }
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-    {
-        0o100000
-    }
-    #[cfg(all(
-        target_os = "linux",
-        not(any(target_arch = "aarch64", target_arch = "arm"))
-    ))]
-    {
-        0o400000
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
-#[cfg(unix)]
-const fn unix_o_nonblock_flag() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0004
-    }
-    #[cfg(target_os = "linux")]
-    {
-        0x0800
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
 
 /// Resource lease snapshot checked before running idle background rule extraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,21 +211,8 @@ fn ensure_real_rules_dir(rules_dir: &Path, create_missing: bool) -> Result<(), D
             Ok(())
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound && create_missing => {
-            fs::create_dir_all(rules_dir)
+            srx_sys::ensure_private_dir(rules_dir, "dream-rules")
                 .map_err(|e| DreamError::Ledger(format!("create rules dir failed: {e}")))?;
-            let meta = fs::symlink_metadata(rules_dir)
-                .map_err(|e| DreamError::Ledger(format!("stat created rules dir failed: {e}")))?;
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err(DreamError::Ledger(
-                    "created rules dir is not a real directory".to_owned(),
-                ));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                fs::set_permissions(rules_dir, fs::Permissions::from_mode(0o700))
-                    .map_err(|e| DreamError::Ledger(format!("chmod rules dir failed: {e}")))?;
-            }
             Ok(())
         }
         Err(err) => Err(DreamError::Ledger(format!(
@@ -356,46 +251,11 @@ pub fn persist_local_ast_rule(
         )));
     }
 
-    let seq = RULE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = rules_dir.join(format!(
-        ".{}.{}.{seq}.tmp",
-        rule.rule_id,
-        std::process::id()
-    ));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o600)
-            .custom_flags(unix_o_nofollow_flag() | unix_o_nonblock_flag());
-    }
-    let mut file = opts
-        .open(&tmp_path)
-        .map_err(|e| DreamError::Ledger(format!("create temp rule file failed: {e}")))?;
-    let mut guard = TempFileGuard::new(tmp_path.clone());
-    let file_meta = file
-        .metadata()
-        .map_err(|e| DreamError::Ledger(format!("fstat temp rule file failed: {e}")))?;
-    if !file_meta.file_type().is_file() {
-        return Err(DreamError::Ledger(
-            "temp rule target must be a regular file".to_owned(),
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|e| DreamError::Ledger(format!("chmod temp rule file failed: {e}")))?;
-    }
-    file.write_all(&encoded)
-        .map_err(|e| DreamError::Ledger(format!("write temp rule file failed: {e}")))?;
-    file.sync_all()
-        .map_err(|e| DreamError::Ledger(format!("sync temp rule file failed: {e}")))?;
-    drop(file);
-    fs::rename(&tmp_path, &dest)
-        .map_err(|e| DreamError::Ledger(format!("rename rule file failed: {e}")))?;
-    guard.disarm();
+    let root = srx_sys::ensure_private_dir(rules_dir, "dream-rules")
+        .map_err(|e| DreamError::Ledger(format!("prepare rules dir failed: {e}")))?;
+    NativeFs
+        .write_atomic_under(&root, &filename, &encoded)
+        .map_err(|e| DreamError::Ledger(format!("write rule file failed: {e}")))?;
     Ok(dest)
 }
 
@@ -428,20 +288,9 @@ pub fn load_local_ast_rules(rules_dir: &Path) -> Result<Vec<LocalAstRuleRecord>,
                 path.display()
             )));
         }
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(unix_o_nofollow_flag() | unix_o_nonblock_flag());
-        }
-        let file = opts
-            .open(&path)
-            .map_err(|e| DreamError::Ledger(format!("open rule file failed: {e}")))?;
-        let mut buf = Vec::new();
-        file.take((MAX_LOCAL_RULE_BYTES as u64).saturating_add(1))
-            .read_to_end(&mut buf)
-            .map_err(|e| DreamError::Ledger(format!("read rule file failed: {e}")))?;
+        let buf =
+            srx_sys::read_regular_file_capped(&path, MAX_LOCAL_RULE_BYTES as u64, "dream-rule")
+                .map_err(|e| DreamError::Ledger(format!("read rule file failed: {e}")))?;
         if buf.len() > MAX_LOCAL_RULE_BYTES {
             return Err(DreamError::Ledger(format!(
                 "rule file exceeds {MAX_LOCAL_RULE_BYTES} bytes: {}",

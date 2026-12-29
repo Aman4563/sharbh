@@ -4,7 +4,6 @@ use crate::{AgentError, cached_secret_matcher};
 use serde::{Deserialize, Serialize};
 use srx_policy::SecretMatcher;
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
 
@@ -328,14 +327,7 @@ pub fn parse_usage_log_file(
             reason: "usage log path must be a regular non-symlink file".to_owned(),
         });
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = opts.open(path).map_err(|e| AgentError::PolicyDenied {
+    let file = srx_sys::open_regular_read_nofollow(path).map_err(|e| AgentError::PolicyDenied {
         reason: format!("cannot open usage log '{}': {e}", path.display()),
     })?;
     let meta = file.metadata().map_err(|e| AgentError::PolicyDenied {

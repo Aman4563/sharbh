@@ -1775,21 +1775,15 @@ enum SegmentRecord {
 }
 
 fn ensure_dir_0700(dir: &std::path::Path) -> Result<(), RelayError> {
-    if let Ok(meta) = std::fs::symlink_metadata(dir) {
-        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-            return Err(RelayError::ConfigInvalid {
-                detail: "mailbox segment dir must be a real non-symlink directory".to_owned(),
-            });
-        }
-    } else {
-        std::fs::create_dir_all(dir).map_err(|e| RelayError::Io(e.to_string()))?;
-    }
-    #[cfg(unix)]
+    if let Ok(meta) = std::fs::symlink_metadata(dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| RelayError::Io(e.to_string()))?;
+        return Err(RelayError::ConfigInvalid {
+            detail: "mailbox segment dir must be a real non-symlink directory".to_owned(),
+        });
     }
+    srx_sys::ensure_private_dir(dir, "mailbox-segment-dir")
+        .map_err(|e| RelayError::Io(e.to_string()))?;
     Ok(())
 }
 
@@ -1801,19 +1795,24 @@ fn open_segment_nofollow(path: &std::path::Path, write: bool) -> Result<std::fs:
             detail: "mailbox segment must be a regular non-symlink file".to_owned(),
         });
     }
-    let mut opts = std::fs::OpenOptions::new();
-    if write {
-        opts.create(true).read(true).append(true);
-    } else {
-        opts.read(true);
+    if !write {
+        let file =
+            srx_sys::open_regular_read_nofollow(path).map_err(|e| RelayError::Io(e.to_string()))?;
+        let opened_meta = file.metadata().map_err(|e| RelayError::Io(e.to_string()))?;
+        if !opened_meta.file_type().is_file() {
+            return Err(RelayError::ConfigInvalid {
+                detail: "opened mailbox segment is not a regular file".to_owned(),
+            });
+        }
+        return Ok(file);
     }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).read(true).append(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
-        if write {
-            opts.mode(0o600);
-        }
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK)
+            .mode(0o600);
     }
     let file = opts.open(path).map_err(|e| RelayError::Io(e.to_string()))?;
     let opened_meta = file.metadata().map_err(|e| RelayError::Io(e.to_string()))?;
@@ -1823,9 +1822,8 @@ fn open_segment_nofollow(path: &std::path::Path, write: bool) -> Result<std::fs:
         });
     }
     #[cfg(unix)]
-    if write {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    {
+        let _ = srx_sys::harden_regular_file_mode_0600(path, "mailbox-segment");
     }
     Ok(file)
 }
@@ -1933,9 +1931,7 @@ impl SegmentedMailboxStore {
     ) -> Result<(u64, u32), RelayError> {
         use std::io::{Seek, SeekFrom, Write};
         let payload = Self::encode_segment_record(rec, format_v2)?;
-        let record_len = 4u64
-            .saturating_add(payload.len() as u64)
-            .saturating_add(32);
+        let record_len = 4u64.saturating_add(payload.len() as u64).saturating_add(32);
         if cached_disk_bytes.saturating_add(record_len) > global_cap_bytes {
             return Err(RelayError::BackpressureExceeded);
         }
@@ -1943,9 +1939,10 @@ impl SegmentedMailboxStore {
             .seek(SeekFrom::End(0))
             .map_err(|e| RelayError::Io(e.to_string()))?;
         let digest = sha256_32(&payload);
-        let payload_len = u32::try_from(payload.len()).map_err(|_| RelayError::PushBoxTooLarge {
-            bytes: payload.len(),
-        })?;
+        let payload_len =
+            u32::try_from(payload.len()).map_err(|_| RelayError::PushBoxTooLarge {
+                bytes: payload.len(),
+            })?;
         file.write_all(&payload_len.to_le_bytes())
             .map_err(|e| RelayError::Io(e.to_string()))?;
         file.write_all(&payload)
@@ -1967,7 +1964,9 @@ impl SegmentedMailboxStore {
             .seek(SeekFrom::End(0))
             .map_err(|e| RelayError::Io(e.to_string()))?;
         if len == 0 {
-            if self.cached_disk_bytes.saturating_add(MAILBOX_SEGMENT_MAGIC_V2.len() as u64)
+            if self
+                .cached_disk_bytes
+                .saturating_add(MAILBOX_SEGMENT_MAGIC_V2.len() as u64)
                 > self.global_cap_bytes
             {
                 return Err(RelayError::BackpressureExceeded);
@@ -2114,7 +2113,9 @@ impl SegmentedMailboxStore {
         pending.sort_by_key(|(_, entry)| entry.seq);
         let mut active_count = 0usize;
         for (recipient_node_id, entry) in pending {
-            if self.acked_ids.contains(&(recipient_node_id, entry.envelope_id))
+            if self
+                .acked_ids
+                .contains(&(recipient_node_id, entry.envelope_id))
                 || entry.expires_ns <= now_ns
                 || entry.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS
                 || self.seen_ids.contains_key(&entry.envelope_id)
@@ -2176,10 +2177,9 @@ impl SegmentedMailboxStore {
             ));
         }
         match Self::decode_segment_record(payload, entry.format_v2) {
-            Some(SegmentRecord::Deposit { seq, env }) if seq == entry.seq => Ok(PeekedEnvelope {
-                seq,
-                envelope: env,
-            }),
+            Some(SegmentRecord::Deposit { seq, env }) if seq == entry.seq => {
+                Ok(PeekedEnvelope { seq, envelope: env })
+            }
             _ => Err(RelayError::Io("segment record decode mismatch".to_owned())),
         }
     }
@@ -2355,7 +2355,7 @@ impl SegmentedMailboxStore {
         let mut unlinked = 0usize;
         for (bucket, path) in self.list_segment_files()? {
             if bucket < min_bucket {
-                let _ = std::fs::remove_file(&path);
+                let _ = srx_sys::remove_regular_file_nofollow(&path, "mailbox-segment");
                 unlinked = unlinked.saturating_add(1);
             }
         }

@@ -1149,7 +1149,7 @@ impl BuiltinWorkspaceTools {
             Err(e) => return (false, format!("cannot inspect {rel}: {e}")),
         };
         if let Some(parent) = path.parent()
-            && let Err(e) = std::fs::create_dir_all(parent)
+            && let Err(e) = srx_sys::ensure_clean_dir(parent, "loop-exec-parent")
         {
             return (false, format!("mkdir failed for {rel}: {e}"));
         }
@@ -1656,15 +1656,7 @@ fn open_nofollow_regular(path: &Path, limit: u64, label: &str) -> Result<std::fs
             "target must be a regular non-symlink file: {label}"
         ));
     }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = opts
-        .open(path)
+    let file = srx_sys::open_regular_read_nofollow(path)
         .map_err(|e| format!("read failed for {label}: {e}"))?;
     let meta = file
         .metadata()

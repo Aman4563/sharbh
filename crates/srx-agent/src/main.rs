@@ -520,12 +520,15 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
                 cancel_watch.cancel();
             }
             if let Some(path) = steer_file.as_ref()
-                && let Ok(text) = std::fs::read_to_string(path)
+                && let Some(text) =
+                    srx_sys::read_regular_file_capped(path, 256 * 1024, "steer-file")
+                        .ok()
+                        .and_then(|b| String::from_utf8(b).ok())
             {
                 let trimmed = text.trim();
                 if !trimmed.is_empty() {
                     steer_watch.push_steer(trimmed);
-                    let _ = std::fs::remove_file(path);
+                    let _ = srx_sys::remove_regular_file_nofollow(path, "steer-file");
                 }
             }
             if let AgentTurnEvent::AssistantDelta { text, .. } = ev {

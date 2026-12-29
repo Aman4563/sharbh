@@ -15,9 +15,6 @@ pub const MAX_BANDWIDTH_MBPS: u32 = 100_000;
 /// Maximum offline blind-mailbox retention in days.
 pub const MAX_MAILBOX_TTL_DAYS: u32 = 14;
 
-#[cfg(unix)]
-use srx_sys::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
-
 /// Configuration file schema for `srx-relay.toml`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,17 +100,8 @@ impl RelayConfig {
                 detail: "relay config must be a regular non-symlink file".to_owned(),
             });
         }
-        #[cfg(unix)]
-        let file = {
-            use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
-                .open(path)
-                .map_err(|e| RelayError::Io(e.to_string()))?
-        };
-        #[cfg(not(unix))]
-        let file = std::fs::File::open(path).map_err(|e| RelayError::Io(e.to_string()))?;
+        let file =
+            srx_sys::open_regular_read_nofollow(path).map_err(|e| RelayError::Io(e.to_string()))?;
         let meta = file.metadata().map_err(|e| RelayError::Io(e.to_string()))?;
         if !meta.file_type().is_file() {
             return Err(RelayError::ConfigInvalid {
