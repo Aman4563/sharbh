@@ -5435,12 +5435,12 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 val prArr = prObj.optJSONArray("members") ?: JSONArray()
                 presence = (0 until prArr.length()).mapNotNull { prArr.optJSONObject(it)?.let(RoamPresenceDto::fromJson) }
             }
+            runCatching {
+                val cArr = JSONArray(client.listRoamCanvasOps(selectedPlaceId))
+                canvasOps = (0 until cArr.length()).mapNotNull { cArr.optJSONObject(it)?.let(RoamCanvasOpDto::fromJson) }
+            }
             if (!client.tvKiosk) {
                 runCatching { onboarding = client.syncRoamOnboarding(0, 0, false) }
-                runCatching {
-                    val cArr = JSONArray(client.canvasOp(selectedPlaceId, "list", ""))
-                    canvasOps = (0 until cArr.length()).mapNotNull { cArr.optJSONObject(it)?.let(RoamCanvasOpDto::fromJson) }
-                }
             }
         }
     }

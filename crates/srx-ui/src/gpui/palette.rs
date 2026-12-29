@@ -1234,10 +1234,11 @@ pub fn render_settings(
                                     if !this.shell.is_kiosk_tv() {
                                         this.settings_desk.model.roam_text_zoom_pct =
                                             match this.settings_desk.model.roam_text_zoom_pct {
-                                                90 => 100,
-                                                100 => 115,
-                                                115 => 125,
-                                                _ => 90,
+                                                75 => 100,
+                                                100 => 125,
+                                                125 => 150,
+                                                150 => 175,
+                                                _ => 75,
                                             };
                                         this.persist_settings_to_daemon();
                                         cx.notify();
@@ -1246,6 +1247,70 @@ pub fn render_settings(
                                 .child(format!(
                                     "Roam Text Zoom: {}%",
                                     view.settings_desk.model.roam_text_zoom_pct
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-backup-target")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_backup_target =
+                                            match this
+                                                .settings_desk
+                                                .model
+                                                .roam_backup_target
+                                                .as_str()
+                                            {
+                                                "disabled" => "local_dir",
+                                                "local_dir" => "relay_encrypted",
+                                                _ => "disabled",
+                                            }
+                                            .to_owned();
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Backup Target: {}",
+                                    view.settings_desk.model.roam_backup_target
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-onboarding-completed")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_onboarding_completed =
+                                            !this.settings_desk.model.roam_onboarding_completed;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Onboarding: {}",
+                                    if view.settings_desk.model.roam_onboarding_completed {
+                                        "Done"
+                                    } else {
+                                        "Pending"
+                                    }
                                 )),
                         )
                         .child(

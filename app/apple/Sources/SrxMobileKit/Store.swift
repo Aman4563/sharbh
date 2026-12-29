@@ -1706,9 +1706,9 @@ public final class SharbhStore: ObservableObject {
                let raw = try? JSONSerialization.data(withJSONObject: arr) {
                 roamPlugins = (try? JSONDecoder().decode([RoamPluginRowDto].self, from: raw)) ?? []
             }
+            roamCanvasOps = (try? await client.listRoamCanvasOps(placeId: selectedRoamPlaceId)) ?? []
             if !client.tvKiosk {
                 roamOnboarding = try? await client.syncRoamOnboarding(completedMask: 0, currentStep: 0, reset: false)
-                roamCanvasOps = (try? await client.canvasOp(placeId: selectedRoamPlaceId, action: "list")) ?? []
             }
         } catch {
             lastErrorMessage = error.localizedDescription

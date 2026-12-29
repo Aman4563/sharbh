@@ -115,20 +115,56 @@ pub fn validate_public_host_entry(raw: &str) -> Result<String, RoamPolicyError> 
 
 /// Checks whether an incoming HTTP `Host` header is allowed (loopback or allowlisted public host).
 pub fn is_roam_host_allowed(host_header: &str, allowlist: &[String]) -> bool {
-    let candidate = host_header.trim().to_ascii_lowercase();
-    if candidate.is_empty() {
+    if host_header
+        .chars()
+        .any(|c| c.is_control() || is_bidi_override(c) || is_invisible_format(c))
+    {
         return false;
     }
-    let bare = match candidate.rsplit_once(':') {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h,
-        _ => candidate.as_str(),
+    let candidate = host_header.trim().to_ascii_lowercase();
+    if candidate.is_empty() || candidate.chars().any(|c| c.is_whitespace()) {
+        return false;
+    }
+    let bare = if candidate.starts_with('[') {
+        let Some(end) = candidate.find(']') else {
+            return false;
+        };
+        let host_part = &candidate[..=end];
+        let rest = &candidate[end + 1..];
+        if rest.is_empty() {
+            host_part
+        } else if let Some(port_str) = rest.strip_prefix(':') {
+            if port_str.is_empty()
+                || !port_str.bytes().all(|b| b.is_ascii_digit())
+                || !port_str.parse::<u16>().is_ok_and(|p| p > 0)
+            {
+                return false;
+            }
+            host_part
+        } else {
+            return false;
+        }
+    } else if candidate == "::1" {
+        return true;
+    } else if let Some((h, p)) = candidate.rsplit_once(':') {
+        if h.is_empty()
+            || h.contains(':')
+            || p.is_empty()
+            || !p.bytes().all(|b| b.is_ascii_digit())
+            || !p.parse::<u16>().is_ok_and(|port| port > 0)
+        {
+            return false;
+        }
+        h
+    } else {
+        candidate.as_str()
     };
-    if bare == "localhost" || bare == "127.0.0.1" || bare == "[::1]" || bare == "::1" {
+    if bare == "localhost" || bare == "127.0.0.1" || bare == "[::1]" {
         return true;
     }
     allowlist.iter().any(|entry| {
         let norm = entry.trim().to_ascii_lowercase();
-        norm == candidate || norm == bare
+        !norm.is_empty() && (norm == candidate || norm == bare)
     })
 }
 
@@ -316,6 +352,11 @@ pub fn validate_roam_plugin_manifest(
     let mut seen_req = BTreeSet::new();
     for dep in &manifest.requires {
         validate_roam_plugin_name(dep, true)?;
+        if dep == &manifest.name {
+            return Err(RoamPolicyError::InvalidInput(
+                "plugin cannot require itself".to_owned(),
+            ));
+        }
         if !seen_req.insert(dep.clone()) {
             return Err(RoamPolicyError::InvalidInput(format!(
                 "duplicate requires entry '{dep}'"
@@ -637,5 +678,60 @@ mod roam_policy_tests {
         assert_eq!(list[5].verdict, RoamPluginVerdict::Refused);
         assert!(list[5].reason.as_deref().unwrap_or("").contains("cycle"));
         assert_eq!(list[6].verdict, RoamPluginVerdict::Active);
+    }
+
+    #[test]
+    fn is_roam_host_allowed_rejects_malformed_ports_and_invisible_chars() {
+        let allowlist = vec![
+            "roam.example.com".to_owned(),
+            "scoped.example.com:8443".to_owned(),
+        ];
+        for allowed in [
+            "localhost",
+            "localhost:3773",
+            "127.0.0.1:8080",
+            "[::1]",
+            "[::1]:3773",
+            "::1",
+            "roam.example.com:443",
+            "scoped.example.com:8443",
+        ] {
+            assert!(
+                is_roam_host_allowed(allowed, &allowlist),
+                "expected allowed host: {allowed:?}"
+            );
+        }
+        for rejected in [
+            "",
+            "localhost:",
+            "localhost:0",
+            "127.0.0.1:99999",
+            "localhost:+3773",
+            "localhost:abc",
+            "[::1]:",
+            "[::1]:0",
+            "roam.example.com:",
+            "scoped.example.com:9999",
+            "localhost\u{200B}",
+            "localhost\r\n",
+            "local host",
+            ":3773",
+        ] {
+            assert!(
+                !is_roam_host_allowed(rejected, &allowlist),
+                "expected rejected host: {rejected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_plugin_manifest_rejects_self_dependency() {
+        let raw = r#"{"name":"acme.polls","version":"1.0.0","title":"Polls","description":"Run polls","default":"on","requires":["acme.polls"]}"#;
+        let policy = RoamPluginDevicePolicyDto::default();
+        let err = validate_roam_plugin_manifest(raw.as_bytes(), false, &policy).unwrap_err();
+        match err {
+            RoamPolicyError::InvalidInput(msg) => assert!(msg.contains("itself"), "got: {msg}"),
+            other => panic!("expected InvalidInput, got: {other:?}"),
+        }
     }
 }

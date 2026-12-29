@@ -1583,6 +1583,7 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned()
             "roam_text_zoom_pct",
             "roam_place_inherit_default",
             "roam_canvas_follow_enabled",
+            "listRoamCanvasOps",
             "\"person\"",
         ] {
             assert!(src.contains(needle), "{label} missing Roam token {needle}");
@@ -1675,6 +1676,7 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
         "updateRoamSettings",
         "selectRoamPlace",
         "setRoamChatMode",
+        "listRoamCanvasOps",
         "!client.tvKiosk",
     ] {
         assert!(
@@ -1694,6 +1696,10 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
     assert!(
         models_kt.contains("RoamDocSummaryDto"),
         "Models.kt missing RoamDocSummaryDto"
+    );
+    assert!(
+        sharbh_kt.contains("listRoamCanvasOps"),
+        "SharbhApp.kt missing listRoamCanvasOps"
     );
     for token in [
         "store.roamPlugins",

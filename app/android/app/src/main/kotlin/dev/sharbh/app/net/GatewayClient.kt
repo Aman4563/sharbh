@@ -1858,6 +1858,17 @@ class GatewayClient(
         return postRaw("/api/v1/roam/canvas", body)
     }
 
+    fun listRoamCanvasOps(placeId: String = "global"): String {
+        val body = JSONObject()
+            .put("place_id", placeId)
+            .put("author_id", "android-mobile")
+            .put("action", "list")
+            .put("tool", 5)
+            .put("payload_json", "")
+            .put("is_tv_kiosk", tvKiosk)
+        return postRaw("/api/v1/roam/canvas", body)
+    }
+
     fun searchRoamMessages(query: String, placeId: String? = null): String {
         val body = JSONObject()
             .put("query", query)

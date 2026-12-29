@@ -2257,7 +2257,12 @@ public final class GatewayClient: @unchecked Sendable {
     /// Lists or mutates Roam collaborative canvas ops (`POST /api/v1/roam/canvas`, blocked in TV kiosk mode).
     public func canvasOp(placeId: String = "global", action: String = "list", text: String = "", tool: Int = 5) async throws -> [RoamCanvasOpDto] {
         try ensureWritable()
-        let payload = text.isEmpty ? "" : "{\"text\":\"\(text.replacingOccurrences(of: "\"", with: "\\\""))\"}"
+        var payload = ""
+        if !text.isEmpty,
+           let encoded = try? JSONSerialization.data(withJSONObject: ["text": text]),
+           let json = String(data: encoded, encoding: .utf8) {
+            payload = json
+        }
         let data = try await postData(
             "/api/v1/roam/canvas",
             body: [
@@ -2267,6 +2272,22 @@ public final class GatewayClient: @unchecked Sendable {
                 "tool": tool,
                 "payload_json": payload,
                 "is_tv_kiosk": false,
+            ]
+        )
+        return try decoder.decode([RoamCanvasOpDto].self, from: data)
+    }
+
+    /// Lists Roam collaborative canvas ops (`POST /api/v1/roam/canvas` with `action: "list"`, allowed on TV kiosk).
+    public func listRoamCanvasOps(placeId: String = "global") async throws -> [RoamCanvasOpDto] {
+        let data = try await postData(
+            "/api/v1/roam/canvas",
+            body: [
+                "place_id": placeId,
+                "author_id": "apple-mobile",
+                "action": "list",
+                "tool": 5,
+                "payload_json": "",
+                "is_tv_kiosk": tvKiosk,
             ]
         )
         return try decoder.decode([RoamCanvasOpDto].self, from: data)
