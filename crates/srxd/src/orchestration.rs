@@ -30,6 +30,12 @@ pub const MAX_MAILBOX_BODY_BYTES: usize = 256 * 1024;
 const MAX_MAILBOX_ADDR_BYTES: usize = 128;
 const MAX_GATE_OPTIONS: usize = 32;
 const MAX_TASK_DEPS: usize = 64;
+const MAX_ORCH_LABEL_BYTES: usize = 256;
+const MAX_ORCH_TEXT_BYTES: usize = 64 * 1024;
+
+fn has_control_or_bidi(s: &str) -> bool {
+    s.chars().any(|c| c.is_control() || is_bidi_or_invisible(c))
+}
 /// Maximum unified Git diff payload returned by `worktree_diff` (`256 KiB`).
 pub const MAX_WORKTREE_DIFF_BYTES: usize = 256 * 1024;
 /// Maximum unified patch payload accepted by `worktree_apply_patch` (`2 MiB`).
@@ -1015,6 +1021,11 @@ impl OrchestrationStore {
                 "run name cannot be empty".to_owned(),
             ));
         }
+        if req.name.len() > MAX_ORCH_LABEL_BYTES || has_control_or_bidi(&req.name) {
+            return Err(DaemonError::BadRequest(format!(
+                "run name must be 1..={MAX_ORCH_LABEL_BYTES} bytes without control or invisible characters"
+            )));
+        }
         let (clean_name, _) = LinearSecretMatcher::new().redact(&req.name);
         let max_depth = req.max_depth.unwrap_or(4).clamp(1, 8);
         let rec = RunRecord {
@@ -1126,6 +1137,16 @@ impl OrchestrationStore {
                 "task title cannot be empty".to_owned(),
             ));
         }
+        if req.title.len() > MAX_ORCH_LABEL_BYTES || has_control_or_bidi(&req.title) {
+            return Err(DaemonError::BadRequest(format!(
+                "task title must be 1..={MAX_ORCH_LABEL_BYTES} bytes without control or invisible characters"
+            )));
+        }
+        if req.spec.len() > MAX_ORCH_TEXT_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "task spec exceeds maximum of {MAX_ORCH_TEXT_BYTES} bytes"
+            )));
+        }
         if req.depends_on.len() > MAX_TASK_DEPS {
             return Err(DaemonError::BadRequest(format!(
                 "task depends_on exceeds maximum of {MAX_TASK_DEPS}"
@@ -1222,6 +1243,20 @@ impl OrchestrationStore {
     }
 
     pub fn task_update(&self, req: &TaskUpdateReq) -> Result<TaskRecord, DaemonError> {
+        if req.status == OrchTaskStatus::Dispatched {
+            return Err(DaemonError::BadRequest(
+                "cannot set task status directly to dispatched; use worker_start".to_owned(),
+            ));
+        }
+        if req
+            .note
+            .as_deref()
+            .is_some_and(|n| n.len() > MAX_ORCH_TEXT_BYTES)
+        {
+            return Err(DaemonError::BadRequest(format!(
+                "task note exceeds maximum of {MAX_ORCH_TEXT_BYTES} bytes"
+            )));
+        }
         let now_ns = SystemClock.now_ns();
         let mut conn = self.conn.lock().map_err(|_| lock_err())?;
         let tx = conn
@@ -1438,6 +1473,11 @@ impl OrchestrationStore {
                 req.outcome.as_str()
             )));
         }
+        if req.summary.len() > MAX_ORCH_TEXT_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "worker_done summary exceeds maximum of {MAX_ORCH_TEXT_BYTES} bytes"
+            )));
+        }
         let now_ns = SystemClock.now_ns();
         let mut conn = self.conn.lock().map_err(|_| lock_err())?;
         let tx = conn
@@ -1546,14 +1586,8 @@ impl OrchestrationStore {
         }
         if req.sender.len() > MAX_MAILBOX_ADDR_BYTES
             || req.recipient.len() > MAX_MAILBOX_ADDR_BYTES
-            || req
-                .sender
-                .chars()
-                .any(|c| c.is_control() || is_bidi_or_invisible(c))
-            || req
-                .recipient
-                .chars()
-                .any(|c| c.is_control() || is_bidi_or_invisible(c))
+            || has_control_or_bidi(&req.sender)
+            || has_control_or_bidi(&req.recipient)
         {
             return Err(DaemonError::BadRequest(format!(
                 "mailbox sender and recipient must be 1..={MAX_MAILBOX_ADDR_BYTES} bytes without control or invisible characters"
@@ -1650,10 +1684,23 @@ impl OrchestrationStore {
                 "gate question cannot be empty".to_owned(),
             ));
         }
+        if req.question.len() > MAX_ORCH_TEXT_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "gate question exceeds maximum of {MAX_ORCH_TEXT_BYTES} bytes"
+            )));
+        }
         if req.options.len() > MAX_GATE_OPTIONS {
             return Err(DaemonError::BadRequest(format!(
                 "gate options exceed maximum of {MAX_GATE_OPTIONS}"
             )));
+        }
+        for opt in &req.options {
+            if opt.trim().is_empty() || opt.len() > MAX_ORCH_LABEL_BYTES || has_control_or_bidi(opt)
+            {
+                return Err(DaemonError::BadRequest(format!(
+                    "gate option must be 1..={MAX_ORCH_LABEL_BYTES} bytes without control or invisible characters"
+                )));
+            }
         }
         let matcher = LinearSecretMatcher::new();
         let (clean_question, _) = matcher.redact(&req.question);
@@ -1729,6 +1776,25 @@ impl OrchestrationStore {
             return Err(DaemonError::BadRequest(
                 "gate actor and decision cannot be empty".to_owned(),
             ));
+        }
+        if req.actor.len() > MAX_MAILBOX_ADDR_BYTES || has_control_or_bidi(&req.actor) {
+            return Err(DaemonError::BadRequest(format!(
+                "gate actor must be 1..={MAX_MAILBOX_ADDR_BYTES} bytes without control or invisible characters"
+            )));
+        }
+        if req.decision.len() > MAX_ORCH_LABEL_BYTES || has_control_or_bidi(&req.decision) {
+            return Err(DaemonError::BadRequest(format!(
+                "gate decision must be 1..={MAX_ORCH_LABEL_BYTES} bytes without control or invisible characters"
+            )));
+        }
+        if req
+            .note
+            .as_deref()
+            .is_some_and(|n| n.len() > MAX_ORCH_TEXT_BYTES)
+        {
+            return Err(DaemonError::BadRequest(format!(
+                "gate note exceeds maximum of {MAX_ORCH_TEXT_BYTES} bytes"
+            )));
         }
         let now_ns = SystemClock.now_ns();
         let mut conn = self.conn.lock().map_err(|_| lock_err())?;
@@ -5513,5 +5579,182 @@ mod tests {
         }
         assert!(!is_bidi_or_invisible('a'));
         assert!(!is_invisible_format_char('\n'));
+    }
+
+    #[test]
+    fn orchestration_blocks_direct_dispatched_update_and_enforces_payload_caps() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-w29-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = dir.join("state");
+        let ws = dir.join("ws");
+        std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+        let store =
+            OrchestrationStore::open(&state, ws).unwrap_or_else(|e| panic!("open store: {e}"));
+
+        let too_long_label = "x".repeat(MAX_ORCH_LABEL_BYTES + 1);
+        let too_long_text = "y".repeat(MAX_ORCH_TEXT_BYTES + 1);
+        let too_long_actor = "a".repeat(MAX_MAILBOX_ADDR_BYTES + 1);
+
+        // run_create rejects oversized and BiDi names.
+        for bad_name in [too_long_label.as_str(), "run\u{202e}1"] {
+            assert!(matches!(
+                store.run_create(&RunCreateReq {
+                    name: bad_name.to_owned(),
+                    worktree_id: None,
+                    max_depth: Some(2),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "w29-run".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+
+        // task_create rejects oversized/BiDi title and oversized spec.
+        for (title, spec) in [
+            (too_long_label.as_str(), ""),
+            ("bad\u{202e}title", ""),
+            ("ok-title", too_long_text.as_str()),
+        ] {
+            assert!(matches!(
+                store.task_create(&TaskCreateReq {
+                    run_id: run.id.clone(),
+                    title: title.to_owned(),
+                    spec: spec.to_owned(),
+                    depends_on: Vec::new(),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+        let task = store
+            .task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "valid-task".to_owned(),
+                spec: "spec".to_owned(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task_create: {e}"));
+
+        // task_update rejects direct Dispatched transition and oversized note.
+        let disp_err = store
+            .task_update(&TaskUpdateReq {
+                task_id: task.id.clone(),
+                status: OrchTaskStatus::Dispatched,
+                note: None,
+            })
+            .err()
+            .unwrap_or_else(|| panic!("expected reject for direct Dispatched update"));
+        assert!(
+            disp_err.to_string().contains("use worker_start"),
+            "unexpected task_update error: {disp_err}"
+        );
+        assert!(matches!(
+            store.task_update(&TaskUpdateReq {
+                task_id: task.id.clone(),
+                status: OrchTaskStatus::Blocked,
+                note: Some(too_long_text.clone()),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        // worker_done rejects oversized summary without settling dispatch.
+        let disp = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: task.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start: {e}"));
+        assert!(matches!(
+            store.worker_done(&WorkerDoneReq {
+                task_id: task.id.clone(),
+                dispatch_id: disp.dispatch_id.clone(),
+                outcome: OrchTaskStatus::Completed,
+                summary: too_long_text.clone(),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        let settled = store
+            .worker_done(&WorkerDoneReq {
+                task_id: task.id.clone(),
+                dispatch_id: disp.dispatch_id,
+                outcome: OrchTaskStatus::Completed,
+                summary: "ok".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("worker_done valid: {e}"));
+        assert_eq!(settled.status, "settled");
+
+        // gate_create rejects oversized question and blank/oversized/BiDi options.
+        assert!(matches!(
+            store.gate_create(&GateCreateReq {
+                run_id: run.id.clone(),
+                task_id: None,
+                question: too_long_text.clone(),
+                options: vec!["yes".to_owned()],
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        for bad_opt in ["   ", too_long_label.as_str(), "yes\u{202e}"] {
+            assert!(matches!(
+                store.gate_create(&GateCreateReq {
+                    run_id: run.id.clone(),
+                    task_id: None,
+                    question: "ship?".to_owned(),
+                    options: vec![bad_opt.to_owned()],
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+        let gate = store
+            .gate_create(&GateCreateReq {
+                run_id: run.id,
+                task_id: Some(task.id),
+                question: "ship?".to_owned(),
+                options: vec!["approve".to_owned(), "reject".to_owned()],
+            })
+            .unwrap_or_else(|e| panic!("gate_create valid: {e}"));
+
+        // gate_resolve rejects oversized/BiDi actor, decision, and oversized note.
+        for (actor, decision, note) in [
+            (too_long_actor.as_str(), "approve", None),
+            ("op\u{202e}", "approve", None),
+            ("op", too_long_label.as_str(), None),
+            ("op", "ok\u{202e}", None),
+            ("op", "approve", Some(too_long_text.as_str())),
+        ] {
+            assert!(matches!(
+                store.gate_resolve(&GateResolveReq {
+                    gate_id: gate.id.clone(),
+                    actor: actor.to_owned(),
+                    decision: decision.to_owned(),
+                    note: note.map(ToOwned::to_owned),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+        let resolved = store
+            .gate_resolve(&GateResolveReq {
+                gate_id: gate.id,
+                actor: "operator".to_owned(),
+                decision: "approve".to_owned(),
+                note: Some("looks good".to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("gate_resolve valid: {e}"));
+        assert_eq!(resolved.gate.status, GateStatus::Resolved);
+        assert!(!resolved.conflict);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

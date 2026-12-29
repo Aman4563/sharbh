@@ -769,6 +769,40 @@ mod unix_cli_tests {
                     && r["status"].as_str() == Some("stopped"))
         );
 
+        let resume_run_out = run_srx(&[
+            "run",
+            "resume",
+            &run2_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            resume_run_out.status.success(),
+            "run resume failed: {}",
+            String::from_utf8_lossy(&resume_run_out.stderr)
+        );
+        let resume_run_json: serde_json::Value = serde_json::from_slice(&resume_run_out.stdout)
+            .unwrap_or_else(|e| panic!("resume_run json: {e}"));
+        assert_eq!(resume_run_json["status"].as_str(), Some("active"));
+
+        let complete_run_out = run_srx(&[
+            "run",
+            "complete",
+            &run2_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            complete_run_out.status.success(),
+            "run complete failed: {}",
+            String::from_utf8_lossy(&complete_run_out.stderr)
+        );
+        let complete_run_json: serde_json::Value = serde_json::from_slice(&complete_run_out.stdout)
+            .unwrap_or_else(|e| panic!("complete_run json: {e}"));
+        assert_eq!(complete_run_json["status"].as_str(), Some("completed"));
+
         let rm_out = run_srx(&[
             "worktree",
             "remove",
@@ -1290,6 +1324,10 @@ mod unix_cli_tests {
         let sk_stdout = String::from_utf8_lossy(&sk_out.stdout);
         assert!(sk_stdout.contains("srx worker start"), "{sk_stdout}");
         assert!(sk_stdout.contains("srx worker list"), "{sk_stdout}");
+        assert!(
+            sk_stdout.contains("srx run stop|resume|complete"),
+            "{sk_stdout}"
+        );
 
         // 10. Passive `srx import orca --write` writes 0600 file and drops unsafe keys.
         let orca_path = work_dir.join("orca.yaml");

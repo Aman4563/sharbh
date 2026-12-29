@@ -2372,14 +2372,20 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/runs") => Some((CMD_RUN_CREATE, req.body.clone())),
         ("POST", "/api/v1/runs/update") => Some((CMD_RUN_UPDATE, req.body.clone())),
         ("GET", "/api/v1/tasks") => {
-            let run_id = req.query.get("run_id")?.clone();
+            let run_id = req.query.get("run_id")?.trim().to_owned();
+            if run_id.is_empty() {
+                return None;
+            }
             let bytes = serde_json::to_vec(&TaskListReq { run_id }).ok()?;
             Some((CMD_TASK_LIST, bytes))
         }
         ("POST", "/api/v1/tasks") => Some((CMD_TASK_CREATE, req.body.clone())),
         ("POST", "/api/v1/tasks/update") => Some((CMD_TASK_UPDATE, req.body.clone())),
         ("GET", "/api/v1/workers") => {
-            let run_id = req.query.get("run_id")?.clone();
+            let run_id = req.query.get("run_id")?.trim().to_owned();
+            if run_id.is_empty() {
+                return None;
+            }
             let bytes = serde_json::to_vec(&WorkerListReq { run_id }).ok()?;
             Some((CMD_WORKER_LIST, bytes))
         }
@@ -2388,7 +2394,10 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/inbox/send") => Some((CMD_MAILBOX_SEND, req.body.clone())),
         ("POST", "/api/v1/inbox/check") => Some((CMD_MAILBOX_CHECK, req.body.clone())),
         ("GET", "/api/v1/gates") => {
-            let run_id = req.query.get("run_id")?.clone();
+            let run_id = req.query.get("run_id")?.trim().to_owned();
+            if run_id.is_empty() {
+                return None;
+            }
             let bytes = serde_json::to_vec(&GateListReq { run_id }).ok()?;
             Some((CMD_GATE_LIST, bytes))
         }
@@ -6285,6 +6294,65 @@ mod opencode_tests {
                 "{method} {path}"
             );
         }
+    }
+
+    #[test]
+    fn route_rest_and_kiosk_guard_cover_orca_runs_tasks_workers_and_gates() {
+        let with_run = |method: &str, path: &str, run_id: &str| {
+            let mut r = make_req(method, path, Vec::new());
+            r.query.insert("run_id".to_owned(), run_id.to_owned());
+            r
+        };
+        for (method, path, expected_cmd) in [
+            ("GET", "/api/v1/runs", CMD_RUN_LIST),
+            ("POST", "/api/v1/runs", CMD_RUN_CREATE),
+            ("POST", "/api/v1/runs/update", CMD_RUN_UPDATE),
+            ("POST", "/api/v1/workers/start", CMD_WORKER_START),
+            ("POST", "/api/v1/workers/done", CMD_WORKER_DONE),
+            ("POST", "/api/v1/inbox/send", CMD_MAILBOX_SEND),
+            ("POST", "/api/v1/inbox/check", CMD_MAILBOX_CHECK),
+        ] {
+            let mapped = route_rest(&make_req(method, path, Vec::new()));
+            assert_eq!(
+                mapped.map(|(c, _)| c),
+                Some(expected_cmd),
+                "{method} {path}"
+            );
+        }
+        for (path, expected_cmd) in [
+            ("/api/v1/tasks", CMD_TASK_LIST),
+            ("/api/v1/workers", CMD_WORKER_LIST),
+            ("/api/v1/gates", CMD_GATE_LIST),
+        ] {
+            let mapped = route_rest(&with_run("GET", path, "r1"));
+            assert_eq!(mapped.map(|(c, _)| c), Some(expected_cmd), "GET {path}");
+            assert!(route_rest(&make_req("GET", path, Vec::new())).is_none());
+            assert!(route_rest(&with_run("GET", path, "")).is_none());
+            assert!(route_rest(&with_run("GET", path, "   ")).is_none());
+        }
+        for denied in [
+            "/api/v1/runs",
+            "/api/v1/runs/update",
+            "/api/v1/tasks/update",
+            "/api/v1/workers/start",
+            "/api/v1/workers/done",
+            "/api/v1/gates/resolve",
+        ] {
+            assert!(
+                !is_kiosk_readonly_post(&make_req("POST", denied, b"{}".to_vec())),
+                "kiosk must deny {denied}"
+            );
+        }
+        assert!(!is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/inbox/check",
+            br#"{"run_id":"r1","recipient":"@all","mark_read":true}"#.to_vec(),
+        )));
+        assert!(is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/inbox/check",
+            br#"{"run_id":"r1","recipient":"@all","mark_read":false}"#.to_vec(),
+        )));
     }
 
     #[test]

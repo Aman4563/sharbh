@@ -164,6 +164,22 @@ pub enum RunAction {
         #[arg(long)]
         json: bool,
     },
+    /// Resume a stopped orchestration run.
+    Resume {
+        id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mark an orchestration run completed.
+    Complete {
+        id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -785,6 +801,48 @@ pub fn cmd_run(action: RunAction) -> Result<(), String> {
                 &rec,
                 json,
                 &format!("stopped run {} [{}]", rec.id, rec.status),
+            )
+        }
+        RunAction::Resume {
+            id,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let rec: RunRecord = rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_RUN_UPDATE,
+                &RunUpdateReq {
+                    run_id: id,
+                    status: "active".to_owned(),
+                },
+            )?;
+            emit(
+                &rec,
+                json,
+                &format!("resumed run {} [{}]", rec.id, rec.status),
+            )
+        }
+        RunAction::Complete {
+            id,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let rec: RunRecord = rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_RUN_UPDATE,
+                &RunUpdateReq {
+                    run_id: id,
+                    status: "completed".to_owned(),
+                },
+            )?;
+            emit(
+                &rec,
+                json,
+                &format!("completed run {} [{}]", rec.id, rec.status),
             )
         }
     }
