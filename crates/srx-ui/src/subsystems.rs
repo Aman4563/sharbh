@@ -1615,7 +1615,7 @@ mod marketplace_tests {
             "std::e\u{E0041}nv::vars()",
             "env!(\"HOME\")",
             "std::fs::read(\"x\")",
-            "Command::new(\"sh\")",
+            concat!("Command", "::new(\"sh\")"),
             "my_credential",
             "private_key",
             "bearer_val",

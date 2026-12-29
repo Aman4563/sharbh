@@ -453,7 +453,12 @@ impl SharbhDesktopView {
                 .workspace
                 .active_doc
                 .as_ref()
-                .is_some_and(|d| d.rel_path == rel_path);
+                .is_some_and(|d| d.rel_path == rel_path)
+                || self
+                    .workspace
+                    .active_preview
+                    .as_ref()
+                    .is_some_and(|p| p.rel_path == rel_path);
             if was_active {
                 if let Some(next) = self
                     .open_tabs
@@ -463,6 +468,8 @@ impl SharbhDesktopView {
                     let _ = self.open_workspace_file(&next);
                 } else {
                     self.workspace.active_doc = None;
+                    self.workspace.active_preview = None;
+                    self.media_pdf_page = 0;
                 }
             }
         }
@@ -508,7 +515,7 @@ impl SharbhDesktopView {
 
     /// Closes every open editor tab and records each closed path in `closed_tabs` (cap 32).
     pub fn close_all_tabs(&mut self) -> usize {
-        let to_close: Vec<String> = self.open_tabs.drain(..).collect();
+        let to_close: Vec<String> = std::mem::take(&mut self.open_tabs);
         let count = to_close.len();
         for rel in to_close {
             self.closed_tabs.retain(|p| p != &rel);
@@ -519,6 +526,8 @@ impl SharbhDesktopView {
             self.workspace.open_docs.remove(&rel);
         }
         self.workspace.active_doc = None;
+        self.workspace.active_preview = None;
+        self.media_pdf_page = 0;
         self.status_message = format!("Closed {count} tab(s).");
         count
     }

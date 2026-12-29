@@ -5466,6 +5466,18 @@ fn open_workspace_file_resets_media_pdf_page_on_file_switch() {
         "media::diagram.svg"
     );
 
+    // Closing all tabs clears active_preview and resets media_pdf_page.
+    let _ = view.close_all_tabs();
+    assert!(view.workspace.active_preview.is_none());
+    assert_eq!(view.media_pdf_page, 0);
+
+    // Closing the last preview tab individually clears active_preview and resets media_pdf_page.
+    assert!(view.open_workspace_file("a.pdf").is_ok());
+    assert_eq!(view.step_media_pdf_page(4), 4);
+    view.close_editor_tab("a.pdf");
+    assert!(view.workspace.active_preview.is_none());
+    assert_eq!(view.media_pdf_page, 0);
+
     let _ = std::fs::remove_dir_all(&root);
 }
 
