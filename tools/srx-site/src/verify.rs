@@ -445,6 +445,7 @@ pub fn verify_site_all(
             check_css_urls(out_dir, &css_path, &css)?;
             let stem = crate::theme::css_logical_stem(file_name);
             if stem == "site" {
+                check_no_legacy_selectors_css(&css_path, &css)?;
                 let gz_len = deterministic_gzip_len(css.as_bytes())?;
                 if gz_len > SITE_CSS_GZIP_HARD_CAP {
                     return Err(SiteError::BudgetExceeded(format!(
@@ -549,6 +550,7 @@ pub fn verify_site_all(
             .to_string_lossy()
             .replace('\\', "/");
         check_no_legacy_org_urls_html(&rel_out, &html)?;
+        check_no_legacy_selectors_html(&rel_out, &html)?;
 
         if allow_arcade && is_arcade_route(&rel_out) {
             verify_arcade_script_tag(
@@ -2535,6 +2537,83 @@ fn contains_standalone_consumer_srx(html: &str) -> bool {
     false
 }
 
+fn contains_css_selector_token(css: &str, selector: &str) -> bool {
+    let bytes = css.as_bytes();
+    let mut offset = 0usize;
+    while let Some(rel) = css[offset..].find(selector) {
+        let start = offset + rel;
+        let end = start + selector.len();
+        let next_is_ident = bytes
+            .get(end)
+            .is_some_and(|b| matches!(b, b'-' | b'_' | b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9'));
+        if !next_is_ident {
+            return true;
+        }
+        offset = end;
+    }
+    false
+}
+
+fn check_no_legacy_selectors_css(css_path: &Path, css: &str) -> Result<(), SiteError> {
+    for legacy in [
+        ".btn--primary",
+        ".ade-stage",
+        ".ade-topbar",
+        ".ade-tabs",
+        ".ade-tab",
+        ".ade-panes",
+        ".ade-pane",
+        ".ade-dots",
+        ".ade-dot",
+        ".ade-maturity",
+        ".stage-frame",
+        ".cli-strip-lbl",
+        ".cli-label",
+        ".morph-popover",
+        ".density-popover",
+        ".morph-trigger",
+        ".density-trigger",
+    ] {
+        if contains_css_selector_token(css, legacy) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{}: dangling legacy selector '{legacy}' detected.",
+                css_path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_no_legacy_selectors_html(rel_out: &str, html: &str) -> Result<(), SiteError> {
+    for legacy in [
+        "id=\"main\"",
+        "href=\"#main\"",
+        "class=\"btn--primary\"",
+        "class=\"btn btn--primary\"",
+        "class=\"ade-stage\"",
+        "class=\"ade-topbar\"",
+        "class=\"ade-tab\"",
+        "class=\"ade-tabs\"",
+        "class=\"ade-panes\"",
+        "class=\"ade-pane",
+        "class=\"ade-dots\"",
+        "class=\"ade-dot",
+        "class=\"stage-frame\"",
+        "class=\"cli-strip-lbl\"",
+        "class=\"cli-label\"",
+        "id=\"morph-popover\"",
+        "id=\"density-popover\"",
+        "id=\"pal-popover\"",
+    ] {
+        if html.contains(legacy) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{rel_out}: dangling legacy selector/id '{legacy}' detected."
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn check_no_legacy_org_urls(rel_out: &str, content: &str) -> Result<(), SiteError> {
     let lower = content.to_ascii_lowercase();
     for legacy in ["sharbhdev.github.io", "github.com/sharbhdev"] {
@@ -3393,5 +3472,53 @@ mod tests {
             crate::theme::css_logical_stem("flagship.abcdef012345.css"),
             "flagship"
         );
+    }
+
+    #[test]
+    fn dangling_legacy_selector_checks_reject_old_names() {
+        assert!(
+            super::check_no_legacy_selectors_css(
+                Path::new("assets/site.css"),
+                ".stage-shell{display:block}.btn-primary{color:red}.cli-strip-label{font-size:12px}"
+            )
+            .is_ok()
+        );
+        for bad_css in [
+            ".btn--primary{color:red}",
+            ".ade-stage{display:block}",
+            ".ade-topbar{display:flex}",
+            ".ade-tab{padding:4px}",
+            ".stage-frame{border:0}",
+            ".cli-strip-lbl{color:gray}",
+            ".cli-label{color:gray}",
+        ] {
+            assert!(
+                super::check_no_legacy_selectors_css(Path::new("assets/site.css"), bad_css)
+                    .is_err(),
+                "expected legacy CSS selector rejection for: {bad_css}"
+            );
+        }
+        assert!(
+            super::check_no_legacy_selectors_html(
+                "index.html",
+                r#"<main id="content"><div class="stage-shell"><div class="stage-topbar"><span class="cli-strip-label">CLI</span></div></div></main>"#
+            )
+            .is_ok()
+        );
+        for bad_html in [
+            r#"<main id="main"></main>"#,
+            r##"<a href="#main">Skip</a>"##,
+            r#"<a class="btn btn--primary">Go</a>"#,
+            r#"<div class="ade-stage"></div>"#,
+            r#"<div class="stage-frame"></div>"#,
+            r#"<span class="cli-strip-lbl">CLI</span>"#,
+            r#"<span class="cli-label">CLI</span>"#,
+            r#"<div id="morph-popover"></div>"#,
+        ] {
+            assert!(
+                super::check_no_legacy_selectors_html("index.html", bad_html).is_err(),
+                "expected legacy HTML selector rejection for: {bad_html}"
+            );
+        }
     }
 }

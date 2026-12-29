@@ -535,9 +535,25 @@ fn page_shell_with_meta(
         git_sha,
     } = *ctx;
     let p = doc_prefix_for(target);
-    let body_cls = match target {
+    let base_body_cls = match target {
         SiteTarget::Website => "surface-flagship",
         SiteTarget::GhPages => "surface-telemetry",
+    };
+    let is_dense_route = [
+        "/docs/",
+        "/tools/",
+        "/crates/",
+        "/waves/",
+        "/gates/",
+        "/reference/",
+        "/matrix/",
+    ]
+    .iter()
+    .any(|prefix| route.starts_with(prefix));
+    let body_cls = if is_dense_route {
+        format!("{base_body_cls} surface-dense")
+    } else {
+        base_body_cls.to_owned()
     };
     let nav_items: &[(&str, &str)] = match target {
         SiteTarget::Website => &[
@@ -916,8 +932,8 @@ fn page_shell_with_meta(
 <label class=\"mode-opt\" for=\"theme-obsidian\">{}<span>Dark</span></label></div>\
 <div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Effects &middot; This page only</div>\
 <div class=\"morph-auto-row\"><label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label><span class=\"morph-auto-meta\">Active: <strong class=\"morph-trigger-val\"></strong></span></div>\
-<div class=\"morph-slider\" role=\"group\" aria-label=\"Effects level\"><span class=\"morph-thumb\" aria-hidden=\"true\"></span>\
-<label class=\"morph-opt\" for=\"morph-f0\">F0</label><label class=\"morph-opt\" for=\"morph-f1\">F1</label><label class=\"morph-opt\" for=\"morph-f2\">F2</label><label class=\"morph-opt\" for=\"morph-f3\">F3</label><label class=\"morph-opt\" for=\"morph-f4\">F4</label><label class=\"morph-opt\" for=\"morph-f5\">F5</label></div></div>\
+<div class=\"morph-slider\" role=\"group\" aria-label=\"Effects level\">\
+<label class=\"morph-opt\" for=\"morph-f0\">Plain</label><label class=\"morph-opt\" for=\"morph-f1\">Solid</label><label class=\"morph-opt\" for=\"morph-f2\">Flat</label><label class=\"morph-opt\" for=\"morph-f3\">Balanced</label><label class=\"morph-opt\" for=\"morph-f4\">Layered</label><label class=\"morph-opt\" for=\"morph-f5\">Optical</label></div></div>\
 <div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Spacing &middot; This page only</div>\
 <div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">\
 <label class=\"density-opt\" for=\"density-compact\">Compact</label>\
@@ -995,54 +1011,50 @@ fn page_shell_with_meta(
 <a class=\"brand-link\" href=\"{}\"><img class=\"brand-mark\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>SHARBH</span><span class=\"{pill_class}\">{}</span></a>\n\
 <nav class=\"nav-primary\" aria-label=\"Primary\">{nav_links}</nav>\n\
 <div class=\"nav-actions\">\n\
-<button type=\"button\" class=\"morph-trigger\" popovertarget=\"morph-popover\" title=\"Effects level\" aria-label=\"Effects level\">{}<span class=\"morph-trigger-dot\" aria-hidden=\"true\"></span><span class=\"sr-only\">FX</span><span class=\"morph-trigger-val sr-only\" aria-hidden=\"true\"></span></button>\n\
-<button type=\"button\" class=\"density-trigger\" popovertarget=\"density-popover\" title=\"Spacing density\" aria-label=\"Spacing density\">{}<span class=\"sr-only\">Density</span></button>\n\
-<button type=\"button\" class=\"pal-trigger\" popovertarget=\"pal-popover\" title=\"Color theme\" aria-label=\"Color theme\">{}<span class=\"pal-trigger-dot\" aria-hidden=\"true\"></span><span class=\"sr-only\">Themes</span></button>\n\
 <div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
 <label class=\"mode-opt\" for=\"theme-light\" title=\"Light mode (This page only)\">{}<span class=\"sr-only\">Light</span></label>\
 <label class=\"mode-opt\" for=\"theme-auto\" title=\"Follow system theme\">{}<span class=\"sr-only\">System</span></label>\
 <label class=\"mode-opt\" for=\"theme-obsidian\" title=\"Dark mode (This page only)\">{}<span class=\"sr-only\">Dark</span></label>\
 </div>\n\
-<label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Color vision palette (This page only)\" aria-label=\"Color vision palette\">{}<span class=\"sr-only\">Vision</span></label>\n\
+<button type=\"button\" class=\"appearance-trigger\" popovertarget=\"appearance-popover\" title=\"Appearance\" aria-label=\"Appearance\">{}<span>Appearance</span></button>\n\
 <a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository\">{}</a>\n\
 <button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" title=\"Menu\" aria-label=\"Open menu\"><svg class=\"icon\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg><span class=\"sr-only\">Menu</span></button>\n\
 </div></div><div class=\"read-progress\" aria-hidden=\"true\"></div></header>\n\
 {mobile_nav}\
-<div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Effects level\">\n\
-<div class=\"pop-head\"><strong>Effects</strong><span class=\"morph-auto-meta\">This page only</span><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div id=\"appearance-popover\" class=\"appearance-popover\" popover=\"auto\" aria-label=\"Appearance\">\n\
+<div class=\"pop-head\"><strong>Appearance</strong><span class=\"morph-auto-meta\">This page only</span><button type=\"button\" class=\"pop-close\" popovertarget=\"appearance-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div class=\"theme-section-lbl\">Visual Effects</div>\n\
 <div class=\"morph-auto-row\">\n\
-<label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label>\n\
+<label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive effects\">Auto</label>\n\
 <span class=\"morph-auto-meta\">Active: <strong class=\"morph-trigger-val\"></strong></span>\n\
 </div>\n\
-<div class=\"morph-slider\" role=\"group\" aria-label=\"Effects level\">\n\
-<span class=\"morph-thumb\" aria-hidden=\"true\"></span>\n\
-<label class=\"morph-opt\" for=\"morph-f0\" title=\"F0 Plain\">F0</label>\n\
-<label class=\"morph-opt\" for=\"morph-f1\" title=\"F1 Solid\">F1</label>\n\
-<label class=\"morph-opt\" for=\"morph-f2\" title=\"F2 Flat\">F2</label>\
-<label class=\"morph-opt\" for=\"morph-f3\" title=\"F3 Balanced\">F3</label>\n\
-<label class=\"morph-opt\" for=\"morph-f4\" title=\"F4 Layered\">F4</label>\n\
-<label class=\"morph-opt\" for=\"morph-f5\" title=\"F5 Optical\">F5</label>\n\
+<div class=\"morph-slider\" role=\"group\" aria-label=\"Visual effects\">\n\
+<label class=\"morph-opt\" for=\"morph-f0\" title=\"Plain wireframe\">Plain</label>\n\
+<label class=\"morph-opt\" for=\"morph-f1\" title=\"Solid flat panels\">Solid</label>\n\
+<label class=\"morph-opt\" for=\"morph-f2\" title=\"Flat crisp borders\">Flat</label>\n\
+<label class=\"morph-opt\" for=\"morph-f3\" title=\"Balanced depth\">Balanced</label>\n\
+<label class=\"morph-opt\" for=\"morph-f4\" title=\"Layered glass\">Layered</label>\n\
+<label class=\"morph-opt\" for=\"morph-f5\" title=\"Optical specular\">Optical</label>\n\
 </div>\n\
 <p class=\"morph-caption\">\
 <span class=\"morph-cap morph-cap--auto\">Auto adapts to OS settings.</span>\
-<span class=\"morph-cap morph-cap--f0\">F0 Plain: wireframe, no motion.</span>\
-<span class=\"morph-cap morph-cap--f1\">F1 Solid: flat panels, no blur.</span>\
-<span class=\"morph-cap morph-cap--f2\">F2 Flat: hairlines, no shadows.</span>\
-<span class=\"morph-cap morph-cap--f3\">F3 Balanced: light depth and frost.</span>\
-<span class=\"morph-cap morph-cap--f4\">F4 Layered: Display-P3 glass cards.</span>\
-<span class=\"morph-cap morph-cap--f5\">F5 Optical: deep frost and rim glow.</span>\
+<span class=\"morph-cap morph-cap--f0\">Plain: wireframe, zero motion.</span>\
+<span class=\"morph-cap morph-cap--f1\">Solid: flat panels, zero blur.</span>\
+<span class=\"morph-cap morph-cap--f2\">Flat: hairlines, zero shadows.</span>\
+<span class=\"morph-cap morph-cap--f3\">Balanced: light depth and frost.</span>\
+<span class=\"morph-cap morph-cap--f4\">Layered: Display-P3 glass cards.</span>\
+<span class=\"morph-cap morph-cap--f5\">Optical: deep frost and rim glow.</span>\
 </p>\
-<a class=\"morph-pop-link\" href=\"{}\">Open Interactive Showcase &rarr;</a>\n\
-</div>\n\
-<div id=\"density-popover\" class=\"density-popover\" popover=\"auto\" aria-label=\"Spacing density\">\n\
-<div class=\"pop-head\"><strong>Spacing</strong><span class=\"morph-auto-meta\">This page only</span><button type=\"button\" class=\"pop-close\" popovertarget=\"density-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div class=\"appearance-section\"><div class=\"theme-section-lbl\">Spacing</div>\n\
 <div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">\n\
 <label class=\"density-opt\" for=\"density-compact\">Compact</label>\n\
 <label class=\"density-opt\" for=\"density-normal\">Normal</label>\n\
 <label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label>\n\
-</div>\n\
-</div>\n\
+</div></div>\n\
 {}\
+<div class=\"appearance-section\"><label class=\"cvd-toggle appearance-cvd-btn\" for=\"cvd-safe\" title=\"Color vision palette (This page only)\" aria-label=\"Color vision palette\">{}<span>Color-vision-safe palette</span></label></div>\n\
+<a class=\"morph-pop-link\" href=\"{}\">Open Visual Showcase &rarr;</a>\n\
+</div>\n\
 <main id=\"content\"><div class=\"container\">\n\
 {body_html}\n\
 </div></main>\n\
@@ -1062,16 +1074,14 @@ fn page_shell_with_meta(
         html_escape(&resolver.href("/")),
         html_escape(&resolver.asset("brand/icon.jpg")),
         html_escape(&pill_text),
-        icon("sparkles"),
-        icon("sliders"),
-        icon("palette"),
         icon("sun"),
         icon("sun-moon"),
         icon("moon"),
-        icon("eye"),
+        icon("sliders"),
         icon("github"),
+        crate::theme::community_theme_appearance_block(),
+        icon("eye"),
         html_escape(&resolver.href("/showcase/")),
-        crate::theme::community_theme_popover(),
     )
 }
 
@@ -2005,6 +2015,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "vyuha" => Some("Guide &middot; Sharbh Vyuha"),
         "convergence" => Some("Guide &middot; Convergence Architecture"),
         "optics" => Some("Guide &middot; Flagship Cinema Optics"),
+        "minimal" => Some("Guide &middot; Minimalistic Interface"),
         "reality" => Some("Guide &middot; Reality-to-Proof ADE"),
         "toolkit" => Some("Guide &middot; Toolkit &amp; Golden Vectors"),
         "protocols" => Some("Guide &middot; Protocols"),
@@ -2784,7 +2795,7 @@ fn build_gh_pages(
 <a class=\"btn\" href=\"{}\"><code>/llms.txt</code></a>\
 </div>\n\
 </div>\n\
-<div class=\"forge-beam\"><div class=\"ade-stage\">{}</div></div>\n\
+<div class=\"forge-beam\"><div class=\"stage-shell\">{}</div></div>\n\
 </section>\n\
 <section class=\"telemetry-rail\"><div class=\"rail-grid\">\
 <div class=\"rail-cell\"><span class=\"rail-num\">{total_docs}</span><span class=\"rail-lbl\">Rendered Docs</span></div>\
@@ -3361,14 +3372,14 @@ fn build_website(
         data.facts.dossiers.disqualified,
     );
 
-    let ade_maturity_badge = if data.release_manifest.is_some() {
+    let stage_maturity_badge = if data.release_manifest.is_some() {
         format!(
-            "<span class=\"status-pill status-pill--ok ade-maturity\">Build-Verified &middot; v{} Signed</span>",
+            "<span class=\"status-pill status-pill--ok stage-maturity\">Build-Verified &middot; v{} Signed</span>",
             html_escape(&data.facts.version)
         )
     } else {
         format!(
-            "<span class=\"status-pill status-pill--info ade-maturity\">Build-Verified &middot; v{} Pre-GA</span>",
+            "<span class=\"status-pill status-pill--info stage-maturity\">Build-Verified &middot; v{} Pre-GA</span>",
             html_escape(&data.facts.version)
         )
     };
@@ -3410,11 +3421,6 @@ fn build_website(
         resolver.href(&active_cta.secondary_href)
     } else {
         active_cta.secondary_href.clone()
-    };
-    let tertiary_cta_href = if active_cta.tertiary_href.starts_with('/') {
-        resolver.href(&active_cta.tertiary_href)
-    } else {
-        active_cta.tertiary_href.clone()
     };
     let mut pillars_html = String::new();
     for pillar in &nar.proof_pillars {
@@ -3514,41 +3520,39 @@ fn build_website(
         "<section class=\"home-band\" data-band=\"1\">\n\
 <div class=\"hero-band\"><div class=\"hero-bg\" aria-hidden=\"true\"></div>\n\
 <div class=\"apple-hero\">\n\
-<img class=\"hero-mark\" src=\"{}\" alt=\"Sharbh 3D Foundry emblem\" width=\"72\" height=\"72\">\
+<img class=\"hero-mark\" src=\"{}\" alt=\"Sharbh 3D Foundry emblem\" width=\"56\" height=\"56\">\
 {stage_badge}\
 <h1 class=\"clip-title\"><span class=\"gradient-text\">{}</span></h1>\
 <p class=\"lead\">{}</p>\
 <div class=\"btn-row\">\
 <a class=\"btn btn-primary\" href=\"{}\">{} {}</a>\
 <a class=\"btn\" href=\"{}\">{} {}</a>\
-<a class=\"btn\" href=\"{}\">{} {}</a>\
 </div>\
-<p class=\"muted hero-lanes\"><strong>Technical Evaluator:</strong> <a href=\"#verify-locally\">Run <code>srx demo --json</code></a> &middot; <strong>Contributor:</strong> <a href=\"https://github.com/Tantrh/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> &middot; <strong>CISO / Pilot:</strong> <!--email_off--><a href=\"mailto:pilots@sharbh.dev\">pilots@sharbh.dev</a><!--/email_off--> &middot; <a href=\"https://github.com/Tantrh/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a></p>\
-<div class=\"cli-strip\"><span class=\"cli-strip-lbl\">Select command</span><pre><code>cargo run -p srx -- demo --json</code></pre><span class=\"cli-strip-note\">Source build: local clone and Rust 1.92.0+</span></div>\
-<div class=\"apple-hero-stage forge-beam\"><div class=\"ade-stage\">\
+<div class=\"apple-hero-stage forge-beam\"><div class=\"stage-shell\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-5\" checked>\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-1\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-4\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-2\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-3\">\
-<div class=\"ade-topbar\">\
-<div class=\"ade-dots\"><span class=\"ade-dot ade-dot--r\"></span><span class=\"ade-dot ade-dot--y\"></span><span class=\"ade-dot ade-dot--g\"></span></div>\
-<div class=\"ade-tabs\">\
-<label class=\"ade-tab\" for=\"wb-5\">Attack vs. Contain</label>\
-<label class=\"ade-tab\" for=\"wb-1\">Workspace Verify</label>\
-<label class=\"ade-tab\" for=\"wb-4\">Risk-Sorted Diff</label>\
-<label class=\"ade-tab\" for=\"wb-2\">Topology</label>\
-<label class=\"ade-tab\" for=\"wb-3\">Design Budgets</label>\
-</div>{ade_maturity_badge}</div>\
-<div class=\"ade-panes\">\
-<div class=\"ade-pane ade-pane-5\">{}</div>\
-<div class=\"ade-pane ade-pane-1\">{}</div>\
-<div class=\"ade-pane ade-pane-4\">{}</div>\
-<div class=\"ade-pane ade-pane-2\">{}</div>\
-<div class=\"ade-pane ade-pane-3\">{}</div>\
+<div class=\"stage-topbar\">\
+<div class=\"stage-cli\"><span class=\"cli-strip-label\">CLI</span><code class=\"stage-cli-cmd\">srx demo --json</code></div>\
+<div class=\"stage-tabs\">\
+<label class=\"stage-tab\" for=\"wb-5\">Attack vs. Contain</label>\
+<label class=\"stage-tab\" for=\"wb-1\">Workspace Verify</label>\
+<label class=\"stage-tab\" for=\"wb-4\">Risk-Sorted Diff</label>\
+<label class=\"stage-tab\" for=\"wb-2\">Topology</label>\
+<label class=\"stage-tab\" for=\"wb-3\">Design Budgets</label>\
+</div>{stage_maturity_badge}</div>\
+<div class=\"stage-panes\">\
+<div class=\"stage-pane stage-pane-5\">{}</div>\
+<div class=\"stage-pane stage-pane-1\">{}</div>\
+<div class=\"stage-pane stage-pane-4\">{}</div>\
+<div class=\"stage-pane stage-pane-2\">{}</div>\
+<div class=\"stage-pane stage-pane-3\">{}</div>\
 </div></div></div>\n\
 </div>\n\
 </div>\n\
+<p class=\"muted hero-lanes\"><span><strong>Technical Evaluator:</strong> <a href=\"#verify-locally\">Run <code>srx demo --json</code></a></span> <span><strong>Contributor:</strong> <a href=\"https://github.com/Tantrh/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a></span> <span><strong>CISO / Pilot:</strong> <!--email_off--><a href=\"mailto:pilots@sharbh.dev\">pilots@sharbh.dev</a><!--/email_off--></span> <span><a href=\"https://github.com/Tantrh/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a></span></p>\n\
 <div class=\"telemetry-rail\"><div class=\"rail-grid\">\
 <div class=\"rail-cell\"><span class=\"rail-num\">{}</span><span class=\"rail-lbl\">Workspace Crates</span></div>\
 <div class=\"rail-cell\"><span class=\"rail-num\">6</span><span class=\"rail-lbl\">Native Surfaces</span></div>\
@@ -3693,9 +3697,6 @@ fn build_website(
         html_escape(&secondary_cta_href),
         icon("zap"),
         html_escape(&active_cta.secondary_label),
-        html_escape(&tertiary_cta_href),
-        icon("book-open"),
-        html_escape(&active_cta.tertiary_label),
         render_hero_contain_panel(resolver, data.contain_catalog.scenarios.len()),
         render_workspace_verify_panel(),
         render_hero_diff_triage_panel(),
@@ -6529,7 +6530,7 @@ fn render_brand_page(
     }
     s.push_str(
         "<div class=\"brand-ide-stage\" aria-label=\"Live 11-Family ADE Workspace Preview\">\n\
-<div class=\"brand-ide-chrome\"><span class=\"ade-dots\" aria-hidden=\"true\"><span class=\"ade-dot ade-dot--r\"></span><span class=\"ade-dot ade-dot--y\"></span><span class=\"ade-dot ade-dot--g\"></span></span><span class=\"brand-ide-title\">sharbh &mdash; sandbox.rs &middot; Live Token Preview</span><span>0 B JS &middot; Pure CSS</span></div>\n\
+<div class=\"brand-ide-chrome\"><span class=\"stage-dots\" aria-hidden=\"true\"><span class=\"stage-dot stage-dot--r\"></span><span class=\"stage-dot stage-dot--y\"></span><span class=\"stage-dot stage-dot--g\"></span></span><span class=\"brand-ide-title\">sharbh &mdash; sandbox.rs &middot; Live Token Preview</span><span>0 B JS &middot; Pure CSS</span></div>\n\
 <div class=\"brand-ide-body\">\n\
 <div class=\"brand-ide-tree\"><span class=\"brand-ide-tree-head\">Workspace</span>\
 <span class=\"brand-ide-file\"><span>policy.cedar</span><span>ACL</span></span>\

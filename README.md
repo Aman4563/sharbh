@@ -9,7 +9,7 @@
 <!-- srx:sync:start:narrative_hero -->
 <p align="center">
   <strong>Run agents locally. Keep secrets contained.</strong><br />
-  Pronounced <strong><code>SHAHRB</code></strong> (<code>/ʃɑːrb/</code>). One immutable pure-Rust kernel in five monotonic layers runs six native surfaces with CoW worktrees, secret-injecting srx-proxy, and fail-closed Cedar policies.<br />
+  Pronounced <strong><code>SHAHRB</code></strong> (<code>/ʃɑːrb/</code>). One pure-Rust kernel runs six native surfaces with CoW worktrees, Cedar policies, and secret proxy isolation without Docker or telemetry.<br />
   Zero Docker · Zero leaked secrets · Zero telemetry by default.
 </p>
 <!-- srx:sync:end:narrative_hero -->

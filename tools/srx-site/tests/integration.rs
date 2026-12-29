@@ -671,7 +671,7 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
     assert!(web_home.contains("for=\"theme-obsidian\""));
     assert!(web_home.contains("theme-obsidian"));
     assert!(!web_home.contains("theme-parchment"));
-    assert!(web_home.contains("ade-pane-1"));
+    assert!(web_home.contains("stage-pane-1"));
     assert!(web_home.contains("ACT-1 PRODUCT"));
     assert!(web_home.contains("SHARBH LABS"));
     assert!(!web_home.contains("GUI TOOLKIT &middot; pn"));
@@ -3258,8 +3258,8 @@ fn contain_routes_and_yaml_json_parity() {
                 "{label}: homepage missing default #wb-5 Attack vs. Contain tab"
             );
             assert!(
-                home_html.contains("ade-pane-5"),
-                "{label}: homepage missing ade-pane-5 hero preview"
+                home_html.contains("stage-pane-5"),
+                "{label}: homepage missing stage-pane-5 hero preview"
             );
         }
         assert!(
@@ -3433,10 +3433,10 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(!html.contains("id=\"morph-f2\" checked"));
         assert!(html.contains("class=\"morph-auto-row\""));
         assert!(html.contains("class=\"morph-slider\""));
-        assert!(html.contains("id=\"morph-popover\""));
-        assert!(html.contains("class=\"morph-trigger\""));
-        assert!(html.contains("popovertarget=\"morph-popover\""));
-        assert!(html.contains("F5 Optical"));
+        assert!(html.contains("id=\"appearance-popover\""));
+        assert!(html.contains("class=\"appearance-trigger\""));
+        assert!(html.contains("popovertarget=\"appearance-popover\""));
+        assert!(html.contains("Optical: deep frost and rim glow."));
         assert!(html.contains("This page only"));
         assert!(!html.contains("assets/prefs.js"));
         assert!(
@@ -3537,10 +3537,10 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(html.contains("id=\"morph-f5\""));
         assert!(html.contains("class=\"morph-auto-row\""));
         assert!(html.contains("class=\"morph-slider\""));
-        assert!(html.contains("id=\"morph-popover\""));
-        assert!(html.contains("class=\"morph-trigger\""));
-        assert!(html.contains("popovertarget=\"morph-popover\""));
-        assert!(html.contains("F5 Optical"));
+        assert!(html.contains("id=\"appearance-popover\""));
+        assert!(html.contains("class=\"appearance-trigger\""));
+        assert!(html.contains("popovertarget=\"appearance-popover\""));
+        assert!(html.contains("Optical: deep frost and rim glow."));
         assert!(html.contains("This page only"));
         assert!(!html.contains("assets/prefs.js"));
         assert!(html.contains("script-src 'none'"));
@@ -3767,13 +3767,13 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
     assert!(web_index.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
     assert!(web_index.contains("title=\"Follow system theme\""));
     assert!(web_index.contains("<span class=\"sr-only\">System</span>"));
-    assert!(web_index.contains("<span class=\"sr-only\">FX</span>"));
+    assert!(web_index.contains("<span>Appearance</span>"));
     assert!(
         web_index.contains(
             "<div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">"
         )
     );
-    assert!(web_index.contains("<span class=\"sr-only\">Vision</span>"));
+    assert!(web_index.contains("<span>Color-vision-safe palette</span>"));
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))
         .unwrap_or_else(|e| panic!("read benchmarks/index.html: {e}"));
@@ -6281,25 +6281,78 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert!(home.contains("id=\"density-compact\""));
         assert!(home.contains("id=\"density-normal\" checked"));
         assert!(home.contains("id=\"density-comfortable\""));
-        assert!(home.contains("class=\"density-trigger\""));
-        assert!(home.contains("id=\"density-popover\""));
-        let morph_start = home
-            .find("id=\"morph-popover\"")
-            .unwrap_or_else(|| panic!("{label} missing #morph-popover"));
-        let morph_end = home[morph_start..]
-            .find("<div id=\"density-popover\"")
-            .unwrap_or_else(|| panic!("{label} missing #density-popover after #morph-popover"));
-        let morph_slice = &home[morph_start..morph_start + morph_end];
-        assert!(morph_slice.contains("for=\"morph-f5\""));
-        assert!(!morph_slice.contains("density-compact"));
-        let den_start = morph_start + morph_end;
-        let den_end = home[den_start..]
+        assert!(home.contains("class=\"appearance-trigger\""));
+        assert!(home.contains("id=\"appearance-popover\""));
+        let app_start = home
+            .find("id=\"appearance-popover\"")
+            .unwrap_or_else(|| panic!("{label} missing #appearance-popover"));
+        let app_end = home[app_start..]
             .find("</div>\n<main")
-            .unwrap_or_else(|| panic!("{label} missing end of #density-popover"));
-        let den_slice = &home[den_start..den_start + den_end];
-        assert!(den_slice.contains("for=\"density-compact\">Compact</label>"));
-        assert!(den_slice.contains("for=\"density-normal\">Normal</label>"));
-        assert!(den_slice.contains("for=\"density-comfortable\">Comfortable</label>"));
+            .unwrap_or_else(|| panic!("{label} missing end of #appearance-popover"));
+        let app_slice = &home[app_start..app_start + app_end];
+        assert!(app_slice.contains("for=\"morph-f5\""));
+        assert!(app_slice.contains("for=\"density-compact\">Compact</label>"));
+        assert!(app_slice.contains("for=\"density-normal\">Normal</label>"));
+        assert!(app_slice.contains("for=\"density-comfortable\">Comfortable</label>"));
+        assert!(app_slice.contains("This page only"));
+        assert!(app_slice.contains("Color Theme"));
+        for internal_id in ["F0", "F1", "F2", "F3", "F4", "F5", "SEAM-04"] {
+            assert!(
+                !app_slice.contains(internal_id),
+                "{label}: #appearance-popover leaks internal id '{internal_id}'"
+            );
+        }
+        // M4 hero fold checks: max 2 CTAs, primary distinct from first stage-tab,
+        // docked CLI in .stage-topbar, .hero-lanes below .stage-shell, 3 desktop header controls.
+        if target == SiteTarget::Website {
+            let hero_btn_start = home
+                .find("<div class=\"apple-hero\">")
+                .and_then(|s| home[s..].find("<div class=\"btn-row\">").map(|o| s + o))
+                .unwrap_or_else(|| panic!("{label} missing hero .btn-row"));
+            let hero_btn_end = home[hero_btn_start..]
+                .find("</div>")
+                .unwrap_or_else(|| panic!("{label} missing end of hero .btn-row"));
+            let hero_btn_slice = &home[hero_btn_start..hero_btn_start + hero_btn_end];
+            assert!(
+                hero_btn_slice.matches("<a ").count() <= 2,
+                "{label}: hero .btn-row must render at most 2 CTAs"
+            );
+            assert!(
+                !hero_btn_slice.contains("Attack vs. Contain"),
+                "{label}: hero primary CTA must differ from first stage tab"
+            );
+            assert!(home.contains("class=\"stage-cli-cmd\">srx demo --json</code>"));
+            let stage_pos = home
+                .find("class=\"stage-shell\"")
+                .unwrap_or_else(|| panic!("{label} missing .stage-shell"));
+            let lanes_pos = home
+                .find("class=\"muted hero-lanes\"")
+                .unwrap_or_else(|| panic!("{label} missing .hero-lanes"));
+            assert!(
+                lanes_pos > stage_pos,
+                "{label}: .hero-lanes must render below .stage-shell"
+            );
+        }
+        let nav_act_start = home
+            .find("<div class=\"nav-actions\">")
+            .unwrap_or_else(|| panic!("{label} missing .nav-actions"));
+        let nav_act_end = home[nav_act_start..]
+            .find("</div></div>")
+            .unwrap_or_else(|| panic!("{label} missing end of .nav-actions"));
+        let nav_act_slice = &home[nav_act_start..nav_act_start + nav_act_end];
+        assert!(nav_act_slice.contains("class=\"mode-switch\""));
+        assert!(nav_act_slice.contains("class=\"appearance-trigger\""));
+        assert!(nav_act_slice.contains("class=\"nav-icon-btn\""));
+        assert!(!nav_act_slice.contains("class=\"pal-trigger\""));
+        assert!(!nav_act_slice.contains("class=\"cvd-toggle\""));
+        assert!(!nav_act_slice.contains("class=\"morph-trigger\""));
+        assert!(!nav_act_slice.contains("class=\"density-trigger\""));
+        let docs_html = fs::read_to_string(out.join("docs/index.html"))
+            .unwrap_or_else(|e| panic!("{label} read docs/index.html: {e}"));
+        assert!(
+            docs_html.contains("surface-dense"),
+            "{label}: /docs/ must include surface-dense class to suppress foundry-hero.jpg"
+        );
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -6322,6 +6375,12 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert!(css.contains("--srx-r-pill:999px"));
         assert!(css.contains(".hero-lanes"));
         assert!(css.contains("forced-colors:active"));
+        assert!(
+            css.contains("body.surface-dense .page-backdrop{display:none;background-image:none}")
+        );
+        assert!(
+            css.contains(":root:has(#theme-light:checked) .page-backdrop{background-image:none}")
+        );
         let _ = fs::remove_dir_all(&out);
     }
 }
