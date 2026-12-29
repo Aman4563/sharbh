@@ -200,16 +200,27 @@ pub const WORKER_ID_UI_EFFECTS_BYTES: [u8; 16] =
     0x0194_0000_0000_7000_8000_0000_0000_0007u128.to_be_bytes();
 
 /// Six-step pure-visual adaptive fidelity ladder (`F0 Plain`–`F5 Optical`), orthogonal to `WorkspaceMode`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+///
+/// The wire form is the stable `u8` discriminant (`serde_repr`). Configuration strings and
+/// `v0.0.1` legacy names (`terminal`, `embedded`, `full`) go through [`FidelityProfile::parse_str`].
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
+)]
 #[repr(u8)]
 pub enum FidelityProfile {
-    #[serde(alias = "Terminal")]
     Plain = 0,
-    #[serde(alias = "Embedded")]
     Solid = 1,
     Flat = 2,
     Balanced = 3,
-    #[serde(alias = "Full")]
     Layered = 4,
     Optical = 5,
 }
@@ -348,18 +359,27 @@ impl FidelityProfile {
 ///
 /// Controls layout spacing on the `4 px` grid without changing font sizes.
 /// Independent of `WorkspaceMode` and [`FidelityProfile`].
+///
+/// The wire form is the stable `u8` code (`serde_repr`). Configuration strings and the
+/// `spacious` alias go through [`UiDensity::parse_str`].
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
 )]
-#[serde(rename_all = "lowercase")]
 #[repr(u8)]
 pub enum UiDensity {
-    #[serde(alias = "Compact")]
     Compact = 0,
     #[default]
-    #[serde(alias = "Normal")]
     Normal = 1,
-    #[serde(alias = "Comfortable", alias = "spacious", alias = "Spacious")]
     Comfortable = 2,
 }
 
@@ -1623,7 +1643,7 @@ mod plugin_tests {
             let json = serde_json::to_string(&d);
             assert!(json.is_ok());
             if let Ok(raw) = json {
-                assert_eq!(raw, alloc::format!("\"{}\"", d.as_str()));
+                assert_eq!(raw, alloc::format!("{}", d.to_u8()));
                 let back: Result<UiDensity, _> = serde_json::from_str(&raw);
                 assert_eq!(back.ok(), Some(d));
             }
@@ -1644,26 +1664,16 @@ mod plugin_tests {
             UiDensity::parse_str("Spacious"),
             Some(UiDensity::Comfortable)
         );
+        // Wire form is the `u8` code (`serde_repr`); names stay config-only via `parse_str`.
         assert_eq!(
-            serde_json::from_str::<UiDensity>("\"spacious\"").ok(),
+            serde_json::from_str::<UiDensity>("2").ok(),
             Some(UiDensity::Comfortable)
         );
-        assert_eq!(
-            serde_json::from_str::<UiDensity>("\"Spacious\"").ok(),
-            Some(UiDensity::Comfortable)
-        );
-        assert_eq!(
-            serde_json::from_str::<UiDensity>("\"Compact\"").ok(),
-            Some(UiDensity::Compact)
-        );
-        assert_eq!(
-            serde_json::from_str::<UiDensity>("\"Normal\"").ok(),
-            Some(UiDensity::Normal)
-        );
-        assert_eq!(
-            serde_json::from_str::<UiDensity>("\"Comfortable\"").ok(),
-            Some(UiDensity::Comfortable)
-        );
+        assert!(serde_json::from_str::<UiDensity>("3").is_err());
+        assert!(serde_json::from_str::<UiDensity>("\"normal\"").is_err());
+        for d in UiDensity::ALL {
+            assert_eq!(postcard::to_allocvec(&d).ok(), Some(alloc::vec![d.to_u8()]));
+        }
 
         // Control, BiDi, and invisible format characters.
         assert_eq!(UiDensity::parse_str("normal\n"), None);
@@ -1792,18 +1802,15 @@ mod plugin_tests {
             Some(FidelityProfile::Layered)
         );
         assert_eq!(FidelityProfile::parse_str("ultra"), None);
-        assert_eq!(
-            serde_json::from_str::<FidelityProfile>("\"Terminal\"").ok(),
-            Some(FidelityProfile::Plain)
-        );
-        assert_eq!(
-            serde_json::from_str::<FidelityProfile>("\"Embedded\"").ok(),
-            Some(FidelityProfile::Solid)
-        );
-        assert_eq!(
-            serde_json::from_str::<FidelityProfile>("\"Full\"").ok(),
-            Some(FidelityProfile::Layered)
-        );
+        // Wire form is the `u8` discriminant (`serde_repr`); legacy names are config-only.
+        for p in FidelityProfile::ALL {
+            let json = serde_json::to_string(&p).unwrap_or_default();
+            assert_eq!(json, alloc::format!("{}", p.to_u8()));
+            assert_eq!(serde_json::from_str::<FidelityProfile>(&json).ok(), Some(p));
+            assert_eq!(postcard::to_allocvec(&p).ok(), Some(alloc::vec![p.to_u8()]));
+        }
+        assert!(serde_json::from_str::<FidelityProfile>("6").is_err());
+        assert!(serde_json::from_str::<FidelityProfile>("\"Terminal\"").is_err());
         assert_eq!(
             FidelityProfile::Optical.clamp_for_caps(crate::CapFlags::MORPH_FIDELITY_V1.bits()),
             FidelityProfile::Layered
