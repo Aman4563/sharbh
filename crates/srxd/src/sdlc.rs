@@ -40,7 +40,12 @@ fn validate_sdlc_field(value: &str, label: &str) -> Result<(), DaemonError> {
     if value.trim().is_empty()
         || value.trim() != value
         || value.len() > MAX_SDLC_FIELD_BYTES
-        || value.chars().any(is_invisible_or_control)
+        || value.starts_with('-')
+        || value.contains("..")
+        || value.contains('\\')
+        || value
+            .chars()
+            .any(|c| c.is_whitespace() || is_invisible_or_control(c))
     {
         return Err(DaemonError::BadRequest(format!(
             "{label} must be 1..={MAX_SDLC_FIELD_BYTES} trimmed visible bytes"
@@ -202,9 +207,14 @@ impl DaemonRuntime {
             .sdlc_state
             .lock()
             .map_err(|_| DaemonError::Store("sdlc_state mutex poisoned".to_owned()))?;
-        if !state.posted_receipts.contains(&receipt_key)
-            && state.posted_receipts.len() >= MAX_SDLC_POSTED_RECEIPTS
-        {
+        if state.posted_receipts.contains(&receipt_key) {
+            return Ok(SdlcPostAck {
+                provider: req.provider,
+                external_id: req.external_id.clone(),
+                posted: false,
+            });
+        }
+        if state.posted_receipts.len() >= MAX_SDLC_POSTED_RECEIPTS {
             return Err(DaemonError::BadRequest(format!(
                 "SDLC posted receipt capacity {MAX_SDLC_POSTED_RECEIPTS} exceeded"
             )));
@@ -233,23 +243,11 @@ impl DaemonRuntime {
             .sdlc_state
             .lock()
             .map_err(|_| DaemonError::Store("sdlc_state mutex poisoned".to_owned()))?;
-        if !state.cursors.contains_key(&key) && state.cursors.len() >= MAX_SDLC_CURSORS {
-            return Err(DaemonError::BadRequest(format!(
-                "SDLC cursor capacity {MAX_SDLC_CURSORS} exceeded"
-            )));
-        }
-        let correlation_id = state
-            .cursors
-            .get(&key)
-            .map_or_else(String::new, |existing| existing.correlation_id.clone());
-        let cursor = SdlcSyncCursor {
-            provider: req.provider,
-            external_id: req.external_id.clone(),
-            correlation_id,
-            last_event_sha256: [0u8; 32],
-            updated_ns: now_ns,
+        let Some(cursor) = state.cursors.get_mut(&key) else {
+            return Err(DaemonError::BadRequest("SDLC cursor not found".to_owned()));
         };
-        state.cursors.insert(key, cursor.clone());
-        Ok(cursor)
+        cursor.last_event_sha256 = [0u8; 32];
+        cursor.updated_ns = now_ns;
+        Ok(cursor.clone())
     }
 }

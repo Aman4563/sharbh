@@ -493,13 +493,57 @@ fn sdlc_rpc_handlers_and_prangri_telemetry_json_parity() -> TestResult {
         .is_err()
     );
 
-    // Cursor reset (0x0DE4) clears last_event_sha256.
+    // Cursor reset (0x0DE4) clears last_event_sha256 for existing cursor only.
     let reset = rt.handle_sdlc_cursor_reset(&SdlcCursorResetReq {
         provider: SdlcProviderKind::Linear,
         external_id: "LIN-42".to_owned(),
     })?;
     assert_eq!(reset.last_event_sha256, [0u8; 32]);
     assert_eq!(reset.correlation_id, "task-42");
+
+    assert!(
+        rt.handle_sdlc_cursor_reset(&SdlcCursorResetReq {
+            provider: SdlcProviderKind::Linear,
+            external_id: "LIN-MISSING".to_owned(),
+        })
+        .is_err()
+    );
+    assert_eq!(rt.handle_sdlc_connector_status(&SdlcEmptyReq {})?.len(), 1);
+
+    // Distinct receipt advances last_event_sha256; replaying stale receipt does not rewind it.
+    let adv_ack = rt.handle_sdlc_receipt_post(&SdlcReceiptPostReq {
+        provider: SdlcProviderKind::Linear,
+        external_id: "LIN-42".to_owned(),
+        receipt_cas_blake3: [0x99; 32],
+        origin_trace_id: [0x88; 16],
+        hop_count: 1,
+    })?;
+    assert!(adv_ack.posted);
+    let replay_ack = rt.handle_sdlc_receipt_post(&SdlcReceiptPostReq {
+        provider: SdlcProviderKind::Linear,
+        external_id: "LIN-42".to_owned(),
+        receipt_cas_blake3: [0x77; 32],
+        origin_trace_id: [0x88; 16],
+        hop_count: 1,
+    })?;
+    assert!(!replay_ack.posted);
+    assert_eq!(
+        rt.handle_sdlc_connector_status(&SdlcEmptyReq {})?[0].last_event_sha256,
+        [0x99; 32]
+    );
+
+    // Identifier validation rejects whitespace, leading '-', '..', and '\\'.
+    for bad in ["bad id", "-leading", "a..b", "a\\b"] {
+        assert!(
+            rt.handle_sdlc_issue_sync(&SdlcIssueSyncReq {
+                provider: SdlcProviderKind::Linear,
+                external_id: bad.to_owned(),
+                correlation_id: "task-ok".to_owned(),
+            })
+            .is_err(),
+            "expected error for external_id={bad:?}"
+        );
+    }
 
     // SocketPlane::Worker is unauthorized on every CMD_SDLC_* opcode.
     for (op, body) in [
