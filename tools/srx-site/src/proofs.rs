@@ -1189,6 +1189,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Implements SRX-ASSURE-04 memory non-amplification and sn-verify DSSE E2E (e1bd962b3), adds Orca run Resume/Complete and hardened srxd bounds across GPUI/Web/Apple/Android/srx-drive (c260dc169), ships OpenCode Wave 23 inline model picker (989313553), TUI /zed and /delta (925bfede4), and srx machine env-list/env-clear (09fd67654, cd88f576f), and hardens SACK/PQC zeroization, Vault 2/4, ADR-0034 tools Unicode, and MCP/editor/roam/cron boundaries (6a3077adf, 1213b97b5, 8439ba0c6, 102517166, a31fcaf76).",
         local_cmd: "cargo test -p srx-collab --lib",
     },
+    Act1ProofAnchor {
+        title: "Wave 23 Cyber Climb (116-Game Quartet), PBR v15 Obsidian Glass, & Tantrh Naming",
+        commit_ref: "bc608ca05",
+        anchor_rel: "tools/srx-site/Cargo.toml",
+        boundary: "Ships Wave 23 Cyber Climb and Kata 29 completing 116-game and 116-kata quartet parity (bc608ca05), upgrades flagship rendering to PBR v15 nocturnal obsidian glass TRON look-dev (e26424f8f), and replaces remaining public Trika references in srx-site with Tantrh (89f09fed8).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "RFC-A Wave A1-3a srxd Proof RPCs, Freeze Lane, WIP Gate, CAS GC, & Hardening",
+        commit_ref: "fea662261",
+        anchor_rel: "crates/srx-proto/src/lib.rs",
+        boundary: "Implements RFC-A Wave A1-3a srxd proof RPCs, freeze lane, WIP gate, and CAS GC (fea662261), caps export receipt TTL at 7 days and blocks C1/nF/VS scrubber evasion (29946981c), guards proximity enqueue change_id against flag injection (2a82c264f), adds live multi-process relay hot-reload E2E (d42eba7af), and updates the Poracode dossier (764d77bb9).",
+        local_cmd: "cargo test -p srx-proto --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 6I srx-llm Live Failover, Phase 4 Pure-Canvas, & Orca Guard Controls",
+        commit_ref: "98ba28a42",
+        anchor_rel: "crates/srx-llm/src/lib.rs",
+        boundary: "Wires Wave 6I srx-llm live pre-first-byte failover, honest mid-stream spend settlement, and QuotaTracker GCRA limits (98ba28a42), ships Phase 4 pure-canvas CSS reveal, mobile scroll-collapse, and TV tiles (97a6a3d73), and guards srxd worker_done, worktree_remove, and task_deps with Android and GPUI Orca controls (4b0d15bf3).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "464 Verified Research Papers (252 Peer-Reviewed, 584 Claims) & Domain Floors",
+        commit_ref: "4d2903349",
+        anchor_rel: "research/catalog.yaml",
+        boundary: "Admits 12 peer-reviewed T1 validate DOIs reaching 464 verified research papers, 252 peer-reviewed entries, and 584 claims across 12 domains (4d2903349) and raises strict per-domain floors to >=35 papers, >=20 peer-reviewed, >=21 recent, and >=7 validate (a419a5fa5).",
+        local_cmd: "cargo xtask research check",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1235,7 +1263,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 168);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 172);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1443,6 +1471,14 @@ mod tests {
             "thoughtsTokenCount",
             "SRX-ASSURE-04",
             "OpenCode Wave 23",
+            "Cyber Climb",
+            "PBR v15",
+            "RFC-A Wave A1-3a",
+            "Wave 6I",
+            "QuotaTracker GCRA",
+            "464",
+            "252",
+            "worker_done",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
