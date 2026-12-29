@@ -259,6 +259,25 @@ pub enum MachineAction {
         ttl_secs: Option<u64>,
         #[arg(long, default_value = "airgap")]
         egress: String,
+        /// Optional state directory for persisting redacted `0600` FF-003 forward leases.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List persisted redacted FF-003 forward leases via srx-remote.
+    ForwardList {
+        #[arg(long)]
+        state_dir: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Revoke a persisted FF-003 forward lease by UUID hex or FQDN via srx-remote.
+    ForwardRevoke {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        state_dir: PathBuf,
         #[arg(long)]
         json: bool,
     },
@@ -1297,6 +1316,26 @@ fn build_machine_env_sync_args(
     Ok(out)
 }
 
+fn validate_state_dir_arg(dir: &std::path::Path) -> Result<String, String> {
+    if dir
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("invalid --state-dir: parent traversal '..' is forbidden".to_owned());
+    }
+    let dir_str = dir
+        .to_str()
+        .ok_or_else(|| "invalid --state-dir: path must be valid UTF-8".to_owned())?;
+    if dir_str.trim().is_empty()
+        || dir_str != dir_str.trim()
+        || dir_str.starts_with('-')
+        || dir_str.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("invalid --state-dir path".to_owned());
+    }
+    Ok(dir_str.to_owned())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_machine_forward_check_args(
     host_id: &str,
@@ -1307,6 +1346,7 @@ fn build_machine_forward_check_args(
     port: u16,
     ttl_secs: Option<u64>,
     egress: &str,
+    state_dir: Option<&std::path::Path>,
     json: bool,
 ) -> Result<Vec<String>, String> {
     if host_id.trim().is_empty() || zone.trim().is_empty() {
@@ -1338,6 +1378,50 @@ fn build_machine_forward_check_args(
         out.push("--ttl-secs".to_owned());
         out.push(ttl.to_string());
     }
+    if let Some(dir) = state_dir {
+        out.push("--state-dir".to_owned());
+        out.push(validate_state_dir_arg(dir)?);
+    }
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+fn build_machine_forward_list_args(
+    state_dir: &std::path::Path,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    let mut out = vec![
+        "forward-list".to_owned(),
+        "--state-dir".to_owned(),
+        validate_state_dir_arg(state_dir)?,
+    ];
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+fn build_machine_forward_revoke_args(
+    id: &str,
+    state_dir: &std::path::Path,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    if id.trim().is_empty()
+        || id != id.trim()
+        || id.starts_with('-')
+        || id.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("invalid --id value".to_owned());
+    }
+    let mut out = vec![
+        "forward-revoke".to_owned(),
+        "--id".to_owned(),
+        id.to_owned(),
+        "--state-dir".to_owned(),
+        validate_state_dir_arg(state_dir)?,
+    ];
     if json {
         out.push("--json".to_owned());
     }
@@ -1453,6 +1537,7 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
             port,
             ttl_secs,
             egress,
+            state_dir,
             json,
         } => {
             let args = build_machine_forward_check_args(
@@ -1464,8 +1549,21 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
                 port,
                 ttl_secs,
                 &egress,
+                state_dir.as_deref(),
                 json,
             )?;
+            run_remote_helper(&args)?;
+        }
+        MachineAction::ForwardList { state_dir, json } => {
+            let args = build_machine_forward_list_args(&state_dir, json)?;
+            run_remote_helper(&args)?;
+        }
+        MachineAction::ForwardRevoke {
+            id,
+            state_dir,
+            json,
+        } => {
+            let args = build_machine_forward_revoke_args(&id, &state_dir, json)?;
             run_remote_helper(&args)?;
         }
     }
@@ -2759,11 +2857,13 @@ mod tests {
             8080,
             Some(600),
             "lan",
+            Some(std::path::Path::new("/tmp/srx-fwd-state")),
             true,
         )
         .unwrap_or_else(|e| panic!("fwd args: {e}"));
         assert_eq!(fwd_args[0], "forward-check");
         assert!(fwd_args.contains(&"--egress".to_owned()));
+        assert!(fwd_args.contains(&"--state-dir".to_owned()));
         assert!(
             super::build_machine_forward_check_args(
                 "devbox-1",
@@ -2774,6 +2874,41 @@ mod tests {
                 8080,
                 None,
                 "public",
+                None,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_forward_check_args(
+                "devbox-1",
+                "preview.example.com",
+                "*.preview.example.com",
+                &"ab".repeat(32),
+                4_000_000_000_000_000_000,
+                8080,
+                None,
+                "lan",
+                Some(std::path::Path::new("/tmp/bad/../dir")),
+                false,
+            )
+            .is_err()
+        );
+        let list_args =
+            super::build_machine_forward_list_args(std::path::Path::new("/tmp/srx-fwd"), true)
+                .unwrap_or_else(|e| panic!("list args: {e}"));
+        assert_eq!(list_args[0], "forward-list");
+        let revoke_args = super::build_machine_forward_revoke_args(
+            "0123456789abcdef0123456789abcdef",
+            std::path::Path::new("/tmp/srx-fwd"),
+            true,
+        )
+        .unwrap_or_else(|e| panic!("revoke args: {e}"));
+        assert_eq!(revoke_args[0], "forward-revoke");
+        assert!(
+            super::build_machine_forward_revoke_args(
+                "--bad",
+                std::path::Path::new("/tmp/srx-fwd"),
                 false,
             )
             .is_err()

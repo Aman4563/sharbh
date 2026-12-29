@@ -216,6 +216,115 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
         "expected https://f- origin prefix, got: {fwd_json}"
     );
 
+    // Live cross-binary FF-003 lease lifecycle:
+    // forward-check --state-dir -> relay preview-check -> forward-list -> forward-revoke -> forward-list
+    let fwd_state = temp_dir("fwd-state")?;
+    let fwd_state_str = fwd_state.to_string_lossy().into_owned();
+    let issued = run_srx(&[
+        "machine",
+        "forward-check",
+        "--host-id",
+        "devbox-1",
+        "--zone",
+        "preview.example.com",
+        "--cert-san",
+        "*.preview.example.com",
+        "--cert-sha256",
+        &sha_hex,
+        "--cert-not-after-ns",
+        &cert_not_after,
+        "--port",
+        "8080",
+        "--egress",
+        "lan",
+        "--state-dir",
+        &fwd_state_str,
+        "--json",
+    ])?;
+    assert!(
+        issued.status.success(),
+        "forward-check --state-dir failed: {}",
+        String::from_utf8_lossy(&issued.stderr)
+    );
+    let ij: Value = serde_json::from_slice(&issued.stdout)?;
+    assert_eq!(ij["persisted"].as_bool(), Some(true));
+    assert_eq!(ij["active_count"].as_u64(), Some(1));
+    let uuid_hex = ij["forward_uuid_hex"]
+        .as_str()
+        .ok_or("missing forward_uuid_hex")?;
+    let fqdn = ij["fqdn"].as_str().ok_or("missing fqdn")?;
+    let disk_state = std::fs::read_to_string(fwd_state.join("ff003-forwards.json"))?;
+    assert!(
+        !disk_state.contains("cookie_token_hex"),
+        "persisted ff003-forwards.json leaked raw cookie_token_hex!"
+    );
+
+    if find_sibling_bin("srx-relay").is_some() {
+        let route_arg = format!("{fqdn}=127.0.0.1:8080");
+        let relay_ok = run_srx(&[
+            "relay",
+            "preview-check",
+            "--zone",
+            "preview.example.com",
+            "--route",
+            &route_arg,
+        ])?;
+        assert!(
+            relay_ok.status.success(),
+            "srx relay preview-check rejected FQDN issued by srx-remote: {}",
+            String::from_utf8_lossy(&relay_ok.stderr)
+        );
+    }
+
+    let list1 = run_srx(&[
+        "machine",
+        "forward-list",
+        "--state-dir",
+        &fwd_state_str,
+        "--json",
+    ])?;
+    assert!(
+        list1.status.success(),
+        "forward-list 1 failed: {}",
+        String::from_utf8_lossy(&list1.stderr)
+    );
+    let lj1: Value = serde_json::from_slice(&list1.stdout)?;
+    assert_eq!(lj1["active_count"].as_u64(), Some(1));
+
+    let rev = run_srx(&[
+        "machine",
+        "forward-revoke",
+        "--state-dir",
+        &fwd_state_str,
+        "--id",
+        uuid_hex,
+        "--json",
+    ])?;
+    assert!(
+        rev.status.success(),
+        "forward-revoke failed: {}",
+        String::from_utf8_lossy(&rev.stderr)
+    );
+    let rj: Value = serde_json::from_slice(&rev.stdout)?;
+    assert_eq!(rj["revoked"].as_bool(), Some(true));
+    assert_eq!(rj["remaining_count"].as_u64(), Some(0));
+
+    let list2 = run_srx(&[
+        "machine",
+        "forward-list",
+        "--state-dir",
+        &fwd_state_str,
+        "--json",
+    ])?;
+    let _ = std::fs::remove_dir_all(&fwd_state);
+    assert!(
+        list2.status.success(),
+        "forward-list 2 failed: {}",
+        String::from_utf8_lossy(&list2.stderr)
+    );
+    let lj2: Value = serde_json::from_slice(&list2.stdout)?;
+    assert_eq!(lj2["active_count"].as_u64(), Some(0));
+
     let env_ok = run_srx(&[
         "machine",
         "env-sync",
