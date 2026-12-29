@@ -1052,6 +1052,8 @@ pub struct TuiApp {
     pub thinking_level: String,
     pub aux_tab_index: usize,
     pub zen_mode: bool,
+    pub minimal_shell: srx_kit::MinimalShellState,
+    pub status_bar_peek_open: bool,
     pub pending_question: Option<crate::antigravity::PendingQuestionState>,
     pub last_learn_draft: Option<srx_proto::LearnDraftResp>,
     pub sessions: Vec<String>,
@@ -1327,6 +1329,8 @@ impl TuiApp {
             thinking_level: "high".to_owned(),
             aux_tab_index: 0,
             zen_mode: false,
+            minimal_shell: srx_kit::MinimalShellState::new(),
+            status_bar_peek_open: false,
             pending_question: None,
             last_learn_draft: None,
             sessions: vec!["session-main (PairXp)".to_owned()],
@@ -1435,6 +1439,55 @@ impl TuiApp {
             self.requested_density = density;
             self.density_source = srx_kit::DensitySource::UserGlobal;
         }
+        if let Some(posture) = cfg.chrome_posture {
+            self.set_chrome_posture(posture);
+        }
+    }
+
+    /// Computes active `Zone-0` pin reason flags that pierce `Canvas` unconditionally (`design/minimal.md`).
+    #[must_use]
+    pub fn active_zone0_pin_reasons(&self) -> u8 {
+        let mut bits = 0u8;
+        if self.has_pending_approval() || self.pending_device_approvals > 0 {
+            bits |= srx_kit::Zone0PinReason::SafetyCapsulePending.bit();
+        }
+        if self.cli_sandbox_override {
+            bits |= srx_kit::Zone0PinReason::BestEffortConfinement.bit();
+        }
+        if self.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal {
+            bits |= srx_kit::Zone0PinReason::CloudEgressActive.bit();
+        }
+        bits
+    }
+
+    /// Resolves the effective pure-canvas chrome policy for this TUI viewport.
+    #[must_use]
+    pub fn resolved_chrome_policy(&self) -> srx_kit::ResolvedChromePolicy {
+        srx_kit::resolve_chrome_policy(srx_kit::ChromePolicyInput {
+            surface: srx_kit::ChromePolicySurface::Tui,
+            requested_posture: Some(self.minimal_shell.posture),
+            from_repo_config: false,
+            pin_reasons: self.active_zone0_pin_reasons(),
+            auto_hc: self.theme_ref.is_high_contrast()
+                || self.output_cap == OutputCapability::NoColor,
+            reduced_motion: true,
+            accesskit_active: false,
+            tabs_auto_hide: None,
+            status_bar_auto_hide: None,
+        })
+    }
+
+    /// Updates the resting [`srx_kit::ChromePosture`] and clears transient peek state on `Canvas`.
+    pub fn set_chrome_posture(&mut self, posture: srx_kit::ChromePosture) {
+        self.minimal_shell.set_posture(posture);
+        if matches!(posture, srx_kit::ChromePosture::Canvas) {
+            self.status_bar_peek_open = false;
+        }
+    }
+
+    /// Toggles the ephemeral 1-row bottom status/hint bar peek (`Alt+S`).
+    pub fn toggle_status_bar_peek(&mut self) {
+        self.status_bar_peek_open = !self.status_bar_peek_open;
     }
 
     /// Sets the requested orthogonal [`srx_kit::UiDensity`] preset.

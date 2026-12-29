@@ -538,8 +538,10 @@ fn render_composer_box(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             }
         })
         .collect();
-    let inner_w = usize::from(area.width.saturating_sub(2)).max(1);
-    let inner_h = usize::from(area.height.saturating_sub(2)).max(1);
+    let hide_borders = app.layout_mode == LayoutMode::Minimal
+        && app.resolved_chrome_policy().mask.hide_outer_borders;
+    let inner_w = usize::from(area.width.saturating_sub(if hide_borders { 0 } else { 2 })).max(1);
+    let inner_h = usize::from(area.height.saturating_sub(if hide_borders { 0 } else { 2 })).max(1);
     let wrapped_rows: usize = lines
         .iter()
         .map(|l| {
@@ -548,16 +550,24 @@ fn render_composer_box(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         })
         .sum();
     let scroll_y = u16::try_from(wrapped_rows.saturating_sub(inner_h)).unwrap_or(u16::MAX);
-    let block = Block::default()
-        .title(title)
-        .title_bottom(Line::from(Span::styled(bottom_hint, hint_style)))
-        .borders(Borders::ALL)
-        .border_type(tui_border_type_for_morph(
-            app.morph_slider.active_profile,
-            true,
-            app.output_cap == OutputCapability::NoColor,
-        ))
-        .border_style(border_style);
+    let block = if hide_borders {
+        let mut b = Block::default().borders(Borders::NONE);
+        if app.status_bar_peek_open {
+            b = b.title_bottom(Line::from(Span::styled(bottom_hint, hint_style)));
+        }
+        b
+    } else {
+        Block::default()
+            .title(title)
+            .title_bottom(Line::from(Span::styled(bottom_hint, hint_style)))
+            .borders(Borders::ALL)
+            .border_type(tui_border_type_for_morph(
+                app.morph_slider.active_profile,
+                true,
+                app.output_cap == OutputCapability::NoColor,
+            ))
+            .border_style(border_style)
+    };
     frame.render_widget(
         Paragraph::new(lines)
             .block(block)
@@ -568,6 +578,24 @@ fn render_composer_box(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 }
 
 fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let policy = app.resolved_chrome_policy();
+    let has_zone0_header = app.has_pending_approval()
+        || app.pending_device_approvals > 0
+        || app.cli_sandbox_override
+        || app.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
+        || (app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
+            && app.proximity_view.is_active_posture_valid())
+        || app
+            .optical_frontier
+            .as_ref()
+            .is_some_and(|f| f.validate().is_ok())
+        || app.mesh_banner.badge_label().is_some()
+        || app.identity_view.badge_label().is_some()
+        || app.blob_view.badge_label().is_some();
+    let show_header = has_zone0_header || !policy.mask.hide_top_bar || app.status_bar_peek_open;
+    let show_hint_bar =
+        !policy.mask.hide_status_bar || app.status_bar_peek_open || app.leader_hud.active;
+
     let spacing = effective_density_for_tui_layout(
         app.requested_density,
         area.width,
@@ -581,32 +609,34 @@ fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),
+            Constraint::Length(u16::from(show_header)),
             Constraint::Length(clamp_h),
             Constraint::Min(4),
             Constraint::Length(composer_h),
-            Constraint::Length(1),
+            Constraint::Length(u16::from(show_hint_bar)),
         ])
         .split(area);
 
-    let full = format!(
-        "Sharbh | {} | Theme: {} | /ide for 5-pane",
-        app.active_pane.title(),
-        theme_header_label(app),
-    );
-    let compact = format!(
-        "Sharbh | {} | {}",
-        app.active_pane.title(),
-        theme_header_label(app),
-    );
-    let header_line = build_header_line(
-        app,
-        usize::from(outer[0].width),
-        true,
-        vec![full, compact, "Sharbh".to_owned()],
-        false,
-    );
-    frame.render_widget(Paragraph::new(header_line), outer[0]);
+    if show_header {
+        let full = format!(
+            "Sharbh | {} | Theme: {} | /ide for 5-pane",
+            app.active_pane.title(),
+            theme_header_label(app),
+        );
+        let compact = format!(
+            "Sharbh | {} | {}",
+            app.active_pane.title(),
+            theme_header_label(app),
+        );
+        let header_line = build_header_line(
+            app,
+            usize::from(outer[0].width),
+            true,
+            vec![full, compact, "Sharbh".to_owned()],
+            false,
+        );
+        frame.render_widget(Paragraph::new(header_line), outer[0]);
+    }
 
     if let Some(notice) = clamp_notice {
         render_clamp_notice(frame, outer[1], app, &notice);
@@ -644,7 +674,9 @@ fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 
     let composer_col = centered_column(outer[3], max_col);
     render_composer_box(frame, composer_col, app);
-    render_hint_bar(frame, outer[4], app);
+    if show_hint_bar {
+        render_hint_bar(frame, outer[4], app);
+    }
 }
 
 fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
@@ -708,6 +740,10 @@ fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 }
 
 fn pane_block(pane: TuiPane, app: &TuiApp) -> Block<'static> {
+    let policy = app.resolved_chrome_policy();
+    if app.layout_mode == LayoutMode::Minimal && policy.mask.hide_outer_borders {
+        return Block::default().borders(Borders::NONE);
+    }
     let spec = app.active_palette();
     let spec = &spec;
     let style = if pane == app.active_pane {
@@ -1338,7 +1374,6 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
     let ed = &app.editor;
     let dirty_mark = if ed.dirty { "*" } else { "" };
     let macro_badge = if ed.macro_recording { " [REC]" } else { "" };
-    let df_badge = if ed.distraction_free { " [DF]" } else { "" };
     let keymap_badge = match ed.keymap_preset {
         srx_kit::KeymapPreset::Cua => " [CUA]",
         srx_kit::KeymapPreset::Sublime => " [Sublime]",
@@ -1363,7 +1398,7 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
     let bookmarked = ed.bookmarked_lines();
     let bookmarks = bookmarked.len();
     let header = format!(
-        "{}{dirty_mark}{macro_badge}{df_badge}{keymap_badge}{large_badge}{ruler_badge} | cursors={cursors} bookmarks={bookmarks} | {}",
+        "{}{dirty_mark}{macro_badge}{keymap_badge}{large_badge}{ruler_badge} | cursors={cursors} bookmarks={bookmarks} | {}",
         app.scrub_text(&ed.rel_path),
         app.scrub_text(&ed.status_message)
     );

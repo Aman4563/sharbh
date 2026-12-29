@@ -444,6 +444,13 @@ pub fn handle_key_event(
         handle_approval_modal_key(app, key, bridge);
         return TuiLoopAction::Continue;
     }
+    if matches!(key.code, KeyCode::Char('s' | 'S'))
+        && key.modifiers.contains(KeyModifiers::ALT)
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+    {
+        app.toggle_status_bar_peek();
+        return TuiLoopAction::Continue;
+    }
     if app.report_modal.is_some() {
         handle_report_modal_key(app, key);
         return TuiLoopAction::Continue;
@@ -1247,6 +1254,10 @@ pub fn handle_key_event(
             }
         }
         (KeyCode::Esc, _) => {
+            if app.status_bar_peek_open && app.live_chat.is_none() {
+                app.status_bar_peek_open = false;
+                return TuiLoopAction::Continue;
+            }
             if app.live_chat.is_some() {
                 if let Some(b) = bridge
                     && let Some(sid) = app

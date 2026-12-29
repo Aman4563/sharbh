@@ -73,7 +73,17 @@ fn minimal_chat_boot_is_centered_non_monochrome_and_opts_into_full() {
     assert!(!screen.contains("DAG Plan"));
     assert!(!screen.contains("Diff Review"));
     assert!(!screen.contains("MCP App"));
-    assert!(screen.contains("[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help"));
+    assert!(
+        !screen.contains("[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help"),
+        "hint bar must hide at rest under Canvas default:\n{screen}"
+    );
+    app.toggle_status_bar_peek();
+    let peek_screen = buffer_text(&render_to_term(&app, 120, 40));
+    assert!(
+        peek_screen.contains("[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help"),
+        "hint bar must appear during Alt+S status-bar peek:\n{peek_screen}"
+    );
+    app.toggle_status_bar_peek();
 
     // Verify centered column leaves blank margin on wide 120x40 viewport.
     let buf = term.backend().buffer();
@@ -264,6 +274,7 @@ fn border_types_are_plain_or_rounded_only_never_double() {
     }
 
     let mut app = TuiApp::new();
+    app.set_chrome_posture(srx_kit::ChromePosture::Pinned);
     app.morph_slider.active_profile = FidelityProfile::Optical;
     let screen = buffer_text(&render_to_term(&app, 100, 30));
     assert!(screen.contains('╭'));
@@ -387,7 +398,9 @@ fn ctrl_j_newline_fallback_and_kkp_footer_hint() {
     let ctx = PathRedactionContext::default();
     app.kkp_enabled = false;
     assert_eq!(composer_newline_hint(false), "Ctrl+J: Newline");
+    app.toggle_status_bar_peek();
     assert!(buffer_text(&render_to_term(&app, 100, 30)).contains("Ctrl+J: Newline"));
+    app.toggle_status_bar_peek();
 
     handle_key_event(
         &mut app,
@@ -414,6 +427,7 @@ fn ctrl_j_newline_fallback_and_kkp_footer_hint() {
 
     app.kkp_enabled = true;
     assert_eq!(composer_newline_hint(true), "Shift+Enter/Ctrl+J: Newline");
+    app.toggle_status_bar_peek();
     assert!(buffer_text(&render_to_term(&app, 100, 30)).contains("Shift+Enter/Ctrl+J: Newline"));
 }
 

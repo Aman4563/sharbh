@@ -4740,6 +4740,24 @@ fn cmd_daemon(action: DaemonAction) -> Result<(), String> {
     }
 }
 
+fn resolve_cli_chrome_posture(
+    defaults_only: bool,
+    user_path: Option<&Path>,
+) -> (srx_kit::ChromePosture, &'static str) {
+    if !defaults_only
+        && let Some(path) = user_path
+        && let Some(raw) = read_capped_utf8(path, 65_536)
+        && let Some(posture) =
+            srx_kit::read_user_global_surface_config_from_text(&raw).chrome_posture
+    {
+        return (posture, "user_global");
+    }
+    (
+        srx_kit::CANONICAL_SURFACE_DEFAULTS.chrome_posture,
+        "default",
+    )
+}
+
 fn cmd_config(action: ConfigAction, theme_ctx: &CliThemeContext) -> Result<(), String> {
     match action {
         ConfigAction::Show {
@@ -4751,9 +4769,10 @@ fn cmd_config(action: ConfigAction, theme_ctx: &CliThemeContext) -> Result<(), S
             let mut resolved = DefaultConfigResolver
                 .resolve(None, None, None, None, false)
                 .map_err(|e| e.to_string())?;
+            let resolved_cfg_path = config.or_else(user_config_path);
             if !defaults
-                && let Some(path) = config.or_else(user_config_path)
-                && let Some(raw) = read_capped_utf8(&path, 256 * 1024)
+                && let Some(path) = resolved_cfg_path.as_deref()
+                && let Some(raw) = read_capped_utf8(path, 256 * 1024)
                 && let Ok(Some(user_egress)) = srx_kernel::read_network_egress_tier_from_toml(&raw)
             {
                 resolved.egress = user_egress;
@@ -4767,6 +4786,9 @@ fn cmd_config(action: ConfigAction, theme_ctx: &CliThemeContext) -> Result<(), S
                 println!("autonomy: {:?}", resolved.autonomy);
                 println!("sandbox:  {:?}", resolved.sandbox);
                 println!("egress:   {:?}", resolved.egress);
+                let (posture, posture_src) =
+                    resolve_cli_chrome_posture(defaults, resolved_cfg_path.as_deref());
+                println!("chrome_posture: {} ({posture_src})", posture.as_str());
                 println!("theme:    {}", theme_ctx.resolved_ref.theme_ref.slug());
                 println!("cvd_safe: {}", theme_ctx.resolved_ref.cvd_safe);
                 println!("output:   {:?}", theme_ctx.output_cap);
@@ -8160,5 +8182,49 @@ mod llm_pool_cli_tests {
             );
         }
         assert!(!contains_control_or_bidi("session-123_ok"));
+    }
+
+    #[test]
+    fn cli_chrome_posture_defaults_and_safety_capsule_ascii_nocolor() {
+        assert_eq!(
+            super::resolve_cli_chrome_posture(true, None),
+            (srx_kit::ChromePosture::Canvas, "default")
+        );
+        let dir = std::env::temp_dir().join(format!("srx-cli-posture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let cfg_path = dir.join("config.toml");
+        std::fs::write(&cfg_path, "[surface]\nchrome_posture = \"quiet\"\n")
+            .unwrap_or_else(|e| panic!("write cfg: {e}"));
+        assert_eq!(
+            super::resolve_cli_chrome_posture(false, Some(&cfg_path)),
+            (srx_kit::ChromePosture::Quiet, "user_global")
+        );
+        assert_eq!(
+            super::resolve_cli_chrome_posture(true, Some(&cfg_path)),
+            (srx_kit::ChromePosture::Canvas, "default")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // INV-SURF-02: repo-sourced posture override is rejected back to Canvas.
+        let rejected = srx_kit::resolve_chrome_policy(srx_kit::ChromePolicyInput {
+            surface: srx_kit::ChromePolicySurface::Cli,
+            requested_posture: Some(srx_kit::ChromePosture::Pinned),
+            from_repo_config: true,
+            ..Default::default()
+        });
+        assert!(rejected.repo_override_rejected);
+        assert_eq!(rejected.effective_posture, srx_kit::ChromePosture::Canvas);
+
+        // NoColor safety capsule renders bracketed ASCII marker without ANSI escapes.
+        let line = super::format_safety_capsule_line(
+            "BLOCKED",
+            "[x]",
+            "requires approval",
+            srx_icons::theme::AnsiColor::Reset,
+            srx_icons::theme::OutputCapability::NoColor,
+        );
+        assert!(line.contains("BLOCKED") && line.contains("requires approval"));
+        assert!(!line.contains('\x1b'));
     }
 }
