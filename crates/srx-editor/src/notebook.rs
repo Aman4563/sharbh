@@ -143,7 +143,9 @@ impl NotebookDocument {
             let id = cell
                 .get("id")
                 .and_then(Value::as_str)
-                .map_or_else(|| format!("cell-{idx}"), sanitize_cell_id);
+                .map(sanitize_cell_id)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| format!("cell-{idx}"));
             let kind = match cell
                 .get("cell_type")
                 .and_then(Value::as_str)
@@ -200,6 +202,7 @@ impl NotebookDocument {
             return Err(NotebookError::TrustIssuerEmpty);
         }
         if grant.granted_by.len() > MAX_GRANT_ISSUER_BYTES
+            || grant.granted_by.trim() != grant.granted_by
             || grant
                 .granted_by
                 .chars()
@@ -264,15 +267,53 @@ fn sanitize_output(out: &Value) -> Option<SanitizedCellOutput> {
         text.truncate(end);
     }
     Some(SanitizedCellOutput {
-        mime: if html_stripped {
-            "text/plain".to_owned()
-        } else {
-            mime
-        },
+        mime: sanitize_output_mime(&mime, html_stripped),
         text,
         html_stripped,
         ansi_stripped,
     })
+}
+
+fn sanitize_output_mime(raw: &str, html_stripped: bool) -> String {
+    if html_stripped {
+        return "text/plain".to_owned();
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || is_unsafe_invisible_or_bidi(c))
+    {
+        return "text/plain".to_owned();
+    }
+    let base = trimmed
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(
+        base.as_str(),
+        "text/html"
+            | "application/xhtml+xml"
+            | "image/svg+xml"
+            | "text/xml"
+            | "application/xml"
+            | "application/javascript"
+            | "text/javascript"
+            | "application/ecmascript"
+            | "text/ecmascript"
+            | "application/x-javascript"
+            | "application/vnd.jupyter.widget-view+json"
+            | "application/vnd.jupyter.widget-state+json"
+    ) || base.ends_with("+xml")
+        || base.ends_with("+html")
+        || base.contains("script")
+    {
+        return "text/plain".to_owned();
+    }
+    trimmed.to_owned()
 }
 
 fn is_valid_kernel_name(name: &str) -> bool {
@@ -297,7 +338,7 @@ fn sanitize_cell_id(raw: &str) -> String {
         }
         out.push(ch);
     }
-    out
+    out.trim().to_owned()
 }
 
 fn skip_until_st(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, allow_bel: bool) {
@@ -363,6 +404,10 @@ fn strip_ansi_escapes(input: &str) -> (String, bool) {
             stripped = true;
             continue;
         }
+        if ch.is_control() && !matches!(ch, '\n' | '\r' | '\t') {
+            stripped = true;
+            continue;
+        }
         out.push(ch);
     }
     (out, stripped)
@@ -373,4 +418,63 @@ fn strip_html_and_schemes(input: &str) -> (String, bool) {
     let cleaned = neutralize_unsafe_links(&no_html);
     let stripped = html_count > 0 || cleaned != no_html;
     (cleaned, stripped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notebook_strips_c0_controls_and_downgrades_active_mimes() {
+        let raw = r#"{
+            "nbformat": 4,
+            "metadata": {"kernelspec": {"name": "python3"}},
+            "cells": [{
+                "id": "\u202E\u0007   ",
+                "cell_type": "code",
+                "source": "print(1)",
+                "outputs": [
+                    {"text": "a\u0000b\u0007c\u0008d\u007f\n\t\r"},
+                    {"data": {"application/javascript": "alert(1)"}},
+                    {"data": {"image/svg+xml": "plain-no-tag"}},
+                    {"data": {"text/html": "plain text without tags"}},
+                    {"data": {"text/plain\u0007": "safe"}}
+                ]
+            }]
+        }"#;
+        let doc = match NotebookDocument::parse_ipynb(raw) {
+            Ok(d) => d,
+            Err(err) => panic!("parse failed: {err}"),
+        };
+        assert_eq!(doc.cells[0].id, "cell-0");
+        assert_eq!(doc.cells[0].outputs[0].text, "abcd\n\t\r");
+        assert!(doc.cells[0].outputs[0].ansi_stripped);
+        assert_eq!(doc.cells[0].outputs[1].mime, "text/plain");
+        assert_eq!(doc.cells[0].outputs[2].mime, "text/plain");
+        assert_eq!(doc.cells[0].outputs[3].mime, "text/plain");
+        assert_eq!(doc.cells[0].outputs[4].mime, "text/plain");
+    }
+
+    #[test]
+    fn notebook_rejects_untrimmed_grant_issuer() {
+        let raw = r#"{
+            "nbformat": 4,
+            "metadata": {"kernelspec": {"name": "python3"}},
+            "cells": []
+        }"#;
+        let doc = match NotebookDocument::parse_ipynb(raw) {
+            Ok(d) => d,
+            Err(err) => panic!("parse failed: {err}"),
+        };
+        let grant = NotebookTrustGrant {
+            notebook_blake3: doc.content_blake3,
+            granted_by: " alice ".to_owned(),
+            issued_at_ns: 10,
+            expires_at_ns: 100,
+        };
+        assert!(matches!(
+            doc.authorize_kernel_spawn(Some(&grant), 20),
+            Err(NotebookError::InvalidFormat { .. })
+        ));
+    }
 }

@@ -507,8 +507,23 @@ fn strip_raw_html_stateful(
     (out, stripped, active_tag)
 }
 
-fn decode_numeric_entity(bytes: &[u8]) -> Option<(char, usize)> {
-    if bytes.len() < 4 || bytes[0] != b'&' || bytes[1] != b'#' {
+fn decode_html_entity(bytes: &[u8]) -> Option<(char, usize)> {
+    if bytes.is_empty() || bytes[0] != b'&' {
+        return None;
+    }
+    if bytes.len() >= 5 && bytes[1..].starts_with(b"tab;") {
+        return Some(('\t', 5));
+    }
+    if bytes.len() >= 6 && bytes[1..].starts_with(b"nbsp;") {
+        return Some((' ', 6));
+    }
+    if bytes.len() >= 7 && bytes[1..].starts_with(b"colon;") {
+        return Some((':', 7));
+    }
+    if bytes.len() >= 9 && bytes[1..].starts_with(b"newline;") {
+        return Some(('\n', 9));
+    }
+    if bytes.len() < 3 || bytes[1] != b'#' {
         return None;
     }
     let (is_hex, start) = if bytes[2] == b'x' || bytes[2] == b'X' {
@@ -517,36 +532,71 @@ fn decode_numeric_entity(bytes: &[u8]) -> Option<(char, usize)> {
         (false, 2)
     };
     let mut end = start;
-    while end < bytes.len() && end - start < 8 && bytes[end] != b';' {
+    let mut val: u32 = 0;
+    while end < bytes.len() {
+        let digit = if is_hex {
+            match bytes[end] {
+                b'0'..=b'9' => u32::from(bytes[end] - b'0'),
+                b'a'..=b'f' => u32::from(bytes[end] - b'a') + 10,
+                b'A'..=b'F' => u32::from(bytes[end] - b'A') + 10,
+                _ => break,
+            }
+        } else if bytes[end].is_ascii_digit() {
+            u32::from(bytes[end] - b'0')
+        } else {
+            break;
+        };
+        let radix = if is_hex { 16u32 } else { 10u32 };
+        val = val
+            .saturating_mul(radix)
+            .saturating_add(digit)
+            .min(0x11_0000);
         end += 1;
     }
-    if end == start || end >= bytes.len() || bytes[end] != b';' {
+    if end == start {
         return None;
     }
-    let digits = std::str::from_utf8(&bytes[start..end]).ok()?;
-    let radix = if is_hex { 16 } else { 10 };
-    let val = u32::from_str_radix(digits, radix).ok()?;
+    let consumed = if end < bytes.len() && bytes[end] == b';' {
+        end + 1
+    } else {
+        end
+    };
     let ch = char::from_u32(val)?;
-    Some((ch.to_ascii_lowercase(), end + 1))
+    Some((ch.to_ascii_lowercase(), consumed))
 }
 
 fn match_obfuscated_scheme(rest_lower: &str) -> Option<usize> {
     let bytes = rest_lower.as_bytes();
+    let mut start_bi = 0usize;
+    while start_bi < bytes.len() {
+        if let Some((decoded, consumed)) = decode_html_entity(&bytes[start_bi..])
+            && (decoded.is_ascii_whitespace()
+                || decoded.is_control()
+                || is_unsafe_invisible_or_bidi(decoded))
+        {
+            start_bi += consumed;
+            continue;
+        }
+        break;
+    }
+    if start_bi >= bytes.len() {
+        return None;
+    }
     for scheme in BLOCKED_SCHEMES {
         let sbytes = scheme.as_bytes();
-        let (first_ch, mut bi) = if let Some((decoded, consumed)) = decode_numeric_entity(bytes) {
-            (decoded, consumed)
-        } else {
-            let ch = rest_lower.chars().next()?;
-            (ch, ch.len_utf8())
-        };
+        let (first_ch, mut bi) =
+            if let Some((decoded, consumed)) = decode_html_entity(&bytes[start_bi..]) {
+                (decoded, start_bi + consumed)
+            } else {
+                let ch = rest_lower[start_bi..].chars().next()?;
+                (ch, start_bi + ch.len_utf8())
+            };
         if !first_ch.is_ascii() || first_ch as u8 != sbytes[0] {
             continue;
         }
         let mut si = 1usize;
         while bi < bytes.len() {
-            let (ch, step) = if let Some((decoded, consumed)) = decode_numeric_entity(&bytes[bi..])
-            {
+            let (ch, step) = if let Some((decoded, consumed)) = decode_html_entity(&bytes[bi..]) {
                 (decoded, consumed)
             } else {
                 let Some(c) = rest_lower[bi..].chars().next() else {
@@ -670,4 +720,33 @@ pub fn parse_outliner_preview(
     text: &str,
 ) -> crate::outliner::BlockTree {
     crate::outliner::parse_outliner(rel_path, in_marked_vault, text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neutralize_unsafe_links_blocks_obfuscated_html_entities() {
+        for payload in [
+            "&#000000000106;avascript:alert(1)",
+            "&#x0000000006a;avascript:alert(1)",
+            "&#106&#97vascript&#58alert(1)",
+            "&#9javascript:alert(1)",
+            "javascript&colon;alert(1)",
+            "java&tab;script&colon;alert(1)",
+            "java&newline;script&colon;alert(1)",
+            "&tab;javascript:alert(1)",
+        ] {
+            let out = neutralize_unsafe_links(payload);
+            assert!(
+                out.starts_with("[blocked-scheme]") && !out.contains("alert"),
+                "failed to block: {payload} -> {out}"
+            );
+        }
+        assert_eq!(
+            neutralize_unsafe_links("https://example.com/docs"),
+            "https://example.com/docs"
+        );
+    }
 }

@@ -96,7 +96,8 @@ pub use json_edit::{
     JsonEditError, JsonFieldSchema, JsonValueKind, JsoncDocument, MAX_JSONC_BYTES, MAX_JSONC_DEPTH,
 };
 pub use macros::{
-    BookmarkAnchor, BookmarkSet, DeclarativeMacro, DeleteDir, EditorMacroOp, MAX_MACRO_FUEL_MS,
+    BookmarkAnchor, BookmarkSet, DeclarativeMacro, DeleteDir, EditorMacroOp, MAX_BOOKMARKS,
+    MAX_MACRO_FUEL_MS, MAX_MACRO_INSERT_TEXT_BYTES, MAX_MACRO_JSON_BYTES, MAX_MACRO_NAME_BYTES,
     MAX_MACRO_STEPS, MAX_SOFT_UNDO_ENTRIES, MacroError, MacroRecorder, MacroReplayError,
     MonotonicClock, MotionUnit, SoftUndoStack,
 };
@@ -138,9 +139,9 @@ pub use outliner::{
     toggle_collapsed_property_edit, toggle_task_edit, toggle_task_with_workflow_edit,
 };
 pub use paged::{
-    FileFingerprint, MemoryPagedReader, PAGER_LRU_DESKTOP_BYTES, PAGER_LRU_TUI_BYTES,
-    PAGER_PAGE_BYTES, PAGER_SEARCH_OVERLAP_BYTES, PagedBuffer, PagedError, PagedReader,
-    PagedSearchMatch,
+    FileFingerprint, MAX_PAGED_READ_BYTES, MAX_PAGED_SEARCH_MATCHES, MAX_PAGER_CACHE_BYTES,
+    MemoryPagedReader, PAGER_LRU_DESKTOP_BYTES, PAGER_LRU_TUI_BYTES, PAGER_PAGE_BYTES,
+    PAGER_SEARCH_OVERLAP_BYTES, PagedBuffer, PagedError, PagedReader, PagedSearchMatch,
 };
 pub use search::{
     BINARY_SNIFF_BYTES, DEFAULT_QUICK_OPEN_ARENA_BYTES, FuzzyMatch, GitIgnoreRules, GlobFilterSet,
@@ -153,7 +154,8 @@ pub use search::{
     search_workspace_source,
 };
 pub use session::{
-    EditorSession, LARGE_FILE_FALLBACK_BYTES, LARGE_FILE_FALLBACK_LINES, compute_streamed_blake3,
+    EditorSession, LARGE_FILE_FALLBACK_BYTES, LARGE_FILE_FALLBACK_LINES, MAX_SESSION_BATCH_EDITS,
+    compute_streamed_blake3,
 };
 pub use srx_proto::{BufferRev, ByteOffset, ByteSpan, CharOffset, Utf16UnitOffset};
 pub use tabular::{

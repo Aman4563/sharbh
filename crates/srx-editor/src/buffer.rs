@@ -3620,6 +3620,46 @@ impl RopeBuffer {
         })
     }
 
+    /// Streams raw UTF-8 rope chunks directly into a `blake3` hasher without copying.
+    pub(crate) fn update_blake3(&self, hasher: &mut blake3::Hasher) {
+        for chunk in self.rope.chunks() {
+            hasher.update(chunk.as_bytes());
+        }
+    }
+
+    /// Returns `true` when `offset` lies on a valid UTF-8 character boundary within the buffer.
+    pub(crate) fn is_byte_char_boundary(&self, offset: ByteOffset) -> bool {
+        let len = self.rope.len_bytes() as u64;
+        if offset.0 > len {
+            return false;
+        }
+        if offset.0 == 0 || offset.0 == len {
+            return true;
+        }
+        let idx = offset.0 as usize;
+        let (chunk, chunk_byte_idx, _, _) = self.rope.chunk_at_byte(idx);
+        chunk.is_char_boundary(idx - chunk_byte_idx)
+    }
+
+    /// Rounds `offset` down to the nearest valid UTF-8 character boundary.
+    pub(crate) fn floor_char_boundary(&self, offset: u64) -> u64 {
+        let mut pos = offset.min(self.rope.len_bytes() as u64);
+        while pos > 0 && !self.is_byte_char_boundary(ByteOffset(pos)) {
+            pos -= 1;
+        }
+        pos
+    }
+
+    /// Rounds `offset` up to the nearest valid UTF-8 character boundary.
+    pub(crate) fn ceil_char_boundary(&self, offset: u64) -> u64 {
+        let len = self.rope.len_bytes() as u64;
+        let mut pos = offset.min(len);
+        while pos < len && !self.is_byte_char_boundary(ByteOffset(pos)) {
+            pos += 1;
+        }
+        pos
+    }
+
     /// Serializes the buffer back to bytes with BOM and line-ending normalization.
     ///
     /// Handles chunk boundaries between `\r` and `\n` without duplicate `\r\r\n` bytes.

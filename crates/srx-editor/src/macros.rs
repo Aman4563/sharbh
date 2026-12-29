@@ -3,19 +3,33 @@
 //! Pure Rust, `#![forbid(unsafe_code)]`, and `wasm32`-clean (clock injected via [`MonotonicClock`]).
 
 use crate::buffer::{MultiCursorState, TextEdit};
+use crate::markdown::is_unsafe_invisible_or_bidi;
 use serde::{Deserialize, Serialize};
 use srx_proto::ByteOffset;
 use std::collections::{BTreeSet, VecDeque};
+use std::ops::Bound;
 use thiserror::Error;
 
 /// Maximum operations allowed inside one [`DeclarativeMacro`].
 pub const MAX_MACRO_STEPS: usize = 4_096;
+
+/// Maximum serialized JSON payload accepted for one [`DeclarativeMacro`] (`512 KiB`).
+pub const MAX_MACRO_JSON_BYTES: usize = 512 * 1024;
+
+/// Maximum cumulative `InsertText` bytes allowed inside one [`DeclarativeMacro`] (`256 KiB`).
+pub const MAX_MACRO_INSERT_TEXT_BYTES: usize = 256 * 1024;
+
+/// Maximum UTF-8 bytes allowed in a [`DeclarativeMacro`] name.
+pub const MAX_MACRO_NAME_BYTES: usize = 128;
 
 /// Maximum execution time budget in milliseconds for one macro playback run.
 pub const MAX_MACRO_FUEL_MS: u64 = 50;
 
 /// Maximum selection snapshots retained inside [`SoftUndoStack`].
 pub const MAX_SOFT_UNDO_ENTRIES: usize = 256;
+
+/// Maximum bookmarks retained inside one [`BookmarkSet`].
+pub const MAX_BOOKMARKS: usize = 4_096;
 
 /// Caller-supplied monotonic clock for bounded macro execution on native and `wasm32`.
 pub trait MonotonicClock {
@@ -81,26 +95,83 @@ pub struct DeclarativeMacro {
     pub steps: Vec<EditorMacroOp>,
 }
 
+fn validate_macro_name(name: &str) -> Result<(), MacroError> {
+    if name.is_empty()
+        || name.trim() != name
+        || name.len() > MAX_MACRO_NAME_BYTES
+        || name
+            .chars()
+            .any(|c| c.is_control() || is_unsafe_invisible_or_bidi(c))
+    {
+        return Err(MacroError::Codec("invalid macro name".to_owned()));
+    }
+    Ok(())
+}
+
+fn validate_macro(name: &str, steps: &[EditorMacroOp]) -> Result<(), MacroError> {
+    validate_macro_name(name)?;
+    if steps.len() > MAX_MACRO_STEPS {
+        return Err(MacroError::StepLimitExceeded {
+            limit: MAX_MACRO_STEPS,
+        });
+    }
+    let mut insert_bytes = 0usize;
+    for step in steps {
+        if let EditorMacroOp::InsertText { text } = step {
+            insert_bytes = insert_bytes.saturating_add(text.len());
+            if insert_bytes > MAX_MACRO_INSERT_TEXT_BYTES {
+                return Err(MacroError::Codec(format!(
+                    "macro insert text exceeds limit {MAX_MACRO_INSERT_TEXT_BYTES}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn sanitize_macro_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(MAX_MACRO_NAME_BYTES));
+    for ch in raw.chars() {
+        if ch.is_control() || is_unsafe_invisible_or_bidi(ch) {
+            continue;
+        }
+        if out.len().saturating_add(ch.len_utf8()) > MAX_MACRO_NAME_BYTES {
+            break;
+        }
+        out.push(ch);
+    }
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        "unnamed-macro".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 impl DeclarativeMacro {
     /// Serializes this macro to JSON.
     pub fn to_json(&self) -> Result<String, MacroError> {
-        if self.steps.len() > MAX_MACRO_STEPS {
-            return Err(MacroError::StepLimitExceeded {
-                limit: MAX_MACRO_STEPS,
-            });
+        validate_macro(&self.name, &self.steps)?;
+        let json =
+            serde_json::to_string_pretty(self).map_err(|e| MacroError::Codec(e.to_string()))?;
+        if json.len() > MAX_MACRO_JSON_BYTES {
+            return Err(MacroError::Codec(format!(
+                "macro JSON exceeds limit {MAX_MACRO_JSON_BYTES}"
+            )));
         }
-        serde_json::to_string_pretty(self).map_err(|e| MacroError::Codec(e.to_string()))
+        Ok(json)
     }
 
     /// Parses and validates a macro from JSON.
     pub fn from_json(raw: &str) -> Result<Self, MacroError> {
+        if raw.len() > MAX_MACRO_JSON_BYTES {
+            return Err(MacroError::Codec(format!(
+                "macro JSON exceeds limit {MAX_MACRO_JSON_BYTES}"
+            )));
+        }
         let parsed: Self =
             serde_json::from_str(raw).map_err(|e| MacroError::Codec(e.to_string()))?;
-        if parsed.steps.len() > MAX_MACRO_STEPS {
-            return Err(MacroError::StepLimitExceeded {
-                limit: MAX_MACRO_STEPS,
-            });
-        }
+        validate_macro(&parsed.name, &parsed.steps)?;
         Ok(parsed)
     }
 
@@ -117,11 +188,7 @@ impl DeclarativeMacro {
         C: MonotonicClock,
         F: FnMut(&EditorMacroOp) -> Result<(), E>,
     {
-        if self.steps.len() > MAX_MACRO_STEPS {
-            return Err(MacroReplayError::Macro(MacroError::StepLimitExceeded {
-                limit: MAX_MACRO_STEPS,
-            }));
-        }
+        validate_macro(&self.name, &self.steps).map_err(MacroReplayError::Macro)?;
         let budget = max_fuel_ms.min(MAX_MACRO_FUEL_MS);
         let mut executed = 0usize;
         for step in &self.steps {
@@ -149,12 +216,14 @@ pub enum MacroReplayError<E> {
 pub struct MacroRecorder {
     recording: bool,
     steps: Vec<EditorMacroOp>,
+    insert_bytes: usize,
 }
 
 impl MacroRecorder {
     /// Starts a fresh recording buffer.
     pub fn start(&mut self) {
         self.steps.clear();
+        self.insert_bytes = 0;
         self.recording = true;
     }
 
@@ -173,6 +242,15 @@ impl MacroRecorder {
                 limit: MAX_MACRO_STEPS,
             });
         }
+        if let EditorMacroOp::InsertText { ref text } = op {
+            let next = self.insert_bytes.saturating_add(text.len());
+            if next > MAX_MACRO_INSERT_TEXT_BYTES {
+                return Err(MacroError::Codec(format!(
+                    "macro insert text exceeds limit {MAX_MACRO_INSERT_TEXT_BYTES}"
+                )));
+            }
+            self.insert_bytes = next;
+        }
         self.steps.push(op);
         Ok(())
     }
@@ -180,8 +258,9 @@ impl MacroRecorder {
     /// Stops recording and returns the completed [`DeclarativeMacro`].
     pub fn stop(&mut self, name: impl Into<String>) -> DeclarativeMacro {
         self.recording = false;
+        self.insert_bytes = 0;
         DeclarativeMacro {
-            name: name.into(),
+            name: sanitize_macro_name(&name.into()),
             steps: std::mem::take(&mut self.steps),
         }
     }
@@ -278,14 +357,16 @@ impl BookmarkSet {
         Self::default()
     }
 
-    /// Toggles a bookmark at `offset`. Returns `true` if inserted, `false` if removed.
+    /// Toggles a bookmark at `offset`. Returns `true` if inserted, `false` if removed or capped.
     pub fn toggle(&mut self, offset: ByteOffset) -> bool {
-        if !self.anchors.remove(&offset.0) {
-            self.anchors.insert(offset.0);
-            true
-        } else {
-            false
+        if self.anchors.remove(&offset.0) {
+            return false;
         }
+        if self.anchors.len() >= MAX_BOOKMARKS {
+            return false;
+        }
+        self.anchors.insert(offset.0);
+        true
     }
 
     /// Removes all bookmarks.
@@ -308,7 +389,7 @@ impl BookmarkSet {
     pub fn next_after(&self, offset: ByteOffset) -> Option<BookmarkAnchor> {
         let next = self
             .anchors
-            .range(offset.0.saturating_add(1)..)
+            .range((Bound::Excluded(offset.0), Bound::Unbounded))
             .next()
             .or_else(|| self.anchors.iter().next())?;
         Some(BookmarkAnchor {
@@ -335,7 +416,13 @@ impl BookmarkSet {
         if edits.is_empty() || self.anchors.is_empty() {
             return;
         }
-        let mut sorted: Vec<&TextEdit> = edits.iter().collect();
+        let mut sorted: Vec<&TextEdit> = edits
+            .iter()
+            .filter(|e| e.range.start <= e.range.end)
+            .collect();
+        if sorted.is_empty() {
+            return;
+        }
         sorted.sort_by_key(|e| (e.range.start.0, e.range.end.0));
 
         let mut updated = BTreeSet::new();
@@ -454,5 +541,71 @@ mod tests {
             bm.next_after(ByteOffset(14)).map(|x| x.offset),
             Some(ByteOffset(30))
         );
+    }
+
+    #[test]
+    fn macro_bounds_name_validation_and_bookmark_guards() {
+        let huge_json = " ".repeat(MAX_MACRO_JSON_BYTES + 1);
+        assert!(matches!(
+            DeclarativeMacro::from_json(&huge_json),
+            Err(MacroError::Codec(_))
+        ));
+
+        let mut rec = MacroRecorder::default();
+        rec.start();
+        let err = rec.record(EditorMacroOp::InsertText {
+            text: "a".repeat(MAX_MACRO_INSERT_TEXT_BYTES + 1),
+        });
+        assert!(matches!(err, Err(MacroError::Codec(_))));
+        let dirty = rec.stop(" \u{202E}\x07 ");
+        assert_eq!(dirty.name, "unnamed-macro");
+
+        let oversized = DeclarativeMacro {
+            name: "ok".to_owned(),
+            steps: vec![EditorMacroOp::InsertText {
+                text: "z".repeat(MAX_MACRO_INSERT_TEXT_BYTES + 1),
+            }],
+        };
+        assert!(matches!(oversized.to_json(), Err(MacroError::Codec(_))));
+        let clock = StepClock(Cell::new(0), 1);
+        assert!(matches!(
+            oversized.execute_bounded(&clock, 10, |_| Ok::<(), ()>(())),
+            Err(MacroReplayError::Macro(MacroError::Codec(_)))
+        ));
+
+        for bad_name in ["", " padded ", "bad\x07name", "bidi\u{202E}name"] {
+            let m = DeclarativeMacro {
+                name: bad_name.to_owned(),
+                steps: Vec::new(),
+            };
+            assert!(matches!(m.to_json(), Err(MacroError::Codec(_))));
+            assert!(matches!(
+                m.execute_bounded(&clock, 10, |_| Ok::<(), ()>(())),
+                Err(MacroReplayError::Macro(MacroError::Codec(_)))
+            ));
+        }
+
+        let mut bm = BookmarkSet::new();
+        bm.toggle(ByteOffset(5));
+        bm.toggle(ByteOffset(u64::MAX));
+        assert_eq!(
+            bm.next_after(ByteOffset(u64::MAX)).map(|x| x.offset),
+            Some(ByteOffset(5))
+        );
+        bm.adjust_for_edits(&[TextEdit {
+            range: ByteOffset(10)..ByteOffset(2),
+            replacement: "ignored".to_owned(),
+        }]);
+        assert_eq!(bm.list().len(), 2);
+        assert_eq!(bm.list()[0].offset, ByteOffset(5));
+
+        let mut capped = BookmarkSet::new();
+        for i in 0..MAX_BOOKMARKS {
+            assert!(capped.toggle(ByteOffset(i as u64)));
+        }
+        assert!(!capped.toggle(ByteOffset(MAX_BOOKMARKS as u64)));
+        assert_eq!(capped.list().len(), MAX_BOOKMARKS);
+        assert!(!capped.toggle(ByteOffset(0)));
+        assert_eq!(capped.list().len(), MAX_BOOKMARKS - 1);
     }
 }

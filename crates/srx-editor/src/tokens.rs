@@ -103,18 +103,26 @@ impl SyntaxFallback for BoundedFallbackHighlighter {
                 idx += 1;
                 while idx < bytes.len() {
                     if bytes[idx] == b'\\' && idx + 1 < bytes.len() {
-                        idx += 2;
+                        let esc_len = text[idx + 1..].chars().next().map_or(1, char::len_utf8);
+                        idx += 1 + esc_len;
                     } else if bytes[idx] == b'"' {
                         idx += 1;
                         break;
                     } else {
-                        idx += 1;
+                        let ch_len = text[idx..].chars().next().map_or(1, char::len_utf8);
+                        idx += ch_len;
                     }
                 }
                 out.push((
                     ByteOffset(start as u64)..ByteOffset(idx as u64),
                     "string".to_owned(),
                 ));
+            } else if bytes[idx] == b'/' && idx + 1 < bytes.len() && bytes[idx + 1] == b'/' {
+                out.push((
+                    ByteOffset(idx as u64)..ByteOffset(text.len() as u64),
+                    "comment".to_owned(),
+                ));
+                break;
             } else if bytes[idx].is_ascii_digit() {
                 let start = idx;
                 while idx < bytes.len()
@@ -146,7 +154,8 @@ impl SyntaxFallback for BoundedFallbackHighlighter {
                     ));
                 }
             } else {
-                idx += 1;
+                let ch_len = text[idx..].chars().next().map_or(1, char::len_utf8);
+                idx += ch_len;
             }
         }
         out
@@ -807,7 +816,7 @@ pub struct PluginScmOverlay {
 }
 
 fn is_forbidden_overlay_char(ch: char) -> bool {
-    ch == '\0' || srx_proto::is_invisible_format(ch)
+    (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t')) || srx_proto::is_invisible_format(ch)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1030,12 +1039,14 @@ impl PluginScmOverlay {
                 idx += 1;
                 while idx < bytes.len() {
                     if bytes[idx] == b'\\' && idx + 1 < bytes.len() {
-                        idx += 2;
+                        let esc_len = text[idx + 1..].chars().next().map_or(1, char::len_utf8);
+                        idx += 1 + esc_len;
                     } else if bytes[idx] == b'"' {
                         idx += 1;
                         break;
                     } else {
-                        idx += 1;
+                        let ch_len = text[idx..].chars().next().map_or(1, char::len_utf8);
+                        idx += ch_len;
                     }
                 }
                 continue;
@@ -1064,7 +1075,8 @@ impl PluginScmOverlay {
                     }
                 }
             } else {
-                idx += 1;
+                let ch_len = text[idx..].chars().next().map_or(1, char::len_utf8);
+                idx += ch_len;
             }
         }
         out.sort_by_key(|sp| (sp.range.start, sp.range.end));
@@ -1151,5 +1163,44 @@ mod overlay_tests {
         }
         assert!(!is_forbidden_overlay_char('a'));
         assert!(!is_forbidden_overlay_char('\n'));
+        assert!(!is_forbidden_overlay_char('\r'));
+        assert!(!is_forbidden_overlay_char('\t'));
+        assert!(is_forbidden_overlay_char('\x1b'));
+        assert!(is_forbidden_overlay_char('\x07'));
+        assert!(is_forbidden_overlay_char('\u{009B}'));
+    }
+
+    #[test]
+    fn fallback_highlighter_handles_inline_comments_and_utf8_escapes() {
+        let h = BoundedFallbackHighlighter::default();
+        let line = "let x = 1; // let y = 2";
+        let spans = h.highlight_line(0, line, 4_096);
+        assert!(spans.iter().any(|(r, name)| name == "comment"
+            && &line[r.start.0 as usize..r.end.0 as usize] == "// let y = 2"));
+        assert!(
+            !spans
+                .iter()
+                .any(|(r, name)| name == "keyword" && r.start.0 >= 11)
+        );
+
+        let utf8_line = "\"\\é\" let z = 3";
+        let utf8_spans = h.highlight_line(0, utf8_line, 4_096);
+        assert!(utf8_spans.iter().any(|(r, name)| name == "string"
+            && &utf8_line[r.start.0 as usize..r.end.0 as usize] == "\"\\é\""));
+        assert!(utf8_spans.iter().any(|(r, name)| name == "keyword"
+            && &utf8_line[r.start.0 as usize..r.end.0 as usize] == "let"));
+
+        let overlay = match PluginScmOverlay::parse("\"custom\" @keyword") {
+            Ok(o) => o,
+            Err(e) => panic!("parse failed: {e}"),
+        };
+        let ov_line = "\"\\é\" custom";
+        let ov_spans = overlay.highlight_fallback_line(ov_line, 4_096);
+        assert!(
+            ov_spans
+                .iter()
+                .any(|s| &ov_line[s.range.start.0 as usize..s.range.end.0 as usize] == "custom")
+        );
+        assert!(PluginScmOverlay::parse("(ok) @keyword ; \x1b[31m").is_err());
     }
 }

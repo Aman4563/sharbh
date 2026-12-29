@@ -22,8 +22,8 @@ pub const LARGE_FILE_FALLBACK_BYTES: u64 = 4 * 1024 * 1024;
 /// Line count above which heavy whole-buffer analyses fall back to viewport-only mode.
 pub const LARGE_FILE_FALLBACK_LINES: u64 = 50_000;
 
-/// Chunk size used when streaming `blake3` hashes without full-buffer copies (`64 KiB`).
-const HASH_CHUNK_BYTES: usize = 65_536;
+/// Maximum edits allowed in a single [`EditorSession::apply_edits`] batch.
+pub const MAX_SESSION_BATCH_EDITS: usize = 65_536;
 
 /// Unified headless editor session for Desktop, TUI, and Web.
 #[derive(Debug, Clone)]
@@ -112,6 +112,39 @@ impl EditorSession {
         if self.large_file_readonly || self.buffer.is_read_only() {
             return Err(BufferError::ReadOnlyBuffer);
         }
+        if edits.len() > MAX_SESSION_BATCH_EDITS {
+            return Err(BufferError::OutOfBounds {
+                requested: edits.len() as u64,
+                len: MAX_SESSION_BATCH_EDITS as u64,
+            });
+        }
+        let buf_len = self.buffer.len_bytes().0;
+        let mut delta: i128 = 0;
+        for edit in &edits {
+            if edit.range.start.0 > edit.range.end.0 || edit.range.end.0 > buf_len {
+                return Err(BufferError::OutOfBounds {
+                    requested: edit.range.start.0.max(edit.range.end.0),
+                    len: buf_len,
+                });
+            }
+            if !self.buffer.is_byte_char_boundary(edit.range.start) {
+                return Err(BufferError::InvalidBoundary(edit.range.start));
+            }
+            if !self.buffer.is_byte_char_boundary(edit.range.end) {
+                return Err(BufferError::InvalidBoundary(edit.range.end));
+            }
+            delta = delta
+                .saturating_add(edit.replacement.len() as i128)
+                .saturating_sub((edit.range.end.0 - edit.range.start.0) as i128);
+        }
+        let projected =
+            u64::try_from(i128::from(buf_len).saturating_add(delta).max(0)).unwrap_or(u64::MAX);
+        if projected > self.max_editable_bytes {
+            return Err(BufferError::OutOfBounds {
+                requested: projected,
+                len: self.max_editable_bytes,
+            });
+        }
         let before = self.cursors.clone();
         self.undo.apply_and_record(
             &mut self.buffer,
@@ -180,8 +213,13 @@ impl EditorSession {
         max_spans: usize,
     ) -> Vec<SuspiciousCharSpan> {
         let total = self.buffer.len_bytes().0;
-        let start = viewport_range.start.0.min(total);
-        let end = viewport_range.end.0.min(total).max(start);
+        let start = self
+            .buffer
+            .floor_char_boundary(viewport_range.start.0.min(total));
+        let end = self
+            .buffer
+            .ceil_char_boundary(viewport_range.end.0.min(total))
+            .max(start);
         let Ok(slice) = self.buffer.slice_utf8(ByteOffset(start)..ByteOffset(end)) else {
             return Vec::new();
         };
@@ -195,8 +233,13 @@ impl EditorSession {
     /// Colorizes brackets strictly inside `viewport_range` (never whole large files).
     pub fn viewport_brackets(&self, viewport_range: Range<ByteOffset>) -> Vec<BracketSpan> {
         let total = self.buffer.len_bytes().0;
-        let start = viewport_range.start.0.min(total);
-        let end = viewport_range.end.0.min(total).max(start);
+        let start = self
+            .buffer
+            .floor_char_boundary(viewport_range.start.0.min(total));
+        let end = self
+            .buffer
+            .ceil_char_boundary(viewport_range.end.0.min(total))
+            .max(start);
         let Ok(slice) = self.buffer.slice_utf8(ByteOffset(start)..ByteOffset(end)) else {
             return Vec::new();
         };
@@ -220,20 +263,10 @@ impl EditorSession {
     }
 }
 
-/// Streams a `blake3` digest across `buf` in fixed `64 KiB` slices.
+/// Streams a `blake3` digest across `buf` over native UTF-8 rope chunks.
 pub fn compute_streamed_blake3(buf: &RopeBuffer) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
-    let total = buf.len_bytes().0;
-    let mut offset = 0u64;
-    while offset < total {
-        let end = offset.saturating_add(HASH_CHUNK_BYTES as u64).min(total);
-        if let Ok(chunk) = buf.slice_utf8(ByteOffset(offset)..ByteOffset(end)) {
-            hasher.update(chunk.as_bytes());
-        } else {
-            break;
-        }
-        offset = end;
-    }
+    buf.update_blake3(&mut hasher);
     *hasher.finalize().as_bytes()
 }
 
@@ -281,5 +314,83 @@ mod tests {
         let spans =
             session.viewport_suspicious_chars(ByteOffset(0)..ByteOffset(text.len() as u64), 8);
         assert_eq!(spans.len(), 1);
+    }
+
+    #[test]
+    fn streamed_blake3_matches_across_64k_utf8_boundary() {
+        let mut text = "a".repeat(65_535);
+        text.push('é');
+        text.push_str("tail");
+        let buf = RopeBuffer::from_str(&text);
+        let expected = *blake3::hash(text.as_bytes()).as_bytes();
+        assert_eq!(compute_streamed_blake3(&buf), expected);
+    }
+
+    #[test]
+    fn apply_edits_validates_boundaries_size_and_batch_limit() {
+        let buf = RopeBuffer::from_str("héllo");
+        let mut session = EditorSession::new(buf, 16, MAX_UNDO_BYTES, 64, 18);
+        let cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+
+        // Mid-codepoint boundary fails without mutation.
+        let mid_err = session.apply_edits(
+            "bad-boundary",
+            vec![TextEdit {
+                range: ByteOffset(2)..ByteOffset(3),
+                replacement: "x".to_owned(),
+            }],
+            cursors.clone(),
+            1,
+            false,
+        );
+        assert!(matches!(mid_err, Err(BufferError::InvalidBoundary(_))));
+
+        // Inverted range fails without mutation.
+        let inv_err = session.apply_edits(
+            "inverted",
+            vec![TextEdit {
+                range: ByteOffset(4)..ByteOffset(1),
+                replacement: "x".to_owned(),
+            }],
+            cursors.clone(),
+            2,
+            false,
+        );
+        assert!(matches!(inv_err, Err(BufferError::OutOfBounds { .. })));
+
+        // Projected size over max_editable_bytes fails without mutation.
+        let big_err = session.apply_edits(
+            "too-big",
+            vec![TextEdit {
+                range: ByteOffset(0)..ByteOffset(0),
+                replacement: "a".repeat(32),
+            }],
+            cursors.clone(),
+            3,
+            false,
+        );
+        assert!(matches!(big_err, Err(BufferError::OutOfBounds { .. })));
+
+        // Batch exceeding MAX_SESSION_BATCH_EDITS fails without mutation.
+        let too_many = (0..=MAX_SESSION_BATCH_EDITS)
+            .map(|_| TextEdit {
+                range: ByteOffset(0)..ByteOffset(0),
+                replacement: String::new(),
+            })
+            .collect();
+        let batch_err = session.apply_edits("too-many", too_many, cursors, 4, false);
+        assert!(matches!(batch_err, Err(BufferError::OutOfBounds { .. })));
+        assert_eq!(session.buffer.rev().0, 0);
+    }
+
+    #[test]
+    fn viewport_helpers_align_split_utf8_boundaries() {
+        let text = "é(\u{202E})é";
+        let buf = RopeBuffer::from_str(text);
+        let session = EditorSession::new(buf, 1024, MAX_UNDO_BYTES, 64, 18);
+        // Start at byte 1 (inside leading 'é'), end at byte text.len() - 1 (inside trailing 'é').
+        let range = ByteOffset(1)..ByteOffset((text.len() - 1) as u64);
+        assert_eq!(session.viewport_suspicious_chars(range.clone(), 8).len(), 1);
+        assert_eq!(session.viewport_brackets(range).len(), 2);
     }
 }
