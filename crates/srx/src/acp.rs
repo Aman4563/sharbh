@@ -1435,18 +1435,22 @@ impl AcpServer {
                         return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
                     }
                 };
-                let width = req
-                    .params
-                    .get("width")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| u32::try_from(v).ok())
-                    .unwrap_or(1280);
-                let height = req
-                    .params
-                    .get("height")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| u32::try_from(v).ok())
-                    .unwrap_or(720);
+                let width = match parse_bounded_u64_param(&req.params, "width", 1, 4096, 1280)
+                    .and_then(|v| u32::try_from(v).map_err(|_| "invalid width".to_owned()))
+                {
+                    Ok(w) => w,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
+                let height = match parse_bounded_u64_param(&req.params, "height", 1, 4096, 720)
+                    .and_then(|v| u32::try_from(v).map_err(|_| "invalid height".to_owned()))
+                {
+                    Ok(h) => h,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call::<_, srx_proto::BrowserViewportResp>(
                         dir,
@@ -1490,13 +1494,32 @@ impl AcpServer {
                     .get("kind")
                     .and_then(Value::as_str)
                     .unwrap_or("click")
-                    .to_owned();
+                    .trim()
+                    .to_ascii_lowercase();
+                if !matches!(kind.as_str(), "click" | "type" | "key" | "scroll" | "pinch") {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "kind must be click, type, key, scroll, or pinch",
+                    )];
+                }
                 let payload_json = req
                     .params
                     .get("payload_json")
                     .and_then(Value::as_str)
                     .unwrap_or("{}")
                     .to_owned();
+                if payload_json.len() > 4096
+                    || payload_json
+                        .chars()
+                        .any(srx_proto::is_invisible_or_control)
+                {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "payload_json exceeds 4096 bytes or contains control/invisible characters",
+                    )];
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call::<_, srx_proto::BrowserInputResp>(
                         dir,
@@ -1536,7 +1559,15 @@ impl AcpServer {
                     .get("action")
                     .and_then(Value::as_str)
                     .unwrap_or("reload")
-                    .to_owned();
+                    .trim()
+                    .to_ascii_lowercase();
+                if !matches!(action.as_str(), "list" | "back" | "forward" | "reload") {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "action must be list, back, forward, or reload",
+                    )];
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call::<_, srx_proto::BrowserHistoryResp>(
                         dir,
@@ -2619,6 +2650,33 @@ mod tests {
             });
             assert!(server.handle_line(&ok.to_string())[0]["result"].is_object());
         }
+        let oversized_payload = "x".repeat(4097);
+        for (method, params) in [
+            ("browser/resize", json!({ "profile": "default", "width": 0, "height": 720 })),
+            ("browser/resize", json!({ "profile": "default", "width": 1280, "height": 4097 })),
+            ("browser/input", json!({ "profile": "default", "kind": "teleport" })),
+            ("browser/input", json!({ "profile": "default", "kind": "key", "payload_json": "a\nb" })),
+            ("browser/input", json!({ "profile": "default", "kind": "type", "payload_json": oversized_payload })),
+            ("browser/history", json!({ "profile": "default", "action": "clear_all" })),
+        ] {
+            let bad = json!({
+                "jsonrpc": "2.0",
+                "id": 105,
+                "method": method,
+                "params": params
+            });
+            assert_eq!(
+                server.handle_line(&bad.to_string())[0]["error"]["code"],
+                JSONRPC_INVALID_PARAMS
+            );
+        }
+        let list_ok = json!({
+            "jsonrpc": "2.0",
+            "id": 106,
+            "method": "browser/history",
+            "params": { "profile": "default", "action": "list" }
+        });
+        assert!(server.handle_line(&list_ok.to_string())[0]["result"].is_object());
         let ov = json!({
             "jsonrpc": "2.0",
             "id": 102,

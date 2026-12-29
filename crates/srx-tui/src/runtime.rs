@@ -7017,7 +7017,7 @@ pub fn dispatch_submitted_line(
                                 "[browser] usage: /browser add-to-chat <@eN> <epoch>",
                             );
                         }
-                    } else if matches!(arg.trim(), "back" | "forward" | "reload") {
+                    } else if matches!(arg.trim(), "list" | "back" | "forward" | "reload") {
                         let action = arg.trim().to_owned();
                         match b.browser_history(&srx_proto::BrowserHistoryReq {
                             profile: "default".to_owned(),

@@ -5408,6 +5408,7 @@ fn live_composer_dispatches_design_media_and_browser_commands() {
     assert_eq!(view.media_pdf_page, 2);
 
     for cmd in [
+        "/browser list",
         "/browser back",
         "/browser close",
         "/browser resize 1280 720",

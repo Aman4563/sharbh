@@ -857,7 +857,7 @@ impl SharbhDesktopView {
             && arg.starts_with(char::is_whitespace)
         {
             let trimmed = arg.trim();
-            if matches!(trimmed, "back" | "forward" | "reload") {
+            if matches!(trimmed, "list" | "back" | "forward" | "reload") {
                 let _ = self.browser_history_async(trimmed);
                 return;
             }

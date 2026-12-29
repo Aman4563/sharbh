@@ -3732,19 +3732,19 @@ impl MobileBrowserGuard {
         })
     }
 
-    /// Builds a validated `BrowserHistoryReq`, rejecting TV kiosk mutations and unknown actions.
+    /// Builds a validated `BrowserHistoryReq`, rejecting unknown actions and TV kiosk mutations.
     pub fn build_history_req(
         profile: &str,
         action: &str,
         kiosk_tv: bool,
     ) -> Result<srx_proto::BrowserHistoryReq, &'static str> {
-        if kiosk_tv {
-            return Err("tv kiosk mode is read-only");
-        }
         let profile = Self::validate_profile(profile)?;
         let action = action.trim().to_ascii_lowercase();
-        if !matches!(action.as_str(), "back" | "forward" | "reload") {
-            return Err("history action must be back, forward, or reload");
+        if !matches!(action.as_str(), "list" | "back" | "forward" | "reload") {
+            return Err("history action must be list, back, forward, or reload");
+        }
+        if kiosk_tv && action != "list" {
+            return Err("tv kiosk mode is read-only");
         }
         Ok(srx_proto::BrowserHistoryReq { profile, action })
     }
@@ -6250,6 +6250,8 @@ mod sse_and_escape_tests {
         assert!(MobileBrowserGuard::build_resize_req("default", 1280, 720, false).is_ok());
 
         assert!(MobileBrowserGuard::build_history_req("default", "back", true).is_err());
+        assert!(MobileBrowserGuard::build_history_req("default", "list", true).is_ok());
+        assert!(MobileBrowserGuard::build_history_req("default", "list", false).is_ok());
         assert!(MobileBrowserGuard::build_history_req("default", "jump", false).is_err());
         assert!(MobileBrowserGuard::build_history_req("default", "reload", false).is_ok());
 
