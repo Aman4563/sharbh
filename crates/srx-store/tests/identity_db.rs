@@ -356,6 +356,32 @@ fn identity_db_migrates_v2_to_v3_and_enforces_federation_and_profile_walls() {
         .unwrap_or_else(|e| panic!("idempotent binding: {e}"));
     assert!(
         store
+            .record_federated_binding(&FederatedBindingRow {
+                subject: "mallory".to_owned(),
+                ..row.clone()
+            })
+            .is_err()
+    );
+    assert!(
+        store
+            .record_federated_binding(&FederatedBindingRow {
+                attestation_id: [0xAC; 32],
+                issuer: "http://idp.example.com".to_owned(),
+                ..row.clone()
+            })
+            .is_err()
+    );
+    assert!(
+        store
+            .record_federated_binding(&FederatedBindingRow {
+                attestation_id: [0xAD; 32],
+                did_web: Some("did:key:z6Mk".to_owned()),
+                ..row.clone()
+            })
+            .is_err()
+    );
+    assert!(
+        store
             .raw_exec_for_test("DELETE FROM federated_bindings")
             .is_err()
     );
@@ -364,6 +390,7 @@ fn identity_db_migrates_v2_to_v3_and_enforces_federation_and_profile_walls() {
             .revoke_federated_binding([0xAB; 32])
             .unwrap_or_else(|e| panic!("revoke binding: {e}"))
     );
+    assert!(store.record_federated_binding(&row).is_err());
     let listed = store
         .list_federated_bindings()
         .unwrap_or_else(|e| panic!("list bindings: {e}"));

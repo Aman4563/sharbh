@@ -1162,11 +1162,21 @@ impl IdentityStore {
             ));
         }
         validate_federated_field("issuer", &row.issuer, MAX_FEDERATED_ISSUER_BYTES)?;
+        if !row.issuer.starts_with("https://") {
+            return Err(KernelError::Storage(
+                "federated binding issuer must use https://".to_owned(),
+            ));
+        }
         validate_federated_field("subject", &row.subject, MAX_FEDERATED_SUBJECT_BYTES)?;
         validate_federated_field("audience", &row.audience, MAX_FEDERATED_AUDIENCE_BYTES)?;
         validate_federated_field("jwks_kid", &row.jwks_kid, MAX_FEDERATED_KID_BYTES)?;
         if let Some(did_web) = row.did_web.as_deref() {
             validate_federated_field("did_web", did_web, MAX_FEDERATED_DID_WEB_BYTES)?;
+            if !did_web.starts_with("did:web:") {
+                return Err(KernelError::Storage(
+                    "federated binding did_web must start with did:web:".to_owned(),
+                ));
+            }
         }
         if row.issued_ns <= 0 || row.expires_ns <= row.issued_ns {
             return Err(KernelError::Storage(
@@ -1174,11 +1184,80 @@ impl IdentityStore {
             ));
         }
         let conn = self.lock()?;
+        type ExistingFedRow = (
+            i64,
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            i64,
+            i64,
+            i64,
+        );
+        let existing: Option<ExistingFedRow> = conn
+            .query_row(
+                "SELECT kind, issuer, subject, audience, jwks_kid, did_web, issued_ns, expires_ns, revoked
+                 FROM federated_bindings WHERE attestation_id = ?1",
+                params![row.attestation_id.as_slice()],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                        r.get(8)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("check federated_bindings: {e}")))?;
+        if let Some((
+            kind,
+            issuer,
+            subject,
+            audience,
+            jwks_kid,
+            did_web,
+            issued_ns,
+            expires_ns,
+            revoked_i,
+        )) = existing
+        {
+            let same_metadata = kind == i64::from(row.kind as u8)
+                && issuer == row.issuer
+                && subject == row.subject
+                && audience == row.audience
+                && jwks_kid == row.jwks_kid
+                && did_web == row.did_web
+                && issued_ns == row.issued_ns
+                && expires_ns == row.expires_ns;
+            if !same_metadata {
+                return Err(KernelError::Storage(
+                    "conflicting federated_bindings row for identical attestation_id".to_owned(),
+                ));
+            }
+            let existing_revoked = revoked_i != 0;
+            if existing_revoked && !row.revoked {
+                return Err(KernelError::Storage(
+                    "federated binding is already revoked".to_owned(),
+                ));
+            }
+            if !existing_revoked && row.revoked {
+                return Err(KernelError::Storage(
+                    "use revoke_federated_binding to revoke an existing binding".to_owned(),
+                ));
+            }
+            return Ok(());
+        }
         conn.execute(
             "INSERT INTO federated_bindings
                 (attestation_id, kind, issuer, subject, audience, jwks_kid, did_web, issued_ns, expires_ns, revoked)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-             ON CONFLICT(attestation_id) DO NOTHING",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 row.attestation_id.as_slice(),
                 i64::from(row.kind as u8),
