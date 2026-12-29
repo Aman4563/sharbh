@@ -320,6 +320,24 @@ fn resolve_mock_transport_mode(transport_arg: &str) -> Result<ProximityTransport
     }
 }
 
+fn build_spool_telemetry_json(
+    tel: DtnSpoolTelemetry,
+    transport_mode: ProximityTransportMode,
+) -> Result<(String, String), String> {
+    let wire = tel
+        .encode_wire(Some(transport_mode))
+        .map_err(|e| e.to_string())?;
+    let mut wire_hex = String::with_capacity(wire.len() * 2);
+    for byte in wire {
+        use std::fmt::Write;
+        let _ = write!(wire_hex, "{byte:02x}");
+    }
+    let badge = tel
+        .summary_badge(Some(transport_mode))
+        .ok_or_else(|| "invalid DTN spool telemetry badge".to_owned())?;
+    Ok((wire_hex, badge))
+}
+
 fn run_self_test(
     ttl_secs: u64,
     spool_dir: Option<&str>,
@@ -337,10 +355,13 @@ fn run_self_test(
             "rollup": rollup,
         });
         if let Some(tel) = spool_telemetry {
+            let (wire_hex, badge) = build_spool_telemetry_json(tel, transport_mode)?;
             report["spool_entries"] = serde_json::json!(tel.queued_bundles);
             report["spool_control"] = serde_json::json!(tel.control_bundles);
             report["spool_bulk"] = serde_json::json!(tel.bulk_bundles);
             report["spool_tombstones"] = serde_json::json!(tel.tombstones);
+            report["telemetry_wire_hex"] = serde_json::json!(wire_hex);
+            report["summary_badge"] = serde_json::json!(badge);
         }
         let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
         println!("{text}");
@@ -858,5 +879,74 @@ mod tests {
     #[test]
     fn sanitize_for_stderr_strips_tag_scalar() {
         assert_eq!(sanitize_for_stderr("a\u{E0001}b"), "ab");
+    }
+
+    #[test]
+    fn build_spool_telemetry_json_roundtrips_wire_and_fails_closed() -> Result<(), String> {
+        let gatt_tel = DtnSpoolTelemetry {
+            queued_bundles: 4,
+            control_bundles: 1,
+            bulk_bundles: 2,
+            tombstones: 3,
+        };
+        let (gatt_hex, gatt_badge) =
+            build_spool_telemetry_json(gatt_tel, ProximityTransportMode::Gatt)?;
+        assert_eq!(gatt_hex.len(), 34);
+        assert_eq!(gatt_hex, "0104000000010000000200000003000000");
+        assert_eq!(gatt_badge, "[BLE:GATT] q=4 ctrl=1 bulk=2 tomb=3");
+        let gatt_raw: Vec<u8> = (0..gatt_hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&gatt_hex[i..i + 2], 16).map_err(|e| e.to_string()))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(
+            DtnSpoolTelemetry::decode_wire(&gatt_raw).map_err(|e| e.to_string())?,
+            (Some(ProximityTransportMode::Gatt), gatt_tel)
+        );
+
+        let l2cap_tel = DtnSpoolTelemetry {
+            queued_bundles: 5,
+            control_bundles: 2,
+            bulk_bundles: 3,
+            tombstones: 1,
+        };
+        let (l2cap_hex, l2cap_badge) =
+            build_spool_telemetry_json(l2cap_tel, ProximityTransportMode::L2capCoc)?;
+        assert_eq!(l2cap_hex.len(), 34);
+        assert_eq!(l2cap_hex, "0205000000020000000300000001000000");
+        assert_eq!(l2cap_badge, "[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1");
+        let l2cap_raw: Vec<u8> = (0..l2cap_hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&l2cap_hex[i..i + 2], 16).map_err(|e| e.to_string()))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(
+            DtnSpoolTelemetry::decode_wire(&l2cap_raw).map_err(|e| e.to_string())?,
+            (Some(ProximityTransportMode::L2capCoc), l2cap_tel)
+        );
+
+        let invalid_tel = DtnSpoolTelemetry {
+            queued_bundles: 2,
+            control_bundles: 2,
+            bulk_bundles: 1,
+            tombstones: 0,
+        };
+        assert!(build_spool_telemetry_json(invalid_tel, ProximityTransportMode::Gatt).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_mock_transport_mode_handles_supported_and_invalid_values() {
+        assert_eq!(
+            resolve_mock_transport_mode("auto"),
+            Ok(ProximityTransportMode::Gatt)
+        );
+        assert_eq!(
+            resolve_mock_transport_mode("gatt"),
+            Ok(ProximityTransportMode::Gatt)
+        );
+        assert_eq!(
+            resolve_mock_transport_mode("l2cap"),
+            Ok(ProximityTransportMode::L2capCoc)
+        );
+        assert!(resolve_mock_transport_mode("classic").is_err());
     }
 }
