@@ -42,7 +42,7 @@ jobs:
     needs: [check-brand]
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch sharbh-brand-updated to Prangri and Shulni
+      - name: Dispatch sharbh-brand-updated to all four pillar repositories
         env:
           GH_TOKEN: ${{ secrets.BRAND_SYNC_TOKEN }}
         run: |
@@ -50,7 +50,7 @@ jobs:
             echo "::notice::BRAND_SYNC_TOKEN is not configured; skipping pillar repository_dispatch."
             exit 0
           fi
-          for repo in prangri shulni; do
+          for repo in prangri shulni mandrh tantrh; do
             gh api "repos/Tantrh/${repo}/dispatches" -f event_type=sharbh-brand-updated
             echo "Dispatched sharbh-brand-updated to Tantrh/${repo}"
           done
