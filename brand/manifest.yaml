@@ -14,6 +14,21 @@ assets:
     height: 512
     bytes: 53114
     sha256: ad6ee94e137f8e0e0d7dc3989fd74ba2099486c51f5f923a7c3a3bb54998ba40
+  - path: brand/assets/favicon-32x32.png
+    width: 32
+    height: 32
+    bytes: 2059
+    sha256: 0cf622314dd27e78ea782b72af962a6e679b4a13328492b165fe3812f9438230
+  - path: brand/assets/apple-touch-icon.png
+    width: 180
+    height: 180
+    bytes: 13536
+    sha256: 11430b5063a7f92d572ab55e0f47df1f7b83328aa3098bdd2ac024df6eabc5a4
+  - path: brand/assets/favicon.ico
+    width: 32
+    height: 32
+    bytes: 2081
+    sha256: 71a8ea0c4bfdca547b54d26a9cb13e084f7c16dd47c11ac74df91ab3f088c05e
   - path: brand/assets/social-preview.png
     width: 1280
     height: 640

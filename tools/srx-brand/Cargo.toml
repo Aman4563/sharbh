@@ -13,6 +13,7 @@ description = "Pure-Rust Sharbh Trika Foundry brand asset deriver and brand/mani
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+flate2 = { version = "1.1.0", default-features = false, features = ["rust_backend"] }
 
 [lints.rust]
 unsafe_code = "forbid"

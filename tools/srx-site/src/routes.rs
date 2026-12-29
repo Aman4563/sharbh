@@ -936,7 +936,7 @@ fn page_shell_with_meta(
     let rss_href = html_escape(&resolver.href("/rss.xml"));
     let hero_preload_link = if route == "/" {
         format!(
-            "<link rel=\"preload\" as=\"image\" href=\"{}\" media=\"(min-width: 720px)\">\n",
+            "<link rel=\"preload\" as=\"image\" href=\"{}\">\n",
             html_escape(&resolver.asset("brand/foundry-hero.jpg"))
         )
     } else {
@@ -973,7 +973,6 @@ fn page_shell_with_meta(
 <meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
 <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Sharbh Changelog\" href=\"{rss_href}\">\n\
 <link rel=\"icon\" href=\"{}\" sizes=\"32x32\">\n\
-<link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"{}\">\n\
 <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"{}\">\n\
 {hero_preload_link}<link rel=\"stylesheet\" href=\"{}\">\n\
@@ -985,7 +984,7 @@ fn page_shell_with_meta(
 {prefs_script_tag}\
 <div class=\"page-backdrop\" aria-hidden=\"true\"></div>\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
-<a class=\"brand-link\" href=\"{}\"><img class=\"brand-mark--dark\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><img class=\"brand-mark--light\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>SHARBH</span><span class=\"{pill_class}\">{}</span></a>\n\
+<a class=\"brand-link\" href=\"{}\"><img class=\"brand-mark\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>SHARBH</span><span class=\"{pill_class}\">{}</span></a>\n\
 <nav class=\"nav-primary\" aria-label=\"Primary\">{nav_links}</nav>\n\
 <div class=\"nav-actions\">\n\
 <button type=\"button\" class=\"morph-trigger\" popovertarget=\"morph-popover\" title=\"Effects level\" aria-label=\"Effects level\">{}<span class=\"morph-trigger-dot\" aria-hidden=\"true\"></span><span class=\"sr-only\">FX</span><span class=\"morph-trigger-val sr-only\" aria-hidden=\"true\"></span></button>\n\
@@ -1047,14 +1046,12 @@ fn page_shell_with_meta(
         html_escape(&canonical),
         html_escape(&canonical),
         html_escape(&resolver.href("/favicon.ico")),
-        html_escape(&resolver.asset("brand/mark.svg")),
         html_escape(&resolver.asset("favicon-32x32.png")),
         html_escape(&resolver.asset("apple-touch-icon.png")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.asset("themes.css")),
         html_escape(&resolver.href("/")),
-        html_escape(&resolver.asset("brand/mark.svg")),
-        html_escape(&resolver.asset("brand/mark-light.svg")),
+        html_escape(&resolver.asset("brand/icon.jpg")),
         html_escape(&pill_text),
         icon("sparkles"),
         icon("sliders"),
@@ -3495,7 +3492,7 @@ fn build_website(
         "<section class=\"home-band\" data-band=\"1\">\n\
 <div class=\"hero-band\"><div class=\"hero-bg\" aria-hidden=\"true\"></div>\n\
 <div class=\"apple-hero\">\n\
-<img class=\"hero-mark hero-mark--dark\" src=\"{}\" alt=\"\" width=\"64\" height=\"64\"><img class=\"hero-mark hero-mark--light\" src=\"{}\" alt=\"\" width=\"64\" height=\"64\">\
+<img class=\"hero-mark\" src=\"{}\" alt=\"Sharbh 3D Foundry emblem\" width=\"72\" height=\"72\">\
 {stage_badge}\
 <h1 class=\"clip-title\"><span class=\"gradient-text\">{}</span></h1>\
 <p class=\"lead\">{}</p>\
@@ -3665,8 +3662,7 @@ fn build_website(
 {verify_links}\n\
 </div>\n\
 </section>\n",
-        resolver.asset("brand/mark.svg"),
-        resolver.asset("brand/mark-light.svg"),
+        resolver.asset("brand/icon.jpg"),
         html_escape(&nar.positioning.headline),
         html_escape(&nar.positioning.subhead),
         html_escape(&primary_cta_href),

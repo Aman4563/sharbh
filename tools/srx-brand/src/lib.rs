@@ -1,18 +1,21 @@
 //! Pure-Rust Sharbh Trika Foundry brand asset derivation and manifest verification.
 
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
 use image::imageops::{FilterType, crop_imm, resize};
 use image::{ColorType, ImageEncoder, Rgb, RgbImage};
 use std::f32::consts::PI;
 use std::fs::{self, File};
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const MASTER_REL_PATH: &str = "brand/assets/foundry-hero.jpg";
 pub const MANIFEST_REL_PATH: &str = "brand/manifest.yaml";
 pub const SOCIAL_PREVIEW_MAX_BYTES: u64 = 900_000;
+pub const FAVICON_HARD_CAP: u64 = 32_768;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PillarKind {
@@ -192,6 +195,9 @@ pub fn expected_assets(spec: PillarSpec) -> Vec<(&'static str, u32, u32)> {
     let mut list = vec![
         ("brand/assets/foundry-hero.jpg", 1344, 756),
         ("brand/assets/icon.jpg", 512, 512),
+        ("brand/assets/favicon-32x32.png", 32, 32),
+        ("brand/assets/apple-touch-icon.png", 180, 180),
+        ("brand/assets/favicon.ico", 32, 32),
         ("brand/assets/social-preview.png", 1280, 640),
         ("brand/social/avatar-mark-512.png", 512, 512),
         ("brand/social/x-header-foundry.jpg", 1500, 500),
@@ -508,12 +514,217 @@ fn save_best_png(img: &RgbImage, dst: &Path) -> Result<(), String> {
     .map_err(|e| format!("Cannot encode {}: {e}", dst.display()))
 }
 
+fn crc32_ieee(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFF_u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+fn push_png_chunk(out: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) -> Result<(), String> {
+    let len = u32::try_from(data.len()).map_err(|_| "PNG chunk exceeds u32::MAX.".to_owned())?;
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(chunk_type);
+    out.extend_from_slice(data);
+    let mut crc_buf = Vec::with_capacity(4 + data.len());
+    crc_buf.extend_from_slice(chunk_type);
+    crc_buf.extend_from_slice(data);
+    out.extend_from_slice(&crc32_ieee(&crc_buf).to_be_bytes());
+    Ok(())
+}
+
+fn encode_rgb8_png_bytes(img: &RgbImage) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let enc = PngEncoder::new_with_quality(&mut out, CompressionType::Best, PngFilterType::Adaptive);
+    enc.write_image(
+        img.as_raw(),
+        img.width(),
+        img.height(),
+        ColorType::Rgb8.into(),
+    )
+    .map_err(|e| format!("Cannot encode RGB8 PNG: {e}"))?;
+    Ok(out)
+}
+
+fn median_cut_palette(img: &RgbImage, max_colors: usize) -> Vec<[u8; 3]> {
+    let mut boxes: Vec<Vec<[u8; 3]>> = vec![img.pixels().map(|p| p.0).collect()];
+    while boxes.len() < max_colors {
+        let mut best_idx = None;
+        let mut best_range = 0_u8;
+        let mut best_ch = 0_usize;
+        for (i, b) in boxes.iter().enumerate() {
+            if b.len() < 2 {
+                continue;
+            }
+            for ch in 0..3 {
+                let mut lo = 255_u8;
+                let mut hi = 0_u8;
+                for px in b {
+                    lo = lo.min(px[ch]);
+                    hi = hi.max(px[ch]);
+                }
+                let span = hi.saturating_sub(lo);
+                if span > best_range {
+                    best_range = span;
+                    best_idx = Some(i);
+                    best_ch = ch;
+                }
+            }
+        }
+        let Some(idx) = best_idx else {
+            break;
+        };
+        if best_range == 0 {
+            break;
+        }
+        let mut chosen = boxes.swap_remove(idx);
+        chosen.sort_unstable_by_key(|px| px[best_ch]);
+        let mid = chosen.len() / 2;
+        let right = chosen.split_off(mid);
+        boxes.push(chosen);
+        boxes.push(right);
+    }
+    boxes
+        .into_iter()
+        .filter(|b| !b.is_empty())
+        .map(|b| {
+            let mut sr = 0_u64;
+            let mut sg = 0_u64;
+            let mut sb = 0_u64;
+            for px in &b {
+                sr += u64::from(px[0]);
+                sg += u64::from(px[1]);
+                sb += u64::from(px[2]);
+            }
+            let n = b.len() as u64;
+            [(sr / n) as u8, (sg / n) as u8, (sb / n) as u8]
+        })
+        .collect()
+}
+
+fn nearest_palette_index(px: [u8; 3], palette: &[[u8; 3]]) -> u8 {
+    let mut best_idx = 0_usize;
+    let mut best_dist = u32::MAX;
+    for (i, c) in palette.iter().enumerate() {
+        let dr = i32::from(px[0]) - i32::from(c[0]);
+        let dg = i32::from(px[1]) - i32::from(c[1]);
+        let db = i32::from(px[2]) - i32::from(c[2]);
+        let dist = (dr * dr + dg * dg + db * db) as u32;
+        if dist < best_dist {
+            best_dist = dist;
+            best_idx = i;
+            if dist == 0 {
+                break;
+            }
+        }
+    }
+    best_idx as u8
+}
+
+fn encode_indexed_png_bytes(img: &RgbImage, max_colors: usize) -> Result<Vec<u8>, String> {
+    let (w, h) = img.dimensions();
+    let palette = median_cut_palette(img, max_colors);
+    let mut plte = Vec::with_capacity(palette.len() * 3);
+    for c in &palette {
+        plte.extend_from_slice(c);
+    }
+    let mut raw_scanlines = Vec::with_capacity((w as usize + 1) * h as usize);
+    for y in 0..h {
+        raw_scanlines.push(0_u8); // filter None
+        for x in 0..w {
+            let idx = nearest_palette_index(img.get_pixel(x, y).0, &palette);
+            raw_scanlines.push(idx);
+        }
+    }
+    let mut zenc = ZlibEncoder::new(Vec::new(), Compression::best());
+    zenc.write_all(&raw_scanlines)
+        .map_err(|e| format!("Cannot deflate indexed PNG: {e}"))?;
+    let idat = zenc
+        .finish()
+        .map_err(|e| format!("Cannot finish indexed PNG deflate: {e}"))?;
+
+    let mut out = Vec::with_capacity(64 + plte.len() + idat.len());
+    out.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 3, 0, 0, 0]); // 8-bit indexed color
+    push_png_chunk(&mut out, b"IHDR", &ihdr)?;
+    push_png_chunk(&mut out, b"PLTE", &plte)?;
+    push_png_chunk(&mut out, b"IDAT", &idat)?;
+    push_png_chunk(&mut out, b"IEND", &[])?;
+    Ok(out)
+}
+
+pub fn encode_favicon_png_capped(img: &RgbImage, max_bytes: u64) -> Result<Vec<u8>, String> {
+    let rgb = encode_rgb8_png_bytes(img)?;
+    if rgb.len() as u64 <= max_bytes {
+        return Ok(rgb);
+    }
+    let indexed = encode_indexed_png_bytes(img, 256)?;
+    if indexed.len() as u64 <= max_bytes {
+        return Ok(indexed);
+    }
+    Err(format!(
+        "Derived {}x{} favicon PNG ({} B) exceeds cap {max_bytes} B.",
+        img.width(),
+        img.height(),
+        indexed.len()
+    ))
+}
+
+pub fn wrap_png_as_ico(png_32: &[u8]) -> Result<Vec<u8>, String> {
+    let png_len =
+        u32::try_from(png_32.len()).map_err(|_| "favicon PNG exceeds u32::MAX.".to_owned())?;
+    let mut ico = Vec::with_capacity(22 + png_32.len());
+    ico.extend_from_slice(&[
+        0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 32, 32, 0x00, 0x00, 0x01, 0x00, 0x20, 0x00,
+    ]);
+    ico.extend_from_slice(&png_len.to_le_bytes());
+    ico.extend_from_slice(&22_u32.to_le_bytes());
+    ico.extend_from_slice(png_32);
+    Ok(ico)
+}
+
+fn save_bytes(bytes: &[u8], dst: &Path) -> Result<(), String> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Cannot create directory {}: {e}", parent.display()))?;
+    }
+    fs::write(dst, bytes).map_err(|e| format!("Cannot write {}: {e}", dst.display()))
+}
+
 fn inspect_asset(repo_root: &Path, rel_path: &str) -> Result<AssetRecord, String> {
     let full = repo_root.join(rel_path);
     let bytes = fs::read(&full)
         .map_err(|e| format!("Cannot read {rel_path}: {e}. Run 'cargo xtask brand sync'."))?;
-    let (width, height) = image::image_dimensions(&full)
-        .map_err(|e| format!("Cannot read image dimensions of {rel_path}: {e}"))?;
+    let (width, height) = if rel_path.ends_with(".ico") {
+        if bytes.len() < 30
+            || bytes[..6] != [0x00, 0x00, 0x01, 0x00, 0x01, 0x00]
+            || bytes[22..30] != [137, 80, 78, 71, 13, 10, 26, 10]
+        {
+            return Err(format!("Invalid ICO-wrapped PNG header in {rel_path}."));
+        }
+        let w = if bytes[6] == 0 {
+            256_u32
+        } else {
+            u32::from(bytes[6])
+        };
+        let h = if bytes[7] == 0 {
+            256_u32
+        } else {
+            u32::from(bytes[7])
+        };
+        (w, h)
+    } else {
+        image::image_dimensions(&full)
+            .map_err(|e| format!("Cannot read image dimensions of {rel_path}: {e}"))?
+    };
     let sha256 = sha256_hex(&bytes);
     Ok(AssetRecord {
         path: rel_path.to_owned(),
@@ -675,6 +886,27 @@ pub fn sync_brand(
     let icon_512 = build_framed_icon_512(&src, spec.canvas);
     save_jpeg(&icon_512, &repo_root.join("brand/assets/icon.jpg"), 88)?;
 
+    let fav_32_img = resize(&icon_512, 32, 32, FilterType::Lanczos3);
+    let fav_32_png = encode_favicon_png_capped(&fav_32_img, FAVICON_HARD_CAP)?;
+    let fav_ico = wrap_png_as_ico(&fav_32_png)?;
+    if fav_ico.len() as u64 > FAVICON_HARD_CAP {
+        return Err(format!(
+            "Derived favicon.ico ({} B) exceeds cap {FAVICON_HARD_CAP} B.",
+            fav_ico.len()
+        ));
+    }
+    let touch_180_img = resize(&icon_512, 180, 180, FilterType::Lanczos3);
+    let touch_180_png = encode_favicon_png_capped(&touch_180_img, FAVICON_HARD_CAP)?;
+    save_bytes(
+        &fav_32_png,
+        &repo_root.join("brand/assets/favicon-32x32.png"),
+    )?;
+    save_bytes(&fav_ico, &repo_root.join("brand/assets/favicon.ico"))?;
+    save_bytes(
+        &touch_180_png,
+        &repo_root.join("brand/assets/apple-touch-icon.png"),
+    )?;
+
     let mut avatar =
         RgbImage::from_pixel(512, 512, Rgb([spec.canvas.0, spec.canvas.1, spec.canvas.2]));
     composite_squircle_icon(&mut avatar, &icon_512, 24, 24, 464, 108.0, spec.rim);
@@ -721,6 +953,18 @@ pub fn sync_brand(
         if rel_path == "brand/assets/social-preview.png" && rec.bytes >= SOCIAL_PREVIEW_MAX_BYTES {
             return Err(format!(
                 "Asset {rel_path} size {} B exceeds cap {SOCIAL_PREVIEW_MAX_BYTES} B.",
+                rec.bytes
+            ));
+        }
+        if matches!(
+            rel_path.as_str(),
+            "brand/assets/favicon-32x32.png"
+                | "brand/assets/apple-touch-icon.png"
+                | "brand/assets/favicon.ico"
+        ) && (rec.bytes == 0 || rec.bytes > FAVICON_HARD_CAP)
+        {
+            return Err(format!(
+                "Asset {rel_path} size {} B exceeds cap {FAVICON_HARD_CAP} B.",
                 rec.bytes
             ));
         }
@@ -876,6 +1120,9 @@ mod tests {
         for (rel, w, h) in expected_asset_specs(spec) {
             if rel == MASTER_REL_PATH
                 || rel == "brand/assets/icon.jpg"
+                || rel == "brand/assets/favicon-32x32.png"
+                || rel == "brand/assets/apple-touch-icon.png"
+                || rel == "brand/assets/favicon.ico"
                 || rel == "brand/social/avatar-mark-512.png"
                 || rel.starts_with("brand/wallpapers/")
             {
@@ -906,6 +1153,33 @@ mod tests {
         assert!(err.contains("Master drift"), "unexpected error: {err}");
 
         let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn foundry_favicons_are_deterministic_valid_and_capped() -> Result<(), String> {
+        let mut img = RgbImage::new(180, 180);
+        for y in 0_u32..180 {
+            for x in 0_u32..180 {
+                let r = ((x.wrapping_mul(37) ^ y.wrapping_mul(17)) & 0xFF) as u8;
+                let g = ((x.wrapping_mul(13) + y.wrapping_mul(29)) & 0xFF) as u8;
+                let b = ((x.wrapping_mul(7) ^ y.wrapping_mul(53)) & 0xFF) as u8;
+                img.put_pixel(x, y, Rgb([r, g, b]));
+            }
+        }
+        let png_a = encode_favicon_png_capped(&img, FAVICON_HARD_CAP)?;
+        let png_b = encode_favicon_png_capped(&img, FAVICON_HARD_CAP)?;
+        assert_eq!(png_a, png_b);
+        assert!(png_a.len() as u64 <= FAVICON_HARD_CAP);
+        assert_eq!(&png_a[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+
+        let small = resize(&img, 32, 32, FilterType::Lanczos3);
+        let p32 = encode_favicon_png_capped(&small, FAVICON_HARD_CAP)?;
+        let ico = wrap_png_as_ico(&p32)?;
+        assert_eq!(&ico[..6], &[0, 0, 1, 0, 1, 0]);
+        assert_eq!(ico[6], 32);
+        assert_eq!(ico[7], 32);
+        assert_eq!(&ico[22..30], &[137, 80, 78, 71, 13, 10, 26, 10]);
         Ok(())
     }
 
