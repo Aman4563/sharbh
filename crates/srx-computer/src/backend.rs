@@ -4,6 +4,11 @@ use crate::types::{ComputerError, InputEvent, MAX_CAPTURE_FRAME_BYTES, OsPlatfor
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+/// Maximum number of distinct windows stored in [`DryRunAccessibilityBackend`].
+pub const MAX_DRY_RUN_WINDOWS: usize = 1_024;
+/// Maximum number of synthetic events retained in [`DryRunAccessibilityBackend`].
+pub const MAX_DRY_RUN_EVENTS: usize = 16_384;
+
 /// Minimal PNG signature header emitted by [`DryRunAccessibilityBackend`].
 const DRY_RUN_PNG_HEADER: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -37,6 +42,11 @@ impl DryRunAccessibilityBackend {
         let mut guard = self.windows.lock().map_err(|_| {
             ComputerError::PlatformUnavailable("window map lock poisoned".to_owned())
         })?;
+        if !guard.contains_key(&info.window_id) && guard.len() >= MAX_DRY_RUN_WINDOWS {
+            return Err(ComputerError::PlatformUnavailable(format!(
+                "dry-run window registry full (max {MAX_DRY_RUN_WINDOWS})"
+            )));
+        }
         guard.insert(info.window_id, info);
         Ok(())
     }
@@ -66,9 +76,22 @@ impl AccessibilityBackend for DryRunAccessibilityBackend {
     }
 
     fn dispatch_input(&self, window_id: u64, event: &InputEvent) -> Result<(), ComputerError> {
+        {
+            let windows = self.windows.lock().map_err(|_| {
+                ComputerError::PlatformUnavailable("window map lock poisoned".to_owned())
+            })?;
+            if !windows.contains_key(&window_id) {
+                return Err(ComputerError::WindowNotAllowlisted(window_id));
+            }
+        }
         let mut guard = self.dispatched.lock().map_err(|_| {
             ComputerError::PlatformUnavailable("event log lock poisoned".to_owned())
         })?;
+        if guard.len() >= MAX_DRY_RUN_EVENTS {
+            return Err(ComputerError::PlatformUnavailable(format!(
+                "dry-run event log full (max {MAX_DRY_RUN_EVENTS})"
+            )));
+        }
         guard.push((window_id, event.clone()));
         Ok(())
     }
@@ -145,5 +168,57 @@ impl AccessibilityBackend for NativeOsAccessibilityBackend {
             });
         }
         Err(self.unavailable())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        AccessibilityBackend, DryRunAccessibilityBackend, MAX_DRY_RUN_EVENTS, MAX_DRY_RUN_WINDOWS,
+    };
+    use crate::types::{ComputerError, InputEvent, OsPlatform, WindowInfo};
+
+    fn make_window(id: u64, title: &str) -> WindowInfo {
+        WindowInfo {
+            window_id: id,
+            owner_app: "App".to_owned(),
+            bundle_or_class_id: "com.example.App".to_owned(),
+            title: title.to_owned(),
+            is_sharbh_window: false,
+            is_os_security_or_tcc_dialog: false,
+            is_cedar_approval_modal: false,
+        }
+    }
+
+    #[test]
+    fn dry_run_backend_requires_registered_window_and_enforces_caps() {
+        let backend = DryRunAccessibilityBackend::new(OsPlatform::current());
+        let ev = InputEvent::PointerMove { x: 1, y: 2 };
+        assert_eq!(
+            backend.dispatch_input(999, &ev),
+            Err(ComputerError::WindowNotAllowlisted(999))
+        );
+
+        for id in 0..(MAX_DRY_RUN_WINDOWS as u64) {
+            assert!(backend.register_window(make_window(id, "win")).is_ok());
+        }
+        // New window past cap fails; updating existing window succeeds.
+        assert!(matches!(
+            backend.register_window(make_window(MAX_DRY_RUN_WINDOWS as u64, "overflow")),
+            Err(ComputerError::PlatformUnavailable(_))
+        ));
+        assert!(backend.register_window(make_window(0, "updated")).is_ok());
+        assert_eq!(
+            backend.lookup_window(0).map(|w| w.title),
+            Ok("updated".to_owned())
+        );
+
+        for _ in 0..MAX_DRY_RUN_EVENTS {
+            assert!(backend.dispatch_input(0, &ev).is_ok());
+        }
+        assert!(matches!(
+            backend.dispatch_input(0, &ev),
+            Err(ComputerError::PlatformUnavailable(_))
+        ));
     }
 }

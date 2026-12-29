@@ -390,7 +390,7 @@ fn sanitize_cli_args(args: &[&str]) -> String {
                         }
                     }
                 }
-                Some(']') => {
+                Some(']' | 'P' | 'X' | '^' | '_') => {
                     let _ = chars.next();
                     while let Some(c) = chars.next() {
                         if c == '\x07' {
@@ -425,19 +425,41 @@ fn sanitize_cli_args(args: &[&str]) -> String {
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliCommand {
+    Help,
+    Version,
+    SelfTest,
+    OverlayDemo { json: bool },
+}
+
+fn parse_cli_args(args: &[&str]) -> Result<CliCommand, String> {
+    match args {
+        [] | ["--help" | "-h"] => Ok(CliCommand::Help),
+        ["--version" | "-V"] => Ok(CliCommand::Version),
+        ["--self-test"] => Ok(CliCommand::SelfTest),
+        ["overlay-demo"] => Ok(CliCommand::OverlayDemo { json: false }),
+        ["overlay-demo", "--json"] => Ok(CliCommand::OverlayDemo { json: true }),
+        _ => Err(format!(
+            "error: unrecognized arguments: {}",
+            sanitize_cli_args(args)
+        )),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    match refs.as_slice() {
-        [] | ["--help" | "-h"] => {
+    match parse_cli_args(&refs) {
+        Ok(CliCommand::Help) => {
             print_help();
             ExitCode::SUCCESS
         }
-        ["--version" | "-V"] => {
+        Ok(CliCommand::Version) => {
             println!("srx-computer {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        ["--self-test"] => match run_self_test() {
+        Ok(CliCommand::SelfTest) => match run_self_test() {
             Ok(msg) => {
                 println!("{msg}");
                 ExitCode::SUCCESS
@@ -447,7 +469,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        ["overlay-demo"] => match run_overlay_demo() {
+        Ok(CliCommand::OverlayDemo { json: false }) => match run_overlay_demo() {
             Ok(scene) => {
                 println!(
                     "srx-computer overlay-demo: rev={} active={} annotations={}",
@@ -462,7 +484,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        ["overlay-demo", "--json"] => match run_overlay_demo() {
+        Ok(CliCommand::OverlayDemo { json: true }) => match run_overlay_demo() {
             Ok(scene) => {
                 println!("{}", overlay_scene_to_json(&scene));
                 ExitCode::SUCCESS
@@ -472,12 +494,65 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        _ => {
-            eprintln!(
-                "error: unrecognized arguments: {}",
-                sanitize_cli_args(&refs)
-            );
+        Err(msg) => {
+            eprintln!("{msg}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CliCommand, MAX_CLI_ERR_DISPLAY_CHARS, parse_cli_args, sanitize_cli_args};
+
+    #[test]
+    fn parse_cli_args_accepts_known_flags_and_rejects_trailing() {
+        assert_eq!(parse_cli_args(&[]), Ok(CliCommand::Help));
+        assert_eq!(parse_cli_args(&["--help"]), Ok(CliCommand::Help));
+        assert_eq!(parse_cli_args(&["-h"]), Ok(CliCommand::Help));
+        assert_eq!(parse_cli_args(&["--version"]), Ok(CliCommand::Version));
+        assert_eq!(parse_cli_args(&["-V"]), Ok(CliCommand::Version));
+        assert_eq!(parse_cli_args(&["--self-test"]), Ok(CliCommand::SelfTest));
+        assert_eq!(
+            parse_cli_args(&["overlay-demo"]),
+            Ok(CliCommand::OverlayDemo { json: false })
+        );
+        assert_eq!(
+            parse_cli_args(&["overlay-demo", "--json"]),
+            Ok(CliCommand::OverlayDemo { json: true })
+        );
+        assert!(parse_cli_args(&["--help", "extra"]).is_err());
+        assert!(parse_cli_args(&["--version", "extra"]).is_err());
+        assert!(parse_cli_args(&["overlay-demo", "--json", "extra"]).is_err());
+    }
+
+    #[test]
+    fn sanitize_cli_args_strips_escapes_invisibles_and_truncates() {
+        let dirty = [
+            "bad\x1b[31mred\x1b[0m",
+            "\x1b]52;c;secret\x07",
+            "\x1bP1+q544e\x1b\\ok",
+            "\x1b_apc\x1b\\\x1b^pm\x1b\\\x1bXsos\x1b\\",
+            "a\u{202E}b\u{E0041}c\u{3164}d\n\r\t",
+        ];
+        let clean = sanitize_cli_args(&dirty);
+        assert!(!clean.contains('\x1b'));
+        assert!(!clean.contains("secret"));
+        assert!(!clean.contains("544e"));
+        assert!(!clean.contains("apc"));
+        assert!(!clean.contains('\u{202E}'));
+        assert!(!clean.contains('\u{E0041}'));
+        assert!(!clean.contains('\u{3164}'));
+        assert!(!clean.contains('\n'));
+        assert!(clean.contains("badred"));
+        assert!(clean.contains("ok"));
+        assert!(clean.contains("abcd"));
+
+        let long_arg = "x".repeat(MAX_CLI_ERR_DISPLAY_CHARS + 50);
+        let err = parse_cli_args(&[&long_arg]).err().unwrap_or_default();
+        assert!(err.ends_with("..."));
+        assert!(
+            err.len() <= "error: unrecognized arguments: ".len() + MAX_CLI_ERR_DISPLAY_CHARS + 3
+        );
     }
 }
