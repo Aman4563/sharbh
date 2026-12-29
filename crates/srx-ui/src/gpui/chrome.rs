@@ -245,11 +245,9 @@ pub fn render_titlebar(
                             .flex()
                             .flex_row()
                             .items_center()
-                            .p(px(3.0))
+                            .p(px(2.0))
                             .rounded(px(pill_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
+                            .bg(rgba8(chrome.bg_recessed))
                             .child(
                                 div()
                                     .id("btn-mode-thread")
@@ -257,14 +255,12 @@ pub fn render_titlebar(
                                     .px_2()
                                     .py(px(2.0))
                                     .rounded(px(inner_r))
-                                    .bg(rgba8(if thread_active {
-                                        chrome.bg_selection
-                                    } else {
-                                        chrome.bg_elevated
-                                    }))
+                                    .when(thread_active, |b| {
+                                        b.bg(rgba8(chrome.bg_selection))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    })
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
-                                    .when(thread_active, |b| b.font_weight(FontWeight::SEMIBOLD))
                                     .text_color(rgba8(if thread_active {
                                         chrome.accent_primary
                                     } else {
@@ -284,14 +280,12 @@ pub fn render_titlebar(
                                     .px_2()
                                     .py(px(2.0))
                                     .rounded(px(inner_r))
-                                    .bg(rgba8(if ide_active {
-                                        chrome.bg_selection
-                                    } else {
-                                        chrome.bg_elevated
-                                    }))
+                                    .when(ide_active, |b| {
+                                        b.bg(rgba8(chrome.bg_selection))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    })
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
-                                    .when(ide_active, |b| b.font_weight(FontWeight::SEMIBOLD))
                                     .text_color(rgba8(if ide_active {
                                         chrome.accent_primary
                                     } else {
@@ -311,11 +305,9 @@ pub fn render_titlebar(
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .p(px(3.0))
+                                .p(px(2.0))
                                 .rounded(px(pill_r))
-                                .bg(rgba8(chrome.bg_elevated))
-                                .border_1()
-                                .border_color(rgba8(border))
+                                .bg(rgba8(chrome.bg_recessed))
                                 .child(canvas_tool_btn(
                                     "btn-tool-terminal",
                                     "Terminal",
@@ -360,20 +352,10 @@ pub fn render_titlebar(
                 .child({
                     let active_pending = pending > 0;
                     let cap = cedar_capsule_palette(spec);
-                    let (bg, border_col, fg, label) = if active_pending {
-                        (
-                            cap.bg(),
-                            cap.border(),
-                            cap.fg(),
-                            format!("{pending} pending · Alt+A"),
-                        )
+                    let (fg, label) = if active_pending {
+                        (cap.fg(), format!("{pending} pending · Alt+A"))
                     } else {
-                        (
-                            chrome.bg_elevated,
-                            border,
-                            chrome.fg_muted,
-                            "0 pending".to_owned(),
-                        )
+                        (chrome.fg_muted, "0 pending".to_owned())
                     };
                     div()
                         .id("btn-titlebar-approval-beacon")
@@ -385,11 +367,14 @@ pub fn render_titlebar(
                         .h(px(28.0))
                         .px(px(dm.capsule_pad_px as f32))
                         .rounded(px(pill_r))
-                        .bg(rgba8(bg))
-                        .border_1()
-                        .border_color(rgba8(border_col))
+                        .when(active_pending, |b| {
+                            b.bg(rgba8(cap.bg()))
+                                .border_1()
+                                .border_color(rgba8(cap.border()))
+                                .font_weight(FontWeight::SEMIBOLD)
+                        })
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
-                        .when(active_pending, |b| b.font_weight(FontWeight::SEMIBOLD))
                         .text_color(rgba8(fg))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -574,13 +559,11 @@ pub fn render_titlebar(
                             .h(px(28.0))
                             .px(px(dm.row_px as f32))
                             .rounded(px(pill_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(if badges.failed_tasks > 0 {
-                                chrome.status_fail
-                            } else {
-                                border
-                            }))
+                            .when(badges.failed_tasks > 0, |b| {
+                                b.bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(chrome.status_fail))
+                            })
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_xs()
                             .text_color(rgba8(if badges.failed_tasks > 0 {
@@ -1342,14 +1325,12 @@ fn canvas_tool_btn(
         .px_2()
         .py(px(2.0))
         .rounded(px(chip_r))
-        .bg(rgba8(if active {
-            chrome.bg_selection
-        } else {
-            chrome.bg_elevated
-        }))
+        .when(active, |b| {
+            b.bg(rgba8(chrome.bg_selection))
+                .font_weight(FontWeight::SEMIBOLD)
+        })
         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
         .text_xs()
-        .when(active, |b| b.font_weight(FontWeight::SEMIBOLD))
         .text_color(rgba8(if active {
             chrome.accent_primary
         } else {

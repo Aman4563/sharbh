@@ -1386,12 +1386,22 @@ impl Render for SharbhDesktopView {
             && !self.shell.is_kiosk_tv();
         if horizontal_autohide_overlay {
             let (h_tabs, h_active_idx) = crate::gpui::tabs::build_top_bar_tabs(&self.oc);
+            let use_scrim = !theme_id.is_high_contrast()
+                && theme_id != srx_icons::community::ThemeRef::Builtin(ThemeId::ShunyaDark);
             middle = middle.child(
                 div()
                     .id("workbench-autohide-h-backdrop")
                     .debug_selector(|| "workbench-autohide-h-backdrop".to_owned())
                     .absolute()
                     .inset_0()
+                    .when(use_scrim, |el| {
+                        el.bg(gpui::Rgba {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.18,
+                        })
+                    })
                     .on_click(cx.listener(|this, _, _, cx| {
                         let _ = this.tab_strip.dismiss_reveal();
                         cx.notify();
@@ -1405,15 +1415,16 @@ impl Render for SharbhDesktopView {
                 .left_0()
                 .right_0()
                 .px_3()
-                .py_1p5()
+                .py_2()
                 .bg(crate::gpui::tokens::rgba8(chrome.bg_elevated))
                 .border_b_1()
                 .border_color(crate::gpui::tokens::rgba8(sash_line))
+                .shadow_lg()
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap_1();
+                .gap_1p5();
             for (idx, (sid, label)) in h_tabs.into_iter().enumerate() {
                 let is_active = idx == h_active_idx;
                 let click_sid = sid.clone();
@@ -1482,24 +1493,37 @@ impl Render for SharbhDesktopView {
                 .id("workbench-approval-popover")
                 .debug_selector(|| "workbench-approval-popover".to_owned())
                 .absolute()
-                .top_1()
+                .top_2()
                 .right_3()
-                .min_w(px(240.0))
-                .max_w(px(340.0))
-                .p_2()
-                .rounded(px(8.0))
+                .min_w(px(260.0))
+                .max_w(px(360.0))
+                .p_3()
+                .rounded(px(10.0))
                 .bg(crate::gpui::tokens::rgba8(chrome.bg_elevated))
                 .border_1()
-                .border_color(crate::gpui::tokens::rgba8(chrome.status_warn))
+                .border_color(crate::gpui::tokens::rgba8(chrome.border_default))
+                .shadow_lg()
                 .flex()
                 .flex_col()
-                .gap_1p5()
+                .gap_2()
                 .child(
                     div()
-                        .text_xs()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(crate::gpui::tokens::rgba8(chrome.fg_primary))
-                        .child(format!("{pending} pending approval(s)")),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(crate::gpui::assets::icon(
+                            "shield",
+                            13.0,
+                            chrome.status_warn,
+                        ))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(crate::gpui::tokens::rgba8(chrome.fg_primary))
+                                .child(format!("{pending} pending approval(s)")),
+                        ),
                 )
                 .child(
                     div()
@@ -1510,14 +1534,20 @@ impl Render for SharbhDesktopView {
                             live.pending_approval_count, live.open_gate_count
                         )),
                 );
-            let mut actions = div().flex().flex_row().flex_wrap().items_center().gap_1();
+            let mut actions = div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .pt_0p5();
             if let Some(sid) = jump_sid {
                 actions = actions.child(
                     div()
                         .id("wb-approval-jump-session")
                         .debug_selector(|| "wb-approval-jump-session".to_owned())
-                        .px_2()
-                        .py_0p5()
+                        .px_2p5()
+                        .py_1()
                         .rounded(px(6.0))
                         .bg(crate::gpui::tokens::rgba8(chrome.bg_recessed))
                         .hover(|s| s.bg(crate::gpui::tokens::rgba8(chrome.bg_hover)))
@@ -1537,8 +1567,8 @@ impl Render for SharbhDesktopView {
                     div()
                         .id("wb-approval-open-capsule")
                         .debug_selector(|| "wb-approval-open-capsule".to_owned())
-                        .px_2()
-                        .py_0p5()
+                        .px_2p5()
+                        .py_1()
                         .rounded(px(6.0))
                         .bg(crate::gpui::tokens::rgba8(chrome.status_warn))
                         .text_xs()
@@ -1556,12 +1586,12 @@ impl Render for SharbhDesktopView {
                     div()
                         .id("wb-approval-popover-close")
                         .debug_selector(|| "wb-approval-popover-close".to_owned())
-                        .px_1p5()
-                        .py_0p5()
+                        .px_2()
+                        .py_1()
                         .rounded(px(6.0))
                         .hover(|s| s.bg(crate::gpui::tokens::rgba8(chrome.bg_hover)))
                         .text_xs()
-                        .text_color(crate::gpui::tokens::rgba8(chrome.fg_muted))
+                        .text_color(crate::gpui::tokens::rgba8(chrome.fg_secondary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.approval_beacon_popover_open = false;

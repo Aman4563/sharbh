@@ -15,7 +15,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, StyledText, div, prelude::FluentBuilder, px,
     uniform_list,
 };
-use srx_editor::{BufferRev, KeymapMode, ModalEngine, TextBuffer};
+use srx_editor::{BufferRev, TextBuffer};
 use std::collections::{BTreeMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -276,19 +276,12 @@ pub fn render_code_pane(
                 kiosk,
             )
             .with_focus_modality(view.shell.focus_modality);
-            let keymap_label = match doc.modal.mode() {
-                KeymapMode::Cua => "Std",
-                KeymapMode::Vim => "Vim",
-                KeymapMode::Helix => "Helix",
-            };
-            let next_keymap_action = match doc.modal.mode() {
-                KeymapMode::Cua => "editor: keymap vim",
-                KeymapMode::Vim => "editor: keymap helix",
-                KeymapMode::Helix => "editor: keymap standard",
-            };
-            let encoding_label = doc.encoding_label();
-            let indentation_label = doc.indentation_label();
-            let next_indent_to_spaces = !doc.indentation.use_spaces;
+            let rel_lower = doc.rel_path.to_ascii_lowercase();
+            let show_preview_strip = rel_lower.ends_with(".md")
+                || rel_lower.ends_with(".markdown")
+                || rel_lower.ends_with(".pdf")
+                || view.preview_mode != crate::subsystems::PreviewSurfaceMode::Markdown
+                || view.shell.subsystems().markdown_sync.enabled;
             let wrap_enabled = view.word_wrap;
             let pane_count = view.workspace.splits.root.pane_count();
             let focused_pane_id = view.workspace.splits.focused_pane_id;
@@ -480,77 +473,17 @@ pub fn render_code_pane(
                         })
                         .child(
                             div()
-                                .id("code-btn-keymap")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.accent_primary))
-                                .when(!kiosk, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            let res =
-                                                this.execute_palette_action(next_keymap_action);
-                                            this.apply_action_status(res);
-                                            cx.notify();
-                                        },
-                                    ))
-                                })
-                                .child(keymap_label),
-                        )
-                        .child(
-                            div()
-                                .id("code-btn-eol")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .when(!kiosk, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this.toggle_active_line_ending().map(|_| ());
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                })
-                                .child(encoding_label),
-                        )
-                        .child(
-                            div()
-                                .id("code-btn-indent")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .when(!kiosk, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            let res = this
-                                                .convert_active_indentation(next_indent_to_spaces)
-                                                .map(|_| ());
-                                            this.apply_action_status(res);
-                                            cx.notify();
-                                        },
-                                    ))
-                                })
-                                .child(indentation_label),
-                        )
-                        .child(
-                            div()
                                 .id("code-btn-wrap")
-                                .px_2()
-                                .py_1()
+                                .flex_shrink_0()
+                                .px_1p5()
+                                .py_0p5()
                                 .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
                                 .text_color(rgba8(if wrap_enabled {
                                     chrome.accent_primary
                                 } else {
-                                    chrome.fg_secondary
+                                    chrome.fg_muted
                                 }))
                                 .when(!kiosk, |el| {
                                     el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
@@ -561,190 +494,12 @@ pub fn render_code_pane(
                                 })
                                 .child(if wrap_enabled { "Wrap" } else { "NoWrap" }),
                         )
-                        .child({
-                            let ruler_label = if view.rulers.is_empty() {
-                                "R:off".to_owned()
-                            } else {
-                                format!(
-                                    "R:{}",
-                                    view.rulers
-                                        .iter()
-                                        .map(u16::to_string)
-                                        .collect::<Vec<_>>()
-                                        .join(",")
-                                )
-                            };
-                            let has_ruler = !view.rulers.is_empty();
-                            div()
-                                .id("code-btn-ruler")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(if has_ruler {
-                                    chrome.fg_secondary
-                                } else {
-                                    chrome.fg_muted
-                                }))
-                                .when(!kiosk, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                        let next = match this.rulers.first().copied() {
-                                            Some(80) => Some(100),
-                                            Some(100) => Some(120),
-                                            Some(120) => None,
-                                            _ => Some(80),
-                                        };
-                                        this.set_ruler_column(next);
-                                        cx.notify();
-                                    }))
-                                })
-                                .child(ruler_label)
-                        })
-                        .child(
-                            div()
-                                .id("code-btn-agent-profile")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .when(!kiosk, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                        let res =
-                                            this.execute_palette_action("agent: cycle profile");
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                })
-                                .child(format!("Agent: {}", view.oc.agent_profile.label())),
-                        )
-                        .child(
-                            div()
-                                .id("code-btn-layout-style")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .when(!kiosk, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                        let res =
-                                            this.execute_palette_action("zed: toggle layout style");
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                })
-                                .child(view.zed_delta.settings.layout_style.label()),
-                        )
-                        .child(
-                            div()
-                                .id("code-btn-rel-lines")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(
-                                    if view.zed_delta.settings.relative_line_numbers {
-                                        chrome.accent_primary
-                                    } else {
-                                        chrome.fg_muted
-                                    },
-                                ))
-                                .when(!kiosk, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this.execute_palette_action(
-                                            "zed: toggle relative line numbers",
-                                        );
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                })
-                                .child("Rel#"),
-                        )
-                        .child(
-                            div()
-                                .id("code-btn-inline-blame")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(if view.zed_delta.show_agent_blame {
-                                    chrome.accent_primary
-                                } else {
-                                    chrome.fg_muted
-                                }))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res =
-                                        this.execute_palette_action("zed: toggle inline blame");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Blame"),
-                        )
-                        .when(!kiosk, |el| {
-                            el.child(
-                                div()
-                                    .id("code-btn-undo")
-                                    .px_2()
-                                    .py_1()
-                                    .rounded(px(chip_r))
-                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_secondary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this.execute_palette_action("editor: undo");
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                    .child("Undo"),
-                            )
-                            .child(
-                                div()
-                                    .id("code-btn-redo")
-                                    .px_2()
-                                    .py_1()
-                                    .rounded(px(chip_r))
-                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_secondary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this.execute_palette_action("editor: redo");
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                    .child("Redo"),
-                            )
-                        })
-                        .child(
-                            div()
-                                .id("code-btn-fold")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.execute_palette_action("editor: toggle fold");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Fold"),
-                        )
                         .child(
                             div()
                                 .id("code-btn-split")
-                                .px_2()
-                                .py_1()
+                                .flex_shrink_0()
+                                .px_1p5()
+                                .py_0p5()
                                 .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
@@ -2125,7 +1880,7 @@ pub fn render_code_pane(
                             })),
                     )
                 })
-                .child(preview_strip)
+                .when(show_preview_strip, |el| el.child(preview_strip))
                 .when(conflict_count > 0 && !kiosk, |el| {
                     el.child(
                         div()

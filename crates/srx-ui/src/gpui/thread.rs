@@ -820,11 +820,16 @@ pub fn render_thread_stage(
                 )),
         );
     }
+    let is_empty_zero_backend = view.chat_backends.is_empty()
+        && view.oc.nodes.is_empty()
+        && view.chat_timeline.block_count() == 0;
     for card in view.oc.thread_cards.iter().skip(skip_cards) {
         let is_default_welcome_stub = total_cards == 1
             && card.turn_id == 1
             && card.title == "Sharbh ADE Ready"
-            && (view.chat_timeline.block_count() > 0 || !view.oc.nodes.is_empty());
+            && (view.chat_timeline.block_count() > 0
+                || !view.oc.nodes.is_empty()
+                || is_empty_zero_backend);
         if is_default_welcome_stub {
             continue;
         }
@@ -1398,7 +1403,31 @@ pub fn render_thread_stage(
                 .py_3()
                 .overflow_y_scroll()
                 .track_scroll(&view.thread_scroll)
-                .child(feed),
+                .when(is_empty_zero_backend, |el| {
+                    el.justify_center().items_center().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .child(icon("sharbh-mono", 28.0, chrome.accent_primary))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .child("Sharbh"),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .child("Quiet local-first workspace. Connect a backend or open a file."),
+                            ),
+                    )
+                })
+                .when(!is_empty_zero_backend, |el| el.child(feed)),
         )
         .when(view.turn_zero_starter_chips_visible() && !kiosk, |el| {
             let mut starter_row = div()

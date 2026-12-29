@@ -535,7 +535,49 @@ fn main() -> Result<(), String> {
         },
     )?;
 
+    let _ = capture_frame(
+        &mut cx,
+        "thread-autohide-horizontal",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            view.sidebar_collapsed = true;
+            view.tab_strip
+                .set_orientation(TabStripOrientation::Horizontal);
+            view.tab_strip.set_visibility(TabStripVisibility::AutoHide);
+            let _ = view
+                .tab_strip
+                .toggle_reveal(TabStripRevealTrigger::TwoFingerSwipe);
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "thread-approval-popover",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            view.sidebar_collapsed = true;
+            view.tab_strip
+                .set_orientation(TabStripOrientation::Horizontal);
+            view.tab_strip.set_visibility(TabStripVisibility::Pinned);
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+            let mut live = view.shell.live_state().clone();
+            live.pending_approval_count = 2;
+            live.open_gate_count = 1;
+            view.apply_daemon_snapshot(live);
+            view.approval_beacon_popover_open = true;
+        },
+    )?;
+
     let _ = std::fs::remove_dir_all(&workspace);
-    println!("visual_capture: 12/12 Metal screenshots verified.");
+    println!("visual_capture: 14/14 Metal screenshots verified.");
     Ok(())
 }

@@ -1688,19 +1688,18 @@ mod gpui_views {
             let chrome = self.shell.active_palette();
             let chrome = chrome.chrome();
             let intent = self.shell.active_effect_intent();
-            let ctrl_r = morph_control_radius_px(intent);
             let inner_r = morph_inner_radius_px(intent);
             let mut row = div()
                 .flex()
                 .flex_row()
-                .flex_wrap()
+                .flex_nowrap()
                 .items_center()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .rounded(px(ctrl_r))
-                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                .border_1()
+                .gap_1p5()
+                .h(px(26.0))
+                .px_3()
+                .overflow_hidden()
+                .bg(rgba8_to_gpui(chrome.bg_canvas))
+                .border_b_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle));
 
             if self.ide_assist.ide_completion.is_active() {
@@ -1830,12 +1829,14 @@ mod gpui_views {
                 row = row.child(
                     div()
                         .id("btn-ide-cmd-open")
-                        .px_2()
-                        .py_1()
+                        .flex_shrink_0()
+                        .px_1p5()
+                        .py_0p5()
                         .rounded(px(inner_r))
-                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
                         .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgba8_to_gpui(chrome.accent_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_inline_command_prompt();
@@ -1876,14 +1877,13 @@ mod gpui_views {
                 row = row.child(
                     div()
                         .id(SharedString::from(format!("lens-{idx}")))
-                        .px_2()
-                        .py_1()
+                        .flex_shrink_0()
+                        .px_1p5()
+                        .py_0p5()
                         .rounded(px(inner_r))
-                        .bg(rgba8_to_gpui(chrome.bg_elevated))
-                        .border_1()
-                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                        .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
                         .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                        .text_color(rgba8_to_gpui(chrome.fg_muted))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.oc.chat_composer.input = prompt.clone();
