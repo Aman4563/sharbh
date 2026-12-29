@@ -4257,6 +4257,103 @@ fn render_opencode_settings(
                     ),
             );
         }
+    } else if active_page == OpenCodeSettingsPage::Models && !view.shell.is_kiosk_tv() {
+        let mut models: Vec<String> = Vec::new();
+        for m in view
+            .oc
+            .settings
+            .favorite_models
+            .iter()
+            .chain(view.oc.settings.recent_models.iter())
+        {
+            if !models.contains(m) {
+                models.push(m.clone());
+            }
+            if models.len() >= 8 {
+                break;
+            }
+        }
+        for (idx, model) in models.into_iter().enumerate() {
+            has_interactive_rows = true;
+            let is_active = view.oc.selected_model == model;
+            let is_fav = view.oc.settings.favorite_models.contains(&model);
+            let use_model = model.clone();
+            let fav_model = model.clone();
+            interactive_rows = interactive_rows.child(
+                div()
+                    .id(SharedString::from(format!("oc-set-model-row-{idx}")))
+                    .debug_selector(move || format!("oc-set-model-row-{idx}"))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .min_w_0()
+                    .p_2()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(model),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("oc-set-model-use-{idx}")))
+                                    .debug_selector(move || format!("oc-set-model-use-{idx}"))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .when(is_active, |el| el.bg(rgba8(chrome.bg_selection)))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(if is_active {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.fg_secondary
+                                    }))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = this.oc_select_model(use_model.clone());
+                                        cx.notify();
+                                    }))
+                                    .child(if is_active { "Active" } else { "Use" }),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("oc-set-model-fav-{idx}")))
+                                    .debug_selector(move || format!("oc-set-model-fav-{idx}"))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(if is_fav {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.fg_muted
+                                    }))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = this.oc_toggle_favorite_model(fav_model.clone());
+                                        cx.notify();
+                                    }))
+                                    .child(if is_fav { "★" } else { "☆" }),
+                            ),
+                    ),
+            );
+        }
     }
 
     let mut rows = div()

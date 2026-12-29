@@ -1502,8 +1502,53 @@ impl OpenCodeDeskState {
             .position(|&m| m == self.chat_composer.selected_model)
             .unwrap_or(0);
         let next = MODEL_CYCLE[(pos + 1) % MODEL_CYCLE.len()].to_owned();
+        self.selected_model = next.clone();
         self.chat_composer.selected_model = next.clone();
         next
+    }
+
+    /// Sanitizes a model identifier (allows internal `/` such as `openai/gpt-5`).
+    pub fn sanitize_model_id(raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 96
+            || trimmed.starts_with('-')
+            || trimmed.starts_with('/')
+            || trimmed.contains("..")
+            || trimmed.contains('\\')
+            || trimmed.chars().any(|c| {
+                c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c)
+            })
+        {
+            return None;
+        }
+        Some(trimmed.to_owned())
+    }
+
+    /// Selects a model identifier across both `selected_model` and `chat_composer.selected_model`.
+    pub fn select_model(&mut self, model_id: &str) -> Option<String> {
+        let clean = Self::sanitize_model_id(model_id)?;
+        self.selected_model = clean.clone();
+        self.chat_composer.selected_model = clean.clone();
+        self.settings.recent_models.retain(|m| m != &clean);
+        self.settings.recent_models.insert(0, clean.clone());
+        self.settings.recent_models.truncate(8);
+        Some(clean)
+    }
+
+    /// Toggles favorite status for a model identifier (cap 16).
+    pub fn toggle_favorite_model(&mut self, model_id: &str) -> Option<bool> {
+        let clean = Self::sanitize_model_id(model_id)?;
+        if let Some(pos) = self.settings.favorite_models.iter().position(|m| m == &clean) {
+            self.settings.favorite_models.remove(pos);
+            return Some(false);
+        }
+        if self.settings.favorite_models.len() < 16 {
+            self.settings.favorite_models.push(clean);
+            Some(true)
+        } else {
+            None
+        }
     }
 
     /// Cycles the thinking effort level (`low -> medium -> high -> xhigh`).
@@ -1968,5 +2013,25 @@ mod tests {
         );
         assert!(OpenCodeDeskState::sanitize_repo_id("../escape").is_none());
         assert!(OpenCodeDeskState::sanitize_repo_id("-flag").is_none());
+    }
+
+    #[test]
+    fn select_model_and_favorites_sync_and_fail_closed() {
+        let mut desk = OpenCodeDeskState::default();
+        assert_eq!(
+            desk.select_model("openai/gpt-5"),
+            Some("openai/gpt-5".to_owned())
+        );
+        assert_eq!(desk.selected_model, "openai/gpt-5");
+        assert_eq!(desk.chat_composer.selected_model, "openai/gpt-5");
+        assert_eq!(desk.settings.recent_models[0], "openai/gpt-5");
+        assert!(desk.select_model("../bad").is_none());
+        assert!(desk.select_model("-flag").is_none());
+        assert!(desk.select_model("m\u{202E}odel").is_none());
+        assert!(desk.select_model("   ").is_none());
+        let added = desk.toggle_favorite_model("openai/gpt-5");
+        assert_eq!(added, Some(true));
+        let removed = desk.toggle_favorite_model("openai/gpt-5");
+        assert_eq!(removed, Some(false));
     }
 }

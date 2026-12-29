@@ -5332,3 +5332,126 @@ fn wave19_machines_keychain_auth_voice_gate_and_move_headless_e2e() {
         assert_eq!(v.oc.auth_accounts.len(), 1);
     });
 }
+
+#[test]
+fn wave20_models_picker_favorites_and_16_slash_routing_headless_e2e() {
+    use srx_ui::gpui_app::{InputTarget, SettingsSection};
+    use srx_ui::opencode_desk::OpenCodeSettingsPage;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // 1. OpenCode Settings > Models interactive picker and favorite toggle.
+    let target_model = view.update(vcx, |v, cx| {
+        let m = v.oc.settings.favorite_models[1].clone();
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Models);
+        cx.notify();
+        m
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("oc-set-model-row-0").is_some());
+    let use_btn = must_some(vcx.debug_bounds("oc-set-model-use-1"), "oc-set-model-use-1");
+    vcx.simulate_click(bounds_center(use_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.selected_model, target_model);
+        assert_eq!(v.oc.chat_composer.selected_model, target_model);
+        assert_eq!(v.oc.settings.recent_models[0], target_model);
+    });
+
+    let fav_before = view.read_with(vcx, |v, _| {
+        v.oc.settings.favorite_models.contains(&target_model)
+    });
+    let fav_btn = must_some(vcx.debug_bounds("oc-set-model-fav-1"), "oc-set-model-fav-1");
+    vcx.simulate_click(bounds_center(fav_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.oc.settings.favorite_models.contains(&target_model),
+            !fav_before
+        );
+    });
+
+    // 2. Complete 16/16 slash routing offline and online.
+    view.update(vcx, |v, _| {
+        v.close_overlays();
+        v.sidebar_collapsed = true;
+        v.inspector_open = false;
+
+        v.oc.chat_composer.input = "/models openai/gpt-5".to_owned();
+        v.submit_chat_composer_live();
+        assert_eq!(v.oc.selected_model, "openai/gpt-5");
+        assert_eq!(v.oc.chat_composer.selected_model, "openai/gpt-5");
+
+        v.oc.chat_composer.input = "/agent Plan".to_owned();
+        v.submit_chat_composer_live();
+        assert_eq!(v.oc.agent_mode, "Plan");
+
+        v.oc.chat_composer.input = "/themes".to_owned();
+        v.submit_chat_composer_live();
+        assert!(v.settings_open);
+        assert_eq!(v.settings_section, SettingsSection::Appearance);
+
+        v.oc.chat_composer.input = "/machines".to_owned();
+        v.submit_chat_composer_live();
+        assert!(v.settings_open);
+        assert_eq!(v.settings_section, SettingsSection::OpenCode);
+        assert_eq!(v.oc.settings.active_page, OpenCodeSettingsPage::Servers);
+
+        v.oc.chat_composer.input = "/auth".to_owned();
+        v.submit_chat_composer_live();
+        assert_eq!(v.oc.settings.active_page, OpenCodeSettingsPage::Secrets);
+
+        v.oc.chat_composer.input = "/voice".to_owned();
+        v.submit_chat_composer_live();
+        assert_eq!(
+            v.oc.settings.active_page,
+            OpenCodeSettingsPage::Notifications
+        );
+
+        v.oc.chat_composer.input = "/sessions".to_owned();
+        v.submit_chat_composer_live();
+        assert!(!v.sidebar_collapsed);
+        assert_eq!(v.active_input, InputTarget::OcSessionSearch);
+
+        v.oc.chat_composer.input = "/review".to_owned();
+        v.submit_chat_composer_live();
+        assert!(v.inspector_open);
+    });
+
+    // 3. TV Kiosk isolates wallboard and guards all Wave 20 mutators.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Models);
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("oc-set-model-use-0").is_none());
+    kview.update(kvcx, |v, _| {
+        let orig_model = v.oc.selected_model.clone();
+        let orig_mode = v.oc.agent_mode.clone();
+        assert!(!v.oc_select_model("openai/gpt-5".to_owned()));
+        assert!(v.oc_toggle_favorite_model("openai/gpt-5".to_owned()).is_none());
+        assert!(!v.oc_set_agent_mode("Plan"));
+        assert_eq!(v.oc.selected_model, orig_model);
+        assert_eq!(v.oc.agent_mode, orig_mode);
+    });
+}

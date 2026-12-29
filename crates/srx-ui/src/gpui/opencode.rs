@@ -896,6 +896,85 @@ impl SharbhDesktopView {
                 }
             }
         }
+        if !has_chips && !raw.is_empty() && !self.shell.is_kiosk_tv() {
+            match raw.as_str() {
+                "/models" => {
+                    self.open_settings_section(SettingsSection::OpenCode);
+                    self.oc_select_settings_page(
+                        crate::opencode_desk::OpenCodeSettingsPage::Models,
+                    );
+                    return;
+                }
+                "/agent" => {
+                    self.oc_cycle_agent_mode();
+                    return;
+                }
+                "/themes" => {
+                    self.open_settings_section(SettingsSection::Appearance);
+                    return;
+                }
+                "/sessions" => {
+                    self.sidebar_collapsed = false;
+                    let _ = self.focus_input(crate::gpui_app::InputTarget::OcSessionSearch);
+                    return;
+                }
+                "/pins" => {
+                    if let Some(sid) = self.oc.active_session_id.clone() {
+                        self.oc_toggle_pin(sid);
+                    } else {
+                        self.status_message =
+                            format!("Pinned sessions: {}.", self.oc.pinned_ids.len());
+                    }
+                    return;
+                }
+                "/review" => {
+                    self.toggle_inspector(Some(srx_kit::ToolId::Review));
+                    return;
+                }
+                "/machines" => {
+                    self.open_settings_section(SettingsSection::OpenCode);
+                    self.oc_select_settings_page(
+                        crate::opencode_desk::OpenCodeSettingsPage::Servers,
+                    );
+                    return;
+                }
+                "/pair" => {
+                    self.oc_create_pair_qr();
+                    return;
+                }
+                "/voice" => {
+                    self.open_settings_section(SettingsSection::OpenCode);
+                    self.oc_select_settings_page(
+                        crate::opencode_desk::OpenCodeSettingsPage::Notifications,
+                    );
+                    return;
+                }
+                "/settings" => {
+                    self.open_settings_section(SettingsSection::OpenCode);
+                    return;
+                }
+                "/auth" => {
+                    self.open_settings_section(SettingsSection::OpenCode);
+                    self.oc_select_settings_page(
+                        crate::opencode_desk::OpenCodeSettingsPage::Secrets,
+                    );
+                    return;
+                }
+                _ => {}
+            }
+            if let Some(m) = raw.strip_prefix("/models ").map(str::trim)
+                && !m.is_empty()
+            {
+                let _ = self.oc_select_model(m.to_owned());
+                return;
+            }
+            if let Some(m) = raw.strip_prefix("/agent ").map(str::trim)
+                && !m.is_empty()
+            {
+                let _ = self.oc_set_agent_mode(m);
+                return;
+            }
+        }
         if self.shell.daemon_state_dir().is_some() && !raw.is_empty() {
             if has_chips {
                 self.chat_composer_model.set_streaming(true);
@@ -1084,6 +1163,58 @@ impl SharbhDesktopView {
             return;
         }
         self.status_message = local_status;
+    }
+
+    /// Selects a validated OpenCode model identifier with TV Kiosk guard.
+    pub fn oc_select_model(&mut self, model_id: String) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let Some(clean) = self.oc.select_model(&model_id) else {
+            self.status_message = "Model refused: invalid identifier.".to_owned();
+            return false;
+        };
+        self.status_message = format!("Active model: {clean}.");
+        true
+    }
+
+    /// Toggles favorite status for a validated OpenCode model identifier with TV Kiosk guard.
+    pub fn oc_toggle_favorite_model(&mut self, model_id: String) -> Option<bool> {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return None;
+        }
+        let res = self.oc.toggle_favorite_model(&model_id);
+        match res {
+            Some(true) => self.status_message = format!("Pinned favorite model: {model_id}."),
+            Some(false) => self.status_message = format!("Removed favorite model: {model_id}."),
+            None => self.status_message = "Favorite update refused.".to_owned(),
+        }
+        res
+    }
+
+    /// Sets OpenCode agent mode (`Build`, `Plan`, `General`, `Explore`) with TV Kiosk guard.
+    pub fn oc_set_agent_mode(&mut self, mode: &str) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let canonical = match mode.trim().to_ascii_lowercase().as_str() {
+            "build" => "Build",
+            "plan" => "Plan",
+            "general" => "General",
+            "explore" => "Explore",
+            _ => {
+                self.status_message =
+                    "Agent mode refused: use Build, Plan, General, or Explore.".to_owned();
+                return false;
+            }
+        };
+        self.oc.agent_mode = canonical.to_owned();
+        self.oc_persist_opencode_settings();
+        self.status_message = format!("OpenCode agent mode: {canonical}.");
+        true
     }
 
     /// Cancels the active streaming chat turn, seals the Markdown timeline, and interrupts `srxd`.
