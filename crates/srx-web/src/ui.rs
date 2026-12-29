@@ -3030,6 +3030,26 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     }
     if file_rows.is_empty() {
         file_rows.push_str("<p class=\"badge\">No visible entries (or no --workspace set).</p>");
+    } else {
+        let root_label = if view.current_dir.is_empty() {
+            "workspace"
+        } else {
+            view.current_dir
+        };
+        let mut nodes = vec![srx_kit::TreeNodeModel::branch(1, None, 0, root_label, true)];
+        for (idx, entry) in view.entries.iter().take(32).enumerate() {
+            let node = if entry.is_dir {
+                srx_kit::TreeNodeModel::branch((idx + 2) as u64, Some(0), 1, &entry.name, false)
+            } else {
+                srx_kit::TreeNodeModel::leaf((idx + 2) as u64, Some(0), 1, &entry.name)
+            };
+            nodes.push(node);
+        }
+        let tree = srx_kit::TreeViewModel::new(1, "Workspace Files", nodes);
+        file_rows.push_str(&format!(
+            "<details class=\"card-spacer\"><summary>Tree View</summary>{}</details>",
+            crate::widgets::render_tree_view_html("workspace-file-tree", &tree),
+        ));
     }
 
     let code_panel = match view.open_file {
@@ -5933,10 +5953,113 @@ pub fn render_antigravity_workbench_html(
         "<p class=\"badge\">Observer mode: read-only Antigravity ADE view.</p>".to_owned()
     };
 
+    let ade_bar_items = [
+        (
+            srx_kit::OverflowBarItem {
+                id: "ade-model",
+                min_width_px: 120,
+                priority: 0,
+            },
+            format!("Model: {ade_model}"),
+        ),
+        (
+            srx_kit::OverflowBarItem {
+                id: "ade-thinking",
+                min_width_px: 100,
+                priority: 1,
+            },
+            format!("Thinking: {thinking_mode}"),
+        ),
+        (
+            srx_kit::OverflowBarItem {
+                id: "ade-breaker",
+                min_width_px: 100,
+                priority: 1,
+            },
+            format!("Breaker: {ade_breaker}"),
+        ),
+        (
+            srx_kit::OverflowBarItem {
+                id: "ade-preset",
+                min_width_px: 110,
+                priority: 2,
+            },
+            format!("Preset: {ade_preset}"),
+        ),
+        (
+            srx_kit::OverflowBarItem {
+                id: "ade-sandbox",
+                min_width_px: 96,
+                priority: 2,
+            },
+            format!("Sandbox: {}", daemon.sandbox_enabled),
+        ),
+    ];
+    let ade_status_bar =
+        crate::widgets::render_overflow_bar_html("ade-status-bar", 640, 8, &ade_bar_items);
+    let ade_toggles_html = format!(
+        "{}{}{}{}",
+        crate::widgets::render_toggle_html(
+            "ade-toggle-sandbox",
+            &srx_kit::ToggleModel::switch(1, "Sandbox", daemon.sandbox_enabled),
+        ),
+        crate::widgets::render_toggle_html(
+            "ade-toggle-notif",
+            &srx_kit::ToggleModel::switch(2, "Notifications", notif_on),
+        ),
+        crate::widgets::render_toggle_html(
+            "ade-toggle-keep-awake",
+            &srx_kit::ToggleModel::switch(3, "Keep Awake", keep_awake_on),
+        ),
+        crate::widgets::render_toggle_html(
+            "ade-toggle-tab-muted",
+            &srx_kit::ToggleModel::switch(4, "Tab Muted", browser_tab_muted),
+        ),
+    );
+    let preset_opts = ["strict", "proceed_in_sandbox", "auto"];
+    let preset_idx = preset_opts
+        .iter()
+        .position(|p| *p == ade_preset)
+        .unwrap_or(0);
+    let preset_select = srx_kit::SelectModel::new(
+        1,
+        "Preset",
+        "Choose preset",
+        preset_opts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| srx_kit::ActionItemModel::new((i + 1) as u64, *p, ""))
+            .collect(),
+    )
+    .with_selected(preset_idx);
+    let thinking_opts = ["low", "medium", "high", "xhigh"];
+    let thinking_idx = thinking_opts
+        .iter()
+        .position(|t| *t == thinking_mode)
+        .unwrap_or(1);
+    let thinking_select = srx_kit::SelectModel::new(
+        2,
+        "Thinking",
+        "Choose level",
+        thinking_opts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| srx_kit::ActionItemModel::new((i + 1) as u64, *t, ""))
+            .collect(),
+    )
+    .with_selected(thinking_idx);
+    let ade_selects_html = format!(
+        "{}{}",
+        crate::widgets::render_select_html("ade-select-preset", &preset_select),
+        crate::widgets::render_select_html("ade-select-thinking", &thinking_select),
+    );
+
     format!(
         "<section class=\"card card-spacer\" aria-label=\"Antigravity ADE Workbench\">\
 <h3>Antigravity ADE Workbench</h3>\
 <div class=\"audit-list\">\
+<div class=\"audit-row\">{ade_status_bar}</div>\
+<div class=\"audit-row\">{ade_toggles_html}{ade_selects_html}</div>\
 <div class=\"audit-row\">\
 <span class=\"badge\">Model: {}</span>\
 <span class=\"badge\">Thinking: {}</span>\
@@ -6478,6 +6601,7 @@ pub fn render_opencode_hub_live(
 </form>\
 <div id=\"oc-workflows\">{op_forms}</div>\
 <details id=\"oc-settings\" class=\"card card-spacer\" open><summary><strong>Settings &amp; Security Hub (14 Categories)</strong></summary>\
+{oc_theme_picker}\
 {oc_settings_form}\
 <table class=\"code-table\"><tbody>{settings_rows}</tbody></table>\
 </details>\
@@ -6485,6 +6609,7 @@ pub fn render_opencode_hub_live(
 <table class=\"code-table\"><tbody>{provider_rows}</tbody></table>\
 </details>\
 <details id=\"oc-dx\" class=\"card card-spacer\"><summary><strong>Slash Commands &amp; DX Reference (16 Commands)</strong></summary>\
+{oc_quick_actions}\
 <table class=\"code-table\"><tbody>{slash_rows}</tbody></table>\
 </details>\
 </section>\n",
@@ -6493,16 +6618,45 @@ pub fn render_opencode_hub_live(
         daemon.diff_comments.len(),
         daemon.machines.len(),
         daemon.auth_accounts.len(),
+        oc_theme_picker = crate::widgets::render_theme_picker_html(
+            "opencode-theme-picker",
+            &srx_kit::ThemePickerModel::new(1, "Active Theme", ThemeId::SharbhDark, false),
+        ),
+        oc_quick_actions = crate::widgets::render_action_list_html(
+            "opencode-quick-actions",
+            &srx_kit::ActionListModel::new(
+                1,
+                "Quick Actions",
+                vec![
+                    srx_kit::ActionItemModel::new(1, "/help", "Command reference"),
+                    srx_kit::ActionItemModel::new(2, "/settings", "Open settings hub"),
+                    srx_kit::ActionItemModel::new(3, "/models", "Switch active model"),
+                    srx_kit::ActionItemModel::new(4, "/compact", "Compact session context"),
+                    srx_kit::ActionItemModel::new(5, "/diff", "Inspect pending diff"),
+                ],
+                srx_kit::ActionListOrientation::Vertical,
+            ),
+        ),
     )
 }
 
 /// Renders a fail-closed error page carrying the exact `SRX-WEB-E0*` code.
 pub fn render_error_page(egress: EgressTier, code: &str, message: &str) -> String {
     let ic_warn = render_icon_use("warning", OpticalSize::Size20, "srx-icon-warn");
+    let sheet = srx_kit::DialogSheetModel::new(
+        1,
+        code,
+        message,
+        vec![srx_kit::ActionItemModel::new(1, "Return to Pairing", "/")],
+        true,
+    );
+    let dialog_html =
+        crate::widgets::render_dialog_sheet_html("error-dialog-sheet", &sheet, 1024, false);
     let body = format!(
         "<div class=\"alert alert-bad\">\
 <h1>{ic_warn} {}</h1>\
 <p>{}</p>\
+{dialog_html}\
 <div class=\"btn-row\"><a class=\"btn\" href=\"/\">Return to Pairing</a></div>\
 </div>\n",
         html_escape(code),
@@ -6686,10 +6840,17 @@ pub fn render_marketplace_page_for_tap(
 <a class=\"btn\" href=\"{reset_href}\">Reset</a>\
 </form>\
 {shard_pills}\
+{query_state_html}\
 </div>\n\
 </header>\n",
         html_escape(query),
         html_escape(class_filter),
+        query_state_html = {
+            let mut field =
+                srx_kit::TextFieldModel::new(1, "Active Filter", "All verified packages", 256);
+            let _ = field.insert_str(query);
+            crate::widgets::render_text_field_html("marketplace-query-state", &field)
+        },
     );
 
     if let Some(msg) = error_msg {
@@ -9790,5 +9951,101 @@ mod issue_1291_ui_tests {
         assert!(trace_html.contains("hello &lt;b&gt;world&lt;/b&gt;"));
         assert!(!trace_html.contains("<script"));
         assert!(!trace_html.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_all_remaining_eight_prangri_widgets_zero_js() {
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon,
+            "tok",
+            "",
+            true,
+            "claude<script>",
+            "closed",
+            "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-status-bar\""));
+        assert!(ade.contains("data-widget-id=\"ade-toggle-sandbox\""));
+        assert!(ade.contains("data-widget-id=\"ade-select-preset\""));
+        assert!(ade.contains("claude&lt;script&gt;"));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
+
+        let hub = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
+        assert!(hub.contains("data-widget-id=\"opencode-theme-picker\""));
+        assert!(hub.contains("data-widget-id=\"opencode-quick-actions\""));
+        assert!(!hub.contains("<script"));
+        assert!(!hub.contains("style="));
+
+        let entries = [WorkspaceEntry {
+            name: "lib.rs".to_owned(),
+            rel_path: "src/lib.rs".to_owned(),
+            is_dir: false,
+            size_bytes: 128,
+        }];
+        let session = WebSessionSummary {
+            session_token: "tok".to_owned(),
+            sas_code: "000-000".to_owned(),
+            role: "Operator".to_owned(),
+            expires_ns: 9_999_999,
+            gpu_backend: "Software".to_owned(),
+            theme_family: "sharbh".to_owned(),
+            theme_slug: "sharbh-dark".to_owned(),
+            cvd_safe: false,
+            ui_density: UiDensity::Compact,
+            morph_profile: "plain".to_owned(),
+        };
+        let board = WorkspacePlanBoard::default();
+        let probe = PolicyProbeInput::default();
+        let ws = WorkspaceView {
+            egress: EgressTier::AirgapLocal,
+            session: &session,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            current_dir: "src",
+            entries: &entries,
+            open_file: None,
+            highlight_line: None,
+            diff_view: None,
+            search_query: "",
+            search_scope_dir: false,
+            search_hits: &[],
+            plan_board: &board,
+            daemon: &daemon,
+            active_session_output: None,
+            worktree_diff: None,
+            audit_events: &[],
+            probe_form: &probe,
+            decision: None,
+            minted_invite: None,
+            notice: None,
+            browser_snapshot: None,
+        };
+        let ws_html = render_workspace_page_for_view(&ws, "files");
+        assert!(ws_html.contains("data-widget-id=\"workspace-file-tree\""));
+        assert!(ws_html.contains("srx-widget-tree"));
+        assert!(!ws_html.contains("<script"));
+        assert!(!ws_html.contains("style="));
+
+        let mkt = render_marketplace_page_for_tap(
+            EgressTier::AirgapLocal,
+            None,
+            "hub",
+            "lint<x>",
+            "",
+            None,
+            None,
+        );
+        assert!(mkt.contains("data-widget-id=\"marketplace-query-state\""));
+        assert!(mkt.contains("lint&lt;x&gt;"));
+        assert!(!mkt.contains("<script"));
+        assert!(!mkt.contains("style="));
+
+        let err = render_error_page(EgressTier::AirgapLocal, "SRX-WEB-E03", "Denied <b>now</b>");
+        assert!(err.contains("data-widget-id=\"error-dialog-sheet\""));
+        assert!(err.contains("Denied &lt;b&gt;now&lt;/b&gt;"));
+        assert!(!err.contains("<script"));
+        assert!(!err.contains("style="));
     }
 }
