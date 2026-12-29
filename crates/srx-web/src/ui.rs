@@ -4340,73 +4340,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         }
         None => String::new(),
     };
-    let quota_pill_html = match &view.daemon.quota_summary {
-        Some(q) => {
-            let active_win = q
-                .windows
-                .iter()
-                .find(|w| {
-                    q.active_account_fp.as_deref() == Some(w.account_fp.as_str())
-                        && q.active_provider.as_deref() == Some(w.provider.as_str())
-                })
-                .or_else(|| q.windows.first());
-            let (cls, text) = if q.quarantined_accounts > 0 {
-                (
-                    "badge badge-bad",
-                    format!(
-                        "Quota Alert: {} quarantined / {} draining",
-                        q.quarantined_accounts, q.draining_accounts
-                    ),
-                )
-            } else if let Some(w) = active_win {
-                let pct_part = match (w.remaining_requests, w.limit_requests) {
-                    (Some(rem), Some(lim)) if lim > 0 => {
-                        let pct = (rem.saturating_mul(100)) / lim;
-                        format!("{pct}% left")
-                    }
-                    _ => match (w.remaining_tokens, w.limit_tokens) {
-                        (Some(rem), Some(lim)) if lim > 0 => {
-                            let pct = (rem.saturating_mul(100)) / lim;
-                            format!("{pct}% tok")
-                        }
-                        _ => "tracking".to_owned(),
-                    },
-                };
-                let src = match w.source.as_str() {
-                    "official_header" => "Measured",
-                    "reconciled" => "Reconciled",
-                    _ => "Estimated",
-                };
-                let badge_cls = if w.draining || q.draining_accounts > 0 {
-                    "badge badge-warn"
-                } else {
-                    "badge"
-                };
-                (
-                    badge_cls,
-                    format!("Quota {}: {} ({src})", w.handle_label, pct_part),
-                )
-            } else {
-                (
-                    if q.draining_accounts > 0 {
-                        "badge badge-warn"
-                    } else {
-                        "badge"
-                    },
-                    format!(
-                        "Quota: {} windows (rev {})",
-                        q.windows.len(),
-                        q.quota_revision
-                    ),
-                )
-            };
-            format!(
-                "<span class=\"{cls}\" data-quota-pill=\"true\">{}</span>",
-                html_escape(&text)
-            )
-        }
-        None => String::new(),
-    };
+    let quota_pill_html = render_quota_pill_html(view.daemon, false);
     let ic_pkg_cta = render_icon_use("package", OpticalSize::Size16, "srx-icon-accent");
     let ic_palette = render_icon_use("palette", OpticalSize::Size20, "srx-icon-accent");
     let ic_kbd = render_icon_use("command-palette", OpticalSize::Size20, "srx-icon-accent");
@@ -4937,6 +4871,7 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
     } else {
         "<span class=\"badge badge-warn\">srxd Standalone</span>"
     };
+    let quota_tv_pill_html = render_quota_pill_html(view.daemon, true);
     let mut event_rows = String::new();
     for ev in view.daemon.swarm_events.iter().rev().take(6) {
         let san = TvSanitizedView::new(
@@ -5074,7 +5009,7 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
 <main class=\"tv-shell\" data-tv-density=\"comfortable\" data-tv-floor-pt=\"64\" data-tv-active-tile=\"{active_tile}\" data-tv-overscan-rect=\"{},{},{},{}\" data-tv-oled-shift=\"{oled_dx},{oled_dy}\">\n\
 <header class=\"tv-header\">\n\
 <div>\n\
-<div class=\"pills\"><span class=\"badge {badge_cls}\">{}</span>{daemon_tv_badge}<span class=\"badge\">Overscan: {}%</span>{posture_badges}</div>\n\
+<div class=\"pills\"><span class=\"badge {badge_cls}\">{}</span>{daemon_tv_badge}{quota_tv_pill_html}<span class=\"badge\">Overscan: {}%</span>{posture_badges}</div>\n\
 <h1 class=\"tv-title\">{}</h1>\n\
 </div>\n\
 <div class=\"pills\">{refresh_btn}<a class=\"btn\" href=\"/\">Standard Pairing</a></div>\n\
@@ -9222,6 +9157,160 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
     }
 
     #[test]
+    fn quota_pill_respects_toggle_exhaustion_and_tv_wallboard_read_only() {
+        let sess = sample_session();
+        let board = WorkspacePlanBoard::default();
+        let probe = PolicyProbeInput::default();
+        let now_ns = 1_750_000_000_000_000_000i64;
+        let base_quota = srx_proto::QuotaSummaryResp {
+            quota_revision: 5,
+            active_provider: Some("anthropic".to_owned()),
+            active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "a1b2c3d4e5f6".to_owned(),
+                provider: "anthropic".to_owned(),
+                handle_label: "work-main".to_owned(),
+                window_kind: "rolling_5h".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: false,
+                limit_requests: Some(20),
+                remaining_requests: Some(5),
+                limit_tokens: None,
+                remaining_tokens: None,
+                reset_at_ns: Some(now_ns + 600_000_000_000),
+                staleness_ms: 42,
+                updated_ns: now_ns,
+            }],
+        };
+        let exhausted_pool = srx_proto::PoolStatusResp {
+            quota_revision: 5,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "a1b2c3d4e5f6".to_owned(),
+                provider: "anthropic".to_owned(),
+                handle_label: "work-main".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "cooldown".to_owned(),
+                draining: false,
+                reason_code: Some("429_rate_limit".to_owned()),
+                consecutive_faults: 2,
+                weight: 100,
+                token_epoch: 2,
+                cooldown_until_ns: Some(now_ns + 600_000_000_000),
+                updated_ns: now_ns,
+            }],
+        };
+
+        // Toggle off hides the pill in both workspace topbar and TV wallboard.
+        let hidden_daemon = DaemonSnapshot {
+            connected: true,
+            quota_summary: Some(base_quota.clone()),
+            pool_status: Some(exhausted_pool.clone()),
+            antigravity_settings: Some(srx_proto::AntigravitySettingsDto {
+                show_byo_quota_telemetry: false,
+                ..srx_proto::AntigravitySettingsDto::default()
+            }),
+            ..DaemonSnapshot::default()
+        };
+        assert_eq!(render_quota_pill_html(&hidden_daemon, false), "");
+        assert_eq!(render_quota_pill_html(&hidden_daemon, true), "");
+        let hidden_tv = render_tv_wallboard(&TvWallboardView {
+            egress: EgressTier::LanVpnMesh,
+            plan_board: &board,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            daemon: &hidden_daemon,
+            disconnected_secs: 0,
+            refresh_secs: None,
+            focus_tile: 1,
+            oled_minute_tick: 0,
+        });
+        assert!(!hidden_tv.contains("data-quota-pill=\"true\""));
+        assert!(!hidden_tv.contains("<form"));
+        assert!(!hidden_tv.contains("<script"));
+        assert!(!hidden_tv.contains("style=\""));
+
+        // Exhausted pool surfaces badge-bad pill on both workspace topbar and TV wallboard.
+        let exhausted_daemon = DaemonSnapshot {
+            connected: true,
+            quota_summary: Some(base_quota.clone()),
+            pool_status: Some(exhausted_pool),
+            antigravity_settings: Some(srx_proto::AntigravitySettingsDto {
+                show_byo_quota_telemetry: true,
+                ..srx_proto::AntigravitySettingsDto::default()
+            }),
+            ..DaemonSnapshot::default()
+        };
+        let page = render_workspace_page(&WorkspaceView {
+            egress: EgressTier::LanVpnMesh,
+            session: &sess,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            current_dir: "",
+            entries: &[],
+            open_file: None,
+            highlight_line: None,
+            diff_view: None,
+            search_query: "",
+            search_scope_dir: false,
+            search_hits: &[],
+            plan_board: &board,
+            daemon: &exhausted_daemon,
+            active_session_output: None,
+            worktree_diff: None,
+            audit_events: &[],
+            probe_form: &probe,
+            decision: None,
+            minted_invite: None,
+            notice: None,
+            browser_snapshot: None,
+        });
+        assert!(page.contains("badge badge-bad\" data-quota-pill=\"true\""));
+        assert!(page.contains("Quota Exhausted: All 1 accounts unavailable"));
+        assert!(!page.contains("<script"));
+        assert!(!page.contains("style=\""));
+
+        let tv_html = render_tv_wallboard(&TvWallboardView {
+            egress: EgressTier::LanVpnMesh,
+            plan_board: &board,
+            active_sessions: 1,
+            workspace_label: "sharbh",
+            daemon: &exhausted_daemon,
+            disconnected_secs: 0,
+            refresh_secs: None,
+            focus_tile: 1,
+            oled_minute_tick: 0,
+        });
+        assert!(tv_html.contains("badge badge-bad\" data-quota-pill=\"true\""));
+        assert!(tv_html.contains("Quota Exhausted: All 1 accounts unavailable"));
+        assert!(!tv_html.contains("<form"));
+        assert!(!tv_html.contains("<script"));
+        assert!(!tv_html.contains("style=\""));
+
+        // Healthy window shows active usage percentage and measurement label.
+        let healthy_daemon = DaemonSnapshot {
+            connected: true,
+            quota_summary: Some(srx_proto::QuotaSummaryResp {
+                windows: vec![srx_proto::QuotaWindowStatusDto {
+                    handle_label: "ghp_123456789012345678901234567890123456".to_owned(),
+                    ..base_quota.windows[0].clone()
+                }],
+                ..base_quota
+            }),
+            ..DaemonSnapshot::default()
+        };
+        let healthy_tv_pill = render_quota_pill_html(&healthy_daemon, true);
+        assert!(healthy_tv_pill.contains("25% left (Measured)"));
+        assert!(!healthy_tv_pill.contains("ghp_123456789012345678901234567890123456"));
+        assert!(!healthy_tv_pill.contains("<script"));
+        assert!(!healthy_tv_pill.contains("style=\""));
+    }
+
+    #[test]
     fn browser_navigate_form_uses_empty_default_not_example_com() {
         let daemon = DaemonSnapshot::default();
         let html = render_antigravity_workbench_html(
@@ -9439,6 +9528,117 @@ fn pool_exhaustion_summary(
         "All {} accounts unavailable{breakdown}{eta_suffix}",
         pool.accounts.len()
     ))
+}
+
+fn render_quota_pill_html(daemon: &DaemonSnapshot, tv_kiosk: bool) -> String {
+    if daemon
+        .antigravity_settings
+        .as_ref()
+        .is_some_and(|s| !s.show_byo_quota_telemetry)
+    {
+        return String::new();
+    }
+    let Some(q) = daemon.quota_summary.as_ref() else {
+        return String::new();
+    };
+    let sys_now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(0);
+    let latest_updated_ns = q
+        .windows
+        .iter()
+        .map(|w| w.updated_ns)
+        .chain(
+            daemon
+                .pool_status
+                .iter()
+                .flat_map(|p| p.accounts.iter().map(|a| a.updated_ns)),
+        )
+        .max()
+        .unwrap_or(0);
+    let now_ns = sys_now_ns.max(latest_updated_ns);
+    let exhausted_msg = daemon
+        .pool_status
+        .as_ref()
+        .and_then(|pool| pool_exhaustion_summary(pool, Some(q), now_ns));
+    let active_win = q
+        .windows
+        .iter()
+        .find(|w| {
+            q.active_account_fp.as_deref() == Some(w.account_fp.as_str())
+                && q.active_provider.as_deref() == Some(w.provider.as_str())
+        })
+        .or_else(|| q.windows.first());
+    let active_win_detail = active_win.map(|w| {
+        let pct_part = match (w.remaining_requests, w.limit_requests) {
+            (Some(rem), Some(lim)) if lim > 0 => {
+                let pct = (rem.saturating_mul(100)) / lim;
+                format!("{pct}% left")
+            }
+            _ => match (w.remaining_tokens, w.limit_tokens) {
+                (Some(rem), Some(lim)) if lim > 0 => {
+                    let pct = (rem.saturating_mul(100)) / lim;
+                    format!("{pct}% tok")
+                }
+                _ => "tracking".to_owned(),
+            },
+        };
+        let src = match w.source.as_str() {
+            "official_header" => "Measured",
+            "reconciled" => "Reconciled",
+            _ => "Estimated",
+        };
+        (w, pct_part, src)
+    });
+    let (cls, raw_text) = if let Some(msg) = exhausted_msg {
+        let text = match active_win_detail {
+            Some((_, pct_part, src)) => format!("Quota Exhausted: {msg} · {pct_part} ({src})"),
+            None => format!("Quota Exhausted: {msg}"),
+        };
+        ("badge badge-bad", text)
+    } else if q.quarantined_accounts > 0 {
+        (
+            "badge badge-bad",
+            format!(
+                "Quota Alert: {} quarantined / {} draining",
+                q.quarantined_accounts, q.draining_accounts
+            ),
+        )
+    } else if let Some((w, pct_part, src)) = active_win_detail {
+        let badge_cls = if w.draining || q.draining_accounts > 0 {
+            "badge badge-warn"
+        } else {
+            "badge"
+        };
+        (
+            badge_cls,
+            format!("Quota {}: {pct_part} ({src})", w.handle_label),
+        )
+    } else {
+        (
+            if q.draining_accounts > 0 {
+                "badge badge-warn"
+            } else {
+                "badge"
+            },
+            format!(
+                "Quota: {} windows (rev {})",
+                q.windows.len(),
+                q.quota_revision
+            ),
+        )
+    };
+    let text = if tv_kiosk {
+        TvSanitizedView::new("quota", raw_text, TV_OVERSCAN_PERCENT as u8, 0, None).status_badge
+    } else {
+        raw_text
+    };
+    format!(
+        "<span class=\"{cls}\" data-quota-pill=\"true\">{}</span>",
+        html_escape(&text)
+    )
 }
 
 fn render_quota_pool_card(
