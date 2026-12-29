@@ -771,6 +771,85 @@ impl TuiOutlinerState {
         })
     }
 
+    /// Builds a CAS `OutlinerRenamePageReq` for the active non-journal page.
+    pub fn build_rename_page_req(
+        &self,
+        new_title: &str,
+    ) -> Result<srx_proto::OutlinerRenamePageReq, String> {
+        let vault_root = self
+            .vault_root
+            .as_deref()
+            .ok_or_else(|| "no active vault root".to_owned())?;
+        let old_rel_path = self.active_rel_path.trim();
+        if old_rel_path.is_empty() {
+            return Err("no active outliner page".to_owned());
+        }
+        if old_rel_path.starts_with("journals/") {
+            return Err("journal pages cannot be renamed".to_owned());
+        }
+        let trimmed = new_title.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 128
+            || trimmed.contains('\n')
+            || trimmed.contains('\r')
+        {
+            return Err("new page title must be 1..=128 bytes without newlines".to_owned());
+        }
+        if matches!(
+            srx_policy::SecretMatcher::scan(
+                &srx_policy::LinearSecretMatcher::default(),
+                trimmed.as_bytes(),
+            ),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in new page title; rename blocked".to_owned());
+        }
+        let norm_slug = srx_editor::outliner::normalize_page_slug(trimmed)
+            .map_err(|_| "invalid new page title or path segment".to_owned())?;
+        let settings = read_configured_vault_settings(Some(vault_root));
+        let is_org = old_rel_path.ends_with(".org");
+        let ext = if is_org { "org" } else { "md" };
+        let new_rel_path = format!(
+            "{}/{}.{ext}",
+            settings.pages_dir.trim_end_matches('/'),
+            norm_slug.replace('/', "___")
+        );
+        if !srx_policy::is_safe_vault_rel_path(&new_rel_path) {
+            return Err("unsafe destination page path".to_owned());
+        }
+        let old_fname = old_rel_path.rsplit('/').next().unwrap_or(old_rel_path);
+        let fallback_title = old_fname
+            .strip_suffix(".md")
+            .or_else(|| old_fname.strip_suffix(".org"))
+            .unwrap_or(old_fname)
+            .replace("___", "/");
+        let old_title = self
+            .source_text
+            .lines()
+            .take(5)
+            .find_map(|line| {
+                let t = line.trim_start();
+                if !is_org && t.len() >= 7 && t[..7].eq_ignore_ascii_case("title::") {
+                    let v = t[7..].trim();
+                    (!v.is_empty()).then(|| v.to_owned())
+                } else if is_org && t.len() >= 8 && t[..8].eq_ignore_ascii_case("#+TITLE:") {
+                    let v = t[8..].trim();
+                    (!v.is_empty()).then(|| v.to_owned())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(fallback_title);
+        Ok(srx_proto::OutlinerRenamePageReq {
+            vault_root: vault_root.display().to_string(),
+            old_rel_path: old_rel_path.to_owned(),
+            new_rel_path,
+            old_title,
+            new_title: trimmed.to_owned(),
+            expected_blake3: self.persisted_blake3,
+        })
+    }
+
     /// Ensures the focused block carries an explicit UUID and returns `((uuid))`.
     pub fn ensure_focused_block_uuid(&mut self) -> Result<String, String> {
         let block = self
@@ -2982,5 +3061,23 @@ favorites = ["Arch", "Roadmap"]
         assert_eq!(st.toggle_focused_block_clock(1_700_000_600), Ok(false));
         assert!(st.source_text.contains("=> 00:10:00"));
         assert!(st.undo());
+    }
+
+    #[test]
+    fn build_rename_page_req_validates_title_secrets_and_preserves_extension() {
+        let mut st = TuiOutlinerState::default();
+        st.vault_root = Some(PathBuf::from("/tmp/tui-rename-vault"));
+        st.load_document_from_disk("pages/old.org", "#+TITLE: Old Org\n* Item\n");
+        let req = st
+            .build_rename_page_req("Project/New Org")
+            .unwrap_or_else(|e| panic!("rename req: {e}"));
+        assert_eq!(req.old_title, "Old Org");
+        assert_eq!(req.new_rel_path, "pages/project___new org.org");
+        assert!(
+            st.build_rename_page_req("ghp_123456789012345678901234567890123456")
+                .is_err()
+        );
+        st.load_document_from_disk("journals/2026_12_29.md", "- Today\n");
+        assert!(st.build_rename_page_req("Renamed").is_err());
     }
 }

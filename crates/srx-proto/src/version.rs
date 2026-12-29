@@ -577,6 +577,7 @@ pub mod rpc_kind {
     pub const CMD_WHITEBOARD_PATCH: u16 = crate::daemon_rpc::CMD_WHITEBOARD_PATCH;
     pub const CMD_PDF_ANNOTATION_LIST: u16 = crate::daemon_rpc::CMD_PDF_ANNOTATION_LIST;
     pub const CMD_PDF_ANNOTATION_UPSERT: u16 = crate::daemon_rpc::CMD_PDF_ANNOTATION_UPSERT;
+    pub const CMD_OUTLINER_RENAME_PAGE: u16 = crate::daemon_rpc::CMD_OUTLINER_RENAME_PAGE;
     // Async LSP `3.18`/`3.17` RPCs (`0x0830..=0x083F`, avoiding Outliner Core `0x0810..=0x082F`, `ADR-0035`).
     pub const LSP_RANGE_START: u16 = 0x0830;
     pub const LSP_RANGE_END: u16 = 0x083F;

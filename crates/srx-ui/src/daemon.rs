@@ -13,11 +13,12 @@ use srx_proto::{
     LoopStartResponse, MailboxCheckReq, MailboxMessage, MailboxSendReq, MapRpcRequest,
     MapRpcResponse, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
     McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
-    OutlinerPatchFileReq, OutlinerPatchFileResp, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
-    PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp,
-    PendingApprovalRecord, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
-    PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposeRequest,
-    PlanProposeResponse, ProtoVersion, ProtocolSurfaceClearLspReq, ProtocolSurfaceIngestReq,
+    OutlinerPatchFileReq, OutlinerPatchFileResp, OutlinerRenamePageReq, OutlinerRenamePageResp,
+    PairCreateReq, PairRevokeReq, PairedDeviceRecord, PdfAnnotationListReq, PdfAnnotationListResp,
+    PdfAnnotationUpsertReq, PdfAnnotationUpsertResp, PendingApprovalRecord, PlanGetRequest,
+    PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse,
+    PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposeRequest, PlanProposeResponse,
+    ProtoVersion, ProtocolSurfaceClearLspReq, ProtocolSurfaceIngestReq,
     ProtocolSurfaceSnapshotResp, ProtocolSurfaceState, RelayProbeResp, RelayStatusResp,
     RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp,
     SessionReadV2Req, SessionReadV2Resp, SessionResizeReq, SessionSpawnReq, SessionWriteReq,
@@ -41,16 +42,17 @@ use srx_proto::{
     CMD_ID_FEDERATION_REVOKE, CMD_ID_LINK_TV, CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS,
     CMD_INLINE_EDIT_CANCEL, CMD_INLINE_EDIT_START, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
     CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
-    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE,
-    CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST,
-    CMD_PDF_ANNOTATION_UPSERT, CMD_PING, CMD_PLAN_GRAPH, CMD_PROTOCOL_SURFACE_CLEAR_LSP,
-    CMD_PROTOCOL_SURFACE_GET, CMD_PROTOCOL_SURFACE_INGEST, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
-    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
-    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
-    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_READ_V2, CMD_SESSION_RESIZE,
-    CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SRS_DUE_LIST,
-    CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE,
+    CMD_OUTLINER_RENAME_PAGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
+    CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PING, CMD_PLAN_GRAPH,
+    CMD_PROTOCOL_SURFACE_CLEAR_LSP, CMD_PROTOCOL_SURFACE_GET, CMD_PROTOCOL_SURFACE_INGEST,
+    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
+    CMD_SESSION_READ_V2, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW,
+    CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN,
+    CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
     CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
     CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
@@ -1350,6 +1352,7 @@ pub enum DesktopLiveAction {
     GraphQuery(GraphQueryReq),
     GraphNeighbors(GraphNeighborsReq),
     OutlinerPatchFile(OutlinerPatchFileReq),
+    OutlinerRenamePage(OutlinerRenamePageReq),
     GraphDatalogQuery(GraphDatalogQueryReq),
     SrsDueList(SrsDueListReq),
     SrsRecordReview(SrsRecordReviewReq),
@@ -1514,6 +1517,7 @@ impl DesktopLiveAction {
             | Self::IdFederationBind(_)
             | Self::IdFederationRevoke(_)
             | Self::OutlinerPatchFile(_)
+            | Self::OutlinerRenamePage(_)
             | Self::SrsRecordReview(_)
             | Self::WhiteboardPatch(_)
             | Self::PdfAnnotationUpsert(_)
@@ -1872,6 +1876,7 @@ pub enum DesktopLiveResult {
     GraphQuery(GraphQueryResp),
     GraphNeighbors(GraphNeighborsResp),
     OutlinerPatchFile(OutlinerPatchFileResp),
+    OutlinerRenamePage(OutlinerRenamePageResp),
     GraphDatalogQuery(GraphDatalogQueryResp),
     SrsDueList(SrsDueListResp),
     SrsRecordReview(SrsRecordReviewResp),
@@ -2971,6 +2976,9 @@ fn execute_on_client(
         )?)),
         DesktopLiveAction::OutlinerPatchFile(req) => Ok(DesktopLiveResult::OutlinerPatchFile(
             call_json(client, CMD_OUTLINER_PATCH_FILE, &req)?,
+        )),
+        DesktopLiveAction::OutlinerRenamePage(req) => Ok(DesktopLiveResult::OutlinerRenamePage(
+            call_json(client, CMD_OUTLINER_RENAME_PAGE, &req)?,
         )),
         DesktopLiveAction::GraphDatalogQuery(req) => Ok(DesktopLiveResult::GraphDatalogQuery(
             call_json(client, CMD_GRAPH_DATALOG_QUERY, &req)?,

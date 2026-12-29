@@ -2002,6 +2002,51 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/rename-page" => {
+            if !app.outliner.active {
+                app.push_chat_line("[rename-page] open a note with /outliner first");
+                return TuiLoopAction::Continue;
+            }
+            let new_title = rest.trim();
+            if new_title.is_empty() {
+                app.push_chat_line("[rename-page] usage: /rename-page <new-title>");
+                return TuiLoopAction::Continue;
+            }
+            if let Some(b) = bridge {
+                match app.outliner.build_rename_page_req(new_title) {
+                    Ok(req) => match b.outliner_rename_page(&req) {
+                        Ok(resp) if !resp.conflict && resp.diagnostic.is_none() => {
+                            if let Some(root) = workspace_root {
+                                let _ =
+                                    app.outliner.open_page_by_rel_path(root, &resp.new_rel_path);
+                            }
+                            app.push_chat_line(&format!(
+                                "[rename-page] renamed to {} (updated {} backlink file(s))",
+                                crate::outliner::scrub_tui_text(&resp.new_rel_path),
+                                resp.updated_files
+                            ));
+                        }
+                        Ok(resp) => app.push_chat_line(&format!(
+                            "[rename-page] {}",
+                            crate::outliner::scrub_tui_text(
+                                resp.diagnostic.as_deref().unwrap_or("conflict")
+                            )
+                        )),
+                        Err(err) => app.push_chat_line(&format!(
+                            "[rename-page] {}",
+                            crate::outliner::scrub_tui_text(&err)
+                        )),
+                    },
+                    Err(err) => app.push_chat_line(&format!(
+                        "[rename-page] {}",
+                        crate::outliner::scrub_tui_text(&err)
+                    )),
+                }
+            } else {
+                app.push_chat_line("[rename-page] daemon offline");
+            }
+            return TuiLoopAction::Continue;
+        }
         "/block-ref" => {
             if !app.outliner.active {
                 app.push_chat_line("[block-ref] open a note with /outliner first");

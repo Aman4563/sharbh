@@ -4977,6 +4977,237 @@ fn dispatch(
                 ),
             )
         }
+        ("POST", "/outliner/page/rename") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_rename",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can rename outliner pages."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            if safe_path.starts_with("journals/") {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Journal pages cannot be renamed.".to_owned()),
+                );
+            }
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let new_title = form
+                .get("new_title")
+                .map(String::as_str)
+                .unwrap_or("")
+                .trim();
+            if new_title.is_empty()
+                || new_title.len() > 128
+                || new_title.contains('\n')
+                || new_title.contains('\r')
+            {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("New page title must be 1..=128 bytes.".to_owned()),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    new_title.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_rename",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in page title; blocked.".to_owned()),
+                );
+            }
+            let norm_slug = match srx_editor::outliner::normalize_page_slug(new_title) {
+                Ok(s) => s,
+                Err(_) => {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest("Invalid new page title or path segment.".to_owned()),
+                    );
+                }
+            };
+            let settings = crate::outliner::read_web_vault_settings(workspace_dir);
+            let ext = if safe_path.ends_with(".org") {
+                "org"
+            } else {
+                "md"
+            };
+            let candidate_rel = format!(
+                "{}/{}.{ext}",
+                settings.pages_dir.trim_end_matches('/'),
+                norm_slug.replace('/', "___")
+            );
+            let new_rel_path = match validate_outliner_ssr_path(&candidate_rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let (current, _cur_digest) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_path) {
+                    Ok(Some(v)) => v,
+                    Ok(None) => {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest("Source page not found.".to_owned()),
+                        );
+                    }
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            let is_org = safe_path.ends_with(".org");
+            let fallback_title = slug_from_rel_path(safe_path);
+            let old_title = current
+                .lines()
+                .take(5)
+                .find_map(|line| {
+                    let t = line.trim_start();
+                    if !is_org && t.len() >= 7 && t[..7].eq_ignore_ascii_case("title::") {
+                        let v = t[7..].trim();
+                        (!v.is_empty()).then(|| v.to_owned())
+                    } else if is_org && t.len() >= 8 && t[..8].eq_ignore_ascii_case("#+TITLE:") {
+                        let v = t[8..].trim();
+                        (!v.is_empty()).then(|| v.to_owned())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(fallback_title);
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let rename_req = srx_proto::OutlinerRenamePageReq {
+                vault_root: vault_root.clone(),
+                old_rel_path: safe_path.to_owned(),
+                new_rel_path: new_rel_path.to_owned(),
+                old_title,
+                new_title: new_title.to_owned(),
+                expected_blake3,
+            };
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            match crate::daemon::rename_daemon_outliner_page(state_dir, &rename_req) {
+                Ok(resp) if !resp.conflict && resp.diagnostic.is_none() => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_rename",
+                        &session.role,
+                        new_rel_path,
+                        "ALLOW",
+                    );
+                    let updated =
+                        crate::outliner::safe_read_vault_note(workspace_dir, new_rel_path)
+                            .ok()
+                            .flatten()
+                            .map(|(t, _)| t)
+                            .unwrap_or_default();
+                    let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                        state_dir,
+                        &srx_proto::GraphBacklinksReq {
+                            vault_root,
+                            target_slug: norm_slug.clone(),
+                            include_unlinked: true,
+                            cursor: None,
+                            limit: 64,
+                        },
+                    )
+                    .ok();
+                    let is_fav = settings
+                        .favorites
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case(&norm_slug));
+                    let notice = format!(
+                        "Renamed to {} (updated {} backlink file(s)).",
+                        resp.new_rel_path, resp.updated_files
+                    );
+                    HttpResponse::html(
+                        200,
+                        crate::outliner::render_journal_page_full(
+                            &resp.new_rel_path,
+                            &updated,
+                            backlinks.as_ref(),
+                            Some(token),
+                            Some(&notice),
+                            true,
+                            &templates,
+                            is_fav,
+                        ),
+                    )
+                }
+                Ok(resp) => {
+                    let status = if resp.conflict { 409 } else { 403 };
+                    let notice = resp
+                        .diagnostic
+                        .unwrap_or_else(|| "Page rename conflict.".to_owned());
+                    let is_fav = settings
+                        .favorites
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                    HttpResponse::html(
+                        status,
+                        crate::outliner::render_journal_page_full(
+                            safe_path,
+                            &current,
+                            None,
+                            Some(token),
+                            Some(&notice),
+                            true,
+                            &templates,
+                            is_fav,
+                        ),
+                    )
+                }
+                Err(err) => HttpResponse::err_html(cfg.egress, &err),
+            }
+        }
         ("POST", "/outliner/block/uuid") | ("POST", "/outliner/block/clock") => {
             let is_uuid = req.path == "/outliner/block/uuid";
             let form = parse_form(&req.body);

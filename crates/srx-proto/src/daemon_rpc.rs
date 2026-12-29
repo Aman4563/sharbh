@@ -286,6 +286,7 @@ pub const CMD_WHITEBOARD_LOAD: u16 = 0x081C;
 pub const CMD_WHITEBOARD_PATCH: u16 = 0x081D;
 pub const CMD_PDF_ANNOTATION_LIST: u16 = 0x081E;
 pub const CMD_PDF_ANNOTATION_UPSERT: u16 = 0x081F;
+pub const CMD_OUTLINER_RENAME_PAGE: u16 = 0x0820;
 pub const CMD_VERIFY_SELF_TEST: u16 = 0x0900;
 pub const CMD_VERIFY_STATUS: u16 = 0x0901;
 pub const CMD_RELAY_STATUS: u16 = 0x0D60;
@@ -1389,6 +1390,30 @@ pub struct OutlinerPatchFileReq {
 pub struct OutlinerPatchFileResp {
     pub new_blake3: [u8; 32],
     pub bytes_written: u64,
+    pub conflict: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<String>,
+}
+
+/// Hash-guarded page rename and vault-wide wikilink refactor request (`0x0820`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerRenamePageReq {
+    pub vault_root: String,
+    pub old_rel_path: String,
+    pub new_rel_path: String,
+    pub old_title: String,
+    pub new_title: String,
+    pub expected_blake3: [u8; 32],
+}
+
+/// Response returned by `CMD_OUTLINER_RENAME_PAGE` (`0x0820`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerRenamePageResp {
+    pub new_rel_path: String,
+    pub new_blake3: [u8; 32],
+    pub updated_files: u32,
     pub conflict: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<String>,
@@ -5693,6 +5718,37 @@ mod collab_live_v1_tests {
         assert_eq!(
             serde_json::from_str::<OutlinerPatchFileReq>(&patch_json).ok(),
             Some(patch)
+        );
+
+        assert_eq!(
+            crate::rpc_kind::CMD_OUTLINER_RENAME_PAGE,
+            CMD_OUTLINER_RENAME_PAGE
+        );
+        let rename = OutlinerRenamePageReq {
+            vault_root: String::from("/vault"),
+            old_rel_path: String::from("pages/old.md"),
+            new_rel_path: String::from("pages/new.md"),
+            old_title: String::from("Old"),
+            new_title: String::from("New"),
+            expected_blake3: [7u8; 32],
+        };
+        let rename_json = serde_json::to_string(&rename).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<OutlinerRenamePageReq>(&rename_json).ok(),
+            Some(rename)
+        );
+        let rename_resp = OutlinerRenamePageResp {
+            new_rel_path: String::from("pages/new.md"),
+            new_blake3: [8u8; 32],
+            updated_files: 2,
+            conflict: false,
+            diagnostic: None,
+        };
+        let rename_resp_json = serde_json::to_string(&rename_resp).unwrap_or_default();
+        assert!(!rename_resp_json.contains("diagnostic"));
+        assert_eq!(
+            serde_json::from_str::<OutlinerRenamePageResp>(&rename_resp_json).ok(),
+            Some(rename_resp)
         );
     }
 

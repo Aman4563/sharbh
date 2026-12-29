@@ -1985,6 +1985,73 @@ mod unix_web_outliner_live_e2e {
             .unwrap_or_else(|e| panic!("read clk2: {e}"));
         assert!(disk_clk2.contains("--["));
         assert!(disk_clk2.contains("=> "));
+
+        // Wave 30: Operator-only 0 B JS POST /outliner/page/rename with backlink refactor.
+        let ren_src = "title:: Rename Src\n- Body\n";
+        let ren_ref = "- Points to [[Rename Src]] and `[[Rename Src]]`\n";
+        fs::write(vault.0.join("pages/rename_src.md"), ren_src)
+            .unwrap_or_else(|e| panic!("write rename_src: {e}"));
+        fs::write(vault.0.join("pages/rename_ref.md"), ren_ref)
+            .unwrap_or_else(|e| panic!("write rename_ref: {e}"));
+        fs::write(vault.0.join("pages/rename existing.md"), "- Keep me\n")
+            .unwrap_or_else(|e| panic!("write rename existing: {e}"));
+        let rs_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(ren_src));
+        let mut rs_hex = String::with_capacity(64);
+        for b in rs_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut rs_hex, "{b:02x}");
+        }
+        let obs_ren = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/rename",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/rename_src.md&expected_blake3={rs_hex}&new_title=Rename+Dst",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_ren.status, 403);
+
+        let col_ren = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/rename",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/rename_src.md&expected_blake3={rs_hex}&new_title=Rename+Existing",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(col_ren.status, 409);
+        assert!(col_ren.body.contains("already exists"));
+        assert!(vault.0.join("pages/rename_src.md").exists());
+
+        let ok_ren = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/rename",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/rename_src.md&expected_blake3={rs_hex}&new_title=Rename+Dst",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&ok_ren, "POST /outliner/page/rename");
+        assert!(ok_ren.body.contains("pages/rename dst.md"));
+        assert!(!vault.0.join("pages/rename_src.md").exists());
+        assert_eq!(
+            fs::read_to_string(vault.0.join("pages/rename dst.md")).unwrap_or_default(),
+            "title:: Rename Dst\n- Body\n"
+        );
+        assert_eq!(
+            fs::read_to_string(vault.0.join("pages/rename_ref.md")).unwrap_or_default(),
+            "- Points to [[Rename Dst]] and `[[Rename Src]]`\n"
+        );
     }
 
     #[test]

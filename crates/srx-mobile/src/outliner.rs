@@ -207,7 +207,11 @@ fn extract_wikilinks(body: &str) -> Vec<String> {
         let Some(close) = after.find("]]") else {
             break;
         };
-        let target = after[..close].trim().to_ascii_lowercase();
+        let target = after[..close]
+            .split_once("][")
+            .map_or(&after[..close], |(t, _)| t)
+            .trim()
+            .to_ascii_lowercase();
         if !target.is_empty()
             && !target.contains("..")
             && !target.contains('\\')
@@ -331,6 +335,129 @@ impl MobileOutlinerStore {
         }
         let count = u32::try_from(sources.len()).unwrap_or(u32::MAX);
         (count, sources)
+    }
+
+    /// Renames a cached page and rewrites matching wikilinks outside inline backticks.
+    pub fn rename_page(
+        &mut self,
+        old_slug: &str,
+        new_rel_path: &str,
+        old_title: &str,
+        new_title: &str,
+    ) -> Result<usize, MobileError> {
+        if !is_safe_vault_rel_path(new_rel_path) {
+            return Err(MobileError::Codec(format!(
+                "unsafe outliner target path: {new_rel_path}"
+            )));
+        }
+        let old_t = old_title.trim();
+        let new_t = new_title.trim();
+        if new_t.is_empty()
+            || new_t.len() > 128
+            || new_t.contains('\n')
+            || new_t.contains('\r')
+            || new_t.chars().any(char::is_control)
+        {
+            return Err(MobileError::Codec(
+                "new page title must be 1..=128 clean UTF-8 bytes".to_owned(),
+            ));
+        }
+        if matches!(
+            self.secrets.scan(new_t.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(MobileError::Codec(
+                "secret detected in new page title; rename blocked".to_owned(),
+            ));
+        }
+        let old_key = old_slug.trim().to_ascii_lowercase();
+        let new_key = slug_from_rel_path(new_rel_path);
+        if !self.pages.contains_key(&old_key) {
+            return Err(MobileError::Codec(format!("page not found: {old_slug}")));
+        }
+        if new_key != old_key && self.pages.contains_key(&new_key) {
+            return Err(MobileError::Codec(format!(
+                "destination page already exists: {new_key}"
+            )));
+        }
+        let Some(mut moved) = self.pages.remove(&old_key) else {
+            return Err(MobileError::Codec(format!("page not found: {old_slug}")));
+        };
+        moved.rel_path = new_rel_path.to_owned();
+        self.pages.insert(new_key.clone(), moved);
+        if self.active_slug.as_deref() == Some(old_key.as_str()) {
+            self.active_slug = Some(new_key.clone());
+            self.active_rel_path = Some(new_rel_path.to_owned());
+        }
+
+        let matches_old = |candidate: &str| -> bool {
+            let c = candidate.trim();
+            (!old_t.is_empty() && c.eq_ignore_ascii_case(old_t))
+                || (!old_key.is_empty() && c.eq_ignore_ascii_case(&old_key))
+        };
+
+        let mut updated_pages = 0usize;
+        for page in self.pages.values_mut() {
+            let mut page_changed = false;
+            for block in &mut page.blocks {
+                let mut out = String::with_capacity(block.len());
+                let mut changed = false;
+                let mut in_code = false;
+                let mut i = 0usize;
+                while i < block.len() {
+                    let Some(rest) = block.get(i..) else {
+                        break;
+                    };
+                    if rest.starts_with('`') {
+                        in_code = !in_code;
+                        out.push('`');
+                        i += 1;
+                        continue;
+                    }
+                    if !in_code
+                        && rest.starts_with("[[")
+                        && let Some(after_open) = rest.get(2..)
+                        && let Some(close_rel) = after_open.find("]]")
+                        && let Some(inner) = after_open.get(..close_rel)
+                    {
+                        if let Some((target, label)) = inner.split_once("][")
+                            && matches_old(target)
+                        {
+                            out.push_str("[[");
+                            out.push_str(new_t);
+                            out.push_str("][");
+                            out.push_str(label);
+                            out.push_str("]]");
+                            i += 4 + close_rel;
+                            changed = true;
+                            continue;
+                        } else if !inner.contains("][") && matches_old(inner) {
+                            out.push_str("[[");
+                            out.push_str(new_t);
+                            out.push_str("]]");
+                            i += 4 + close_rel;
+                            changed = true;
+                            continue;
+                        }
+                    }
+                    let Some(ch) = rest.chars().next() else {
+                        break;
+                    };
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+                if changed {
+                    *block = out;
+                    page_changed = true;
+                }
+            }
+            if page_changed {
+                page.rebuild_links();
+                updated_pages = updated_pages.saturating_add(1);
+            }
+        }
+        self.graph_rev = self.graph_rev.saturating_add(1);
+        Ok(updated_pages)
     }
 
     fn count_neighbors(&self, center_slug: &str, depth: u8) -> (u32, Vec<String>) {
@@ -860,5 +987,68 @@ mod tests {
         assert_eq!(crumbs.id, "outliner-crumbs");
         assert!(crumbs.folded.contains("notes"));
         assert!(crumbs.folded.contains("2026-12-29.md"));
+    }
+
+    #[test]
+    fn mobile_rename_page_updates_backlinks_and_rejects_collisions_or_secrets() {
+        let mut store = MobileOutlinerStore::new();
+        let src = OutlinerFrameRequest {
+            vault_root: "/vault".to_owned(),
+            action: OutlinerFrameAction::OpenPage,
+            target: Some("pages/old_note.md".to_owned()),
+            query_expr: None,
+            include_unlinked: false,
+            depth: 1,
+            limit: 16,
+        };
+        let other = OutlinerFrameRequest {
+            vault_root: "/vault".to_owned(),
+            action: OutlinerFrameAction::OpenPage,
+            target: Some("pages/taken.md".to_owned()),
+            query_expr: None,
+            include_unlinked: false,
+            depth: 1,
+            limit: 16,
+        };
+        assert!(store.handle_frame(src, SurfaceKind::Mobile).is_ok());
+        assert!(store.handle_frame(other, SurfaceKind::Mobile).is_ok());
+        let ref_req = OutlinerFrameRequest {
+            vault_root: "/vault".to_owned(),
+            action: OutlinerFrameAction::OpenPage,
+            target: Some("pages/ref.md".to_owned()),
+            query_expr: None,
+            include_unlinked: false,
+            depth: 1,
+            limit: 16,
+        };
+        assert!(store.handle_frame(ref_req, SurfaceKind::Mobile).is_ok());
+        if let Some(page) = store.pages.get_mut("ref") {
+            page.blocks
+                .push("- See [[Old Note]] and `[[Old Note]]`".to_owned());
+            page.rebuild_links();
+        }
+        assert!(
+            store
+                .rename_page("old_note", "pages/taken.md", "Old Note", "Taken")
+                .is_err()
+        );
+        assert!(
+            store
+                .rename_page(
+                    "old_note",
+                    "pages/new_note.md",
+                    "Old Note",
+                    "ghp_123456789012345678901234567890123456"
+                )
+                .is_err()
+        );
+        let updated = store.rename_page("old_note", "pages/new_note.md", "Old Note", "New Note");
+        assert_eq!(updated.ok(), Some(1));
+        assert!(store.page_blocks("old_note").is_none());
+        assert!(store.page_blocks("new_note").is_some());
+        assert_eq!(
+            store.page_blocks("ref"),
+            Some(&["- See [[New Note]] and `[[Old Note]]`".to_owned()][..])
+        );
     }
 }

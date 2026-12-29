@@ -8,13 +8,14 @@ use clap::Subcommand;
 use srx_proto::{
     CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS,
     CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
-    CMD_GRAPH_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT,
-    CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH,
-    DatalogResultPreset, GraphBacklinksReq, GraphBacklinksResp, GraphDatalogQueryReq,
-    GraphDatalogQueryResp, GraphForceLayoutReq, GraphForceLayoutResp, GraphNeighborsReq,
-    GraphNeighborsResp, GraphPageListReq, GraphPageListResp, GraphQueryReq, GraphQueryResp,
-    GraphReindexPathReq, GraphReindexPathResp, GraphResolveRefReq, GraphResolveRefResp,
-    GraphStatusReq, GraphStatusResp, OutlinerPatchFileReq, OutlinerPatchFileResp, OutlinerPatchOp,
+    CMD_GRAPH_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE, CMD_PDF_ANNOTATION_LIST,
+    CMD_PDF_ANNOTATION_UPSERT, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_WHITEBOARD_LOAD,
+    CMD_WHITEBOARD_PATCH, DatalogResultPreset, GraphBacklinksReq, GraphBacklinksResp,
+    GraphDatalogQueryReq, GraphDatalogQueryResp, GraphForceLayoutReq, GraphForceLayoutResp,
+    GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq, GraphPageListResp, GraphQueryReq,
+    GraphQueryResp, GraphReindexPathReq, GraphReindexPathResp, GraphResolveRefReq,
+    GraphResolveRefResp, GraphStatusReq, GraphStatusResp, OutlinerPatchFileReq,
+    OutlinerPatchFileResp, OutlinerPatchOp, OutlinerRenamePageReq, OutlinerRenamePageResp,
     PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp,
     SocketPlane, SrsDueListReq, SrsDueListResp, SrsRating, SrsRecordReviewReq, SrsRecordReviewResp,
     WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp,
@@ -147,6 +148,17 @@ pub enum NotesAction {
         block_idx: usize,
         #[arg(long)]
         later_now: bool,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Atomically rename a vault page and rewrite matching wikilinks (`0x0820`).
+    Rename {
+        path: String,
+        new_title: String,
         #[arg(long)]
         vault: Option<PathBuf>,
         #[arg(long)]
@@ -1307,6 +1319,30 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 ExitCode::SUCCESS
             })
         }
+        NotesAction::Rename {
+            path,
+            new_title,
+            vault,
+            state_dir,
+            json,
+        } => {
+            let root = resolve_vault_root(vault)?;
+            let req = build_cli_rename_page_req(&root, &path, &new_title)?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: OutlinerRenamePageResp =
+                rpc_call_structured(&dir, SocketPlane::Client, CMD_OUTLINER_RENAME_PAGE, &req)
+                    .map_err(|e| e.to_string())?;
+            let human = format!(
+                "notes rename {path} -> {}: conflict={} updated_files={}",
+                resp.new_rel_path, resp.conflict, resp.updated_files
+            );
+            emit_json_or_text(&resp, json || global_json, &human)?;
+            Ok(if resp.conflict || resp.diagnostic.is_some() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
         NotesAction::Whiteboard { action } => match action {
             WhiteboardCliAction::Load {
                 slug,
@@ -1943,6 +1979,79 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
     }
 }
 
+fn build_cli_rename_page_req(
+    vault_root: &Path,
+    old_rel_path: &str,
+    new_title: &str,
+) -> Result<OutlinerRenamePageReq, String> {
+    if !srx_policy::is_safe_vault_rel_path(old_rel_path) {
+        return Err(format!("unsafe vault relative path: {old_rel_path}"));
+    }
+    if old_rel_path.starts_with("journals/") {
+        return Err("journal pages cannot be renamed".to_owned());
+    }
+    let is_org = old_rel_path.ends_with(".org");
+    if !is_org && !old_rel_path.ends_with(".md") {
+        return Err("rename source must end in .md or .org".to_owned());
+    }
+    let trimmed = sanitize_cli_page_name(new_title)
+        .ok_or_else(|| "new page title must be 1..=128 safe characters".to_owned())?;
+    if trimmed.contains('\n') || trimmed.contains('\r') {
+        return Err("new page title must not contain newlines".to_owned());
+    }
+    if matches!(
+        srx_policy::SecretMatcher::scan(
+            &srx_policy::LinearSecretMatcher::default(),
+            trimmed.as_bytes(),
+        ),
+        srx_policy::ScrubStatus::SecretFound { .. }
+    ) {
+        return Err("secret detected in new page title; rename blocked".to_owned());
+    }
+    let full = vault_root.join(old_rel_path);
+    let bytes = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, old_rel_path)?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| format!("{old_rel_path} must be valid UTF-8"))?;
+    let expected_blake3 = *blake3::hash(text.as_bytes()).as_bytes();
+    let old_fname = old_rel_path.rsplit('/').next().unwrap_or(old_rel_path);
+    let fallback_title = old_fname
+        .strip_suffix(".md")
+        .or_else(|| old_fname.strip_suffix(".org"))
+        .unwrap_or(old_fname)
+        .replace("___", "/");
+    let old_title = text
+        .lines()
+        .take(5)
+        .find_map(|line| {
+            let t = line.trim_start();
+            if !is_org && t.len() >= 7 && t[..7].eq_ignore_ascii_case("title::") {
+                let v = t[7..].trim();
+                (!v.is_empty()).then(|| v.to_owned())
+            } else if is_org && t.len() >= 8 && t[..8].eq_ignore_ascii_case("#+TITLE:") {
+                let v = t[8..].trim();
+                (!v.is_empty()).then(|| v.to_owned())
+            } else {
+                None
+            }
+        })
+        .unwrap_or(fallback_title);
+    let settings = read_cli_vault_settings(vault_root);
+    let ext = if is_org { "org" } else { "md" };
+    let slug = trimmed.to_ascii_lowercase().replace('/', "___");
+    let new_rel_path = format!("{}/{slug}.{ext}", settings.pages_dir.trim_end_matches('/'));
+    if !srx_policy::is_safe_vault_rel_path(&new_rel_path) {
+        return Err("unsafe destination page path".to_owned());
+    }
+    Ok(OutlinerRenamePageReq {
+        vault_root: vault_root.to_string_lossy().into_owned(),
+        old_rel_path: old_rel_path.to_owned(),
+        new_rel_path,
+        old_title,
+        new_title: trimmed,
+        expected_blake3,
+    })
+}
+
 fn compute_cli_toggle_task_op(
     text: &str,
     block_idx: usize,
@@ -2128,5 +2237,41 @@ mod tests {
         assert_eq!(apply("- WAITING On Bob\n", 0, false), "- DOING On Bob\n");
         assert_eq!(apply("** LATER Plan\n", 0, true), "** NOW Plan\n");
         assert_eq!(apply("** Plain\n", 0, false), "** TODO Plain\n");
+    }
+
+    #[test]
+    fn build_cli_rename_page_req_handles_md_org_namespaces_and_guards() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-cli-rename-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join("pages"));
+        let _ = std::fs::write(dir.join("pages/old.md"), "title:: Old Page\n- Item\n");
+        let _ = std::fs::write(dir.join("pages/old.org"), "#+TITLE: Old Org\n* Item\n");
+
+        let md_req = build_cli_rename_page_req(&dir, "pages/old.md", "Project/Spec")
+            .unwrap_or_else(|e| panic!("md rename req: {e}"));
+        assert_eq!(md_req.old_title, "Old Page");
+        assert_eq!(md_req.new_rel_path, "pages/project___spec.md");
+
+        let org_req = build_cli_rename_page_req(&dir, "pages/old.org", "New Org")
+            .unwrap_or_else(|e| panic!("org rename req: {e}"));
+        assert_eq!(org_req.old_title, "Old Org");
+        assert_eq!(org_req.new_rel_path, "pages/new org.org");
+
+        assert!(build_cli_rename_page_req(&dir, "journals/2026_12_29.md", "New").is_err());
+        assert!(
+            build_cli_rename_page_req(
+                &dir,
+                "pages/old.md",
+                "ghp_123456789012345678901234567890123456"
+            )
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

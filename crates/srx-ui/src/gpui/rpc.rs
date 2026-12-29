@@ -1690,6 +1690,25 @@ impl SharbhDesktopView {
         }
     }
 
+    /// Dispatches a CAS `CMD_OUTLINER_RENAME_PAGE` for the active non-journal page.
+    pub fn rename_active_outliner_page(&mut self, new_title: &str) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        match self.outliner.build_rename_page_req(new_title) {
+            Ok(req) => {
+                let target = req.new_rel_path.clone();
+                let action = DesktopLiveAction::OutlinerRenamePage(req);
+                if self.submit_daemon_action(action, None, false).is_ok() {
+                    self.status_message = format!("Renaming page to {target}...");
+                }
+            }
+            Err(err) => {
+                self.outliner.last_error = Some(err);
+            }
+        }
+    }
+
     /// Flushes a dirty outliner document after 500ms of idle time.
     pub fn maybe_flush_outliner_autosave(&mut self) -> bool {
         if !self.outliner.active
@@ -1852,6 +1871,38 @@ impl SharbhDesktopView {
                     self.outliner.conflict_banner = None;
                     self.outliner.auto_save_paused_reason = None;
                     self.outliner.last_error = None;
+                    self.request_outliner_backlinks();
+                    self.request_outliner_neighbors();
+                    self.request_outliner_page_list();
+                }
+                true
+            }
+            DesktopLiveResult::OutlinerRenamePage(resp) => {
+                if resp.conflict {
+                    self.outliner.conflict_banner = resp.diagnostic;
+                } else if let Some(diag) = resp.diagnostic {
+                    self.outliner.last_error = Some(diag);
+                } else {
+                    if let Some(root) = self.outliner.vault_root.clone()
+                        && let Ok(Some(text)) =
+                            crate::gpui::outliner::DesktopOutlinerState::safe_read_vault_file(
+                                &root,
+                                &resp.new_rel_path,
+                            )
+                    {
+                        self.outliner
+                            .load_document_from_disk(&resp.new_rel_path, &text, true);
+                    } else {
+                        self.outliner.active_rel_path = resp.new_rel_path.clone();
+                        self.outliner.persisted_blake3 = resp.new_blake3;
+                        self.outliner.dirty = false;
+                    }
+                    self.outliner.conflict_banner = None;
+                    self.outliner.last_error = None;
+                    self.status_message = format!(
+                        "Renamed to {} (updated {} backlink file(s))",
+                        resp.new_rel_path, resp.updated_files
+                    );
                     self.request_outliner_backlinks();
                     self.request_outliner_neighbors();
                     self.request_outliner_page_list();

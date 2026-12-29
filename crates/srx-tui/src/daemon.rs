@@ -12,18 +12,19 @@ use srx_proto::{
     LoopStartRequest, LoopStartResponse, MailboxCheckReq, MailboxMessage, MailboxSendReq,
     MapRpcRequest, MapRpcResponse, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq,
     McpGrantsListReq, McpGrantsListResp, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
-    OrchTaskStatus, OutlinerPatchFileReq, OutlinerPatchFileResp, PdfAnnotationListReq,
-    PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp, PendingApprovalRecord,
-    PlanListResponse, PlanMutationOp, PlanMutationResponse, PlanProposalApplyRequest,
-    PlanProposalApplyResponse, PlanProposalBatch, PlanProposeRequest, PlanProposeResponse,
-    ProtocolSurfaceSnapshotResp, ProtocolSurfaceState, RelayProbeResp, RelayStatusResp,
-    RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp,
-    SessionSpawnReq, SessionWriteReq, SrsDueListReq, SrsDueListResp, SrsRecordReviewReq,
-    SrsRecordReviewResp, SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq,
-    TaskRecord, TaskUpdateReq, VerifySelfTestResp, VerifyStatusResp, WhiteboardLoadReq,
-    WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp, WorkDispatchRequest,
-    WorkDispatchResponse, WorkerDoneReq, WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq,
-    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
+    OrchTaskStatus, OutlinerPatchFileReq, OutlinerPatchFileResp, OutlinerRenamePageReq,
+    OutlinerRenamePageResp, PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq,
+    PdfAnnotationUpsertResp, PendingApprovalRecord, PlanListResponse, PlanMutationOp,
+    PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposalBatch,
+    PlanProposeRequest, PlanProposeResponse, ProtocolSurfaceSnapshotResp, ProtocolSurfaceState,
+    RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq,
+    SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SrsDueListReq,
+    SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
+    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, VerifySelfTestResp,
+    VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
+    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
+    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
+    WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -34,10 +35,10 @@ use srx_proto::{
     CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_LINK_TV,
     CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
     CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT,
-    CMD_PING, CMD_PLAN_GRAPH, CMD_PROTOCOL_SURFACE_GET, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
-    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST,
-    CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SRS_DUE_LIST,
+    CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE, CMD_PDF_ANNOTATION_LIST,
+    CMD_PDF_ANNOTATION_UPSERT, CMD_PING, CMD_PLAN_GRAPH, CMD_PROTOCOL_SURFACE_GET, CMD_RELAY_PROBE,
+    CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL,
+    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SRS_DUE_LIST,
     CMD_SRS_RECORD_REVIEW, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_VERIFY_SELF_TEST,
     CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
     CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
@@ -3033,6 +3034,23 @@ impl DaemonBridge {
         req: &OutlinerPatchFileReq,
     ) -> Result<OutlinerPatchFileResp, String> {
         self.call_json(CMD_OUTLINER_PATCH_FILE, req)
+    }
+
+    /// Sends `CMD_OUTLINER_RENAME_PAGE` (`0x0820`) to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn outliner_rename_page(
+        &self,
+        req: &OutlinerRenamePageReq,
+    ) -> Result<OutlinerRenamePageResp, String> {
+        self.call_json(CMD_OUTLINER_RENAME_PAGE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn outliner_rename_page(
+        &self,
+        _req: &OutlinerRenamePageReq,
+    ) -> Result<OutlinerRenamePageResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
     }
 
     #[cfg(not(unix))]

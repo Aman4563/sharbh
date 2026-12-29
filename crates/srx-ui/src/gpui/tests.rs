@@ -4252,6 +4252,23 @@ fn outliner_block_keyboard_editing_srs_shortcuts_and_ipc_lanes() {
     assert_eq!(view.outliner.persisted_blake3, cur_hash);
     assert!(!view.outliner.dirty);
 
+    let ren_hash = [5u8; 32];
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::OutlinerRenamePage(
+            srx_proto::OutlinerRenamePageResp {
+                new_rel_path: "pages/renamed_gpui.md".to_owned(),
+                new_blake3: ren_hash,
+                updated_files: 2,
+                conflict: false,
+                diagnostic: None,
+            },
+        ))
+    );
+    assert_eq!(view.outliner.active_rel_path, "pages/renamed_gpui.md");
+    assert_eq!(view.outliner.persisted_blake3, ren_hash);
+    assert!(!view.outliner.dirty);
+    assert!(view.status_message.contains("updated 2 backlink file(s)"));
+
     // SRS Space flip + 3 Good shortcut.
     view.outliner
         .select_tab(crate::gpui::outliner::DesktopOutlinerTab::Srs);

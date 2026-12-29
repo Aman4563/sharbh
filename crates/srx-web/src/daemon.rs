@@ -5359,6 +5359,24 @@ pub fn patch_daemon_outliner_file(
     }
 }
 
+/// Atomically renames a vault page and rewrites backlinks via `CMD_OUTLINER_RENAME_PAGE` (`0x0820`).
+pub fn rename_daemon_outliner_page(
+    state_dir: &Path,
+    req: &srx_proto::OutlinerRenamePageReq,
+) -> Result<srx_proto::OutlinerRenamePageResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_OUTLINER_RENAME_PAGE, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
 /// Runs stratified Datalog `CMD_GRAPH_DATALOG_QUERY` (`0x0818`) on `srxd`.
 pub fn run_daemon_datalog_query(
     state_dir: &Path,

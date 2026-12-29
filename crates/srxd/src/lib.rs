@@ -131,26 +131,27 @@ pub use srx_proto::{
     CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
     CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE,
     CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
-    CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
-    CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING,
-    CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PROTOCOL_SURFACE_CLEAR_LSP, CMD_PROTOCOL_SURFACE_GET,
-    CMD_PROTOCOL_SURFACE_INGEST, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE,
-    CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE,
-    CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE,
-    CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE,
-    CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN,
-    CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
-    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
-    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
-    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
-    CMD_WEBVIEW_RESTART, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
-    CMD_WORKER_LIST, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ,
-    CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
-    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
-    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
-    ChatSessionListReq, ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
+    CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
+    CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST,
+    CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL,
+    CMD_PROTOCOL_SURFACE_CLEAR_LSP, CMD_PROTOCOL_SURFACE_GET, CMD_PROTOCOL_SURFACE_INGEST,
+    CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
+    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
+    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
+    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW,
+    CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN,
+    CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART,
+    CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE, CMD_WORKER_LIST, CMD_WORKER_START,
+    CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH,
+    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
+    CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq,
+    ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
     EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE,
     EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest,
     EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1,
@@ -4665,6 +4666,13 @@ impl DaemonRuntime {
                 let req: srx_proto::OutlinerPatchFileReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_outliner_patch_file(req)?)
             }
+            CMD_OUTLINER_RENAME_PAGE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_OUTLINER_RENAME_PAGE));
+                }
+                let req: srx_proto::OutlinerRenamePageReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_outliner_rename_page(req)?)
+            }
             CMD_WHITEBOARD_LOAD => {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(CMD_WHITEBOARD_LOAD));
@@ -7753,6 +7761,438 @@ impl DaemonRuntime {
         Ok(srx_proto::OutlinerPatchFileResp {
             new_blake3,
             bytes_written: patched.len() as u64,
+            conflict: false,
+            diagnostic: None,
+        })
+    }
+
+    fn rewrite_wikilinks_outside_code(
+        text: &str,
+        old_title: &str,
+        old_slug: &str,
+        new_title: &str,
+    ) -> Option<String> {
+        let old_t = old_title.trim();
+        let old_s = old_slug.trim();
+        let new_t = new_title.trim();
+        if (old_t.is_empty() && old_s.is_empty()) || new_t.is_empty() {
+            return None;
+        }
+        let matches_old = |candidate: &str| -> bool {
+            let c = candidate.trim();
+            (!old_t.is_empty() && c.eq_ignore_ascii_case(old_t))
+                || (!old_s.is_empty() && c.eq_ignore_ascii_case(old_s))
+        };
+
+        let mut out = String::with_capacity(text.len());
+        let mut changed = false;
+        let mut in_fence = false;
+        let mut fence_marker = '`';
+
+        for raw_line in text.split_inclusive('\n') {
+            let trimmed_start = raw_line.trim_start();
+            if let Some(first) = trimmed_start.chars().next()
+                && (first == '`' || first == '~')
+                && trimmed_start.chars().take(3).count() == 3
+                && trimmed_start.chars().take(3).all(|c| c == first)
+            {
+                if !in_fence {
+                    in_fence = true;
+                    fence_marker = first;
+                } else if first == fence_marker {
+                    in_fence = false;
+                }
+                out.push_str(raw_line);
+                continue;
+            }
+            if in_fence {
+                out.push_str(raw_line);
+                continue;
+            }
+
+            let mut i = 0usize;
+            let mut in_code = false;
+            while i < raw_line.len() {
+                let rest = &raw_line[i..];
+                if rest.starts_with('`') {
+                    in_code = !in_code;
+                    out.push('`');
+                    i += 1;
+                    continue;
+                }
+                if !in_code
+                    && rest.starts_with("[[")
+                    && let Some(close_rel) = rest[2..].find("]]")
+                {
+                    let inner = &rest[2..2 + close_rel];
+                    if let Some((target, label)) = inner.split_once("][")
+                        && matches_old(target)
+                    {
+                        out.push_str("[[");
+                        out.push_str(new_t);
+                        out.push_str("][");
+                        out.push_str(label);
+                        out.push_str("]]");
+                        i += 4 + close_rel;
+                        changed = true;
+                        continue;
+                    } else if !inner.contains("][") && matches_old(inner) {
+                        out.push_str("[[");
+                        out.push_str(new_t);
+                        out.push_str("]]");
+                        i += 4 + close_rel;
+                        changed = true;
+                        continue;
+                    }
+                }
+                let Some(ch) = rest.chars().next() else {
+                    break;
+                };
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        changed.then_some(out)
+    }
+
+    fn rewrite_page_title_header(
+        text: &str,
+        is_org: bool,
+        old_title: &str,
+        new_title: &str,
+    ) -> String {
+        let mut out = String::with_capacity(text.len() + new_title.len());
+        let mut updated = false;
+        let old_t = old_title.trim();
+        for (line_idx, raw_line) in text.split_inclusive('\n').enumerate() {
+            if !updated && line_idx < 5 {
+                let (body, nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                    (s, "\r\n")
+                } else if let Some(s) = raw_line.strip_suffix('\n') {
+                    (s, "\n")
+                } else {
+                    (raw_line, "")
+                };
+                let trimmed = body.trim_start();
+                let ws = &body[..body.len() - trimmed.len()];
+                if !is_org && trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("title::") {
+                    let val = trimmed[7..].trim();
+                    if !val.is_empty() || val.eq_ignore_ascii_case(old_t) {
+                        out.push_str(ws);
+                        out.push_str("title:: ");
+                        out.push_str(new_title);
+                        out.push_str(nl);
+                        updated = true;
+                        continue;
+                    }
+                } else if is_org
+                    && trimmed.len() >= 8
+                    && trimmed[..8].eq_ignore_ascii_case("#+TITLE:")
+                {
+                    let val = trimmed[8..].trim();
+                    if !val.is_empty() || val.eq_ignore_ascii_case(old_t) {
+                        out.push_str(ws);
+                        out.push_str("#+TITLE: ");
+                        out.push_str(new_title);
+                        out.push_str(nl);
+                        updated = true;
+                        continue;
+                    }
+                }
+            }
+            out.push_str(raw_line);
+        }
+        out
+    }
+
+    fn collect_vault_note_paths(root: &Path, out: &mut Vec<String>, prefix: &str, depth: u8) {
+        const MAX_FILES: usize = 512;
+        if out.len() >= MAX_FILES || depth > 2 {
+            return;
+        }
+        let dir = if prefix.is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(prefix)
+        };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= MAX_FILES {
+                break;
+            }
+            let name_os = entry.file_name();
+            let Some(name) = name_os.to_str() else {
+                continue;
+            };
+            if name.starts_with('.') || name == "target" || name == "node_modules" {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let rel = if prefix.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            if meta.file_type().is_dir() {
+                Self::collect_vault_note_paths(root, out, &rel, depth.saturating_add(1));
+            } else if meta.file_type().is_file()
+                && (name.ends_with(".md") || name.ends_with(".org"))
+            {
+                out.push(rel);
+            }
+        }
+    }
+
+    /// Atomically renames a vault note and rewrites matching wikilinks across vault notes.
+    pub fn handle_outliner_rename_page(
+        &self,
+        req: srx_proto::OutlinerRenamePageReq,
+    ) -> Result<srx_proto::OutlinerRenamePageResp, DaemonError> {
+        const MAX_RENAME_FILE_BYTES: u64 = 2 * 1024 * 1024;
+        if !srx_policy::is_safe_vault_rel_path(&req.old_rel_path)
+            || !srx_policy::is_safe_vault_rel_path(&req.new_rel_path)
+        {
+            return Err(DaemonError::BadRequest(
+                "unsafe vault relative path in rename".to_owned(),
+            ));
+        }
+        let is_note_ext = |p: &str| p.ends_with(".md") || p.ends_with(".org");
+        if !is_note_ext(&req.old_rel_path) || !is_note_ext(&req.new_rel_path) {
+            return Err(DaemonError::BadRequest(
+                "rename paths must end in .md or .org".to_owned(),
+            ));
+        }
+        if req.old_rel_path == req.new_rel_path {
+            return Err(DaemonError::BadRequest(
+                "old_rel_path and new_rel_path must differ".to_owned(),
+            ));
+        }
+        let old_title = req.old_title.trim();
+        let new_title = req.new_title.trim();
+        if old_title.is_empty()
+            || new_title.is_empty()
+            || old_title.len() > 128
+            || new_title.len() > 128
+            || has_control_or_bidi(old_title)
+            || has_control_or_bidi(new_title)
+            || old_title.contains('\n')
+            || old_title.contains('\r')
+            || new_title.contains('\n')
+            || new_title.contains('\r')
+        {
+            return Err(DaemonError::BadRequest(
+                "page titles must be 1..=128 clean UTF-8 bytes".to_owned(),
+            ));
+        }
+        let matcher = LinearSecretMatcher::default();
+        if matches!(
+            matcher.scan(new_title.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Ok(srx_proto::OutlinerRenamePageResp {
+                new_rel_path: req.new_rel_path,
+                new_blake3: req.expected_blake3,
+                updated_files: 0,
+                conflict: false,
+                diagnostic: Some("secret_detected: rename blocked".to_owned()),
+            });
+        }
+        if req.vault_root.trim().is_empty()
+            || has_control_or_bidi(&req.vault_root)
+            || Path::new(&req.vault_root)
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid vault_root path".to_owned(),
+            ));
+        }
+        let root_path = Path::new(&req.vault_root);
+        let root_meta = std::fs::symlink_metadata(root_path)
+            .map_err(|e| DaemonError::BadRequest(format!("vault_root unavailable: {e}")))?;
+        if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+            return Err(DaemonError::BadRequest(
+                "vault_root must be a regular non-symlink directory".to_owned(),
+            ));
+        }
+        for rel in [&req.old_rel_path, &req.new_rel_path] {
+            let rel_segments: Vec<&str> = rel.split('/').collect();
+            let mut cur_dir = root_path.to_path_buf();
+            for seg in &rel_segments[..rel_segments.len().saturating_sub(1)] {
+                cur_dir.push(seg);
+                if let Ok(m) = std::fs::symlink_metadata(&cur_dir)
+                    && (m.file_type().is_symlink() || !m.file_type().is_dir())
+                {
+                    return Err(DaemonError::BadRequest(
+                        "intermediate vault directory is a symlink or non-directory".to_owned(),
+                    ));
+                }
+            }
+        }
+        let confined = ConfinedDir::open(root_path)
+            .map_err(|e| DaemonError::BadRequest(format!("cannot confine vault_root: {e}")))?;
+
+        let old_target = root_path.join(&req.old_rel_path);
+        let old_meta = std::fs::symlink_metadata(&old_target)
+            .map_err(|e| DaemonError::BadRequest(format!("source page unavailable: {e}")))?;
+        if !old_meta.file_type().is_file() {
+            return Err(DaemonError::BadRequest(
+                "source page is not a regular file (symlink refused)".to_owned(),
+            ));
+        }
+        let old_bytes = NativeFs
+            .read_capped_under(
+                &confined,
+                &req.old_rel_path,
+                MAX_RENAME_FILE_BYTES.saturating_add(1),
+            )
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        if (old_bytes.len() as u64) > MAX_RENAME_FILE_BYTES {
+            return Err(DaemonError::BadRequest(
+                "source page exceeds 2 MiB rename limit".to_owned(),
+            ));
+        }
+        let actual_hash = *blake3::hash(&old_bytes).as_bytes();
+        if actual_hash != req.expected_blake3 {
+            return Ok(srx_proto::OutlinerRenamePageResp {
+                new_rel_path: req.new_rel_path,
+                new_blake3: actual_hash,
+                updated_files: 0,
+                conflict: true,
+                diagnostic: Some("expected_blake3 mismatch; reload before renaming".to_owned()),
+            });
+        }
+
+        let new_target = root_path.join(&req.new_rel_path);
+        match std::fs::symlink_metadata(&new_target) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => {
+                return Ok(srx_proto::OutlinerRenamePageResp {
+                    new_rel_path: req.new_rel_path,
+                    new_blake3: actual_hash,
+                    updated_files: 0,
+                    conflict: true,
+                    diagnostic: Some("destination page already exists".to_owned()),
+                });
+            }
+        }
+
+        let old_text = String::from_utf8(old_bytes)
+            .map_err(|_| DaemonError::BadRequest("source page must be valid UTF-8".to_owned()))?;
+        let is_org = req.new_rel_path.ends_with(".org");
+        let updated_page = Self::rewrite_page_title_header(&old_text, is_org, old_title, new_title);
+        if matches!(
+            matcher.scan(updated_page.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Ok(srx_proto::OutlinerRenamePageResp {
+                new_rel_path: req.new_rel_path,
+                new_blake3: actual_hash,
+                updated_files: 0,
+                conflict: false,
+                diagnostic: Some("secret_detected: rename paused".to_owned()),
+            });
+        }
+        NativeFs
+            .write_atomic_under(&confined, &req.new_rel_path, updated_page.as_bytes())
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        let new_blake3 = *blake3::hash(updated_page.as_bytes()).as_bytes();
+        std::fs::remove_file(&old_target)
+            .map_err(|e| DaemonError::Io(format!("remove old page failed: {e}")))?;
+
+        let old_fname = req
+            .old_rel_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&req.old_rel_path);
+        let old_stem = old_fname
+            .strip_suffix(".md")
+            .or_else(|| old_fname.strip_suffix(".org"))
+            .unwrap_or(old_fname);
+        let old_slug = old_stem.replace("___", "/");
+
+        let mut candidates = Vec::new();
+        Self::collect_vault_note_paths(root_path, &mut candidates, "", 0);
+        candidates.sort();
+        let mut updated_files = 0u32;
+        let mut reindex_targets: Vec<(String, [u8; 32])> = Vec::new();
+        for rel in candidates {
+            if rel == req.new_rel_path || rel == req.old_rel_path {
+                continue;
+            }
+            let Ok(raw) = NativeFs.read_capped_under(
+                &confined,
+                &rel,
+                MAX_RENAME_FILE_BYTES.saturating_add(1),
+            ) else {
+                continue;
+            };
+            if (raw.len() as u64) > MAX_RENAME_FILE_BYTES {
+                continue;
+            }
+            let Ok(src) = String::from_utf8(raw) else {
+                continue;
+            };
+            let Some(next) =
+                Self::rewrite_wikilinks_outside_code(&src, old_title, &old_slug, new_title)
+            else {
+                continue;
+            };
+            if matches!(
+                matcher.scan(next.as_bytes()),
+                ScrubStatus::SecretFound { .. }
+            ) {
+                continue;
+            }
+            if NativeFs
+                .write_atomic_under(&confined, &rel, next.as_bytes())
+                .is_ok()
+            {
+                let h = *blake3::hash(next.as_bytes()).as_bytes();
+                updated_files = updated_files.saturating_add(1);
+                reindex_targets.push((rel, h));
+            }
+        }
+
+        if let Ok(mut worker) = self.index_worker.lock()
+            && worker.is_active()
+        {
+            if let Ok(body) = serde_json::to_vec(&srx_proto::GraphReindexPathReq {
+                vault_root: req.vault_root.clone(),
+                rel_path: req.old_rel_path,
+                expected_blake3: [0u8; 32],
+            }) {
+                let _ = worker.call(CMD_GRAPH_REINDEX_PATH, &body);
+            }
+            if let Ok(body) = serde_json::to_vec(&srx_proto::GraphReindexPathReq {
+                vault_root: req.vault_root.clone(),
+                rel_path: req.new_rel_path.clone(),
+                expected_blake3: new_blake3,
+            }) {
+                let _ = worker.call(CMD_GRAPH_REINDEX_PATH, &body);
+            }
+            for (rel, h) in reindex_targets {
+                if let Ok(body) = serde_json::to_vec(&srx_proto::GraphReindexPathReq {
+                    vault_root: req.vault_root.clone(),
+                    rel_path: rel,
+                    expected_blake3: h,
+                }) {
+                    let _ = worker.call(CMD_GRAPH_REINDEX_PATH, &body);
+                }
+            }
+        }
+
+        Ok(srx_proto::OutlinerRenamePageResp {
+            new_rel_path: req.new_rel_path,
+            new_blake3,
+            updated_files,
             conflict: false,
             diagnostic: None,
         })
@@ -12756,6 +13196,116 @@ mod editor_broker_tests {
                 .lock()
                 .unwrap_or_else(|e| panic!("lock: {e}"))
                 .is_active()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outliner_rename_page_updates_backlinks_rejects_worker_collisions_and_preserves_code() {
+        let root = std::env::temp_dir().join(format!(
+            "srxd-outliner-rename-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("state");
+        let vault = root.join("vault");
+        std::fs::create_dir_all(vault.join("pages")).unwrap_or_else(|e| panic!("mkdir pages: {e}"));
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, vault.clone()))
+            .unwrap_or_else(|e| panic!("open daemon: {e}"));
+
+        // Worker plane cannot call rename RPC.
+        let worker_env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: CMD_OUTLINER_RENAME_PAGE,
+            body_bytes: Vec::new(),
+            ext_bytes: Vec::new(),
+        };
+        assert!(matches!(
+            rt.handle_rpc(SocketPlane::Worker, &worker_env),
+            Err(DaemonError::UnauthorizedPlane(CMD_OUTLINER_RENAME_PAGE))
+        ));
+
+        let src_text = "title:: Old Topic\n- Body text\n";
+        let ref_text = "- See [[Old Topic]] and [[old_topic][alias]]\n- Keep `[[Old Topic]]`\n```\n[[Old Topic]]\n```\n";
+        std::fs::write(vault.join("pages/old_topic.md"), src_text)
+            .unwrap_or_else(|e| panic!("write src: {e}"));
+        std::fs::write(vault.join("pages/ref.md"), ref_text)
+            .unwrap_or_else(|e| panic!("write ref: {e}"));
+        std::fs::write(vault.join("pages/taken.md"), "- Occupied\n")
+            .unwrap_or_else(|e| panic!("write taken: {e}"));
+        let vault_str = vault.to_string_lossy().into_owned();
+        let src_hash = *blake3::hash(src_text.as_bytes()).as_bytes();
+
+        // CAS mismatch returns conflict without touching disk.
+        let bad_cas = rt
+            .handle_outliner_rename_page(srx_proto::OutlinerRenamePageReq {
+                vault_root: vault_str.clone(),
+                old_rel_path: "pages/old_topic.md".to_owned(),
+                new_rel_path: "pages/new_topic.md".to_owned(),
+                old_title: "Old Topic".to_owned(),
+                new_title: "New Topic".to_owned(),
+                expected_blake3: [0u8; 32],
+            })
+            .unwrap_or_else(|e| panic!("cas rename: {e}"));
+        assert!(bad_cas.conflict);
+        assert!(vault.join("pages/old_topic.md").exists());
+
+        // Destination collision returns conflict without overwriting.
+        let collision = rt
+            .handle_outliner_rename_page(srx_proto::OutlinerRenamePageReq {
+                vault_root: vault_str.clone(),
+                old_rel_path: "pages/old_topic.md".to_owned(),
+                new_rel_path: "pages/taken.md".to_owned(),
+                old_title: "Old Topic".to_owned(),
+                new_title: "Taken".to_owned(),
+                expected_blake3: src_hash,
+            })
+            .unwrap_or_else(|e| panic!("collision rename: {e}"));
+        assert!(collision.conflict);
+        assert_eq!(
+            std::fs::read_to_string(vault.join("pages/taken.md")).unwrap_or_default(),
+            "- Occupied\n"
+        );
+
+        // Secret title is blocked.
+        let secret = rt
+            .handle_outliner_rename_page(srx_proto::OutlinerRenamePageReq {
+                vault_root: vault_str.clone(),
+                old_rel_path: "pages/old_topic.md".to_owned(),
+                new_rel_path: "pages/new_topic.md".to_owned(),
+                old_title: "Old Topic".to_owned(),
+                new_title: "ghp_123456789012345678901234567890123456".to_owned(),
+                expected_blake3: src_hash,
+            })
+            .unwrap_or_else(|e| panic!("secret rename: {e}"));
+        assert!(!secret.conflict);
+        assert!(secret.diagnostic.is_some());
+
+        // Valid rename updates title header and backlinks while preserving code spans/fences.
+        let ok = rt
+            .handle_outliner_rename_page(srx_proto::OutlinerRenamePageReq {
+                vault_root: vault_str,
+                old_rel_path: "pages/old_topic.md".to_owned(),
+                new_rel_path: "pages/new_topic.md".to_owned(),
+                old_title: "Old Topic".to_owned(),
+                new_title: "New Topic".to_owned(),
+                expected_blake3: src_hash,
+            })
+            .unwrap_or_else(|e| panic!("ok rename: {e}"));
+        assert!(!ok.conflict);
+        assert!(ok.diagnostic.is_none());
+        assert_eq!(ok.updated_files, 1);
+        assert!(!vault.join("pages/old_topic.md").exists());
+        assert_eq!(
+            std::fs::read_to_string(vault.join("pages/new_topic.md")).unwrap_or_default(),
+            "title:: New Topic\n- Body text\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(vault.join("pages/ref.md")).unwrap_or_default(),
+            "- See [[New Topic]] and [[New Topic][alias]]\n- Keep `[[Old Topic]]`\n```\n[[Old Topic]]\n```\n"
         );
 
         drop(rt);
