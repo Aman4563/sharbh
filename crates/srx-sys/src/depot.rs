@@ -1504,6 +1504,26 @@ pub fn encode_frontier_optical_frames(
     Ok(frames)
 }
 
+fn is_forbidden_waterline_toml_char(ch: char) -> bool {
+    if ch.is_control() && !matches!(ch, '\n' | '\r' | '\t') {
+        return true;
+    }
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
 /// Decodes `1..=8` Base45 QR frames (in any order) into a validated [`SyncFrontierWaterline`].
 pub fn decode_frontier_optical_frames(
     frames: &[String],
@@ -1589,6 +1609,11 @@ pub fn decode_frontier_optical_frames(
     }
     let text = std::str::from_utf8(&joined)
         .map_err(|_| SysError::Io("SyncFrontier TOML payload is not valid UTF-8".to_owned()))?;
+    if text.chars().any(is_forbidden_waterline_toml_char) {
+        return Err(SysError::Io(
+            "SyncFrontier TOML contains forbidden control or invisible characters".to_owned(),
+        ));
+    }
     let waterline: SyncFrontierWaterline = toml::from_str(text)
         .map_err(|e| SysError::Io(format!("decode SyncFrontier TOML failed: {e}")))?;
     waterline.validate()?;
@@ -1709,6 +1734,33 @@ mod optical_tests {
         assert!(zero_ts.validate().is_err());
         assert!(zero_ts.canonical_unsigned_bytes().is_err());
         assert!(encode_frontier_optical_frames(&zero_ts).is_err());
+    }
+
+    #[test]
+    fn decode_frontier_optical_frames_rejects_control_and_bidi_in_toml() {
+        let base_toml = toml::to_string(&sample_signed_waterline())
+            .unwrap_or_else(|e| panic!("serialize waterline failed: {e}"));
+        let max_chunk_bytes = (FRONTIER_QR_MAX_PAYLOAD_BASE45_CHARS / 3) * 2;
+        for prefix in ["# \x1b[31m\n", "# \u{202E}\n", "# \u{E0001}\n", "# \0\n"] {
+            let poisoned = format!("{prefix}{base_toml}");
+            let bytes = poisoned.as_bytes();
+            let count = bytes.len().div_ceil(max_chunk_bytes);
+            let frames: Vec<String> = bytes
+                .chunks(max_chunk_bytes)
+                .enumerate()
+                .map(|(i, chunk)| {
+                    format!(
+                        "{FRONTIER_QR_PREFIX}{}/{count}:{}",
+                        i + 1,
+                        encode_base45(chunk)
+                    )
+                })
+                .collect();
+            assert!(
+                decode_frontier_optical_frames(&frames).is_err(),
+                "expected rejection for poisoned prefix {prefix:?}"
+            );
+        }
     }
 }
 
