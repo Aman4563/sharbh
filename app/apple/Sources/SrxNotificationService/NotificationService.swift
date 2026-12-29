@@ -38,6 +38,11 @@ public enum SrxPushNotificationProcessor {
             return "Sharbh update available"
         }
         var frame = Data([5]) // MobileRequest::DecryptPushBox variant index
+        defer {
+            if !frame.isEmpty {
+                frame.resetBytes(in: 0..<frame.count)
+            }
+        }
         appendVarint(UInt64(sealedPayload.count), to: &frame)
         frame.append(sealedPayload)
         frame.append(recipientSecretKey)
@@ -53,13 +58,14 @@ public enum SrxPushNotificationProcessor {
         }
         // Skip variant byte (1) + kind byte (1), decode length-prefixed UTF-8 safe_preview after bytes varint.
         var cursor = 2
-        _ = readVarint(from: resp, cursor: &cursor)
-        guard let previewLen = readVarint(from: resp, cursor: &cursor),
-              cursor + Int(previewLen) <= resp.count
+        guard readVarint(from: resp, cursor: &cursor) != nil,
+              let previewLen = readVarint(from: resp, cursor: &cursor),
+              let previewCount = Int(exactly: previewLen),
+              previewCount <= resp.count - cursor
         else {
             return "Protected Sharbh action awaiting review"
         }
-        let slice = resp[cursor..<(cursor + Int(previewLen))]
+        let slice = resp[cursor..<(cursor + previewCount)]
         let text = String(decoding: slice, as: UTF8.self)
         return text.isEmpty ? "Protected Sharbh action awaiting review" : text
     }
@@ -73,12 +79,15 @@ public enum SrxPushNotificationProcessor {
         data.append(UInt8(n))
     }
 
-    private static func readVarint(from data: Data, cursor: inout Int) -> UInt64? {
+    static func readVarint(from data: Data, cursor: inout Int) -> UInt64? {
         var result: UInt64 = 0
         var shift: UInt64 = 0
         while cursor < data.count && shift < 64 {
             let byte = data[data.startIndex + cursor]
             cursor += 1
+            if shift == 63 && ((byte & 0x7F) > 1 || (byte & 0x80) != 0) {
+                return nil
+            }
             result |= UInt64(byte & 0x7F) << shift
             if (byte & 0x80) == 0 {
                 return result

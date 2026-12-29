@@ -87,8 +87,12 @@ public final class GatewayClient: @unchecked Sendable {
         self.session = session
     }
 
-    private var cleanBase: String {
-        baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+    var cleanBase: String {
+        var cleaned = baseUrl
+        while cleaned.hasSuffix("/") {
+            cleaned.removeLast()
+        }
+        return cleaned
     }
 
     private func ensureWritable() throws {
@@ -1451,19 +1455,28 @@ public final class GatewayClient: @unchecked Sendable {
         let v = scalar.value
         return v <= 0x1F
             || (v >= 0x7F && v <= 0x9F)
+            || v == 0x00AD
+            || v == 0x034F
             || v == 0x061C
+            || (v >= 0x115F && v <= 0x1160)
             || (v >= 0x200B && v <= 0x200F)
-            || (v >= 0x202A && v <= 0x202E)
+            || (v >= 0x2028 && v <= 0x202E)
             || (v >= 0x2060 && v <= 0x206F)
+            || v == 0x3164
             || v == 0xFEFF
+            || v == 0xFFA0
+            || (v >= 0xE0000 && v <= 0xE007F)
     }
 
     public static func validateSelfHostedDeltaRelay(_ relayUrl: String) throws -> String {
+        if relayUrl.unicodeScalars.contains(where: { isInvisibleOrControl($0) }) {
+            throw GatewayError.invalidUrl("relay URL contains forbidden characters")
+        }
         let trimmed = relayUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.utf8.count <= 2048 else {
             throw GatewayError.invalidUrl("relay URL must be 1..=2048 bytes")
         }
-        if trimmed.unicodeScalars.contains(where: { isInvisibleOrControl($0) || CharacterSet.whitespacesAndNewlines.contains($0) }) {
+        if trimmed.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) }) {
             throw GatewayError.invalidUrl("relay URL contains forbidden characters")
         }
         guard let url = URL(string: trimmed),
@@ -1487,6 +1500,9 @@ public final class GatewayClient: @unchecked Sendable {
         let hostNorm = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
             .replacingOccurrences(of: #"\.+$"#, with: "", options: .regularExpression)
         if hostNorm.isEmpty {
+            throw GatewayError.invalidUrl("invalid relay host")
+        }
+        if host.contains("..") || hostNorm.contains("..") {
             throw GatewayError.invalidUrl("invalid relay host")
         }
         if forbiddenDeltaCloudHosts.contains(where: { hostNorm == $0 || hostNorm.hasSuffix(".\($0)") }) {

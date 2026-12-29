@@ -1673,4 +1673,63 @@ final class SrxMobileKitTests: XCTestCase {
             XCTAssertEqual(store.lastErrorMessage, "Invalid approval ID")
         }
     }
+
+    func testKeychainRejectsEmptyAccount() {
+        let store = SrxKeychainStore(service: "dev.sharbh.app.test", keyTag: "dev.sharbh.app.test.p256")
+        XCTAssertThrowsError(try store.storeToken(account: "", token: "tok")) { err in
+            guard case SrxSecurityError.keychainStatus(errSecParam) = err else {
+                return XCTFail("Expected errSecParam, got \(err)")
+            }
+        }
+        XCTAssertThrowsError(try store.readToken(account: "")) { err in
+            guard case SrxSecurityError.keychainStatus(errSecParam) = err else {
+                return XCTFail("Expected errSecParam, got \(err)")
+            }
+        }
+        XCTAssertThrowsError(try store.deleteToken(account: "")) { err in
+            guard case SrxSecurityError.keychainStatus(errSecParam) = err else {
+                return XCTFail("Expected errSecParam, got \(err)")
+            }
+        }
+    }
+
+    func testNotificationServiceVarintRejectsOverflow() {
+        var cursor = 0
+        let maxBytes = Data([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01])
+        XCTAssertEqual(SrxPushNotificationProcessor.readVarint(from: maxBytes, cursor: &cursor), UInt64.max)
+        XCTAssertEqual(cursor, 10)
+
+        cursor = 0
+        let overflowBytes = Data([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02])
+        XCTAssertNil(SrxPushNotificationProcessor.readVarint(from: overflowBytes, cursor: &cursor))
+
+        cursor = 0
+        let continuationBytes = Data([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x81, 0x00])
+        XCTAssertNil(SrxPushNotificationProcessor.readVarint(from: continuationBytes, cursor: &cursor))
+
+        cursor = 0
+        let truncatedBytes = Data([0x80])
+        XCTAssertNil(SrxPushNotificationProcessor.readVarint(from: truncatedBytes, cursor: &cursor))
+    }
+
+    func testValidateSelfHostedDeltaRelayAndCleanBaseHardening() {
+        let gw = GatewayClient(baseUrl: "https://gw.example.com///", token: "")
+        XCTAssertEqual(gw.cleanBase, "https://gw.example.com")
+
+        XCTAssertEqual(
+            try? GatewayClient.validateSelfHostedDeltaRelay("https://relay.example.com"),
+            "https://relay.example.com"
+        )
+        let badUrls = [
+            "https://relay..example.com",
+            "https://relay.example.com/\u{3164}",
+            "https://relay.example.com/\u{00AD}",
+            "https://relay.example.com/\u{034F}",
+            "https://relay.example.com/\u{2028}",
+            "https://relay.example.com/\u{E0001}",
+        ]
+        for bad in badUrls {
+            XCTAssertThrowsError(try GatewayClient.validateSelfHostedDeltaRelay(bad), "Expected rejection for \(bad)")
+        }
+    }
 }
