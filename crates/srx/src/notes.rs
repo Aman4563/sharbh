@@ -491,14 +491,21 @@ struct CliVaultSettings {
 }
 
 fn sanitize_cli_page_name(raw: &str) -> Option<String> {
+    if raw.chars().any(srx_proto::is_invisible_or_control) {
+        return None;
+    }
     let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
     if trimmed.is_empty()
         || trimmed.chars().count() > 128
+        || trimmed.starts_with('-')
         || trimmed.contains("..")
         || trimmed.contains('\\')
         || trimmed.starts_with('/')
         || trimmed.ends_with('/')
-        || trimmed.chars().any(char::is_control)
+        || trimmed.contains("[[")
+        || trimmed.contains("]]")
+        || trimmed.contains("][")
+        || trimmed.contains('`')
     {
         return None;
     }
@@ -2116,7 +2123,7 @@ fn build_cli_rename_page_req(
     new_title: &str,
 ) -> Result<OutlinerRenamePageReq, String> {
     if !srx_policy::is_safe_vault_rel_path(old_rel_path) {
-        return Err(format!("unsafe vault relative path: {old_rel_path}"));
+        return Err("unsafe vault relative path".to_owned());
     }
     if old_rel_path.starts_with("journals/") {
         return Err("journal pages cannot be renamed".to_owned());
@@ -2170,7 +2177,7 @@ fn build_cli_rename_page_req(
     let ext = if is_org { "org" } else { "md" };
     let slug = trimmed.to_ascii_lowercase().replace('/', "___");
     let new_rel_path = format!("{}/{slug}.{ext}", settings.pages_dir.trim_end_matches('/'));
-    if !srx_policy::is_safe_vault_rel_path(&new_rel_path) {
+    if !srx_policy::is_safe_vault_rel_path(&new_rel_path) || new_rel_path.starts_with("journals/") {
         return Err("unsafe destination page path".to_owned());
     }
     Ok(OutlinerRenamePageReq {
@@ -2693,6 +2700,30 @@ mod tests {
             )
             .is_err()
         );
+        for bad_title in [
+            "ghp_\u{200B}123456789012345678901234567890123456",
+            "New\u{202E}Title",
+            "Bad]] [[Inject",
+            "A][B",
+            "Back`tick",
+            "-leading",
+        ] {
+            assert!(
+                build_cli_rename_page_req(&dir, "pages/old.md", bad_title).is_err(),
+                "expected error for title {bad_title:?}"
+            );
+        }
+        let bad_path_err = build_cli_rename_page_req(&dir, "../escape.md", "Safe")
+            .err()
+            .unwrap_or_default();
+        assert!(!bad_path_err.is_empty() && !bad_path_err.contains("escape"));
+        #[cfg(unix)]
+        {
+            let sym_src = dir.join("pages/sym.md");
+            std::os::unix::fs::symlink(dir.join("pages/old.md"), &sym_src)
+                .unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(build_cli_rename_page_req(&dir, "pages/sym.md", "Safe").is_err());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
