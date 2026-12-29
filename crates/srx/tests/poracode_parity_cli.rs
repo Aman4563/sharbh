@@ -403,6 +403,26 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
     assert_eq!(j1["added"].as_u64(), Some(1));
     assert_eq!(j1["persisted"].as_bool(), Some(true));
 
+    let el1 = run_srx(&[
+        "machine",
+        "env-list",
+        "--state-dir",
+        &env_state_str,
+        "--json",
+    ])?;
+    assert!(
+        el1.status.success(),
+        "env-list 1 failed: {}",
+        String::from_utf8_lossy(&el1.stderr)
+    );
+    let elj1: Value = serde_json::from_slice(&el1.stdout)?;
+    assert_eq!(elj1["target_count"].as_u64(), Some(1));
+    assert_eq!(elj1["targets"][0]["keys"], serde_json::json!(["APP_ENV"]));
+    assert!(
+        !String::from_utf8_lossy(&el1.stdout).contains("staging"),
+        "env-list leaked raw env value"
+    );
+
     let e2 = run_srx(&[
         "machine",
         "env-sync",
@@ -437,7 +457,6 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
         "--apply",
         "--json",
     ])?;
-    let _ = std::fs::remove_dir_all(&env_state);
     assert!(
         e3.status.success(),
         "env-sync apply --allow-remove 3 failed: {}",
@@ -452,6 +471,39 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
             .unwrap_or("")
             .contains("unset APP_ENV")
     );
+
+    let ec = run_srx(&[
+        "machine",
+        "env-clear",
+        "user@example.test",
+        "--state-dir",
+        &env_state_str,
+        "--json",
+    ])?;
+    assert!(
+        ec.status.success(),
+        "env-clear failed: {}",
+        String::from_utf8_lossy(&ec.stderr)
+    );
+    let ecj: Value = serde_json::from_slice(&ec.stdout)?;
+    assert_eq!(ecj["cleared"].as_bool(), Some(true));
+    assert_eq!(ecj["remaining_targets"].as_u64(), Some(0));
+
+    let el2 = run_srx(&[
+        "machine",
+        "env-list",
+        "--state-dir",
+        &env_state_str,
+        "--json",
+    ])?;
+    let _ = std::fs::remove_dir_all(&env_state);
+    assert!(
+        el2.status.success(),
+        "env-list 2 failed: {}",
+        String::from_utf8_lossy(&el2.stderr)
+    );
+    let elj2: Value = serde_json::from_slice(&el2.stdout)?;
+    assert_eq!(elj2["target_count"].as_u64(), Some(0));
 
     let env_deny = run_srx(&[
         "machine",

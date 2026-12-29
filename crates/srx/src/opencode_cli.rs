@@ -281,6 +281,23 @@ pub enum MachineAction {
         #[arg(long)]
         json: bool,
     },
+    /// List persisted SSH environment sync targets (keys and digests only) via srx-remote.
+    EnvList {
+        #[arg(long)]
+        target: Option<String>,
+        #[arg(long)]
+        state_dir: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Clear persisted SSH environment sync state for one target via srx-remote.
+    EnvClear {
+        target: String,
+        #[arg(long)]
+        state_dir: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Subcommands for `srx skill` (read-only discovery and verification).
@@ -1428,6 +1445,58 @@ fn build_machine_forward_revoke_args(
     Ok(out)
 }
 
+fn build_machine_env_list_args(
+    target: Option<&str>,
+    state_dir: &std::path::Path,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    let mut out = vec![
+        "env-list".to_owned(),
+        "--state-dir".to_owned(),
+        validate_state_dir_arg(state_dir)?,
+    ];
+    if let Some(t) = target {
+        if t.trim().is_empty()
+            || t != t.trim()
+            || t.starts_with('-')
+            || t.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err("invalid --target identifier".to_owned());
+        }
+        out.push("--target".to_owned());
+        out.push(t.to_owned());
+    }
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+fn build_machine_env_clear_args(
+    target: &str,
+    state_dir: &std::path::Path,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    if target.trim().is_empty()
+        || target != target.trim()
+        || target.starts_with('-')
+        || target.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("invalid target identifier".to_owned());
+    }
+    let mut out = vec![
+        "env-clear".to_owned(),
+        "--target".to_owned(),
+        target.to_owned(),
+        "--state-dir".to_owned(),
+        validate_state_dir_arg(state_dir)?,
+    ];
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
 fn run_remote_helper(args: &[String]) -> Result<(), String> {
     let bin = srx_sys::resolve_helper_bin("srx-remote")
         .ok_or_else(|| "helper binary 'srx-remote' not found next to srx".to_owned())?;
@@ -1564,6 +1633,22 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
             json,
         } => {
             let args = build_machine_forward_revoke_args(&id, &state_dir, json)?;
+            run_remote_helper(&args)?;
+        }
+        MachineAction::EnvList {
+            target,
+            state_dir,
+            json,
+        } => {
+            let args = build_machine_env_list_args(target.as_deref(), &state_dir, json)?;
+            run_remote_helper(&args)?;
+        }
+        MachineAction::EnvClear {
+            target,
+            state_dir,
+            json,
+        } => {
+            let args = build_machine_env_clear_args(&target, &state_dir, json)?;
             run_remote_helper(&args)?;
         }
     }
@@ -2909,6 +2994,53 @@ mod tests {
             super::build_machine_forward_revoke_args(
                 "--bad",
                 std::path::Path::new("/tmp/srx-fwd"),
+                false,
+            )
+            .is_err()
+        );
+        let env_list_args = super::build_machine_env_list_args(
+            Some("node-1"),
+            std::path::Path::new("/tmp/srx-env"),
+            true,
+        )
+        .unwrap_or_else(|e| panic!("env-list args: {e}"));
+        assert_eq!(env_list_args[0], "env-list");
+        assert!(env_list_args.contains(&"--target".to_owned()));
+        assert!(
+            super::build_machine_env_list_args(
+                Some("-bad"),
+                std::path::Path::new("/tmp/srx-env"),
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_env_list_args(
+                None,
+                std::path::Path::new("/tmp/bad/../dir"),
+                false,
+            )
+            .is_err()
+        );
+        let env_clear_args = super::build_machine_env_clear_args(
+            "node-1",
+            std::path::Path::new("/tmp/srx-env"),
+            true,
+        )
+        .unwrap_or_else(|e| panic!("env-clear args: {e}"));
+        assert_eq!(env_clear_args[0], "env-clear");
+        assert!(
+            super::build_machine_env_clear_args(
+                "",
+                std::path::Path::new("/tmp/srx-env"),
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_env_clear_args(
+                "node-1",
+                std::path::Path::new("/tmp/bad/../dir"),
                 false,
             )
             .is_err()
