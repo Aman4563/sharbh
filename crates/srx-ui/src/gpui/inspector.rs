@@ -1601,6 +1601,25 @@ fn render_agents_body(
                 )
                 .child(
                     div()
+                        .id("insp-orca-start-run")
+                        .debug_selector(|| "insp-orca-start-run".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("orca: start run");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child("Start Run"),
+                )
+                .child(
+                    div()
                         .id("insp-orca-send-toggle")
                         .debug_selector(|| "insp-orca-send-toggle".to_owned())
                         .px_2()
@@ -1983,6 +2002,7 @@ fn render_agents_body(
     for run in &live.runs {
         let rid_stop = run.id.clone();
         let rid_complete = run.id.clone();
+        let rid_complete_stopped = run.id.clone();
         let rid_resume = run.id.clone();
         let rid_inbox = run.id.clone();
         let inbox_sel = format!("insp-run-inbox-{}", run.id);
@@ -2063,6 +2083,7 @@ fn render_agents_body(
                         })
                         .when(!kiosk && run.status == "stopped", |el| {
                             let resume_sel = format!("insp-resume-{}", run.id);
+                            let complete_sel = format!("insp-complete-{}", run.id);
                             el.child(
                                 div()
                                     .id(SharedString::from(resume_sel.clone()))
@@ -2075,6 +2096,21 @@ fn render_agents_body(
                                         cx.notify();
                                     }))
                                     .child("Resume"),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(complete_sel.clone()))
+                                    .debug_selector(move || complete_sel.clone())
+                                    .text_color(rgba8(chrome.status_pass))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this
+                                            .complete_run(rid_complete_stopped.clone())
+                                            .map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Complete"),
                             )
                         }),
                 ),

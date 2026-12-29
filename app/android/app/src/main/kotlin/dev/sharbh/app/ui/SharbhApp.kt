@@ -1009,7 +1009,7 @@ private fun BoardScreen(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(run.name, style = MaterialTheme.typography.titleMedium)
                     Text("Status: ${run.status}", style = MaterialTheme.typography.bodySmall)
-                    if (!client.tvKiosk && (run.status != "stopped" || run.status != "completed")) {
+                    if (!client.tvKiosk && run.status != "completed") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (run.status == "stopped") {
                                 Button(
@@ -1028,7 +1028,7 @@ private fun BoardScreen(
                                     },
                                 ) { Text("Resume") }
                             }
-                            if (run.status != "stopped") {
+                            if (run.status == "active") {
                                 OutlinedButton(
                                     onClick = {
                                         coroutineScope.launch(Dispatchers.IO) {

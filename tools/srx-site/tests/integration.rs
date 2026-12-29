@@ -6595,6 +6595,12 @@ fn orca_migration_page_builds_cleanly_for_website() {
     assert!(html.contains("/api/v1/daemon/workers"));
     assert!(html.contains("Orca Workers"));
     assert!(html.contains("/workspace/orca/preview"));
+    assert!(html.contains("Start Run"));
+    assert!(html.contains("Resume"));
+    assert!(html.contains("Complete"));
+    assert!(html.contains("active-run, DAG <code>pending</code>, and open-gate"));
+    assert!(html.contains("worktree remove"));
+    assert!(html.contains("bounded mailbox address, gate option, and task dependency caps"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(
             std::path::Path::new("migrate/orca/index.html"),

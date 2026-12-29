@@ -1935,6 +1935,21 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
             "missing TUI slash catalog entry {cmd}"
         );
     }
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let android_ui = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+    assert!(android_ui.contains("if (!client.tvKiosk && run.status != \"completed\")"));
+    assert!(android_ui.contains("if (run.status == \"active\")"));
+    let gpui_insp = std::fs::read_to_string(root.join("crates/srx-ui/src/gpui/inspector.rs"))
+        .unwrap_or_else(|e| panic!("read inspector.rs: {e}"));
+    assert!(gpui_insp.contains("insp-orca-start-run"));
+    let srxd_orch = std::fs::read_to_string(root.join("crates/srxd/src/orchestration.rs"))
+        .unwrap_or_else(|e| panic!("read orchestration.rs: {e}"));
+    assert!(srxd_orch.contains("MAX_TASK_DEPS"));
+    assert!(srxd_orch.contains("worker_done outcome must be completed, failed, or blocked"));
 }
 
 #[test]

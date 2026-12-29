@@ -2694,9 +2694,11 @@ fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() 
     let _ = vcx.refresh();
 
     for sel in [
+        "insp-orca-start-run",
         "insp-stop-run-1",
         "insp-complete-run-1",
         "insp-resume-run-2",
+        "insp-complete-run-2",
         "insp-task-run-t-1",
         "insp-orca-workers",
         "insp-worker-d-1",
@@ -2727,9 +2729,11 @@ fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() 
     let _ = kvcx.refresh();
     assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
     for sel in [
+        "insp-orca-start-run",
         "insp-stop-run-1",
         "insp-complete-run-1",
         "insp-resume-run-2",
+        "insp-complete-run-2",
         "insp-task-run-t-1",
         "insp-worker-done-d-1",
         "insp-worker-fail-d-1",

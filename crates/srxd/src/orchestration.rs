@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 pub const MAX_MAILBOX_BODY_BYTES: usize = 256 * 1024;
 const MAX_MAILBOX_ADDR_BYTES: usize = 128;
 const MAX_GATE_OPTIONS: usize = 32;
+const MAX_TASK_DEPS: usize = 64;
 /// Maximum unified Git diff payload returned by `worktree_diff` (`256 KiB`).
 pub const MAX_WORKTREE_DIFF_BYTES: usize = 256 * 1024;
 /// Maximum unified patch payload accepted by `worktree_apply_patch` (`2 MiB`).
@@ -911,6 +912,32 @@ impl OrchestrationStore {
     pub fn worktree_remove(&self, req: &WorktreeRemoveReq) -> Result<(), DaemonError> {
         reject_if_symlink_or_nondir(&self.worktrees_dir)?;
         let rec = self.find_worktree(&req.id)?;
+        if !req.force {
+            let conn = self.conn.lock().map_err(|_| lock_err())?;
+            let in_use_run: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM runs WHERE worktree_id = ?1 AND status = 'active' LIMIT 1",
+                    params![rec.id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(store_err)?;
+            let in_use_dispatch: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM dispatches WHERE worktree_id = ?1 AND status = 'dispatched' LIMIT 1",
+                    params![rec.id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(store_err)?;
+            drop(conn);
+            if in_use_run.is_some() || in_use_dispatch.is_some() {
+                return Err(DaemonError::BadRequest(format!(
+                    "worktree {} is in use by active run or dispatch; pass force=true to remove",
+                    rec.id
+                )));
+            }
+        }
         let path = Path::new(&rec.path);
         if path.parent() != Some(self.worktrees_dir.as_path()) {
             return Err(DaemonError::BadRequest(format!(
@@ -1099,6 +1126,22 @@ impl OrchestrationStore {
                 "task title cannot be empty".to_owned(),
             ));
         }
+        if req.depends_on.len() > MAX_TASK_DEPS {
+            return Err(DaemonError::BadRequest(format!(
+                "task depends_on exceeds maximum of {MAX_TASK_DEPS}"
+            )));
+        }
+        let mut dedup_deps: Vec<String> = Vec::with_capacity(req.depends_on.len());
+        for dep in &req.depends_on {
+            if dep.trim().is_empty() {
+                return Err(DaemonError::BadRequest(
+                    "dependency task id cannot be empty".to_owned(),
+                ));
+            }
+            if !dedup_deps.contains(dep) {
+                dedup_deps.push(dep.clone());
+            }
+        }
         let mut conn = self.conn.lock().map_err(|_| lock_err())?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -1118,7 +1161,7 @@ impl OrchestrationStore {
             )));
         }
         let mut all_completed = true;
-        for dep in &req.depends_on {
+        for dep in &dedup_deps {
             let status: Option<String> = tx
                 .query_row(
                     "SELECT status FROM tasks WHERE id = ?1 AND run_id = ?2",
@@ -1151,7 +1194,7 @@ impl OrchestrationStore {
             run_id: req.run_id.clone(),
             title: clean_title,
             spec: clean_spec,
-            depends_on: req.depends_on.clone(),
+            depends_on: dedup_deps,
             status: initial_status,
             note: None,
             created_ns: now_ns,
@@ -1386,6 +1429,15 @@ impl OrchestrationStore {
     }
 
     pub fn worker_done(&self, req: &WorkerDoneReq) -> Result<DispatchRecord, DaemonError> {
+        if !matches!(
+            req.outcome,
+            OrchTaskStatus::Completed | OrchTaskStatus::Failed | OrchTaskStatus::Blocked
+        ) {
+            return Err(DaemonError::BadRequest(format!(
+                "worker_done outcome must be completed, failed, or blocked (got {})",
+                req.outcome.as_str()
+            )));
+        }
         let now_ns = SystemClock.now_ns();
         let mut conn = self.conn.lock().map_err(|_| lock_err())?;
         let tx = conn
@@ -5214,6 +5266,215 @@ mod tests {
                 })
                 .is_ok()
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orchestration_guards_worker_done_outcome_active_worktree_remove_and_task_deps() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-w28-guards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = dir.join("state");
+        let ws = dir.join("ws");
+        std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+        let store =
+            OrchestrationStore::open(&state, ws).unwrap_or_else(|e| panic!("open store: {e}"));
+
+        let wt = store
+            .worktree_create(&WorktreeCreateReq {
+                slug: "wt-active-run".to_owned(),
+                branch: None,
+                base_ref: None,
+                cow_seed: false,
+            })
+            .unwrap_or_else(|e| panic!("worktree_create wt: {e}"));
+
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "w28-run".to_owned(),
+                worktree_id: Some(wt.id.clone()),
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+
+        // Non-forced remove rejects worktree referenced by an active run.
+        let remove_err = store
+            .worktree_remove(&WorktreeRemoveReq {
+                id: wt.id.clone(),
+                force: false,
+            })
+            .err()
+            .unwrap_or_else(|| panic!("expected active-run worktree_remove error"));
+        assert!(
+            remove_err.to_string().contains("in use"),
+            "unexpected remove error: {remove_err}"
+        );
+
+        let t1 = store
+            .task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "first-task".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task_create t1: {e}"));
+
+        // Dependency cap and blank dependency ID rejected.
+        let too_many_deps: Vec<String> = (0..=MAX_TASK_DEPS).map(|i| format!("d-{i}")).collect();
+        assert!(matches!(
+            store.task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "too-many-deps".to_owned(),
+                spec: String::new(),
+                depends_on: too_many_deps,
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            store.task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "blank-dep".to_owned(),
+                spec: String::new(),
+                depends_on: vec!["   ".to_owned()],
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        // Duplicate dependency IDs are deduplicated preserving order.
+        let t2 = store
+            .task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "second-task".to_owned(),
+                spec: String::new(),
+                depends_on: vec![t1.id.clone(), t1.id.clone()],
+            })
+            .unwrap_or_else(|e| panic!("task_create t2: {e}"));
+        assert_eq!(t2.depends_on, vec![t1.id.clone()]);
+        assert_eq!(t2.status, OrchTaskStatus::Pending);
+
+        // Non-terminal worker_done outcomes rejected without settling the dispatch.
+        let disp = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: t1.id.clone(),
+                    worktree_id: Some(wt.id.clone()),
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start t1: {e}"));
+        for bad_outcome in [
+            OrchTaskStatus::Dispatched,
+            OrchTaskStatus::Pending,
+            OrchTaskStatus::Ready,
+        ] {
+            let err = store
+                .worker_done(&WorkerDoneReq {
+                    task_id: t1.id.clone(),
+                    dispatch_id: disp.dispatch_id.clone(),
+                    outcome: bad_outcome,
+                    summary: "nope".to_owned(),
+                })
+                .err()
+                .unwrap_or_else(|| panic!("expected reject for {bad_outcome:?}"));
+            assert!(
+                err.to_string().contains("completed, failed, or blocked"),
+                "unexpected worker_done error: {err}"
+            );
+        }
+
+        // Terminal Completed outcome settles dispatch and promotes t2 to Ready.
+        let settled = store
+            .worker_done(&WorkerDoneReq {
+                task_id: t1.id.clone(),
+                dispatch_id: disp.dispatch_id,
+                outcome: OrchTaskStatus::Completed,
+                summary: "done".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("worker_done t1: {e}"));
+        assert_eq!(settled.status, "settled");
+        let tasks = store
+            .task_list(&TaskListReq {
+                run_id: run.id.clone(),
+            })
+            .unwrap_or_else(|e| panic!("task_list: {e}"));
+        let t2_after = tasks
+            .iter()
+            .find(|t| t.id == t2.id)
+            .unwrap_or_else(|| panic!("missing t2 after promote"));
+        assert_eq!(t2_after.status, OrchTaskStatus::Ready);
+
+        // Stopping the run releases active-run guard so non-forced remove succeeds.
+        store
+            .run_update(&RunUpdateReq {
+                run_id: run.id.clone(),
+                status: "stopped".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("run_update stopped: {e}"));
+        store
+            .worktree_remove(&WorktreeRemoveReq {
+                id: wt.id,
+                force: false,
+            })
+            .unwrap_or_else(|e| panic!("worktree_remove wt after stop: {e}"));
+
+        // Active-dispatch guard protects a worktree even when run.worktree_id is None.
+        let wt2 = store
+            .worktree_create(&WorktreeCreateReq {
+                slug: "wt-active-disp".to_owned(),
+                branch: None,
+                base_ref: None,
+                cow_seed: false,
+            })
+            .unwrap_or_else(|e| panic!("worktree_create wt2: {e}"));
+        let run2 = store
+            .run_create(&RunCreateReq {
+                name: "w28-run-2".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create run2: {e}"));
+        let t3 = store
+            .task_create(&TaskCreateReq {
+                run_id: run2.id.clone(),
+                title: "dispatch-wt2".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task_create t3: {e}"));
+        store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run2.id,
+                    task_id: t3.id,
+                    worktree_id: Some(wt2.id.clone()),
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start t3: {e}"));
+        assert!(matches!(
+            store.worktree_remove(&WorktreeRemoveReq {
+                id: wt2.id.clone(),
+                force: false,
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        store
+            .worktree_remove(&WorktreeRemoveReq {
+                id: wt2.id,
+                force: true,
+            })
+            .unwrap_or_else(|e| panic!("worktree_remove wt2 force: {e}"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
