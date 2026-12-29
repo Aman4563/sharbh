@@ -21,11 +21,15 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
+const MAX_CLI_PREVIEW_ROUTES: usize = 64;
+
 fn print_help() {
     println!("srx-relay - Blind-TLS SNI relay, push-box hub, and mobile/web client gateway");
     println!();
     println!("USAGE:");
-    println!("  srx-relay serve [--config <path>] [--dry-run]");
+    println!(
+        "  srx-relay serve [--config <path>] [--preview-zone <base_domain>] [--preview-route <sni>=<host:port>]... [--dry-run]"
+    );
     println!(
         "  srx-relay bridge [--egress airgap|lan|relay] [--listen 127.0.0.1:7841] [--allow-lan] [--state-dir <path>] [--relay-upstream <host:port>] [--http-proxy <addr> | --socks5-proxy <addr>] [--dry-run]"
     );
@@ -61,6 +65,8 @@ enum RelayCommand {
     },
     Serve {
         config_path: Option<PathBuf>,
+        preview_zone: Option<String>,
+        preview_routes: Vec<(String, SocketAddr)>,
         dry_run: bool,
     },
     H3Check {
@@ -267,6 +273,8 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
     }
 
     let mut config_path = None;
+    let mut preview_zone: Option<String> = None;
+    let mut preview_routes: Vec<(String, SocketAddr)> = Vec::new();
     let mut dry_run = false;
     let mut i = 0usize;
     while i < rest.len() {
@@ -278,6 +286,47 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
                     next_flag_value(rest, &mut i, "--config").map_err(CliParseError::new)?,
                 ));
             }
+            "--preview-zone" => {
+                if preview_zone.is_some() {
+                    return Err(CliParseError::new("duplicate flag --preview-zone"));
+                }
+                let raw =
+                    next_flag_value(rest, &mut i, "--preview-zone").map_err(CliParseError::new)?;
+                if raw.is_empty()
+                    || raw != raw.trim()
+                    || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+                {
+                    return Err(CliParseError::new(format!(
+                        "invalid --preview-zone '{raw}'"
+                    )));
+                }
+                preview_zone = Some(raw);
+            }
+            "--preview-route" => {
+                if preview_routes.len() >= MAX_CLI_PREVIEW_ROUTES {
+                    return Err(CliParseError::new(format!(
+                        "too many --preview-route entries (max {MAX_CLI_PREVIEW_ROUTES})"
+                    )));
+                }
+                let raw =
+                    next_flag_value(rest, &mut i, "--preview-route").map_err(CliParseError::new)?;
+                let Some((sni, target_str)) = raw.split_once('=') else {
+                    return Err(CliParseError::new(format!(
+                        "invalid --preview-route '{raw}': expected <sni>=<host:port>"
+                    )));
+                };
+                if sni.is_empty() || sni != sni.trim() {
+                    return Err(CliParseError::new(format!(
+                        "invalid --preview-route SNI '{sni}'"
+                    )));
+                }
+                let target = target_str.parse::<SocketAddr>().map_err(|_| {
+                    CliParseError::new(format!(
+                        "invalid --preview-route target socket address '{target_str}'"
+                    ))
+                })?;
+                preview_routes.push((sni.to_owned(), target));
+            }
             "--dry-run" => dry_run = true,
             other => {
                 return Err(CliParseError::new(format!(
@@ -288,8 +337,16 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
         i += 1;
     }
 
+    if !preview_routes.is_empty() && preview_zone.is_none() {
+        return Err(CliParseError::new(
+            "--preview-route requires --preview-zone <base_domain>",
+        ));
+    }
+
     Ok(RelayCommand::Serve {
         config_path,
+        preview_zone,
+        preview_routes,
         dry_run,
     })
 }
@@ -501,6 +558,8 @@ async fn main() -> ExitCode {
         }
         RelayCommand::Serve {
             config_path,
+            preview_zone,
+            preview_routes,
             dry_run,
         } => {
             let config = match config_path {
@@ -514,14 +573,6 @@ async fn main() -> ExitCode {
                 None => RelayConfig::default(),
             };
 
-            if dry_run {
-                println!(
-                    "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={}",
-                    config.listen_addr, config.max_client_hello_bytes, config.handshake_timeout_ms
-                );
-                return ExitCode::SUCCESS;
-            }
-
             let server = match BlindTlsRelayServer::new(config.clone()) {
                 Ok(s) => s,
                 Err(e) => {
@@ -529,6 +580,28 @@ async fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
+            if let Some(zone) = preview_zone.as_deref() {
+                for (sni, target) in &preview_routes {
+                    if let Err(e) = server
+                        .register_wildcard_preview_route(sni, zone, *target)
+                        .await
+                    {
+                        eprintln!("error: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+
+            if dry_run {
+                println!(
+                    "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={}",
+                    config.listen_addr,
+                    config.max_client_hello_bytes,
+                    config.handshake_timeout_ms,
+                    preview_routes.len()
+                );
+                return ExitCode::SUCCESS;
+            }
             let listener = match TcpListener::bind(&config.listen_addr).await {
                 Ok(l) => l,
                 Err(e) => {
@@ -577,6 +650,7 @@ mod tests {
             Ok(RelayCommand::Serve {
                 config_path,
                 dry_run,
+                ..
             }) => {
                 assert_eq!(config_path, Some(PathBuf::from("--version")));
                 assert!(dry_run);

@@ -915,3 +915,68 @@ async fn ff003_wildcard_preview_sni_validates_opaque_labels_and_forwards_ciphert
     let _ = relay_task.await;
     Ok(())
 }
+
+#[test]
+fn cli_serve_dry_run_validates_ff003_wildcard_preview_routes() {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-relay");
+    let ok = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-route",
+            "f-0123456789abcdef01234567.preview.example.com=127.0.0.1:4443",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx-relay: {e}"));
+    assert!(
+        ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let ok_out = String::from_utf8_lossy(&ok.stdout);
+    assert!(ok_out.contains("preview_routes=1"), "stdout: {ok_out}");
+
+    // Non-opaque preview label must fail closed.
+    let bad_label = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-route",
+            "leaky-app.preview.example.com=127.0.0.1:4443",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn bad_label: {e}"));
+    assert!(!bad_label.status.success());
+
+    // Cross-zone SNI must fail closed.
+    let bad_zone = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-route",
+            "f-0123456789abcdef01234567.other.example.com=127.0.0.1:4443",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn bad_zone: {e}"));
+    assert!(!bad_zone.status.success());
+
+    // --preview-route without --preview-zone must fail closed.
+    let missing_zone = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-route",
+            "f-0123456789abcdef01234567.preview.example.com=127.0.0.1:4443",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn missing_zone: {e}"));
+    assert!(!missing_zone.status.success());
+}
