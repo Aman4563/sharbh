@@ -66,6 +66,10 @@ pub const MAX_BYOK_SECRET_BYTES: usize = 4_096;
 const MAX_BYOK_PROVIDER_BYTES: usize = 64;
 /// Maximum unique provider entries emitted in a recovery rotation checklist.
 const MAX_ROTATION_PROVIDERS: usize = 64;
+/// Maximum session grant lifetime for `ApprovalDecision::AllowForSession` (`24 h`).
+const MAX_POLICY_SESSION_GRANT_TTL_SECS: u32 = 86_400;
+/// Maximum UTF-8 byte length for a policy approval session `grant_scope`.
+const MAX_POLICY_GRANT_SCOPE_BYTES: usize = 4_096;
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const RECOVERY_KIT_BASE32_LEN: usize = 58;
@@ -1078,6 +1082,8 @@ pub fn verify_policy_vault_apply(
     if receipt.receipt_id == [0u8; 16]
         || receipt.host_node_id == [0u8; 32]
         || receipt.device_id == [0u8; 16]
+        || receipt.session_id.0 == [0u8; 16]
+        || receipt.request_id == [0u8; 16]
         || receipt.challenge_nonce == [0u8; 32]
         || receipt.card_display_digest.0 == [0u8; 32]
     {
@@ -1086,19 +1092,35 @@ pub fn verify_policy_vault_apply(
             "ApprovalReceipt contains all-zero identifier or digest".to_owned(),
         ));
     }
-    if !matches!(
-        receipt.decision,
-        ApprovalDecision::ApproveOnce | ApprovalDecision::AllowForSession { .. }
-    ) {
-        return Err(IdentityError::Failure(
-            IdentityFailureCode::ApprovalReceiptRequired,
-            "ApprovalReceipt decision must approve the policy update".to_owned(),
-        ));
+    match &receipt.decision {
+        ApprovalDecision::ApproveOnce => {}
+        ApprovalDecision::AllowForSession { grant_scope, ttl_s } => {
+            if grant_scope.trim().is_empty()
+                || grant_scope.len() > MAX_POLICY_GRANT_SCOPE_BYTES
+                || grant_scope.chars().any(is_unsafe_identity_char)
+                || contains_recovery_kit_prefix(grant_scope)
+                || *ttl_s == 0
+                || *ttl_s > MAX_POLICY_SESSION_GRANT_TTL_SECS
+            {
+                return Err(IdentityError::Failure(
+                    IdentityFailureCode::ApprovalReceiptRequired,
+                    "ApprovalReceipt session grant scope or TTL is invalid".to_owned(),
+                ));
+            }
+        }
+        _ => {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::ApprovalReceiptRequired,
+                "ApprovalReceipt decision must approve the policy update".to_owned(),
+            ));
+        }
     }
-    if receipt.expires_ns <= now_ns {
+    if receipt.expires_ns <= now_ns
+        || receipt.expires_ns.saturating_sub(now_ns) > srx_proto::MAX_APPROVAL_TTL_NS
+    {
         return Err(IdentityError::Failure(
             IdentityFailureCode::ApprovalReceiptRequired,
-            "ApprovalReceipt has expired".to_owned(),
+            "ApprovalReceipt has expired or exceeds maximum TTL".to_owned(),
         ));
     }
     if receipt
@@ -1296,6 +1318,12 @@ pub fn validate_and_scrub_history_chunk(
     purged_hashes: &BTreeSet<[u8; 32]>,
     is_remote_ingest: bool,
 ) -> Result<(), IdentityError> {
+    if chunk.chunk_hash == [0u8; 32] || chunk.merkle_parent == Some([0u8; 32]) {
+        return Err(IdentityError::InvalidInput(
+            "Vault 4 chunk requires non-zero chunk_hash and explicit None or non-zero merkle_parent"
+                .to_owned(),
+        ));
+    }
     if purged_hashes.contains(&chunk.chunk_hash) {
         return Err(IdentityError::Failure(
             IdentityFailureCode::PurgedChunkRejected,
@@ -1317,6 +1345,12 @@ pub fn validate_and_scrub_history_chunk(
     if is_remote_ingest && chunk.quarantine != MemoryFactQuarantineState::Quarantined {
         return Err(IdentityError::InvalidInput(
             "remote Vault 4 memory_facts must enter Quarantined state".to_owned(),
+        ));
+    }
+    if contains_recovery_kit_prefix(&chunk.scrubbed_utf8) {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::SecretLeakBlocked,
+            "Vault 4 chunk contains recovery kit or PQC key marker".to_owned(),
         ));
     }
     let matcher = LinearSecretMatcher::new();

@@ -759,7 +759,11 @@ fn identity_v030_vault_rpcs_enforce_approval_rotation_and_purge()
     let mut seed_arr = [0u8; 32];
     seed_arr.copy_from_slice(&seed_bytes);
     let admin_sk = SigningKey::from_bytes(&seed_arr);
-    let valid_receipt = signed_policy_receipt(&admin_sk, policy_digest, i64::MAX / 2);
+    let now_ns_valid = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos() as i64
+        + 60_000_000_000;
+    let valid_receipt = signed_policy_receipt(&admin_sk, policy_digest, now_ns_valid);
 
     // Under default AirgapLocal, valid receipt is blocked by Cedar inv-16c.
     let airgap_apply = serde_json::to_vec(&PolicyVaultApplyReq {
@@ -796,6 +800,26 @@ fn identity_v030_vault_rpcs_enforce_approval_rotation_and_purge()
         Some(IdentityFailureCode::ApprovalReceiptRequired)
     );
 
+    let excessive_ttl_apply = serde_json::to_vec(&PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: policy_digest_hex.clone(),
+        approval_receipt: Some(signed_policy_receipt(
+            &admin_sk,
+            policy_digest,
+            i64::MAX / 2,
+        )),
+    })?;
+    let (ttl_apply_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_POLICY_APPLY, excessive_ttl_apply),
+    )?;
+    let ttl_apply_resp: PolicyVaultApplyResp = serde_json::from_slice(&ttl_apply_bytes)?;
+    assert!(!ttl_apply_resp.applied);
+    assert_eq!(
+        ttl_apply_resp.failure_code,
+        Some(IdentityFailureCode::ApprovalReceiptRequired)
+    );
+
     let wrong_sk = SigningKey::from_bytes(&[0x99u8; 32]);
     let wrong_sig_apply = serde_json::to_vec(&PolicyVaultApplyReq {
         vault_epoch: 1,
@@ -803,7 +827,7 @@ fn identity_v030_vault_rpcs_enforce_approval_rotation_and_purge()
         approval_receipt: Some(signed_policy_receipt(
             &wrong_sk,
             policy_digest,
-            i64::MAX / 2,
+            now_ns_valid,
         )),
     })?;
     let (wrong_bytes, _) = rt.handle_rpc(

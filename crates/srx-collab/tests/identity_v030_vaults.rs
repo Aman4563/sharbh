@@ -149,12 +149,14 @@ fn vault2_policy_apply_requires_valid_ed25519_approval_receipt() {
     assert!(verify_policy_vault_apply(&zero_digest_req, &[0u8; 32], &pk, 100).is_err());
 
     // All-zero receipt identifier or digest fields rejected even when properly signed.
-    for variant in 0..4u8 {
+    for variant in 0..6u8 {
         let mut receipt = signed_receipt(&sk, policy_digest, ApprovalDecision::ApproveOnce, 500);
         match variant {
             0 => receipt.receipt_id = [0u8; 16],
             1 => receipt.device_id = [0u8; 16],
             2 => receipt.challenge_nonce = [0u8; 32],
+            3 => receipt.session_id = SessionId([0u8; 16]),
+            4 => receipt.request_id = [0u8; 16],
             _ => receipt.card_display_digest = Sha256Digest([0u8; 32]),
         }
         let digest = canonical_approval_receipt_digest(&receipt);
@@ -175,6 +177,76 @@ fn vault2_policy_apply_requires_valid_ed25519_approval_receipt() {
             "expected zero receipt field variant {variant} rejected"
         );
     }
+
+    // Excessive TTL beyond MAX_APPROVAL_TTL_NS rejected.
+    let over_ttl = PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: hex_32(&policy_digest),
+        approval_receipt: Some(signed_receipt(
+            &sk,
+            policy_digest,
+            ApprovalDecision::ApproveOnce,
+            100 + srx_proto::MAX_APPROVAL_TTL_NS + 1,
+        )),
+    };
+    assert!(matches!(
+        verify_policy_vault_apply(&over_ttl, &policy_digest, &pk, 100),
+        Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            _
+        ))
+    ));
+
+    // Invalid AllowForSession grant scopes and TTLs rejected; valid AllowForSession accepted.
+    for bad_decision in [
+        ApprovalDecision::AllowForSession {
+            grant_scope: "vault2.policy.apply".to_owned(),
+            ttl_s: 0,
+        },
+        ApprovalDecision::AllowForSession {
+            grant_scope: "vault2.policy.apply".to_owned(),
+            ttl_s: 86_401,
+        },
+        ApprovalDecision::AllowForSession {
+            grant_scope: "   ".to_owned(),
+            ttl_s: 300,
+        },
+        ApprovalDecision::AllowForSession {
+            grant_scope: "vault2\u{202E}apply".to_owned(),
+            ttl_s: 300,
+        },
+        ApprovalDecision::AllowForSession {
+            grant_scope: "SRX-RK1-leak".to_owned(),
+            ttl_s: 300,
+        },
+    ] {
+        let bad_req = PolicyVaultApplyReq {
+            vault_epoch: 1,
+            policy_digest_hex: hex_32(&policy_digest),
+            approval_receipt: Some(signed_receipt(&sk, policy_digest, bad_decision, 500)),
+        };
+        assert!(matches!(
+            verify_policy_vault_apply(&bad_req, &policy_digest, &pk, 100),
+            Err(IdentityError::Failure(
+                IdentityFailureCode::ApprovalReceiptRequired,
+                _
+            ))
+        ));
+    }
+    let valid_session_grant = PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: hex_32(&policy_digest),
+        approval_receipt: Some(signed_receipt(
+            &sk,
+            policy_digest,
+            ApprovalDecision::AllowForSession {
+                grant_scope: "vault2.policy.apply".to_owned(),
+                ttl_s: 300,
+            },
+            500,
+        )),
+    };
+    assert!(verify_policy_vault_apply(&valid_session_grant, &policy_digest, &pk, 100).is_ok());
 }
 
 #[test]
@@ -363,6 +435,31 @@ fn vault4_merkle_quarantine_scrub_and_purge_tombstones() -> Result<(), Box<dyn s
         sign_vault_purge_chunk([0x55u8; 32], 1, h, 999, &tv_cert, &tv_sk),
         Err(IdentityError::Failure(
             IdentityFailureCode::TvWriteRejected,
+            _
+        ))
+    ));
+
+    // Explicit Some([0u8; 32]) Merkle parent rejected to prevent root-hash ambiguity.
+    let zero_parent_chunk = HistoryMemoryChunk {
+        chunk_hash: compute_history_chunk_hash(Some([0u8; 32]), clean_text),
+        merkle_parent: Some([0u8; 32]),
+        scrubbed_utf8: clean_text.to_owned(),
+        quarantine: MemoryFactQuarantineState::Quarantined,
+    };
+    assert!(validate_and_scrub_history_chunk(&zero_parent_chunk, &empty, true).is_err());
+
+    // Short partial PQC marker rejected with SecretLeakBlocked.
+    let partial_marker = "marker srx-pqc-wrap1:ab";
+    let partial_chunk = HistoryMemoryChunk {
+        chunk_hash: compute_history_chunk_hash(Some(h), partial_marker),
+        merkle_parent: Some(h),
+        scrubbed_utf8: partial_marker.to_owned(),
+        quarantine: MemoryFactQuarantineState::Quarantined,
+    };
+    assert!(matches!(
+        validate_and_scrub_history_chunk(&partial_chunk, &empty, true),
+        Err(IdentityError::Failure(
+            IdentityFailureCode::SecretLeakBlocked,
             _
         ))
     ));

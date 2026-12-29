@@ -822,7 +822,8 @@ fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
         card_display_digest: Sha256Digest([6u8; 32]),
         action_digest: ContentDigest(policy_digest),
         decision: ApprovalDecision::ApproveOnce,
-        expires_ns: i64::MAX / 2,
+        expires_ns: SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as i64
+            + 60_000_000_000,
         signature: HardwareSig::Ed25519([0u8; 64]),
     };
     let digest = canonical_approval_receipt_digest(&receipt);
