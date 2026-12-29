@@ -457,6 +457,36 @@ impl Drop for PredictiveTerminalState {
 }
 
 impl PredictiveTerminalState {
+    /// Projects confirmed/speculative terminal echo onto a [`crate::widgets::MobileTerminalPaneView`].
+    #[must_use]
+    pub fn terminal_pane_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTerminalPaneView {
+        let mut model = srx_kit::TerminalPaneModel::new(1, "Predictive Terminal");
+        if !self.confirmed.is_empty() {
+            model.push_line(srx_kit::TerminalLine::new(
+                1,
+                srx_kit::TerminalLineKind::Output,
+                &self.confirmed,
+            ));
+        }
+        if !self.speculative.is_empty() && !self.echo_suppressed {
+            model.push_line(srx_kit::TerminalLine::new(
+                2,
+                srx_kit::TerminalLineKind::Command,
+                &self.speculative,
+            ));
+        }
+        crate::widgets::MobileTerminalPaneView::from_model(
+            "predictive-terminal-pane",
+            &model,
+            max_rows,
+            form,
+        )
+    }
+
     /// Appends speculative echo bytes up to [`MAX_PREDICTIVE_SPECULATIVE_BYTES`].
     pub fn push_speculative(&mut self, text: &str) {
         if self.echo_suppressed {
@@ -3794,6 +3824,47 @@ pub struct MobilePlanChecklistState {
 }
 
 impl MobilePlanChecklistState {
+    /// Projects plan checklist steps onto a [`crate::widgets::MobileKanbanBoardView`].
+    #[must_use]
+    pub fn kanban_board_widget(
+        &self,
+        max_cards_per_col: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileKanbanBoardView {
+        let mut todo = Vec::new();
+        let mut done = Vec::new();
+        for (idx, step) in self.steps.iter().enumerate() {
+            let card = srx_kit::KanbanCard::new(
+                (idx + 1) as u64,
+                format!("{} {}", step.op_tag, step.summary),
+                if step.selected {
+                    srx_kit::KanbanPriority::P2
+                } else {
+                    srx_kit::KanbanPriority::P1
+                },
+            );
+            if step.selected {
+                done.push(card);
+            } else {
+                todo.push(card);
+            }
+        }
+        let model = srx_kit::KanbanBoardModel::new(
+            1,
+            "Plan Board",
+            vec![
+                srx_kit::KanbanColumn::new(1, "TODO", todo),
+                srx_kit::KanbanColumn::new(2, "DONE", done),
+            ],
+        );
+        crate::widgets::MobileKanbanBoardView::from_model(
+            "plan-kanban-board",
+            &model,
+            max_cards_per_col,
+            form,
+        )
+    }
+
     /// Projects plan checklist steps onto a [`crate::widgets::MobileStepperWizardView`].
     #[must_use]
     pub fn stepper_wizard_widget(
@@ -4220,6 +4291,36 @@ impl Default for MobileDesignOverlayState {
 }
 
 impl MobileDesignOverlayState {
+    /// Projects design overlay state onto a [`crate::widgets::MobileDrawerSheetView`].
+    #[must_use]
+    pub fn drawer_sheet_widget(
+        &self,
+        max_rows: usize,
+        safety_sealed: bool,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileDrawerSheetView {
+        let mut lines = vec![format!(
+            "alignment={} grid={} dimensions={} cols={}",
+            self.alignment, self.grid, self.dimensions, self.grid_columns
+        )];
+        lines.extend(self.active_shortcuts.iter().cloned());
+        let model = srx_kit::DrawerSheetModel::new(
+            1,
+            srx_kit::DrawerEdge::Right,
+            "Design Overlays",
+            lines,
+            300,
+            !safety_sealed,
+        );
+        crate::widgets::MobileDrawerSheetView::from_model(
+            "design-overlay-drawer",
+            &model,
+            max_rows,
+            safety_sealed,
+            form,
+        )
+    }
+
     /// Builds mobile overlay state from a daemon `DesignOverlayStateResp`.
     pub fn from_resp(resp: &srx_proto::DesignOverlayStateResp) -> Self {
         Self {
@@ -4426,6 +4527,20 @@ pub struct MobileScheduleCard {
     pub cron_expr: String,
     pub prompt_text: String,
     pub enabled: bool,
+}
+
+impl MobileScheduleCard {
+    /// Projects this schedule card onto a [`crate::widgets::MobileCalendarGridView`].
+    #[must_use]
+    pub fn calendar_grid_widget(
+        &self,
+        initial: srx_kit::CalendarDate,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileCalendarGridView {
+        let model = srx_kit::CalendarGridModel::new(1, &self.automation_id, initial)
+            .with_disabled(!self.enabled);
+        crate::widgets::MobileCalendarGridView::from_model("schedule-calendar-grid", &model, form)
+    }
 }
 
 /// Mobile representation of a discovered `.agents/` customization entry.
@@ -4655,6 +4770,31 @@ impl Default for MobileAppearanceState {
 }
 
 impl MobileAppearanceState {
+    /// Projects appearance palette swatches onto a [`crate::widgets::MobileColorSwatchPickerView`].
+    #[must_use]
+    pub fn color_swatch_picker_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileColorSwatchPickerView {
+        let model = srx_kit::ColorSwatchPickerModel::new(
+            1,
+            "Palette Swatches",
+            vec![
+                srx_kit::ColorSwatch::new(1, "Rust", 0xFFD9_532F),
+                srx_kit::ColorSwatch::new(2, "Gold", 0xFFF2_B705),
+                srx_kit::ColorSwatch::new(3, "Cobalt", 0xFF2D_6CDF),
+                srx_kit::ColorSwatch::new(4, "Emerald", 0xFF21_9653),
+            ],
+            4,
+        )
+        .with_selected(usize::from(self.cvd_safe));
+        crate::widgets::MobileColorSwatchPickerView::from_model(
+            "appearance-color-swatches",
+            &model,
+            form,
+        )
+    }
+
     /// Creates appearance state initialized from `srx_kit::CANONICAL_SURFACE_DEFAULTS`
     /// (`TvKiosk` clamped to `Comfortable` + `F2 Flat`).
     pub fn new(surface_kind: SurfaceKind) -> Self {
@@ -7275,5 +7415,49 @@ mod sse_and_escape_tests {
         let wiz = plan.stepper_wizard_widget(phone);
         assert_eq!(wiz.steps.len(), 2);
         assert_eq!(wiz.steps[0].marker, "[v]");
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch7_widget_snapshots() {
+        let phone = crate::widgets::MobileSurfaceForm::Phone;
+        let tv = crate::widgets::MobileSurfaceForm::Tv10ft;
+
+        let appearance = MobileAppearanceState::default();
+        let swatches = appearance.color_swatch_picker_widget(phone);
+        assert_eq!(swatches.swatches.len(), 4);
+        assert_eq!(swatches.min_target_pt, 44);
+
+        let schedule = MobileScheduleCard {
+            automation_id: "daily-audit".to_owned(),
+            cron_expr: "0 9 * * *".to_owned(),
+            prompt_text: "audit".to_owned(),
+            enabled: true,
+        };
+        let cal = schedule.calendar_grid_widget(srx_kit::CalendarDate::new(2026, 12, 29), phone);
+        assert_eq!(cal.selected_iso, "2026-12-29");
+        assert!(!cal.disabled);
+
+        let overlay = MobileDesignOverlayState::default();
+        assert!(overlay.drawer_sheet_widget(4, false, phone).visible);
+        assert!(!overlay.drawer_sheet_widget(4, true, phone).visible);
+
+        let plan = MobilePlanChecklistState::new(
+            vec![MobilePlanStep {
+                id: "s1".to_owned(),
+                op_tag: "Plan".to_owned(),
+                summary: "Draft".to_owned(),
+                selected: false,
+            }],
+            false,
+        );
+        let board = plan.kanban_board_widget(4, phone);
+        assert_eq!(board.columns[0].cards.len(), 1);
+
+        let mut term = PredictiveTerminalState::default();
+        term.confirmed = "ready".to_owned();
+        term.speculative = "ls".to_owned();
+        let term_view = term.terminal_pane_widget(4, tv);
+        assert!(term_view.read_only);
+        assert_eq!(term_view.lines.len(), 2);
     }
 }
