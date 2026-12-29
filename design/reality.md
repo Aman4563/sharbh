@@ -50,7 +50,7 @@ flowchart LR
 
 | Stage | Target | Prerequisites | Kernel DDL & Frozen Seams | Wire Allocation (`EXT_TAG_CAP_EXT_V2 = 0x0009`) | New Crates |
 | :--- | :--- | :--- | :--- | :--- | ---: |
-| **`RFC-A` (`B3-Review`)** | `v0.3.0` (1st) | Accepted `ADR-0040` (`KERNEL_V15_DDL`, `srx_eval_v1`). Zero hard dep on Proposed `ADR-0038`. | `KERNEL_V16_DDL`: additive `ReviewUnit` fields plus `<= 2` companion tables. `srx-audit.db` v1 untouched (`ext_jcs` key `srx_review_proof_v1`). | `REVIEW_RANGE` free tail `0x0DD9..=0x0DDD` (zero primary `u64` `CapFlags`). | `0` |
+| **`RFC-A` (`B3-Review`)** | `v0.3.0` (1st) | Accepted `ADR-0040` (`KERNEL_V15_DDL`, `srx_eval_v1`). Zero hard dep on Proposed `ADR-0038`. | `KERNEL_V16_DDL`: `1` additive companion table (`review_unit_proofs`, reusing `org_policy_state`). `srx-audit.db` v1 untouched (`ext_jcs` key `srx_review_proof_v1`). | `REVIEW_RANGE` `0x0DD9..=0x0DDB`, `0x0DDD` (`0x0DDC`, `0x0DDE..=0x0DDF` free; zero primary `u64` `CapFlags`). | `0` |
 | **`RFC-B` (`B3-Contracts`)** | `v0.3.0` (2nd) | `RFC-A`, `B3` `.scip` (`FF-017`), `ADR-0036` trust walls. | `KERNEL_V17_DDL`: `contract_batches` and `contract_batch_repos`. `ext_jcs` key `srx_contract_v1`. | `SDLC_RANGE` free tail `0x0DE5..=0x0DEA` (or formal `0x1000+` registry). | `0` |
 | **`RFC-C1` (`B3-Repro`)** | `v0.3.0` (3rd) | Accepted `ADR-0038` (`KERNEL_V14_DDL`), `RFC-A`. | `KERNEL_V18_DDL`: `incident_reproducers` linked to `replay_turns_v2`. `ext_jcs` key `srx_twin_v1`. | `FRONTIER_RANGE` free tail `0x0DBC..=0x0DBF`. | `0` |
 | **`RFC-C2` (Phase 3 Twin)** | `v0.4.0+` | `srx-telemetry` (`v0.4.0`), `ADR-0008` `Tier1MicroVm`, `ADR-0033` `Mandrh`, `ADR-0007` `WASI 0.3`. | `CAS` + `cas_pins` only; zero new SQLite audit DB. `ext_jcs` key `srx_twin_v1`. | Reuse `MANDRH_RANGE` (`0x0D90..=0x0D9F`); reserve `0x0DF0..=0x0DFF` only if needed. | `0` |
@@ -59,9 +59,9 @@ flowchart LR
 
 * `srx-audit.db` stays frozen at `user_version = 1` with `7` `STRICT` tables and `14` `ABORT` triggers. Do not add new `AuditCategory` variants or new `breaker_events.kind` values; route auto-clear escapes through `SystemicFaultStreak` / `RollingCleanRate` with `scope_id = "autoclear:<repo_id>"` and namespaced `ext_jcs`.
 * `SRX_MOBILE_ABI_VERSION = 1` and its `8` exported C-ABI symbols stay frozen. Send mobile walkthrough cards inside existing `postcard` frames.
-* Primary `u64` `CapFlags` keeps its `15` free bits (`1 << 48`, `1 << 50..=63`) untouched; negotiate each RFC with its own bit inside `EXT_TAG_CAP_EXT_V2 = 0x0009`.
+* Primary `u64` `CapFlags` keeps its `14` free bits (`1 << 50..=63`) untouched; negotiate each RFC with a UTF-8 capability token inside `EXT_TAG_CAP_EXT_V2 = 0x0009`.
 * Trika walls hold (`ADR-0009`, `ADR-0033`): `sharbh` owns `srx-proto`, `srx-eval`, and `RuntimeTwinProvider`; `mandrh` consumes `srx-proto` one-way for `fork_world()`; `shulni` and `prangri` carry zero `v0.3.0` domain coupling.
-* `srx-kernel` (`L1`) holds pure state machines and DDL types only; `srxd` never links `srx-vcs`, `srx-verify`, `srx-oracle`, `srx-telemetry`, `rustls`, or `iroh`.
+* `srx-kernel` (`L0`) holds pure state machines and DDL types only; `srxd` never links `srx-vcs`, `srx-verify`, `srx-oracle`, `srx-telemetry`, `rustls`, or `iroh`.
 
 ### 2. TRIZ Contradictions, Inventive Transforms, and Homeostatic Pillar 4
 
@@ -92,7 +92,7 @@ On a `16 GiB` laptop, the OS, `srx-ui`, `srxd`, and tools consume `6–7.5 GiB` 
 | **Local stateful twin RAM** | Parallel Postgres/service branches exhaust host | `1` shared CoW base, `<= 2` ephemeral branches, `<= 1.5 GiB` total |
 | **Active local worktrees / CAS** | Unpruned `target/` and `ReplayTapeV2` burn `50–250 GiB` | `<= 4` active local worktrees; `<= 2 GiB` CAS tape LRU quota (`7 d` TTL) |
 | **Tokens / incident** | Raw `OTLP` JSON + DB schema hits `50K–500K` tokens | `<= 4 KiB` pre-LLM distilled fault summary; `$0.50` repro cap (`<= 3` tries); `$2.00` contract cap (`<= 5` tries) |
-| **Swarm WIP backpressure** | `50` agents manufacture unread high-risk queues | Auto-pause new agent dispatch when pending human `ReviewUnit`s `> 5` |
+| **Swarm WIP backpressure** | `50` agents manufacture unread high-risk queues | Auto-pause new agent dispatch when pending human `ReviewUnit`s `>= 5` (resume `< 5`) |
 | **Fleet scale (`> 4` verifying agents)** | Laptop CPU/TPM cannot sustain `10–50` agents | Gated behind `v0.4.0` `srx-cluster` burst |
 
 ### 4. Two-Vocabulary UX and Four-Surface Ergonomics
@@ -129,21 +129,21 @@ Default output across `CLI`, `TUI`, `Desktop GUI`, and `Web 0 B JS` uses Develop
 
 **Minimal net-new seams (inside existing crates):**
 
-1. **`CacheKeyV2` (`srx-verify`):** Include `policy_epoch`, `contract_overlay_sha256`, and `twin_schema_sha256` so policy tightenings or sibling ABI shifts invalidate cached clearances.
+1. **Clearance epoch check (`srxd` / `org_policy_state`, no `CacheKeyV2`):** Keep `SqliteVerifyCache` on existing `CacheKey` (do not collide with `replay_tape.rs` `verify_cache_v2_key`). Enforce `effective_epoch` and `effective_frozen` at review clearance time so policy freezes invalidate approvals without cold-flushing deterministic tool outputs.
 2. **Default local `DbBranchProvider` (`srx-store` / `srx-kernel`):** Pure-Rust SQLite/CoW file-snapshot provider for `AirgapLocal`. Keep Postgres, Dolt, and Neon strictly as opt-in out-of-process `Interop` adapters behind `AgentPolicyGate` and `ScopedReverseProxy`. (`DoltgreSQL` remains disqualified.)
 3. **`repo_id`-scoped `LocalRefineryQueue` & staging-ref saga (`srx-vcs`):** Extend single-repo branch locking to `(repo_id, target_branch)` with ephemeral dependency overlays (`[patch]` / workspace override), staging refs (`refs/heads/srx-contract/<batch_id>`), topological landing, and idempotent compensation.
 4. **Bounded inbound `OTLP` skeleton parser (`v0.4.0` `srx-telemetry`):** Read exported `OTLP` JSON/NDJSON files or loopback sockets inside a lazy worker (never `srxd`), stripping free-text PII attributes, applying `LinearSecretMatcher`, and tagging all ingested payloads `TrustRank::UntrustedExternal`.
 
 ### 6. 3 AM SRE Debuggability, Kill-Switches, and Mandatory Proof Bars
 
-* **One-command forensic bundle (`srx diag incident <id>`):** Joins hash-verified `srx-audit.db` rows, `CacheKeyV2` hit/miss data, risk-tier triggers, twin `ScrubStatus` + `DbBranchSnapshot` LSN + `srx twin diff-divergence`, and per-repo saga state with copy-pasteable `srx contract reconcile` / `compensate` commands.
+* **One-command forensic bundle (`srx diag incident <id>`):** Joins hash-verified `srx-audit.db` rows, clearance epoch data, risk-tier triggers, twin `ScrubStatus` + `DbBranchSnapshot` LSN + `srx twin diff-divergence`, and per-repo saga state with copy-pasteable `srx contract reconcile` / `compensate` commands.
 * **Zero-restart fail-closed kill-switch (`srx review freeze-autoclear --reason <id>`):** Persists a non-rewindable freeze under `scope_id = "autoclear:global"`, bumps `policy_epoch`, and demotes every auto-clear to mandatory human `Hold` without restarting `srxd`.
 * **Automatic escape breaker:** Linking a `P0`/`P1` incident back to a previously auto-cleared `ReviewUnit` trips `SystemicFaultStreak` (threshold `1`), halts auto-clear, and forces a new `two-halves` detector rule before re-enabling.
 * **Backup retention & expand-contract DDL:** Retain `.pre-vN.bak` until explicit soak confirmation (`>= 24 h` or `srx store gc-backup`), not `10 s`. Correlate every multi-repo step with one immutable `contract_tx_id` and W3C `traceparent`.
 
 | Pillar | Progression | Mandatory Exit Trigger / Proof Bar |
 | :--- | :--- | :--- |
-| **`RFC-A` (`B3-Review`)** | `Shadow Only` -> `Tier-0 Auto-Clear` -> `Expanded Allowlist` | `>= 30` days AND `>= 500` merged `ReviewUnit`s in shadow mode; `0` P0/P1 false-negative escapes (`< 0.1%` total escape rate); `0` missed seeded auth/concurrency/boundary bugs; `100%` `CacheKeyV2` invalidation on `policy_epoch` / contract / schema change; `< 5 s` offline `freeze-autoclear` + `srx diag incident` drill. |
+| **`RFC-A` (`B3-Review`)** | `Shadow Only` -> `Tier-0 Auto-Clear` -> `Expanded Allowlist` | `>= 30` distinct active UTC days AND `>= 500` merged `ReviewUnit`s per cohort in shadow mode; `0` P0/P1 false-negative escapes; `0` missed seeded auth/concurrency/boundary bugs; `100%` clearance invalidation on `policy_epoch` / freeze change; `< 5 s` offline `freeze-autoclear` + `srx diag incident` drill. |
 | **`RFC-B` (`B3-Contracts`)** | `Local Check` -> `Staging-Ref Dry-Run` -> `Saga Landing` | `100%` deterministic recovery when Repo `k` of `N` fails (branch protection, CAS conflict, drop, `SIGKILL`); `0` orphaned worktrees; `100%` of planted breaking ABI/schema changes fail Repo B pre-push (`two-halves` overlay check); `100%` hash-chained receipts per `contract_batch_id`. |
 | **`RFC-C1` / `RFC-C2` (Repro & Twin)** | `Manual` -> `Advisory Red-First` -> `Gated Pre-Fix` | `>= 95%` red-first reproduction across `>= 30` seeded faults with `0` flips across `10x` offline `AirgapLocal` replays; `0` planted secret/canary leaks; `100%` of scrub-broken traces emit `TwinInfraDiverged` (never false `FixedGreen`); `0` orphaned DB branches across `100` `SIGKILL` injections; `srxd < 50 MiB` RSS. |
 
@@ -155,7 +155,7 @@ Default output across `CLI`, `TUI`, `Desktop GUI`, and `Web 0 B JS` uses Develop
   * Ship `RFC-A` (`B3-Review`) first on `ADR-0040`'s `ReviewUnit` with zero new crates, zero new `srx-audit.db` DDL, and zero dependency on Proposed `ADR-0038`.
   * Define one pure-data `L0` `ProofObligation` / `EvidenceRef` seam in `srx-proto` shared by `RFC-A`, `RFC-B`, `RFC-C1`, and `RFC-C2`.
   * Enforce strict Two-Vocabulary UX across `CLI`, `TUI`, `Desktop GUI`, and `Web 0 B JS`.
-  * Enforce `16 GiB` laptop ceilings, `TrustRank::UntrustedExternal` quarantine for all external telemetry, `CacheKeyV2` invalidation, and zero-restart kill-switches.
+  * Enforce `16 GiB` laptop ceilings, `TrustRank::UntrustedExternal` quarantine for all external telemetry, clearance `policy_epoch` checks, and zero-restart kill-switches.
   * Reuse existing `srx-kernel`, `srx-verify`, `srx-vcs`, `srx-oracle`, `srx-mcp`, and `srx-store` seams throughout.
 * **Out-of-Scope Non-Goals:**
   * Ingesting raw production crash dumps, heap snapshots, or unmasked production database rows onto developer laptops.
@@ -197,12 +197,12 @@ Default output across `CLI`, `TUI`, `Desktop GUI`, and `Web 0 B JS` uses Develop
 ### Resolved Decisions
 1. Split into `RFC-A` (`B3-Review`), `RFC-B` (`B3-Contracts`), `RFC-C1` (`B3-Repro`), and `RFC-C2` (`v0.4.0+` Twin) behind one `L0` `ProofObligation` / `EvidenceRef` seam.
 2. Anchor immediate `egm-draft` work on **`RFC-A` (`B3-Review`)** only, keeping `RFC-A` independent of Proposed `ADR-0038`.
-3. Negotiate capabilities strictly via `EXT_TAG_CAP_EXT_V2 = 0x0009` and free tails (`REVIEW_RANGE` `0x0DD9..=0x0DDD`, `SDLC_RANGE` `0x0DE5..=0x0DEA`, `FRONTIER_RANGE` `0x0DBC..=0x0DBF`).
+3. Negotiate capabilities strictly via UTF-8 tokens inside `EXT_TAG_CAP_EXT_V2 = 0x0009` and free tails (`REVIEW_RANGE` `0x0DD9..=0x0DDB`, `0x0DDD` with `0x0DDC` dropped; `SDLC_RANGE` `0x0DE5..=0x0DEA`; `FRONTIER_RANGE` `0x0DBC..=0x0DBF`).
 4. Keep `srx-audit.db` frozen at `user_version = 1`, `SRX_MOBILE_ABI_VERSION = 1`, and Track A at `44` crates.
 5. Fold **Pillar 4 (Counterfactual Shadow-Corpus Replay and Proof Decay)** into the roadmap once `RFC-A` and `RFC-C1` exist.
 6. **Auto-clear default posture:** Ship `Auto-Verified` as *collapsed-by-default* (human batch-approve required) during the `30`-day / `>= 500` `ReviewUnit` shadow soak (`0` P0/P1 escapes). Allow opt-in immediate `Tier-0` auto-merge for formatting, docs, and SCIP-verified mechanical refactors only after passing the soak gate under an `OperatorSigned` `Cedar` policy.
 7. **`RFC-B` contract target priority:** Target `OpenAPI`/`Protobuf` schemas plus Rust `Cargo` workspace path overlays (`[patch]` / workspace override) first so Sharbh dogfoods cross-repo contracts across `sharbh`, `mandrh`, `shulni`, and `prangri`, with a generic `VerifierBackend` command hook for other consumer test suites.
-8. **Pillar 4 seam timing:** Reserve one optional `counterfactual_diff_digest: Option<ContentDigest>` (`#[serde(default)]`) slot inside `RFC-A`'s `L0` `ProofObligation` / `EvidenceRef` struct now so `RFC-C1` and Pillar 4 attach later with zero wire break.
+8. **Pillar 4 seam timing:** Reserve one optional `counterfactual_diff_digest: Option<[u8; 32]>` (`#[serde(default)]` for JSON tooling; shipped upfront for positional `postcard`) slot inside `RFC-A`'s `L0` `EvidenceRef` struct now so `RFC-C1` and Pillar 4 attach later with zero wire break.
 
 ### Handoff Readiness
 All Step 3 decisions are locked. Run `egm-draft` targeting **`RFC-A` (`B3-Review`)** using this file as the primary intake source.
