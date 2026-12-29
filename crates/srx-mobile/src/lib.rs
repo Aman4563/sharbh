@@ -14,6 +14,7 @@ pub mod widgets_batch4;
 pub mod widgets_batch5;
 pub mod widgets_batch6;
 pub mod widgets_batch7;
+pub mod widgets_batch8;
 pub mod x25519;
 
 pub use companion::{

@@ -1441,6 +1441,20 @@ pub struct MobileEvalGateState {
 }
 
 impl MobileEvalGateState {
+    /// Projects eval gate pass rate onto a [`crate::widgets::MobileRatingControlView`].
+    #[must_use]
+    pub fn rating_control_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileRatingControlView {
+        let total = self.view.cases.len();
+        let passed = self.view.cases.iter().filter(|c| c.passed).count();
+        let stars = if total > 0 && passed == total { 5 } else { 2 };
+        let model =
+            srx_kit::RatingControlModel::new(1, "Gate Quality", 5, stars).with_read_only(true);
+        crate::widgets::MobileRatingControlView::from_model("eval-gate-rating", &model, form)
+    }
+
     /// Creates a pending fail-closed mobile eval gate state.
     pub fn new(grammar_id: &str, schema_digest_hex: &str, prompt_tokens: u32) -> Self {
         Self {
@@ -2055,6 +2069,24 @@ impl Default for MobileSettingsProfile {
 }
 
 impl MobileSettingsProfile {
+    /// Projects the command palette hotkey onto a [`crate::widgets::MobileHotkeyRecorderView`].
+    #[must_use]
+    pub fn palette_hotkey_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileHotkeyRecorderView {
+        let model = srx_kit::HotkeyRecorderModel::new(
+            1,
+            "Command Palette",
+            Some(srx_kit::KeyBinding::new(true, false, false, false, "P")),
+        );
+        crate::widgets::MobileHotkeyRecorderView::from_model(
+            "settings-palette-hotkey",
+            &model,
+            form,
+        )
+    }
+
     /// Clamps configurable compaction buffer to a safe `5..=50%` range.
     pub fn set_compaction_buffer_pct(&mut self, pct: u8) {
         self.compaction_buffer_pct = pct.clamp(5, 50);
@@ -3080,6 +3112,42 @@ impl Default for MobileThreadHubState {
 }
 
 impl MobileThreadHubState {
+    /// Projects pending thread/device alerts onto a [`crate::widgets::MobileNotificationCenterView`].
+    #[must_use]
+    pub fn notification_center_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileNotificationCenterView {
+        let mut inbox = srx_kit::NotificationCenterModel::new(1, "Thread Alerts");
+        if self.pending_device_approvals > 0 {
+            inbox.push(srx_kit::NotificationEntry::new(
+                1,
+                srx_kit::ToastSeverity::Warn,
+                "Pending Devices",
+                format!("{} awaiting approval", self.pending_device_approvals),
+                0,
+            ));
+        } else {
+            inbox.push(
+                srx_kit::NotificationEntry::new(
+                    1,
+                    srx_kit::ToastSeverity::Pass,
+                    "Threads Nominal",
+                    format!("{} active threads", self.threads.len()),
+                    0,
+                )
+                .with_read(true),
+            );
+        }
+        crate::widgets::MobileNotificationCenterView::from_model(
+            "thread-hub-notifications",
+            &inbox,
+            max_rows,
+            form,
+        )
+    }
+
     /// Replaces thread summaries bounded to [`MAX_MOBILE_THREADS`] while preserving a valid selection.
     pub fn sync_threads(&mut self, mut incoming: Vec<MobileThreadSummary>) {
         incoming.truncate(MAX_MOBILE_THREADS);
@@ -3737,6 +3805,34 @@ pub struct MobileAmbientUsageState {
 }
 
 impl MobileAmbientUsageState {
+    /// Projects token usage breakdown onto a [`crate::widgets::MobileMetricBarChartView`].
+    #[must_use]
+    pub fn metric_bar_chart_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileMetricBarChartView {
+        let model = srx_kit::MetricBarChartModel::new(
+            1,
+            "Token Usage",
+            vec![
+                srx_kit::ChartBar::new(
+                    1,
+                    "Prompt",
+                    self.prompt_tokens,
+                    srx_kit::ToastSeverity::Info,
+                ),
+                srx_kit::ChartBar::new(
+                    2,
+                    "Completion",
+                    self.completion_tokens,
+                    srx_kit::ToastSeverity::Pass,
+                ),
+            ],
+        )
+        .with_unit(" tok");
+        crate::widgets::MobileMetricBarChartView::from_model("ambient-usage-chart", &model, form)
+    }
+
     /// Formats a sanitized ambient usage state from raw telemetry values.
     #[must_use]
     pub fn from_usage(
@@ -4588,6 +4684,18 @@ impl MobileScheduleCard {
         let model = srx_kit::CalendarGridModel::new(1, &self.automation_id, initial)
             .with_disabled(!self.enabled);
         crate::widgets::MobileCalendarGridView::from_model("schedule-calendar-grid", &model, form)
+    }
+
+    /// Projects this schedule card time onto a [`crate::widgets::MobileTimeInputView`].
+    #[must_use]
+    pub fn time_input_widget(
+        &self,
+        initial: srx_kit::TimeValue,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTimeInputView {
+        let model = srx_kit::TimeInputModel::new(1, &self.automation_id, initial)
+            .with_disabled(!self.enabled);
+        crate::widgets::MobileTimeInputView::from_model("schedule-time-input", &model, form)
     }
 }
 
@@ -7720,5 +7828,41 @@ mod sse_and_escape_tests {
         let term_view = term.terminal_pane_widget(4, tv);
         assert!(term_view.read_only);
         assert_eq!(term_view.lines.len(), 2);
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch8_widget_snapshots() {
+        let phone = crate::widgets::MobileSurfaceForm::Phone;
+        let tv = crate::widgets::MobileSurfaceForm::Tv10ft;
+
+        let settings = MobileSettingsProfile::default();
+        let hotkey = settings.palette_hotkey_widget(phone);
+        assert_eq!(hotkey.display_chord, "Ctrl+P");
+        assert_eq!(hotkey.min_target_pt, 44);
+
+        let mut gate = MobileEvalGateState::new("g-1", "deadbeef", 10);
+        gate.record_case("c1", "Output", true, "ok");
+        let rating = gate.rating_control_widget(phone);
+        assert_eq!(rating.value, 5);
+        assert!(rating.read_only);
+
+        let schedule = MobileScheduleCard {
+            automation_id: "daily-audit".to_owned(),
+            cron_expr: "0 9 * * *".to_owned(),
+            prompt_text: "audit".to_owned(),
+            enabled: true,
+        };
+        let time = schedule.time_input_widget(srx_kit::TimeValue::new(9, 0, 0), phone);
+        assert_eq!(time.display, "09:00:00");
+
+        let usage = MobileAmbientUsageState::from_usage(100, 50, 10_000, 100_000, "closed");
+        let chart = usage.metric_bar_chart_widget(tv);
+        assert_eq!(chart.bars.len(), 2);
+        assert!(chart.read_only);
+
+        let mut hub = MobileThreadHubState::default();
+        hub.set_pending_device_approvals(2);
+        let inbox = hub.notification_center_widget(4, phone);
+        assert_eq!(inbox.unread_count, 1);
     }
 }
