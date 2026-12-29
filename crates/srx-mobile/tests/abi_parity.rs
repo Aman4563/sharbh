@@ -1642,6 +1642,19 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
             "Store.swift missing Roam token {token}"
         );
     }
+    let models_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Models.swift"))?;
+    let models_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/Models.kt"),
+    )?;
+    assert!(
+        models_swift.contains("RoamDocSummaryDto"),
+        "Models.swift missing RoamDocSummaryDto"
+    );
+    assert!(
+        models_kt.contains("RoamDocSummaryDto"),
+        "Models.kt missing RoamDocSummaryDto"
+    );
     for token in [
         "store.roamPlugins",
         "store.toggleRoamPlugin",
@@ -1653,10 +1666,14 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
         "store.appendRoamCanvasNote",
         "showArchivedRoamPlaces",
         "toggleShowArchivedRoamPlaces",
+        "All Docs",
         "roam.plugins",
         "roam.apps",
         "roam.places",
         "Roam Settings",
+        "roamA2aEnabled",
+        "roamWidgetsSandboxOnly",
+        "roamBackupTarget",
         "!store.client.tvKiosk",
     ] {
         assert!(
@@ -1678,6 +1695,10 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
         "roamTextZoomPct",
         "roamPlaceInheritDefault",
         "roamCanvasFollowEnabled",
+        "roamA2aEnabled",
+        "roamWidgetsSandboxOnly",
+        "roamBackupTarget",
+        "All Docs",
         "roam.plugins",
         "roam.apps",
         "roam.places",

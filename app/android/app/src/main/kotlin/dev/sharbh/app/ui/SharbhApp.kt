@@ -5727,7 +5727,21 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("Plugins (${plugins.size})", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.fetchRoamDocs(null, false) }
+                                .onSuccess {
+                                    docTitle = "index"
+                                    docOutline = false
+                                    docPreview = it
+                                }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("All Docs") }
                     OutlinedButton(onClick = {
                         scope.launch(Dispatchers.IO) {
                             runCatching { client.fetchRoamDocs("roam.plugins", false) }
@@ -5806,18 +5820,33 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(docTitle ?: "Docs", style = MaterialTheme.typography.titleSmall)
+                    if (docTitle != null && docTitle != "index") {
+                        OutlinedButton(onClick = {
+                            val title = docTitle ?: return@OutlinedButton
+                            val next = !docOutline
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { client.fetchRoamDocs(title, next) }
+                                    .onSuccess {
+                                        docOutline = next
+                                        docPreview = it
+                                    }
+                                    .onFailure { notice = it.message }
+                            }
+                        }) { Text(if (docOutline) "Full" else "Outline") }
+                    }
+                }
+                doc.docs.take(12).forEach { entry ->
                     OutlinedButton(onClick = {
-                        val title = docTitle ?: return@OutlinedButton
-                        val next = !docOutline
                         scope.launch(Dispatchers.IO) {
-                            runCatching { client.fetchRoamDocs(title, next) }
+                            runCatching { client.fetchRoamDocs(entry.id, false) }
                                 .onSuccess {
-                                    docOutline = next
+                                    docTitle = entry.id
+                                    docOutline = false
                                     docPreview = it
                                 }
                                 .onFailure { notice = it.message }
                         }
-                    }) { Text(if (docOutline) "Full" else "Outline") }
+                    }) { Text("${entry.id} (${entry.state}) — ${entry.title}") }
                 }
                 doc.headings.take(6).forEach { heading ->
                     OutlinedButton(onClick = {
@@ -5901,6 +5930,37 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                                 .onFailure { notice = it.message }
                         }
                     }) { Text("$pct%" + if (agSettings.roamTextZoomPct == pct) "*" else "") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamA2aEnabled = !agSettings.roamA2aEnabled)) }
+                            .onSuccess { notice = "A2A enabled: ${agSettings.roamA2aEnabled}" }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("A2A: ${if (agSettings.roamA2aEnabled) "On" else "Off"}") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamWidgetsSandboxOnly = !agSettings.roamWidgetsSandboxOnly)) }
+                            .onSuccess { notice = "Widgets sandbox: ${agSettings.roamWidgetsSandboxOnly}" }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Sandbox: ${if (agSettings.roamWidgetsSandboxOnly) "On" else "Off"}") }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Backup:", style = MaterialTheme.typography.bodySmall)
+                listOf("disabled", "local_dir", "relay_encrypted").forEach { target ->
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamBackupTarget = target)) }
+                                .onSuccess { notice = "Backup target: $target" }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text(target + if (agSettings.roamBackupTarget == target) " *" else "") }
                 }
             }
         }

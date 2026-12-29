@@ -1877,10 +1877,10 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
-    public func loadRoamDoc(doc: String, outline: Bool = false, section: String? = nil) async {
+    public func loadRoamDoc(doc: String? = nil, outline: Bool = false, section: String? = nil) async {
         do {
             roamDocPreview = try await client.fetchRoamDocs(doc: doc, outline: outline, section: section)
-            roamDocTitle = doc
+            roamDocTitle = (doc?.isEmpty == false) ? doc : "index"
             roamDocOutline = outline
         } catch {
             lastErrorMessage = error.localizedDescription

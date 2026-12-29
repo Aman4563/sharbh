@@ -3168,15 +3168,34 @@ data class RoamPresenceDto(
     }
 }
 
+data class RoamDocSummaryDto(
+    val id: String,
+    val title: String,
+    val description: String,
+    val state: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): RoamDocSummaryDto = RoamDocSummaryDto(
+            id = json.optString("id"),
+            title = json.optString("title"),
+            description = json.optString("description"),
+            state = json.optString("state"),
+        )
+    }
+}
+
 data class RoamDocsRespDto(
+    val docs: List<RoamDocSummaryDto> = emptyList(),
     val headings: List<String>,
     val body: String,
 ) {
     companion object {
         fun fromJson(json: JSONObject): RoamDocsRespDto {
+            val dArr = json.optJSONArray("docs") ?: JSONArray()
+            val docs = (0 until dArr.length()).mapNotNull { dArr.optJSONObject(it)?.let(RoamDocSummaryDto::fromJson) }
             val arr = json.optJSONArray("headings") ?: JSONArray()
             val headings = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotEmpty) }
-            return RoamDocsRespDto(headings = headings, body = json.optString("body"))
+            return RoamDocsRespDto(docs = docs, headings = headings, body = json.optString("body"))
         }
     }
 }

@@ -5604,25 +5604,35 @@ pub fn dispatch_submitted_line(
                                 }
                             }
                             Some(act @ ("approve" | "decline")) => {
-                                if let Some(rid) = parts.next() {
-                                    let decision = if act == "approve" { "submitted" } else { "declined" };
-                                    match b.roam_inbox_respond(&srx_proto::RoamInboxRespondReq {
-                                        request_id: rid.to_owned(),
-                                        decision: decision.to_owned(),
-                                        response_text: String::new(),
-                                        granted_role: None,
-                                        approval_receipt_id: None,
-                                        is_tv_kiosk: false,
-                                        ..srx_proto::RoamInboxRespondReq::default()
-                                    }) {
-                                        Ok(item) => app.push_chat_line(&format!(
-                                            "[roam] inbox {} status={}",
-                                            item.request_id, item.status
-                                        )),
-                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                let rest = parts.collect::<Vec<_>>().join(" ");
+                                match parse_roam_inbox_respond_args(&rest) {
+                                    Ok((rid, granted_role, approval_receipt_id)) => {
+                                        let decision = if act == "approve" {
+                                            "submitted"
+                                        } else {
+                                            "declined"
+                                        };
+                                        match b.roam_inbox_respond(
+                                            &srx_proto::RoamInboxRespondReq {
+                                                request_id: rid,
+                                                decision: decision.to_owned(),
+                                                response_text: String::new(),
+                                                granted_role,
+                                                approval_receipt_id,
+                                                is_tv_kiosk: false,
+                                                ..srx_proto::RoamInboxRespondReq::default()
+                                            },
+                                        ) {
+                                            Ok(item) => app.push_chat_line(&format!(
+                                                "[roam] inbox {} status={}",
+                                                item.request_id, item.status
+                                            )),
+                                            Err(e) => {
+                                                app.push_chat_line(&format!("[roam] error: {e}"))
+                                            }
+                                        }
                                     }
-                                } else {
-                                    app.push_chat_line("[roam] usage: /inbox approve|decline <id>");
+                                    Err(msg) => app.push_chat_line(msg),
                                 }
                             }
                             _ => match b.roam_inbox_list() {
@@ -8271,6 +8281,27 @@ fn parse_roam_place_move_args(rest: &str) -> Option<(String, String, bool)> {
     Some((pid.to_owned(), target.to_owned(), dry_run))
 }
 
+fn parse_roam_inbox_respond_args(
+    rest: &str,
+) -> Result<(String, Option<srx_proto::RoamRole>, Option<String>), &'static str> {
+    let mut parts = rest.split_whitespace();
+    let Some(rid) = parts.next() else {
+        return Err("[roam] usage: /inbox approve|decline <id> [viewer|participant|editor|admin] [receipt_id]");
+    };
+    let granted_role = match parts.next() {
+        Some(role_str) => match role_str.to_ascii_lowercase().as_str() {
+            "viewer" => Some(srx_proto::RoamRole::Viewer),
+            "participant" => Some(srx_proto::RoamRole::Participant),
+            "editor" => Some(srx_proto::RoamRole::Editor),
+            "admin" => Some(srx_proto::RoamRole::Admin),
+            _ => return Err("[roam] invalid role (viewer|participant|editor|admin)"),
+        },
+        None => None,
+    };
+    let receipt = parts.next().map(str::to_owned);
+    Ok((rid.to_owned(), granted_role, receipt))
+}
+
 fn parse_roam_place_prefix(rest: &str) -> (Option<String>, String) {
     let tokens: Vec<&str> = rest.split_whitespace().collect();
     match tokens.first().copied() {
@@ -9414,5 +9445,20 @@ mod sublime_runtime_tests {
             parse_roam_place_prefix("release notes"),
             (None, "release notes".to_owned())
         );
+
+        assert_eq!(
+            parse_roam_inbox_respond_args("req-1"),
+            Ok(("req-1".to_owned(), None, None))
+        );
+        assert_eq!(
+            parse_roam_inbox_respond_args("req-1 admin rcpt-1"),
+            Ok((
+                "req-1".to_owned(),
+                Some(srx_proto::RoamRole::Admin),
+                Some("rcpt-1".to_owned())
+            ))
+        );
+        assert!(parse_roam_inbox_respond_args("req-1 bogus").is_err());
+        assert!(parse_roam_inbox_respond_args("").is_err());
     }
 }

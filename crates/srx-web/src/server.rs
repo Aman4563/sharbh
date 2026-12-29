@@ -8058,15 +8058,34 @@ fn dispatch(
                             .get("decision")
                             .map(String::as_str)
                             .unwrap_or("declined");
+                        let granted_role = form
+                            .get("granted_role")
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .and_then(|s| match s.as_str() {
+                                "viewer" => Some(srx_proto::RoamRole::Viewer),
+                                "participant" => Some(srx_proto::RoamRole::Participant),
+                                "editor" => Some(srx_proto::RoamRole::Editor),
+                                "admin" => Some(srx_proto::RoamRole::Admin),
+                                _ => None,
+                            });
+                        let approval_receipt_id = form
+                            .get("approval_receipt_id")
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        let response_text = form
+                            .get("response_text")
+                            .map(|s| s.trim().to_owned())
+                            .unwrap_or_default();
                         crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInboxItemDto>(
                             sd,
                             srx_proto::CMD_ROAM_INBOX_RESPOND,
                             Some(&srx_proto::RoamInboxRespondReq {
                                 request_id: request_id.clone(),
                                 decision: decision.to_owned(),
-                                response_text: String::new(),
-                                granted_role: None,
-                                approval_receipt_id: None,
+                                response_text,
+                                granted_role,
+                                approval_receipt_id,
                                 is_tv_kiosk: false,
                                 ..srx_proto::RoamInboxRespondReq::default()
                             }),

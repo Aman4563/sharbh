@@ -727,5 +727,67 @@ mod unix_roam_web_e2e {
             "",
         );
         assert_zero_js(&search_scoped, "/search?q=web-marker&place=global");
+
+        // 9. Elevation inbox enforces approval_receipt_id for Admin and steps/session-info switchers work.
+        let el_create = call(
+            &server,
+            addr,
+            "POST",
+            "/inbox/create",
+            &form_hdr,
+            "title=WebAdminReq&kind=elevation&place_id=global",
+        );
+        assert_eq!(el_create.status, 303);
+        let el_page = call(&server, addr, "GET", "/inbox", &auth_hdr, "");
+        assert_zero_js(&el_page, "/inbox elevation");
+        assert!(el_page.body.contains("name=\"granted_role\""));
+        assert!(el_page.body.contains("name=\"approval_receipt_id\""));
+        let el_id = extract_first_between(&el_page.body, "name=\"request_id\" value=\"", "\"")
+            .unwrap_or_else(|| panic!("missing elevation request_id: {}", el_page.body))
+            .to_owned();
+        let el_deny = call(
+            &server,
+            addr,
+            "POST",
+            "/inbox/respond",
+            &form_hdr,
+            &format!("request_id={el_id}&decision=submitted&granted_role=admin"),
+        );
+        assert!(
+            el_deny.status >= 400,
+            "admin elevation without receipt must fail: {}",
+            el_deny.status
+        );
+        let el_ok = call(
+            &server,
+            addr,
+            "POST",
+            "/inbox/respond",
+            &form_hdr,
+            &format!(
+                "request_id={el_id}&decision=submitted&granted_role=admin&approval_receipt_id=rcpt-web-1"
+            ),
+        );
+        assert_eq!(el_ok.status, 303);
+        assert_eq!(location_header(&el_ok.head), Some("/inbox"));
+
+        let steps_sw = call(&server, addr, "GET", "/steps?session=s-web", &auth_hdr, "");
+        assert_eq!(steps_sw.status, 200);
+        assert_zero_js(&steps_sw, "/steps?session=s-web");
+        assert!(steps_sw.body.contains("action=\"/steps\""));
+        assert!(steps_sw.body.contains("value=\"s-web\""));
+
+        let info_sw = call(
+            &server,
+            addr,
+            "GET",
+            "/session-info?session=s-web",
+            &auth_hdr,
+            "",
+        );
+        assert_eq!(info_sw.status, 200);
+        assert_zero_js(&info_sw, "/session-info?session=s-web");
+        assert!(info_sw.body.contains("action=\"/session-info\""));
+        assert!(info_sw.body.contains("value=\"s-web\""));
     }
 }

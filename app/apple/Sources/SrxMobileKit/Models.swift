@@ -3524,8 +3524,30 @@ public struct RoamPresenceDto: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// Documentation index row returned by `/api/v1/roam/docs`.
+public struct RoamDocSummaryDto: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let description: String
+    public let state: String
+}
+
 /// Documentation response payload from `/api/v1/roam/docs`.
 public struct RoamDocsRespDto: Codable, Equatable, Sendable {
+    public let docs: [RoamDocSummaryDto]
     public let headings: [String]
     public let body: String
+
+    public init(docs: [RoamDocSummaryDto] = [], headings: [String], body: String) {
+        self.docs = docs
+        self.headings = headings
+        self.body = body
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.docs = try c.decodeIfPresent([RoamDocSummaryDto].self, forKey: .docs) ?? []
+        self.headings = try c.decodeIfPresent([String].self, forKey: .headings) ?? []
+        self.body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+    }
 }

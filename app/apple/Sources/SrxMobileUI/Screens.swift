@@ -3508,6 +3508,9 @@ public struct RoamSheetView: View {
             }
             Section("Roam Plugins (\(store.roamPlugins.count))") {
                 HStack(spacing: 8) {
+                    Button("All Docs") {
+                        Task { await store.loadRoamDoc(doc: nil, outline: false) }
+                    }
                     Button("Plugins Guide") {
                         Task { await store.loadRoamDoc(doc: "roam.plugins", outline: false) }
                     }
@@ -3550,10 +3553,18 @@ public struct RoamSheetView: View {
                         HStack {
                             Text(store.roamDocTitle ?? "Docs").font(.caption).bold()
                             Spacer()
-                            Button(store.roamDocOutline ? "Full" : "Outline") {
-                                if let title = store.roamDocTitle {
-                                    Task { await store.loadRoamDoc(doc: title, outline: !store.roamDocOutline) }
+                            if store.roamDocTitle != "index" {
+                                Button(store.roamDocOutline ? "Full" : "Outline") {
+                                    if let title = store.roamDocTitle {
+                                        Task { await store.loadRoamDoc(doc: title, outline: !store.roamDocOutline) }
+                                    }
                                 }
+                                .font(.caption2)
+                            }
+                        }
+                        ForEach(Array(doc.docs.prefix(12))) { entry in
+                            Button("\(entry.id) (\(entry.state)) — \(entry.title)") {
+                                Task { await store.loadRoamDoc(doc: entry.id, outline: false) }
                             }
                             .font(.caption2)
                         }
@@ -3618,6 +3629,28 @@ public struct RoamSheetView: View {
                     set: { val in Task { await store.updateRoamSettings { $0.roamCanvasFollowEnabled = val } } }
                 ))
                 .disabled(store.client.tvKiosk)
+                Toggle("A2A Enabled", isOn: Binding(
+                    get: { store.antigravitySettings.roamA2aEnabled },
+                    set: { val in Task { await store.updateRoamSettings { $0.roamA2aEnabled = val } } }
+                ))
+                .disabled(store.client.tvKiosk)
+                Toggle("Widgets Sandbox Only", isOn: Binding(
+                    get: { store.antigravitySettings.roamWidgetsSandboxOnly },
+                    set: { val in Task { await store.updateRoamSettings { $0.roamWidgetsSandboxOnly = val } } }
+                ))
+                .disabled(store.client.tvKiosk)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("Backup:").font(.caption)
+                        ForEach(["disabled", "local_dir", "relay_encrypted"], id: \.self) { target in
+                            Button(target + (store.antigravitySettings.roamBackupTarget == target ? " *" : "")) {
+                                Task { await store.updateRoamSettings { $0.roamBackupTarget = target } }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(store.client.tvKiosk)
+                        }
+                    }
+                }
             }
             Section("Craft Your Sharbh (12 Steps)") {
                 let step = Int(store.roamOnboarding?.currentStep ?? 0) + 1

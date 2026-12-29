@@ -1897,8 +1897,11 @@ class GatewayClient(
         return postRaw("/api/v1/roam/presence", body)
     }
 
-    fun fetchRoamDocs(doc: String, outline: Boolean = false, section: String? = null): RoamDocsRespDto {
-        val body = JSONObject().put("doc", doc).put("outline", outline)
+    fun fetchRoamDocs(doc: String? = null, outline: Boolean = false, section: String? = null): RoamDocsRespDto {
+        val body = JSONObject().put("outline", outline)
+        if (!doc.isNullOrBlank()) {
+            body.put("doc", doc)
+        }
         if (!section.isNullOrBlank()) {
             body.put("section", section)
         }

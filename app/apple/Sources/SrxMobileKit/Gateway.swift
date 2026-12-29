@@ -2334,8 +2334,11 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     /// Reads plugin documentation outline, section, or body (`POST /api/v1/roam/docs`).
-    public func fetchRoamDocs(doc: String, outline: Bool = false, section: String? = nil) async throws -> RoamDocsRespDto {
-        var body: [String: Any] = ["doc": doc, "outline": outline]
+    public func fetchRoamDocs(doc: String? = nil, outline: Bool = false, section: String? = nil) async throws -> RoamDocsRespDto {
+        var body: [String: Any] = ["outline": outline]
+        if let doc, !doc.isEmpty {
+            body["doc"] = doc
+        }
         if let section, !section.isEmpty {
             body["section"] = section
         }

@@ -526,10 +526,16 @@ pub fn render_roam_inbox_live(items: &[srx_proto::RoamInboxItemDto]) -> String {
     let mut html = String::new();
     for i in items {
         let actions = if i.status == "pending" {
+            let elevation_fields = if i.kind == srx_proto::RoamRequestKind::Elevation {
+                " <label>Role <select name=\"granted_role\"><option value=\"\">Keep</option><option value=\"viewer\">viewer</option><option value=\"participant\">participant</option><option value=\"editor\">editor</option><option value=\"admin\">admin</option></select></label>\
+<label>Receipt <input name=\"approval_receipt_id\" placeholder=\"approval receipt\"></label>"
+            } else {
+                ""
+            };
             format!(
                 " <form method=\"post\" action=\"/inbox/respond\">\
 <input type=\"hidden\" name=\"request_id\" value=\"{id}\">\
-<input type=\"hidden\" name=\"decision\" value=\"submitted\">\
+<input type=\"hidden\" name=\"decision\" value=\"submitted\">{elevation_fields}\
 <button type=\"submit\">Approve</button></form>\
 <form method=\"post\" action=\"/inbox/respond\">\
 <input type=\"hidden\" name=\"request_id\" value=\"{id}\">\
@@ -656,8 +662,10 @@ pub fn render_roam_steps_live(info: &srx_proto::RoamStepsInfoResp) -> String {
     page_shell(
         "Steps",
         &format!(
-            "<h1>Agent Steps Timeline</h1><p>Session: <code>{}</code></p><ol>{items}</ol>",
-            esc(&info.session_id)
+            "<h1>Agent Steps Timeline</h1>\
+<form method=\"get\" action=\"/steps\"><label>Session <input name=\"session\" value=\"{sid}\"></label><button type=\"submit\">Inspect</button></form>\
+<p>Session: <code>{sid}</code></p><ol>{items}</ol>",
+            sid = esc(&info.session_id)
         ),
     )
 }
@@ -667,20 +675,22 @@ pub fn render_roam_session_info_live(info: &srx_proto::RoamStepsInfoResp) -> Str
     page_shell(
         "Session Info",
         &format!(
-            "<h1>Session Info (6 Tabs)</h1><p>Session: <code>{}</code></p>\
+            "<h1>Session Info (6 Tabs)</h1>\
+<form method=\"get\" action=\"/session-info\"><label>Session <input name=\"session\" value=\"{sid}\"></label><button type=\"submit\">Inspect</button></form>\
+<p>Session: <code>{sid}</code></p>\
 <details open><summary>Overview</summary><p>{}</p></details>\
 <details><summary>Trace</summary><p>{}</p></details>\
 <details><summary>Prompt</summary><p>{}</p></details>\
 <details><summary>Context</summary><p>{}</p></details>\
 <details><summary>Data</summary><p>{}</p></details>\
 <details><summary>Tasks</summary><p>{}</p></details>",
-            esc(&info.session_id),
             esc(&info.overview),
             esc(&info.trace_summary),
             esc(&info.prompt_summary),
             esc(&info.context_summary),
             esc(&info.data_summary),
-            esc(&info.tasks_summary)
+            esc(&info.tasks_summary),
+            sid = esc(&info.session_id)
         ),
     )
 }
@@ -1024,5 +1034,32 @@ mod roam_web_tests {
         let docs_guide = render_roam_docs_live(&srx_proto::RoamDocsResp::default(), "roam.plugins");
         assert!(docs_guide.contains("/roam/docs?doc=roam.plugins&amp;outline=1"));
         assert!(docs_guide.contains("/roam/docs?doc=roam.plugins\""));
+
+        let elev = render_roam_inbox_live(&[srx_proto::RoamInboxItemDto {
+            request_id: "r-elev".to_owned(),
+            place_id: "global".to_owned(),
+            session_id: "s-1".to_owned(),
+            kind: srx_proto::RoamRequestKind::Elevation,
+            title: "Elevate?".to_owned(),
+            detail_json: "{}".to_owned(),
+            status: "pending".to_owned(),
+            created_ns: 0,
+            resolved_ns: None,
+        }]);
+        assert!(elev.contains("name=\"granted_role\""));
+        assert!(elev.contains("name=\"approval_receipt_id\""));
+        assert!(!elev.contains("<script"));
+        assert!(!elev.contains("style="));
+
+        let info = srx_proto::RoamStepsInfoResp {
+            session_id: "s-<x>".to_owned(),
+            ..srx_proto::RoamStepsInfoResp::default()
+        };
+        let steps_html = render_roam_steps_live(&info);
+        assert!(steps_html.contains("action=\"/steps\""));
+        assert!(steps_html.contains("value=\"s-&lt;x&gt;\""));
+        let sess_html = render_roam_session_info_live(&info);
+        assert!(sess_html.contains("action=\"/session-info\""));
+        assert!(sess_html.contains("value=\"s-&lt;x&gt;\""));
     }
 }
