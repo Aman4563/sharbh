@@ -680,6 +680,30 @@ fn render_diff_body(
                         }))
                         .child(mode_label),
                 )
+                .child({
+                    let multi_label = match view.shell.ide().multi_diff.layout {
+                        crate::ide::DiffViewLayout::SingleFile => "Single-File",
+                        crate::ide::DiffViewLayout::MultiFile => "Multi-File",
+                    };
+                    div()
+                        .id("insp-diff-multi")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("diff: toggle multi-file");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child(multi_label)
+                })
                 .child(
                     div()
                         .id("insp-diff-add-comment-toggle")
@@ -3296,29 +3320,56 @@ fn render_agents_body(
                             .items_center()
                             .justify_between()
                             .gap_2()
+                            .child(div().text_color(rgba8(chrome.fg_secondary)).child({
+                                let tl_count = view.shell.ide().timeline.entries().len();
+                                if tl_count > 0 {
+                                    format!("History: {snap_count} snap(s) · {tl_count} tl")
+                                } else {
+                                    format!("History: {snap_count} snap(s)")
+                                }
+                            }))
                             .child(
                                 div()
-                                    .text_color(rgba8(chrome.fg_secondary))
-                                    .child(format!("History: {snap_count} snap(s)")),
-                            )
-                            .when(!kiosk, |el| {
-                                el.child(
-                                    div()
-                                        .id("insp-history-snapshot")
-                                        .px_1()
-                                        .rounded(px(chip_r))
-                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                        .text_color(rgba8(chrome.accent_primary))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            let res = this
-                                                .execute_palette_action("history: record snapshot");
-                                            this.apply_action_status(res);
-                                            cx.notify();
-                                        }))
-                                        .child("Snapshot"),
-                                )
-                            }),
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id("insp-history-timeline")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let res =
+                                                    this.execute_palette_action("timeline: refresh");
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Timeline"),
+                                    )
+                                    .when(!kiosk, |el| {
+                                        el.child(
+                                            div()
+                                                .id("insp-history-snapshot")
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(chrome.accent_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let res = this.execute_palette_action(
+                                                        "history: record snapshot",
+                                                    );
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Snapshot"),
+                                        )
+                                    }),
+                            ),
                     )
                     .children(recent_snaps.into_iter().enumerate().map(|(idx, (sid, lbl))| {
                         div()

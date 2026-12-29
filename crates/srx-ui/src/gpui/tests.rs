@@ -11231,3 +11231,107 @@ fn zed_phase33_split_pane_focus_cycling_and_primary_k_arrows() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase33_multi_diff_toggle_file_timeline_and_scm_graph_filter() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p33b-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("main.rs"), "pub fn main() {}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // 1. Multi-file diff toggle switches SingleFile <-> MultiFile and updates selected_files.
+    assert_eq!(
+        view.shell.ide().multi_diff.layout,
+        crate::ide::DiffViewLayout::SingleFile
+    );
+    assert!(view.execute_palette_action("diff: toggle multi-file").is_ok());
+    assert_eq!(
+        view.shell.ide().multi_diff.layout,
+        crate::ide::DiffViewLayout::MultiFile
+    );
+    assert!(view.execute_palette_action("diff: toggle multi-file").is_ok());
+    assert_eq!(
+        view.shell.ide().multi_diff.layout,
+        crate::ide::DiffViewLayout::SingleFile
+    );
+    assert_eq!(view.shell.ide().multi_diff.selected_files, vec!["main.rs"]);
+
+    // 2. Unified file timeline merges zed_delta ops and local history snapshots.
+    let _ = view.zed_delta.record_edit_op(
+        crate::zed_delta::UiDeltaAuthor::Human("local-peer".to_owned()),
+        "main.rs",
+        1,
+        1,
+        0,
+        "Initial tweak",
+        false,
+    );
+    assert!(view.execute_palette_action("timeline: refresh").is_ok());
+    let entries = view.shell.ide().timeline.entries();
+    assert!(entries.len() >= 2);
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.source == crate::ide::TimelineSource::GitCommit)
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.source == crate::ide::TimelineSource::LocalHistory)
+    );
+
+    // 3. SCM commit graph filtering via editor_line_buf and clearing when empty.
+    view.shell.ide_mut().scm_graph.set_commits(vec![
+        crate::ide::ScmGraphCommit {
+            oid: "aaa111".to_owned(),
+            parents: vec!["bbb222".to_owned()],
+            refs: vec!["HEAD".to_owned()],
+            author: "Alice".to_owned(),
+            short_message: "feat: add parser".to_owned(),
+            lane: 0,
+        },
+        crate::ide::ScmGraphCommit {
+            oid: "bbb222".to_owned(),
+            parents: Vec::new(),
+            refs: vec!["main".to_owned()],
+            author: "Bob".to_owned(),
+            short_message: "fix: clippy".to_owned(),
+            lane: 0,
+        },
+    ]);
+    view.editor_line_buf = "parser".to_owned();
+    assert!(view.execute_palette_action("scm: filter graph").is_ok());
+    assert_eq!(view.shell.ide().scm_graph.visible_commits().len(), 1);
+    view.editor_line_buf.clear();
+    assert!(view.execute_palette_action("scm: filter graph").is_ok());
+    assert_eq!(view.shell.ide().scm_graph.visible_commits().len(), 2);
+
+    // 4. All three are read-only view/filter operations safe on TV kiosk.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("main.rs").is_ok());
+    assert!(kiosk.execute_palette_action("diff: toggle multi-file").is_ok());
+    assert!(kiosk.execute_palette_action("timeline: refresh").is_ok());
+    assert!(kiosk.execute_palette_action("scm: filter graph").is_ok());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

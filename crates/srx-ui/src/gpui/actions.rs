@@ -175,6 +175,9 @@ impl SharbhDesktopView {
             ("Git: Revert Hunk at Cursor", "Git", "history"),
             ("History: Record Local Snapshot", "History", "history"),
             ("History: Restore Previous Snapshot", "History", "history"),
+            ("Diff: Toggle Multi-File Review", "Diff", "layers"),
+            ("Timeline: Refresh File Timeline", "History", "history"),
+            ("SCM: Filter Commit Graph", "Git", "git-branch"),
             ("LSP: Start Language Server", "LSP", "cpu"),
             ("LSP: Hover", "K", "eye"),
             ("LSP: Go to Definition", "F12", "arrow-right"),
@@ -802,6 +805,18 @@ impl SharbhDesktopView {
             }
             "History: Restore Previous Snapshot" => {
                 let res = self.execute_palette_action("history: restore latest");
+                self.apply_action_status(res);
+            }
+            "Diff: Toggle Multi-File Review" => {
+                let res = self.execute_palette_action("diff: toggle multi-file");
+                self.apply_action_status(res);
+            }
+            "Timeline: Refresh File Timeline" => {
+                let res = self.execute_palette_action("timeline: refresh");
+                self.apply_action_status(res);
+            }
+            "SCM: Filter Commit Graph" => {
+                let res = self.execute_palette_action("scm: filter graph");
                 self.apply_action_status(res);
             }
             "LSP: Start Language Server" => {
@@ -4747,6 +4762,16 @@ impl SharbhDesktopView {
                     })?;
                 self.restore_local_history_snapshot(target_id)?;
             }
+            "diff: toggle multi-file" => {
+                let _ = self.toggle_multi_file_diff_layout();
+            }
+            "timeline: refresh" => {
+                let _ = self.refresh_active_file_timeline()?;
+            }
+            "scm: filter graph" => {
+                let q = self.editor_line_buf.trim().to_owned();
+                let _ = self.filter_scm_commit_graph(&q);
+            }
             "lsp: start server" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -7212,6 +7237,102 @@ impl SharbhDesktopView {
             .start_debug_config(Some(label), self.shell.is_kiosk_tv())?;
         self.launch_zed_debugger_in_terminal(&started);
         Ok(())
+    }
+
+    /// Toggles `MultiDiffToggle` between `SingleFile` and `MultiFile` and updates selected files.
+    pub fn toggle_multi_file_diff_layout(&mut self) -> crate::ide::DiffViewLayout {
+        let next = self.shell.ide_mut().multi_diff.toggle();
+        let selected: Vec<String> = match next {
+            crate::ide::DiffViewLayout::MultiFile => {
+                let mut seen = Vec::new();
+                for h in &self.shell.diff_review.hunks {
+                    if !seen.contains(&h.path) {
+                        seen.push(h.path.clone());
+                    }
+                }
+                seen
+            }
+            crate::ide::DiffViewLayout::SingleFile => self
+                .workspace
+                .active_doc
+                .as_ref()
+                .map(|d| vec![d.rel_path.clone()])
+                .or_else(|| {
+                    self.shell
+                        .diff_review
+                        .hunks
+                        .first()
+                        .map(|h| vec![h.path.clone()])
+                })
+                .unwrap_or_default(),
+        };
+        let count = selected.len();
+        self.shell.ide_mut().multi_diff.selected_files = selected;
+        self.status_message = match next {
+            crate::ide::DiffViewLayout::MultiFile => {
+                format!("Diff layout: Multi-File ({count} file(s)).")
+            }
+            crate::ide::DiffViewLayout::SingleFile => "Diff layout: Single-File.".to_owned(),
+        };
+        next
+    }
+
+    /// Rebuilds the active document's unified timeline from `zed_delta` ops and local history.
+    pub fn refresh_active_file_timeline(&mut self) -> Result<usize, SurfaceError> {
+        let Some(rel_path) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let git_entries: Vec<crate::ide::TimelineEntry> = self
+            .zed_delta
+            .ops()
+            .iter()
+            .rev()
+            .filter(|op| op.file_path == rel_path)
+            .map(|op| crate::ide::TimelineEntry {
+                id: format!("delta:{}", op.op_id),
+                source: crate::ide::TimelineSource::GitCommit,
+                label: format!("{} ({})", op.summary, op.change_id_hex),
+                content: format!(
+                    "{}:{}-{} {}",
+                    op.file_path, op.line_start, op.line_end, op.summary
+                ),
+            })
+            .collect();
+        let local_history = self
+            .shell
+            .ide()
+            .buffers
+            .get(&rel_path)
+            .map(|b| b.local_history.clone())
+            .unwrap_or_default();
+        self.shell
+            .ide_mut()
+            .timeline
+            .rebuild(git_entries, &local_history);
+        let count = self.shell.ide().timeline.entries().len();
+        self.status_message =
+            format!("File timeline refreshed: {count} entry(s) for {rel_path}.");
+        Ok(count)
+    }
+
+    /// Filters the SCM commit graph by `query` (OID, message, author, or ref).
+    pub fn filter_scm_commit_graph(&mut self, query: &str) -> usize {
+        self.shell.ide_mut().scm_graph.set_filter(query);
+        let vis = self.shell.ide().scm_graph.visible_commits().len();
+        let trimmed = query.trim();
+        self.status_message = if trimmed.is_empty() {
+            format!("SCM graph filter cleared ({vis} commit(s)).")
+        } else {
+            format!("SCM graph filter '{trimmed}': {vis} commit(s).")
+        };
+        vis
     }
 
     /// Cycles focus across split panes and syncs `active_doc` to the pane's active tab (read-only).
