@@ -93,17 +93,23 @@ impl DaemonRuntime {
         &self,
         req: &RoamPlaceDto,
     ) -> Result<RoamPlaceDto, DaemonError> {
-        if req.place_id.trim().is_empty() || req.title.trim().is_empty() {
+        let place_id = req.place_id.trim();
+        let parent_id = req
+            .parent_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if place_id.is_empty() || req.title.trim().is_empty() {
             return Err(DaemonError::BadRequest(
                 "place_id and title must be non-empty".to_owned(),
             ));
         }
-        if req.place_id == "global" && req.parent_id.is_some() {
+        if place_id == "global" && parent_id.is_some() {
             return Err(DaemonError::BadRequest(
                 "global root place cannot have a parent".to_owned(),
             ));
         }
-        if req.parent_id.as_deref() == Some(req.place_id.as_str()) {
+        if parent_id == Some(place_id) {
             return Err(DaemonError::BadRequest(
                 "place cannot be its own parent".to_owned(),
             ));
@@ -111,6 +117,8 @@ impl DaemonRuntime {
         let ts = now_ns();
         self.ensure_global_roam_place(ts)?;
         let mut stored = req.clone();
+        stored.place_id = place_id.to_owned();
+        stored.parent_id = parent_id.map(str::to_owned);
         let (clean_title, _) = scrub_roam_text(&stored.title);
         stored.title = clean_title;
         stored.updated_ns = ts;
@@ -128,7 +136,9 @@ impl DaemonRuntime {
         &self,
         req: &RoamThingDto,
     ) -> Result<RoamThingDto, DaemonError> {
-        if req.thing_id.trim().is_empty() || req.place_id.trim().is_empty() {
+        let thing_id = req.thing_id.trim();
+        let place_id = req.place_id.trim();
+        if thing_id.is_empty() || place_id.is_empty() {
             return Err(DaemonError::BadRequest(
                 "thing_id and place_id must be non-empty".to_owned(),
             ));
@@ -138,8 +148,16 @@ impl DaemonRuntime {
                 "thing title must be non-empty".to_owned(),
             ));
         }
+        if req.payload_json.len() > srx_proto::MAX_ROAM_INLINE_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "thing payload_json exceeds {} bytes",
+                srx_proto::MAX_ROAM_INLINE_BYTES
+            )));
+        }
         let ts = now_ns();
         let mut stored = req.clone();
+        stored.thing_id = thing_id.to_owned();
+        stored.place_id = place_id.to_owned();
         let (clean_title, _) = scrub_roam_text(&stored.title);
         let (clean_payload, _) = scrub_roam_text(&stored.payload_json);
         stored.title = clean_title;
@@ -188,6 +206,17 @@ impl DaemonRuntime {
             );
             return Ok(resp);
         }
+        let place_id = req.place_id.trim();
+        let principal_id = req.principal_id.trim();
+        if place_id.is_empty() || principal_id.is_empty() {
+            return Err(DaemonError::BadRequest(
+                "place_id and principal_id must be non-empty".to_owned(),
+            ));
+        }
+        let principal_kind = {
+            let k = req.principal_kind.trim();
+            if k.is_empty() { "person" } else { k }
+        };
         let has_receipt = req
             .approval_receipt_id
             .as_deref()
@@ -195,26 +224,20 @@ impl DaemonRuntime {
         check_roam_elevation(req.role, has_receipt, req.is_tv_kiosk)
             .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         self.lock_roam_kernel()?
-            .set_roam_place_role(
-                &req.place_id,
-                &req.principal_id,
-                &req.principal_kind,
-                req.role,
-                ts,
-            )
+            .set_roam_place_role(place_id, principal_id, principal_kind, req.role, ts)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         self.publish_daemon_event(
             "roam.role",
             serde_json::json!({
-                "place_id": req.place_id,
-                "principal_id": req.principal_id,
+                "place_id": place_id,
+                "principal_id": principal_id,
                 "role": req.role as u8,
             })
             .to_string(),
         );
         Ok(RoamRoleSetResp {
-            place_id: req.place_id.clone(),
-            principal_id: req.principal_id.clone(),
+            place_id: place_id.to_owned(),
+            principal_id: principal_id.to_owned(),
             role: req.role,
             accepted: true,
         })
@@ -229,9 +252,20 @@ impl DaemonRuntime {
                 "TV kiosk read-only surface cannot create invites".to_owned(),
             ));
         }
+        let scope_place_id = req.scope_place_id.trim();
+        if scope_place_id.is_empty() {
+            return Err(DaemonError::BadRequest(
+                "invite scope_place_id must be non-empty".to_owned(),
+            ));
+        }
         if req.role == RoamRole::Admin {
             return Err(DaemonError::BadRequest(
                 "Invite links cannot grant Admin directly".to_owned(),
+            ));
+        }
+        if req.role == RoamRole::None {
+            return Err(DaemonError::BadRequest(
+                "Invite links must grant Viewer, Participant, or Editor".to_owned(),
             ));
         }
         let ttl_secs = req.ttl_secs.clamp(60, 90 * 24 * 3600);
@@ -239,7 +273,7 @@ impl DaemonRuntime {
         let inv = RoamInviteDto {
             invite_id: format!("inv-{}", Uuid::now_v7().simple()),
             slug: format!("r-{}", &Uuid::now_v7().simple().to_string()[..12]),
-            scope_place_id: req.scope_place_id.clone(),
+            scope_place_id: scope_place_id.to_owned(),
             scope_thing_id: req.scope_thing_id.clone(),
             role: req.role,
             max_uses: req.max_uses,
@@ -266,15 +300,21 @@ impl DaemonRuntime {
                 "TV kiosk read-only surface cannot revoke invites".to_owned(),
             ));
         }
+        let invite_id = req.invite_id.trim();
+        if invite_id.is_empty() {
+            return Err(DaemonError::BadRequest(
+                "invite_id must be non-empty".to_owned(),
+            ));
+        }
         let ts = now_ns();
         let revoked = self
             .lock_roam_kernel()?
-            .revoke_roam_invite(&req.invite_id, ts)
+            .revoke_roam_invite(invite_id, ts)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         if revoked {
             self.publish_daemon_event(
                 "roam.invite",
-                serde_json::json!({ "invite_id": req.invite_id, "action": "revoke" }).to_string(),
+                serde_json::json!({ "invite_id": invite_id, "action": "revoke" }).to_string(),
             );
         }
         Ok(revoked)
@@ -2718,6 +2758,109 @@ mod roam_daemon_tests {
             ..RoamOnboardingDto::default()
         })?;
         assert_eq!(onb.completed_mask, 0x0FFF);
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn place_thing_role_and_invite_handlers_validate_ids_bounds_and_roles()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("roam-wave27-validation")?;
+
+        assert!(
+            rt.handle_roam_place_upsert(&RoamPlaceDto {
+                place_id: " global ".to_owned(),
+                parent_id: Some("other".to_owned()),
+                kind: RoamPlaceKind::Global,
+                title: "Global".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: false,
+                archived: false,
+                updated_ns: 0,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_place_upsert(&RoamPlaceDto {
+                place_id: " p-1 ".to_owned(),
+                parent_id: Some("p-1".to_owned()),
+                kind: RoamPlaceKind::Project,
+                title: "Self".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: false,
+                archived: false,
+                updated_ns: 0,
+            })
+            .is_err()
+        );
+
+        assert!(
+            rt.handle_roam_thing_upsert(&RoamThingDto {
+                thing_id: "t-big".to_owned(),
+                place_id: "global".to_owned(),
+                kind: srx_proto::RoamThingKind::Document,
+                inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                title: "Big".to_owned(),
+                payload_json: "x".repeat(srx_proto::MAX_ROAM_INLINE_BYTES + 1),
+                updated_ns: 0,
+            })
+            .is_err()
+        );
+
+        assert!(
+            rt.handle_roam_role_set(&RoamRoleSetReq {
+                place_id: "  ".to_owned(),
+                principal_id: "alice".to_owned(),
+                principal_kind: "person".to_owned(),
+                role: RoamRole::Participant,
+                ..RoamRoleSetReq::default()
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_role_set(&RoamRoleSetReq {
+                place_id: "global".to_owned(),
+                principal_id: " ".to_owned(),
+                principal_kind: "person".to_owned(),
+                role: RoamRole::Participant,
+                ..RoamRoleSetReq::default()
+            })
+            .is_err()
+        );
+
+        assert!(
+            rt.handle_roam_invite_create(&RoamInviteCreateReq {
+                scope_place_id: "  ".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::Participant,
+                max_uses: 1,
+                ttl_secs: 3600,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_invite_create(&RoamInviteCreateReq {
+                scope_place_id: "global".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::None,
+                max_uses: 1,
+                ttl_secs: 3600,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+
+        assert!(
+            rt.handle_roam_invite_revoke(&RoamInviteRevokeReq {
+                invite_id: "  ".to_owned(),
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

@@ -7888,7 +7888,11 @@ fn dispatch(
                     None,
                 )
                 .ok()
-                .and_then(|list| list.invites.into_iter().find(|i| i.slug == slug))
+                .and_then(|list| {
+                    list.invites
+                        .into_iter()
+                        .find(|i| i.slug == slug && (i.expires_ns <= 0 || now_ns <= i.expires_ns))
+                })
             });
             HttpResponse {
                 status: if found.is_some() { 200 } else { 404 },

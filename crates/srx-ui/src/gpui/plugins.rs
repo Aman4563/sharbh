@@ -980,6 +980,7 @@ pub fn render_live_daemon_plugins_section(
                                                             this.roam.active_doc_id =
                                                                 Some(doc_name);
                                                             this.roam.active_doc_outline = false;
+                                                            this.roam.active_doc_section = None;
                                                             this.roam.active_doc_resp = Some(resp);
                                                         }
                                                         Err(e) => {
@@ -996,8 +997,12 @@ pub fn render_live_daemon_plugins_section(
                                 .when(
                                     !kiosk
                                         && !p.required
-                                        && p.verdict != srx_proto::RoamPluginVerdict::Refused
-                                        && p.verdict != srx_proto::RoamPluginVerdict::Shadowed,
+                                        && !matches!(
+                                            p.verdict,
+                                            srx_proto::RoamPluginVerdict::Refused
+                                                | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                                                | srx_proto::RoamPluginVerdict::Shadowed
+                                        ),
                                     |el| {
                                         el.child(
                                             div()
@@ -1143,6 +1148,7 @@ pub fn render_live_daemon_plugins_section(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.roam.active_doc_id = None;
+                                        this.roam.active_doc_outline = false;
                                         this.roam.active_doc_section = None;
                                         this.roam.active_doc_resp = None;
                                         cx.notify();
