@@ -220,3 +220,68 @@ fn subsetter_keeps_composite_component_and_hinting_tables() -> Result<(), String
     assert!(glen(usize::from(a_gid))? > 0 && glen(usize::from(comp_gid))? > 0);
     Ok(())
 }
+
+#[test]
+fn foundry_mono_emits_gsub_coding_ligatures_and_sans_has_box_drawing() -> Result<(), String> {
+    assert!(srx_font::FOUNDRY_SANS_LATIN_REGULAR_RANGE.contains("U+2500-259F"));
+
+    let glyphs: Vec<_> = std::iter::once(latin::build_notdef(FontWeight::Regular))
+        .chain(
+            latin::build_latin_and_symbols(
+                FontWeight::Regular,
+                srx_font::FontStyle::Upright,
+                srx_font::GlyphMetricMode::Mono,
+            )
+            .into_iter()
+            .filter(|g| {
+                g.codepoints
+                    .iter()
+                    .any(|&cp| cp == b'-' as u32 || cp == b'>' as u32)
+            }),
+        )
+        .collect();
+    let meta = FontMetadata {
+        family: "Go Mono Test".to_owned(),
+        subfamily: "Regular".to_owned(),
+        full_name: "Go Mono Test Regular".to_owned(),
+        postscript_name: "GoMonoTest-Regular".to_owned(),
+        unique_id: "1;TEST;GoMonoTest-Regular".to_owned(),
+        version_str: "Version 1.0".to_owned(),
+        weight_class: 400,
+        is_italic: false,
+        is_fixed_pitch: true,
+        panose_proportion: 9,
+        copyright: "Copyright Test".to_owned(),
+        manufacturer: "Test".to_owned(),
+        designer: "Test".to_owned(),
+        description: "Test".to_owned(),
+        vendor_url: "https://example.com".to_owned(),
+        license_desc: "BSD-3-Clause".to_owned(),
+        license_url: "https://opensource.org/licenses/BSD-3-Clause".to_owned(),
+    };
+    let base = build_ttf(&meta, &glyphs, &[], &[])?;
+    let ligs = srx_font::ligatures::build_coding_ligatures(
+        FontWeight::Regular,
+        srx_font::FontStyle::Upright,
+    );
+    let (_bytes, audit) = srx_font::subset_and_patch_foundry_ttf_with_ligatures(
+        &base,
+        Vec::new(),
+        ligs,
+        FoundryPatchOpts {
+            keep_codepoints: None,
+            new_family: "Sharbh Mono Nerd Font",
+            subfamily: "Regular",
+            weight_override: None,
+            force_fixed_pitch: Some(false),
+            mono_cell: true,
+            icon_mode: IconWidthMode::Normal,
+            include_gsub: false,
+        },
+    )?;
+    assert!(audit.has_gsub, "Go Mono must emit GSUB table");
+    assert!(audit.gsub_lookup_count >= 1);
+    assert!(audit.gsub_features.iter().any(|f| f == "calt"));
+    assert!(audit.gsub_features.iter().any(|f| f == "liga"));
+    Ok(())
+}

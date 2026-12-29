@@ -1704,6 +1704,7 @@ fn build_web_subset_inner(
                     push_base_or_mark(g, &mut glyphs, &mut cp_to_gid, &mut gdef_classes);
                 }
             }
+            let deva_start_gid = glyphs.len();
             let deva_glyphs = if is_medium {
                 crate::devanagari::build_devanagari_interpolated(
                     1.0 / 3.0,
@@ -1970,6 +1971,40 @@ fn build_web_subset_inner(
                 x: DEVA_REPHA_MKMK_MARK2.0,
                 y: DEVA_REPHA_MKMK_MARK2.1,
             });
+            if !include_latin_greek_euro {
+                const DEVA_FOUNDRY_SCALE: f64 = 1.10;
+                let scale_i16 =
+                    |v: i16| -> i16 { (f64::from(v) * DEVA_FOUNDRY_SCALE).round() as i16 };
+                for g in glyphs.iter_mut().skip(deva_start_gid) {
+                    g.outline.scale_and_translate(
+                        DEVA_FOUNDRY_SCALE,
+                        DEVA_FOUNDRY_SCALE,
+                        0.0,
+                        0.0,
+                    );
+                    if g.advance > 0 {
+                        g.advance = (f64::from(g.advance) * DEVA_FOUNDRY_SCALE).round() as u16;
+                    }
+                }
+                for m in &mut mark_anchors {
+                    m.x = scale_i16(m.x);
+                    m.y = scale_i16(m.y);
+                }
+                for b in &mut base_anchors {
+                    for (x, y) in b.anchors.iter_mut().flatten() {
+                        *x = scale_i16(*x);
+                        *y = scale_i16(*y);
+                    }
+                }
+                for m in &mut mkmk_mark1 {
+                    m.x = scale_i16(m.x);
+                    m.y = scale_i16(m.y);
+                }
+                for m in &mut mkmk_mark2 {
+                    m.x = scale_i16(m.x);
+                    m.y = scale_i16(m.y);
+                }
+            }
         }
         WebSubsetSlice::Symbols => {
             for g in build_nerd_font_glyphs(variant.weight, variant.icon_mode) {

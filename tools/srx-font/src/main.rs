@@ -265,16 +265,19 @@ fn print_usage() {
     );
     println!("  inspect <path.ttf>                            Print SFNT audit report");
     println!(
-        "  install [--dir <path>] [--foundry-dir <dir>]  Build and install all 14 TTFs locally"
+        "  install [--dir <path>] [--foundry-dir <dir>] [--procedural]"
+    );
+    println!(
+        "                                                Install 14 TTFs locally (defaults to pinned foundry)"
     );
     println!(
         "  specimen [--out <path.html> | --out-dir <dir>]\n                                                Generate offline HTML specimen page"
     );
     println!(
-        "  web-subset [--out-dir <dir>] [--foundry-dir <dir>]"
+        "  web-subset [--out-dir <dir>] [--foundry-dir <dir>] [--procedural]"
     );
     println!(
-        "                                                Build 23 compact SFNT webfont slices + web-manifest.toml"
+        "                                                Build 23 SFNT webfont slices (defaults to pinned foundry)"
     );
     println!(
         "  icons check                                   Validate all 734 Trinity, UI, File, and Nerd v3 IR icons"
@@ -302,6 +305,11 @@ fn find_arg_value(args: &[String], flag: &str) -> Result<Option<String>, String>
         i += 1;
     }
     Ok(None)
+}
+
+fn is_procedural_requested(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--procedural")
+        || env::var("SRX_FONT_PROCEDURAL").ok().as_deref() == Some("1")
 }
 
 fn resolve_foundry_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
@@ -387,8 +395,9 @@ fn run() -> Result<(), String> {
                 Some(custom) => PathBuf::from(custom),
                 None => default_user_font_dir()?,
             };
+            let procedural = is_procedural_requested(rest);
             let foundry_dir = resolve_foundry_dir(rest)?;
-            cmd_install(&dir, foundry_dir.as_deref())
+            cmd_install(&dir, foundry_dir.as_deref(), procedural)
         }
         "specimen" => {
             let out_path = if let Some(explicit) = find_arg_value(rest, "--out")? {
@@ -404,8 +413,9 @@ fn run() -> Result<(), String> {
             let out_dir = PathBuf::from(
                 find_arg_value(rest, "--out-dir")?.unwrap_or_else(|| "dist/web-fonts".to_owned()),
             );
+            let procedural = is_procedural_requested(rest);
             let foundry_dir = resolve_foundry_dir(rest)?;
-            cmd_web_subset(&out_dir, foundry_dir.as_deref())
+            cmd_web_subset(&out_dir, foundry_dir.as_deref(), procedural)
         }
         "icons" => cmd_icons(rest),
         other => {
@@ -423,12 +433,26 @@ fn cmd_fetch_foundry(out_dir: &Path) -> Result<(), String> {
     fetch_foundry_assets(out_dir)
 }
 
-fn cmd_web_subset(out_dir: &Path, foundry_dir: Option<&Path>) -> Result<(), String> {
+fn cmd_web_subset(
+    out_dir: &Path,
+    foundry_dir: Option<&Path>,
+    procedural: bool,
+) -> Result<(), String> {
     fs::create_dir_all(out_dir).map_err(|e| format!("Cannot create {}: {e}", out_dir.display()))?;
-    let (subsets, spdx) = if let Some(dir) = foundry_dir {
-        (build_all_web_subsets_with_foundry(dir)?, FOUNDRY_SPDX)
-    } else {
+    let (subsets, spdx) = if procedural {
         (build_all_web_subsets()?, "Apache-2.0")
+    } else {
+        let dir = foundry_dir.map_or_else(
+            || {
+                out_dir
+                    .parent()
+                    .unwrap_or_else(|| Path::new("target"))
+                    .join("foundry-fonts")
+            },
+            Path::to_path_buf,
+        );
+        fetch_foundry_assets(&dir)?;
+        (build_all_web_subsets_with_foundry(&dir)?, FOUNDRY_SPDX)
     };
     let total_bytes: usize = subsets.iter().map(|s| s.audit.byte_len).sum();
     println!(
@@ -695,16 +719,22 @@ fn cmd_inspect(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_install(target_dir: &Path, foundry_dir: Option<&Path>) -> Result<(), String> {
+fn cmd_install(
+    target_dir: &Path,
+    foundry_dir: Option<&Path>,
+    procedural: bool,
+) -> Result<(), String> {
     let dist_dir = Path::new("dist/fonts");
     fs::create_dir_all(dist_dir)
         .map_err(|e| format!("Cannot create {}: {e}", dist_dir.display()))?;
     fs::create_dir_all(target_dir)
         .map_err(|e| format!("Cannot create {}: {e}", target_dir.display()))?;
-    let (variants, spdx) = if let Some(dir) = foundry_dir {
-        (build_all_variants_with_foundry(dir)?, FOUNDRY_SPDX)
-    } else {
+    let (variants, spdx) = if procedural {
         (build_all_variants()?, "Apache-2.0")
+    } else {
+        let dir = foundry_dir.map_or_else(|| PathBuf::from("target/foundry-fonts"), Path::to_path_buf);
+        fetch_foundry_assets(&dir)?;
+        (build_all_variants_with_foundry(&dir)?, FOUNDRY_SPDX)
     };
     for v in &variants {
         write_regular_nofollow(&dist_dir.join(v.spec.filename), &v.bytes)?;

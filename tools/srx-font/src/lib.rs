@@ -39,10 +39,12 @@ pub use devanagari::{
 };
 pub use file_icons::{FILE_ICON_SPECS, FileIcon, FileIconSpec, total_file_vector_bytes};
 pub use foundry::{
-    FOUNDRY_ASSETS, FOUNDRY_LATIN_UNICODE_RANGE, FOUNDRY_SCRIPTS_UNICODE_RANGE, FOUNDRY_SPDX,
+    FOUNDRY_ASSETS, FOUNDRY_LATIN_UNICODE_RANGE, FOUNDRY_MONO_LATIN_CORE_RANGE,
+    FOUNDRY_MONO_LATIN_REGULAR_RANGE, FOUNDRY_SANS_LATIN_CORE_RANGE,
+    FOUNDRY_SANS_LATIN_REGULAR_RANGE, FOUNDRY_SCRIPTS_UNICODE_RANGE, FOUNDRY_SPDX,
     FoundryAssetSpec, FoundryBundle, FoundryPatchOpts, build_all_variants_with_foundry,
     build_all_web_subsets_with_foundry, fetch_foundry_assets, foundry_latin_codepoints,
-    subset_and_patch_foundry_ttf,
+    subset_and_patch_foundry_ttf, subset_and_patch_foundry_ttf_with_ligatures,
 };
 pub use hinting::{BytecodeStats, HintMetrics, verify_y_only_bytecode};
 pub use icon_preview::render_icon_preview_html;

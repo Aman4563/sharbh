@@ -5,13 +5,15 @@
 
 use crate::devanagari::build_devanagari;
 use crate::latin::{FontStyle, FontWeight, GeneratedGlyph, GlyphMetricMode, build_latin_and_symbols};
+use crate::ligatures::{LigatureSpec, build_coding_ligatures};
+use crate::masters::ligatures::build_mono_coding_ligatures_interpolated;
 use crate::nerd::build_nerd_font_glyphs;
 use crate::outline::{MONO_ADVANCE, UPEM};
 use crate::patch::{encode_patched_cmap, encode_simple_glyph_raw, rewrite_patched_name};
 use crate::scripts::build_extended_scripts;
 use crate::sfnt::{
-    FontAuditReport, assemble_sfnt, parse_cmap_map, parse_sfnt_tables, read_u16, read_u32,
-    table_slice, verify_foundry_ttf,
+    FontAuditReport, GsubLigatureRule, GsubTables, assemble_sfnt, encode_gsub_tables,
+    parse_cmap_map, parse_sfnt_tables, read_u16, read_u32, table_slice, verify_foundry_ttf,
 };
 use crate::sha256::sha256_hex;
 use crate::svg::IconWidthMode;
@@ -31,9 +33,9 @@ const SHORT_LOCA_MAX_BYTES: usize = 131_070;
 /// Combined SPDX expression for patched foundry outputs (Roboto v2.138 + Go Mono + Sharbh).
 pub const FOUNDRY_SPDX: &str = "Apache-2.0 AND BSD-3-Clause";
 
-/// Foundry `unicode-range` for `Sharbh Nerd Font` Regular `Latin` (Roboto + IAST + status marks).
+/// Foundry `unicode-range` for `Sharbh Nerd Font` Regular `Latin` (Roboto + IAST + Box + status).
 pub const FOUNDRY_SANS_LATIN_REGULAR_RANGE: &str =
-    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2610-27F3";
+    "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2500-259F, U+2610-27F3";
 
 /// Foundry `unicode-range` for `Sharbh Nerd Font` non-Regular `Latin` (100% native Roboto).
 pub const FOUNDRY_SANS_LATIN_CORE_RANGE: &str =
@@ -312,7 +314,7 @@ fn sans_latin_core_codepoints() -> BTreeSet<u32> {
 
 fn sans_latin_regular_codepoints() -> BTreeSet<u32> {
     let mut set = sans_latin_core_codepoints();
-    for cp in 0x2610..=0x27F3 {
+    for cp in (0x2500..=0x259F).chain(0x2610..=0x27F3) {
         set.insert(cp);
     }
     set
@@ -415,6 +417,19 @@ fn collect_composite_closure(
 pub fn subset_and_patch_foundry_ttf(
     base_ttf: &[u8],
     fallback_glyphs: Vec<GeneratedGlyph>,
+    opts: FoundryPatchOpts<'_>,
+) -> Result<(Vec<u8>, FontAuditReport), String> {
+    subset_and_patch_foundry_ttf_with_ligatures(base_ttf, fallback_glyphs, Vec::new(), opts)
+}
+
+/// Subsets and patches a foundry TTF while also appending OpenType `GSUB` coding ligatures.
+///
+/// # Errors
+/// Returns an error if SFNT parsing, composite closure, `GSUB` encoding, or verification fails.
+pub fn subset_and_patch_foundry_ttf_with_ligatures(
+    base_ttf: &[u8],
+    fallback_glyphs: Vec<GeneratedGlyph>,
+    coding_ligatures: Vec<LigatureSpec>,
     opts: FoundryPatchOpts<'_>,
 ) -> Result<(Vec<u8>, FontAuditReport), String> {
     let tables = parse_sfnt_tables(base_ttf)?;
@@ -594,6 +609,49 @@ pub fn subset_and_patch_foundry_ttf(
         }
     }
 
+    let mut lig_rules: Vec<GsubLigatureRule> = Vec::new();
+    for mut lig in coding_ligatures {
+        let mut inputs = Vec::with_capacity(lig.sequence.len());
+        let mut ok = true;
+        for ch in lig.sequence.chars() {
+            if let Some(&gid) = new_cmap.get(&(ch as u32)) {
+                inputs.push(gid);
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if !ok || inputs.len() < 2 {
+            continue;
+        }
+        let new_gid = u16::try_from(raw_glyphs.len())
+            .map_err(|_| "Patched foundry ligature glyph count exceeds u16::MAX.".to_owned())?;
+        lig.glyph
+            .outline
+            .scale_and_translate(mono_x_scale, y_scale, 0.0, 0.0);
+        let lig_adv = cell_adv.saturating_mul(u16::try_from(inputs.len()).unwrap_or(2));
+        let b = lig.glyph.outline.bbox();
+        let non_empty = lig.glyph.outline.contours.iter().filter(|c| !c.0.is_empty());
+        let contour_count = non_empty.clone().count();
+        let point_count: usize = non_empty.map(|c| c.0.len()).sum();
+        if contour_count > 0 {
+            head_x_min = head_x_min.min(b.x_min);
+            head_y_min = head_y_min.min(b.y_min);
+            head_x_max = head_x_max.max(b.x_max);
+            head_y_max = head_y_max.max(b.y_max);
+            max_points = max_points.max(u16::try_from(point_count).unwrap_or(u16::MAX));
+            max_contours = max_contours.max(u16::try_from(contour_count).unwrap_or(u16::MAX));
+        }
+        let encoded = encode_simple_glyph_raw(&lig.glyph.outline)?;
+        raw_glyphs.push(encoded);
+        hmtx_entries.push((lig_adv, b.x_min));
+        max_adv = max_adv.max(lig_adv);
+        lig_rules.push(GsubLigatureRule {
+            inputs,
+            output: new_gid,
+        });
+    }
+
     let mut new_glyf = Vec::new();
     let mut loca_offsets = Vec::with_capacity(raw_glyphs.len() + 1);
     for g in &raw_glyphs {
@@ -688,7 +746,19 @@ pub fn subset_and_patch_foundry_ttf(
             out_tables.push((tag, slice.to_vec()));
         }
     }
-    if opts.include_gsub
+    if !lig_rules.is_empty() {
+        let gsub_bytes = encode_gsub_tables(GsubTables {
+            coding: &lig_rules,
+            deva_akhn: &[],
+            deva_rphf: &[],
+            deva_blwf: &[],
+            deva_half: &[],
+            deva_vatu: &[],
+            deva_cjct: &[],
+            deva_pres: &[],
+        })?;
+        out_tables.push((*b"GSUB", gsub_bytes));
+    } else if opts.include_gsub
         && let Ok(slice) = table_slice(base_ttf, &tables, b"GSUB")
     {
         out_tables.push((*b"GSUB", slice.to_vec()));
@@ -785,9 +855,19 @@ pub fn build_all_web_subsets_with_foundry(foundry_dir: &Path) -> Result<Vec<Buil
                 } else {
                     variant.style.subfamily(variant.weight)
                 };
-                let (bytes, audit) = subset_and_patch_foundry_ttf(
+                let ligatures = if !is_sans && variant.include_ligatures {
+                    if spec.weight_override == Some(500) {
+                        build_mono_coding_ligatures_interpolated(1.0 / 3.0, variant.style)?
+                    } else {
+                        build_coding_ligatures(variant.weight, variant.style)
+                    }
+                } else {
+                    Vec::new()
+                };
+                let (bytes, audit) = subset_and_patch_foundry_ttf_with_ligatures(
                     base_ttf,
                     fallback,
+                    ligatures,
                     FoundryPatchOpts {
                         keep_codepoints: Some(keep),
                         new_family: variant.family,
@@ -842,10 +922,16 @@ pub fn build_all_variants_with_foundry(foundry_dir: &Path) -> Result<Vec<BuiltVa
         extras.extend(build_devanagari(spec.weight, spec.style, spec.metric_mode));
         extras.extend(build_nerd_font_glyphs(spec.weight, spec.icon_mode));
 
+        let ligatures = if spec.include_ligatures {
+            build_coding_ligatures(spec.weight, spec.style)
+        } else {
+            Vec::new()
+        };
         let subfamily = spec.style.subfamily(spec.weight);
-        let (bytes, audit) = subset_and_patch_foundry_ttf(
+        let (bytes, audit) = subset_and_patch_foundry_ttf_with_ligatures(
             base_ttf,
             extras,
+            ligatures,
             FoundryPatchOpts {
                 keep_codepoints: None,
                 new_family: spec.family,

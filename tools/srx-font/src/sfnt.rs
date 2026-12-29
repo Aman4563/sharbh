@@ -1477,7 +1477,7 @@ fn encode_chain_context_subst_lookup(
 /// Encodes a spec-compliant OpenType `GSUB` v1.0 table with multi-script Lookup Type 4, 1, and 6
 /// tables: `latn` (`calt`, `liga`) for coding ligatures, `dev2`/`deva` (`akhn`, `blwf`, `cjct`,
 /// `half`, `pres`, `rphf`, `vatu`) for Devanagari shaping, and `DFLT` exposing all active features.
-fn encode_gsub_tables(inputs: GsubTables<'_>) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_gsub_tables(inputs: GsubTables<'_>) -> Result<Vec<u8>, String> {
     let mut lookups: Vec<Vec<u8>> = Vec::with_capacity(9);
     let mut push_opt = |rules: &[GsubLigatureRule]| -> Result<Option<u16>, String> {
         if rules.is_empty() {
