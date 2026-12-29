@@ -101,3 +101,60 @@ fn auth_login_rejects_raw_secret_and_noninteractive_without_secret_stdin() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("must not be empty"));
 }
+
+#[cfg(unix)]
+#[test]
+fn headless_prompt_autostarts_srxd_without_accepted_stub() {
+    struct DaemonCleanup {
+        bin: std::path::PathBuf,
+        dir: std::path::PathBuf,
+    }
+
+    impl Drop for DaemonCleanup {
+        fn drop(&mut self) {
+            let _ = Command::new(&self.bin)
+                .args(["daemon", "stop", "--state-dir"])
+                .arg(&self.dir)
+                .output();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_srx"));
+    let Some(srxd_bin) = bin.parent().map(|d| d.join("srxd")).filter(|p| p.is_file()) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("srx-cli-autostart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    let _cleanup = DaemonCleanup {
+        bin: bin.to_path_buf(),
+        dir: dir.clone(),
+    };
+
+    let out = Command::new(bin)
+        .args(["-p", "/btw status", "--state-dir"])
+        .arg(&dir)
+        .args(["--output-format", "json"])
+        .env("SRX_AIRGAP", "1")
+        .env("SRXD_BIN", &srxd_bin)
+        .output()
+        .unwrap_or_else(|e| panic!("run srx -p autostart: {e}"));
+
+    assert!(
+        out.status.success(),
+        "srx -p failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let val: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("parse json: {e}"));
+    assert_eq!(val["daemon_connected"], true, "{val}");
+    assert_eq!(val["status"], "completed", "{val}");
+    let text = val["assistant_text"].as_str().unwrap_or_default();
+    assert!(!text.is_empty(), "empty assistant_text: {val}");
+    assert!(
+        !text.contains("Accepted prompt"),
+        "unexpected stub output: {text}"
+    );
+}
