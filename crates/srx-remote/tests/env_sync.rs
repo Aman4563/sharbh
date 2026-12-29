@@ -616,10 +616,7 @@ fn cli_env_sync_state_dir_multi_run_add_diff_update_and_remove() {
     let list1 = run(&["env-list", "--state-dir", &dir_str, "--json"]);
     assert_eq!(list1["target_count"].as_u64(), Some(1));
     assert_eq!(list1["targets"][0]["target_id"].as_str(), Some("node-1"));
-    assert_eq!(
-        list1["targets"][0]["keys"],
-        serde_json::json!(["APP_ENV"])
-    );
+    assert_eq!(list1["targets"][0]["keys"], serde_json::json!(["APP_ENV"]));
     assert!(
         !list1.to_string().contains("prod"),
         "env-list leaked raw env value: {list1}"
@@ -666,8 +663,8 @@ fn env_sync_list_and_clear_target_roundtrip() {
         .unwrap_or_else(|e| panic!("policy: {e}"));
     let mut entries = BTreeMap::new();
     entries.insert("APP_ENV".to_owned(), "dev".to_owned());
-    let desired = SshEnvSnapshot::from_entries(entries, &policy)
-        .unwrap_or_else(|e| panic!("desired: {e}"));
+    let desired =
+        SshEnvSnapshot::from_entries(entries, &policy).unwrap_or_else(|e| panic!("desired: {e}"));
     let syncer = TransactionalSshEnvSyncer::new();
     for (id, epoch) in [("alpha", 10), ("beta", 20)] {
         let plan = SshEnvSyncPlan::build(id, &SshEnvSnapshot::empty(), &desired, &policy, epoch)
@@ -701,8 +698,8 @@ fn env_sync_list_and_clear_target_roundtrip() {
         .save_state_dir(&dir)
         .unwrap_or_else(|e| panic!("resave: {e}"));
 
-    let reloaded = TransactionalSshEnvSyncer::load_state_dir(&dir)
-        .unwrap_or_else(|e| panic!("reload: {e}"));
+    let reloaded =
+        TransactionalSshEnvSyncer::load_state_dir(&dir).unwrap_or_else(|e| panic!("reload: {e}"));
     let remaining = reloaded
         .list_targets()
         .unwrap_or_else(|e| panic!("list remaining: {e}"));

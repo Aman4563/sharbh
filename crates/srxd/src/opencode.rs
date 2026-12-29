@@ -4056,7 +4056,10 @@ mod tests {
             assert_eq!(picked.provider, "anthropic");
         }
         let empty_win = mk_empty_win("openai", &oai.account_fp);
-        let pair_empty = [anth.clone(), mk_acct("openai", "work", "healthy", false, 300)];
+        let pair_empty = [
+            anth.clone(),
+            mk_acct("openai", "work", "healthy", false, 300),
+        ];
         let picked_empty = DaemonRuntime::select_active_pool_account(&pair_empty, &[empty_win])
             .unwrap_or_else(|| panic!("expected failover on empty window"));
         assert_eq!(picked_empty.provider, "anthropic");

@@ -241,8 +241,7 @@ pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator:
                 srx_proto::RoamPluginVerdict::Refused
                     | srx_proto::RoamPluginVerdict::RefusedStillRunning
                     | srx_proto::RoamPluginVerdict::Shadowed
-            )
-        {
+            ) {
             let next_val = if p.enabled { "false" } else { "true" };
             let btn_lbl = if p.enabled { "Disable" } else { "Enable" };
             format!(
@@ -787,9 +786,7 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
 pub fn render_roam_invite_landing(slug: &str, invite: Option<&srx_proto::RoamInviteDto>) -> String {
     let body = match invite {
         Some(inv)
-            if inv.revoked_ns.is_none()
-                && inv.max_uses > 0
-                && inv.used_count >= inv.max_uses =>
+            if inv.revoked_ns.is_none() && inv.max_uses > 0 && inv.used_count >= inv.max_uses =>
         {
             format!(
                 "<h1>Invite Exhausted</h1><p>Link <code>/r/{}</code> has reached its maximum uses ({}/{}).</p>",

@@ -739,11 +739,10 @@ impl BlindTlsRelayServer {
         now_ns: i64,
         static_snis: &BTreeSet<String>,
     ) -> Result<PreviewSyncStats, RelayError> {
-        let loaded = load_preview_routes_from_state_dir(state_dir, base_domain, backend_ip, now_ns)?;
-        let static_lower: BTreeSet<String> = static_snis
-            .iter()
-            .map(|s| s.to_ascii_lowercase())
-            .collect();
+        let loaded =
+            load_preview_routes_from_state_dir(state_dir, base_domain, backend_ip, now_ns)?;
+        let static_lower: BTreeSet<String> =
+            static_snis.iter().map(|s| s.to_ascii_lowercase()).collect();
         let mut desired = BTreeMap::new();
         for (sni, target) in loaded {
             is_valid_opaque_preview_sni(&sni, base_domain)?;

@@ -1124,11 +1124,8 @@ async fn ff003_state_dir_loads_active_leases_and_forwards_live_blind_tls()
         Ok::<Vec<u8>, std::io::Error>(buf[..n].to_vec())
     });
 
-    let dir = std::env::temp_dir().join(format!(
-        "srx-relay-ff003-{}-{}",
-        std::process::id(),
-        now_ns
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("srx-relay-ff003-{}-{}", std::process::id(), now_ns));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let state_path = dir.join(PREVIEW_LEASES_STATE_FILE);
@@ -1403,11 +1400,7 @@ async fn ff003_hot_reloader_adds_routes_evicts_revoked_and_preserves_static_rout
 
     let now_ns = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos())
         .unwrap_or(1_700_000_000_000_000_000);
-    let dir = std::env::temp_dir().join(format!(
-        "srx-relay-hot-{}-{}",
-        std::process::id(),
-        now_ns
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-relay-hot-{}-{}", std::process::id(), now_ns));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
 

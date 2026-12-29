@@ -12174,10 +12174,7 @@ fn gpui_sublime_wave5v_cases_json_word_count_and_core_dispatch()
 
 #[test]
 fn zed_phase36_test_explorer_discover_filter_jump_and_run() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-zed-phase36-tests-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-zed-phase36-tests-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(&dir).is_ok());
     let src = "#[test]\nfn test_alpha() {\n    assert_eq!(1, 1);\n}\n\n#[test]\nfn test_beta() {\n    assert_eq!(2, 2);\n}\n";

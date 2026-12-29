@@ -1113,12 +1113,7 @@ mod unix_ui_opencode_tests {
                 .any(|a| a.provider == "openai" && a.handle_label == "w21")
         );
 
-        assert!(view.oc_auth_provider(
-            "logout",
-            "openai".to_owned(),
-            "w21".to_owned(),
-            None,
-        ));
+        assert!(view.oc_auth_provider("logout", "openai".to_owned(), "w21".to_owned(), None,));
         let auth_rm_deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < auth_rm_deadline {
             let _ = view.drain_daemon_worker_responses();

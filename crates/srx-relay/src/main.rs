@@ -389,9 +389,7 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
                 if raw.is_empty()
                     || raw != raw.trim()
                     || raw.starts_with('-')
-                    || path
-                        .components()
-                        .any(|c| matches!(c, Component::ParentDir))
+                    || path.components().any(|c| matches!(c, Component::ParentDir))
                     || raw.chars().any(srx_proto::is_invisible_or_control)
                 {
                     return Err(CliParseError::new("invalid --preview-state-dir path"));
@@ -731,7 +729,9 @@ async fn main() -> ExitCode {
                     {
                         Some(ns) => ns,
                         None => {
-                            eprintln!("error: system clock unavailable or invalid for preview leases");
+                            eprintln!(
+                                "error: system clock unavailable or invalid for preview leases"
+                            );
                             return ExitCode::FAILURE;
                         }
                     };

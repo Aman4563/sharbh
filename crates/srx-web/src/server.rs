@@ -11788,8 +11788,7 @@ fn dispatch(
                                 "form",
                                 "OK",
                             );
-                            let short: String =
-                                resp.revoked_node_id_hex.chars().take(12).collect();
+                            let short: String = resp.revoked_node_id_hex.chars().take(12).collect();
                             (
                                 "alert-ok",
                                 sanitize_web_error_message(&format!(
@@ -12011,8 +12010,7 @@ fn dispatch(
                                 "form",
                                 "OK",
                             );
-                            let short: String =
-                                resp.attestation_id_hex.chars().take(12).collect();
+                            let short: String = resp.attestation_id_hex.chars().take(12).collect();
                             (
                                 "alert-ok",
                                 sanitize_web_error_message(&format!(

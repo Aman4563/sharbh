@@ -161,9 +161,7 @@ pub fn is_review_protected_path(rel_path: &str) -> bool {
         "srx-sys",
         "srx-web",
     ];
-    segments.len() >= 2
-        && segments[0] == "crates"
-        && REVIEW_PROTECTED_CRATES.contains(&segments[1])
+    segments.len() >= 2 && segments[0] == "crates" && REVIEW_PROTECTED_CRATES.contains(&segments[1])
 }
 
 /// Returns `true` when `rel_path` is a safe relative path confined inside a File Graph vault.

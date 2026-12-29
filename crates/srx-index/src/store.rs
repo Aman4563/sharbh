@@ -1948,18 +1948,15 @@ mod hardening_tests {
 
     #[test]
     fn reverse_protected_reachability_queries_persisted_scip_graph() {
-        let dir = std::env::temp_dir().join(format!(
-            "srx-index-rev-reach-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("srx-index-rev-reach-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(std::fs::create_dir_all(&dir).is_ok());
         let db = dir.join("srx-index.db");
         let embedder: Arc<dyn EmbeddingProvider> =
             Arc::new(crate::embed::OfflineEmbedder::unavailable());
 
-        let idx = SqliteSearchIndex::open(&db, embedder)
-            .unwrap_or_else(|e| panic!("open: {e}"));
+        let idx = SqliteSearchIndex::open(&db, embedder).unwrap_or_else(|e| panic!("open: {e}"));
         let leaf_doc = crate::scip::extract_scip_document(
             "crates/srx-lint/src/helper.rs",
             "pub fn parse_flag() -> bool { true }\n",

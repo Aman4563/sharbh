@@ -83,9 +83,7 @@ pub fn can_evidence_auto_clear(
     match obligation_kind {
         ObligationKind::DeterministicCheck => false,
         ObligationKind::FormalProof => tier == EvidenceTier::FormalProof,
-        ObligationKind::FormatOnly
-        | ObligationKind::DocsOnly
-        | ObligationKind::ScipExactRename => {
+        ObligationKind::FormatOnly | ObligationKind::DocsOnly | ObligationKind::ScipExactRename => {
             matches!(tier, EvidenceTier::BoundedProof | EvidenceTier::FormalProof)
         }
     }
@@ -320,9 +318,7 @@ pub fn evaluate_review_tier(
             GraphCompleteness::Exact => unreachable!(),
             GraphCompleteness::Partial => "Call graph is partial; impact analysis is incomplete.",
             GraphCompleteness::Truncated => "Reverse call graph exceeded traversal limits.",
-            GraphCompleteness::UnsupportedLang => {
-                "Changed language lacks SCIP call graph support."
-            }
+            GraphCompleteness::UnsupportedLang => "Changed language lacks SCIP call graph support.",
         };
         return (ReviewTier::WalkthroughRequired, msg.to_owned());
     }
@@ -369,13 +365,16 @@ pub fn evaluate_review_tier(
 }
 
 /// Builds a redacted, bounded [`WalkthroughPayload`] from a deterministic witness or escalation path.
-pub fn build_walkthrough_payload(input: &WalkthroughInput) -> Result<WalkthroughPayload, VerifyError> {
+pub fn build_walkthrough_payload(
+    input: &WalkthroughInput,
+) -> Result<WalkthroughPayload, VerifyError> {
     let matcher = LinearSecretMatcher::default();
     let payload = match input {
         WalkthroughInput::Counterexample(w) => {
             if w.bucket != Bucket::Deterministic {
                 return Err(VerifyError::PolicyDenied(
-                    "only Bucket::Deterministic witnesses may build a CounterexampleCard".to_owned(),
+                    "only Bucket::Deterministic witnesses may build a CounterexampleCard"
+                        .to_owned(),
                 ));
             }
             let card = match w.oracle_view {
@@ -435,7 +434,11 @@ pub fn build_walkthrough_payload(input: &WalkthroughInput) -> Result<Walkthrough
                             &matcher,
                         ),
                         state_steps,
-                        expected: redact_and_cap(&w.expected, MAX_WALKTHROUGH_FIELD_BYTES, &matcher),
+                        expected: redact_and_cap(
+                            &w.expected,
+                            MAX_WALKTHROUGH_FIELD_BYTES,
+                            &matcher,
+                        ),
                         actual: redact_and_cap(&w.actual, MAX_WALKTHROUGH_FIELD_BYTES, &matcher),
                         replay_argv,
                         anchor_digest: w.anchor_digest,

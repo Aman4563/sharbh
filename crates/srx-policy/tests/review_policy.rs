@@ -41,7 +41,12 @@ fn base_ctx() -> PolicyContext {
     }
 }
 
-fn req(principal_type: &str, principal_id: &str, action: &str, ctx: PolicyContext) -> PolicyRequest {
+fn req(
+    principal_type: &str,
+    principal_id: &str,
+    action: &str,
+    ctx: PolicyContext,
+) -> PolicyRequest {
     PolicyRequest {
         principal_type: principal_type.to_owned(),
         principal_id: principal_id.to_owned(),

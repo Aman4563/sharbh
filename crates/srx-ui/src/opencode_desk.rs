@@ -2100,7 +2100,9 @@ mod tests {
                 "relay.local".to_owned()
             ))
         );
-        assert!(OpenCodeDeskState::parse_machine_add_draft("bad ssh -oProxyCommand=evil").is_none());
+        assert!(
+            OpenCodeDeskState::parse_machine_add_draft("bad ssh -oProxyCommand=evil").is_none()
+        );
         assert!(OpenCodeDeskState::parse_machine_add_draft("onlytwo ssh").is_none());
         assert_eq!(
             OpenCodeDeskState::parse_auth_add_draft("openai work keychain://openai/work"),

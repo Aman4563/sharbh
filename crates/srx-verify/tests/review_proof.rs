@@ -121,8 +121,7 @@ fn deterministic_check_and_dynamic_test_never_auto_clear() {
 
 #[test]
 fn empty_obligations_and_severity_order_escalate_to_walkthrough_required() {
-    let (tier, msg) =
-        evaluate_review_tier(&[], &[], false, GraphCompleteness::Exact, false, false);
+    let (tier, msg) = evaluate_review_tier(&[], &[], false, GraphCompleteness::Exact, false, false);
     assert_eq!(tier, ReviewTier::WalkthroughRequired);
     assert!(msg.contains("No proof obligations"));
 
@@ -137,14 +136,8 @@ fn empty_obligations_and_severity_order_escalate_to_walkthrough_required() {
         "",
     )];
     let hits = vec!["crates/srx-policy/src/engine.rs".to_owned()];
-    let (tier, msg) = evaluate_review_tier(
-        &ce_ob,
-        &hits,
-        true,
-        GraphCompleteness::Partial,
-        true,
-        true,
-    );
+    let (tier, msg) =
+        evaluate_review_tier(&ce_ob, &hits, true, GraphCompleteness::Partial, true, true);
     assert_eq!(tier, ReviewTier::WalkthroughRequired);
     assert!(msg.contains("counterexample"));
 
@@ -198,14 +191,7 @@ fn empty_obligations_and_severity_order_escalate_to_walkthrough_required() {
         assert!(m.contains(expected_sub), "got {m:?} for {c:?}");
     }
 
-    let (t, m) = evaluate_review_tier(
-        &clean_ob,
-        &[],
-        false,
-        GraphCompleteness::Exact,
-        false,
-        true,
-    );
+    let (t, m) = evaluate_review_tier(&clean_ob, &[], false, GraphCompleteness::Exact, false, true);
     assert_eq!(t, ReviewTier::WalkthroughRequired);
     assert!(m.contains("symbol cone"));
 
@@ -284,7 +270,8 @@ fn walkthrough_rejects_nondeterministic_and_bidi_and_redacts_secrets() {
         replay_argv: vec!["cargo".to_owned(), "test".to_owned()],
         anchor_digest: [4; 32],
     });
-    let payload = build_walkthrough_payload(&author).unwrap_or_else(|e| panic!("author build: {e}"));
+    let payload =
+        build_walkthrough_payload(&author).unwrap_or_else(|e| panic!("author build: {e}"));
     match payload {
         WalkthroughPayload::Counterexample(card) => {
             assert_eq!(card.state_steps.len(), MAX_WALKTHROUGH_STEPS);

@@ -3893,16 +3893,12 @@ fn render_debug_body(
             .items_center()
             .justify_between()
             .text_xs()
-            .child(
-                div()
-                    .text_color(rgba8(chrome.fg_muted))
-                    .child(format!(
-                        "Breakpoints: {bp_count}  ·  Frames: {}  ·  Variables: {}  ·  Watch: {}",
-                        dap.call_stack.len(),
-                        dap.variables.len(),
-                        dap.watch().len()
-                    )),
-            )
+            .child(div().text_color(rgba8(chrome.fg_muted)).child(format!(
+                "Breakpoints: {bp_count}  ·  Frames: {}  ·  Variables: {}  ·  Watch: {}",
+                dap.call_stack.len(),
+                dap.variables.len(),
+                dap.watch().len()
+            )))
             .when(!kiosk && bp_count > 0, |el| {
                 el.child(
                     div()
@@ -4586,9 +4582,19 @@ fn render_notebooks_body(
                     ("Trust", "repl: grant trust")
                 };
                 let btns = [
-                    ("insp-nb-repl-trust", trust_action.0, trust_action.1, !repl_trusted),
+                    (
+                        "insp-nb-repl-trust",
+                        trust_action.0,
+                        trust_action.1,
+                        !repl_trusted,
+                    ),
                     ("insp-nb-repl-run", "Run Cell", "repl: run cell", true),
-                    ("insp-nb-repl-interrupt", "Interrupt", "repl: interrupt", false),
+                    (
+                        "insp-nb-repl-interrupt",
+                        "Interrupt",
+                        "repl: interrupt",
+                        false,
+                    ),
                     ("insp-nb-repl-restart", "Restart", "repl: restart", false),
                     ("insp-nb-repl-clear", "Clear", "repl: clear outputs", false),
                 ];

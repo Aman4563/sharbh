@@ -557,9 +557,7 @@ impl TuiZedDeltaState {
                                     .iter()
                                     .find(|e| e.name.eq_ignore_ascii_case(q))
                             })
-                            .ok_or_else(|| {
-                                format!("unknown snippet: {}", scrub_text(q, 64))
-                            })?;
+                            .ok_or_else(|| format!("unknown snippet: {}", scrub_text(q, 64)))?;
                         let expanded = srx_editor::parse_and_expand_snippet(&entry.body);
                         Ok(format!(
                             "[zed] snippet {}: {}",
@@ -1042,12 +1040,23 @@ mod tests {
         assert!(wts2.contains("*vwt-main"), "expected main active: {wts2}");
 
         // Comments default to open only; `all` includes resolved; kiosk safe.
-        assert!(st.run_delta_command("comment src/lib.rs:3 check", false).is_ok());
-        assert!(st.run_delta_command("comment src/lib.rs:5 fixed", false).is_ok());
+        assert!(
+            st.run_delta_command("comment src/lib.rs:3 check", false)
+                .is_ok()
+        );
+        assert!(
+            st.run_delta_command("comment src/lib.rs:5 fixed", false)
+                .is_ok()
+        );
         assert!(st.run_delta_command("resolve 2", false).is_ok());
         let open = st.run_delta_command("comments", true).unwrap_or_default();
-        assert!(open.contains("check") && !open.contains("fixed"), "got: {open}");
-        let all = st.run_delta_command("comments all", true).unwrap_or_default();
+        assert!(
+            open.contains("check") && !open.contains("fixed"),
+            "got: {open}"
+        );
+        let all = st
+            .run_delta_command("comments all", true)
+            .unwrap_or_default();
         assert!(all.contains("check") && all.contains("fixed"), "got: {all}");
     }
 }

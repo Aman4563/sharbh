@@ -305,7 +305,8 @@ impl DaemonRuntime {
                 .map_err(|_| DaemonError::Store("presence lock poisoned".to_owned()))?;
             let Some(m) = &req.member else {
                 let out = if let Some(members) = map.get_mut(sid) {
-                    members.retain(|cur| ts.saturating_sub(cur.last_seen_ns) <= ROAM_PRESENCE_TTL_NS);
+                    members
+                        .retain(|cur| ts.saturating_sub(cur.last_seen_ns) <= ROAM_PRESENCE_TTL_NS);
                     let snap = members.clone();
                     if members.is_empty() {
                         map.remove(sid);
@@ -1401,8 +1402,7 @@ Roles progress from Viewer to Participant, Editor, and Admin. Invite links never
                         p.verdict,
                         srx_proto::RoamPluginVerdict::Refused
                             | srx_proto::RoamPluginVerdict::RefusedStillRunning
-                    )
-                {
+                    ) {
                     let plugin_root = std::path::PathBuf::from(&p.path);
                     if !Self::is_non_symlink_dir(&plugin_root) {
                         return Err(DaemonError::BadRequest(

@@ -597,9 +597,7 @@ fn cmd_env_clear(args: &[String]) -> Result<ExitCode, String> {
             })
         );
     } else {
-        println!(
-            "srx-remote env-clear: cleared={target_id} remaining_targets={remaining_targets}"
-        );
+        println!("srx-remote env-clear: cleared={target_id} remaining_targets={remaining_targets}");
     }
     Ok(ExitCode::SUCCESS)
 }

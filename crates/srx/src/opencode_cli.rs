@@ -3030,12 +3030,8 @@ mod tests {
         .unwrap_or_else(|e| panic!("env-clear args: {e}"));
         assert_eq!(env_clear_args[0], "env-clear");
         assert!(
-            super::build_machine_env_clear_args(
-                "",
-                std::path::Path::new("/tmp/srx-env"),
-                false,
-            )
-            .is_err()
+            super::build_machine_env_clear_args("", std::path::Path::new("/tmp/srx-env"), false,)
+                .is_err()
         );
         assert!(
             super::build_machine_env_clear_args(
