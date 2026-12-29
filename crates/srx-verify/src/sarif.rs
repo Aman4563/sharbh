@@ -1254,4 +1254,185 @@ mod roundtrip_tests {
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
+
+    #[test]
+    fn sn_verify_sarif_and_in_toto_statement_verify_end_to_end()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::types::TrustRootSigner;
+        let dir = make_temp_dir("sn-verify-dsse-e2e")?;
+        let sn_file = dir.join("crates/demo/src/lib.sn");
+        if let Some(parent) = sn_file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(
+            &sn_file,
+            b"fn div(a: i64, b: i64) -> i64 { return a / b; }\n",
+        )?;
+        let root = ConfinedDir::open(&dir)?;
+        let replay_path = dir.join("verify-replay.db");
+        let mut replay = SqliteNonceReplayStore::open(&replay_path)?;
+
+        let sarif_json = concat!(
+            r#"{"version":"2.1.0","$schema":"https://json.schemastore.org/sarif-2.1.0.json","#,
+            r#""runs":[{"tool":{"driver":{"name":"sn-verify","version":"0.0.1","#,
+            r#""informationUri":"https://github.com/Tantrh/shulni","#,
+            r#""rules":[{"id":"OBL_DIV","name":"DivisionSafety","#,
+            r#""shortDescription":{"text":"Divisor must be non-zero."}}]}},"#,
+            r#""results":[{"ruleId":"OBL_DIV","level":"error","#,
+            r#""message":{"text":"division by zero possible"},"#,
+            r#""locations":[{"physicalLocation":{"artifactLocation":{"uri":"crates/demo/src/lib.sn"},"#,
+            r#""region":{"startLine":12,"startColumn":1}}}]}]}]}"#,
+        );
+        let sarif = sarif_json.as_bytes();
+        let report_sha256_hex = sha256_hex_lower(sarif);
+
+        let sk = SigningKey::from_bytes(&[41u8; 32]);
+        let trust_root = TrustRoot {
+            version: 1,
+            not_before_ns: 0,
+            expires_ns: 2_000_000_000_000_000_000,
+            quorum_m: 1,
+            signers: vec![TrustRootSigner {
+                key_id: "sn-ci-1".to_owned(),
+                principal_nfc: "shulni-ci".to_owned(),
+                public_key_bytes: sk.verifying_key().to_bytes().to_vec(),
+            }],
+            revoked_key_ids: BTreeSet::new(),
+        };
+
+        let oid_bytes = [0xCCu8; 32];
+        let tree_oid = Oid {
+            algo: srx_proto::RepoHashAlgo::Sha256,
+            bytes: oid_bytes,
+        };
+        let bytes_csv = oid_bytes
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let nonce = "b".repeat(32);
+        let expires_ns: i64 = 1_900_000_000_000_000_000;
+        let now_ns: i64 = 1_800_000_000_000_000_000;
+        // Exact wire shape emitted by Tantrh/shulni `sn-verify::AttestedSarifBundle::to_statement_json()`.
+        let stmt_json = format!(
+            "{{\"_type\":\"https://in-toto.io/Statement/v1\",\"subject\":[{{\"name\":\"sarif-report\",\"digest\":{{\"sha256\":\"{report_sha256_hex}\"}}}}],\"predicateType\":\"https://sharbh.dev/attestation/sarif/v1\",\"predicate\":{{\"scanner_tool_id\":\"sn-verify\",\"target_tree_oid\":{{\"algo\":2,\"bytes\":[{bytes_csv}]}},\"expires_ns\":{expires_ns},\"replay_nonce\":\"{nonce}\"}}}}"
+        );
+        let pae = dsse_pae(IN_TOTO_DSSE_PAYLOAD_TYPE, stmt_json.as_bytes());
+        let sig = sk.sign(&pae);
+        let proof = SarifAttestationProof {
+            dsse_envelope: DsseEnvelope {
+                payload_type: IN_TOTO_DSSE_PAYLOAD_TYPE.to_owned(),
+                payload: encode_base64(stmt_json.as_bytes()),
+                signatures: vec![DsseSignature {
+                    keyid: "sn-ci-1".to_owned(),
+                    sig: encode_base64(&sig.to_bytes()),
+                }],
+            },
+        };
+
+        // 1. Valid sn-verify attestation yields DeterministicProof + VerifiedArtifact.
+        let ok = ingest_sarif_bytes(
+            sarif,
+            &root,
+            &tree_oid,
+            now_ns,
+            Some((&proof, &trust_root, 1, &mut replay)),
+        )?;
+        assert_eq!(ok.assurance_cap, AssuranceRank::DeterministicProof);
+        assert_eq!(ok.findings.len(), 1);
+        assert_eq!(ok.findings[0].rule_id, "OBL_DIV");
+        assert_eq!(ok.findings[0].trust_rank, TrustRank::VerifiedArtifact);
+
+        // 2. Replaying the same nonce fails closed.
+        assert!(
+            ingest_sarif_bytes(
+                sarif,
+                &root,
+                &tree_oid,
+                now_ns,
+                Some((&proof, &trust_root, 1, &mut replay)),
+            )
+            .is_err()
+        );
+
+        // 3. Single-byte SARIF mutation invalidates the digest binding.
+        let mut flipped = sarif.to_vec();
+        if let Some(pos) = flipped.iter().position(|b| *b == b'2') {
+            flipped[pos] = b'3';
+        }
+        assert!(
+            ingest_sarif_bytes(
+                &flipped,
+                &root,
+                &tree_oid,
+                now_ns,
+                Some((&proof, &trust_root, 1, &mut replay)),
+            )
+            .is_err()
+        );
+
+        // 4. Wrong expected_tree_oid fails closed.
+        let wrong_oid = Oid {
+            algo: srx_proto::RepoHashAlgo::Sha256,
+            bytes: [0xDDu8; 32],
+        };
+        assert!(
+            ingest_sarif_bytes(
+                sarif,
+                &root,
+                &wrong_oid,
+                now_ns,
+                Some((&proof, &trust_root, 1, &mut replay)),
+            )
+            .is_err()
+        );
+
+        // 5. Unsigned report caps at UnverifiedCandidate / UntrustedExternal.
+        let unsigned = ingest_sarif_bytes(sarif, &root, &tree_oid, now_ns, None)?;
+        assert_eq!(unsigned.assurance_cap, AssuranceRank::UnverifiedCandidate);
+        assert_eq!(
+            unsigned.findings[0].trust_rank,
+            TrustRank::UntrustedExternal
+        );
+
+        // 6. SHA-1 (`algo: 1` with 12 trailing zero bytes) matches sn-verify's 40-hex OID encoding.
+        let mut sha1_bytes = [0u8; 32];
+        sha1_bytes[..20].fill(0xAA);
+        let sha1_oid = Oid {
+            algo: srx_proto::RepoHashAlgo::Sha1,
+            bytes: sha1_bytes,
+        };
+        let sha1_csv = sha1_bytes
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let sha1_nonce = "c".repeat(32);
+        let sha1_stmt = format!(
+            "{{\"_type\":\"https://in-toto.io/Statement/v1\",\"subject\":[{{\"name\":\"sarif-report\",\"digest\":{{\"sha256\":\"{report_sha256_hex}\"}}}}],\"predicateType\":\"https://sharbh.dev/attestation/sarif/v1\",\"predicate\":{{\"scanner_tool_id\":\"sn-verify\",\"target_tree_oid\":{{\"algo\":1,\"bytes\":[{sha1_csv}]}},\"expires_ns\":{expires_ns},\"replay_nonce\":\"{sha1_nonce}\"}}}}"
+        );
+        let sha1_pae = dsse_pae(IN_TOTO_DSSE_PAYLOAD_TYPE, sha1_stmt.as_bytes());
+        let sha1_sig = sk.sign(&sha1_pae);
+        let sha1_proof = SarifAttestationProof {
+            dsse_envelope: DsseEnvelope {
+                payload_type: IN_TOTO_DSSE_PAYLOAD_TYPE.to_owned(),
+                payload: encode_base64(sha1_stmt.as_bytes()),
+                signatures: vec![DsseSignature {
+                    keyid: "sn-ci-1".to_owned(),
+                    sig: encode_base64(&sha1_sig.to_bytes()),
+                }],
+            },
+        };
+        let sha1_ok = ingest_sarif_bytes(
+            sarif,
+            &root,
+            &sha1_oid,
+            now_ns,
+            Some((&sha1_proof, &trust_root, 1, &mut replay)),
+        )?;
+        assert_eq!(sha1_ok.assurance_cap, AssuranceRank::DeterministicProof);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
 }

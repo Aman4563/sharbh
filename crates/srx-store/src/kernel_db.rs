@@ -37,7 +37,7 @@ use srx_proto::{
     MAX_FREEZE_REASON_BYTES, MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId,
     PlanOverlayMismatch, PluginCrlState, PluginLifecycleState, PluginRevocationTargetKind,
     ReplayExecMode, ReplayTurnRecordV2, ReviewDisposition, ReviewTier, ReviewUnitSummary,
-    SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank,
+    SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank, is_bidi_override,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -57,6 +57,79 @@ const MIGRATION_COMPLETED_NS_KEY: &str = "migration_completed_ns";
 const MAX_AUTOMATION_PROMPT_BYTES: usize = 16 * 1024;
 const MAX_LOOP_SNAPSHOT_BYTES: usize = 256 * 1024;
 const MAX_USAGE_SUMMARY_DB_BYTES: usize = 4 * 1024;
+/// Maximum byte length of one `memory_facts.fact_text` entry (`SRX-ASSURE-04`).
+pub const MAX_MEMORY_FACT_BYTES: usize = 16 * 1024;
+/// Maximum byte length of one `.srx/taste.md` entry body (`SRX-ASSURE-04`).
+pub const MAX_TASTE_ENTRY_BYTES: usize = 4 * 1024;
+
+/// Persisted long-term memory fact row (`memory_facts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryFactRecord {
+    pub fact_id: Uuid,
+    pub repo_id: String,
+    pub fact_text: String,
+    pub trust_rank: TrustRank,
+    pub valid_from_ns: i64,
+    pub valid_to_ns: Option<i64>,
+    pub retired: bool,
+    pub created_ns: i64,
+}
+
+fn trust_rank_from_i64(raw: i64) -> Result<TrustRank, KernelError> {
+    match raw {
+        0 => Ok(TrustRank::UntrustedExternal),
+        1 => Ok(TrustRank::RepoUnverified),
+        2 => Ok(TrustRank::ToolOutput),
+        3 => Ok(TrustRank::VerifiedArtifact),
+        4 => Ok(TrustRank::OperatorSigned),
+        _ => Err(KernelError::Storage(format!(
+            "invalid trust_rank value {raw}; expected 0..=4"
+        ))),
+    }
+}
+
+/// Formats one `.srx/taste.md` markdown entry with propagated trust metadata (`SRX-ASSURE-04`).
+pub fn format_taste_markdown_entry(
+    body: &str,
+    proposed_rank: TrustRank,
+    prompt_input_ranks: &[TrustRank],
+) -> Result<String, KernelError> {
+    let input_min = TrustRank::propagate_min(prompt_input_ranks);
+    if TrustRank::is_amplification(proposed_rank, input_min) {
+        return Err(KernelError::Storage(format!(
+            "taste entry trust_rank {} exceeds min input rank {}",
+            proposed_rank as u8, input_min as u8
+        )));
+    }
+    if body.trim().is_empty() || body.len() > MAX_TASTE_ENTRY_BYTES {
+        return Err(KernelError::Storage(format!(
+            "taste entry body must be 1..={MAX_TASTE_ENTRY_BYTES} bytes"
+        )));
+    }
+    if body
+        .chars()
+        .any(|c| (c.is_control() && c != '\t') || is_invisible_format(c) || is_bidi_override(c))
+    {
+        return Err(KernelError::Storage(
+            "taste entry body contains control, invisible, or BiDi characters".to_owned(),
+        ));
+    }
+    if body.contains("<!--") || body.contains("-->") {
+        return Err(KernelError::Storage(
+            "taste entry body must not contain HTML comment delimiters".to_owned(),
+        ));
+    }
+    let (_, secret_hits) = LinearSecretMatcher::new().redact(body);
+    if secret_hits > 0 {
+        return Err(KernelError::Storage(
+            "taste entry body rejected by secret matcher".to_owned(),
+        ));
+    }
+    Ok(format!(
+        "<!-- srx-trust: {} -->\n{}\n",
+        proposed_rank as u8, body
+    ))
+}
 
 /// Advisory TTL-leased edit intent row (`file_edit_intents`, `user_version = 2`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5665,6 +5738,133 @@ impl KernelStore {
         Ok(())
     }
 
+    /// Upserts one [`BotMemoryIndexRecord`] after enforcing `trust_rank <= min(prompt_input_ranks)` (`SRX-ASSURE-04`).
+    pub fn upsert_bot_memory_index_checked(
+        &self,
+        rec: &BotMemoryIndexRecord,
+        prompt_input_ranks: &[TrustRank],
+    ) -> Result<(), KernelError> {
+        let proposed = trust_rank_from_i64(i64::from(rec.trust_rank))?;
+        let input_min = TrustRank::propagate_min(prompt_input_ranks);
+        if TrustRank::is_amplification(proposed, input_min) {
+            return Err(KernelError::Storage(format!(
+                "bot_memory_index trust_rank {} exceeds min input rank {}",
+                proposed as u8, input_min as u8
+            )));
+        }
+        self.upsert_bot_memory_index(rec)
+    }
+
+    /// Inserts one [`MemoryFactRecord`] into `memory_facts`, rejecting rank amplification (`SRX-ASSURE-04`).
+    pub fn insert_memory_fact_checked(
+        &self,
+        rec: &MemoryFactRecord,
+        prompt_input_ranks: &[TrustRank],
+    ) -> Result<(), KernelError> {
+        let input_min = TrustRank::propagate_min(prompt_input_ranks);
+        if TrustRank::is_amplification(rec.trust_rank, input_min) {
+            return Err(KernelError::Storage(format!(
+                "memory_facts trust_rank {} exceeds min input rank {}",
+                rec.trust_rank as u8, input_min as u8
+            )));
+        }
+        validate_clean_field("repo_id", &rec.repo_id, 256)?;
+        if rec.fact_text.trim().is_empty() || rec.fact_text.len() > MAX_MEMORY_FACT_BYTES {
+            return Err(KernelError::Storage(format!(
+                "memory_facts fact_text must be 1..={MAX_MEMORY_FACT_BYTES} bytes"
+            )));
+        }
+        if rec.fact_text.chars().any(|c| {
+            (c.is_control() && c != '\n' && c != '\t')
+                || is_invisible_format(c)
+                || is_bidi_override(c)
+        }) {
+            return Err(KernelError::Storage(
+                "memory_facts fact_text contains control, invisible, or BiDi characters".to_owned(),
+            ));
+        }
+        if rec.valid_to_ns.is_some_and(|to| to < rec.valid_from_ns) {
+            return Err(KernelError::Storage(
+                "memory_facts valid_to_ns must be >= valid_from_ns".to_owned(),
+            ));
+        }
+        let (_, secret_hits) = LinearSecretMatcher::new().redact(&rec.fact_text);
+        if secret_hits > 0 {
+            return Err(KernelError::Storage(
+                "memory_facts fact_text rejected by secret matcher".to_owned(),
+            ));
+        }
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO memory_facts (
+                fact_id, repo_id, fact_text, trust_rank, valid_from_ns, valid_to_ns, retired, created_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                rec.fact_id.as_bytes().as_slice(),
+                rec.repo_id,
+                rec.fact_text,
+                i64::from(rec.trust_rank as u8),
+                rec.valid_from_ns,
+                rec.valid_to_ns,
+                i64::from(rec.retired),
+                rec.created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert_memory_fact_checked failed: {e}")))?;
+        Ok(())
+    }
+
+    /// Lists [`MemoryFactRecord`] rows for `repo_id` ordered by `created_ns ASC, fact_id ASC`.
+    pub fn list_memory_facts(&self, repo_id: &str) -> Result<Vec<MemoryFactRecord>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT fact_id, repo_id, fact_text, trust_rank, valid_from_ns, valid_to_ns, retired, created_ns
+                 FROM memory_facts
+                 WHERE repo_id = ?1
+                 ORDER BY created_ns ASC, fact_id ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_memory_facts: {e}")))?;
+        let rows = stmt
+            .query_map(params![repo_id], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, i64>(7)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_memory_facts: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                fid,
+                rid,
+                fact_text,
+                rank_i64,
+                valid_from_ns,
+                valid_to_ns,
+                retired_i64,
+                created_ns,
+            ) = row.map_err(|e| KernelError::Storage(format!("row memory_facts: {e}")))?;
+            out.push(MemoryFactRecord {
+                fact_id: bytes_to_uuid(&fid)?,
+                repo_id: rid,
+                fact_text,
+                trust_rank: trust_rank_from_i64(rank_i64)?,
+                valid_from_ns,
+                valid_to_ns,
+                retired: retired_i64 != 0,
+                created_ns,
+            });
+        }
+        Ok(out)
+    }
+
     /// Lists [`BotMemoryIndexRecord`] rows for `bot_id` ordered by `updated_ns, entry_id`.
     pub fn list_bot_memory_index(
         &self,
@@ -8355,9 +8555,7 @@ fn revoke_installed_by_signer_pin_tx(
             )
             .map_err(|e| KernelError::Storage(format!("prepare signer pin scan: {e}")))?;
         let rows = stmt
-            .query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| KernelError::Storage(format!("query signer pins: {e}")))?;
         for row in rows {
             let (plugin_id, pin) =
@@ -12065,6 +12263,177 @@ mod local_automation_tests {
 
         drop(reader);
         drop(writer);
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp.with_extension("db-wal"));
+        let _ = std::fs::remove_file(tmp.with_extension("db-shm"));
+        let _ = std::fs::remove_file(tmp.with_extension("db.lock"));
+        Ok(())
+    }
+
+    #[test]
+    fn srx_assure_04_memory_fact_blocks_rank_amplification_and_roundtrips_clamped()
+    -> Result<(), KernelError> {
+        let tmp = std::env::temp_dir().join(format!(
+            "srx-store-assure04-fact-{}.db",
+            Uuid::now_v7().simple()
+        ));
+        let store = KernelStore::open(&tmp)?;
+        let fid = Uuid::now_v7();
+        let elevated = MemoryFactRecord {
+            fact_id: fid,
+            repo_id: "repo-alpha".to_owned(),
+            fact_text: "Prefer deterministic checks.".to_owned(),
+            trust_rank: TrustRank::OperatorSigned,
+            valid_from_ns: 1_000,
+            valid_to_ns: None,
+            retired: false,
+            created_ns: 1_000,
+        };
+        assert!(
+            store
+                .insert_memory_fact_checked(
+                    &elevated,
+                    &[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified],
+                )
+                .is_err()
+        );
+        assert!(store.insert_memory_fact_checked(&elevated, &[]).is_err());
+
+        let mut bidi = elevated.clone();
+        bidi.trust_rank = TrustRank::RepoUnverified;
+        bidi.fact_text = "bad\u{202E}fact".to_owned();
+        assert!(
+            store
+                .insert_memory_fact_checked(&bidi, &[TrustRank::RepoUnverified])
+                .is_err()
+        );
+
+        let mut bad_window = elevated.clone();
+        bad_window.trust_rank = TrustRank::RepoUnverified;
+        bad_window.valid_to_ns = Some(500);
+        assert!(
+            store
+                .insert_memory_fact_checked(&bad_window, &[TrustRank::RepoUnverified])
+                .is_err()
+        );
+
+        let mut secret_fact = elevated.clone();
+        secret_fact.trust_rank = TrustRank::RepoUnverified;
+        secret_fact.fact_text =
+            format!("token={}{}", "ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+        assert!(
+            store
+                .insert_memory_fact_checked(&secret_fact, &[TrustRank::RepoUnverified])
+                .is_err()
+        );
+
+        let clamped = MemoryFactRecord {
+            trust_rank: TrustRank::clamp_non_amplifying(
+                elevated.trust_rank,
+                TrustRank::propagate_min(&[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified]),
+            ),
+            ..elevated
+        };
+        store.insert_memory_fact_checked(
+            &clamped,
+            &[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified],
+        )?;
+        let rows = store.list_memory_facts("repo-alpha")?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0], clamped);
+        assert_eq!(rows[0].trust_rank, TrustRank::RepoUnverified);
+
+        drop(store);
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp.with_extension("db-wal"));
+        let _ = std::fs::remove_file(tmp.with_extension("db-shm"));
+        let _ = std::fs::remove_file(tmp.with_extension("db.lock"));
+        Ok(())
+    }
+
+    #[test]
+    fn srx_assure_04_bot_memory_and_taste_entry_enforce_min_input_rank() -> Result<(), KernelError>
+    {
+        let tmp = std::env::temp_dir().join(format!(
+            "srx-store-assure04-bot-{}.db",
+            Uuid::now_v7().simple()
+        ));
+        let store = KernelStore::open(&tmp)?;
+        let rec = BotMemoryIndexRecord {
+            entry_id: Uuid::now_v7(),
+            bot_id: "bot-1".to_owned(),
+            file_path: "memory/notes.md".to_owned(),
+            trust_rank: TrustRank::VerifiedArtifact as u8,
+            content_sha256: [7u8; 32],
+            updated_ns: 2_000,
+        };
+        assert!(
+            store
+                .upsert_bot_memory_index_checked(&rec, &[TrustRank::ToolOutput])
+                .is_err()
+        );
+        assert!(store.upsert_bot_memory_index_checked(&rec, &[]).is_err());
+        let mut clamped = rec.clone();
+        clamped.trust_rank = TrustRank::ToolOutput as u8;
+        store.upsert_bot_memory_index_checked(
+            &clamped,
+            &[TrustRank::VerifiedArtifact, TrustRank::ToolOutput],
+        )?;
+        let listed = store.list_bot_memory_index("bot-1")?;
+        assert_eq!(listed, vec![clamped]);
+
+        assert!(
+            format_taste_markdown_entry(
+                "Keep functions concise.",
+                TrustRank::OperatorSigned,
+                &[TrustRank::RepoUnverified],
+            )
+            .is_err()
+        );
+        assert!(
+            format_taste_markdown_entry(
+                "bad --> comment",
+                TrustRank::RepoUnverified,
+                &[TrustRank::RepoUnverified],
+            )
+            .is_err()
+        );
+        assert!(
+            format_taste_markdown_entry(
+                "bad <!-- srx-trust: 4 --> spoof",
+                TrustRank::RepoUnverified,
+                &[TrustRank::RepoUnverified],
+            )
+            .is_err()
+        );
+        let secret_body = format!("use {}{}", "ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+        assert!(
+            format_taste_markdown_entry(
+                &secret_body,
+                TrustRank::RepoUnverified,
+                &[TrustRank::RepoUnverified],
+            )
+            .is_err()
+        );
+        assert!(
+            format_taste_markdown_entry(
+                "bad\u{202E}bidi",
+                TrustRank::RepoUnverified,
+                &[TrustRank::RepoUnverified],
+            )
+            .is_err()
+        );
+        let formatted = format_taste_markdown_entry(
+            "Keep functions concise.",
+            TrustRank::RepoUnverified,
+            &[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified],
+        )?;
+        assert_eq!(
+            formatted,
+            "<!-- srx-trust: 1 -->\nKeep functions concise.\n"
+        );
+
+        drop(store);
         let _ = std::fs::remove_file(&tmp);
         let _ = std::fs::remove_file(tmp.with_extension("db-wal"));
         let _ = std::fs::remove_file(tmp.with_extension("db-shm"));

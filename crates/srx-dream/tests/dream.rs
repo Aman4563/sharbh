@@ -11,8 +11,8 @@ use srx_oracle::{
 };
 use srx_proto::{
     AssuranceRank, Bucket, ChangeId, ContentDigest, Disposition, EgressTier, EvidenceTier, Oid,
-    ProtoVersion, RepoHashAlgo, Sha384Digest, Verdict, VerificationEnvelope, VerificationStatus,
-    VerifyLane,
+    ProtoVersion, RepoHashAlgo, Sha384Digest, TrustRank, Verdict, VerificationEnvelope,
+    VerificationStatus, VerifyLane,
 };
 use srx_verify::{CacheKey, FailureAttribution, VerifyReport};
 use std::collections::BTreeMap;
@@ -580,6 +580,7 @@ fn hardening_ledger_traversal_symlink_and_post_crash_repair() {
         oracle_verdict: None,
         stop_reason: None,
         eval_utc: "2026-12-21T12:00:00Z".to_owned(),
+        source_trust_rank: TrustRank::UntrustedExternal,
     };
     ledger
         .append(&rec1)

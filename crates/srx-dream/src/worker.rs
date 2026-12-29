@@ -5,7 +5,7 @@ use crate::ledger::{DreamJournalRecord, DreamLedger};
 use crate::redact::{CandidateProposal, sanitize_proposal_for_admission};
 use srx_oracle::{AuthorView, EvalUtc, OracleBarrier, OracleError};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
-use srx_proto::{Bucket, Disposition, Sha256Digest, Verdict};
+use srx_proto::{Bucket, Disposition, Sha256Digest, TrustRank, Verdict};
 use srx_verify::{VerifyReport, compute_disposition};
 use std::collections::BTreeSet;
 
@@ -301,6 +301,7 @@ where
                     oracle_verdict: None,
                     stop_reason: stop_opt,
                     eval_utc: config.eval_utc.0.clone(),
+                    source_trust_rank: TrustRank::UntrustedExternal,
                 };
                 if let Some(ledger) = &self.ledger {
                     ledger.append(&rec)?;
@@ -388,6 +389,11 @@ where
                                 oracle_verdict: Some(receipt.envelope.verdict),
                                 stop_reason: current_stop_reason,
                                 eval_utc: receipt.eval_utc.0,
+                                source_trust_rank: if admitted {
+                                    TrustRank::VerifiedArtifact
+                                } else {
+                                    TrustRank::UntrustedExternal
+                                },
                             }
                         } else {
                             let safe_suite: String = receipt
@@ -410,6 +416,7 @@ where
                                 oracle_verdict: Some(receipt.envelope.verdict),
                                 stop_reason: None,
                                 eval_utc: receipt.eval_utc.0,
+                                source_trust_rank: TrustRank::UntrustedExternal,
                             }
                         };
                         ledger.append(&mirror_rec)?;
@@ -434,6 +441,7 @@ where
                     oracle_verdict: Some(auditor_view.envelope.verdict),
                     stop_reason: Some(StopReason::Admitted),
                     eval_utc: config.eval_utc.0.clone(),
+                    source_trust_rank: TrustRank::VerifiedArtifact,
                 };
                 if let Some(ledger) = &self.ledger
                     && !mirrored_ids.contains(&auditor_view.receipt_id)
@@ -457,6 +465,7 @@ where
                     oracle_verdict: Some(auditor_view.envelope.verdict),
                     stop_reason: Some(StopReason::ReadOnlyViolation),
                     eval_utc: config.eval_utc.0.clone(),
+                    source_trust_rank: TrustRank::UntrustedExternal,
                 };
                 if let Some(ledger) = &self.ledger
                     && !mirrored_ids.contains(&auditor_view.receipt_id)
@@ -477,6 +486,7 @@ where
                 oracle_verdict: Some(auditor_view.envelope.verdict),
                 stop_reason: non_admitted_stop,
                 eval_utc: config.eval_utc.0.clone(),
+                source_trust_rank: TrustRank::UntrustedExternal,
             };
             if let Some(ledger) = &self.ledger
                 && !mirrored_ids.contains(&auditor_view.receipt_id)

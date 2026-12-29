@@ -110,6 +110,36 @@ pub enum TrustRank {
     OperatorSigned = 4,
 }
 
+impl TrustRank {
+    /// Returns the lower (more restrictive) of two trust ranks.
+    pub const fn min_rank(self, other: Self) -> Self {
+        if (self as u8) <= (other as u8) {
+            self
+        } else {
+            other
+        }
+    }
+
+    /// Computes `min(prompt_input_ranks)`, failing closed to `UntrustedExternal` when empty (`SRX-ASSURE-04`).
+    pub fn propagate_min(prompt_input_ranks: &[Self]) -> Self {
+        let mut iter = prompt_input_ranks.iter().copied();
+        let Some(first) = iter.next() else {
+            return Self::UntrustedExternal;
+        };
+        iter.fold(first, Self::min_rank)
+    }
+
+    /// Clamps `proposed` so it never exceeds `input_min`.
+    pub const fn clamp_non_amplifying(proposed: Self, input_min: Self) -> Self {
+        proposed.min_rank(input_min)
+    }
+
+    /// Returns `true` when `proposed` exceeds `input_min`.
+    pub const fn is_amplification(proposed: Self, input_min: Self) -> bool {
+        (proposed as u8) > (input_min as u8)
+    }
+}
+
 /// Tool or action risk classification ordered from lowest to highest risk.
 #[derive(
     Debug,
@@ -464,5 +494,34 @@ mod proximity_tests {
             ProximityPosture::PairedTeamDtn.as_cedar_str(),
             "PairedTeamDtn"
         );
+    }
+
+    #[test]
+    fn trust_rank_non_amplification_lattice_enforces_min_and_empty_fail_closed() {
+        assert_eq!(TrustRank::propagate_min(&[]), TrustRank::UntrustedExternal);
+        assert_eq!(
+            TrustRank::propagate_min(&[
+                TrustRank::OperatorSigned,
+                TrustRank::RepoUnverified,
+                TrustRank::VerifiedArtifact,
+            ]),
+            TrustRank::RepoUnverified
+        );
+        assert_eq!(
+            TrustRank::clamp_non_amplifying(TrustRank::OperatorSigned, TrustRank::ToolOutput),
+            TrustRank::ToolOutput
+        );
+        assert_eq!(
+            TrustRank::clamp_non_amplifying(TrustRank::RepoUnverified, TrustRank::OperatorSigned),
+            TrustRank::RepoUnverified
+        );
+        assert!(TrustRank::is_amplification(
+            TrustRank::VerifiedArtifact,
+            TrustRank::RepoUnverified
+        ));
+        assert!(!TrustRank::is_amplification(
+            TrustRank::RepoUnverified,
+            TrustRank::RepoUnverified
+        ));
     }
 }

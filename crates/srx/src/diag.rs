@@ -359,7 +359,7 @@ pub fn collect_assurance_doctor_summary(state_dir: &Path) -> DoctorAssuranceSumm
     }
     DoctorAssuranceSummary {
         execution_mode,
-        active_control_mask: 0b0111_1111,
+        active_control_mask: 0b1111_1111,
         liveness_cache_ok,
         sandbox_backend: report.backend_id,
         egress_enforcement: report.egress_enforcement,
@@ -623,7 +623,7 @@ mod assurance_tests {
         let dir = std::env::temp_dir().join(format!("srx-doc-assure-{}", std::process::id()));
         let summary = collect_assurance_doctor_summary(&dir);
         let val = serde_json::to_value(&summary)?;
-        assert_eq!(val["active_control_mask"], 0x7f);
+        assert_eq!(val["active_control_mask"], 0xff);
         assert_eq!(val["liveness_cache_ok"], true);
         assert!(val.get("execution_mode").is_some());
         assert!(val.get("sandbox_backend").is_some());

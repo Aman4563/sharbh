@@ -4,7 +4,7 @@ use crate::budget::{DreamError, StopReason};
 use crate::redact::MAX_CANDIDATE_ID_BYTES;
 use serde::{Deserialize, Serialize};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
-use srx_proto::{Disposition, Sha256Digest, Sha384Digest, Verdict};
+use srx_proto::{Disposition, Sha256Digest, Sha384Digest, TrustRank, Verdict};
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -15,6 +15,10 @@ pub const MAX_DREAM_LEDGER_BYTES: u64 = 16 * 1024 * 1024;
 
 #[cfg(unix)]
 use srx_sys::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
+
+const fn default_source_trust_rank() -> TrustRank {
+    TrustRank::UntrustedExternal
+}
 
 /// One append-only ledger entry recording round outcome and oracle receipt metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +33,17 @@ pub struct DreamJournalRecord {
     pub oracle_verdict: Option<Verdict>,
     pub stop_reason: Option<StopReason>,
     pub eval_utc: String,
+    #[serde(default = "default_source_trust_rank")]
+    pub source_trust_rank: TrustRank,
+}
+
+impl DreamJournalRecord {
+    /// Clamps `source_trust_rank` to `min(prompt_input_ranks)` (`SRX-ASSURE-04`).
+    pub fn clamp_trust_rank(&mut self, prompt_input_ranks: &[TrustRank]) -> TrustRank {
+        let input_min = TrustRank::propagate_min(prompt_input_ranks);
+        self.source_trust_rank = TrustRank::clamp_non_amplifying(self.source_trust_rank, input_min);
+        self.source_trust_rank
+    }
 }
 
 /// Recovered journal summary after loading a possibly crash-truncated JSONL file.
@@ -518,7 +533,31 @@ mod tests {
             oracle_verdict: None,
             stop_reason: None,
             eval_utc: "2026-12-25T00:00:00Z".to_owned(),
+            source_trust_rank: TrustRank::UntrustedExternal,
         }
+    }
+
+    #[test]
+    fn srx_assure_04_dream_journal_legacy_jsonl_defaults_untrusted_and_clamps()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut legacy_val = serde_json::to_value(sample_record(1, "legacy-1"))?;
+        if let Some(obj) = legacy_val.as_object_mut() {
+            let _ = obj.remove("source_trust_rank");
+        }
+        let legacy_json = serde_json::to_string(&legacy_val)?;
+        let mut rec: DreamJournalRecord = serde_json::from_str(&legacy_json)?;
+        assert_eq!(rec.source_trust_rank, TrustRank::UntrustedExternal);
+
+        rec.source_trust_rank = TrustRank::OperatorSigned;
+        assert_eq!(
+            rec.clamp_trust_rank(&[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified]),
+            TrustRank::RepoUnverified
+        );
+        assert_eq!(rec.source_trust_rank, TrustRank::RepoUnverified);
+
+        assert_eq!(rec.clamp_trust_rank(&[]), TrustRank::UntrustedExternal);
+        assert_eq!(rec.source_trust_rank, TrustRank::UntrustedExternal);
+        Ok(())
     }
 
     #[test]

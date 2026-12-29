@@ -3,15 +3,15 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
 * **Date:** `2026-12-29`
-* **Status:** Implemented (Track A v0.1.0; SRX-ASSURE-04 Deferred to v0.2.0)
+* **Status:** Implemented (Track A v0.1.0 + SRX-ASSURE-04 Memory Non-Amplification)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [design/README.md](./README.md) | [design/architecture.md](./architecture.md) | [design/proof.md](./proof.md) | [design/landscape.md](./landscape.md) | [specs/proto.md](../specs/proto.md) | [specs/kernel.md](../specs/kernel.md) | [specs/verify.md](../specs/verify.md) | [AGENTS.md](../AGENTS.md) | [Shulni](https://github.com/SharbhDev/shulni) | [Prangri](https://github.com/SharbhDev/prangri) | [Mandrh](https://github.com/SharbhDev/mandrh)
 
 ## Overview
 
-This document defines seven preventive `Track A` security controls for Sharbh `v0.1.0` (`SRX-ASSURE-01..03`, `05..08`).
-Control `SRX-ASSURE-04` (memory non-amplification) is deferred to `v0.2.0` in [Future Work](#future-work).
-All seven controls stay inside the `44`-crate workspace with zero new crates.
+This document defines eight preventive `Track A` security controls for Sharbh (`SRX-ASSURE-01..08`).
+Control `SRX-ASSURE-04` (memory non-amplification) is implemented across `srx-proto`, `srx-store`, `srx-index`, and `srx-dream`.
+All eight controls stay inside the `44`-crate workspace with zero new crates.
 Idle RSS stays below `50 MiB` (`srxd`) and `40 MiB` (`srx-verify`), and `Lane0` stays below `200 ms`.
 All edits keep the `Apache-2.0` license, `#![forbid(unsafe_code)]`, and `N-1`/`N-4` wire compatibility.
 
@@ -24,7 +24,7 @@ All types, rules, tests, and documents in this design are clean-room `Apache-2.0
 ### Document Scope Split
 
 This document specifies `sharbh` `v0.1.0` `Track A` controls only.
-[Future Work](#future-work) tracks `SRX-ASSURE-04`, full `wasmparser` validation, `SPDM`, wing controls, and the separate maintenance PR.
+[Future Work](#future-work) tracks optional `CAS` evidence pins, full `wasmparser` validation, `SPDM`, wing controls, and the separate maintenance PR.
 
 ### Key Terms
 
@@ -57,7 +57,7 @@ This document specifies `sharbh` `v0.1.0` `Track A` controls only.
 | `ByoOAuthEscrow` | External CLI agent that uses daemon-held OAuth token escrow. |
 | `OsSandboxOnly` | Diagnostic mode for an external binary confined by OS sandbox without tool inspection. |
 | `e-values` | Statistical test ratios used for sequential anomaly detection. |
-| `CanonicalFact` / `DreamJournalRecord` | Deferred `v0.2.0` memory records in `srx-store` (`SRX-ASSURE-04`). |
+| `CanonicalFact` / `DreamJournalRecord` | Memory records protected by `SRX-ASSURE-04` non-amplification across `srx-index`, `srx-dream`, and `srx-store`. |
 
 ### Standards and Literature Mapping
 
@@ -66,7 +66,7 @@ This document specifies `sharbh` `v0.1.0` `Track A` controls only.
 | `NIST SP 800-218` | Secure software development and artifact provenance baseline. | `SRX-ASSURE-06`, `SRX-ASSURE-08` |
 | [arXiv:2111.00169v2](https://arxiv.org/abs/2111.00169v2) | *Trojan Source*: invisible Unicode and BiDi override defenses. | `SRX-ASSURE-01` |
 | [arXiv:2510.19207v2](https://arxiv.org/abs/2510.19207v2) | *DataFilter*: prompt-injection data isolation for untrusted inputs. | `SRX-ASSURE-02` |
-| [arXiv:2606.04425v2](https://arxiv.org/abs/2606.04425v2) | Cross-session stored prompt injection across memories and tools. | `SRX-ASSURE-04` (deferred `v0.2.0`) |
+| [arXiv:2606.04425v2](https://arxiv.org/abs/2606.04425v2) | Cross-session stored prompt injection across memories and tools. | `SRX-ASSURE-04` |
 | [doi:10.1145/3649835](https://doi.org/10.1145/3649835) | *Cedar*: fast, safe policy authorization language. | `NativeCedar`, `SRX-ASSURE-01` |
 | [in-toto (W2967772953)](https://openalex.org/W2967772953) | Signed supply-chain layouts and offline link attestations. | `SRX-ASSURE-06`, `SRX-ASSURE-08` |
 
@@ -96,7 +96,7 @@ Seven gaps weaken preventive security in current Sharbh `Track A` (`v0.1.0`):
 
 * Post-deploy penetration tests, helpdesk voice drills, and third-party regulator audits stay outside the ADE.
 * This design adds zero crates to the `44`-crate `sharbh` workspace.
-* Memory non-amplification (`SRX-ASSURE-04`), `wasmparser`, `SPDM`, and wing controls stay in [Future Work](#future-work).
+* Full `wasmparser` validation, `SPDM`, and wing controls stay in [Future Work](#future-work).
 * Optional `CAS` evidence pins and `--cas-dir` checks stay in [Future Work](#future-work).
 * Unrelated `Mandrh` and workspace maintenance fixes belong in a separate pull request.
 
@@ -288,7 +288,7 @@ This mirrors `FINOPS_EXT_JCS_KEY` (`FinOpsExtV1`) and stays below `srx-store::MA
 | `AssuranceExtV1` Field | Type | Constraint |
 | :--- | :--- | :--- |
 | `schema_ver` | `u32` | Must equal `1`. |
-| `control_id` | `String` | One of `SRX-ASSURE-01..03`, `05..08` (reject `04`). |
+| `control_id` | `String` | One of `SRX-ASSURE-01..08`. |
 | `outcome` | `String` | One of `pass`, `hold`, `deny`, `exhausted`, or `inert`. |
 | `tree_oid` | `Option<String>` | Lowercase `40`-character or `64`-character hex OID when present. |
 | `liveness_digest_hex` | `Option<String>` | Lowercase `64`-character hex digest of the startup self-test. |
@@ -491,6 +491,7 @@ Publish sample receipts from `srx audit verify-bundle` and `srx verify drill` (`
 | `Tantrh/sharbh` | Phase 3: `SRX-ASSURE-05`, `06`, `07` VCS, SARIF, and Wasm | `496b4c5b` |
 | `Tantrh/sharbh` | Phase 4: `SRX-ASSURE-08` `srxd` cache, gate CLI, and rules | `68360f0c` |
 | `Tantrh/shulni` | `S1` (`01, 03`), `S2` (`02, 05`), `S3` (`04, 06`) | `80f5d3d8`, `9c2ff144`, `f26cc743` |
+| `Tantrh/shulni` | Parity: `sn-verify` `in-toto Statement/v1` DSSE schema | `c87ec2e0` |
 | `Tantrh/prangri` | `P1` (`03, 06`), `P2` (`01, 02`), `P3` (`04, 05`) | `36f9e60b`, `1d3dfc3a`, `c575b25f` |
 | `Tantrh/mandrh` | `M1` (`04, 05`), `M2` (`02, 03`), `M3` (`01, 06`) | `6a6807a7`, `eb43f167`, `c7922a5b` |
 | `Tantrh/mandrh` | Maintenance: `0x0007` `7 B` TLV header and `8`-binary lockfile | `d0b545f3` |
@@ -536,7 +537,10 @@ Run these workspace gates after implementation:
 
 ## Future Work
 
-* **`v0.2.0` — Memory Non-Amplification (`SRX-ASSURE-04`):** Propagate `min(prompt_input_ranks)` across `CanonicalFact`, `DreamJournalRecord` (JSONL with `#[serde(default)]`), and `.srx/taste.md`.
+* **Memory Non-Amplification (`SRX-ASSURE-04`, implemented):** `srx-proto` adds `TrustRank` lattice helpers.
+  `srx-store`, `srx-index`, and `srx-dream` enforce `min(prompt_input_ranks)` on `memory_facts`, `bot_memory_index`, `.srx/taste.md`, `CanonicalFact`, and `DreamJournalRecord` (`#[serde(default)]`) with no DDL bump.
+* **Cross-Repo `sn-verify` DSSE Parity (implemented):** `Tantrh/shulni` (`c87ec2e0`) emits `in-toto Statement/v1` JSON under `https://sharbh.dev/attestation/sarif/v1`.
+  `srx-verify` verifies both SHA-256 (`algo: 2`) and SHA-1 (`algo: 1`) statements end to end.
 * **`v0.2.0` — Optional `CAS` Evidence Pins:** Add `BLAKE3` (`ContentDigest`) blob pins in `srx-kernel.db` and `--cas-dir` checks once a control emits `CAS` blobs.
 * **Wing Controls Landed:** `SN-ASSURE-01..06`, `PN-ASSURE-01..06`, and `MN-ASSURE-01..06` landed in each wing repository. Do not add Phase 0 `.srx/contracts/assurance_golden_vectors.yaml`.
   * `Shulni`: See [shulni/design/assurance.md](https://github.com/Tantrh/shulni/blob/main/design/assurance.md).
@@ -555,6 +559,6 @@ Run these workspace gates after implementation:
 | :--- | :--- | :--- | :--- |
 | [`2111.00169v2`](https://arxiv.org/abs/2111.00169v2) | `threat` | [editor](../research/editor.md) | *Trojan Source* grounds BiDi, Tag, and Variation Selector rejection in `json_guard.rs` (`SRX-ASSURE-01`). |
 | [`2510.19207v2`](https://arxiv.org/abs/2510.19207v2) | `adopt` | [security](../research/security.md) | *DataFilter* grounds untrusted-diff data frames on `Bucket N` prompts (`SRX-ASSURE-02`). |
-| [`2606.04425v2`](https://arxiv.org/abs/2606.04425v2) | `threat` | [security](../research/security.md) | Stored prompt injection motivates deferred `v0.2.0` memory non-amplification (`SRX-ASSURE-04`). |
+| [`2606.04425v2`](https://arxiv.org/abs/2606.04425v2) | `threat` | [security](../research/security.md) | Stored prompt injection motivates memory non-amplification (`SRX-ASSURE-04`). |
 | [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | *Cedar* enforces canonicalized tool checks inside `NativeCedar` (`SRX-ASSURE-01`). |
 | [`W2967772953`](https://openalex.org/W2967772953) | `adopt` | [security](../research/security.md) | *in-toto* grounds pinned `SARIF` attestations and offline `AuditProofBundleV1` checks (`SRX-ASSURE-06`, `08`). |

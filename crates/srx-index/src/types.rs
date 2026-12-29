@@ -40,6 +40,37 @@ pub struct CanonicalFact {
     pub event_ns: i64,
 }
 
+impl CanonicalFact {
+    /// Builds a derived fact clamped to `min(prompt_input_ranks)` (`SRX-ASSURE-04`).
+    pub fn from_derived(
+        key: String,
+        text: String,
+        proposed_rank: TrustRank,
+        prompt_input_ranks: &[TrustRank],
+        event_ns: i64,
+    ) -> Self {
+        let ceiling = TrustRank::propagate_min(prompt_input_ranks);
+        Self {
+            key,
+            text,
+            trust_rank: TrustRank::clamp_non_amplifying(proposed_rank, ceiling),
+            event_ns,
+        }
+    }
+
+    /// Rejects facts whose `trust_rank` exceeds `min(prompt_input_ranks)` (`SRX-ASSURE-04`).
+    pub fn check_non_amplifying(&self, prompt_input_ranks: &[TrustRank]) -> Result<(), IndexError> {
+        let ceiling = TrustRank::propagate_min(prompt_input_ranks);
+        if TrustRank::is_amplification(self.trust_rank, ceiling) {
+            return Err(IndexError::InvalidInput(format!(
+                "canonical fact trust rank {:?} exceeds input minimum {:?}",
+                self.trust_rank, ceiling
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Output emitted by skeleton-first reads (`V-IDX-11`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -206,4 +237,44 @@ pub enum IndexError {
     CasSpanOutOfBounds { offset: u64, blob_len: u64 },
     #[error("cas blob digest mismatch; stored bytes corrupted")]
     CasIntegrityMismatch,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn srx_assure_04_canonical_fact_clamps_and_rejects_amplification() -> Result<(), IndexError> {
+        let clamped = CanonicalFact::from_derived(
+            "fact-1".to_owned(),
+            "derived memory".to_owned(),
+            TrustRank::OperatorSigned,
+            &[TrustRank::VerifiedArtifact, TrustRank::RepoUnverified],
+            100,
+        );
+        assert_eq!(clamped.trust_rank, TrustRank::RepoUnverified);
+        clamped.check_non_amplifying(&[TrustRank::RepoUnverified])?;
+
+        let empty = CanonicalFact::from_derived(
+            "fact-2".to_owned(),
+            "empty provenance".to_owned(),
+            TrustRank::VerifiedArtifact,
+            &[],
+            200,
+        );
+        assert_eq!(empty.trust_rank, TrustRank::UntrustedExternal);
+
+        let elevated = CanonicalFact {
+            key: "fact-3".to_owned(),
+            text: "elevated".to_owned(),
+            trust_rank: TrustRank::OperatorSigned,
+            event_ns: 300,
+        };
+        assert!(
+            elevated
+                .check_non_amplifying(&[TrustRank::ToolOutput])
+                .is_err()
+        );
+        Ok(())
+    }
 }

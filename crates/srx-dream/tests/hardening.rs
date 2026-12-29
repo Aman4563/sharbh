@@ -9,7 +9,7 @@ use srx_dream::{
     RoundContext, StopReason, compute_prompt_digest, sanitize_proposal_for_admission,
 };
 use srx_oracle::{AuditorView, AuthorView, EvalUtc, OracleBarrier, OracleError, OracleReceipt};
-use srx_proto::{Disposition, Sha256Digest, Sha384Digest};
+use srx_proto::{Disposition, Sha256Digest, Sha384Digest, TrustRank};
 use srx_verify::VerifyReport;
 use std::collections::BTreeMap;
 use std::fs;
@@ -78,6 +78,7 @@ fn redact_blocks_separator_evasion_zero_digests_and_unknown_serde_fields() {
         oracle_verdict: None,
         stop_reason: None,
         eval_utc: "2026-12-21T12:00:00Z".to_owned(),
+        source_trust_rank: TrustRank::UntrustedExternal,
     };
     let mut rec_val = serde_json::to_value(rec).unwrap_or_else(|e| panic!("ser rec: {e}"));
     if let Some(obj) = rec_val.as_object_mut() {
@@ -120,6 +121,7 @@ fn budget_tracker_and_ledger_enforce_round_cap_score_clamp_and_field_hygiene() {
         oracle_verdict: None,
         stop_reason: None,
         eval_utc: "2026-12-21T12:00:00Z".to_owned(),
+        source_trust_rank: TrustRank::UntrustedExternal,
     };
     assert!(matches!(
         ledger.append(&bad_cand),
@@ -275,6 +277,7 @@ fn deep_dream_invisible_bidi_secrets_and_expanded_keys_blocked() {
         oracle_verdict: None,
         stop_reason: None,
         eval_utc: "2026-12-21T12:00:00Z".to_owned(),
+        source_trust_rank: TrustRank::UntrustedExternal,
     };
     assert!(matches!(
         ledger.append(&zwsp_rec),

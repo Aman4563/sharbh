@@ -526,9 +526,10 @@ impl ReviewProofExtV1 {
                 "srx_review_proof_v1 proof_bundle_blake3 must be 64 lowercase hex chars".to_owned(),
             ));
         }
-        let encoded = crate::to_jcs(&serde_json::to_value(self).map_err(|e| {
-            KernelError::Storage(format!("serialize srx_review_proof_v1: {e}"))
-        })?)?;
+        let encoded =
+            crate::to_jcs(&serde_json::to_value(self).map_err(|e| {
+                KernelError::Storage(format!("serialize srx_review_proof_v1: {e}"))
+            })?)?;
         if encoded.len() > MAX_REVIEW_PROOF_EXT_JCS_BYTES {
             return Err(KernelError::Storage(format!(
                 "srx_review_proof_v1 exceeds {MAX_REVIEW_PROOF_EXT_JCS_BYTES} bytes"
@@ -616,6 +617,7 @@ const VALID_ASSURANCE_CONTROLS: &[&str] = &[
     "SRX-ASSURE-01",
     "SRX-ASSURE-02",
     "SRX-ASSURE-03",
+    "SRX-ASSURE-04",
     "SRX-ASSURE-05",
     "SRX-ASSURE-06",
     "SRX-ASSURE-07",
@@ -824,12 +826,18 @@ mod assurance_tests {
         let merged = ext.merge_into_ext_jcs(r#"{"other":{"k":1}}"#)?;
         assert_eq!(AssuranceExtV1::extract_from_ext_jcs(&merged)?, Some(ext));
 
-        let bad_ctrl = AssuranceExtV1 {
+        let assure_04 = AssuranceExtV1 {
             schema_ver: ASSURANCE_EXT_SCHEMA_VER,
             control_id: "SRX-ASSURE-04".to_owned(),
             outcome: "pass".to_owned(),
             tree_oid: None,
             liveness_digest_hex: None,
+        };
+        assert!(assure_04.validate().is_ok());
+
+        let bad_ctrl = AssuranceExtV1 {
+            control_id: "SRX-ASSURE-99".to_owned(),
+            ..assure_04
         };
         assert!(bad_ctrl.validate().is_err());
 
