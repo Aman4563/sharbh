@@ -346,19 +346,12 @@ pub struct CheckReport {
     pub manifests: Vec<BuildManifest>,
 }
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-    )
-}
-
 pub fn validate_build_out_dir(repo: &Path, out: &Path) -> Result<(), SiteError> {
     if out.as_os_str().is_empty()
         || out
             .to_string_lossy()
             .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+            .any(srx_docgen::is_invisible_or_control)
     {
         return Err(SiteError::CliUsage(
             "Output directory must be non-empty and contain no control or BiDi characters."

@@ -403,25 +403,7 @@ fn is_xml_forbidden_or_invisible(ch: char) -> bool {
         || matches!(code, 0x0B | 0x0C | 0x7F | 0xFFFE | 0xFFFF)
         || (0x0E..=0x1F).contains(&code)
         || (0x80..=0x9F).contains(&code);
-    let invisible = matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    );
-    xml10_illegal || invisible
+    xml10_illegal || srx_docgen::is_invisible_format(ch)
 }
 
 fn xml_escape(raw: &str) -> String {
@@ -530,5 +512,10 @@ mod tests {
         assert_eq!(sanitize_diligence_href("//evil.com/x"), None);
         assert_eq!(sanitize_diligence_href("/../etc/passwd"), None);
         assert_eq!(sanitize_diligence_href("/ok\u{202E}bad"), None);
+    }
+
+    #[test]
+    fn adr0034_pptx_xml_escape_strips_interlinear_anchors_preserving_ws() {
+        assert_eq!(xml_escape("a\u{FFF9}b\u{FFFB}\n\tc"), "ab\n\tc");
     }
 }

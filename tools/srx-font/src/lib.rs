@@ -79,3 +79,66 @@ pub use variants::{
     parse_manifest_hashes, render_manifest_toml, render_manifest_toml_with_spdx,
     render_web_manifest_toml, render_web_manifest_toml_with_spdx,
 };
+
+/// Returns `true` for the canonical superset of bidi-override and invisible format scalars (ADR-0034).
+#[must_use]
+pub const fn is_invisible_format(ch: char) -> bool {
+    ir::is_bidi_control(ch)
+        || matches!(
+            ch,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200D}'
+                | '\u{2028}'..='\u{2029}'
+                | '\u{2060}'..='\u{2065}'
+                | '\u{206A}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+/// Returns `true` for Unicode control characters or any scalar matched by [`is_invisible_format`].
+#[must_use]
+pub fn is_invisible_or_control(ch: char) -> bool {
+    ch.is_control() || is_invisible_format(ch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_invisible_format, is_invisible_or_control};
+
+    #[test]
+    fn adr0034_font_canonical_unicode_predicates() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{061C}',
+            '\u{115F}',
+            '\u{17B4}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{2028}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{206A}',
+            '\u{3164}',
+            '\u{FEFF}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{FFFB}',
+            '\u{E0000}',
+            '\u{E007F}',
+        ] {
+            assert!(is_invisible_format(ch), "missing U+{:04X}", ch as u32);
+            assert!(is_invisible_or_control(ch), "missing U+{:04X}", ch as u32);
+        }
+        assert!(is_invisible_or_control('\0'));
+        assert!(!is_invisible_or_control('A'));
+    }
+}

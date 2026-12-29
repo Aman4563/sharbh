@@ -20,25 +20,8 @@ pub(crate) fn safe_href(raw: &str) -> String {
     if trimmed.is_empty()
         || trimmed.contains('\\')
         || trimmed.chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '\u{00AD}'
-                        | '\u{034F}'
-                        | '\u{061C}'
-                        | '\u{115F}'..='\u{1160}'
-                        | '\u{17B4}'..='\u{17B5}'
-                        | '\u{180E}'
-                        | '\u{200B}'..='\u{200F}'
-                        | '\u{2028}'..='\u{202E}'
-                        | '\u{2060}'..='\u{2069}'
-                        | '\u{3164}'
-                        | '\u{FE00}'..='\u{FE0F}'
-                        | '\u{FEFF}'
-                        | '\u{FFA0}'
-                        | '\u{E0000}'..='\u{E007F}'
-                        | '\u{E0100}'..='\u{E01EF}'
-                )
+            srx_docgen::is_invisible_or_control(c)
+                || matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
         })
     {
         return "#".to_owned();
@@ -541,5 +524,12 @@ mod tests {
         assert!(!html.contains("data:text/html"));
         assert!(!html.contains("vbscript:"));
         assert!(!html.contains(r#"href="//evil"#));
+    }
+
+    #[test]
+    fn adr0034_safe_href_rejects_deprecated_format_and_interlinear_scalars() {
+        for ch in ['\u{206A}', '\u{FFF9}', '\u{FE0F}'] {
+            assert_eq!(safe_href(&format!("https://sharbh.dev/{ch}x")), "#");
+        }
     }
 }

@@ -463,18 +463,8 @@ fn parse_gfm_alert(text: &str) -> Option<(&'static str, &'static str, &'static s
     None
 }
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-    )
-}
-
 fn is_url_ignorable(c: char) -> bool {
-    c.is_control()
-        || c.is_whitespace()
-        || is_bidi_override(c)
-        || matches!(c, '\u{200B}'..='\u{200D}' | '\u{FEFF}')
+    c.is_whitespace() || srx_docgen::is_invisible_or_control(c)
 }
 
 fn has_non_empty_http_host(url_lower: &str) -> bool {
@@ -626,7 +616,7 @@ fn rewrite_brand_asset(
         || file.contains(['/', '\\', '?', '#'])
         || file
             .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || is_bidi_override(c))
+            .any(|c| c.is_whitespace() || srx_docgen::is_invisible_or_control(c))
     {
         return None;
     }
@@ -702,7 +692,7 @@ fn sanitize_raw_html(
             let media = match extract_attr(trimmed, "media") {
                 Some(m) => {
                     if m.len() > 128
-                        || m.chars().any(|c| c.is_control() || is_bidi_override(c))
+                        || m.chars().any(srx_docgen::is_invisible_or_control)
                         || m.to_ascii_lowercase().contains("url(")
                     {
                         return String::new();
@@ -758,5 +748,13 @@ mod tests {
             );
             assert!(!out.is_empty(), "expected escaped output for {sample:?}");
         }
+    }
+
+    #[test]
+    fn adr0034_markdown_url_ignorable_covers_full_canonical_superset() {
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            assert!(is_url_ignorable(ch), "missing U+{:04X}", ch as u32);
+        }
+        assert!(!is_url_ignorable('a'));
     }
 }

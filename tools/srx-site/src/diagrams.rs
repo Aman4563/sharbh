@@ -175,24 +175,8 @@ pub fn rects_overlap(a: LayoutRect, b: LayoutRect) -> bool {
 
 fn is_forbidden_mermaid_char(c: char) -> bool {
     (c.is_control() && c != '\t')
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{3164}'
-                | '\u{FE00}'..='\u{FE0F}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-                | '\u{E0100}'..='\u{E01EF}'
-        )
+        || srx_docgen::is_invisible_format(c)
+        || matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// Strips dangerous Mermaid directives (`click`, `href`, `%%{init}%%`, URLs, raw HTML) (`VER-SURF-60`).
@@ -1143,5 +1127,17 @@ G[\"clean\"] --> H[\"node\"]\n";
         assert!(!clean.contains("vs"));
         assert!(!clean.contains("bd"));
         assert!(clean.contains("G[\"clean\"] --> H[\"node\"]"));
+    }
+
+    #[test]
+    fn adr0034_mermaid_rejects_deprecated_format_and_interlinear_scalars() {
+        for ch in ['\u{206A}', '\u{FFF9}', '\u{FE0F}'] {
+            assert!(
+                super::is_forbidden_mermaid_char(ch),
+                "missing U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!super::is_forbidden_mermaid_char('\t'));
     }
 }

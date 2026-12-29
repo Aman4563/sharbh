@@ -228,8 +228,7 @@ pub fn sanitize_terminal_display(input: &str) -> String {
             }
             continue;
         }
-        if c < '\u{20}' || c == '\u{7F}' || ('\u{80}'..='\u{9F}').contains(&c) || is_bidi_control(c)
-        {
+        if crate::is_invisible_or_control(c) {
             continue;
         }
         out.push(c);
@@ -2163,15 +2162,7 @@ pub fn verify_ttf_with_mode(data: &[u8], mode: FontVerifyMode) -> Result<FontAud
         for (plat, id, text) in &name_records {
             let cleaned: String = text
                 .chars()
-                .filter(|c| {
-                    *c != '\0'
-                        && !c.is_control()
-                        && !is_bidi_control(*c)
-                        && !matches!(
-                            *c,
-                            '\u{00AD}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}'
-                        )
-                })
+                .filter(|c| !crate::is_invisible_or_control(*c))
                 .collect();
             let upper = cleaned.to_ascii_uppercase();
             let compact: String = upper
@@ -3148,5 +3139,11 @@ mod hardening_unit_tests {
     fn sanitize_terminal_display_strips_c1_csi_osc_and_dcs_sequences() {
         let raw = "ok\u{9B}31mRED\u{9D}0;title\u{9C}mid\u{90}dcs-payload\u{9C}end";
         assert_eq!(sanitize_terminal_display(raw), "okREDmidend");
+    }
+
+    #[test]
+    fn adr0034_sfnt_sanitizer_strips_canonical_invisibles() {
+        let raw = "a\u{00AD}b\u{200B}c\u{3164}d\u{FFF9}e\u{E0001}f";
+        assert_eq!(sanitize_terminal_display(raw), "abcdef");
     }
 }

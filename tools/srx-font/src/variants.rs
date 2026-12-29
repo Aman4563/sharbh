@@ -1219,25 +1219,6 @@ pub fn render_manifest_toml_with_spdx(variants: &[BuiltVariant], spdx: &str) -> 
     out
 }
 
-const fn is_invisible_format(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn sanitize_manifest_token(raw: &str) -> String {
     let mut out = String::new();
     for (idx, ch) in raw.chars().enumerate() {
@@ -1245,7 +1226,7 @@ fn sanitize_manifest_token(raw: &str) -> String {
             out.push_str("...");
             break;
         }
-        if ch.is_control() || is_invisible_format(ch) {
+        if crate::is_invisible_or_control(ch) {
             out.push('?');
         } else {
             out.push(ch);
@@ -1290,9 +1271,7 @@ pub fn parse_manifest_hashes(text: &str) -> Result<BTreeMap<String, String>, Str
                     || file.contains('\\')
                     || file.contains("..")
                     || file.contains('\0')
-                    || file
-                        .chars()
-                        .any(|c| c.is_control() || is_invisible_format(c))
+                    || file.chars().any(crate::is_invisible_or_control)
                 {
                     return Err(format!(
                         "Manifest contains invalid font filename `{}`.",
@@ -2191,5 +2170,13 @@ mod manifest_hardening_tests {
 
         let dot = format!("[[fonts]]\nfile = \".\"\nsha256 = \"{sha_a}\"\n");
         assert!(parse_manifest_hashes(&dot).is_err());
+    }
+
+    #[test]
+    fn adr0034_font_variants_rejects_interlinear_anchors() {
+        for ch in ['\u{FFF9}', '\u{FFFB}'] {
+            let s = format!("a{ch}b");
+            assert_eq!(super::sanitize_manifest_token(&s), "a?b");
+        }
     }
 }

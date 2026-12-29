@@ -125,19 +125,12 @@ pub fn usage_text() -> &'static str {
   srx-site --help | --version"
 }
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-    )
-}
-
 pub fn validate_cli_path(label: &str, path: &Path) -> Result<(), SiteError> {
     if path.as_os_str().is_empty()
         || path
             .to_string_lossy()
             .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+            .any(srx_docgen::is_invisible_or_control)
     {
         return Err(SiteError::CliUsage(format!(
             "Invalid path for '{label}': must be non-empty without control or BiDi chars."
@@ -152,7 +145,7 @@ pub fn validate_origin(origin: &str) -> Result<(), SiteError> {
         || origin.contains('\\')
         || origin
             .chars()
-            .any(|c| c == '\0' || c.is_control() || c.is_whitespace() || is_bidi_override(c))
+            .any(|c| c.is_whitespace() || srx_docgen::is_invisible_or_control(c))
     {
         return Err(SiteError::CliUsage(format!(
             "Invalid origin URL '{origin}'."
@@ -233,7 +226,7 @@ pub fn validate_base_path(base_path: &str) -> Result<(), SiteError> {
         || base_path.contains(['\\', '?', '#'])
         || base_path
             .chars()
-            .any(|c| c == '\0' || c.is_control() || c.is_whitespace() || is_bidi_override(c))
+            .any(|c| c.is_whitespace() || srx_docgen::is_invisible_or_control(c))
     {
         return Err(SiteError::CliUsage(format!(
             "Invalid base path '{base_path}'."
@@ -566,4 +559,18 @@ fn parse_deploy(args: &[String]) -> Result<Command, SiteError> {
         commit_hash,
         dry_run,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adr0034_site_cli_rejects_invisible_format_scalars() {
+        for ch in ['\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            assert!(validate_cli_path("--dir", Path::new(&format!("out{ch}dir"))).is_err());
+            assert!(validate_origin(&format!("https://sharbh{ch}.dev")).is_err());
+            assert!(validate_base_path(&format!("/docs{ch}")).is_err());
+        }
+    }
 }

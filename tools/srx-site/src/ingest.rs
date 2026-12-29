@@ -1561,7 +1561,7 @@ pub fn load_release_manifest(path: &Path) -> Result<ReleaseManifest, SiteError> 
             || filename.contains("..")
             || filename
                 .chars()
-                .any(|c| c.is_control() || c.is_whitespace() || crate::is_bidi_override(c))
+                .any(|c| c.is_whitespace() || srx_docgen::is_invisible_or_control(c))
         {
             return Err(SiteError::InvalidManifest(format!(
                 "Unsafe release artifact filename '{filename}'."
@@ -1582,7 +1582,7 @@ pub fn load_release_manifest(path: &Path) -> Result<ReleaseManifest, SiteError> 
             || raw_url.contains('@')
             || raw_url
                 .chars()
-                .any(|c| c.is_control() || c.is_whitespace() || crate::is_bidi_override(c))
+                .any(|c| c.is_whitespace() || srx_docgen::is_invisible_or_control(c))
         {
             return Err(SiteError::InvalidManifest(format!(
                 "Release artifact '{filename}' URL '{raw_url}' must start with '{ALLOWED_DL_PREFIX}'."
@@ -1639,11 +1639,7 @@ pub fn load_bench_receipt(path: &Path) -> Result<BenchReceipt, SiteError> {
         )));
     }
     let bucket = req_string(&val, "bucket", &label)?;
-    if bucket.is_empty()
-        || bucket
-            .chars()
-            .any(|c| c.is_control() || crate::is_bidi_override(c))
-    {
+    if bucket.is_empty() || bucket.chars().any(srx_docgen::is_invisible_or_control) {
         return Err(SiteError::InvalidManifest(format!(
             "Invalid bench receipt bucket '{bucket}'."
         )));
@@ -1706,11 +1702,7 @@ pub fn load_bench_receipt(path: &Path) -> Result<BenchReceipt, SiteError> {
 }
 
 fn check_clean_text(field: &str, value: &str, ctx: &str) -> Result<(), SiteError> {
-    if value.is_empty()
-        || value
-            .chars()
-            .any(|c| c.is_control() || crate::is_bidi_override(c))
-    {
+    if value.is_empty() || value.chars().any(srx_docgen::is_invisible_or_control) {
         return Err(SiteError::InvalidManifest(format!(
             "{ctx}: invalid {field} value '{value}'."
         )));
@@ -1877,11 +1869,7 @@ fn check_allowed_unique_keys<'a>(
 }
 
 fn validate_clean_nonempty(val: &str, field: &str, ctx: &str) -> Result<String, SiteError> {
-    if val.is_empty()
-        || val
-            .chars()
-            .any(|c| c.is_control() || crate::is_bidi_override(c))
-    {
+    if val.is_empty() || val.chars().any(srx_docgen::is_invisible_or_control) {
         return Err(SiteError::InvalidManifest(format!(
             "{ctx}: invalid value for '{field}'."
         )));
@@ -2293,13 +2281,7 @@ fn build_doc_page(slug: String, rel_path: String, source_dir: String, text: Stri
 }
 
 fn is_ref_safe(s: &str) -> bool {
-    !s.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            )
-    })
+    !s.chars().any(srx_docgen::is_invisible_or_control)
 }
 
 fn load_katas(root: &Path) -> Result<Vec<KataEntry>, SiteError> {
@@ -3673,5 +3655,15 @@ lint_rules:
         assert!(super::load_release_manifest(&bad_path).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn adr0034_ingest_guards_reject_invisible_format_scalars() {
+        for ch in ['\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let s = format!("ok{ch}bad");
+            assert!(!super::is_ref_safe(&s), "missing U+{:04X}", ch as u32);
+            assert!(super::check_clean_text("field", &s, "ctx").is_err());
+            assert!(super::validate_clean_nonempty(&s, "field", "ctx").is_err());
+        }
     }
 }

@@ -590,31 +590,10 @@ fn draw_text(out: &mut String, font: &str, size: f32, x: f32, y: f32, rgb: &str,
     );
 }
 
-fn is_invisible_format_char(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn pdf_escape(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
-        if is_invisible_format_char(ch) {
+        if !matches!(ch, '\u{2028}' | '\u{2029}') && srx_docgen::is_invisible_format(ch) {
             continue;
         }
         match ch {
@@ -716,5 +695,11 @@ mod tests {
     fn pdf_escape_strips_invisibles_and_controls_and_escapes_parens() {
         let escaped = pdf_escape("A(b)\\c\0\u{202E}\u{E0001}\u{2028}d");
         assert_eq!(escaped, "A\\(b\\)\\\\c d");
+    }
+
+    #[test]
+    fn adr0034_pdf_escape_strips_line_sep_to_space_and_interlinear_anchors() {
+        let escaped = pdf_escape("a\u{FFF9}b\u{FFFB}c\u{2028}d\u{2029}e");
+        assert_eq!(escaped, "abc d e");
     }
 }
