@@ -2529,10 +2529,23 @@ pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, boo
     let q = app.quota_summary.as_ref()?;
     if let Some(pool) = app.pool_status.as_ref()
         && !pool.accounts.is_empty()
-        && pool
-            .accounts
-            .iter()
-            .all(|a| !matches!(a.status.as_str(), "active" | "healthy") || a.draining)
+        && pool.accounts.iter().all(|a| {
+            let any_window_empty = q.windows.iter().any(|w| {
+                if w.account_fp != a.account_fp || w.provider != a.provider {
+                    return false;
+                }
+                let req_empty = matches!(
+                    (w.remaining_requests, w.limit_requests),
+                    (Some(0), Some(lim)) if lim > 0
+                );
+                let tok_empty = matches!(
+                    (w.remaining_tokens, w.limit_tokens),
+                    (Some(0), Some(lim)) if lim > 0
+                );
+                req_empty || tok_empty
+            });
+            !matches!(a.status.as_str(), "active" | "healthy") || a.draining || any_window_empty
+        })
     {
         return Some(("[QUOTA:EXHAUSTED]".to_owned(), true));
     }
@@ -2541,7 +2554,9 @@ pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, boo
     let matching = q
         .windows
         .iter()
-        .find(|w| w.account_fp == fp && w.window_kind == "rolling_5h")
+        .find(|w| w.account_fp == fp && w.provider == prov && w.window_kind == "rolling_5h")
+        .or_else(|| q.windows.iter().find(|w| w.account_fp == fp && w.provider == prov))
+        .or_else(|| q.windows.iter().find(|w| w.account_fp == fp && w.window_kind == "rolling_5h"))
         .or_else(|| q.windows.iter().find(|w| w.account_fp == fp));
     let label = matching.map_or(fp, |w| w.handle_label.as_str());
     let draining = matching.is_some_and(|w| w.draining) || q.draining_accounts > 0;
@@ -3364,6 +3379,103 @@ mod plugin_render_tests {
 
         app.settings_model.show_byo_quota_telemetry = false;
         assert_eq!(format_tui_quota_header_badge(&app), None);
+    }
+
+    #[test]
+    fn tui_quota_header_badge_detects_zero_remaining_window_exhaustion() {
+        let mut app = TuiApp::new();
+        app.settings_model.show_byo_quota_telemetry = true;
+
+        let make_acct = |fp: &str, handle: &str| srx_proto::PoolAccountStatusDto {
+            account_fp: fp.to_owned(),
+            provider: "openai".to_owned(),
+            handle_label: handle.to_owned(),
+            auth_kind: "oauth".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            status: "healthy".to_owned(),
+            draining: false,
+            reason_code: None,
+            consecutive_faults: 0,
+            weight: 100,
+            token_epoch: 1,
+            cooldown_until_ns: None,
+            updated_ns: 1_000,
+        };
+
+        // Single healthy account with zero remaining tokens is exhausted.
+        app.quota_summary = Some(srx_proto::QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("aaaaaaaaaaaa".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "aaaaaaaaaaaa".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                window_kind: "rolling_5h".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: false,
+                limit_requests: None,
+                remaining_requests: None,
+                limit_tokens: Some(10_000),
+                remaining_tokens: Some(0),
+                reset_at_ns: None,
+                staleness_ms: 5,
+                updated_ns: 1_000,
+            }],
+        });
+        app.pool_status = Some(srx_proto::PoolStatusResp {
+            quota_revision: 1,
+            accounts: vec![make_acct("aaaaaaaaaaaa", "work")],
+        });
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("[QUOTA:EXHAUSTED]".to_owned(), true))
+        );
+
+        // Single healthy account with zero remaining requests is exhausted.
+        if let Some(q) = app.quota_summary.as_mut() {
+            q.windows[0].limit_tokens = None;
+            q.windows[0].remaining_tokens = None;
+            q.windows[0].limit_requests = Some(50);
+            q.windows[0].remaining_requests = Some(0);
+        }
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("[QUOTA:EXHAUSTED]".to_owned(), true))
+        );
+
+        // Adding a second healthy account with remaining capacity clears exhaustion.
+        if let Some(q) = app.quota_summary.as_mut() {
+            q.active_account_fp = Some("bbbbbbbbbbbb".to_owned());
+            q.windows.push(srx_proto::QuotaWindowStatusDto {
+                account_fp: "bbbbbbbbbbbb".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "backup".to_owned(),
+                window_kind: "rolling_5h".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: false,
+                limit_requests: Some(100),
+                remaining_requests: Some(60),
+                limit_tokens: None,
+                remaining_tokens: None,
+                reset_at_ns: None,
+                staleness_ms: 5,
+                updated_ns: 1_000,
+            });
+        }
+        if let Some(p) = app.pool_status.as_mut() {
+            p.accounts.push(make_acct("bbbbbbbbbbbb", "backup"));
+        }
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("Quota: openai/backup 60%".to_owned(), false))
+        );
     }
 
     #[test]
