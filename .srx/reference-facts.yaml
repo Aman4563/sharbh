@@ -236,7 +236,7 @@ cmd: srx|inbox ask|srx-inbox-ask|shipped|--from,--json,--no-wait,--run,--state-d
 cmd: srx|inbox check|srx-inbox-check|shipped|--as,--json,--mark-read,--run,--state-dir|Read pending mailbox messages for a recipient
 cmd: srx|inbox send|srx-inbox-send|shipped|--from,--json,--run,--state-dir,--to|Send a FIFO mailbox message (`@all`, `@idle`, or direct recipient)
 cmd: srx|index|srx-index|shipped||Inspect the out-of-process srx-index worker via srxd
-cmd: srx|index lsp-serve|srx-index-lsp-serve|shipped||Serve the pure-Rust LSP 3.18 server over stdin/stdout via srx-index
+cmd: srx|index lsp-serve|srx-index-lsp-serve|shipped|--daemon-state-dir|Serve the pure-Rust LSP 3.18 server over stdin/stdout via srx-index
 cmd: srx|index scip-inspect|srx-index-scip-inspect|shipped|--file,--json|Inspect a binary .scip index file via srx-index
 cmd: srx|index status|srx-index-status|shipped|--json,--state-dir|Query status of the out-of-process srx-index worker via srxd
 cmd: srx|init|srx-init|shipped|--cloud,--dry-run,--force,--json,--offline,--path,--profile,--save-default|Initialize fail-closed .srx/policy.cedar and .srx/config.toml baseline offline
@@ -407,7 +407,7 @@ cmd: srx|policy sign|srx-policy-sign|shipped|--json,--org-mdm,--out,--signing-ke
 cmd: srx|policy test|srx-policy-test|shipped|--autonomy,--egress,--json,--principal,--protected-path,--sandbox,--tainted|Test one Cedar policy evaluation request
 cmd: srx|policy validate|srx-policy-validate|shipped|--cedar,--json,--org-mdm,--org-mdm-sig,--verifying-key-hex|Validate a custom Cedar policy file or OrgMdm JSON policy offline
 cmd: srx|protocols|srx-protocols|shipped||Inspect and run out-of-process protocol workers (A2A, AG-UI, DAP, H3, MCP UI)
-cmd: srx|protocols a2a-serve|srx-protocols-a2a-serve|shipped||Serve A2A v1.0 JSON-RPC tasks over stdin/stdout via srx-agent
+cmd: srx|protocols a2a-serve|srx-protocols-a2a-serve|shipped|--daemon-state-dir|Serve A2A v1.0 JSON-RPC tasks over stdin/stdout via srx-agent
 cmd: srx|protocols ag-ui-check|srx-protocols-ag-ui-check|shipped|--json|Verify AG-UI SSE framing and secret scrubbing via srx-agent
 cmd: srx|protocols check|srx-protocols-check|shipped|--json,--require-all|Run live self-checks across all protocol helper binaries
 cmd: srx|protocols clear-lsp|srx-protocols-clear-lsp|shipped|--json,--state-dir,--uri|Clear projected LSP diagnostics for a URI inside srxd
