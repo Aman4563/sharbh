@@ -133,12 +133,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "minicpm" => Some("minicpm"),
         "deepseek" => Some("deepseek"),
         "gemma" => Some("gemma"),
+        "phi2" => Some("phi2"),
+        "stablelm" => Some("stablelm"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -242,7 +244,10 @@ impl ArchSpec {
             .map(|v| v as usize)
             .unwrap_or(DEFAULT_MAX_CONTEXT)
             .max(1);
-        let use_layer_norm = matches!(arch, "starcoder2" | "command-r" | "cohere2" | "nemotron");
+        let use_layer_norm = matches!(
+            arch,
+            "starcoder2" | "command-r" | "cohere2" | "nemotron" | "phi2" | "stablelm"
+        );
         let norm_eps_key = if use_layer_norm {
             format!("{prefix}.attention.layer_norm_epsilon")
         } else {
@@ -329,6 +334,8 @@ impl ArchSpec {
                 | "phimoe"
                 | "nemotron"
                 | "gemma"
+                | "phi2"
+                | "stablelm"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -524,7 +531,7 @@ impl ArchSpec {
             1.0
         };
         let logit_scale_is_mult = matches!(arch, "command-r" | "cohere2");
-        let parallel_residual = matches!(arch, "command-r" | "cohere2");
+        let parallel_residual = matches!(arch, "command-r" | "cohere2" | "phi2");
 
         Ok(Self {
             arch: arch.to_owned(),
@@ -1263,7 +1270,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, and Gemma.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, and StableLM.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -1313,8 +1320,11 @@ impl GqaModel {
             reader,
             "output_norm.weight",
             spec.use_layer_norm,
-            matches!(spec.arch.as_str(), "starcoder2" | "phimoe" | "nemotron")
-                .then_some("output_norm.bias"),
+            matches!(
+                spec.arch.as_str(),
+                "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm"
+            )
+            .then_some("output_norm.bias"),
             spec.rms_norm_eps,
             device,
         )?;
@@ -1912,8 +1922,11 @@ impl GqaStage {
                 reader,
                 "output_norm.weight",
                 spec.use_layer_norm,
-                matches!(spec.arch.as_str(), "starcoder2" | "phimoe" | "nemotron")
-                    .then_some("output_norm.bias"),
+                matches!(
+                    spec.arch.as_str(),
+                    "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm"
+                )
+                .then_some("output_norm.bias"),
                 spec.rms_norm_eps,
                 device,
             )?;
@@ -2905,7 +2918,7 @@ fn load_gqa_layers<R: Read + Seek>(
 
         let q_norm_name = format!("{pfx}.attn_q_norm.weight");
         let k_norm_name = format!("{pfx}.attn_k_norm.weight");
-        let (q_norm, k_norm) = if spec.arch == "command-r" {
+        let (q_norm, k_norm) = if matches!(spec.arch.as_str(), "command-r" | "stablelm") {
             let qn = load_opt_per_head_layer_norm(
                 ct,
                 reader,
@@ -3004,6 +3017,44 @@ fn load_gqa_layers<R: Read + Seek>(
                     device,
                 )?),
             )
+        } else if spec.arch == "phi2" {
+            (
+                Some(load_norm_layer(
+                    ct,
+                    reader,
+                    &format!("{pfx}.attn_norm.weight"),
+                    true,
+                    Some(&format!("{pfx}.attn_norm.bias")),
+                    spec.rms_norm_eps,
+                    device,
+                )?),
+                None,
+            )
+        } else if spec.arch == "stablelm" {
+            let attn_n = load_norm_layer(
+                ct,
+                reader,
+                &format!("{pfx}.attn_norm.weight"),
+                true,
+                Some(&format!("{pfx}.attn_norm.bias")),
+                spec.rms_norm_eps,
+                device,
+            )?;
+            let ffn_w_name = format!("{pfx}.ffn_norm.weight");
+            let ffn_n = if ct.tensor_infos.contains_key(&ffn_w_name) {
+                Some(load_norm_layer(
+                    ct,
+                    reader,
+                    &ffn_w_name,
+                    true,
+                    Some(&format!("{pfx}.ffn_norm.bias")),
+                    spec.rms_norm_eps,
+                    device,
+                )?)
+            } else {
+                None
+            };
+            (Some(attn_n), ffn_n)
         } else if matches!(spec.arch.as_str(), "command-r" | "cohere2") {
             (
                 Some(load_norm_layer(
@@ -3267,7 +3318,10 @@ fn load_gqa_layers<R: Read + Seek>(
                 weights_scale: spec.expert_weights_scale,
                 shared_expert,
             }))
-        } else if matches!(spec.arch.as_str(), "starcoder2" | "arcee" | "nemotron") {
+        } else if matches!(
+            spec.arch.as_str(),
+            "starcoder2" | "arcee" | "nemotron" | "phi2"
+        ) {
             let up_name = format!("{pfx}.ffn_up.weight");
             let down_name = format!("{pfx}.ffn_down.weight");
             let up_q = ct.tensor(reader, &up_name, device)?;
@@ -3424,7 +3478,13 @@ fn load_gqa_layers<R: Read + Seek>(
                 )
             } else if matches!(
                 spec.arch.as_str(),
-                "glm4moe" | "starcoder2" | "gpt-oss" | "seed_oss" | "nemotron"
+                "glm4moe"
+                    | "starcoder2"
+                    | "gpt-oss"
+                    | "seed_oss"
+                    | "nemotron"
+                    | "phi2"
+                    | "stablelm"
             ) {
                 // These arches reuse post_attention_norm as pre-FFN norm or are pure pre-norm.
                 (None, None)
@@ -3900,7 +3960,7 @@ fn run_gqa_layers(
         if spec.residual_scale != 1.0 {
             proj = (proj * f64::from(spec.residual_scale))?;
         }
-        if spec.parallel_residual {
+        if spec.parallel_residual || (spec.arch == "stablelm" && layer.ffn_norm.is_none()) {
             let mut mlp_out = layer.ffn.forward(&x)?;
             if spec.residual_scale != 1.0 {
                 mlp_out = (mlp_out * f64::from(spec.residual_scale))?;
@@ -4454,8 +4514,8 @@ fn load_opt_output_bias<R: Read + Seek>(
 ) -> candle_core::Result<Option<Tensor>> {
     let name = "output.bias";
     if !ct.tensor_infos.contains_key(name) {
-        if spec.arch == "phimoe" {
-            candle_core::bail!("phimoe requires {name}");
+        if matches!(spec.arch.as_str(), "phimoe" | "phi2") {
+            candle_core::bail!("{} requires {name}", spec.arch);
         }
         return Ok(None);
     }

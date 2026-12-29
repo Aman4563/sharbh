@@ -80,6 +80,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "minicpm"
             | "deepseek"
             | "gemma"
+            | "phi2"
+            | "stablelm"
     )
 }
 
@@ -1591,6 +1593,8 @@ fn load_weights_on_device(
         "minicpm" => Some("minicpm"),
         "deepseek" => Some("deepseek"),
         "gemma" => Some("gemma"),
+        "phi2" => Some("phi2"),
+        "stablelm" => Some("stablelm"),
         _ => None,
     };
     let n_expert = prefix
@@ -1627,6 +1631,8 @@ fn load_weights_on_device(
                     | "minicpm"
                     | "deepseek"
                     | "gemma"
+                    | "phi2"
+                    | "stablelm"
             )
             || n_expert > 1)
     {
