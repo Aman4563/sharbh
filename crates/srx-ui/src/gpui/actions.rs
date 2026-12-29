@@ -373,7 +373,6 @@ impl SharbhDesktopView {
             ("Editor: Trim Leading Whitespace", "Sublime", "trash"),
             ("Editor: Remove Last Cursor", "Sublime", "minus"),
             ("File: Copy File Name", "File", "file"),
-            ("File: Copy Relative Path", "File", "file"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -444,6 +443,8 @@ impl SharbhDesktopView {
             ("Debug: Toggle Breakpoint", "F9", "alert"),
             ("Debug: Evaluate Expression", "Eval", "code"),
             ("Debug: Refresh Stack & Variables", "Refresh", "refresh"),
+            ("Debug: Clear Console", "Debug", "trash-2"),
+            ("Debug: Clear Breakpoints", "Debug", "trash-2"),
             ("REPL: Grant Trust", "Trust", "shield"),
             ("REPL: Run Active Cell", "REPL", "terminal"),
             ("REPL: Interrupt Kernel", "REPL", "x"),
@@ -1446,10 +1447,6 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("file: copy filename");
                 self.apply_action_status(res);
             }
-            "File: Copy Relative Path" => {
-                let res = self.execute_palette_action("file: copy relative path");
-                self.apply_action_status(res);
-            }
             "Editor: Convert to snake_case" => {
                 let res = self.execute_palette_action("editor: snake case");
                 self.apply_action_status(res);
@@ -1783,6 +1780,14 @@ impl SharbhDesktopView {
             }
             "Debug: Refresh Stack & Variables" => {
                 let res = self.execute_palette_action("debug: refresh stack");
+                self.apply_action_status(res);
+            }
+            "Debug: Clear Console" => {
+                let res = self.execute_palette_action("debug: clear console");
+                self.apply_action_status(res);
+            }
+            "Debug: Clear Breakpoints" => {
+                let res = self.execute_palette_action("debug: clear breakpoints");
                 self.apply_action_status(res);
             }
             "REPL: Grant Trust" => {
@@ -2863,9 +2868,6 @@ impl SharbhDesktopView {
             "file: copy filename" => {
                 let _ = self.copy_active_file_name()?;
             }
-            "file: copy relative path" => {
-                let _ = self.copy_active_file_path(true)?;
-            }
             "editor: snake case" => {
                 self.transform_case(srx_editor::CaseTransform::Snake)?;
             }
@@ -3253,6 +3255,16 @@ impl SharbhDesktopView {
                         self.zed_dap.variables.len()
                     );
                 }
+            }
+            "debug: clear console" => {
+                self.zed_dap.clear_console(kiosk)?;
+                self.shell.subsystems_mut().debug.console_lines.clear();
+                self.status_message = "Cleared debug console.".to_owned();
+            }
+            "debug: clear breakpoints" => {
+                let n = self.zed_dap.clear_breakpoints(kiosk)?;
+                self.shell.subsystems_mut().debug.breakpoints.clear();
+                self.status_message = format!("Cleared {n} breakpoint(s).");
             }
             "repl: grant trust" => {
                 self.zed_repl.grant_trust("local-user", kiosk)?;
@@ -5989,6 +6001,18 @@ impl SharbhDesktopView {
                     let _ = self.restore_named_layout(Some(name.trim()))?;
                 } else if let Some(name) = action_id.strip_prefix("layout: delete:") {
                     let _ = self.delete_named_layout(Some(name.trim()))?;
+                } else if let Some(expr) = action_id.strip_prefix("debug: remove watch:") {
+                    self.remove_dap_watch(expr.trim())?;
+                } else if let Some(raw_id) = action_id.strip_prefix("debug: remove breakpoint:") {
+                    let id = raw_id.trim().parse::<u64>().map_err(|_| {
+                        SurfaceError::Platform(format!("invalid breakpoint id: {raw_id}"))
+                    })?;
+                    self.remove_dap_breakpoint(id)?;
+                } else if let Some(raw_id) = action_id.strip_prefix("debug: jump breakpoint:") {
+                    let id = raw_id.trim().parse::<u64>().map_err(|_| {
+                        SurfaceError::Platform(format!("invalid breakpoint id: {raw_id}"))
+                    })?;
+                    self.jump_to_dap_breakpoint(id)?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -6096,6 +6120,177 @@ impl SharbhDesktopView {
             entry.name,
             expanded.text.len()
         );
+        Ok(())
+    }
+
+    fn sync_dap_breakpoints_for_file(&self, rel_path: &str) {
+        if let Some(sid) = self.zed_dap.session_id.clone()
+            && sid.starts_with("dap-")
+            && let Some(dir) = self.shell.daemon_state_dir()
+        {
+            let file_bps: Vec<srx_proto::DapBreakpointInputDto> = self
+                .zed_dap
+                .breakpoints()
+                .iter()
+                .filter(|bp| bp.enabled && bp.rel_path == rel_path)
+                .map(|bp| {
+                    let (condition, log_message) = match &bp.kind {
+                        crate::zed_runtime::DapBreakpointKind::Conditional(c) => {
+                            (Some(c.clone()), None)
+                        }
+                        crate::zed_runtime::DapBreakpointKind::Logpoint(m) => {
+                            (None, Some(m.clone()))
+                        }
+                        _ => (None, None),
+                    };
+                    srx_proto::DapBreakpointInputDto {
+                        line: u32::try_from(bp.line_1based).unwrap_or(u32::MAX),
+                        condition,
+                        log_message,
+                    }
+                })
+                .collect();
+            let req = srx_proto::DapSetBreakpointsReq {
+                session_id: sid,
+                file_path: rel_path.to_owned(),
+                breakpoints: file_bps,
+            };
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = DesktopDaemonClient::new(dir).dap_set_breakpoints(&req);
+                Box::new(|_view| {})
+            });
+        }
+    }
+
+    /// Jumps the active editor to a DAP breakpoint location (read-only; allowed in TV kiosk).
+    pub fn jump_to_dap_breakpoint(&mut self, id: u64) -> Result<(), SurfaceError> {
+        let Some((rel_path, line_1based)) = self
+            .zed_dap
+            .breakpoints()
+            .iter()
+            .find(|bp| bp.id == id)
+            .map(|bp| (bp.rel_path.clone(), bp.line_1based))
+        else {
+            return Err(SurfaceError::Platform("breakpoint not found".to_owned()));
+        };
+        let same = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.rel_path == rel_path);
+        if !same {
+            self.open_workspace_file(&rel_path)?;
+        }
+        self.select_editor_line(line_1based.saturating_sub(1))?;
+        self.status_message = format!("Jumped to breakpoint {rel_path}:{line_1based}.");
+        Ok(())
+    }
+
+    /// Toggles a DAP breakpoint by ID and syncs enabled breakpoints to any live DAP session.
+    pub fn toggle_dap_breakpoint_by_id(&mut self, id: u64) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let enabled = self.zed_dap.toggle_breakpoint(id, kiosk)?;
+        if let Some(bp) = self.zed_dap.breakpoints().iter().find(|b| b.id == id) {
+            let rel = bp.rel_path.clone();
+            let line_u32 = u32::try_from(bp.line_1based).unwrap_or(u32::MAX);
+            if let Some(sub_bp) = self
+                .shell
+                .subsystems_mut()
+                .debug
+                .breakpoints
+                .iter_mut()
+                .find(|s| s.path == rel && s.line == line_u32)
+            {
+                sub_bp.enabled = enabled;
+            }
+            self.sync_dap_breakpoints_for_file(&rel);
+        }
+        self.status_message = format!(
+            "Breakpoint #{id} {}.",
+            if enabled { "enabled" } else { "disabled" }
+        );
+        Ok(enabled)
+    }
+
+    /// Removes a DAP breakpoint by ID and syncs remaining breakpoints to any live DAP session.
+    pub fn remove_dap_breakpoint(&mut self, id: u64) -> Result<(), SurfaceError> {
+        let removed = self.zed_dap.remove_breakpoint(id, self.shell.is_kiosk_tv())?;
+        let line_u32 = u32::try_from(removed.line_1based).unwrap_or(u32::MAX);
+        self.shell
+            .subsystems_mut()
+            .debug
+            .breakpoints
+            .retain(|b| !(b.path == removed.rel_path && b.line == line_u32));
+        self.sync_dap_breakpoints_for_file(&removed.rel_path);
+        self.status_message = format!(
+            "Removed breakpoint {}:{}.",
+            removed.rel_path, removed.line_1based
+        );
+        Ok(())
+    }
+
+    /// Removes a watch expression from the DAP workbench model.
+    pub fn remove_dap_watch(&mut self, expr: &str) -> Result<(), SurfaceError> {
+        self.zed_dap.remove_watch(expr, self.shell.is_kiosk_tv())?;
+        self.status_message = format!("Removed watch expression '{expr}'.");
+        Ok(())
+    }
+
+    /// Adds or re-evaluates a DAP watch expression safely across idle and live sessions.
+    pub fn evaluate_dap_watch(&mut self, expr: &str) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let expr = expr.trim();
+        if expr.is_empty() {
+            return Err(SurfaceError::Platform(
+                "no expression to evaluate".to_owned(),
+            ));
+        }
+        if expr.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(SurfaceError::Platform(
+                "expression contains invisible or control characters".to_owned(),
+            ));
+        }
+        self.zed_dap.add_watch(expr.to_owned(), kiosk)?;
+        if let Some(dir) = self.shell.daemon_state_dir()
+            && let Some(sid) = self
+                .zed_dap
+                .session_id
+                .clone()
+                .filter(|s| s.starts_with("dap-"))
+        {
+            let frame_id = self.zed_dap.call_stack.first().map(|f| f.id);
+            let expr_req = expr.to_owned();
+            self.status_message = format!("Evaluating '{expr_req}'...");
+            let _ = self.dispatch_bg_ipc(move || {
+                let res = DesktopDaemonClient::new(dir).dap_evaluate(&srx_proto::DapEvaluateReq {
+                    session_id: sid,
+                    expression: expr_req.clone(),
+                    frame_id,
+                    context: Some("watch".to_owned()),
+                    approval_granted: false,
+                });
+                Box::new(move |view| match res {
+                    Ok(resp) => {
+                        view.zed_dap.set_watch_result(&expr_req, &resp.result);
+                        view.zed_dap
+                            .push_console_line(&format!("eval {expr_req} = {}", resp.result));
+                        view.status_message = format!("Watch '{expr_req}' = {}", resp.result);
+                    }
+                    Err(err) => {
+                        view.zed_dap
+                            .push_console_line(&format!("eval {expr_req} error: {err}"));
+                        view.status_message = format!("DAP evaluate failed: {err}");
+                    }
+                })
+            });
+        } else {
+            self.zed_dap.set_watch_result(expr, "(session idle)");
+            self.zed_dap.push_console_line(&format!("watch {expr}"));
+            self.status_message = format!("Watch '{expr}' updated.");
+        }
         Ok(())
     }
 

@@ -3898,14 +3898,38 @@ fn render_debug_body(
     };
     col = col.child(
         div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
             .text_xs()
-            .text_color(rgba8(chrome.fg_muted))
-            .child(format!(
-                "Breakpoints: {bp_count}  ·  Frames: {}  ·  Variables: {}  ·  Watch: {}",
-                dap.call_stack.len(),
-                dap.variables.len(),
-                dap.watch().len()
-            )),
+            .child(
+                div()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!(
+                        "Breakpoints: {bp_count}  ·  Frames: {}  ·  Variables: {}  ·  Watch: {}",
+                        dap.call_stack.len(),
+                        dap.variables.len(),
+                        dap.watch().len()
+                    )),
+            )
+            .when(!kiosk && bp_count > 0, |el| {
+                el.child(
+                    div()
+                        .id("insp-debug-clear-bps")
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(chrome.fg_muted))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("debug: clear breakpoints");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child("Clear BPs"),
+                )
+            }),
     );
 
     if !dap.call_stack.is_empty() {
@@ -3991,17 +4015,52 @@ fn render_debug_body(
                 .text_color(rgba8(chrome.fg_secondary))
                 .child("Watch"),
         );
-        for w in dap.watch().iter().take(8) {
+        for (idx, w) in dap.watch().iter().take(8).enumerate() {
             let val = w.last_value.as_deref().unwrap_or("pending");
+            let eval_expr = w.expression.clone();
+            let del_expr = w.expression.clone();
             col = col.child(
                 div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
                     .px_2()
                     .py_1()
                     .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_canvas))
                     .text_xs()
-                    .text_color(rgba8(chrome.fg_secondary))
-                    .child(format!("{} = {val}", w.expression)),
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("insp-dap-watch-eval-{idx}")))
+                            .text_color(rgba8(chrome.fg_secondary))
+                            .when(!kiosk, |el| {
+                                el.hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.evaluate_dap_watch(&eval_expr);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                            })
+                            .child(format!("{} = {val}", w.expression)),
+                    )
+                    .when(!kiosk, |el| {
+                        el.child(
+                            div()
+                                .id(SharedString::from(format!("insp-dap-watch-del-{idx}")))
+                                .px_1()
+                                .hover(|s| s.text_color(rgba8(chrome.status_fail)))
+                                .text_color(rgba8(chrome.fg_muted))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.remove_dap_watch(&del_expr);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("×"),
+                        )
+                    }),
             );
         }
     }
@@ -4009,12 +4068,10 @@ fn render_debug_body(
     if !dap.breakpoints().is_empty() {
         for bp in dap.breakpoints().iter().take(12) {
             let bp_id = bp.id;
-            let rel_path = bp.rel_path.clone();
             let line = bp.line_1based;
             let state = if bp.enabled { "ON" } else { "OFF" };
             col = col.child(
                 div()
-                    .id(SharedString::from(format!("insp-dap-bp-{bp_id}")))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -4024,28 +4081,63 @@ fn render_debug_body(
                     .rounded(px(chip_r))
                     .bg(rgba8(chrome.bg_elevated))
                     .text_xs()
-                    .when(!kiosk, |el| {
-                        el.cursor_pointer()
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("insp-dap-bp-jump-{bp_id}")))
+                            .text_color(rgba8(chrome.fg_primary))
+                            .hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                            .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                let res =
-                                    this.toggle_breakpoint_at_line(&rel_path, line).map(|_| ());
+                                let res = this.jump_to_dap_breakpoint(bp_id);
                                 this.apply_action_status(res);
                                 cx.notify();
                             }))
-                    })
-                    .child(
-                        div()
-                            .text_color(rgba8(chrome.fg_primary))
                             .child(format!("{}:{line}", bp.rel_path)),
                     )
                     .child(
                         div()
-                            .text_color(rgba8(if bp.enabled {
-                                chrome.status_pass
-                            } else {
-                                chrome.fg_muted
-                            }))
-                            .child(state),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("insp-dap-bp-{bp_id}")))
+                                    .px_1()
+                                    .text_color(rgba8(if bp.enabled {
+                                        chrome.status_pass
+                                    } else {
+                                        chrome.fg_muted
+                                    }))
+                                    .when(!kiosk, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            move |this, _, _, cx| {
+                                                let res = this
+                                                    .toggle_dap_breakpoint_by_id(bp_id)
+                                                    .map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            },
+                                        ))
+                                    })
+                                    .child(state),
+                            )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id(SharedString::from(format!("insp-dap-bp-del-{bp_id}")))
+                                        .px_1()
+                                        .hover(|s| s.text_color(rgba8(chrome.status_fail)))
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.remove_dap_breakpoint(bp_id);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("×"),
+                                )
+                            }),
                     ),
             );
         }
@@ -4093,10 +4185,34 @@ fn render_debug_body(
     if !dap.console().is_empty() || !dbg.console_lines.is_empty() {
         col = col.child(
             div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
                 .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgba8(chrome.fg_secondary))
-                .child("Console (Scrubbed)"),
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .child("Console (Scrubbed)"),
+                )
+                .when(!kiosk, |el| {
+                    el.child(
+                        div()
+                            .id("insp-debug-clear-console")
+                            .px_1()
+                            .rounded(px(chip_r))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_color(rgba8(chrome.fg_muted))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("debug: clear console");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Clear"),
+                    )
+                }),
         );
         let lines: Vec<String> = if !dap.console().is_empty() {
             dap.console().iter().rev().take(6).cloned().collect()

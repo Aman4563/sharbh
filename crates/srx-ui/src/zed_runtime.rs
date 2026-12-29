@@ -272,6 +272,50 @@ impl DapWorkbenchModel {
         Err(SurfaceError::Platform("breakpoint not found".to_owned()))
     }
 
+    pub fn remove_breakpoint(
+        &mut self,
+        id: u64,
+        kiosk_tv: bool,
+    ) -> Result<DapBreakpoint, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(pos) = self.breakpoints.iter().position(|b| b.id == id) else {
+            return Err(SurfaceError::Platform("breakpoint not found".to_owned()));
+        };
+        Ok(self.breakpoints.remove(pos))
+    }
+
+    pub fn clear_breakpoints(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = self.breakpoints.len();
+        self.breakpoints.clear();
+        Ok(count)
+    }
+
+    pub fn remove_watch(&mut self, expr: &str, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(pos) = self.watch.iter().position(|w| w.expression == expr) else {
+            return Err(SurfaceError::Platform(
+                "watch expression not found".to_owned(),
+            ));
+        };
+        self.watch.remove(pos);
+        Ok(())
+    }
+
+    pub fn clear_console(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.console.clear();
+        Ok(())
+    }
+
     pub fn add_watch(
         &mut self,
         expr: impl Into<String>,

@@ -11767,3 +11767,130 @@ fn zed_phase34_named_layouts_save_restore_delete() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase35_dap_watch_breakpoint_and_console_controls() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-zed-phase35-dap-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(
+        std::fs::write(dir.join("main.rs"), "line1\nline2\nline3\nline4\nline5\n").is_ok()
+    );
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    let bp1 = view
+        .zed_dap
+        .add_breakpoint(
+            "main.rs",
+            2,
+            crate::zed_runtime::DapBreakpointKind::Line,
+            false,
+        )
+        .unwrap_or(0);
+    let bp2 = view
+        .zed_dap
+        .add_breakpoint(
+            "main.rs",
+            4,
+            crate::zed_runtime::DapBreakpointKind::Line,
+            false,
+        )
+        .unwrap_or(0);
+    assert!(bp1 > 0 && bp2 > 0);
+
+    // Jump to breakpoint #2 places cursor at 0-based line 3.
+    assert!(
+        view.execute_palette_action(&format!("debug: jump breakpoint:{bp2}"))
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(3)
+    );
+
+    // Toggle, remove, and clear breakpoints.
+    assert_eq!(view.toggle_dap_breakpoint_by_id(bp1), Ok(false));
+    assert!(
+        view.execute_palette_action(&format!("debug: remove breakpoint:{bp1}"))
+            .is_ok()
+    );
+    assert_eq!(view.zed_dap.breakpoints().len(), 1);
+    assert!(view.execute_palette_action("debug: clear breakpoints").is_ok());
+    assert!(view.zed_dap.breakpoints().is_empty());
+
+    // Add/evaluate and remove watch expression.
+    assert!(view.evaluate_dap_watch("count").is_ok());
+    assert_eq!(view.zed_dap.watch().len(), 1);
+    assert!(
+        view.execute_palette_action("debug: remove watch:count")
+            .is_ok()
+    );
+    assert!(view.zed_dap.watch().is_empty());
+    assert!(
+        view.execute_palette_action("debug: remove watch:count")
+            .is_err()
+    );
+
+    // Clear console.
+    view.zed_dap.push_console_line("hello debug");
+    assert!(!view.zed_dap.console().is_empty());
+    assert!(view.execute_palette_action("debug: clear console").is_ok());
+    assert!(view.zed_dap.console().is_empty());
+
+    // TV kiosk allows read-only breakpoint jump, blocks mutations.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("main.rs").is_ok());
+    let kbp = kiosk
+        .zed_dap
+        .add_breakpoint(
+            "main.rs",
+            3,
+            crate::zed_runtime::DapBreakpointKind::Line,
+            false,
+        )
+        .unwrap_or(0);
+    assert!(kiosk.jump_to_dap_breakpoint(kbp).is_ok());
+    assert_eq!(
+        kiosk.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(2)
+    );
+    assert_eq!(
+        kiosk.toggle_dap_breakpoint_by_id(kbp),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.remove_dap_breakpoint(kbp),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.evaluate_dap_watch("count"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("debug: clear breakpoints"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("debug: clear console"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
