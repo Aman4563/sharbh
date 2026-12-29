@@ -9907,6 +9907,11 @@ impl KernelStore {
                 "manifest_commitment_hex must be exactly 96 ASCII hex chars".into(),
             ));
         }
+        if rec.manifest_commitment_hex.bytes().all(|b| b == b'0') {
+            return Err(KernelError::Storage(
+                "manifest_commitment_hex must not be all zeros".into(),
+            ));
+        }
         if rec.consumed_unix_ns <= 0 {
             return Err(KernelError::Storage(
                 "consumed_unix_ns must be positive".into(),
@@ -9984,10 +9989,51 @@ impl KernelStore {
                 "quarantine timestamps must be positive".into(),
             ));
         }
+        if rec.updated_unix_ns < rec.created_unix_ns {
+            return Err(KernelError::Storage(
+                "quarantine updated_unix_ns must not precede created_unix_ns".into(),
+            ));
+        }
         let mut conn = self.lock()?;
         let tx = conn
-            .transaction()
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| KernelError::Storage(format!("begin upsert_quarantine_import: {e}")))?;
+        let existing: Option<(String, String, i64, i64)> = tx
+            .query_row(
+                "SELECT bundle_id, state, crl_epoch, updated_unix_ns
+                 FROM quarantine_imports WHERE import_id = ?1",
+                params![rec.import_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read existing quarantine_imports: {e}")))?;
+        if let Some((cur_bundle_id, cur_state, cur_crl_epoch, cur_updated_ns)) = existing {
+            if cur_bundle_id != rec.bundle_id {
+                return Err(KernelError::Storage(format!(
+                    "cannot rebind quarantine import `{}` from bundle `{cur_bundle_id}` to `{}`",
+                    rec.import_id, rec.bundle_id
+                )));
+            }
+            if matches!(cur_state.as_str(), "Promoted" | "Discarded") && rec.state != cur_state {
+                return Err(KernelError::Storage(format!(
+                    "cannot transition terminal quarantine state `{cur_state}` to `{}`",
+                    rec.state
+                )));
+            }
+            let cur_crl_u64 = cur_crl_epoch.max(0) as u64;
+            if rec.crl_epoch < cur_crl_u64 {
+                return Err(KernelError::Storage(format!(
+                    "quarantine crl_epoch rollback rejected: {} < {cur_crl_u64}",
+                    rec.crl_epoch
+                )));
+            }
+            if rec.updated_unix_ns < cur_updated_ns {
+                return Err(KernelError::Storage(format!(
+                    "quarantine updated_unix_ns rollback rejected: {} < {cur_updated_ns}",
+                    rec.updated_unix_ns
+                )));
+            }
+        }
         tx.execute(
             "INSERT INTO quarantine_imports (import_id, bundle_id, lane, state, crl_epoch, byte_size, created_unix_ns, updated_unix_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -10062,6 +10108,16 @@ impl KernelStore {
         &self,
         state_filter: Option<&str>,
     ) -> Result<Vec<QuarantineImportRecord>, KernelError> {
+        if let Some(state) = state_filter
+            && !matches!(
+                state,
+                "Staged" | "Verified" | "Promoted" | "Discarded" | "Failed"
+            )
+        {
+            return Err(KernelError::Storage(format!(
+                "invalid quarantine state filter `{state}`"
+            )));
+        }
         let conn = self.lock()?;
         let sql = if state_filter.is_some() {
             "SELECT import_id, bundle_id, lane, state, crl_epoch, byte_size, created_unix_ns, updated_unix_ns
@@ -10235,22 +10291,45 @@ impl KernelStore {
     /// Upserts `org_policy_state` enforcing monotonic epochs and sticky freeze precedence.
     pub fn upsert_org_policy_state(&self, row: &OrgPolicyStateRow) -> Result<(), KernelError> {
         validate_id_128("org_scope", &row.org_scope)?;
+        if row.not_after_ns <= 0 || row.updated_ns <= 0 {
+            return Err(KernelError::Storage(
+                "org_policy_state not_after_ns and updated_ns must be positive".into(),
+            ));
+        }
         let mut conn = self.lock()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| KernelError::Storage(format!("begin upsert_org_policy_state: {e}")))?;
 
-        let existing: Option<(i64, i64, i64, i64)> = tx
+        let existing: Option<(i64, i64, i64, i64, i64, i64)> = tx
             .query_row(
-                "SELECT signer_set_epoch, policy_epoch, freeze_active, freeze_epoch
+                "SELECT signer_set_epoch, policy_epoch, freeze_active, freeze_epoch,
+                        elapsed_wall_ns, updated_ns
                  FROM org_policy_state WHERE org_scope = ?1",
                 params![row.org_scope],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
             .optional()
             .map_err(|e| KernelError::Storage(format!("read existing org_policy_state: {e}")))?;
 
-        if let Some((cur_signer, cur_policy, cur_freeze, cur_freeze_epoch)) = existing {
+        if let Some((
+            cur_signer,
+            cur_policy,
+            cur_freeze,
+            cur_freeze_epoch,
+            cur_elapsed,
+            cur_updated,
+        )) = existing
+        {
             let cur_signer = cur_signer.max(0) as u64;
             let cur_policy = cur_policy.max(0) as u64;
             let cur_freeze_epoch = cur_freeze_epoch.max(0) as u64;
@@ -10276,6 +10355,19 @@ impl KernelStore {
                 return Err(KernelError::Storage(format!(
                     "cannot clear sticky freeze at policy_epoch {} < freeze_epoch {cur_freeze_epoch}",
                     row.policy_epoch
+                )));
+            }
+            let cur_elapsed = cur_elapsed.max(0) as u64;
+            if row.elapsed_wall_ns < cur_elapsed {
+                return Err(KernelError::Storage(format!(
+                    "elapsed_wall_ns rollback rejected: {} < {cur_elapsed}",
+                    row.elapsed_wall_ns
+                )));
+            }
+            if row.updated_ns < cur_updated {
+                return Err(KernelError::Storage(format!(
+                    "org_policy_state updated_ns rollback rejected: {} < {cur_updated}",
+                    row.updated_ns
                 )));
             }
         }

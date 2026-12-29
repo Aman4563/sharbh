@@ -247,3 +247,113 @@ fn orphan_gc_cleans_unlocked_stale_staging_dirs_and_preserves_locked()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn airgap_receipt_and_quarantine_reject_zero_commitment_rebind_and_rollbacks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_dir("hardening")?;
+    let db_path = dir.join("srx-kernel.db");
+    let kernel = KernelStore::open(&db_path)?;
+
+    // All-zero commitment must fail closed.
+    assert!(
+        kernel
+            .consume_export_receipt(&ConsumedReceiptRecord {
+                receipt_id: "rcpt-zero".to_owned(),
+                manifest_commitment_hex: "0".repeat(96),
+                issuer_key_id: "org-mdm-key-1".to_owned(),
+                consumed_unix_ns: 1_000,
+            })
+            .is_err()
+    );
+
+    // Inverted timestamps on initial insert must fail closed.
+    let base = QuarantineImportRecord {
+        import_id: "imp-hard-1".to_owned(),
+        bundle_id: "bnd-hard-1".to_owned(),
+        lane: 2,
+        state: "Staged".to_owned(),
+        crl_epoch: 5,
+        byte_size: 1024,
+        created_unix_ns: 5_000,
+        updated_unix_ns: 5_000,
+    };
+    assert!(
+        kernel
+            .upsert_quarantine_import(&QuarantineImportRecord {
+                updated_unix_ns: 4_999,
+                ..base.clone()
+            })
+            .is_err()
+    );
+    assert!(kernel.list_quarantine_imports(Some("Bogus")).is_err());
+
+    kernel.upsert_quarantine_import(&base)?;
+
+    // Bundle rebind, crl_epoch rollback, and updated_unix_ns rollback must fail closed.
+    assert!(
+        kernel
+            .upsert_quarantine_import(&QuarantineImportRecord {
+                bundle_id: "bnd-other".to_owned(),
+                updated_unix_ns: 6_000,
+                ..base.clone()
+            })
+            .is_err()
+    );
+    assert!(
+        kernel
+            .upsert_quarantine_import(&QuarantineImportRecord {
+                crl_epoch: 4,
+                updated_unix_ns: 6_000,
+                ..base.clone()
+            })
+            .is_err()
+    );
+    assert!(
+        kernel
+            .upsert_quarantine_import(&QuarantineImportRecord {
+                created_unix_ns: 4_000,
+                updated_unix_ns: 4_500,
+                ..base.clone()
+            })
+            .is_err()
+    );
+
+    // Terminal state "Promoted" cannot transition to another state.
+    kernel.upsert_quarantine_import(&QuarantineImportRecord {
+        state: "Promoted".to_owned(),
+        updated_unix_ns: 6_000,
+        ..base.clone()
+    })?;
+    assert!(
+        kernel
+            .upsert_quarantine_import(&QuarantineImportRecord {
+                state: "Failed".to_owned(),
+                updated_unix_ns: 7_000,
+                ..base.clone()
+            })
+            .is_err()
+    );
+
+    // Terminal state "Discarded" cannot transition to another state.
+    let disc = QuarantineImportRecord {
+        import_id: "imp-hard-2".to_owned(),
+        bundle_id: "bnd-hard-2".to_owned(),
+        state: "Discarded".to_owned(),
+        updated_unix_ns: 5_000,
+        ..base
+    };
+    kernel.upsert_quarantine_import(&disc)?;
+    assert!(
+        kernel
+            .upsert_quarantine_import(&QuarantineImportRecord {
+                state: "Verified".to_owned(),
+                updated_unix_ns: 6_000,
+                ..disc
+            })
+            .is_err()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

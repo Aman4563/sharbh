@@ -221,3 +221,68 @@ fn spend_reservation_release_target_sum_and_stale_expiry() -> TestResult {
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn org_policy_state_rejects_non_positive_timestamps_and_rollbacks() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("srx-store-org-mono-{}", Uuid::now_v7()));
+    fs::create_dir_all(&dir)?;
+    let db_path = dir.join("srx-kernel.db");
+    let store = KernelStore::open(&db_path)?;
+
+    let base = OrgPolicyStateRow {
+        org_scope: "acme-mono".to_owned(),
+        signer_set_epoch: 2,
+        policy_epoch: 3,
+        not_after_ns: 50_000,
+        max_wall_ns: 10_000,
+        elapsed_wall_ns: 100,
+        freeze_active: false,
+        freeze_epoch: 0,
+        updated_ns: 2_000,
+    };
+    assert!(
+        store
+            .upsert_org_policy_state(&OrgPolicyStateRow {
+                not_after_ns: 0,
+                ..base.clone()
+            })
+            .is_err()
+    );
+    assert!(
+        store
+            .upsert_org_policy_state(&OrgPolicyStateRow {
+                updated_ns: 0,
+                ..base.clone()
+            })
+            .is_err()
+    );
+    store.upsert_org_policy_state(&base)?;
+    let bumped = store
+        .record_org_elapsed_wall("acme-mono", 400, 3_000)?
+        .ok_or("expected org_policy_state row")?;
+    assert_eq!(bumped.elapsed_wall_ns, 500);
+
+    // elapsed_wall_ns rollback must fail closed.
+    assert!(
+        store
+            .upsert_org_policy_state(&OrgPolicyStateRow {
+                elapsed_wall_ns: 499,
+                updated_ns: 4_000,
+                ..base.clone()
+            })
+            .is_err()
+    );
+    // updated_ns rollback must fail closed.
+    assert!(
+        store
+            .upsert_org_policy_state(&OrgPolicyStateRow {
+                elapsed_wall_ns: 500,
+                updated_ns: 2_999,
+                ..base
+            })
+            .is_err()
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
