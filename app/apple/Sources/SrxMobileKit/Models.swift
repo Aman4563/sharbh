@@ -275,6 +275,7 @@ public struct PlanDagGraph: Equatable, Sendable {
 /// Sanitized Mermaid `plan/` dependency graph response.
 public struct PlanGraphResp: Codable, Equatable, Sendable {
     public static let maxNodes = 250
+    public static let maxEdges = 1_000
     public static let maxBytes = 32 * 1024
 
     public let mermaid: String
@@ -289,7 +290,15 @@ public struct PlanGraphResp: Codable, Equatable, Sendable {
     public func parseDag() -> PlanDagGraph {
         let source = mermaid.isEmpty ? markdown : mermaid
         let stripped = Self.stripFence(source)
-        let bounded = String(stripped.utf8.prefix(Self.maxBytes).compactMap { UnicodeScalar($0) }.map(Character.init))
+        var bounded = ""
+        bounded.reserveCapacity(min(stripped.utf8.count, Self.maxBytes))
+        var byteCount = 0
+        for scalar in stripped.unicodeScalars {
+            let len = scalar.utf8.count
+            if byteCount + len > Self.maxBytes { break }
+            bounded.unicodeScalars.append(scalar)
+            byteCount += len
+        }
 
         var safeLines: [String] = []
         for line in bounded.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
@@ -341,7 +350,7 @@ public struct PlanGraphResp: Codable, Equatable, Sendable {
                 if let lhs = Self.parseNodeToken(left), let rhs = Self.parseNodeToken(right) {
                     upsert(lhs.id, label: lhs.label, status: lhs.status)
                     upsert(rhs.id, label: rhs.label, status: rhs.status)
-                    if labels[lhs.id] != nil && labels[rhs.id] != nil {
+                    if labels[lhs.id] != nil && labels[rhs.id] != nil && rawEdges.count < Self.maxEdges {
                         rawEdges.append((lhs.id, rhs.id))
                     }
                 }
@@ -422,15 +431,36 @@ public struct PlanGraphResp: Codable, Equatable, Sendable {
 
     private static func isDangerousLine(_ trimmed: String) -> Bool {
         let lower = trimmed.lowercased()
-        return lower.hasPrefix("click ")
-            || lower.contains("javascript:")
-            || lower.contains("href=")
-            || lower.contains("<script")
+        let firstToken = lower.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? ""
+        if firstToken == "click"
+            || firstToken == "style"
+            || firstToken == "classdef"
+            || firstToken == "linkstyle"
+            || lower.hasPrefix("%%{")
             || lower.contains("<")
-            || lower.contains(">") && !lower.contains("-->") && !lower.contains("-.->")
-            || lower.hasPrefix("style ")
-            || lower.hasPrefix("classdef ")
-            || lower.hasPrefix("linkstyle ")
+        {
+            return true
+        }
+        let compact = String(lower.unicodeScalars.filter {
+            !CharacterSet.whitespacesAndNewlines.contains($0)
+                && $0.value > 0x1F
+                && !($0.value >= 0x7F && $0.value <= 0x9F)
+        })
+        if compact.contains("javascript:")
+            || compact.contains("vbscript:")
+            || compact.contains("data:text/html")
+            || compact.contains("href=")
+            || compact.contains("onclick=")
+            || compact.contains("onerror=")
+            || compact.contains("url(")
+            || compact.contains("<script")
+        {
+            return true
+        }
+        let strippedArrows = lower
+            .replacingOccurrences(of: "-.->", with: "")
+            .replacingOccurrences(of: "-->", with: "")
+        return strippedArrows.contains(">")
     }
 
     private static func parseNodeToken(_ token: String) -> (id: String, label: String?, status: String?)? {

@@ -249,7 +249,7 @@ public enum SrxMorphPolicy {
         if telemetry.tvKiosk {
             return SrxMorphEffectIntent(
                 profile: .f2,
-                targetRefreshHz: min(hz, 60),
+                targetRefreshHz: telemetry.thermal == .critical ? min(hz, 30) : min(hz, 60),
                 glassBlurEnabled: false,
                 specularGlowEnabled: false,
                 animationsEnabled: false,

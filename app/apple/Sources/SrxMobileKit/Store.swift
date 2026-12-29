@@ -555,11 +555,13 @@ public final class SharbhStore: ObservableObject {
 
     public func reorderPins(fromOffsets: IndexSet, toOffset: Int) async {
         var next = pinnedIds
-        let moving = fromOffsets.sorted().map { next[$0] }
-        for idx in fromOffsets.sorted(by: >) {
+        let validOffsets = IndexSet(fromOffsets.filter { $0 >= 0 && $0 < next.count })
+        guard !validOffsets.isEmpty else { return }
+        let moving = validOffsets.sorted().map { next[$0] }
+        for idx in validOffsets.sorted(by: >) {
             next.remove(at: idx)
         }
-        let adjusted = min(max(0, toOffset - fromOffsets.filter { $0 < toOffset }.count), next.count)
+        let adjusted = min(max(0, toOffset - validOffsets.filter { $0 < toOffset }.count), next.count)
         next.insert(contentsOf: moving, at: adjusted)
         pinnedIds = next
         do {
@@ -831,28 +833,44 @@ public final class SharbhStore: ObservableObject {
         hostProfiles.append(profile)
     }
 
+    private static func isValidApprovalPayloadField(_ raw: String) -> Bool {
+        !raw.isEmpty
+            && !raw.contains("|")
+            && !raw.unicodeScalars.contains(where: { $0.value <= 0x1F || ($0.value >= 0x7F && $0.value <= 0x9F) })
+    }
+
     public func decideApproval(id: String, allow: Bool, requireBiometric: Bool = true) async {
+        guard Self.isValidApprovalPayloadField(id) else {
+            lastErrorMessage = "Invalid approval ID"
+            return
+        }
         do {
             if allow && requireBiometric {
                 try await keychain.authenticateBiometric(reason: "Approve protected Sharbh agent action")
             }
-            if let deviceId = pairedDeviceId, !deviceId.isEmpty,
-               let pubHex = try? keychain.publicKeyHex()
-            {
-                let nonce = UUID().uuidString
-                let msg = Data("srx-approve-v1|\(id)|\(allow)|\(deviceId)|\(nonce)".utf8)
-                let sig = try keychain.signWithSecureEnclave(msg)
-                let sigHex = sig.map { String(format: "%02x", $0) }.joined()
-                _ = try await client.decideApprovalSigned(
-                    approvalId: id,
-                    allow: allow,
-                    deviceId: deviceId,
-                    nonce: nonce,
-                    keyAlg: "p256",
-                    pubkeyHex: pubHex,
-                    signatureHex: sigHex,
-                    biometricVerified: allow && requireBiometric
-                )
+            if let deviceId = pairedDeviceId, !deviceId.isEmpty {
+                guard Self.isValidApprovalPayloadField(deviceId) else {
+                    lastErrorMessage = "Invalid paired device ID"
+                    return
+                }
+                if let pubHex = try? keychain.publicKeyHex() {
+                    let nonce = UUID().uuidString
+                    let msg = Data("srx-approve-v1|\(id)|\(allow)|\(deviceId)|\(nonce)".utf8)
+                    let sig = try keychain.signWithSecureEnclave(msg)
+                    let sigHex = sig.map { String(format: "%02x", $0) }.joined()
+                    _ = try await client.decideApprovalSigned(
+                        approvalId: id,
+                        allow: allow,
+                        deviceId: deviceId,
+                        nonce: nonce,
+                        keyAlg: "p256",
+                        pubkeyHex: pubHex,
+                        signatureHex: sigHex,
+                        biometricVerified: allow && requireBiometric
+                    )
+                } else {
+                    _ = try await client.decideApproval(approvalId: id, allow: allow)
+                }
             } else {
                 _ = try await client.decideApproval(approvalId: id, allow: allow)
             }

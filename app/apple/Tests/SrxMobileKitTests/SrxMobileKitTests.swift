@@ -1596,4 +1596,81 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(record.createdNs, 100)
         XCTAssertNil(record.settledNs)
     }
+
+    func testTvKioskMorphPolicyRespectsCriticalThermal30HzCap() {
+        let critical = SrxMorphPolicy.evaluate(
+            mode: .auto,
+            telemetry: SrxMorphTelemetry(
+                refreshHz: 120,
+                lowPowerMode: false,
+                thermal: .critical,
+                reduceMotion: false,
+                tvKiosk: true
+            )
+        )
+        XCTAssertEqual(critical.targetRefreshHz, 30)
+
+        let nominal = SrxMorphPolicy.evaluate(
+            mode: .auto,
+            telemetry: SrxMorphTelemetry(
+                refreshHz: 120,
+                lowPowerMode: false,
+                thermal: .nominal,
+                reduceMotion: false,
+                tvKiosk: true
+            )
+        )
+        XCTAssertEqual(nominal.targetRefreshHz, 60)
+    }
+
+    func testPlanGraphRespUtf8PreservationDangerousLinesAndEdgeCap() {
+        let dangerous = """
+        flowchart TD
+        A["शरभ — 日本語 🦀"] --> B["OK"]
+        click\tA "https://evil.example"
+        style\tA fill:#fff
+        %%{init: {'securityLevel':'loose'}}%%
+        C["x"] --> D["h r e f = x"]
+        E["java script:alert(1)"]
+        F["vbscript:x"]
+        G["data:text/html,x"]
+        H["onclick=1"]
+        I["onerror=1"]
+        J --> K > evil
+        """
+        let dag = PlanGraphResp(mermaid: dangerous).parseDag()
+        XCTAssertEqual(dag.nodes.first(where: { $0.id == "A" })?.label, "शरभ — 日本語 🦀")
+        XCTAssertFalse(dag.sanitizedMermaid.contains("click\t"))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("style\t"))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("%%{"))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("h r e f"))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("java script:"))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("vbscript:"))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("data:text/html"))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("onclick="))
+        XCTAssertFalse(dag.sanitizedMermaid.contains("onerror="))
+        XCTAssertFalse(dag.sanitizedMermaid.contains(" > evil"))
+
+        let manyEdges = (["flowchart TD"] + (0..<1_200).map { _ in "A --> B" }).joined(separator: "\n")
+        let capped = PlanGraphResp(mermaid: manyEdges).parseDag()
+        XCTAssertEqual(capped.edges.count, PlanGraphResp.maxEdges)
+    }
+
+    @MainActor
+    func testStoreReorderPinsOutOfBoundsAndDecideApprovalDelimiterGuard() async {
+        let store = SharbhStore(baseUrl: "http://127.0.0.1:1", token: "tok", tvKiosk: false)
+        store.pinnedIds = ["only-pin"]
+
+        await store.reorderPins(fromOffsets: IndexSet([99]), toOffset: 0)
+        XCTAssertEqual(store.pinnedIds, ["only-pin"])
+
+        await store.reorderPins(fromOffsets: IndexSet([0, 99]), toOffset: 50)
+        XCTAssertEqual(store.pinnedIds, ["only-pin"])
+
+        for badId in ["bad|id", "bad\nid", ""] {
+            store.lastErrorMessage = nil
+            await store.decideApproval(id: badId, allow: false, requireBiometric: false)
+            XCTAssertEqual(store.lastErrorMessage, "Invalid approval ID")
+        }
+    }
 }

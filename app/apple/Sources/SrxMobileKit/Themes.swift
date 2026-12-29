@@ -69,6 +69,7 @@ public struct SrxThemeColors: Equatable, Sendable {
     public let borderHex: UInt32
     public let primaryHex: UInt32
     public let secondaryHex: UInt32
+    public let warningHex: UInt32
     public let errorHex: UInt32
     public let foregroundHex: UInt32
     public let isDark: Bool
@@ -90,6 +91,7 @@ public struct SrxThemeColors: Equatable, Sendable {
             borderHex: dto.borderDefaultRgba >> 8,
             primaryHex: dto.accentPrimaryRgba >> 8,
             secondaryHex: dto.statusInfoRgba >> 8,
+            warningHex: dto.statusWarnRgba >> 8,
             errorHex: dto.statusFailRgba >> 8,
             foregroundHex: dto.fgPrimaryRgba >> 8,
             isDark: dto.isDark,
@@ -122,6 +124,7 @@ public struct SrxThemeColors: Equatable, Sendable {
             borderHex: 0,
             primaryHex: 0,
             secondaryHex: 0,
+            warningHex: 0,
             errorHex: 0,
             foregroundHex: id.isDark ? 0xFFFFFF : 0x000000,
             isDark: id.isDark,
