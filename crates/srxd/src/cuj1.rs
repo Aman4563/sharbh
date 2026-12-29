@@ -942,22 +942,27 @@ impl DaemonRuntime {
         srx_sys::ensure_clean_dir(&cas_dir, "restore cas dir")
             .map_err(|e| DaemonError::Io(e.to_string()))?;
         let mut pre_cas = BTreeMap::new();
+        let mut created_paths: Vec<String> = Vec::new();
         for rel in diff_paths(diff) {
             let src = workspace.join(&rel);
-            if let Ok(meta) = fs::symlink_metadata(&src)
-                && meta.file_type().is_file()
-                && !meta.file_type().is_symlink()
-                && let Ok(bytes) = srx_sys::read_regular_file_capped(
-                    &src,
-                    MAX_CUJ1_ARTIFACT_BYTES,
-                    "restore pre-image",
-                )
-            {
-                let dest = pre_dir.join(&rel);
-                write_regular_atomic(&dest, &bytes, "restore pre-image")?;
-                let hex = blake3::hash(&bytes).to_hex().to_string();
-                write_regular_atomic(&cas_dir.join(&hex), &bytes, "restore cas blob")?;
-                pre_cas.insert(rel, hex);
+            match fs::symlink_metadata(&src) {
+                Ok(meta) if meta.file_type().is_file() && !meta.file_type().is_symlink() => {
+                    if let Ok(bytes) = srx_sys::read_regular_file_capped(
+                        &src,
+                        MAX_CUJ1_ARTIFACT_BYTES,
+                        "restore pre-image",
+                    ) {
+                        let dest = pre_dir.join(&rel);
+                        write_regular_atomic(&dest, &bytes, "restore pre-image")?;
+                        let hex = blake3::hash(&bytes).to_hex().to_string();
+                        write_regular_atomic(&cas_dir.join(&hex), &bytes, "restore cas blob")?;
+                        pre_cas.insert(rel, hex);
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    created_paths.push(rel);
+                }
+                _ => {}
             }
         }
         let body = serde_json::json!({
@@ -966,6 +971,7 @@ impl DaemonRuntime {
             "head": head.trim(),
             "created_ns": now_ns,
             "pre_cas": pre_cas,
+            "created_paths": created_paths,
         })
         .to_string();
         write_flag(&dir.join(format!("{stem}.json")), &body)?;
@@ -997,7 +1003,10 @@ impl DaemonRuntime {
 fn diff_paths(diff: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in diff.lines() {
-        let Some(rest) = line.strip_prefix("+++ b/") else {
+        let Some(rest) = line
+            .strip_prefix("+++ b/")
+            .or_else(|| line.strip_prefix("--- a/"))
+        else {
             continue;
         };
         let rel = rest.trim();
@@ -1005,7 +1014,9 @@ fn diff_paths(diff: &str) -> Vec<String> {
             || rel == "/dev/null"
             || rel.contains("..")
             || rel.starts_with('/')
-            || rel.chars().any(|c| c.is_control())
+            || rel
+                .chars()
+                .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
         {
             continue;
         }
@@ -1014,6 +1025,39 @@ fn diff_paths(diff: &str) -> Vec<String> {
         }
     }
     out
+}
+
+fn remove_created_restore_paths(workspace: &Path, manifest_path: &Path) -> Result<(), DaemonError> {
+    let Ok(raw) = read_utf8_capped(manifest_path, MAX_CUJ1_ARTIFACT_BYTES, "restore manifest")
+    else {
+        return Ok(());
+    };
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(());
+    };
+    let Some(created) = parsed.get("created_paths").and_then(|v| v.as_array()) else {
+        return Ok(());
+    };
+    for item in created {
+        let Some(rel) = item.as_str() else {
+            continue;
+        };
+        if rel.is_empty()
+            || rel == "/dev/null"
+            || rel.contains("..")
+            || rel.starts_with('/')
+            || rel
+                .chars()
+                .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+        {
+            return Err(DaemonError::BadRequest(
+                "restore created_paths entry is invalid".to_owned(),
+            ));
+        }
+        srx_sys::remove_regular_file_nofollow(&workspace.join(rel), "undo created file")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+    }
+    Ok(())
 }
 
 fn latest_restore_stem(dir: &Path, session_id: &str) -> Option<String> {
@@ -1052,18 +1096,22 @@ fn apply_restore_point(
         return Ok(false);
     };
     if undo {
+        let manifest_path = dir.join(format!("{stem}.json"));
         let pre_dir = dir.join(format!("{stem}.pre"));
         if pre_dir.is_dir() {
             restore_pre_images(workspace, &pre_dir)?;
+            remove_created_restore_paths(workspace, &manifest_path)?;
             return Ok(true);
         }
-        if restore_cas_pre_images(state_dir, workspace, &dir.join(format!("{stem}.json")))? {
+        if restore_cas_pre_images(state_dir, workspace, &manifest_path)? {
+            remove_created_restore_paths(workspace, &manifest_path)?;
             return Ok(true);
         }
         let diff_path = dir.join(format!("{stem}.diff"));
         if let Ok(diff) = read_utf8_capped(&diff_path, MAX_CUJ1_ARTIFACT_BYTES, "restore diff") {
             apply_diff_reverse(workspace, &diff).map_err(DaemonError::Io)?;
         }
+        remove_created_restore_paths(workspace, &manifest_path)?;
         return Ok(true);
     }
     let diff_path = dir.join(format!("{stem}.diff"));
@@ -1571,5 +1619,93 @@ mod tests {
         fs::write(&cfg, "not valid = [ toml\n").ok();
         assert!(super::user_config_egress_is_airgap(Some(&cfg)));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diff_paths_and_undo_restore_deleted_and_remove_created_files() {
+        let diff = "\
+--- a/edit.txt
++++ b/edit.txt
+@@ -1 +1 @@
+-v1
++v2
+--- a/del.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-old
+--- /dev/null
++++ b/new.txt
+@@ -0,0 +1 @@
++created
+--- a/../escape.txt
++++ /dev/null
+";
+        let paths = diff_paths(diff);
+        assert_eq!(
+            paths,
+            vec![
+                "edit.txt".to_owned(),
+                "del.txt".to_owned(),
+                "new.txt".to_owned()
+            ]
+        );
+
+        let base = std::env::temp_dir().join(format!("srxd-cuj1-undo-{}", uuid::Uuid::now_v7()));
+        let state = base.join("state");
+        let ws = base.join("ws");
+        fs::create_dir_all(&ws).ok();
+        fs::write(ws.join("keep.txt"), "keep").ok();
+        fs::write(ws.join("edit.txt"), "v1").ok();
+        fs::write(ws.join("del.txt"), "old").ok();
+
+        let rp_dir = state.join("restore-points");
+        let stem = "sess-u-42";
+        let pre_dir = rp_dir.join(format!("{stem}.pre"));
+        let cas_dir = state.join("restore-cas");
+        fs::create_dir_all(&pre_dir).ok();
+        fs::create_dir_all(&cas_dir).ok();
+        let mut pre_cas = std::collections::BTreeMap::new();
+        let mut created_paths = Vec::new();
+        for rel in &paths {
+            let src = ws.join(rel);
+            match fs::symlink_metadata(&src) {
+                Ok(meta) if meta.file_type().is_file() => {
+                    let bytes = fs::read(&src).unwrap_or_default();
+                    let hex = blake3::hash(&bytes).to_hex().to_string();
+                    fs::write(pre_dir.join(rel), &bytes).ok();
+                    fs::write(cas_dir.join(&hex), &bytes).ok();
+                    pre_cas.insert(rel.clone(), hex);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    created_paths.push(rel.clone());
+                }
+                _ => {}
+            }
+        }
+        let manifest = serde_json::json!({
+            "schema": "sharbh.restore-point/v1",
+            "session_id": "sess-u",
+            "head": "deadbeef",
+            "created_ns": 42,
+            "pre_cas": pre_cas,
+            "created_paths": created_paths,
+        })
+        .to_string();
+        fs::write(rp_dir.join(format!("{stem}.json")), manifest).ok();
+
+        // Simulate applied agent patch: edit modified, del removed, new created.
+        fs::write(ws.join("edit.txt"), "v2").ok();
+        let _ = fs::remove_file(ws.join("del.txt"));
+        fs::write(ws.join("new.txt"), "created").ok();
+
+        let ok = super::apply_restore_point(&state, &ws, "sess-u", true)
+            .unwrap_or_else(|e| panic!("undo failed: {e}"));
+        assert!(ok);
+        assert_eq!(fs::read_to_string(ws.join("edit.txt")).unwrap_or_default(), "v1");
+        assert_eq!(fs::read_to_string(ws.join("del.txt")).unwrap_or_default(), "old");
+        assert!(!ws.join("new.txt").exists());
+        assert_eq!(fs::read_to_string(ws.join("keep.txt")).unwrap_or_default(), "keep");
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
