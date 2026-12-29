@@ -4573,12 +4573,13 @@ pub fn pair_daemon_proximity(
         ));
     }
     if !(4..=64).contains(&peer_short_fingerprint.len())
+        || !peer_short_fingerprint.as_bytes()[0].is_ascii_alphanumeric()
         || !peer_short_fingerprint
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
     {
         return Err(WebError::BadRequest(
-            "peer_short_fingerprint must be 4..=64 ASCII alphanumeric or '-' chars.".to_owned(),
+            "peer_short_fingerprint must be 4..=64 ASCII alphanumeric or '-' chars starting with alphanumeric.".to_owned(),
         ));
     }
     #[cfg(unix)]
@@ -8205,5 +8206,29 @@ mod tests {
             );
         }
         assert!(!super::is_unsafe_proximity_char('a'));
+    }
+
+    #[test]
+    fn pair_daemon_proximity_rejects_leading_dash_and_malformed_fingerprint() {
+        use super::{EgressTier, Path, WebError, pair_daemon_proximity};
+        let unused_dir = Path::new("/nonexistent-sharbh-wave38-pair-test");
+        assert!(matches!(
+            pair_daemon_proximity(unused_dir, EgressTier::AirgapLocal, "abcd1234", true),
+            Err(WebError::Forbidden(_))
+        ));
+        assert!(matches!(
+            pair_daemon_proximity(unused_dir, EgressTier::LanVpnMesh, "abcd1234", false),
+            Err(WebError::BadRequest(_))
+        ));
+        let too_long = "a".repeat(65);
+        for bad_fp in ["-abcd", "---1", "abc", "ab!cd", too_long.as_str()] {
+            assert!(
+                matches!(
+                    pair_daemon_proximity(unused_dir, EgressTier::LanVpnMesh, bad_fp, true),
+                    Err(WebError::BadRequest(_))
+                ),
+                "expected BadRequest for peer_short_fingerprint {bad_fp:?}"
+            );
+        }
     }
 }
