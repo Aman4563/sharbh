@@ -8123,6 +8123,31 @@ fn map_plugin_installed_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PluginIns
     })
 }
 
+fn is_hex_signer_key_pin(raw: &str) -> bool {
+    let bare = raw.strip_prefix("sigstore:").unwrap_or(raw);
+    !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn normalize_signer_key_pin(raw: &str) -> String {
+    if is_hex_signer_key_pin(raw) {
+        raw.to_ascii_lowercase()
+    } else {
+        raw.to_owned()
+    }
+}
+
+/// Returns `(primary, alternate, is_hex)` for `SignerKeyPin` equivalence matching.
+fn signer_key_pin_match_forms(raw: &str) -> (String, Option<String>, bool) {
+    let is_hex = is_hex_signer_key_pin(raw);
+    let norm = normalize_signer_key_pin(raw);
+    if let Some(bare) = norm.strip_prefix("sigstore:") {
+        let alt = (!bare.is_empty()).then(|| bare.to_owned());
+        return (norm, alt, is_hex);
+    }
+    let alt = (!norm.is_empty()).then(|| format!("sigstore:{norm}"));
+    (norm, alt, is_hex)
+}
+
 fn is_plugin_revoked_tx(
     conn: &Connection,
     plugin_id: &str,
@@ -8158,13 +8183,19 @@ fn is_plugin_revoked_tx(
         return Ok(true);
     }
     if let Some(pin) = signer_key_pin {
+        let (primary, alt, is_hex) = signer_key_pin_match_forms(pin);
         let hit_pin: Option<i64> = conn
             .query_row(
                 "SELECT 1 FROM plugin_revocations
-                 WHERE target_kind = 'SignerKeyPin' AND target_value = ?1
-                   AND (expires_ns IS NULL OR expires_ns > ?2)
+                 WHERE target_kind = 'SignerKeyPin'
+                   AND (expires_ns IS NULL OR expires_ns > ?1)
+                   AND (
+                       target_value = ?2
+                       OR (?3 IS NOT NULL AND target_value = ?3)
+                       OR (?4 = 1 AND (LOWER(target_value) = ?2 OR (?3 IS NOT NULL AND LOWER(target_value) = ?3)))
+                   )
                  LIMIT 1",
-                params![pin, now_ns],
+                params![now_ns, primary, alt, i64::from(is_hex)],
                 |r| r.get(0),
             )
             .optional()
@@ -8196,6 +8227,7 @@ impl KernelStore {
         if let Some(pin) = rec.signer_key_pin.as_deref() {
             validate_clean_field("signer_key_pin", pin, 256)?;
         }
+        let normalized_pin = rec.signer_key_pin.as_deref().map(normalize_signer_key_pin);
         validate_clean_field("actor", actor, 128)?;
         let mut conn = self.lock()?;
         let tx = conn
@@ -8229,7 +8261,7 @@ impl KernelStore {
                 rec.license_spdx,
                 rec.source_uri,
                 rec.tap_id,
-                rec.signer_key_pin,
+                normalized_pin,
                 rec.transpiler_meta_jcs,
                 rec.installed_ns,
                 rec.updated_ns,
@@ -8505,6 +8537,11 @@ impl KernelStore {
         validate_clean_field("reason", &rec.reason, 1024)?;
         validate_clean_field("tap_id", &rec.tap_id, 128)?;
         validate_clean_field("actor", actor, 128)?;
+        let target_value = if rec.target_kind == PluginRevocationTargetKind::SignerKeyPin {
+            normalize_signer_key_pin(&rec.target_value)
+        } else {
+            rec.target_value.clone()
+        };
         if rec.target_kind == PluginRevocationTargetKind::BundleDigest && rec.expires_ns.is_some() {
             return Err(KernelError::Storage(
                 "BundleDigest revocations never expire".to_owned(),
@@ -8520,7 +8557,7 @@ impl KernelStore {
             .query_row(
                 "SELECT epoch FROM plugin_revocations
                  WHERE target_kind = ?1 AND target_value = ?2",
-                params![rec.target_kind.as_str(), rec.target_value],
+                params![rec.target_kind.as_str(), target_value],
                 |r| r.get(0),
             )
             .optional()
@@ -8544,7 +8581,7 @@ impl KernelStore {
                 expires_ns = excluded.expires_ns",
             params![
                 rec.target_kind.as_str(),
-                rec.target_value,
+                target_value,
                 epoch_i64,
                 rec.reason,
                 rec.tap_id,
@@ -8557,18 +8594,26 @@ impl KernelStore {
             PluginRevocationTargetKind::PluginId => tx.execute(
                 "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
                  WHERE plugin_id = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
-                params![now_ns, rec.target_value],
+                params![now_ns, target_value],
             ),
             PluginRevocationTargetKind::BundleDigest => tx.execute(
                 "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
                  WHERE bundle_cas_digest = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
-                params![now_ns, rec.target_value],
+                params![now_ns, target_value],
             ),
-            PluginRevocationTargetKind::SignerKeyPin => tx.execute(
-                "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
-                 WHERE signer_key_pin = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
-                params![now_ns, rec.target_value],
-            ),
+            PluginRevocationTargetKind::SignerKeyPin => {
+                let (primary, alt, is_hex) = signer_key_pin_match_forms(&target_value);
+                tx.execute(
+                    "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
+                     WHERE state NOT IN ('Revoked', 'Uninstalling', 'Purged')
+                       AND (
+                           signer_key_pin = ?2
+                           OR (?3 IS NOT NULL AND signer_key_pin = ?3)
+                           OR (?4 = 1 AND (LOWER(signer_key_pin) = ?2 OR (?3 IS NOT NULL AND LOWER(signer_key_pin) = ?3)))
+                       )",
+                    params![now_ns, primary, alt, i64::from(is_hex)],
+                )
+            }
         }
         .map_err(|e| KernelError::Storage(format!("apply revocation to installed plugins: {e}")))?;
         Self::enqueue_outbox_tx(
@@ -8578,7 +8623,7 @@ impl KernelStore {
             json!({
                 "event": "revocation",
                 "target_kind": rec.target_kind.as_str(),
-                "target_value": rec.target_value,
+                "target_value": target_value,
                 "epoch": rec.epoch,
                 "revoked_count": revoked_count,
                 "reason": rec.reason,
@@ -9099,11 +9144,13 @@ impl KernelStore {
         let mut plugins_revoked = 0u64;
 
         for key_id in &revocation.revoked_key_ids {
+            validate_clean_field("revoked_key_id", key_id, 256)?;
+            let (primary, alt, is_hex) = signer_key_pin_match_forms(key_id);
             let prev_epoch: Option<i64> = tx
                 .query_row(
                     "SELECT epoch FROM plugin_revocations
                      WHERE target_kind = 'SignerKeyPin' AND target_value = ?1",
-                    params![key_id],
+                    params![primary],
                     |r| r.get(0),
                 )
                 .optional()
@@ -9112,7 +9159,7 @@ impl KernelStore {
                 && epoch_i64 < prev
             {
                 return Err(KernelError::PolicyDenied(format!(
-                    "signer revocation epoch rollback denied for `{key_id}`"
+                    "signer revocation epoch rollback denied for `{primary}`"
                 )));
             }
             tx.execute(
@@ -9124,21 +9171,27 @@ impl KernelStore {
                     tap_id = excluded.tap_id,
                     revoked_at_ns = excluded.revoked_at_ns,
                     expires_ns = excluded.expires_ns",
-                params![key_id, epoch_i64, tap_id, now_ns, crl_expires_ns],
+                params![primary, epoch_i64, tap_id, now_ns, crl_expires_ns],
             )
             .map_err(|e| KernelError::Storage(format!("upsert signer revocation: {e}")))?;
             revocations_applied += 1;
             let n = tx
                 .execute(
                     "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
-                     WHERE signer_key_pin = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
-                    params![now_ns, key_id],
+                     WHERE state NOT IN ('Revoked', 'Uninstalling', 'Purged')
+                       AND (
+                           signer_key_pin = ?2
+                           OR (?3 IS NOT NULL AND signer_key_pin = ?3)
+                           OR (?4 = 1 AND (LOWER(signer_key_pin) = ?2 OR (?3 IS NOT NULL AND LOWER(signer_key_pin) = ?3)))
+                       )",
+                    params![now_ns, primary, alt, i64::from(is_hex)],
                 )
                 .map_err(|e| KernelError::Storage(format!("revoke plugins by signer: {e}")))?;
             plugins_revoked += n as u64;
         }
 
         for raw_sha in &revocation.revoked_manifest_sha256s {
+            validate_clean_field("revoked_manifest_sha256", raw_sha, 256)?;
             let target = if raw_sha.starts_with("sha256:") || raw_sha.starts_with("blake3:") {
                 raw_sha.clone()
             } else {

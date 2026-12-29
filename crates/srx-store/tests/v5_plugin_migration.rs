@@ -497,3 +497,232 @@ fn plugin_store_rejects_bidi_control_and_oversized_fields() -> Result<(), Box<dy
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn signer_key_pin_equivalence_revokes_and_blocks_reactivation_across_bare_and_sigstore_forms()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_proto::{
+        TufRevocationMetadata, TufRoleDelegation, TufRootMetadata, TufSnapshotMetadata,
+        TufTimestampMetadata,
+    };
+
+    let dir = temp_dir("signer-pin-equiv")?;
+    let store = KernelStore::open(&dir.join("srx-kernel.db"))?;
+    let t0 = 1_800_000_000_000_000_000i64;
+
+    let bare_a = "1f".repeat(32);
+    let bare_a_upper = bare_a.to_ascii_uppercase();
+    let pin_a_lower = format!("sigstore:{bare_a}");
+    let pin_a_upper = format!("sigstore:{bare_a_upper}");
+
+    // 1. Install active plugin with uppercase sigstore:<hex>; normalized to lowercase.
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/sig-gossip".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "aa".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{}", "bb".repeat(32)),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Active,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/sig-gossip".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: Some(pin_a_upper),
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    assert_eq!(
+        store
+            .get_plugin_installed("acme/sig-gossip")?
+            .and_then(|r| r.signer_key_pin),
+        Some(pin_a_lower.clone())
+    );
+
+    // 2. Revoking bare uppercase hex revokes sigstore:<lower> and blocks sigstore:<lower> check.
+    let rev_count = store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::SignerKeyPin,
+            target_value: bare_a_upper,
+            epoch: 1,
+            reason: "compromised".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    assert_eq!(rev_count, 1);
+    assert_eq!(
+        store
+            .get_plugin_installed("acme/sig-gossip")?
+            .map(|r| r.state),
+        Some(PluginLifecycleState::Revoked)
+    );
+    assert!(store.is_plugin_revoked(
+        "acme/new",
+        &format!("blake3:{}", "cc".repeat(32)),
+        Some(&pin_a_lower),
+        t0,
+    )?);
+
+    // 3. sync_verified_hub_tap revokes sigstore:<hex> via bare uppercase revoked_key_ids and blocks activation.
+    let bare_b = "2e".repeat(32);
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/sig-dormant".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "dd".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{}", "ee".repeat(32)),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Dormant,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/sig-dormant".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: Some(format!("sigstore:{bare_b}")),
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    let role = TufRoleDelegation {
+        threshold: 1,
+        key_ids: vec!["k1".to_owned()],
+    };
+    let root = TufRootMetadata {
+        schema_version: 1,
+        version: 1,
+        expires_utc_secs: 2_000_000_000,
+        keys: BTreeMap::new(),
+        root: role.clone(),
+        timestamp: role.clone(),
+        snapshot: role.clone(),
+        revocation: role,
+        targets: BTreeMap::new(),
+    };
+    let ts = TufTimestampMetadata {
+        version: 1,
+        expires_utc_secs: 2_000_000_000,
+        snapshot_version: 1,
+        snapshot_sha256: "cc".repeat(32),
+        revocation_epoch: 1,
+    };
+    let snap = TufSnapshotMetadata {
+        version: 1,
+        expires_utc_secs: 2_000_000_000,
+        targets_versions: BTreeMap::new(),
+        revocation_epoch: 1,
+        revocation_sha256: "dd".repeat(32),
+        display_shards: Vec::new(),
+    };
+    let rev = TufRevocationMetadata {
+        epoch: 1,
+        expires_utc_secs: 2_000_000_000,
+        revoked_key_ids: vec![bare_b.to_ascii_uppercase()],
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let report = store.sync_verified_hub_tap(
+        "sharbh-hub",
+        "sha256:root",
+        &root,
+        &ts,
+        &snap,
+        &rev,
+        "operator",
+        t0,
+    )?;
+    assert_eq!(report.plugins_revoked, 1);
+    assert_eq!(
+        store
+            .get_plugin_installed("acme/sig-dormant")?
+            .map(|r| r.state),
+        Some(PluginLifecycleState::Revoked)
+    );
+    assert!(
+        store
+            .transition_plugin_state(
+                "acme/sig-dormant",
+                PluginLifecycleState::Active,
+                "operator",
+                t0
+            )
+            .is_err()
+    );
+
+    // 4. sync_verified_hub_tap rejects BiDi characters in revoked_key_ids.
+    let mut bad_rev = rev;
+    bad_rev.epoch = 2;
+    bad_rev.revoked_key_ids = vec!["bad\u{202E}key".to_owned()];
+    assert!(
+        store
+            .sync_verified_hub_tap(
+                "sharbh-hub",
+                "sha256:root",
+                &root,
+                &ts,
+                &snap,
+                &bad_rev,
+                "operator",
+                t0 + 1,
+            )
+            .is_err()
+    );
+
+    // 5. Non-hex subjects remain case-sensitive while still matching with/without sigstore: prefix.
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/oidc-case".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "77".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{}", "88".repeat(32)),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Active,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/oidc-case".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: Some("sigstore:https://github.com/Acme/Repo".to_owned()),
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    let wrong_case = store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::SignerKeyPin,
+            target_value: "https://github.com/acme/repo".to_owned(),
+            epoch: 1,
+            reason: "wrong_case".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    assert_eq!(wrong_case, 0);
+    let exact_case = store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::SignerKeyPin,
+            target_value: "https://github.com/Acme/Repo".to_owned(),
+            epoch: 1,
+            reason: "exact_case".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    assert_eq!(exact_case, 1);
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -818,7 +818,7 @@ fn plugin_install_persists_signer_key_pin_blocks_revoked_signer_and_rejects_bad_
         expires_ns: now_ns + 3_600 * 1_000_000_000,
         revoked_plugin_ids: Vec::new(),
         revoked_bundle_digests: Vec::new(),
-        revoked_signer_pins: vec![pin_a.clone()],
+        revoked_signer_pins: vec![bare_a.to_ascii_uppercase()],
         signer_pubkey: [0u8; 32],
         sshsig_armor: String::new(),
     };
