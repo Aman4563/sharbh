@@ -323,3 +323,62 @@ fn vscode_importers_block_rce_keys_invalid_enums_and_bidi_controls() {
     assert_eq!(theme.colors.len(), 1);
     assert_eq!(theme.skipped_entries, 2);
 }
+
+#[test]
+fn vscode_import_case_insensitive_blocklists_and_control_bidi_guards_742() {
+    let mut settings = SettingsSearchModel::new(vec![SettingSchemaItem {
+        key: "sandbox.tier".to_owned(),
+        title: "Sandbox".to_owned(),
+        description: "Isolation".to_owned(),
+        default_value: SettingValue::Text("strict".to_owned()),
+        security_sensitive: true,
+    }]);
+    for bad_key in [
+        "SECURITY.workspace.trust",
+        "SANDBOX.TIER",
+        "Extensions.AutoUpdate",
+        "Terminal.Integrated.Env.linux",
+        "POLICY.mode",
+        "Workbench.StartupEditor",
+        "editor.\u{202E}tabSize",
+    ] {
+        assert!(
+            settings
+                .apply_override(SettingScope::Workspace, bad_key, SettingValue::Bool(true))
+                .is_err(),
+            "expected workspace override denial for {bad_key:?}"
+        );
+    }
+    assert!(
+        settings
+            .apply_override(
+                SettingScope::UserGlobal,
+                "editor.note",
+                SettingValue::Text("bad\u{E0061}val".to_owned()),
+            )
+            .is_err()
+    );
+
+    let raw_settings = r#"{
+        "sec\u200burity.foo": true,
+        "SANDBOX.tier": "off",
+        "POLICY.gate": false,
+        "Workbench.StartupEditor": "welcomePage",
+        "editor.tabSize": 4
+    }"#;
+    let imported = import_vscode_settings_jsonc(raw_settings)
+        .unwrap_or_else(|e| panic!("import settings: {e}"));
+    assert_eq!(imported.tab_size, Some(4));
+    assert_eq!(imported.blocked_security_keys.len(), 4);
+
+    let mut cap = ChordCaptureState::default();
+    cap.start();
+    cap.record_key("ctrl+\u{202E}k", false);
+    assert_eq!(cap, ChordCaptureState::RecordingFirst);
+
+    let mut kb = KeybindingEditorModel::new(vec![]);
+    kb.set_override("workbench.action.terminal.sendSequence", "ctrl+j", None);
+    kb.set_override("editor.save", "ctrl+\u{200B}s", None);
+    kb.set_override("editor.save", "ctrl+s", Some("ctx\u{E0061}".to_owned()));
+    assert!(kb.rows().is_empty());
+}

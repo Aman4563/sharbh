@@ -88,6 +88,12 @@ impl ChordCaptureState {
     /// Feeds one pressed key chord token into the capture state machine.
     pub fn record_key(&mut self, chord: impl Into<String>, wait_for_second: bool) {
         let chord = chord.into();
+        if chord.trim().is_empty()
+            || chord.len() > MAX_VSCODE_TOKEN_BYTES
+            || chord.chars().any(is_bidi_or_control)
+        {
+            return;
+        }
         match self {
             Self::RecordingFirst => {
                 if wait_for_second {
@@ -180,6 +186,19 @@ impl KeybindingEditorModel {
     ) {
         let cmd = command_id.into();
         let chord = key_chord.into();
+        if cmd.trim().is_empty()
+            || chord.trim().is_empty()
+            || cmd.len() > MAX_VSCODE_COMMAND_BYTES
+            || chord.len() > MAX_VSCODE_TOKEN_BYTES
+            || cmd.chars().any(is_bidi_or_control)
+            || chord.chars().any(is_bidi_or_control)
+            || is_blocked_vscode_command(&cmd)
+            || when_clause.as_deref().is_some_and(|w| {
+                w.len() > MAX_VSCODE_WHEN_BYTES || w.chars().any(is_bidi_or_control)
+            })
+        {
+            return;
+        }
         if let Some(existing) = self
             .rows
             .iter_mut()
@@ -244,9 +263,11 @@ const FORBIDDEN_WORKSPACE_SETTING_PREFIXES: &[&str] = &[
 ];
 
 fn is_forbidden_workspace_key(key: &str) -> bool {
+    let lower = sanitize_vscode_token(key, MAX_VSCODE_TOKEN_BYTES).to_ascii_lowercase();
     FORBIDDEN_WORKSPACE_SETTING_PREFIXES
         .iter()
-        .any(|p| key.starts_with(p))
+        .any(|p| lower.starts_with(&p.to_ascii_lowercase()))
+        || is_blocked_vscode_key(key)
 }
 
 /// Headless searchable Settings model with tighten-only workspace override enforcement.
@@ -291,12 +312,27 @@ impl SettingsSearchModel {
         value: SettingValue,
     ) -> Result<(), SurfaceError> {
         let key = key.into();
+        if key.trim().is_empty()
+            || key.len() > MAX_VSCODE_TOKEN_BYTES
+            || key.chars().any(is_bidi_or_control)
+        {
+            return Err(SurfaceError::Platform(
+                "invalid setting key: empty, oversized, or contains control/BiDi characters"
+                    .to_owned(),
+            ));
+        }
+        if let SettingValue::Text(ref t) = value
+            && t.chars().any(is_bidi_or_control)
+        {
+            return Err(SurfaceError::Platform(
+                "setting value contains forbidden control or BiDi characters".to_owned(),
+            ));
+        }
         if scope == SettingScope::Workspace {
             let marked_sensitive = self
                 .schema
                 .iter()
-                .find(|s| s.key == key)
-                .is_some_and(|s| s.security_sensitive);
+                .any(|s| s.security_sensitive && s.key.eq_ignore_ascii_case(key.trim()));
             if marked_sensitive || is_forbidden_workspace_key(&key) {
                 return Err(SurfaceError::Platform(format!(
                     "workspace override denied for security-sensitive key: {key}"
@@ -356,13 +392,15 @@ pub struct ImportedVsCodeSettings {
 }
 
 fn is_blocked_vscode_key(key: &str) -> bool {
-    let lower = key.trim().to_ascii_lowercase();
+    let lower = sanitize_vscode_token(key, MAX_VSCODE_TOKEN_BYTES).to_ascii_lowercase();
     lower.starts_with("terminal.integrated.env.")
         || lower.starts_with("terminal.integrated.shell")
         || lower.starts_with("terminal.integrated.defaultprofile")
         || lower.starts_with("terminal.integrated.profiles.")
         || lower.starts_with("terminal.integrated.automationprofile")
         || lower.starts_with("security.")
+        || lower.starts_with("sandbox.")
+        || lower.starts_with("policy.")
         || lower.starts_with("telemetry.")
         || lower.starts_with("extensions.")
         || lower.starts_with("http.proxy")
@@ -370,7 +408,8 @@ fn is_blocked_vscode_key(key: &str) -> bool {
         || lower.starts_with("remote.")
         || matches!(
             lower.as_str(),
-            "files.autoguessencoding"
+            "workbench.startupeditor"
+                | "files.autoguessencoding"
                 | "task.allowautomatictasks"
                 | "agent.always_allow_tool_actions"
                 | "chat.tools.autoapprove"
