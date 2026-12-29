@@ -11,7 +11,6 @@ use srx_proto::{EgressTier, PairingTicket, PeerRole, SurfaceKind};
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::hash::{BuildHasher, Hasher};
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -75,28 +74,79 @@ impl Default for WebSecurityConfig {
     }
 }
 
+fn is_valid_bind_hostname(host: &str) -> bool {
+    if host.is_empty()
+        || host.len() > 253
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.contains("..")
+    {
+        return false;
+    }
+    host.split('.').all(|label| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+fn parse_bind_host_port(bind: &str) -> Option<(&str, u16)> {
+    if bind.is_empty()
+        || bind != bind.trim()
+        || bind
+            .chars()
+            .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+    {
+        return None;
+    }
+    let (host, port_str) = if let Some(after_open) = bind.strip_prefix('[') {
+        let (v6_str, trailing) = after_open.split_once(']')?;
+        let port_str = trailing.strip_prefix(':')?;
+        if v6_str.parse::<std::net::Ipv6Addr>().is_err() {
+            return None;
+        }
+        (v6_str, port_str)
+    } else {
+        if bind.contains('[') || bind.contains(']') {
+            return None;
+        }
+        let (h, p) = bind.rsplit_once(':')?;
+        if h.is_empty() || h.contains(':') {
+            return None;
+        }
+        if h.parse::<std::net::Ipv4Addr>().is_err() && !is_valid_bind_hostname(h) {
+            return None;
+        }
+        (h, p)
+    };
+    if !(1..=5).contains(&port_str.len())
+        || !port_str.bytes().all(|b| b.is_ascii_digit())
+        || (port_str.len() > 1 && port_str.starts_with('0'))
+    {
+        return None;
+    }
+    let port = port_str.parse::<u16>().ok()?;
+    Some((host, port))
+}
+
 /// Returns `true` when `bind` targets a loopback address (`127.0.0.1`, `::1`, or `localhost`).
 pub fn is_loopback_bind(bind: &str) -> bool {
-    if let Ok(addr) = bind.parse::<SocketAddr>() {
-        return addr.ip().is_loopback();
+    let Some((host, _)) = parse_bind_host_port(bind) else {
+        return false;
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
     }
-    if let Some((host, port)) = bind.rsplit_once(':')
-        && port.parse::<u16>().is_ok()
-    {
-        let bare = host.trim_matches(['[', ']']);
-        return bare.eq_ignore_ascii_case("localhost") || bare == "127.0.0.1" || bare == "::1";
-    }
-    false
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Validates the complete server configuration fail-closed before binding sockets.
 pub fn validate_config(cfg: &WebSecurityConfig) -> Result<(), WebError> {
-    let valid_bind = cfg.bind.parse::<SocketAddr>().is_ok()
-        || cfg
-            .bind
-            .rsplit_once(':')
-            .is_some_and(|(h, p)| !h.is_empty() && p.parse::<u16>().is_ok());
-    if !valid_bind {
+    if parse_bind_host_port(&cfg.bind).is_none() {
         return Err(WebError::BadRequest(format!(
             "Invalid bind address '{}'.",
             cfg.bind
@@ -266,10 +316,14 @@ pub fn mint_signed_ticket(
         ));
     }
     if let Some(ref hint) = relay_hint
-        && (hint.len() > MAX_RELAY_URL_BYTES || hint.chars().any(char::is_control))
+        && (hint.len() > MAX_RELAY_URL_BYTES
+            || hint
+                .chars()
+                .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c)))
     {
         return Err(WebError::PairingTicketRejected(
-            "relay_hint exceeds 512 bytes or contains control characters.".to_owned(),
+            "relay_hint exceeds 512 bytes or contains whitespace, control, or invisible characters."
+                .to_owned(),
         ));
     }
     let tid_full = derive_ephemeral_bytes(b"ticket_id", seed_counter);
@@ -1543,5 +1597,68 @@ mod tests {
         assert_eq!(events[0].actor_role, "opr");
         assert_eq!(events[0].target, "tv");
         assert_eq!(events[0].verdict, "ok!");
+    }
+
+    #[test]
+    fn bind_address_and_ticket_relay_hint_reject_signed_ports_brackets_and_bidi() {
+        for bad in [
+            "127.0.0.1:+8443",
+            "127.0.0.1:-1",
+            "[[localhost]]:8443",
+            "[[::1]]:8443",
+            "127.0.0.1:08443",
+            "127.0.0.1:8443\u{202E}",
+            " 127.0.0.1:8443",
+            "127.0.0.1:8443 ",
+        ] {
+            assert!(!is_loopback_bind(bad), "expected non-loopback for {bad:?}");
+            let cfg = WebSecurityConfig {
+                bind: bad.to_owned(),
+                ..Default::default()
+            };
+            assert!(
+                validate_config(&cfg).is_err(),
+                "expected validate_config error for {bad:?}"
+            );
+        }
+        for ok in [
+            "127.0.0.1:3773",
+            "127.0.0.1:0",
+            "[::1]:8443",
+            "localhost:3773",
+        ] {
+            assert!(is_loopback_bind(ok), "expected loopback for {ok:?}");
+            let cfg = WebSecurityConfig {
+                bind: ok.to_owned(),
+                ..Default::default()
+            };
+            assert!(
+                validate_config(&cfg).is_ok(),
+                "expected validate_config ok for {ok:?}"
+            );
+        }
+
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        for bad_hint in [
+            "https://relay.example.com/ws\n",
+            "https://relay.example.com/a b",
+            "https://relay.example.com/\u{202E}ws",
+            "https://relay.example.com/\u{E0001}ws",
+        ] {
+            assert!(
+                mint_signed_ticket(&key, 60, 1_000, Some(bad_hint.to_owned()), 1).is_err(),
+                "expected relay_hint rejection for {bad_hint:?}"
+            );
+        }
+        assert!(
+            mint_signed_ticket(
+                &key,
+                60,
+                1_000,
+                Some("https://relay.example.com/ws".to_owned()),
+                2
+            )
+            .is_ok()
+        );
     }
 }
