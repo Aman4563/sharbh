@@ -2192,32 +2192,6 @@ pub fn render_settings(
                                 }
                             )),
                     )
-                    .child(dev_list)
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let expiry = srx_kit::CalendarGridModel::new(
-                            34,
-                            "Pairing Key Expiry",
-                            srx_kit::CalendarDate::new(2026, 12, 29),
-                        );
-                        crate::gpui::widgets::render_calendar_grid_div(
-                            "pairing-expiry-date",
-                            &expiry,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let cutoff = srx_kit::TimeInputModel::new(
-                            40,
-                            "Pairing Window Cutoff",
-                            srx_kit::TimeValue::new(14, 30, 0),
-                        )
-                        .with_disabled(kiosk);
-                        crate::gpui::widgets::render_time_input_div(
-                            "pairing-window-cutoff",
-                            &cutoff,
-                            &ctrl_style,
-                        )
-                    }))
                     .when(!kiosk, |el| {
                         let pair_qr_uri = view.oc.last_pair_qr_uri.clone();
                         el.child(
@@ -2320,7 +2294,35 @@ pub fn render_settings(
                                     ),
                             )
                         })
-                        .child(
+                    })
+                    .child(dev_list)
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let expiry = srx_kit::CalendarGridModel::new(
+                            34,
+                            "Pairing Key Expiry",
+                            srx_kit::CalendarDate::new(2026, 12, 29),
+                        );
+                        crate::gpui::widgets::render_calendar_grid_div(
+                            "pairing-expiry-date",
+                            &expiry,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let cutoff = srx_kit::TimeInputModel::new(
+                            40,
+                            "Pairing Window Cutoff",
+                            srx_kit::TimeValue::new(14, 30, 0),
+                        )
+                        .with_disabled(kiosk);
+                        crate::gpui::widgets::render_time_input_div(
+                            "pairing-window-cutoff",
+                            &cutoff,
+                            &ctrl_style,
+                        )
+                    }))
+                    .when(!kiosk, |el| {
+                        el.child(
                             div()
                                 .id("set-open-pairing-tab")
                                 .px_3()
