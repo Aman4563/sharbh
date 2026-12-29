@@ -9,6 +9,9 @@ use srx_proto::{EgressTier, HostRadioAdvisory, ProximityPosture};
 /// Semantic badge label displayed while `EgressTier::AirgapLocal` is active.
 pub const AIRGAP_BADGE_LOCAL: &str = "AIRGAP:LOCAL";
 
+/// Maximum allowed proximity session TTL (`24 h`, matching `srx-collab`, `srx`, and `pn-seam`).
+pub const PROXIMITY_MAX_TTL_SECS: u64 = 86_400;
+
 /// Semantic badge label displayed while the out-of-process proximity worker is active.
 pub const PROXIMITY_BADGE_ACTIVE: &str = "BLE:ACTIVE";
 
@@ -48,6 +51,35 @@ pub struct AirgapExportReceiptView {
     pub expires_in_secs: u64,
 }
 
+fn is_windows_reserved_stem(id: &str) -> bool {
+    let stem = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 impl AirgapExportReceiptView {
     /// Maximum allowed receipt TTL (`7 days`).
     pub const MAX_EXPIRES_IN_SECS: u64 = 7 * 86_400;
@@ -63,7 +95,10 @@ impl AirgapExportReceiptView {
             || self.receipt_id == "."
             || self.receipt_id == ".."
             || self.receipt_id.starts_with('-')
+            || self.receipt_id.starts_with('.')
+            || self.receipt_id.ends_with('.')
             || self.receipt_id.contains("..")
+            || is_windows_reserved_stem(&self.receipt_id)
         {
             return Err("receipt_id must be 1..=64 safe ASCII bytes".to_owned());
         }
@@ -75,7 +110,10 @@ impl AirgapExportReceiptView {
             || self.issuer_key_id == "."
             || self.issuer_key_id == ".."
             || self.issuer_key_id.starts_with('-')
+            || self.issuer_key_id.starts_with('.')
+            || self.issuer_key_id.ends_with('.')
             || self.issuer_key_id.contains("..")
+            || is_windows_reserved_stem(&self.issuer_key_id)
         {
             return Err("issuer_key_id must be 1..=128 safe ASCII bytes".to_owned());
         }
@@ -227,6 +265,7 @@ impl ProximitySurfaceView {
         self.radio_active
             && self.posture == ProximityPosture::PairedTeamDtn
             && self.ttl_remaining_secs > 0
+            && self.ttl_remaining_secs <= PROXIMITY_MAX_TTL_SECS
     }
 
     fn clear_dtn_telemetry(&mut self) {
@@ -254,7 +293,7 @@ impl ProximitySurfaceView {
             }
             return Ok(());
         }
-        if self.posture != ProximityPosture::PairedTeamDtn || self.ttl_remaining_secs == 0 {
+        if !self.is_active_posture_valid() {
             return Err(
                 "active proximity telemetry requires PairedTeamDtn posture and non-zero TTL"
                     .to_owned(),
@@ -280,12 +319,12 @@ impl ProximitySurfaceView {
 
     /// Returns an active `PairedTeamDtn` view with mandatory user disclosures.
     ///
-    /// Fails closed to [`Self::disabled`] when `ttl_remaining_secs == 0`.
+    /// Fails closed to [`Self::disabled`] when `ttl_remaining_secs == 0 || ttl_remaining_secs > PROXIMITY_MAX_TTL_SECS`.
     pub fn active(
         ttl_remaining_secs: u64,
         pairing_sheet: Option<ProximityPairingSheetView>,
     ) -> Self {
-        if ttl_remaining_secs == 0 {
+        if ttl_remaining_secs == 0 || ttl_remaining_secs > PROXIMITY_MAX_TTL_SECS {
             return Self::disabled();
         }
         Self {
@@ -466,7 +505,7 @@ fn skip_csi_params(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
         }
     }
     while let Some(&c) = chars.peek() {
-        if ('!'..='/').contains(&c) {
+        if (' '..='/').contains(&c) {
             let _ = chars.next();
         } else {
             break;
@@ -529,7 +568,10 @@ impl OpticalFrontierSurfaceView {
             || self.workspace_id == "."
             || self.workspace_id == ".."
             || self.workspace_id.starts_with('-')
+            || self.workspace_id.starts_with('.')
+            || self.workspace_id.ends_with('.')
             || self.workspace_id.contains("..")
+            || is_windows_reserved_stem(&self.workspace_id)
         {
             return Err("workspace_id must be 1..=64 safe ASCII bytes".to_owned());
         }
@@ -538,6 +580,7 @@ impl OpticalFrontierSurfaceView {
         }
         if !(4..=64).contains(&self.repo_head_short.len())
             || !self.repo_head_short.bytes().all(|b| b.is_ascii_hexdigit())
+            || !self.repo_head_short.bytes().any(|b| b != b'0')
         {
             return Err("repo_head_short must be 4..=64 ASCII hex characters".to_owned());
         }
@@ -664,6 +707,7 @@ mod tests {
         assert_eq!(sanitize_lane_b_display("a\u{009D}0;t\u{009C}b"), "ab");
         assert_eq!(sanitize_lane_b_display("a\u{0090}dcs\u{009C}b"), "ab");
         assert_eq!(sanitize_lane_b_display("a\x1bcb\x1b(B!"), "ab!");
+        assert_eq!(sanitize_lane_b_display("\x1b[2 qok\u{009B}0 q!"), "ok!");
         assert_eq!(
             sanitize_lane_b_display(
                 "hi\u{202E}\u{200B}\u{E0001}\u{E0061}\u{E007F}\u{180E}\u{3164}\u{FFF9}\t\nok"
@@ -832,10 +876,50 @@ mod tests {
             "..",
             "a..b",
             "-ws",
+            ".ws",
+            "ws.",
+            "CON",
+            "NUL.ws",
         ] {
             assert!(
                 super::OpticalFrontierSurfaceView::try_new(bad_ws, "deadbeef", 1, true, true)
                     .is_err()
+            );
+        }
+        assert!(
+            super::OpticalFrontierSurfaceView::try_new("ws-01", "00000000", 1, true, true).is_err()
+        );
+        let max_ok = super::ProximitySurfaceView::active(super::PROXIMITY_MAX_TTL_SECS, None);
+        assert!(max_ok.is_active_posture_valid());
+        assert_eq!(
+            super::ProximitySurfaceView::active(super::PROXIMITY_MAX_TTL_SECS + 1, None),
+            super::ProximitySurfaceView::disabled()
+        );
+        let mut over_ttl = max_ok;
+        over_ttl.ttl_remaining_secs = super::PROXIMITY_MAX_TTL_SECS + 1;
+        assert!(!over_ttl.is_active_posture_valid());
+        assert!(over_ttl.validate().is_err());
+
+        for bad_id in [".hidden", "rcpt.", "CON", "NUL.txt"] {
+            assert!(
+                super::AirgapExportReceiptView {
+                    receipt_id: bad_id.to_owned(),
+                    issuer_key_id: "org-key".to_owned(),
+                    org_mdm_authorized: true,
+                    expires_in_secs: 600,
+                }
+                .validate()
+                .is_err()
+            );
+            assert!(
+                super::AirgapExportReceiptView {
+                    receipt_id: "rcpt-01".to_owned(),
+                    issuer_key_id: bad_id.to_owned(),
+                    org_mdm_authorized: true,
+                    expires_in_secs: 600,
+                }
+                .validate()
+                .is_err()
             );
         }
         assert!(super::OpticalFrontierSurfaceView::try_new("ws-01", "abc", 1, true, true).is_err());
