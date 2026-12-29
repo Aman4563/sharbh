@@ -607,6 +607,20 @@ impl OfflineDraft {
             srx_kit::TextAreaModel::new(1, "Offline Draft", "Write note...").with_text(&self.body);
         crate::widgets::MobileTextAreaView::from_model("offline-draft-area", &model, max_rows, form)
     }
+
+    /// Projects this offline draft attachment path onto a [`crate::widgets::MobileFileDropZoneView`].
+    #[must_use]
+    pub fn file_drop_zone_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileFileDropZoneView {
+        let mut model = srx_kit::FileDropZoneModel::new(1, "Draft Attachments");
+        if let Some(path) = self.target_rel_path.as_deref() {
+            let file_name = path.rsplit('/').next().unwrap_or(path);
+            let _ = model.try_add_file(1, file_name, self.body.len() as u64);
+        }
+        crate::widgets::MobileFileDropZoneView::from_model("offline-draft-drop-zone", &model, form)
+    }
 }
 
 impl Drop for OfflineDraft {
@@ -1687,6 +1701,27 @@ impl MobileMarketplaceCatalog {
         )
     }
 
+    /// Projects catalog loading state onto a [`crate::widgets::MobileSkeletonPlaceholderView`].
+    #[must_use]
+    pub fn loading_skeleton_widget(
+        &self,
+        loading: bool,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileSkeletonPlaceholderView {
+        let model = srx_kit::SkeletonPlaceholderModel::new(
+            1,
+            "Plugin Catalog",
+            srx_kit::SkeletonVariant::Lines,
+            3,
+        )
+        .with_active(loading);
+        crate::widgets::MobileSkeletonPlaceholderView::from_model(
+            "marketplace-loading-skeleton",
+            &model,
+            form,
+        )
+    }
+
     /// Returns the verified snapshot version loaded into this catalog (`0` when empty).
     pub const fn snapshot_version(&self) -> u64 {
         self.snapshot_version
@@ -2400,6 +2435,36 @@ impl MobilePostureState {
             safety_sealed,
             form,
         )
+    }
+
+    /// Projects airgap/proximity posture onto a [`crate::widgets::MobileAvatarBadgeView`].
+    #[must_use]
+    pub fn avatar_badge_widget(
+        &self,
+        display_name: &str,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileAvatarBadgeView {
+        let status = if self.airgap.egress_tier == EgressTier::AirgapLocal {
+            srx_kit::PresenceStatus::Away
+        } else if self.proximity.is_active_posture_valid() {
+            srx_kit::PresenceStatus::Online
+        } else {
+            srx_kit::PresenceStatus::Offline
+        };
+        let model = srx_kit::AvatarBadgeModel::new(1, display_name, status)
+            .with_subtitle(&self.airgap.badge_label);
+        crate::widgets::MobileAvatarBadgeView::from_model("posture-avatar-badge", &model, form)
+    }
+
+    /// Projects a masked pairing PIN input onto a [`crate::widgets::MobilePinCodeInputView`].
+    #[must_use]
+    pub fn pairing_pin_widget(
+        &self,
+        length: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobilePinCodeInputView {
+        let model = srx_kit::PinCodeInputModel::new(1, "Pairing PIN", length).with_masked(true);
+        crate::widgets::MobilePinCodeInputView::from_model("posture-pairing-pin", &model, form)
     }
 
     fn sanitize_mesh_banner(mut banner: MeshBannerState) -> MeshBannerState {
@@ -4715,6 +4780,28 @@ pub struct MobileLearnDraftCard {
     pub slug: String,
     pub target_rel_path: String,
     pub confirmed_sha256_hex: String,
+}
+
+impl MobileLearnDraftCard {
+    /// Projects this `/learn` draft summary onto a [`crate::widgets::MobileMarkdownViewerView`].
+    #[must_use]
+    pub fn markdown_viewer_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileMarkdownViewerView {
+        let source = format!(
+            "# {}\n- kind: {}\n- path: {}\n- sha256: {}",
+            self.slug, self.kind, self.target_rel_path, self.confirmed_sha256_hex
+        );
+        let model = srx_kit::MarkdownViewerModel::new(1, "Learn Draft", &source);
+        crate::widgets::MobileMarkdownViewerView::from_model(
+            "learn-draft-markdown",
+            &model,
+            max_rows,
+            form,
+        )
+    }
 }
 
 /// Mobile representation of an interactive single- or multi-select AskQuestion card.
@@ -7864,5 +7951,57 @@ mod sse_and_escape_tests {
         hub.set_pending_device_approvals(2);
         let inbox = hub.notification_center_widget(4, phone);
         assert_eq!(inbox.unread_count, 1);
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch9_widget_snapshots() {
+        let phone = crate::widgets::MobileSurfaceForm::Phone;
+        let tv = crate::widgets::MobileSurfaceForm::Tv10ft;
+
+        let posture = MobilePostureState::default();
+        let avatar = posture.avatar_badge_widget("Sharbh Operator", phone);
+        assert_eq!(avatar.initials, "SO");
+        assert_eq!(avatar.min_target_pt, 44);
+        let pin = posture.pairing_pin_widget(6, tv);
+        assert!(pin.masked);
+        assert!(pin.disabled);
+        assert_eq!(pin.min_target_pt, 64);
+
+        let catalog = MobileMarketplaceCatalog::default();
+        assert_eq!(
+            catalog
+                .loading_skeleton_widget(true, phone)
+                .row_widths_bps
+                .len(),
+            3
+        );
+        assert!(
+            catalog
+                .loading_skeleton_widget(false, phone)
+                .row_widths_bps
+                .is_empty()
+        );
+
+        let draft = OfflineDraft {
+            idempotency_key: IdempotencyKey([1u8; 16]),
+            body: "note body".to_owned(),
+            requires_approval: false,
+            target_vault_id: None,
+            target_rel_path: Some("docs/note.md".to_owned()),
+            capture_utc_date: None,
+        };
+        let drop_view = draft.file_drop_zone_widget(phone);
+        assert_eq!(drop_view.files.len(), 1);
+        assert_eq!(drop_view.files[0].name, "note.md");
+
+        let learn = MobileLearnDraftCard {
+            kind: "rule".to_owned(),
+            slug: "batch9".to_owned(),
+            target_rel_path: ".agents/rules/batch9.md".to_owned(),
+            confirmed_sha256_hex: "deadbeef".to_owned(),
+        };
+        let md_view = learn.markdown_viewer_widget(3, phone);
+        assert_eq!(md_view.total_lines, 4);
+        assert_eq!(md_view.lines.len(), 3);
     }
 }
