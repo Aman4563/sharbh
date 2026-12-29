@@ -2152,6 +2152,53 @@ fn collect_html_links(line: &str, out: &mut Vec<String>) {
     }
 }
 
+const WORKBENCH_NORMATIVE_DOCS: &[&str] = &[
+    "specs/surfaces.md",
+    "specs/proto.md",
+    "design/opencode.md",
+    "design/t3code.md",
+    "design/zed.md",
+    "design/shell.md",
+    "design/antigravity.md",
+];
+
+const WORKBENCH_RETIRED_TOKENS: &[&str] = &[
+    "workbench-layout.v3.json",
+    "shell-layout.v2.json",
+    "quota-panel.v1.json",
+];
+
+fn check_workbench_retired_tokens(rel: &str, text: &str, out: &mut Vec<Violation>) {
+    if !WORKBENCH_NORMATIVE_DOCS.contains(&rel) {
+        return;
+    }
+    for (idx, line) in text.lines().enumerate() {
+        for tok in WORKBENCH_RETIRED_TOKENS {
+            if line.contains(tok) {
+                out.push(Violation::error(
+                    rel.to_owned(),
+                    idx + 1,
+                    "WORKBENCH_RETIRED_TOKEN",
+                    format!(
+                        "Retired workbench token '{tok}' is forbidden in normative surface docs."
+                    ),
+                ));
+            }
+        }
+        let stale_00d9 =
+            line.contains("0x00D9") && (rel != "specs/proto.md" || line.contains("CHAT_BACKEND"));
+        if stale_00d9 {
+            out.push(Violation::error(
+                rel.to_owned(),
+                idx + 1,
+                "WORKBENCH_RETIRED_TOKEN",
+                "Retired workbench token '0x00D9' is forbidden in normative surface docs."
+                    .to_owned(),
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2285,52 +2332,5 @@ mod tests {
             &mut out,
         );
         assert_eq!(out.len(), 1);
-    }
-}
-
-const WORKBENCH_NORMATIVE_DOCS: &[&str] = &[
-    "specs/surfaces.md",
-    "specs/proto.md",
-    "design/opencode.md",
-    "design/t3code.md",
-    "design/zed.md",
-    "design/shell.md",
-    "design/antigravity.md",
-];
-
-const WORKBENCH_RETIRED_TOKENS: &[&str] = &[
-    "workbench-layout.v3.json",
-    "shell-layout.v2.json",
-    "quota-panel.v1.json",
-];
-
-fn check_workbench_retired_tokens(rel: &str, text: &str, out: &mut Vec<Violation>) {
-    if !WORKBENCH_NORMATIVE_DOCS.contains(&rel) {
-        return;
-    }
-    for (idx, line) in text.lines().enumerate() {
-        for tok in WORKBENCH_RETIRED_TOKENS {
-            if line.contains(tok) {
-                out.push(Violation::error(
-                    rel.to_owned(),
-                    idx + 1,
-                    "WORKBENCH_RETIRED_TOKEN",
-                    format!(
-                        "Retired workbench token '{tok}' is forbidden in normative surface docs."
-                    ),
-                ));
-            }
-        }
-        let stale_00d9 =
-            line.contains("0x00D9") && (rel != "specs/proto.md" || line.contains("CHAT_BACKEND"));
-        if stale_00d9 {
-            out.push(Violation::error(
-                rel.to_owned(),
-                idx + 1,
-                "WORKBENCH_RETIRED_TOKEN",
-                "Retired workbench token '0x00D9' is forbidden in normative surface docs."
-                    .to_owned(),
-            ));
-        }
     }
 }

@@ -164,6 +164,11 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/hardening.md](./design/hardening.md) — `v0.1.0` security and protocol fixes across SQLite WAL, replay, mobile, PTY, and preview isolation.\n\
              * [design/spaces.md](./design/spaces.md) — Multi-principal team Spaces (`ADR-0036`), cross-device supervision, and `14 d` `BlindMailbox` (`v0.3`).\n\
              * [design/browser.md](./design/browser.md) — Split-tier browser takeover and `Mandrh` `Tier1MicroVm` viewport protocol (`v0.4`).\n\
+             * [design/assurance.md](./design/assurance.md) — Preventive Track A security controls (`SRX-ASSURE-01..03`, `05..08`) and offline `srx verify gate` receipts.\n\
+             * [design/convergence.md](./design/convergence.md) — Sharbh Vyuha `v0.1.0` `44`-crate convergence architecture (`ADR-0040`).\n\
+             * [design/reality.md](./design/reality.md) — Closed-loop reality-to-proof ADE architecture brief.\n\
+             * [design/review.md](./design/review.md) — Review units with proof metadata (`RFC-A` / `B3-Review`).\n\
+             * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.\n\
              * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.\n\
              * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.\n\
              * [brand/VOICE.md](./brand/VOICE.md) — Verbal Identity Kit, locked surface copy, pronunciation, and Apache-2.0 copy guardrails.\n\
@@ -272,6 +277,11 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **`v0.1.0` security and protocol fixes:** [design/hardening.md](./design/hardening.md)\n\
              * **Multi-principal team Spaces (`ADR-0036`):** [design/spaces.md](./design/spaces.md)\n\
              * **Split-tier browser takeover (`v0.4`):** [design/browser.md](./design/browser.md)\n\
+             * **Preventive Track A assurance (`SRX-ASSURE`):** [design/assurance.md](./design/assurance.md)\n\
+             * **Vyuha `v0.1.0` convergence (`ADR-0040`):** [design/convergence.md](./design/convergence.md)\n\
+             * **Closed-loop reality-to-proof ADE:** [design/reality.md](./design/reality.md)\n\
+             * **Review units with proof metadata:** [design/review.md](./design/review.md)\n\
+             * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)\n\
              * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)\n\
              * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)\n\
              * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)\n\

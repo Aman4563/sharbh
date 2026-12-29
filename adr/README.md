@@ -105,6 +105,8 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Accepted** | `SpaceMembershipDag` (`L0` re-exported in `L2`), `srx-spaces.db`, `RemoveMemberAndRotate`, `Cedar` `inv-18a`/`inv-18b`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), `0x0DC0..=0x0DCF` | `Apache-2.0` | [design/spaces.md](../design/spaces.md) |
 | [ADR-0037](./0037-browser.md) | Split-Tier Browser Takeover and Mandrh Viewport Protocol | **Accepted** | `Static`/`TierA`/`TierB` routing, `L4` `--remote-debugging-pipe` CDP allowlist, `Cedar` `inv-19a`/`inv-19b`, `v2` receipt + persistent nonce custody, `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`), `0x0DA0..=0x0DAF` | `Apache-2.0` | [design/browser.md](../design/browser.md) |
 | [ADR-0038](./0038-frontier.md) | Verified Execution, Hybrid Context Engine, and Local Zero-Gradient Rules | **Proposed** | `B1+B4+Lean B2`, `CapFlags 1 << 41..=44`, `FRONTIER_RANGE` (`0x0DB0..=0x0DBF`), `KERNEL_V14_DDL`, `PtcVmCheckpoint` v2, `kv_prefix_leases`, `ContextIR` | `Apache-2.0` | [design/frontier.md](../design/frontier.md) |
+| [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files, Core 7 `srx-flow` agent projection, `hook-guard --runtime grok` | `Apache-2.0` | [AGENTS.md](../AGENTS.md) |
+| [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence via lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `Apache-2.0` | [design/convergence.md](../design/convergence.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -148,6 +150,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0036](./0036-spaces.md) | `ExternalMutation` web step-up; `64`-seat cap pre-MLS; opt-in `identity-pqc` | `RemoveMemberAndRotate` fresh DEK, `peek`/`ack` `0600` segments, `DbCustodyLock`, `inv-18a`/`inv-18b` | `srx-kernel::collab::spaces`, `srx-collab` re-export, zero-SQLite `srx-relay` | Ordered Delivery Service for `RFC 9420` MLS above `64` seats |
 | [ADR-0037](./0037-browser.md) | Non-Linux hosts refuse `Tier B` without attested `Mandrh` endpoint | `--remote-debugging-pipe` CDP allowlist, persistent `0600` nonce custody, zero cookie copy | `srx-webview` static default, opt-in Chromium `Interop`, `Mandrh` `Tier1MicroVm` | macOS `bhyve` and Windows WHP `Tier1MicroVm` parity |
 | [ADR-0038](./0038-frontier.md) | `PtcVmCheckpoint` v2 rejects v1 checkpoints; marginal cache writes denied | `KERNEL_V14_DDL` `.pre-v14.bak`, `SpendReservationGuard` cap, `Degraded` LIFO gate | `srx-store`, `srx-kernel`, `srx-oracle`, `srx-verify`, `srx-wasm`, `srx-llm`, `srx-agent`, `srx-policy` | `v0.3.0` `B3` coordination and live apps RFC |
+| [ADR-0039](./0039-grok.md) | Seventh rendered runtime adds one projection surface to check in CI | Canonical `.agents/` sources, `srx-flow agents check`, `hook-guard --runtime grok` | `tools/srx-flow`, `.agents/hooks.yaml` | Grok CLI parity as upstream hook schemas evolve |
 | [ADR-0040](./0040-convergence.md) | `L2`–`L4` bugs now affect `v0.1.0` GA; Windows `nvx` deferred post-`v0.1.0` | Lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `srx-proto`, `srx-store`, `srx-sandbox`, `srxd`, `srx-bots`, `srx-cluster`, `srx-collab`, `srx-dream`, `srx-wasm` | `v0.1.0` converged `44`-crate workspace and `features/ledger.yaml` receipts |
 
 ## Dependency Map to Normative Specs
@@ -192,6 +195,7 @@ flowchart LR
     ADR36["ADR-0036: Team Spaces & BlindMailbox (Proposed)"] --> S36["SpaceMembershipDag + 14 d Segments + ABI v1"]
     ADR37["ADR-0037: Split-Tier Browser Takeover"] --> S37["Tier A CDP + Tier B Mandrh + 0x0DA0..0x0DAF"]
     ADR38["ADR-0038: Verified Exec & Context (Proposed)"] --> S38["KERNEL_V14 + Outbox + ContextIR + 0x0DB0..0x0DBF"]
+    ADR39["ADR-0039: Grok Build Runtime"] --> S39["Core 7 srx-flow + hook-guard --runtime grok"]
     ADR40["ADR-0040: Vyuha v0.1.0 Convergence"] --> S40["44 Crates + Lazy Workers + KERNEL_V15 + StateSyncAdapter"]
 ```
 

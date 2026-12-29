@@ -588,6 +588,11 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/hardening.md](./design/hardening.md) — `v0.1.0` security and protocol fixes across SQLite WAL, replay, mobile, PTY, and preview isolation.
 * [design/spaces.md](./design/spaces.md) — Multi-principal team Spaces (`ADR-0036`), cross-device supervision, and `14 d` `BlindMailbox` (`v0.3`).
 * [design/browser.md](./design/browser.md) — Split-tier browser takeover and `Mandrh` `Tier1MicroVm` viewport protocol (`v0.4`).
+* [design/assurance.md](./design/assurance.md) — Preventive Track A security controls (`SRX-ASSURE-01..03`, `05..08`) and offline `srx verify gate` receipts.
+* [design/convergence.md](./design/convergence.md) — Sharbh Vyuha `v0.1.0` `44`-crate convergence architecture (`ADR-0040`).
+* [design/reality.md](./design/reality.md) — Closed-loop reality-to-proof ADE architecture brief.
+* [design/review.md](./design/review.md) — Review units with proof metadata (`RFC-A` / `B3-Review`).
+* [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.
 * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.
 * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.
 * [brand/VOICE.md](./brand/VOICE.md) — Verbal Identity Kit, locked surface copy, pronunciation, and Apache-2.0 copy guardrails.
