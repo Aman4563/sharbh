@@ -2,6 +2,7 @@
 
 pub use crate::widgets_batch3::*;
 pub use crate::widgets_batch4::*;
+pub use crate::widgets_batch5::*;
 
 use srx_kit::{
     AccordionGroupModel, ActionListModel, CrumbTrailModel, DataTableModel, DialogSheetModel,

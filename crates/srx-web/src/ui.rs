@@ -6142,6 +6142,13 @@ pub fn render_antigravity_workbench_html(
         .with_read_only(true),
     );
 
+    let ade_notes_textarea = crate::widgets::render_text_area_html(
+        "ade-notes-textarea",
+        &srx_kit::TextAreaModel::new(1, "Operator Notes", "No operator notes recorded.")
+            .with_read_only(!is_operator),
+        4,
+    );
+
     format!(
         "<section class=\"card card-spacer\" aria-label=\"Antigravity ADE Workbench\">\
 <h3>Antigravity ADE Workbench</h3>\
@@ -6149,6 +6156,7 @@ pub fn render_antigravity_workbench_html(
 <div class=\"audit-row\">{ade_status_bar}</div>\
 <div class=\"audit-row\">{ade_toggles_html}{ade_selects_html}</div>\
 <div class=\"audit-row\">{ade_work_mode_radio}{ade_subagent_slider}</div>\
+{ade_notes_textarea}\
 {ade_quick_menu}\
 <div class=\"audit-row\">\
 <span class=\"badge\">Model: {}</span>\
@@ -6682,6 +6690,8 @@ pub fn render_opencode_hub_live(
 <a class=\"btn\" href=\"#oc-dx\">Slash &amp; DX (16)</a>\
 </nav>\
 {oc_section_chips}\
+<div class=\"btn-row\">{oc_env_segmented}{oc_kpi_sessions}{oc_model_combobox}</div>\
+{oc_hub_tooltip}\
 <p class=\"badge\">Session Stats: Sessions {} &middot; Pins {} &middot; Diff Comments {} &middot; Machines {} &middot; Auth Refs {}</p>\
 <form class=\"btn-row\" method=\"post\" action=\"/workspace/daemon/chat/select\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
@@ -6770,6 +6780,56 @@ pub fn render_opencode_hub_live(
             ),
             false,
             6,
+        ),
+        oc_env_segmented = crate::widgets::render_segmented_control_html(
+            "opencode-env-segmented",
+            &srx_kit::SegmentedControlModel::new(
+                1,
+                "Env Mode",
+                vec![
+                    srx_kit::SegmentItem::new(1, "worktree"),
+                    srx_kit::SegmentItem::new(2, "local"),
+                ],
+            )
+            .with_selected(0),
+        ),
+        oc_kpi_sessions = crate::widgets::render_kpi_stat_card_html(
+            "opencode-kpi-sessions",
+            &srx_kit::KpiStatCardModel::new(
+                1,
+                "Sessions",
+                daemon.chat_sessions.len().to_string(),
+                srx_kit::ToastSeverity::Info,
+            ),
+        ),
+        oc_model_combobox = crate::widgets::render_combobox_html(
+            "opencode-model-combobox",
+            &srx_kit::ComboboxModel::new(
+                1,
+                "Default Model",
+                "Select model",
+                vec![
+                    srx_kit::ActionItemModel::new(1, "claude-sonnet-4", ""),
+                    srx_kit::ActionItemModel::new(2, "claude-opus-4", ""),
+                    srx_kit::ActionItemModel::new(3, "gpt-5", ""),
+                    srx_kit::ActionItemModel::new(4, "local", ""),
+                ],
+            )
+            .with_selected(0),
+            4,
+            !is_operator,
+        ),
+        oc_hub_tooltip = crate::widgets::render_tooltip_popover_html(
+            "opencode-hub-tooltip",
+            &srx_kit::TooltipPopoverModel::new(
+                1,
+                "Workbench Hint",
+                "Zero-JS SSR active.",
+                0,
+                0,
+                is_operator,
+            ),
+            !is_operator,
         ),
     )
 }
@@ -10530,5 +10590,28 @@ mod issue_1291_ui_tests {
         assert!(ade.contains("data-widget-id=\"ade-subagent-cap-slider\""));
         assert!(!ade.contains("<script"));
         assert!(!ade.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch5_presenters_zero_js() {
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-notes-textarea\""));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
+
+        let hub_op = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
+        assert!(hub_op.contains("data-widget-id=\"opencode-env-segmented\""));
+        assert!(hub_op.contains("data-widget-id=\"opencode-kpi-sessions\""));
+        assert!(hub_op.contains("data-widget-id=\"opencode-model-combobox\""));
+        assert!(hub_op.contains("data-widget-id=\"opencode-hub-tooltip\""));
+        assert!(!hub_op.contains("<script"));
+        assert!(!hub_op.contains("style="));
+
+        let hub_ro = render_opencode_hub_live(&daemon, None, "", "tok", "", false);
+        assert!(hub_ro.contains("[sealed]"));
+        assert!(!hub_ro.contains("data-widget-id=\"opencode-hub-tooltip\""));
     }
 }
