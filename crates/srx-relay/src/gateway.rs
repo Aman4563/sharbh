@@ -1340,8 +1340,9 @@ async fn handle_client(
         return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
     }
     if principal == AuthPrincipal::ReadOnlyKiosk && is_kiosk_forbidden_get(&req.path) {
-        let err =
-            serde_json::json!({ "error": "kiosk token can read only /api/v1/identity/status" });
+        let err = serde_json::json!({
+            "error": "kiosk token cannot read restricted identity or invite endpoints"
+        });
         return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
     }
 
@@ -2038,6 +2039,14 @@ async fn handle_client(
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
     }
 
+    if req.method == "POST"
+        && req.path == "/api/v1/roam/invites/redeem"
+        && let Err(msg) = validate_roam_invite_redeem_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
     let (cmd, payload) = match route_rest(&req) {
         Some(pair) => pair,
         None => {
@@ -2125,9 +2134,25 @@ fn is_kiosk_readonly_post(req: &HttpRequest) -> bool {
                 .is_ok_and(|p| p.member.is_none())
         }
         "/api/v1/roam/canvas" => serde_json::from_slice::<srx_proto::RoamCanvasOpReq>(&req.body)
-            .is_ok_and(|p| p.action.eq_ignore_ascii_case("list")),
+            .is_ok_and(|p| p.action.trim().eq_ignore_ascii_case("list")),
         _ => false,
     }
+}
+
+fn validate_roam_invite_redeem_body(body: &[u8]) -> Result<(), &'static str> {
+    let parsed: srx_proto::RoamRoleSetReq =
+        serde_json::from_slice(body).map_err(|_| "invalid invite redeem payload")?;
+    if parsed
+        .invite_slug
+        .as_deref()
+        .is_none_or(|s| s.trim().is_empty())
+    {
+        return Err("invite_slug must be non-empty");
+    }
+    if parsed.principal_id.trim().is_empty() {
+        return Err("principal_id must be non-empty");
+    }
+    Ok(())
 }
 
 fn is_kiosk_forbidden_get(path: &str) -> bool {
@@ -2146,6 +2171,8 @@ fn is_kiosk_forbidden_get(path: &str) -> bool {
     }
     norm == "/api/v1/identity"
         || (norm.starts_with("/api/v1/identity/") && norm != "/api/v1/identity/status")
+        || norm == "/api/v1/roam/invites"
+        || norm.starts_with("/api/v1/roam/invites/")
 }
 
 fn filter_kiosk_identity_status(resp_bytes: &[u8]) -> Option<Vec<u8>> {
@@ -6323,6 +6350,22 @@ mod opencode_tests {
                 "must reject {path}"
             );
         }
+        assert!(is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/roam/canvas",
+            br#"{"place_id":"global","author_id":"tv","action":" list ","tool":0,"payload_json":"","is_tv_kiosk":true}"#.to_vec(),
+        )));
+        assert!(is_kiosk_forbidden_get("/api/v1/roam/invites"));
+        assert!(is_kiosk_forbidden_get("//API/V1/ROAM/INVITES/"));
+        assert!(validate_roam_invite_redeem_body(
+            br#"{"place_id":"global","principal_id":"alice","principal_kind":"person","role":2,"invite_slug":"r-abc","is_tv_kiosk":false}"#
+        ).is_ok());
+        assert!(validate_roam_invite_redeem_body(
+            br#"{"place_id":"global","principal_id":"alice","principal_kind":"person","role":2,"is_tv_kiosk":false}"#
+        ).is_err());
+        assert!(validate_roam_invite_redeem_body(
+            br#"{"place_id":"global","principal_id":"  ","principal_kind":"person","role":2,"invite_slug":"r-abc","is_tv_kiosk":false}"#
+        ).is_err());
     }
 
     #[cfg(unix)]

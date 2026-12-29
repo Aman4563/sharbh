@@ -487,3 +487,134 @@ fn roam_store_enforces_restore_parent_archived_invite_replay_and_lifo_undo()
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }
+
+#[test]
+fn redeem_onboarding_mask_ancestor_restore_and_lost_principals_invariants()
+-> Result<(), Box<dyn std::error::Error>> {
+    let store = KernelStore::open_in_memory()?;
+    for (id, parent, kind) in [
+        ("global", None, RoamPlaceKind::Global),
+        ("gp", Some("global"), RoamPlaceKind::Project),
+        ("p-mid", Some("gp"), RoamPlaceKind::Project),
+        ("leaf", Some("p-mid"), RoamPlaceKind::Session),
+        ("target", Some("global"), RoamPlaceKind::Project),
+    ] {
+        store.upsert_roam_place(
+            &RoamPlaceDto {
+                place_id: id.to_owned(),
+                parent_id: parent.map(str::to_owned),
+                kind,
+                title: id.to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: false,
+                archived: false,
+                updated_ns: 10,
+            },
+            10,
+        )?;
+    }
+
+    // Redeem validation: empty slug/principal, None role, missing scope place.
+    assert!(store.redeem_roam_invite("   ", "u1", "person", 20).is_err());
+    assert!(
+        store
+            .redeem_roam_invite("slug-ok", "  ", "person", 20)
+            .is_err()
+    );
+    store.create_roam_invite(
+        &RoamInviteDto {
+            invite_id: "inv-none".to_owned(),
+            slug: "slug-none".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::None,
+            max_uses: 1,
+            used_count: 0,
+            expires_ns: 0,
+            revoked_ns: None,
+        },
+        10,
+    )?;
+    assert!(
+        store
+            .redeem_roam_invite("slug-none", "u1", "person", 20)
+            .is_err()
+    );
+    store.create_roam_invite(
+        &RoamInviteDto {
+            invite_id: "inv-missing".to_owned(),
+            slug: "slug-missing".to_owned(),
+            scope_place_id: "does-not-exist".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Viewer,
+            max_uses: 1,
+            used_count: 0,
+            expires_ns: 0,
+            revoked_ns: None,
+        },
+        10,
+    )?;
+    assert!(
+        store
+            .redeem_roam_invite("slug-missing", "u1", "person", 20)
+            .is_err()
+    );
+
+    // Non-expiring invite (expires_ns == 0) succeeds and never downgrades an Admin.
+    store.set_roam_place_role("global", "boss", "person", RoamRole::Admin, 10)?;
+    store.create_roam_invite(
+        &RoamInviteDto {
+            invite_id: "inv-forever".to_owned(),
+            slug: "slug-forever".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Viewer,
+            max_uses: 2,
+            used_count: 0,
+            expires_ns: 0,
+            revoked_ns: None,
+        },
+        10,
+    )?;
+    let boss_resp = store.redeem_roam_invite(" slug-forever ", " boss ", "  ", 999_999)?;
+    assert_eq!(boss_resp.principal_id, "boss");
+    assert_eq!(boss_resp.role, RoamRole::Admin);
+    assert_eq!(
+        store.get_roam_place_role("global", "boss")?,
+        RoamRole::Admin
+    );
+    let viewer_resp = store.redeem_roam_invite("slug-forever", "guest", "", 999_999)?;
+    assert_eq!(viewer_resp.role, RoamRole::Viewer);
+
+    // Onboarding mask strips high bits above 0x0FFF.
+    store.upsert_roam_onboarding(
+        &RoamOnboardingDto {
+            profile_id: "p1".to_owned(),
+            completed_mask: 0xFFFF_F005,
+            current_step: 42,
+            dismissed: false,
+            reset: false,
+            updated_ns: 10,
+        },
+        10,
+    )?;
+    let ob = store.get_roam_onboarding("p1")?;
+    assert_eq!(ob.completed_mask, 0x0005);
+    assert_eq!(ob.current_step, 11);
+
+    // MovePreview lost_principals_count excludes None roles and principals kept on target.
+    store.set_roam_place_role("p-mid", "lost-user", "person", RoamRole::Editor, 10)?;
+    store.set_roam_place_role("p-mid", "shared-user", "person", RoamRole::Participant, 10)?;
+    store.set_roam_place_role("p-mid", "revoked-user", "person", RoamRole::None, 10)?;
+    store.set_roam_place_role("target", "shared-user", "person", RoamRole::Viewer, 10)?;
+    store.set_roam_place_role("target", "revoked-user", "person", RoamRole::None, 10)?;
+    let preview = store.move_roam_place("leaf", "target", true, 20)?;
+    assert_eq!(preview.lost_principals_count, 1);
+
+    // Ancestor archive check blocks restoring leaf when grandparent is archived.
+    assert_eq!(store.archive_roam_place_subtree("gp", false, 30)?, 3);
+    assert!(store.archive_roam_place_subtree("leaf", true, 40).is_err());
+
+    Ok(())
+}

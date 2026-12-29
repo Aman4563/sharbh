@@ -399,6 +399,22 @@ impl KernelStore {
         principal_kind: &str,
         now_ns: i64,
     ) -> Result<RoamRoleSetResp, KernelError> {
+        let slug = slug.trim();
+        let principal_id = principal_id.trim();
+        if slug.is_empty() {
+            return Err(KernelError::Storage(
+                "Invite slug must be non-empty".to_owned(),
+            ));
+        }
+        if principal_id.is_empty() {
+            return Err(KernelError::Storage(
+                "principal_id must be non-empty".to_owned(),
+            ));
+        }
+        let principal_kind = match principal_kind.trim() {
+            "" => "person",
+            other => other,
+        };
         let mut conn = self
             .conn
             .lock()
@@ -441,7 +457,7 @@ impl KernelStore {
         if revoked_ns.is_some() {
             return Err(KernelError::Storage("Invite has been revoked".to_owned()));
         }
-        if expires_ns <= now_ns {
+        if expires_ns > 0 && expires_ns <= now_ns {
             return Err(KernelError::Storage("Invite has expired".to_owned()));
         }
         if max_uses > 0 && used_count >= max_uses {
@@ -453,6 +469,11 @@ impl KernelStore {
                 "Invite links cannot grant Admin directly".to_owned(),
             ));
         }
+        if role == RoamRole::None {
+            return Err(KernelError::Storage(
+                "Invite links must grant a non-None role".to_owned(),
+            ));
+        }
         let place_archived: Option<i64> = tx
             .query_row(
                 "SELECT archived FROM roam_places WHERE place_id = ?1",
@@ -461,11 +482,25 @@ impl KernelStore {
             )
             .optional()
             .map_err(|e| KernelError::Storage(format!("redeem_roam_invite place check: {e}")))?;
-        if place_archived.is_some_and(|a| a != 0) {
+        let Some(archived) = place_archived else {
+            return Err(KernelError::Storage(format!(
+                "Invite scope place does not exist: {scope_place_id}"
+            )));
+        };
+        if archived != 0 {
             return Err(KernelError::Storage(
                 "Cannot redeem invite for an archived Place".to_owned(),
             ));
         }
+        let existing_role_u8: Option<u8> = tx
+            .query_row(
+                "SELECT role_u8 FROM roam_place_roles WHERE place_id = ?1 AND principal_id = ?2",
+                params![scope_place_id, principal_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("redeem_roam_invite role check: {e}")))?;
+        let effective_role = role_from_u8(existing_role_u8.unwrap_or(0).max(role as u8));
         tx.execute(
             "UPDATE roam_invites SET used_count = used_count + 1 WHERE invite_id = ?1",
             params![invite_id],
@@ -476,7 +511,7 @@ impl KernelStore {
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(place_id, principal_id) DO UPDATE SET
                principal_kind = excluded.principal_kind,
-               role_u8 = excluded.role_u8,
+               role_u8 = max(roam_place_roles.role_u8, excluded.role_u8),
                updated_ns = excluded.updated_ns",
             params![scope_place_id, principal_id, principal_kind, role as u8, now_ns],
         )
@@ -486,7 +521,7 @@ impl KernelStore {
         Ok(RoamRoleSetResp {
             place_id: scope_place_id,
             principal_id: principal_id.to_owned(),
-            role,
+            role: effective_role,
             accepted: true,
         })
     }
@@ -824,6 +859,7 @@ impl KernelStore {
             .conn
             .lock()
             .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let masked = state.completed_mask & 0x0FFF;
         let step = state.current_step.min(11);
         conn.execute(
             "INSERT INTO roam_onboarding_state (profile_id, completed_mask, current_step, dismissed, updated_ns)
@@ -835,7 +871,7 @@ impl KernelStore {
                updated_ns = excluded.updated_ns",
             params![
                 state.profile_id,
-                state.completed_mask,
+                masked,
                 step,
                 i64::from(state.dismissed),
                 now_ns,
@@ -910,15 +946,28 @@ impl KernelStore {
         else {
             return Err(KernelError::Storage(format!("Unknown place: {place_id}")));
         };
-        if restore
-            && let Some(parent_id) = target_parent_opt.as_deref()
-            && all_edges
-                .iter()
-                .any(|(id, _, is_arch)| id == parent_id && *is_arch)
-        {
-            return Err(KernelError::Storage(
-                "Cannot restore a Place whose parent is archived".to_owned(),
-            ));
+        if restore {
+            let mut visited = BTreeSet::new();
+            let mut cur = target_parent_opt.as_deref();
+            let mut hops = 0usize;
+            while let Some(anc_id) = cur {
+                if hops >= 64 || !visited.insert(anc_id) {
+                    break;
+                }
+                hops += 1;
+                if let Some((_, next_parent, is_arch)) =
+                    all_edges.iter().find(|(id, _, _)| id == anc_id)
+                {
+                    if *is_arch {
+                        return Err(KernelError::Storage(
+                            "Cannot restore a Place whose ancestor is archived".to_owned(),
+                        ));
+                    }
+                    cur = next_parent.as_deref();
+                } else {
+                    break;
+                }
+            }
         }
         let mut subtree = BTreeSet::new();
         subtree.insert(place_id.to_owned());
@@ -1062,8 +1111,16 @@ impl KernelStore {
         let lost_principals_count: usize = match old_parent_id.as_deref() {
             Some(old_p) if old_p != target_parent_id => tx
                 .query_row(
-                    "SELECT COUNT(*) FROM roam_place_roles WHERE place_id = ?1",
-                    params![old_p],
+                    "SELECT COUNT(*) FROM roam_place_roles old_r
+                     WHERE old_r.place_id = ?1
+                       AND old_r.role_u8 > 0
+                       AND NOT EXISTS (
+                           SELECT 1 FROM roam_place_roles new_r
+                           WHERE new_r.place_id = ?2
+                             AND new_r.principal_id = old_r.principal_id
+                             AND new_r.role_u8 > 0
+                       )",
+                    params![old_p, target_parent_id],
                     |r| r.get::<_, i64>(0),
                 )
                 .map(|c| c.max(0) as usize)

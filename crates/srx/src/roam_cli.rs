@@ -438,7 +438,7 @@ fn write_roam_import_yaml(target_dir: &Path, out_yaml: &str) -> Result<(), Strin
         .map_err(|e| format!("Failed writing roam-import.yaml: {e}"))
 }
 
-/// Strips JSONC `//` line comments and trailing commas in pure Rust.
+/// Strips JSONC `//` line comments, `/* */` block comments, and trailing commas in pure Rust.
 pub fn strip_jsonc(raw: &str) -> String {
     let mut no_comments = String::with_capacity(raw.len());
     let mut in_str = false;
@@ -466,6 +466,16 @@ pub fn strip_jsonc(raw: &str) -> String {
                     break;
                 }
             }
+        } else if ch == '/' && chars.peek() == Some(&'*') {
+            let _ = chars.next();
+            let mut prev_star = false;
+            for c in chars.by_ref() {
+                if prev_star && c == '/' {
+                    break;
+                }
+                prev_star = c == '*';
+            }
+            no_comments.push(' ');
         } else {
             no_comments.push(ch);
         }
@@ -712,7 +722,9 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     ..RoamOnboardingDto::default()
                 }
             } else if let Some(s) = step {
-                let s = s.min(11);
+                if s >= 12 {
+                    return Err(format!("Invalid onboarding step {s}; expected 0..=11."));
+                }
                 let cur: RoamOnboardingDto = rpc_call(
                     &sd,
                     SocketPlane::Client,
@@ -833,7 +845,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         ),
                     )?;
                 }
-                _ => {
+                "list" => {
                     let resp: RoamPlaceListResp = rpc_call(
                         &sd,
                         SocketPlane::Client,
@@ -846,6 +858,11 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )?;
                     let txt = format!("{} places, {} things", resp.places.len(), resp.things.len());
                     emit_roam(json || global_json, &resp, &txt)?;
+                }
+                other => {
+                    return Err(format!(
+                        "Invalid place op '{other}'; expected list, create, move, archive, or restore."
+                    ));
                 }
             }
             Ok(())
@@ -860,8 +877,10 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             let sd = state_dir.unwrap_or_else(default_state_dir);
             match op.as_str() {
                 "new" => {
-                    let pname =
-                        name.ok_or_else(|| "--name is required for plugin new".to_owned())?;
+                    let pname = name
+                        .map(|n| n.trim().to_owned())
+                        .filter(|n| !n.is_empty())
+                        .ok_or_else(|| "--name is required for plugin new".to_owned())?;
                     validate_roam_plugin_name(&pname, false).map_err(|e| e.to_string())?;
                     let root = dir.unwrap_or_else(|| sd.join("plugins").join(&pname));
                     scaffold_roam_plugin(&root, &pname)?;
@@ -893,8 +912,10 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )
                 }
                 "on" | "off" => {
-                    let pname =
-                        name.ok_or_else(|| "--name is required for plugin on/off".to_owned())?;
+                    let pname = name
+                        .map(|n| n.trim().to_owned())
+                        .filter(|n| !n.is_empty())
+                        .ok_or_else(|| "--name is required for plugin on/off".to_owned())?;
                     let enabled = op == "on";
                     let resp: RoamPluginToggleResp = rpc_call(
                         &sd,
@@ -928,8 +949,10 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )
                 }
                 "info" => {
-                    let pname =
-                        name.ok_or_else(|| "--name is required for plugin info".to_owned())?;
+                    let pname = name
+                        .map(|n| n.trim().to_owned())
+                        .filter(|n| !n.is_empty())
+                        .ok_or_else(|| "--name is required for plugin info".to_owned())?;
                     let resp: RoamPluginListResp =
                         rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_LIST)?;
                     let row = resp
@@ -944,7 +967,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         &format_roam_plugin_info_human(row),
                     )
                 }
-                _ => {
+                "list" => {
                     let resp: RoamPluginListResp =
                         rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_LIST)?;
                     emit_roam(
@@ -960,6 +983,9 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         ),
                     )
                 }
+                other => Err(format!(
+                    "Invalid plugin op '{other}'; expected list, info, on, off, apply, new, or validate."
+                )),
             }
         }
         RoamAction::Docs {
@@ -1061,7 +1087,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         &format!("Revoked {target}: {ok}"),
                     )?;
                 }
-                _ => {
+                "list" => {
                     let resp: RoamInviteListResp =
                         rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_INVITE_LIST)?;
                     emit_roam(
@@ -1069,6 +1095,11 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         &resp,
                         &format!("{} invites", resp.invites.len()),
                     )?;
+                }
+                other => {
+                    return Err(format!(
+                        "Invalid invite op '{other}'; expected list, create, redeem, or revoke."
+                    ));
                 }
             }
             Ok(())
@@ -1085,6 +1116,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
             let parsed_kind = match kind.trim().to_ascii_lowercase().as_str() {
+                "document" => RoamThingKind::Document,
                 "canvas" => RoamThingKind::Canvas,
                 "widget" => RoamThingKind::Widget,
                 "instructions" => RoamThingKind::Instructions,
@@ -1094,12 +1126,21 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                 "ssh_host" | "ssh-host" => RoamThingKind::SshHost,
                 "mcp_server" | "mcp-server" => RoamThingKind::McpServer,
                 "a2a_policy" | "a2a-policy" => RoamThingKind::A2aPolicy,
-                _ => RoamThingKind::Document,
+                other => {
+                    return Err(format!(
+                        "Invalid thing kind '{other}'; expected document, canvas, widget, instructions, session_defaults, coding_tools, provider, ssh_host, mcp_server, or a2a_policy."
+                    ));
+                }
             };
             let mode = match inherit_mode.trim().to_ascii_lowercase().as_str() {
+                "inherit" => RoamInheritMode::Inherit,
                 "override" | "override_here" | "override-here" => RoamInheritMode::OverrideHere,
                 "disable" | "disable_here" | "disable-here" => RoamInheritMode::DisableHere,
-                _ => RoamInheritMode::Inherit,
+                other => {
+                    return Err(format!(
+                        "Invalid inherit mode '{other}'; expected inherit, override_here, or disable_here."
+                    ));
+                }
             };
             let thing_id = id.unwrap_or_else(|| {
                 let slug: String = title
@@ -1138,14 +1179,25 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             json,
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
+            let canvas_op = op.trim().to_ascii_lowercase();
+            if !matches!(canvas_op.as_str(), "list" | "add" | "append" | "undo") {
+                return Err(format!(
+                    "Invalid canvas op '{canvas_op}'; expected list, add, append, or undo."
+                ));
+            }
             let parsed_tool = match tool.trim().to_ascii_lowercase().as_str() {
+                "text" => RoamCanvasTool::Text,
                 "pen" => RoamCanvasTool::Pen,
                 "box" => RoamCanvasTool::Box,
                 "ellipse" => RoamCanvasTool::Ellipse,
                 "line" => RoamCanvasTool::Line,
                 "arrow" => RoamCanvasTool::Arrow,
                 "eraser" => RoamCanvasTool::Eraser,
-                _ => RoamCanvasTool::Text,
+                other => {
+                    return Err(format!(
+                        "Invalid canvas tool '{other}'; expected text, pen, box, ellipse, line, arrow, or eraser."
+                    ));
+                }
             };
             let payload_json = match text {
                 Some(t) if !t.trim().is_empty() => {
@@ -1160,7 +1212,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                 &RoamCanvasOpReq {
                     place_id: place,
                     author_id: "cli".to_owned(),
-                    action: op,
+                    action: canvas_op,
                     tool: parsed_tool,
                     payload_json,
                     is_tv_kiosk: false,
@@ -1200,6 +1252,9 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             json,
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
+            if join.is_some() && leave.is_some() {
+                return Err("Pass either --join or --leave, not both.".to_owned());
+            }
             let member = if let Some(principal_id) = leave {
                 Some(srx_proto::RoamPresenceDto {
                     principal_id,
@@ -1332,13 +1387,19 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                 let req_kind = match kind
                     .as_deref()
                     .unwrap_or("question")
+                    .trim()
                     .to_ascii_lowercase()
                     .as_str()
                 {
+                    "question" => RoamRequestKind::Question,
                     "elevation" => RoamRequestKind::Elevation,
                     "make-thing" | "makething" => RoamRequestKind::MakeThing,
                     "sign-in" | "signin" => RoamRequestKind::SignIn,
-                    _ => RoamRequestKind::Question,
+                    other => {
+                        return Err(format!(
+                            "Invalid inbox kind '{other}'; expected question, elevation, make-thing, or sign-in."
+                        ));
+                    }
                 };
                 let item: RoamInboxItemDto = rpc_call(
                     &sd,
@@ -1383,7 +1444,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     &resp,
                     &format!("Inbox item resolved: {req_id}"),
                 )?;
-            } else {
+            } else if op == "list" {
                 let items: Vec<RoamInboxItemDto> =
                     rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_INBOX_LIST)?;
                 emit_roam(
@@ -1391,6 +1452,10 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     &items,
                     &format!("{} inbox requests", items.len()),
                 )?;
+            } else {
+                return Err(format!(
+                    "Invalid inbox op '{op}'; expected list, create, or respond."
+                ));
             }
             Ok(())
         }
@@ -1459,6 +1524,14 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
 pub fn validate_roam_plugin_dir(
     root: &Path,
 ) -> Result<(srx_proto::RoamPluginManifestDto, Vec<String>), String> {
+    let root_meta = std::fs::symlink_metadata(root)
+        .map_err(|e| format!("Failed inspecting plugin dir {}: {e}", root.display()))?;
+    if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+        return Err(format!(
+            "Refusing to validate non-directory or symlinked plugin root {}",
+            root.display()
+        ));
+    }
     let manifest_path = root.join("plugin.json");
     let raw = read_regular_file_bounded(&manifest_path, srx_proto::ROAM_MANIFEST_MAX_BYTES)?;
     let policy = srx_proto::RoamPluginDevicePolicyDto::default();
@@ -1799,5 +1872,221 @@ mod roam_cli_tests {
         assert!(search_txt.contains("1 message hit(s)"));
         assert!(search_txt.contains("[s-1] op:"));
         assert!(!search_txt.contains("ghp_1234567890"));
+    }
+
+    #[test]
+    fn strip_jsonc_handles_block_comments_and_cmd_roam_rejects_invalid_args()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw = r#"{"a":/* mid */1, "keep":"/* not comment */", /* tail */ }"#;
+        let clean = strip_jsonc(raw);
+        let v: serde_json::Value = serde_json::from_str(&clean)?;
+        assert_eq!(v["a"], 1);
+        assert_eq!(v["keep"], "/* not comment */");
+        let unterminated = strip_jsonc("{\"a\":1} /* open");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&unterminated)?["a"],
+            1
+        );
+
+        assert!(
+            cmd_roam(
+                RoamAction::Onboard {
+                    step: Some(12),
+                    reset: false,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Place {
+                    op: "bogus".to_owned(),
+                    id: None,
+                    title: None,
+                    parent: None,
+                    isolated: false,
+                    target: None,
+                    dry_run: false,
+                    all_things: false,
+                    archived: false,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Plugin {
+                    op: "bogus".to_owned(),
+                    name: None,
+                    dir: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Plugin {
+                    op: "info".to_owned(),
+                    name: Some("   ".to_owned()),
+                    dir: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Invite {
+                    op: "bogus".to_owned(),
+                    place: None,
+                    role: None,
+                    id: None,
+                    slug: None,
+                    principal: None,
+                    ttl_secs: None,
+                    max_uses: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Thing {
+                    place: "global".to_owned(),
+                    title: "X".to_owned(),
+                    kind: "bogus".to_owned(),
+                    inherit_mode: "inherit".to_owned(),
+                    id: None,
+                    payload: "{}".to_owned(),
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Thing {
+                    place: "global".to_owned(),
+                    title: "X".to_owned(),
+                    kind: "document".to_owned(),
+                    inherit_mode: "bogus".to_owned(),
+                    id: None,
+                    payload: "{}".to_owned(),
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Canvas {
+                    op: "bogus".to_owned(),
+                    place: "global".to_owned(),
+                    tool: "text".to_owned(),
+                    text: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Canvas {
+                    op: "list".to_owned(),
+                    place: "global".to_owned(),
+                    tool: "bogus".to_owned(),
+                    text: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Presence {
+                    session: "s1".to_owned(),
+                    join: Some("a".to_owned()),
+                    leave: Some("b".to_owned()),
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Inbox {
+                    op: "bogus".to_owned(),
+                    id: None,
+                    decision: None,
+                    text: None,
+                    title: None,
+                    kind: None,
+                    place: None,
+                    role: None,
+                    receipt: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Inbox {
+                    op: "create".to_owned(),
+                    id: None,
+                    decision: None,
+                    text: None,
+                    title: Some("Hi".to_owned()),
+                    kind: Some("bogus".to_owned()),
+                    place: None,
+                    role: None,
+                    receipt: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+
+        #[cfg(unix)]
+        {
+            let dir =
+                std::env::temp_dir().join(format!("srx-plugin-symroot-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let real = dir.join("real");
+            let link = dir.join("link");
+            scaffold_roam_plugin(&real, "acme.sym")?;
+            std::os::unix::fs::symlink(&real, &link)?;
+            assert!(validate_roam_plugin_dir(&link).is_err());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        Ok(())
     }
 }

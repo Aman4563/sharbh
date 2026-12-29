@@ -469,6 +469,11 @@ mod unix_roam_relay_tests {
             k_post.starts_with("HTTP/1.1 403"),
             "tv kiosk must be 403: {k_post}"
         );
+        let (k_inv, _kib) = http_get_host(port, "/api/v1/roam/invites", "localhost", &tv_tok).await;
+        assert!(
+            k_inv.starts_with("HTTP/1.1 403"),
+            "tv kiosk GET invites must be 403: {k_inv}"
+        );
 
         // 10. Canvas append, alias "add", list, and undo
         let (h, b) = http_post(
@@ -622,6 +627,17 @@ mod unix_roam_relay_tests {
         assert!(
             !h.starts_with("HTTP/1.1 200 OK"),
             "redeem past max_uses must fail: {h}"
+        );
+        let (h, _b) = http_post(
+            port,
+            "/api/v1/roam/invites/redeem",
+            root_token,
+            r#"{"place_id":"global","principal_id":"bob-e2e","principal_kind":"User","role":2,"is_tv_kiosk":false}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 400"),
+            "redeem without invite_slug must return 400: {h}"
         );
 
         // 15. Inbox creation (decision="create") -> list -> resolve ("submitted")
