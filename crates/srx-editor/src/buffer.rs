@@ -6906,7 +6906,9 @@ mod wave5h_tests {
         let mut abuf = RopeBuffer::from_str("a = 1\nlonger = 2");
         let mut acur = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
         acur.add_cursor(CursorSelection::caret(CharOffset(13)));
-        let (aedits, _) = acur.build_align_cursors_edits(&abuf)?.expect("align edits");
+        let (aedits, _) = acur
+            .build_align_cursors_edits(&abuf)?
+            .unwrap_or_else(|| panic!("align edits"));
         abuf.apply_batch(abuf.rev(), &aedits)?;
         assert_eq!(
             abuf.slice_utf8(ByteOffset(0)..abuf.len_bytes())?,
@@ -6944,7 +6946,7 @@ mod wave5h_tests {
         icur.add_cursor(CursorSelection::caret(CharOffset(24)));
         let (iedits, _) = icur
             .build_increment_number_edits(&ibuf, 1)?
-            .expect("inc edits");
+            .unwrap_or_else(|| panic!("inc edits"));
         ibuf.apply_batch(ibuf.rev(), &iedits)?;
         assert_eq!(
             ibuf.slice_utf8(ByteOffset(0)..ibuf.len_bytes())?,
@@ -6992,7 +6994,7 @@ mod wave5h_tests {
         });
         let (aedits, _) = acur
             .build_arithmetic_edits(&abuf, Some("x * 2 + i"))?
-            .expect("arithmetic edits");
+            .unwrap_or_else(|| panic!("arithmetic edits"));
         abuf.apply_batch(abuf.rev(), &aedits)?;
         assert_eq!(
             abuf.slice_utf8(ByteOffset(0)..abuf.len_bytes())?,

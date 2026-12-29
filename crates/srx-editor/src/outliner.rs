@@ -2654,6 +2654,11 @@ pub fn set_block_planning_edit(
     if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
         return None;
     }
+    if date_ymd.is_some_and(|s| s.chars().any(srx_proto::is_invisible_or_control))
+        || repeater.is_some_and(|s| s.chars().any(srx_proto::is_invisible_or_control))
+    {
+        return None;
+    }
     let slice = text.get(start..end)?;
     let kw = kind.keyword();
     let new_token = match date_ymd.map(str::trim).filter(|s| !s.is_empty()) {
@@ -2677,7 +2682,13 @@ pub fn set_block_planning_edit(
     for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
         let line_end = off + raw_line.len();
         let line_lower = raw_line.to_ascii_lowercase();
-        if let Some(rel_kw) = line_lower.find(&kw_lower) {
+        let mut search_from = 0usize;
+        while let Some(delta) = line_lower[search_from..].find(&kw_lower) {
+            let rel_kw = search_from + delta;
+            search_from = rel_kw + kw.len();
+            if rel_kw > 0 && !raw_line.as_bytes()[rel_kw - 1].is_ascii_whitespace() {
+                continue;
+            }
             let after_kw = &raw_line[rel_kw + kw.len()..];
             let ws_len = after_kw.len() - after_kw.trim_start_matches(' ').len();
             let after_ws = &after_kw[ws_len..];
@@ -2751,6 +2762,11 @@ pub fn set_block_property_edit(
     value: Option<&str>,
 ) -> Option<TextEdit> {
     if tree.grammar == DocumentGrammar::ProseSections {
+        return None;
+    }
+    if key.chars().any(srx_proto::is_invisible_or_control)
+        || value.is_some_and(|v| v.chars().any(srx_proto::is_invisible_or_control))
+    {
         return None;
     }
     let key_trimmed = key.trim();
@@ -2850,8 +2866,14 @@ pub fn set_block_property_edit(
                         end_drawer_off = Some((off, body[..ws_len].to_owned()));
                         break;
                     } else if in_props
-                        && trimmed.len() >= prefix.len()
-                        && trimmed[..prefix.len()].eq_ignore_ascii_case(&prefix)
+                        && trimmed
+                            .as_bytes()
+                            .get(..prefix.len())
+                            .is_some_and(|p| p.eq_ignore_ascii_case(prefix.as_bytes()))
+                        && matches!(
+                            trimmed.as_bytes().get(prefix.len()),
+                            None | Some(b' ' | b'\t')
+                        )
                     {
                         if let Some(val) = clean_val {
                             let ws_len = body.len() - body.trim_start().len();
@@ -4341,6 +4363,139 @@ mod tests {
         let c2 = parse_block_callout(callouts, ct.blocks.get(2).ok_or("c2")?).ok_or("quote")?;
         assert_eq!(c2.kind, CalloutKind::Quote);
         assert_eq!(c2.body, "Keep it simple");
+        Ok(())
+    }
+
+    #[test]
+    fn planning_and_property_edits_guard_utf8_boundaries_and_invisible_chars()
+    -> Result<(), &'static str> {
+        let apply = |src: &str, edit: TextEdit| -> String {
+            let mut out = src.to_owned();
+            out.replace_range(
+                (edit.range.start.0 as usize)..(edit.range.end.0 as usize),
+                &edit.replacement,
+            );
+            out
+        };
+
+        // Multi-byte UTF-8 Org property drawer must not panic and :effort::nested must not collide.
+        let org = "* TODO Task\n:PROPERTIES:\n:日本語: 値\n:effort::nested foo\n:END:\n";
+        let ot = parse_outliner("pages/u.org", true, org);
+        let ins_a = set_block_property_edit(org, &ot, 0, "a", Some("1")).ok_or("ins a")?;
+        let org_a = apply(org, ins_a);
+        assert!(org_a.contains(":日本語: 値\n"));
+        assert!(org_a.contains(":effort::nested foo\n"));
+        assert!(org_a.contains(":a: 1\n"));
+
+        let ot_a = parse_outliner("pages/u.org", true, &org_a);
+        let ins_eff =
+            set_block_property_edit(&org_a, &ot_a, 0, "effort", Some("2h")).ok_or("ins eff")?;
+        let org_eff = apply(&org_a, ins_eff);
+        assert!(org_eff.contains(":effort::nested foo\n"));
+        assert!(org_eff.contains(":effort: 2h\n"));
+
+        let ot_eff = parse_outliner("pages/u.org", true, &org_eff);
+        let del_eff = set_block_property_edit(&org_eff, &ot_eff, 0, "effort", None).ok_or("del")?;
+        let org_del = apply(&org_eff, del_eff);
+        assert!(org_del.contains(":effort::nested foo\n"));
+        assert!(!org_del.contains(":effort: 2h\n"));
+
+        // Reject invisible / control chars in property key and value.
+        let md = "- TODO Notes\n";
+        let mt = parse_outliner("pages/u.md", true, md);
+        for bad in ["a\u{202e}b", "a\u{200b}b", "a\x1bb", "a\0b", "a\nb", "a\tb"] {
+            assert!(
+                set_block_property_edit(md, &mt, 0, bad, Some("ok")).is_none(),
+                "expected key rejection for {bad:?}"
+            );
+            assert!(
+                set_block_property_edit(md, &mt, 0, "owner", Some(bad)).is_none(),
+                "expected value rejection for {bad:?}"
+            );
+        }
+
+        // Reject invisible / control chars in planning date and repeater.
+        for bad in [
+            "2026-12-30\u{202e}",
+            "2026-12-30\u{200b}",
+            "2026-12-30\x1b",
+            "2026-12-30\0",
+            "2026-12-30\n",
+            "2026-12-30\t",
+        ] {
+            assert!(
+                set_block_planning_edit(md, &mt, 0, PlanningKind::Scheduled, Some(bad), None)
+                    .is_none(),
+                "expected date rejection for {bad:?}"
+            );
+        }
+        for bad in [
+            "+1w\u{202e}",
+            "+1w\u{200b}",
+            "+1w\x1b",
+            "+1w\0",
+            "+1w\n",
+            "+1w\t",
+        ] {
+            assert!(
+                set_block_planning_edit(
+                    md,
+                    &mt,
+                    0,
+                    PlanningKind::Scheduled,
+                    Some("2026-12-30"),
+                    Some(bad),
+                )
+                .is_none(),
+                "expected repeater rejection for {bad:?}"
+            );
+        }
+
+        // Planning keyword boundary check: do not corrupt UNSCHEDULED: or MY_DEADLINE:.
+        let prefixed =
+            "- TODO Boundary\n  UNSCHEDULED: <2026-01-01 Thu>\n  MY_DEADLINE: <2026-01-01 Thu>\n";
+        let pt = parse_outliner("pages/b.md", true, prefixed);
+        let e_sched = set_block_planning_edit(
+            prefixed,
+            &pt,
+            0,
+            PlanningKind::Scheduled,
+            Some("2026-12-30"),
+            None,
+        )
+        .ok_or("sched boundary set")?;
+        let p_sched = apply(prefixed, e_sched);
+        assert!(p_sched.contains("UNSCHEDULED: <2026-01-01 Thu>\n"));
+        assert!(p_sched.contains("SCHEDULED: <2026-12-30 Wed>\n"));
+
+        let pt2 = parse_outliner("pages/b.md", true, &p_sched);
+        let e_clear_sched =
+            set_block_planning_edit(&p_sched, &pt2, 0, PlanningKind::Scheduled, None, None)
+                .ok_or("sched boundary clear")?;
+        let p_cleared = apply(&p_sched, e_clear_sched);
+        assert_eq!(p_cleared, prefixed);
+
+        let pt3 = parse_outliner("pages/b.md", true, &p_cleared);
+        let e_dl = set_block_planning_edit(
+            &p_cleared,
+            &pt3,
+            0,
+            PlanningKind::Deadline,
+            Some("2026-12-31"),
+            None,
+        )
+        .ok_or("deadline boundary set")?;
+        let p_dl = apply(&p_cleared, e_dl);
+        assert!(p_dl.contains("MY_DEADLINE: <2026-01-01 Thu>\n"));
+        assert!(p_dl.contains("DEADLINE: <2026-12-31 Thu>\n"));
+        assert!(
+            set_block_planning_edit(&p_cleared, &pt3, 0, PlanningKind::Scheduled, None, None)
+                .is_none()
+        );
+        assert!(
+            set_block_planning_edit(&p_cleared, &pt3, 0, PlanningKind::Deadline, None, None)
+                .is_none()
+        );
         Ok(())
     }
 }
