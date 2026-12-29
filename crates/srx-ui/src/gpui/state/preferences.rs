@@ -705,14 +705,28 @@ impl SharbhDesktopView {
                 if self.oc.active_thread_id.is_none() {
                     self.oc.active_thread_id = self.oc.threads.first().map(|t| t.id.clone());
                 }
-                self.status_message = format!(
-                    "Synced: {} worktrees, {} threads, {} sessions, {} approvals, {} open gates.",
-                    state.worktrees.len(),
-                    state.threads.len(),
-                    state.sessions.len(),
-                    state.pending_approval_count,
-                    state.open_gate_count
-                );
+                self.status_message = match (state.pending_approval_count, state.open_gate_count) {
+                    (0, 0) => format!(
+                        "Synced · {} worktrees · {} sessions",
+                        state.worktrees.len(),
+                        state.sessions.len(),
+                    ),
+                    (a, 0) => format!(
+                        "Synced · {} worktrees · {} sessions · {a} approvals",
+                        state.worktrees.len(),
+                        state.sessions.len(),
+                    ),
+                    (0, g) => format!(
+                        "Synced · {} worktrees · {} sessions · {g} gates",
+                        state.worktrees.len(),
+                        state.sessions.len(),
+                    ),
+                    (a, g) => format!(
+                        "Synced · {} worktrees · {} sessions · {a} approvals · {g} gates",
+                        state.worktrees.len(),
+                        state.sessions.len(),
+                    ),
+                };
                 self.observe_quota_rotation();
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {

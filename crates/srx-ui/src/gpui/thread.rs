@@ -1477,10 +1477,8 @@ pub fn render_thread_stage(
                 .flex_wrap()
                 .items_center()
                 .gap_1()
-                .px_2()
-                .py_1()
-                .rounded(px(card_r.max(8.0)))
-                .bg(rgba8(chrome.bg_recessed))
+                .px_0()
+                .py_0p5()
                 .child(
                     div()
                         .id("thread-oc-mode")
@@ -1488,9 +1486,9 @@ pub fn render_thread_stage(
                         .px_2()
                         .py_0p5()
                         .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_selection))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(rgba8(chrome.accent_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1560,9 +1558,11 @@ pub fn render_thread_stage(
                         .px_2()
                         .py_0p5()
                         .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_canvas))
-                        .border_1()
-                        .border_color(rgba8(pane_border_ref(find_focused, theme_id, chrome)))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .when(find_focused, |el| {
+                            el.border_1()
+                                .border_color(rgba8(pane_border_ref(true, theme_id, chrome)))
+                        })
                         .text_xs()
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -2172,26 +2172,17 @@ pub fn render_thread_stage(
                             ),
                     )
             });
-            let mut backend_strip = div()
-                .id("workbench-backend-strip")
-                .debug_selector(|| "workbench-backend-strip".to_owned())
-                .w_full()
-                .max_w(px(760.0))
-                .mx_auto()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_1p5();
-            if show_zero_backend {
-                backend_strip = backend_strip.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_muted))
-                        .child("No local or cloud backend configured"),
-                );
-            } else {
-                backend_strip = backend_strip.child(
+            let inline_backend_strip = (!show_zero_backend && !view.chat_backends.is_empty()).then(|| {
+                let mut strip = div()
+                    .id("workbench-backend-strip")
+                    .debug_selector(|| "workbench-backend-strip".to_owned())
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .min_w_0()
+                    .gap_1();
+                strip = strip.child(
                     div()
                         .id("workbench-trust-tier-badge")
                         .debug_selector(|| "workbench-trust-tier-badge".to_owned())
@@ -2210,7 +2201,7 @@ pub fn render_thread_stage(
                     let profile_id = backend.profile_id.clone();
                     let selected = view.selected_backend_id.as_deref() == Some(profile_id.as_str());
                     let label = backend.label.clone();
-                    backend_strip = backend_strip.child(
+                    strip = strip.child(
                         div()
                             .id(SharedString::from(format!("wb-backend-{profile_id}")))
                             .px_2()
@@ -2234,7 +2225,8 @@ pub fn render_thread_stage(
                             .child(label),
                     );
                 }
-            }
+                strip
+            });
             let mut chips_row = div()
                 .id("workbench-composer-chips")
                 .debug_selector(|| "workbench-composer-chips".to_owned())
@@ -2269,10 +2261,6 @@ pub fn render_thread_stage(
             }
             el.when_some(onboarding_card, |box_el, card| box_el.child(card))
                 .when_some(error_banner, |box_el, banner| box_el.child(banner))
-                .when(
-                    show_zero_backend || !view.chat_backends.is_empty(),
-                    |box_el| box_el.child(backend_strip),
-                )
                 .when(has_chips, |box_el| box_el.child(chips_row))
                 .when_some(
                     render_oc_composer_assist(view, pad, card_r, chip_r, border, cx),
@@ -2370,27 +2358,49 @@ pub fn render_thread_stage(
                             .pt_1()
                             .child(
                                 div()
-                                    .id("thread-composer-mode")
-                                    .px_2()
-                                    .py_1()
-                                    .rounded(px(chip_r.max(6.0)))
-                                    .bg(rgba8(chrome.bg_selection))
-                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgba8(chrome.accent_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.oc.cycle_chat_mode();
-                                        cx.notify();
-                                    }))
-                                    .child(mode_label),
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .id("thread-composer-mode")
+                                            .flex_shrink_0()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(chip_r.max(6.0)))
+                                            .bg(rgba8(chrome.bg_selection))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgba8(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.oc.cycle_chat_mode();
+                                                cx.notify();
+                                            }))
+                                            .child(mode_label),
+                                    )
+                                    .when_some(inline_backend_strip, |row, strip| {
+                                        row.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .w(px(1.0))
+                                                .h(px(14.0))
+                                                .bg(rgba8(border)),
+                                        )
+                                        .child(strip)
+                                    }),
                             )
                             .child(
                                 div()
                                     .flex()
                                     .flex_row()
                                     .items_center()
+                                    .flex_shrink_0()
                                     .gap_1p5()
                                     .when(view.oc.active_thread_id.is_some(), |el| {
                                         el.child(

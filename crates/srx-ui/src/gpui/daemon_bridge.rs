@@ -214,7 +214,6 @@ impl SharbhDesktopView {
         let is_kiosk = self.shell.is_kiosk_tv();
         let connected = state.connected;
         let wt_count = state.worktrees.len();
-        let th_count = state.threads.len();
         let sess_count = state.sessions.len();
         let approval_count = state.pending_approval_count;
         let gate_count = state.open_gate_count;
@@ -270,9 +269,16 @@ impl SharbhDesktopView {
         if self.selected_session.is_none() {
             self.selected_session = first_sess;
         }
-        self.status_message = format!(
-            "Synced: {wt_count} worktrees, {th_count} threads, {sess_count} sessions, {approval_count} approvals, {gate_count} open gates."
-        );
+        self.status_message = match (approval_count, gate_count) {
+            (0, 0) => format!("Synced · {wt_count} worktrees · {sess_count} sessions"),
+            (a, 0) => {
+                format!("Synced · {wt_count} worktrees · {sess_count} sessions · {a} approvals")
+            }
+            (0, g) => format!("Synced · {wt_count} worktrees · {sess_count} sessions · {g} gates"),
+            (a, g) => format!(
+                "Synced · {wt_count} worktrees · {sess_count} sessions · {a} approvals · {g} gates"
+            ),
+        };
         self.mark_region_dirty(PartRegion::TopBar);
         self.mark_region_dirty(PartRegion::MainStage);
         self.mark_region_dirty(PartRegion::StatusBar);
