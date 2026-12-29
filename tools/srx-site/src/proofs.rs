@@ -937,6 +937,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships Cyber Lander 3D lunar descent and Kata 23 for 92-game, 92-kata quartet parity and upgrades tower, pinball, and star to PBR v8 (398f914cc), wires Wave 5O block comments and selection expansion (61c2966b4, 6fc74fcce), LSP call/type hierarchy popups (693b4921b), collab peer follow-jump and channels (c3ea845b6, 611e99b94), and F8 diagnostics / Alt+Down prediction accept (34c6a6276).",
         local_cmd: "cargo test -p srx-flagship --lib",
     },
+    Act1ProofAnchor {
+        title: "Wave 105 Prometheus/Proxy Dossiers (1,085), Orca Surfaces & 48/48 Mutants",
+        commit_ref: "442ec1b21",
+        anchor_rel: "crates/srx-drive/tests/drive.rs",
+        boundary: "Expands clean-room dossiers from 1,077 to 1,085 with Prometheus exporters and RBAC/NAT proxies (442ec1b21), adds GPUI worker controls, TUI autocomplete, TV inbox reader, and drive gate in Orca (db0de1c44), and records the 48/48 nightly-mutants baseline (893ad85d5).",
+        local_cmd: "cargo test -p srx-drive --test drive",
+    },
+    Act1ProofAnchor {
+        title: "CLI Review/Eval/Replay Commands, Proximity DTN Self-Test & CRL Tap Guards",
+        commit_ref: "353ef5462",
+        anchor_rel: "crates/srx/src/review.rs",
+        boundary: "Adds review, eval, and replay CLI commands and doctor status lines (353ef5462), emits DTN wire hex and summary_badge in srx-proximity self-test JSON (273a189dc, fabd3568e), and enforces positive --now-ns and constant-time CRL tap pin checks (c030e908c).",
+        local_cmd: "cargo test -p srx --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 5P Word/Subword Editing, Slurp Find/Replace & Column Box Select",
+        commit_ref: "038ed8c15",
+        anchor_rel: "crates/srx-kit/src/sublime.rs",
+        boundary: "Adds word/subword deletion, find-target extraction, and Wave 5P Sublime command mappings in srx-editor and srx-kit (041a08b1e) and wires slurp find/replace, quick find, select all bookmarks, and column box select across Desktop GUI, TUI, and Web (038ed8c15).",
+        local_cmd: "cargo test -p srx-kit --lib",
+    },
+    Act1ProofAnchor {
+        title: "Cyber Viper Kata 24 & RotatingPrivateLog / Vault 4 / ACP Hardening",
+        commit_ref: "2282233d4",
+        anchor_rel: "tools/srx-flagship/src/core/mod.rs",
+        boundary: "Ships Cyber Viper 3D centipede shooter and Kata 24 (2282233d4), eliminates RotatingPrivateLog TOCTOU and hardens daemon_boot (3ef8faa49), guards stream-file append with O_NONBLOCK and hardlink checks (8887517c6), hardens ACP media validation (004f73f62), and enforces Vault 4 mask and obfuscated-secret guards (e19d2cc4f).",
+        local_cmd: "cargo test -p srx-flagship --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -983,7 +1011,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 132);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 136);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1127,6 +1155,12 @@ mod tests {
             "53-widget Settings parity",
             "Cyber Lander",
             "PBR v8",
+            "1,085",
+            "48/48 nightly-mutants",
+            "summary_badge",
+            "Wave 5P",
+            "Cyber Viper",
+            "RotatingPrivateLog",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
