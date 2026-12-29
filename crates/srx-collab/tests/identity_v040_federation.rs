@@ -85,6 +85,9 @@ fn did_web_and_rfc8628_validation() {
         "did:web:host.local",
         "did:web:idp.example.com:..",
         "did:web:idp.example.com:%2e%2e",
+        "did:web:idp.example.com:%00",
+        "did:web:idp.example.com:%5cadmin",
+        "did:web:idp.example.com:%252e",
         "did:web:idp.example.com/evil",
         "did:web:idp.example.com?x=1",
         "did:web:idp.example.com\u{202E}",
@@ -113,6 +116,23 @@ fn did_web_and_rfc8628_validation() {
     let mut bad_scheme = ok_start.clone();
     bad_scheme.verification_uri = "http://idp.example.com/device".to_owned();
     assert!(validate_rfc8628_device_auth(&bad_scheme).is_err());
+
+    for bad_uri in [
+        "https://idp.example.com/%00",
+        "https://idp.example.com/%0d%0a",
+        "https://idp.example.com/%5cadmin",
+        "https://idp.example.com/%252e",
+        "https://idp.example.com/%3fq=1",
+        "https://idp.example.com/%23frag",
+        "https://idp.example.com/%40user",
+    ] {
+        let mut bad_enc = ok_start.clone();
+        bad_enc.verification_uri = bad_uri.to_owned();
+        assert!(
+            validate_rfc8628_device_auth(&bad_enc).is_err(),
+            "expected RFC 8628 rejection for {bad_uri}"
+        );
+    }
 
     let mut bad_interval = ok_start;
     bad_interval.interval_secs = 2;

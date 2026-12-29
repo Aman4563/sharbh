@@ -10,10 +10,10 @@ use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
     ApprovalDecision, ApprovalReceipt, BindIntent, ByokSecretEntry, ByokSecretKind,
     DeviceAttestationTier, DeviceCert, FederatedAttestationRecord, FederationKind, HardwareSig,
-    HistoryMemoryChunk, IDENTITY_ENVELOPE_VER_V1, IdLogEntry, IdLogKind, IdentityFailureCode,
-    MAX_SECRETS_JIT_LEASE_SECS, MemoryFactQuarantineState, OidcDeviceAuthStart,
-    PolicyVaultApplyReq, SecretsVaultUnwrapPolicy, SignerRole, SurfaceKind, VaultEpochHeader,
-    VaultPurgeChunk, crc32c_pure,
+    HistoryMemoryChunk, IDENTITY_ENVELOPE_VER_V1, IDENTITY_ENVELOPE_VER_V2_XWING, IdLogEntry,
+    IdLogKind, IdentityFailureCode, MAX_SECRETS_JIT_LEASE_SECS, MemoryFactQuarantineState,
+    OidcDeviceAuthStart, PolicyVaultApplyReq, SecretsVaultUnwrapPolicy, SignerRole, SurfaceKind,
+    VaultEpochHeader, VaultPurgeChunk, crc32c_pure,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
@@ -1257,9 +1257,9 @@ pub fn build_recovery_rotation_entry(
             "RecoveryKeySet new_pk_rec_x25519 must not be all-zero".to_owned(),
         ));
     }
-    if min_envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
+    if !(IDENTITY_ENVELOPE_VER_V1..=IDENTITY_ENVELOPE_VER_V2_XWING).contains(&min_envelope_ver) {
         return Err(IdentityError::InvalidInput(format!(
-            "min_envelope_ver {min_envelope_ver} below minimum {IDENTITY_ENVELOPE_VER_V1}"
+            "min_envelope_ver {min_envelope_ver} must be between {IDENTITY_ENVELOPE_VER_V1} and {IDENTITY_ENVELOPE_VER_V2_XWING}"
         )));
     }
     let payload_jcs = serde_json::to_string(&RecoveryKeySetPayload {
@@ -2011,6 +2011,13 @@ fn is_disallowed_federation_host(host: &str) -> bool {
     !valid_tld
 }
 
+fn contains_forbidden_federation_uri_encoding(lower: &str) -> bool {
+    const FORBIDDEN_ENCODINGS: [&str; 10] = [
+        "%00", "%0a", "%0d", "%23", "%25", "%2e", "%2f", "%3f", "%40", "%5c",
+    ];
+    FORBIDDEN_ENCODINGS.iter().any(|enc| lower.contains(enc))
+}
+
 /// Validates a W3C `did:web:<domain>[:path...]` identifier and returns its HTTPS DID URL.
 pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
     let invalid = |msg: &str| {
@@ -2031,8 +2038,7 @@ pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
     }
     let lower = did.to_ascii_lowercase();
     if lower.contains("..")
-        || lower.contains("%2e")
-        || lower.contains("%2f")
+        || contains_forbidden_federation_uri_encoding(&lower)
         || did.contains('?')
         || did.contains('#')
         || did.contains('/')
@@ -2110,8 +2116,7 @@ fn validate_https_issuer_host(url: &str, label: &str) -> Result<String, Identity
         || rest.contains('\\')
         || rest.contains("//")
         || rest.contains("..")
-        || lower_rest.contains("%2e")
-        || lower_rest.contains("%2f")
+        || contains_forbidden_federation_uri_encoding(&lower_rest)
     {
         return Err(invalid(&format!(
             "{label} contains forbidden URI components"

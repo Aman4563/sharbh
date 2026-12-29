@@ -265,9 +265,23 @@ fn vault3_byok_validation_jit_policy_and_recovery_rotation_checklist()
     assert!(checklist[0].contains("anthropic"));
     assert!(checklist[1].contains("openai"));
 
-    let merged = merge_id_log_dag(&[genesis, rot_entry])?;
+    let merged = merge_id_log_dag(&[genesis.clone(), rot_entry])?;
     assert_eq!(merged.recovery_key_hex, Some(hex_32(&[0x77u8; 32])));
     assert_eq!(merged.min_envelope_ver, 2);
+
+    for bad_ver in [0u16, 3u16] {
+        assert!(
+            build_recovery_rotation_entry(
+                &root_sk,
+                vec![genesis.entry_hash],
+                [0x77u8; 32],
+                bad_ver,
+                &[],
+            )
+            .is_err(),
+            "expected build_recovery_rotation_entry to reject min_envelope_ver {bad_ver}"
+        );
+    }
     Ok(())
 }
 
