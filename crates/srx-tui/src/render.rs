@@ -1076,24 +1076,45 @@ fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding)
                 let clean = app.scrub_text(raw);
                 let lower = clean.to_ascii_lowercase();
                 if lower.contains("[done]") {
-                    done.push(clean);
+                    done.push(srx_kit::KanbanCard::new(
+                        (done.len() + 1) as u64,
+                        clean,
+                        srx_kit::KanbanPriority::P3,
+                    ));
                 } else if lower.contains("[blocked]") || lower.contains("[blk]") {
-                    blk.push(clean);
+                    blk.push(srx_kit::KanbanCard::new(
+                        (blk.len() + 1) as u64,
+                        clean,
+                        srx_kit::KanbanPriority::P0,
+                    ));
                 } else if lower.contains("[active]")
                     || lower.contains("[wip]")
                     || lower.contains("[in-progress]")
                 {
-                    wip.push(clean);
+                    wip.push(srx_kit::KanbanCard::new(
+                        (wip.len() + 1) as u64,
+                        clean,
+                        srx_kit::KanbanPriority::P1,
+                    ));
                 } else {
-                    todo.push(clean);
+                    todo.push(srx_kit::KanbanCard::new(
+                        (todo.len() + 1) as u64,
+                        clean,
+                        srx_kit::KanbanPriority::P2,
+                    ));
                 }
             }
-            vec![
-                Line::from(format!("[TODO] ({}): {}", todo.len(), todo.join(" | "))),
-                Line::from(format!("[WIP]  ({}): {}", wip.len(), wip.join(" | "))),
-                Line::from(format!("[BLK]  ({}): {}", blk.len(), blk.join(" | "))),
-                Line::from(format!("[DONE] ({}): {}", done.len(), done.join(" | "))),
-            ]
+            let board = srx_kit::KanbanBoardModel::new(
+                1,
+                "Plan Kanban",
+                vec![
+                    srx_kit::KanbanColumn::new(1, "[TODO]", todo),
+                    srx_kit::KanbanColumn::new(2, "[WIP]", wip),
+                    srx_kit::KanbanColumn::new(3, "[BLK]", blk),
+                    srx_kit::KanbanColumn::new(4, "[DONE]", done),
+                ],
+            );
+            crate::widgets::render_kanban_board_lines(&board, 4, &widget_theme)
         }
     };
     lines.extend(body_lines);
@@ -1670,7 +1691,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let popup = if app.overlay == crate::app::TuiOverlay::Identity {
         centered_rect(72, 72, area)
     } else if app.overlay == crate::app::TuiOverlay::Settings {
-        modal_rect_for_lines(area, 76, 26)
+        modal_rect_for_lines(area, 76, 28)
     } else {
         centered_rect(64, 52, area)
     };
@@ -1700,6 +1721,16 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     sa.conversation_id, sa.type_name, sa.role, sa.state
                 ))));
             }
+            let cal = srx_kit::CalendarGridModel::new(
+                1,
+                "Schedule Calendar",
+                srx_kit::CalendarDate::new(2026, 12, 29),
+            );
+            lines.extend(
+                crate::widgets::render_calendar_grid_lines(&cal, &widget_theme)
+                    .into_iter()
+                    .take(2),
+            );
             lines.push(Line::from(
                 "Commands: /agents spawn <type> <role> <prompt> | /agents kill <id|all>",
             ));
@@ -1836,7 +1867,24 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 Line::from(
                     "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|work_mode|browser_tab_muted|roam_*> <val>",
                 ),
-            ],
+            ]
+            .into_iter()
+            .chain(crate::widgets::render_color_swatch_picker_lines(
+                &srx_kit::ColorSwatchPickerModel::new(
+                    1,
+                    "Palette Swatches",
+                    vec![
+                        srx_kit::ColorSwatch::new(1, "Rust", 0xFFD9_532F),
+                        srx_kit::ColorSwatch::new(2, "Gold", 0xFFF2_B705),
+                        srx_kit::ColorSwatch::new(3, "Cobalt", 0xFF2D_6CDF),
+                        srx_kit::ColorSwatch::new(4, "Emerald", 0xFF21_9653),
+                    ],
+                    4,
+                )
+                .with_selected(0),
+                &widget_theme,
+            ))
+            .collect::<Vec<_>>(),
         ),
         crate::app::TuiOverlay::Plugins => (
             "Plugins & Customizations (Esc to close)",
@@ -1846,10 +1894,33 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             ],
         ),
         crate::app::TuiOverlay::BtwDrawer => {
-            let mut lines = Vec::new();
-            if app.btw_lines.is_empty() {
-                lines.push(Line::from("No /btw side questions yet."));
+            let safety_sealed = app.has_open_approval();
+            let drawer_lines: Vec<String> = if app.btw_lines.is_empty() {
+                vec!["No /btw side questions yet.".to_owned()]
             } else {
+                app.btw_lines
+                    .iter()
+                    .rev()
+                    .take(4)
+                    .rev()
+                    .map(|l| app.scrub_text(l))
+                    .collect()
+            };
+            let drawer = srx_kit::DrawerSheetModel::new(
+                1,
+                srx_kit::DrawerEdge::Right,
+                "Btw Drawer",
+                drawer_lines,
+                320,
+                true,
+            );
+            let mut lines = crate::widgets::render_drawer_sheet_lines(
+                &drawer,
+                4,
+                safety_sealed,
+                &widget_theme,
+            );
+            if !app.btw_lines.is_empty() {
                 let mut log_model = srx_kit::LogStreamViewerModel::new(1, "Side Questions");
                 for (idx, l) in app.btw_lines.iter().rev().take(8).rev().enumerate() {
                     log_model.push_entry(srx_kit::LogEntry::new(
@@ -1920,6 +1991,17 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             lines.extend(crate::widgets::render_tooltip_popover_lines(
                 &tooltip,
                 safety_sealed,
+                &widget_theme,
+            ));
+            let mut aux_term = srx_kit::TerminalPaneModel::new(1, "Aux Terminal");
+            aux_term.push_line(srx_kit::TerminalLine::new(
+                1,
+                srx_kit::TerminalLineKind::Command,
+                format!("aux --tab {tab} --model {active_model}"),
+            ));
+            lines.extend(crate::widgets::render_terminal_pane_lines(
+                &aux_term,
+                2,
                 &widget_theme,
             ));
             lines.push(Line::from(
@@ -4179,5 +4261,49 @@ mod plugin_render_tests {
         app.editor.rulers.clear();
         let _ = terminal.draw(|f| render_editor(f, f.area(), &app, Padding::ZERO));
         assert!(!buf_text(&terminal).contains("[R:"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch7_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.plan_view_mode = crate::PlanViewMode::Kanban;
+        app.dag_lines = vec!["[WIP] wire batch7".to_owned(), "[TODO] verify".to_owned()];
+
+        let backend = TestBackend::new(96, 36);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let _ = terminal.draw(|f| render_dag(f, f.area(), &app, Padding::ZERO));
+        let kanban_text = buf_text(&terminal);
+        assert!(kanban_text.contains("[TODO]"));
+        assert!(kanban_text.contains("[WIP]"));
+
+        app.overlay = crate::app::TuiOverlay::Settings;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Palette Swatches"));
+
+        app.overlay = crate::app::TuiOverlay::BtwDrawer;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("[R] Btw Drawer"));
+
+        app.overlay = crate::app::TuiOverlay::Agents;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Schedule Calendar:"));
+
+        app.overlay = crate::app::TuiOverlay::AuxPane;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Aux Terminal"));
     }
 }

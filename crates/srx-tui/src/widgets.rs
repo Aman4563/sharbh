@@ -4,6 +4,7 @@ pub use crate::widgets_batch3::*;
 pub use crate::widgets_batch4::*;
 pub use crate::widgets_batch5::*;
 pub use crate::widgets_batch6::*;
+pub use crate::widgets_batch7::*;
 
 use crate::render::tui_border_type_for_morph;
 use crate::theme::{fg_style, idx256_for_palette_role};
