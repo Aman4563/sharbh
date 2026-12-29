@@ -27,6 +27,119 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_HYPERPLAN_STDIN_BYTES: u64 = 256 * 1024;
+const MAX_ACP_PROBE_ARGS: usize = 16;
+const MAX_ACP_PROBE_ARG_BYTES: usize = 512;
+const MAX_ACP_PROBE_PROMPT_BYTES: usize = 4_096;
+
+fn run_acp_client_probe(
+    bin: &std::path::Path,
+    args: &[String],
+    cwd: &str,
+    prompt: &str,
+) -> Result<serde_json::Value, String> {
+    let bin_raw = bin.to_string_lossy();
+    if bin_raw.trim().is_empty()
+        || bin_raw.trim() != bin_raw
+        || bin_raw.chars().any(srx_proto::is_invisible_or_control)
+        || bin
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("--bin must be a clean non-empty path without parent traversal".to_owned());
+    }
+    let meta = std::fs::symlink_metadata(bin)
+        .map_err(|e| format!("stat acp binary {}: {e}", bin.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(format!(
+            "--bin {} must be a regular non-symlink file",
+            bin.display()
+        ));
+    }
+    if args.len() > MAX_ACP_PROBE_ARGS {
+        return Err(format!(
+            "acp-client-probe accepts at most {MAX_ACP_PROBE_ARGS} --arg values"
+        ));
+    }
+    for arg in args {
+        if arg.len() > MAX_ACP_PROBE_ARG_BYTES
+            || arg.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err("invalid --arg value in acp-client-probe".to_owned());
+        }
+    }
+    if cwd.trim().is_empty()
+        || cwd.trim() != cwd
+        || cwd.len() > 4_096
+        || cwd.chars().any(srx_proto::is_invisible_or_control)
+        || std::path::Path::new(cwd)
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("--cwd must be a clean non-empty path without parent traversal".to_owned());
+    }
+    if prompt.is_empty()
+        || prompt.len() > MAX_ACP_PROBE_PROMPT_BYTES
+        || prompt
+            .chars()
+            .any(|c| c == '\0' || srx_proto::is_invisible_format(c))
+    {
+        return Err("--prompt must be non-empty, bounded, and free of NUL/BiDi chars".to_owned());
+    }
+
+    let mut child = std::process::Command::new(bin)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn acp server {}: {e}", bin.display()))?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "missing acp server stdin".to_owned())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "missing acp server stdout".to_owned())?;
+    let mut client = srx_agent::AcpStreamClient::new(std::io::BufReader::new(stdout), stdin);
+    let init = client
+        .initialize("srx-agent-probe", env!("CARGO_PKG_VERSION"))
+        .map_err(|e| format!("acp initialize failed: {e}"))?;
+    let session_id = client
+        .new_session(cwd, &[])
+        .map_err(|e| format!("acp session/new failed: {e}"))?;
+    let outcome = client
+        .prompt_text(&session_id, prompt)
+        .map_err(|e| format!("acp session/prompt failed: {e}"))?;
+    drop(client);
+
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("wait acp server: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let clean = cached_secret_matcher().redact(&stderr).0;
+        return Err(format!("acp server exited non-zero: {clean}"));
+    }
+
+    let raw_reply = outcome
+        .updates
+        .iter()
+        .filter_map(|u| u.text.as_deref())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (scrubbed_reply, _) = cached_secret_matcher().redact(&raw_reply);
+    Ok(serde_json::json!({
+        "status": "ok",
+        "protocol_version": init.protocol_version,
+        "agent_name": init.agent_name,
+        "session_id": session_id,
+        "stop_reason": outcome.stop_reason,
+        "update_count": outcome.updates.len(),
+        "redacted_secrets": outcome.redacted_secrets,
+        "reply": scrubbed_reply,
+    }))
+}
 
 fn project_a2a_task_summary(resp: &serde_json::Value) -> Option<srx_proto::A2aTaskSummary> {
     let result = resp.get("result")?.clone();
@@ -250,6 +363,9 @@ fn print_help() {
     println!("  srx-agent acp serve --dry-run");
     println!("  srx-agent a2a-serve [--daemon-state-dir <path>]");
     println!("  srx-agent ag-ui-check [--daemon-state-dir <path>] [--json]");
+    println!(
+        "  srx-agent acp-client-probe --bin <path> [--arg <val>...] [--cwd <dir>] [--prompt <text>] [--json]"
+    );
     println!("  srx-agent --help");
     println!("  srx-agent --version");
 }
@@ -1336,6 +1452,82 @@ async fn main() -> ExitCode {
                 }
             }
         }
+        "acp-client-probe" => {
+            let mut bin: Option<PathBuf> = None;
+            let mut probe_args: Vec<String> = Vec::new();
+            let mut cwd = "/tmp".to_owned();
+            let mut prompt = "hello acp".to_owned();
+            let mut as_json = false;
+            let mut i = 0usize;
+            while i < rest.len() {
+                let arg = rest[i].as_str();
+                match arg {
+                    "--json" => as_json = true,
+                    "--bin" => {
+                        let Some(val) = rest.get(i + 1) else {
+                            eprintln!("error: missing value for --bin");
+                            return ExitCode::FAILURE;
+                        };
+                        bin = Some(PathBuf::from(val));
+                        i += 1;
+                    }
+                    "--arg" => {
+                        let Some(val) = rest.get(i + 1) else {
+                            eprintln!("error: missing value for --arg");
+                            return ExitCode::FAILURE;
+                        };
+                        probe_args.push(val.clone());
+                        i += 1;
+                    }
+                    "--cwd" => {
+                        let Some(val) = rest.get(i + 1) else {
+                            eprintln!("error: missing value for --cwd");
+                            return ExitCode::FAILURE;
+                        };
+                        cwd = val.clone();
+                        i += 1;
+                    }
+                    "--prompt" => {
+                        let Some(val) = rest.get(i + 1) else {
+                            eprintln!("error: missing value for --prompt");
+                            return ExitCode::FAILURE;
+                        };
+                        prompt = val.clone();
+                        i += 1;
+                    }
+                    _ => {
+                        eprintln!(
+                            "error: usage: srx-agent acp-client-probe --bin <path> [--arg <val>...] [--cwd <dir>] [--prompt <text>] [--json]"
+                        );
+                        return ExitCode::FAILURE;
+                    }
+                }
+                i += 1;
+            }
+            let Some(bin_path) = bin else {
+                eprintln!("error: acp-client-probe requires --bin <path>");
+                return ExitCode::FAILURE;
+            };
+            match run_acp_client_probe(&bin_path, &probe_args, &cwd, &prompt) {
+                Ok(summary) => {
+                    if as_json {
+                        println!("{summary}");
+                    } else {
+                        println!(
+                            "srx-agent acp-client-probe OK: version={} session={} stop={}",
+                            summary["protocol_version"],
+                            summary["session_id"].as_str().unwrap_or(""),
+                            summary["stop_reason"].as_str().unwrap_or(""),
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         other => {
             eprintln!("error: unknown command '{other}'");
             print_help();
@@ -1374,6 +1566,23 @@ mod protocol_cli_tests {
         assert_eq!(ag_ui["scrubbed"], true);
         assert_eq!(ag_ui["events_verified"], 3);
         Ok(())
+    }
+
+    #[test]
+    fn acp_client_probe_rejects_traversal_controls_and_excess_args() {
+        assert!(run_acp_client_probe(std::path::Path::new("../bad"), &[], "/tmp", "hi").is_err());
+        assert!(
+            run_acp_client_probe(std::path::Path::new("/tmp/a\u{202e}b"), &[], "/tmp", "hi")
+                .is_err()
+        );
+        if let Ok(exe) = std::env::current_exe()
+            && let Ok(real_exe) = std::fs::canonicalize(exe)
+        {
+            let too_many: Vec<String> = (0..=MAX_ACP_PROBE_ARGS).map(|i| i.to_string()).collect();
+            assert!(run_acp_client_probe(&real_exe, &too_many, "/tmp", "hi").is_err());
+            assert!(run_acp_client_probe(&real_exe, &[], "../tmp", "hi").is_err());
+            assert!(run_acp_client_probe(&real_exe, &[], "/tmp", "bad\u{202e}prompt").is_err());
+        }
     }
 
     #[test]

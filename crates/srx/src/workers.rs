@@ -290,6 +290,24 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Run a live bidirectional ACP v1 client probe via srx-agent against srx acp or a target binary.
+    AcpProbe {
+        #[arg(long)]
+        bin: Option<PathBuf>,
+        #[arg(long = "arg", allow_hyphen_values = true)]
+        args: Vec<String>,
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        #[arg(long)]
+        prompt: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify pure-Rust SARIF 2.1.0 ingestion and path-traversal rejection via srx-verify.
+    SarifCheck {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -765,6 +783,147 @@ fn run_reftable_check(path: Option<&Path>) -> Result<serde_json::Value, String> 
     }))
 }
 
+fn build_acp_probe_args(
+    bin: Option<&Path>,
+    extra_args: &[String],
+    cwd: Option<&Path>,
+    prompt: Option<&str>,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    let target = match bin {
+        Some(p) => {
+            let _ = validate_cli_path_arg(p, "--bin")?;
+            std::fs::canonicalize(p)
+                .map_err(|e| format!("canonicalize --bin {}: {e}", p.display()))?
+        }
+        None => {
+            let exe = std::env::current_exe().map_err(|e| format!("resolve current exe: {e}"))?;
+            std::fs::canonicalize(&exe)
+                .map_err(|e| format!("canonicalize current exe {}: {e}", exe.display()))?
+        }
+    };
+    let cwd_str = match cwd {
+        Some(c) => validate_cli_path_arg(c, "--cwd")?,
+        None => "/tmp".to_owned(),
+    };
+    let prompt_str = prompt.unwrap_or("hello acp");
+    let mut out = vec![
+        "acp-client-probe".to_owned(),
+        "--bin".to_owned(),
+        target.to_string_lossy().into_owned(),
+    ];
+    if bin.is_none() && extra_args.is_empty() {
+        out.push("--arg".to_owned());
+        out.push("acp".to_owned());
+    } else {
+        for arg in extra_args {
+            out.push("--arg".to_owned());
+            out.push(arg.clone());
+        }
+    }
+    out.push("--cwd".to_owned());
+    out.push(cwd_str);
+    out.push("--prompt".to_owned());
+    out.push(prompt_str.to_owned());
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+fn run_sarif_check() -> Result<serde_json::Value, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("srx-sarif-check-{}-{stamp}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let result = (|| -> Result<serde_json::Value, String> {
+        std::fs::create_dir_all(dir.join("src")).map_err(|e| format!("mkdir src: {e}"))?;
+        std::fs::write(dir.join("src/lib.rs"), b"pub fn ok() {}\n")
+            .map_err(|e| format!("write src/lib.rs: {e}"))?;
+        let root =
+            srx_sys::ConfinedDir::open(&dir).map_err(|e| format!("open confined dir: {e}"))?;
+        let zero_oid = Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: [0u8; 32],
+        };
+        let valid_payload = serde_json::json!({
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {
+                    "driver": {
+                        "name": "srx-lint",
+                        "version": "0.0.1",
+                        "rules": [{ "id": "SRX001" }]
+                    }
+                },
+                "results": [{
+                    "ruleId": "SRX001",
+                    "level": "error",
+                    "message": { "text": "detected finding" },
+                    "partialFingerprints": {
+                        "primaryLocationLineHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                    },
+                    "locations": [{
+                        "physicalLocation": {
+                            "artifactLocation": { "uri": "src/lib.rs" },
+                            "region": { "startLine": 1, "startColumn": 1 }
+                        }
+                    }]
+                }]
+            }]
+        });
+        let valid_bytes = serde_json::to_vec(&valid_payload).map_err(|e| e.to_string())?;
+        let report = srx_verify::ingest_sarif_bytes(&valid_bytes, &root, &zero_oid, 0, None)
+            .map_err(|e| format!("valid SARIF ingest failed: {e}"))?;
+        if report.findings.len() != 1 {
+            return Err(format!(
+                "expected 1 SARIF finding, got {}",
+                report.findings.len()
+            ));
+        }
+
+        let bad_payload = serde_json::json!({
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {
+                    "driver": {
+                        "name": "srx-lint",
+                        "version": "0.0.1",
+                        "rules": [{ "id": "SRX001" }]
+                    }
+                },
+                "results": [{
+                    "ruleId": "SRX001",
+                    "level": "error",
+                    "message": { "text": "escape attempt" },
+                    "partialFingerprints": {
+                        "primaryLocationLineHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                    },
+                    "locations": [{
+                        "physicalLocation": {
+                            "artifactLocation": { "uri": "../escape.rs" },
+                            "region": { "startLine": 1, "startColumn": 1 }
+                        }
+                    }]
+                }]
+            }]
+        });
+        let bad_bytes = serde_json::to_vec(&bad_payload).map_err(|e| e.to_string())?;
+        if srx_verify::ingest_sarif_bytes(&bad_bytes, &root, &zero_oid, 0, None).is_ok() {
+            return Err("SARIF traversal URI ../escape.rs was not blocked".to_owned());
+        }
+        Ok(serde_json::json!({
+            "status": "ok",
+            "schema": "2.1.0",
+            "findings": 1,
+            "traversal_blocked": true,
+        }))
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
 fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String> {
     const CHECKS: &[(&str, &str, &[&str])] = &[
         ("ag_ui", "srx-agent", &["ag-ui-check", "--json"]),
@@ -846,6 +1005,92 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
                     "detail": sanitize_probe_line(err.as_bytes()),
                 }),
             );
+        }
+    }
+
+    match run_sarif_check() {
+        Ok(_) => {
+            passed = passed.saturating_add(1);
+            checks.insert(
+                "sarif_21".to_owned(),
+                serde_json::json!({ "status": "pass", "helper": "in-process" }),
+            );
+        }
+        Err(err) => {
+            failed = failed.saturating_add(1);
+            ok = false;
+            checks.insert(
+                "sarif_21".to_owned(),
+                serde_json::json!({
+                    "status": "fail",
+                    "helper": "in-process",
+                    "detail": sanitize_probe_line(err.as_bytes()),
+                }),
+            );
+        }
+    }
+
+    match srx_sys::resolve_helper_bin("srx-agent") {
+        None => {
+            missing = missing.saturating_add(1);
+            if require_all {
+                ok = false;
+            }
+            checks.insert(
+                "acp_bidir".to_owned(),
+                serde_json::json!({ "status": "missing", "helper": "srx-agent" }),
+            );
+        }
+        Some(bin) => {
+            match build_acp_probe_args(None, &[], Some(Path::new("/tmp")), Some("hello acp"), true)
+            {
+                Err(err) => {
+                    failed = failed.saturating_add(1);
+                    ok = false;
+                    checks.insert(
+                        "acp_bidir".to_owned(),
+                        serde_json::json!({
+                            "status": "fail",
+                            "helper": "srx-agent",
+                            "detail": sanitize_probe_line(err.as_bytes()),
+                        }),
+                    );
+                }
+                Ok(probe_args) => match Command::new(&bin).args(&probe_args).output() {
+                    Ok(output) if output.status.success() => {
+                        passed = passed.saturating_add(1);
+                        checks.insert(
+                            "acp_bidir".to_owned(),
+                            serde_json::json!({ "status": "pass", "helper": "srx-agent" }),
+                        );
+                    }
+                    Ok(output) => {
+                        failed = failed.saturating_add(1);
+                        ok = false;
+                        let detail = if !output.stderr.is_empty() {
+                            sanitize_probe_line(&output.stderr)
+                        } else {
+                            sanitize_probe_line(&output.stdout)
+                        };
+                        checks.insert(
+                        "acp_bidir".to_owned(),
+                        serde_json::json!({ "status": "fail", "helper": "srx-agent", "detail": detail }),
+                    );
+                    }
+                    Err(err) => {
+                        failed = failed.saturating_add(1);
+                        ok = false;
+                        checks.insert(
+                            "acp_bidir".to_owned(),
+                            serde_json::json!({
+                                "status": "fail",
+                                "helper": "srx-agent",
+                                "detail": sanitize_probe_line(err.to_string().as_bytes()),
+                            }),
+                        );
+                    }
+                },
+            }
         }
     }
 
@@ -1009,6 +1254,34 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
                 args.push("--json".to_owned());
             }
             exec_sibling_helper("srx-wasm", &args)
+        }
+        ProtocolsAction::AcpProbe {
+            bin,
+            args,
+            cwd,
+            prompt,
+            json,
+        } => {
+            let probe_args = build_acp_probe_args(
+                bin.as_deref(),
+                &args,
+                cwd.as_deref(),
+                prompt.as_deref(),
+                json,
+            )?;
+            exec_sibling_helper("srx-agent", &probe_args)
+        }
+        ProtocolsAction::SarifCheck { json } => {
+            let val = run_sarif_check()?;
+            let human = format!(
+                "srx protocols sarif-check: status={} schema={} findings={} traversal_blocked={}",
+                val["status"].as_str().unwrap_or("unknown"),
+                val["schema"].as_str().unwrap_or("unknown"),
+                val["findings"].as_u64().unwrap_or(0),
+                val["traversal_blocked"].as_bool().unwrap_or(false),
+            );
+            print_or_json(&val, json, &human)?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
@@ -2148,6 +2421,16 @@ mod tests {
         assert_eq!(rt["status"], "ok");
         assert_eq!(rt["version"], 2);
         assert_eq!(rt["algo"], "Sha256");
+        Ok(())
+    }
+
+    #[test]
+    fn sarif_in_process_check_passes() -> Result<(), String> {
+        let sr = run_sarif_check()?;
+        assert_eq!(sr["status"], "ok");
+        assert_eq!(sr["schema"], "2.1.0");
+        assert_eq!(sr["findings"], 1);
+        assert_eq!(sr["traversal_blocked"], true);
         Ok(())
     }
 }
