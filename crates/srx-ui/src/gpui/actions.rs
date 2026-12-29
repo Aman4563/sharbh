@@ -311,6 +311,14 @@ impl SharbhDesktopView {
             ("View: Center Cursor", "Cmd+K Cmd+C", "eye"),
             ("View: Scroll Line Up", "Ctrl+Alt+Up", "chevron-up"),
             ("View: Scroll Line Down", "Ctrl+Alt+Down", "chevron-down"),
+            ("Editor: Delete Word Left", "Alt+Backspace", "trash"),
+            ("Editor: Delete Word Right", "Alt+Delete", "trash"),
+            ("Editor: Delete Subword Left", "Ctrl+Alt+Backspace", "trash"),
+            ("Editor: Delete Subword Right", "Ctrl+Alt+Delete", "trash"),
+            ("Editor: Use Selection for Find", "Cmd+E", "search"),
+            ("Editor: Use Selection for Replace", "Cmd+Shift+E", "search"),
+            ("Editor: Quick Find Under Cursor", "Cmd+Alt+G", "search"),
+            ("Editor: Select All Bookmarks", "Alt+F2", "layers"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1163,6 +1171,38 @@ impl SharbhDesktopView {
             }
             "View: Scroll Line Down" => {
                 let res = self.execute_palette_action("view: scroll line down");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete Word Left" => {
+                let res = self.execute_palette_action("editor: delete word left");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete Word Right" => {
+                let res = self.execute_palette_action("editor: delete word right");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete Subword Left" => {
+                let res = self.execute_palette_action("editor: delete subword left");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete Subword Right" => {
+                let res = self.execute_palette_action("editor: delete subword right");
+                self.apply_action_status(res);
+            }
+            "Editor: Use Selection for Find" => {
+                let res = self.execute_palette_action("editor: use selection for find");
+                self.apply_action_status(res);
+            }
+            "Editor: Use Selection for Replace" => {
+                let res = self.execute_palette_action("editor: use selection for replace");
+                self.apply_action_status(res);
+            }
+            "Editor: Quick Find Under Cursor" => {
+                let res = self.execute_palette_action("editor: quick find");
+                self.apply_action_status(res);
+            }
+            "Editor: Select All Bookmarks" => {
+                let res = self.execute_palette_action("editor: select all bookmarks");
                 self.apply_action_status(res);
             }
             "Editor: Add Cursor Above" => {
@@ -2412,6 +2452,30 @@ impl SharbhDesktopView {
             }
             "view: scroll line down" => {
                 let _ = self.scroll_editor_lines(1);
+            }
+            "editor: delete word left" => {
+                let _ = self.delete_word(false, false)?;
+            }
+            "editor: delete word right" => {
+                let _ = self.delete_word(true, false)?;
+            }
+            "editor: delete subword left" => {
+                let _ = self.delete_word(false, true)?;
+            }
+            "editor: delete subword right" => {
+                let _ = self.delete_word(true, true)?;
+            }
+            "editor: use selection for find" => {
+                let _ = self.use_selection_for_find()?;
+            }
+            "editor: use selection for replace" => {
+                let _ = self.use_selection_for_replace()?;
+            }
+            "editor: quick find" => {
+                let _ = self.quick_find_under_cursor()?;
+            }
+            "editor: select all bookmarks" => {
+                let _ = self.select_all_bookmarks()?;
             }
             "workspace: toggle bottom dock" => {
                 self.workspace.splits.toggle_dock(
@@ -3942,8 +4006,7 @@ impl SharbhDesktopView {
                     );
                     self.workspace.sync_active_doc_into_map();
                     self.refresh_active_code_lenses();
-                    self.status_message =
-                        format!("Accepted prediction line ({} B).", chunk.len());
+                    self.status_message = format!("Accepted prediction line ({} B).", chunk.len());
                 } else {
                     self.status_message = "No active edit prediction line.".to_owned();
                 }
@@ -6592,14 +6655,19 @@ impl SharbhDesktopView {
             .workspace
             .active_doc
             .as_ref()
-            .map(|d| (d.rel_path.clone(), d.cursor_line as u32, d.cursor_col as u32))
+            .map(|d| {
+                (
+                    d.rel_path.clone(),
+                    d.cursor_line as u32,
+                    d.cursor_col as u32,
+                )
+            })
             .unwrap_or_default();
         let target = if forward {
             sorted
                 .iter()
                 .find(|d| {
-                    (d.path.as_str(), d.line, d.character)
-                        > (cur_path.as_str(), cur_line, cur_col)
+                    (d.path.as_str(), d.line, d.character) > (cur_path.as_str(), cur_line, cur_col)
                 })
                 .unwrap_or(&sorted[0])
         } else {
@@ -6607,8 +6675,7 @@ impl SharbhDesktopView {
                 .iter()
                 .rev()
                 .find(|d| {
-                    (d.path.as_str(), d.line, d.character)
-                        < (cur_path.as_str(), cur_line, cur_col)
+                    (d.path.as_str(), d.line, d.character) < (cur_path.as_str(), cur_line, cur_col)
                 })
                 .unwrap_or(&sorted[sorted.len() - 1])
         };

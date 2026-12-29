@@ -9102,21 +9102,17 @@ fn zed_phase29_lsp_call_and_type_hierarchy_across_workspace() {
     assert!(view.execute_palette_action("lsp: call hierarchy").is_ok());
     assert!(view.outline_visible);
     let calls = &view.shell.ide().lsp_overlay.call_hierarchy;
-    assert!(
-        calls
-            .iter()
-            .any(|n| n.name == "compute_score" && n.depth == 0 && n.detail.as_deref() == Some("definition"))
-    );
+    assert!(calls.iter().any(|n| n.name == "compute_score"
+        && n.depth == 0
+        && n.detail.as_deref() == Some("definition")));
     assert!(
         calls
             .iter()
             .any(|n| n.name == "helper_step" && n.detail.as_deref() == Some("callee"))
     );
-    assert!(
-        calls
-            .iter()
-            .any(|n| n.path == "caller.rs" && n.name == "entry" && n.detail.as_deref() == Some("caller"))
-    );
+    assert!(calls.iter().any(|n| n.path == "caller.rs"
+        && n.name == "entry"
+        && n.detail.as_deref() == Some("caller")));
     assert!(!view.shell.ide().lsp_overlay.doc_symbols.is_empty());
 
     // 2. Type hierarchy on Renderer finds trait definition and cross-file implementor.
@@ -9132,11 +9128,9 @@ fn zed_phase29_lsp_call_and_type_hierarchy_across_workspace() {
             .iter()
             .any(|n| n.name == "Renderer" && n.depth == 0 && n.detail.as_deref() == Some("type"))
     );
-    assert!(
-        types
-            .iter()
-            .any(|n| n.path == "caller.rs" && n.name == "MetalRenderer" && n.detail.as_deref() == Some("implementor"))
-    );
+    assert!(types.iter().any(|n| n.path == "caller.rs"
+        && n.name == "MetalRenderer"
+        && n.detail.as_deref() == Some("implementor")));
 
     // 3. Dismiss popups clears both hierarchies.
     assert!(view.execute_palette_action("lsp: dismiss popups").is_ok());
@@ -9410,20 +9404,22 @@ fn zed_phase30_lsp_diagnostics_navigation_f8_and_prediction_next_line() {
     ]);
     assert!(view.handle_key_input_full("f8", None, false, false, false, false));
     assert_eq!(
-        view.workspace
-            .active_doc
-            .as_ref()
-            .map(|d| (d.rel_path.as_str(), d.cursor_line, d.cursor_col)),
+        view.workspace.active_doc.as_ref().map(|d| (
+            d.rel_path.as_str(),
+            d.cursor_line,
+            d.cursor_col
+        )),
         Some(("a.rs", 1, 4))
     );
     assert!(view.status_message.contains("[error] a.rs:2 bad x"));
 
     assert!(view.handle_key_input_full("f8", None, false, false, false, false));
     assert_eq!(
-        view.workspace
-            .active_doc
-            .as_ref()
-            .map(|d| (d.rel_path.as_str(), d.cursor_line, d.cursor_col)),
+        view.workspace.active_doc.as_ref().map(|d| (
+            d.rel_path.as_str(),
+            d.cursor_line,
+            d.cursor_col
+        )),
         Some(("b.rs", 1, 4))
     );
     assert!(view.status_message.contains("[warn] b.rs:2 unused y"));
@@ -9456,16 +9452,18 @@ fn zed_phase30_lsp_diagnostics_navigation_f8_and_prediction_next_line() {
         ThemeId::SharbhDark,
         false,
     );
-    kiosk.shell.ide_mut().lsp_overlay.set_diagnostics(vec![
-        crate::ide::LspOverlayDiagnostic {
+    kiosk
+        .shell
+        .ide_mut()
+        .lsp_overlay
+        .set_diagnostics(vec![crate::ide::LspOverlayDiagnostic {
             path: "a.rs".to_owned(),
             line: 1,
             character: 4,
             severity: 1,
             code: None,
             message: "kiosk diag".to_owned(),
-        },
-    ]);
+        }]);
     assert!(kiosk.jump_to_lsp_diagnostic(true).is_ok());
     assert_eq!(
         kiosk
@@ -9501,10 +9499,7 @@ fn zed_phase30_lsp_diagnostics_navigation_f8_and_prediction_next_line() {
     assert!(view.workspace.active_doc.as_ref().is_some_and(|d| d.dirty));
     assert!(view.zed_collab.following_peer.is_none());
     assert!(view.zed_delta.ops().len() > ops_before);
-    let remaining = view
-        .zed_prediction
-        .active()
-        .map(|p| p.replacement.as_str());
+    let remaining = view.zed_prediction.active().map(|p| p.replacement.as_str());
     assert_eq!(remaining, Some("let second = 2;\n"));
 
     assert!(matches!(
@@ -9545,9 +9540,15 @@ fn zed_phase30_delta_worktree_comment_resolve_and_collab_channels() {
     assert_eq!(open[0].body, "Check edge case");
     let cid = open[0].id;
 
-    assert!(view.execute_palette_action("delta: resolve comment").is_ok());
+    assert!(
+        view.execute_palette_action("delta: resolve comment")
+            .is_ok()
+    );
     assert!(view.zed_delta.open_comments_for_active_thread().is_empty());
-    assert!(view.execute_palette_action("delta: resolve comment").is_err());
+    assert!(
+        view.execute_palette_action("delta: resolve comment")
+            .is_err()
+    );
     assert!(view.resolve_delta_comment_by_id(cid + 999).is_err());
 
     // 2. Direct Delta worktree switch & unknown ID rejection.
@@ -9561,19 +9562,28 @@ fn zed_phase30_delta_worktree_comment_resolve_and_collab_channels() {
 
     // 3. Collab channel create, BiDi rejection, and switch cycling.
     view.editor_line_buf = "Design Review".to_owned();
-    assert!(view.execute_palette_action("collab: create channel").is_ok());
+    assert!(
+        view.execute_palette_action("collab: create channel")
+            .is_ok()
+    );
     assert!(view.editor_line_buf.is_empty());
     assert_eq!(
         view.zed_collab.active_channel_id.as_deref(),
         Some("designreview")
     );
     view.editor_line_buf = "Release Notes".to_owned();
-    assert!(view.execute_palette_action("collab: create channel").is_ok());
+    assert!(
+        view.execute_palette_action("collab: create channel")
+            .is_ok()
+    );
     assert_eq!(
         view.zed_collab.active_channel_id.as_deref(),
         Some("releasenotes")
     );
-    assert!(view.execute_palette_action("collab: switch channel").is_ok());
+    assert!(
+        view.execute_palette_action("collab: switch channel")
+            .is_ok()
+    );
     assert_eq!(
         view.zed_collab.active_channel_id.as_deref(),
         Some("designreview")
@@ -9581,7 +9591,10 @@ fn zed_phase30_delta_worktree_comment_resolve_and_collab_channels() {
 
     // BiDi invisible character rejected by create_channel.
     view.editor_line_buf = "bad\u{202E}name".to_owned();
-    assert!(view.execute_palette_action("collab: create channel").is_err());
+    assert!(
+        view.execute_palette_action("collab: create channel")
+            .is_err()
+    );
 
     // 4. TV kiosk blocks all mutating Delta and Collab channel actions.
     let mut kiosk = SharbhDesktopView::with_workspace(
@@ -9609,4 +9622,156 @@ fn zed_phase30_delta_worktree_comment_resolve_and_collab_channels() {
     ));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_sublime_wave5p_delete_word_slurp_find_bookmarks_and_column_select()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5p-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(
+        dir.join("src/p.rs"),
+        "alpha beta gamma\nHTTPServer_fooBar\nneedle one\nneedle two\n",
+    )?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("src/p.rs")?;
+    view.active_input = InputTarget::EditorCanvas;
+
+    // 1. Delete word left (Alt+Backspace) and delete word right (Alt+Delete).
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(10),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("backspace", None, false, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("alpha  gamma\n")
+    );
+    assert!(view.handle_key_input_full("delete", None, false, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("alpha \n")
+    );
+
+    // 2. Delete subword left/right (Ctrl+Alt+Backspace / Ctrl+Alt+Delete).
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(17),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("backspace", None, true, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(1))
+            .as_deref(),
+        Some("HTTP_fooBar\n")
+    );
+    assert!(view.handle_key_input_full("delete", None, true, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(1))
+            .as_deref(),
+        Some("HTTPBar\n")
+    );
+
+    // 3. Use Selection for Find (Primary+E), Replace (Primary+Shift+E), Quick Find (Primary+Alt+G).
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 2;
+        doc.cursor_col = 2;
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(17),
+        ));
+    }
+    assert!(view.handle_key_input_full("e", None, true, false, false, false));
+    assert_eq!(view.editor_find_buf, "needle");
+    assert!(view.handle_key_input_full("e", None, true, false, true, false));
+    assert_eq!(view.editor_replace_buf, "needle");
+    assert!(view.handle_key_input_full("g", None, true, false, false, true));
+    assert_eq!(view.editor_find_buf, "needle");
+
+    // Secret blocked on use_selection_for_replace.
+    let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str(&secret);
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(secret.len() as u64),
+            preferred_col: None,
+        });
+    }
+    assert!(matches!(
+        view.use_selection_for_replace(),
+        Err(SurfaceError::SecretBlocked)
+    ));
+
+    // 4. Select All Bookmarks (Alt+F2) turns bookmarks into multi-cursor carets.
+    view.open_workspace_file("src/p.rs")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 2;
+        doc.cursor_col = 0;
+    }
+    assert!(view.toggle_bookmark()?);
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 3;
+        doc.cursor_col = 0;
+    }
+    assert!(view.toggle_bookmark()?);
+    assert!(view.handle_key_input_full("f2", None, false, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(2)
+    );
+
+    // 5. Column Box Select creates one selection per spanned line.
+    assert_eq!(view.column_box_select(2, 3, 0, 6)?, 2);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(2)
+    );
+
+    // 6. TV kiosk refuses delete_word.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/p.rs")?;
+    assert!(matches!(
+        kiosk.delete_word(false, false),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

@@ -813,7 +813,9 @@ impl SharbhDesktopView {
             }
         }
         if mod_primary
-            && (lower_key == "`" || lower_key == "backquote" || (!shift && !alt && lower_key == "j"))
+            && (lower_key == "`"
+                || lower_key == "backquote"
+                || (!shift && !alt && lower_key == "j"))
         {
             self.toggle_terminal_drawer();
             return true;
@@ -1165,7 +1167,12 @@ impl SharbhDesktopView {
                 self.apply_action_status(res);
                 return true;
             }
-            if !mod_primary && !shift && lower_key == "f2" {
+            if !mod_primary && !shift && alt && lower_key == "f2" {
+                let res = self.select_all_bookmarks().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && !alt && lower_key == "f2" {
                 let res = self.next_bookmark().map(|_| ());
                 self.apply_action_status(res);
                 return true;
@@ -1455,6 +1462,45 @@ impl SharbhDesktopView {
                 || (!mod_primary && shift && !alt && lower_key == "f3")
             {
                 let res = self.find_prev_in_active_doc().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && !alt && lower_key == "e" {
+                let res = self.use_selection_for_find().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && !alt && lower_key == "e" {
+                let res = self.use_selection_for_replace().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && alt && !shift && lower_key == "g" {
+                let res = self.quick_find_under_cursor().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && alt && !platform && !shift && lower_key == "backspace" {
+                let res = self.delete_word(false, true).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && alt && !platform && !shift && lower_key == "delete" {
+                let res = self.delete_word(true, true).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ((alt && !ctrl && !platform && !shift) || (ctrl && !platform && !alt && !shift))
+                && lower_key == "backspace"
+            {
+                let res = self.delete_word(false, false).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ((alt && !ctrl && !platform && !shift) || (ctrl && !platform && !alt && !shift))
+                && lower_key == "delete"
+            {
+                let res = self.delete_word(true, false).map(|_| ());
                 self.apply_action_status(res);
                 return true;
             }

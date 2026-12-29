@@ -1064,6 +1064,77 @@ impl WebEditorIsland {
             .map_err(|e| WebError::BadRequest(e.to_string()))
     }
 
+    /// Deletes one word (or subword) left or right at each caret, or deletes non-empty selections.
+    pub fn delete_word(&mut self, forward: bool, subword: bool) -> Result<bool, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_word_edits(&self.session.buffer, forward, subword)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edits("editor.delete_word", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Extracts the primary selection text, or the word under the primary caret.
+    pub fn extract_find_target(&self) -> Result<Option<String>, WebError> {
+        self.session
+            .cursors
+            .extract_find_target(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Turns every bookmark anchor into a multi-cursor caret (capped at `MAX_MULTI_CURSOR_LIMIT`).
+    pub fn select_all_bookmarks(&mut self) -> usize {
+        let anchors = self.session.bookmarks.list();
+        if anchors.is_empty() {
+            return 0;
+        }
+        let max_bytes = self.session.buffer.len_bytes().0;
+        let mut sels = Vec::with_capacity(anchors.len().min(MAX_MULTI_CURSOR_LIMIT));
+        for anchor in anchors.into_iter().take(MAX_MULTI_CURSOR_LIMIT) {
+            let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
+            if let Ok(ch) = self.session.buffer.byte_to_char(clamped) {
+                sels.push(CursorSelection::caret(ch));
+            }
+        }
+        if sels.is_empty() {
+            return 0;
+        }
+        let mut state = MultiCursorState {
+            selections: sels,
+            primary: 0,
+        };
+        state.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let count = state.selections.len();
+        self.session.cursors = state;
+        count
+    }
+
+    /// Creates rectangular column-box multi-cursor selections across lines and columns.
+    pub fn column_box_select(
+        &mut self,
+        start_line: u64,
+        end_line: u64,
+        start_col: usize,
+        end_col: usize,
+    ) -> Result<usize, WebError> {
+        let state = MultiCursorState::column_box_select(
+            &self.session.buffer,
+            start_line,
+            end_line,
+            start_col,
+            end_col,
+            MAX_MULTI_CURSOR_LIMIT,
+        )
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let count = state.selections.len();
+        self.session.cursors = state;
+        Ok(count)
+    }
+
     /// Undoes the active transaction.
     pub fn undo(&mut self) -> Result<bool, WebError> {
         let changed = self
@@ -1846,6 +1917,25 @@ mod issue_1291_tests {
         set_cursors(&mut island, vec![sel(19, 19)]);
         assert!(island.expand_selection_to_indentation()?);
         assert_eq!(anchors_and_heads(&island), vec![(14, 32)]);
+        Ok(())
+    }
+
+    #[test]
+    fn wave5p_web_editor_island_delete_word_bookmarks_and_box_select()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut island = WebEditorIsland::open_text("w.rs", "alpha beta\nHTTPServer_foo\nneedle\n");
+        set_cursors(&mut island, vec![sel(10, 10)]);
+        assert!(island.delete_word(false, false)?);
+        assert!(island.text().starts_with("alpha \n"));
+        set_cursors(&mut island, vec![sel(17, 17)]);
+        assert!(island.delete_word(false, true)?);
+        assert!(island.text().contains("HTTP_foo"));
+        set_cursors(&mut island, vec![sel(18, 18)]);
+        assert_eq!(island.extract_find_target()?.as_deref(), Some("needle"));
+        assert!(island.toggle_bookmark(0));
+        assert!(island.toggle_bookmark(2));
+        assert_eq!(island.select_all_bookmarks(), 2);
+        assert_eq!(island.column_box_select(0, 1, 0, 4)?, 2);
         Ok(())
     }
 }

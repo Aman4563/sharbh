@@ -2428,11 +2428,15 @@ impl TuiApp {
                         Some(n) => format!("[editor] prev bookmark line={}", n + 1),
                         None => "[editor] no bookmarks".to_owned(),
                     },
+                    "select" => {
+                        let count = self.editor.select_all_bookmarks();
+                        format!("[editor] selected {count} bookmark cursor(s)")
+                    }
                     "clear" => {
                         self.editor.clear_bookmarks();
                         "[editor] bookmarks cleared".to_owned()
                     }
-                    _ => "[editor] usage: /bookmark [toggle|next|prev|clear]".to_owned(),
+                    _ => "[editor] usage: /bookmark [toggle|next|prev|select|clear]".to_owned(),
                 };
                 self.push_chat_line(&msg);
                 SlashCommandResult::EditorCmd(msg)

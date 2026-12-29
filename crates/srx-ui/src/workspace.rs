@@ -1519,6 +1519,105 @@ impl EditorDocument {
         Ok(true)
     }
 
+    /// Deletes one word (or subword) left or right at each caret, or deletes non-empty selections.
+    pub fn delete_word(
+        &mut self,
+        forward: bool,
+        subword: bool,
+        kiosk_tv: bool,
+    ) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_delete_word_edits(&self.buffer, forward, subword)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edit_batch("editor.delete_word", edits, after)?;
+        Ok(true)
+    }
+
+    /// Extracts the primary selection text, or the word under the primary caret.
+    pub fn extract_find_target(&self) -> Option<String> {
+        let mut cursors = self.cursors.clone();
+        if cursors.selections.len() == 1 && cursors.selections[0].is_empty() {
+            let line = self.cursor_line.min(self.line_count().saturating_sub(1)) as u64;
+            let line_start = self
+                .buffer
+                .line_byte_range(line)
+                .and_then(|r| self.buffer.byte_to_char(r.start).ok())
+                .map_or(0, |c| c.0 as usize);
+            let line_end = self
+                .buffer
+                .line_utf8(line)
+                .map(|s| s.trim_end_matches(['\r', '\n']).chars().count())
+                .unwrap_or(0);
+            let ch = srx_proto::CharOffset(
+                line_start.saturating_add(self.cursor_col.min(line_end)) as u64,
+            );
+            cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(ch));
+        }
+        cursors.extract_find_target(&self.buffer).ok().flatten()
+    }
+
+    /// Places a caret on every bookmarked anchor (up to `MAX_MULTI_CURSOR_LIMIT`).
+    pub fn select_all_bookmarks(&mut self) -> usize {
+        let anchors = self.session.bookmarks.list();
+        if anchors.is_empty() {
+            return 0;
+        }
+        let max_bytes = self.buffer.len_bytes().0;
+        let mut sels = Vec::with_capacity(anchors.len().min(srx_editor::MAX_MULTI_CURSOR_LIMIT));
+        for anchor in anchors.into_iter().take(srx_editor::MAX_MULTI_CURSOR_LIMIT) {
+            let clamped = srx_editor::ByteOffset(anchor.offset.0.min(max_bytes));
+            if let Ok(ch) = self.buffer.byte_to_char(clamped) {
+                sels.push(srx_editor::CursorSelection::caret(ch));
+            }
+        }
+        if sels.is_empty() {
+            return 0;
+        }
+        self.push_soft_undo();
+        let mut state = srx_editor::MultiCursorState {
+            selections: sels,
+            primary: 0,
+        };
+        state.normalize_with_cap(srx_editor::MAX_MULTI_CURSOR_LIMIT);
+        let count = state.selections.len();
+        self.cursors = state;
+        self.sync_cursor_line_col_from_state();
+        count
+    }
+
+    /// Builds rectangular column-box multi-cursor selections across lines and columns.
+    pub fn column_box_select(
+        &mut self,
+        start_line: u64,
+        end_line: u64,
+        start_col: usize,
+        end_col: usize,
+    ) -> Result<usize, SurfaceError> {
+        let state = srx_editor::MultiCursorState::column_box_select(
+            &self.buffer,
+            start_line,
+            end_line,
+            start_col,
+            end_col,
+            srx_editor::MAX_MULTI_CURSOR_LIMIT,
+        )
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.push_soft_undo();
+        let count = state.selections.len();
+        self.cursors = state;
+        self.sync_cursor_line_col_from_state();
+        Ok(count)
+    }
+
     /// Duplicates each non-empty selection in place, or each empty caret's full line below.
     pub fn duplicate_line_or_selection(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
         if kiosk_tv {

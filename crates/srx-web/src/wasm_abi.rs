@@ -87,6 +87,9 @@ pub const CMD_MOVE_SUBWORD: u32 = 35;
 pub const CMD_TOGGLE_BLOCK_COMMENT: u32 = 36;
 pub const CMD_EXPAND_SELECTION_TO_INDENTATION: u32 = 37;
 pub const CMD_EXPAND_SELECTION_TO_QUOTES: u32 = 38;
+pub const CMD_DELETE_WORD: u32 = 39;
+pub const CMD_EXTRACT_FIND_TARGET: u32 = 40;
+pub const CMD_SELECT_ALL_BOOKMARKS: u32 = 41;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1463,6 +1466,22 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     None
                 })
                 .map_err(|e| e.to_string()),
+            CMD_DELETE_WORD => {
+                let forward = (arg & 1) != 0;
+                let subword = (arg & 2) != 0;
+                island
+                    .delete_word(forward, subword)
+                    .map(|b| {
+                        host.last_count = u32::from(b);
+                        None
+                    })
+                    .map_err(|e| e.to_string())
+            }
+            CMD_EXTRACT_FIND_TARGET => island.extract_find_target().map_err(|e| e.to_string()),
+            CMD_SELECT_ALL_BOOKMARKS => {
+                host.last_count = u32::try_from(island.select_all_bookmarks()).unwrap_or(u32::MAX);
+                Ok(None)
+            }
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -2041,5 +2060,29 @@ mod tests {
         // Reset recovers cleanly.
         assert_eq!(srx_web_editor_reset(), RC_OK);
         assert_eq!(srx_web_editor_open(0, 0), RC_UNINIT);
+    }
+
+    #[test]
+    fn wave5p_wasm_abi_delete_word_find_target_and_bookmarks() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let src = b"main.rsalpha beta\nneedle\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(7, (src.len() - 7) as u32), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EXTRACT_FIND_TARGET, 0),
+            RC_OK
+        );
+        let target = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(target, "alpha");
+        assert_eq!(srx_web_editor_exec_command(CMD_DELETE_WORD, 1), RC_OK);
+        assert_eq!(srx_web_editor_toggle_bookmark(0), RC_OK);
+        assert_eq!(srx_web_editor_toggle_bookmark(1), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_SELECT_ALL_BOOKMARKS, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_last_count(), 2);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

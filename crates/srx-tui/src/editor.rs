@@ -55,6 +55,8 @@ pub struct TuiEditorState {
     pub ensure_newline_at_eof_on_save: bool,
     pub nav_history: srx_kit::NavHistory,
     pub scroll_line: usize,
+    pub find_query: String,
+    pub replace_text: String,
     pub status_message: String,
     pub dirty: bool,
     pub inline_edit: Option<srx_editor::InlineCommandSession>,
@@ -111,6 +113,8 @@ impl TuiEditorState {
             ensure_newline_at_eof_on_save: false,
             nav_history: srx_kit::NavHistory::default(),
             scroll_line: 0,
+            find_query: String::new(),
+            replace_text: String::new(),
             status_message,
             dirty: false,
             inline_edit: None,
@@ -369,6 +373,114 @@ impl TuiEditorState {
         }
         self.apply_line_op_edits("editor.toggle_block_comment", edits, after)?;
         Ok(true)
+    }
+
+    /// Deletes one word (or subword) left or right at each caret, or deletes non-empty selections.
+    pub fn delete_word(&mut self, forward: bool, subword: bool) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Delete word blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_word_edits(&self.session.buffer, forward, subword)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_line_op_edits("editor.delete_word", edits, after)?;
+        Ok(true)
+    }
+
+    /// Sets `find_query` from the primary selection or word under caret.
+    pub fn use_selection_for_find(&mut self) -> Option<String> {
+        let target = self
+            .session
+            .cursors
+            .extract_find_target(&self.session.buffer)
+            .ok()
+            .flatten()?;
+        self.find_query = target.clone();
+        self.status_message = format!("Find target '{target}'.");
+        Some(target)
+    }
+
+    /// Sets `replace_text` from the primary selection or word under caret (secret-checked).
+    pub fn use_selection_for_replace(&mut self) -> Result<Option<String>, TuiError> {
+        let Some(target) = self
+            .session
+            .cursors
+            .extract_find_target(&self.session.buffer)
+            .ok()
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        let matcher = LinearSecretMatcher::default();
+        if let ScrubStatus::SecretFound { .. } = matcher.scan(target.as_bytes()) {
+            return Err(TuiError::EditorError {
+                detail: "Secret blocked in replace target.".to_owned(),
+            });
+        }
+        self.replace_text = target.clone();
+        self.status_message = format!("Replace target '{target}'.");
+        Ok(Some(target))
+    }
+
+    /// Turns every bookmark anchor in the active buffer into a multi-cursor caret.
+    pub fn select_all_bookmarks(&mut self) -> usize {
+        let anchors = self.session.bookmarks.list();
+        if anchors.is_empty() {
+            return 0;
+        }
+        let max_bytes = self.session.buffer.len_bytes().0;
+        let mut sels = Vec::with_capacity(anchors.len().min(MAX_MULTI_CURSOR_LIMIT));
+        for anchor in anchors.into_iter().take(MAX_MULTI_CURSOR_LIMIT) {
+            let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
+            if let Ok(ch) = self.session.buffer.byte_to_char(clamped) {
+                sels.push(CursorSelection::caret(ch));
+            }
+        }
+        if sels.is_empty() {
+            return 0;
+        }
+        let mut state = MultiCursorState {
+            selections: sels,
+            primary: 0,
+        };
+        state.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let count = state.selections.len();
+        self.session.cursors = state;
+        self.status_message = format!("Selected {count} bookmark cursor(s).");
+        count
+    }
+
+    /// Creates rectangular column-box multi-cursor selections across lines and columns.
+    pub fn column_box_select(
+        &mut self,
+        start_line: u64,
+        end_line: u64,
+        start_col: usize,
+        end_col: usize,
+    ) -> Result<usize, TuiError> {
+        let state = MultiCursorState::column_box_select(
+            &self.session.buffer,
+            start_line,
+            end_line,
+            start_col,
+            end_col,
+            MAX_MULTI_CURSOR_LIMIT,
+        )
+        .map_err(|e| TuiError::EditorError {
+            detail: e.to_string(),
+        })?;
+        let count = state.selections.len();
+        self.session.cursors = state;
+        Ok(count)
     }
 
     /// Duplicates each selection in place, or each empty caret's full line below.
@@ -1946,6 +2058,27 @@ impl TuiEditorState {
             "file.save_all" | "file.revert" | "editor.close_all_tabs" | "file.copy_path" => {
                 self.status_message = format!("Requested {cmd_id}.");
             }
+            "editor.delete_word_left" => {
+                let _ = self.delete_word(false, false)?;
+            }
+            "editor.delete_word_right" => {
+                let _ = self.delete_word(true, false)?;
+            }
+            "editor.delete_subword_left" => {
+                let _ = self.delete_word(false, true)?;
+            }
+            "editor.delete_subword_right" => {
+                let _ = self.delete_word(true, true)?;
+            }
+            "editor.use_selection_for_find" | "editor.quick_find" => {
+                let _ = self.use_selection_for_find();
+            }
+            "editor.use_selection_for_replace" => {
+                let _ = self.use_selection_for_replace()?;
+            }
+            "editor.select_all_bookmarks" => {
+                let _ = self.select_all_bookmarks();
+            }
             _ => return Ok(None),
         }
         Ok(Some(cmd_id))
@@ -2637,6 +2770,33 @@ ensure_newline_at_eof_on_save = true
         assert!(ed.expand_selection_to_indentation());
         assert_eq!(ed.scroll_lines(2), 2);
         assert_eq!(ed.center_view_on_cursor(2), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5p_delete_word_slurp_and_select_bookmarks() -> Result<(), TuiError> {
+        let mut ed =
+            TuiEditorState::open_text("main.rs", "alpha beta gamma\nHTTPServer_fooBar\nneedle\n");
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(10)));
+        assert!(ed.delete_word(false, false)?);
+        assert!(ed.text().starts_with("alpha  gamma\n"));
+        assert!(ed.delete_word(true, false)?);
+        assert!(ed.text().starts_with("alpha \n"));
+
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(17)));
+        assert!(ed.delete_word(false, true)?);
+        assert!(ed.text().contains("HTTP_fooBar"));
+        assert!(ed.delete_word(true, true)?);
+        assert!(ed.text().contains("HTTPBar"));
+
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(18)));
+        assert_eq!(ed.use_selection_for_find().as_deref(), Some("needle"));
+        assert_eq!(ed.use_selection_for_replace()?.as_deref(), Some("needle"));
+
+        assert!(ed.toggle_bookmark(0));
+        assert!(ed.toggle_bookmark(2));
+        assert_eq!(ed.select_all_bookmarks(), 2);
+        assert_eq!(ed.column_box_select(0, 1, 0, 4)?, 2);
         Ok(())
     }
 }

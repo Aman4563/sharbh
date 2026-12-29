@@ -1166,6 +1166,38 @@ impl SharbhDesktopView {
                 let _ = self.scroll_editor_lines(1);
                 Ok(true)
             }
+            "editor.delete_word_left" => {
+                let _ = self.delete_word(false, false)?;
+                Ok(true)
+            }
+            "editor.delete_word_right" => {
+                let _ = self.delete_word(true, false)?;
+                Ok(true)
+            }
+            "editor.delete_subword_left" => {
+                let _ = self.delete_word(false, true)?;
+                Ok(true)
+            }
+            "editor.delete_subword_right" => {
+                let _ = self.delete_word(true, true)?;
+                Ok(true)
+            }
+            "editor.use_selection_for_find" => {
+                let _ = self.use_selection_for_find()?;
+                Ok(true)
+            }
+            "editor.use_selection_for_replace" => {
+                let _ = self.use_selection_for_replace()?;
+                Ok(true)
+            }
+            "editor.quick_find" => {
+                let _ = self.quick_find_under_cursor()?;
+                Ok(true)
+            }
+            "editor.select_all_bookmarks" => {
+                let _ = self.select_all_bookmarks()?;
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -3396,5 +3428,104 @@ impl SharbhDesktopView {
             .scroll_to_item(line, gpui::ScrollStrategy::Top);
         self.status_message = format!("Scrolled to line {}.", line + 1);
         line
+    }
+
+    /// Deletes one word or subword left/right at each caret (or deletes non-empty selections).
+    pub fn delete_word(&mut self, forward: bool, subword: bool) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.delete_word(forward, subword, kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        let kind = if subword { "subword" } else { "word" };
+        let dir = if forward { "right" } else { "left" };
+        self.status_message = format!("Deleted {kind} {dir}.");
+        Ok(changed)
+    }
+
+    /// Copies the primary selection or word under caret into `editor_find_buf` without stealing focus.
+    pub fn use_selection_for_find(&mut self) -> Result<Option<String>, SurfaceError> {
+        let Some(target) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .and_then(crate::workspace::EditorDocument::extract_find_target)
+        else {
+            self.status_message = "No word or selection to use for find.".to_owned();
+            return Ok(None);
+        };
+        self.editor_find_buf = target.clone();
+        let hits = self.search_active_document(&target);
+        self.status_message = format!("Find target '{target}': {hits} match(es).");
+        Ok(Some(target))
+    }
+
+    /// Copies the primary selection or word under caret into `editor_replace_buf` (secret-checked).
+    pub fn use_selection_for_replace(&mut self) -> Result<Option<String>, SurfaceError> {
+        let Some(target) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .and_then(crate::workspace::EditorDocument::extract_find_target)
+        else {
+            self.status_message = "No word or selection to use for replace.".to_owned();
+            return Ok(None);
+        };
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, target.as_bytes())
+        {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        self.editor_replace_buf = target.clone();
+        self.status_message = format!("Replace target set to '{target}'.");
+        Ok(Some(target))
+    }
+
+    /// Sets find target from selection/word under cursor and jumps to the next match.
+    pub fn quick_find_under_cursor(&mut self) -> Result<Option<usize>, SurfaceError> {
+        if self.use_selection_for_find()?.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(self.find_next_in_active_doc()?))
+    }
+
+    /// Turns all bookmarks in the active document into multi-cursor carets (`Alt+F2`).
+    pub fn select_all_bookmarks(&mut self) -> Result<usize, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(0);
+        };
+        let count = doc.select_all_bookmarks();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if count == 0 {
+            "No bookmarks in active document.".to_owned()
+        } else {
+            format!("Selected {count} bookmark cursor(s).")
+        };
+        Ok(count)
+    }
+
+    /// Creates rectangular column-box multi-cursor selections across lines and columns.
+    pub fn column_box_select(
+        &mut self,
+        start_line: u64,
+        end_line: u64,
+        start_col: usize,
+        end_col: usize,
+    ) -> Result<usize, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(0);
+        };
+        let count = doc.column_box_select(start_line, end_line, start_col, end_col)?;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Column box selected {count} line(s).");
+        Ok(count)
     }
 }
