@@ -446,39 +446,49 @@ pub fn enforce_roam_plugin_dependencies(plugins: &mut [RoamPluginRowDto]) {
         }
     }
 
-    // Detect cycles among currently Active plugins using DFS coloring.
+    // Detect cycles among currently Active plugins using explicit DFS path coloring
+    // so only true cycle members get cycle attribution and non-cycle dependents fall
+    // through to the fixed-point pass with order-independent reasons.
     fn dfs_cycle(
         idx: usize,
         plugins: &[RoamPluginRowDto],
         active_by_name: &BTreeMap<String, Vec<usize>>,
-        visiting: &mut BTreeSet<usize>,
+        stack: &mut Vec<usize>,
+        on_stack: &mut BTreeSet<usize>,
         visited: &mut BTreeSet<usize>,
         cycled: &mut BTreeMap<usize, String>,
     ) {
         if visited.contains(&idx) || plugins[idx].verdict != RoamPluginVerdict::Active {
             return;
         }
-        visiting.insert(idx);
+        stack.push(idx);
+        on_stack.insert(idx);
         for dep in &plugins[idx].requires {
             if let Some(targets) = active_by_name.get(dep) {
                 for &t in targets {
-                    if visiting.contains(&t) {
-                        cycled.entry(idx).or_insert_with(|| dep.clone());
-                        cycled.entry(t).or_insert_with(|| plugins[idx].name.clone());
-                    } else if !visited.contains(&t) {
-                        dfs_cycle(t, plugins, active_by_name, visiting, visited, cycled);
-                        if cycled.contains_key(&t) && visiting.contains(&idx) {
-                            cycled.entry(idx).or_insert_with(|| dep.clone());
+                    if on_stack.contains(&t) {
+                        if let Some(pos) = stack.iter().position(|&n| n == t) {
+                            let cycle_nodes = &stack[pos..];
+                            for (i, &node) in cycle_nodes.iter().enumerate() {
+                                let next = cycle_nodes[(i + 1) % cycle_nodes.len()];
+                                cycled
+                                    .entry(node)
+                                    .or_insert_with(|| plugins[next].name.clone());
+                            }
                         }
+                    } else if !visited.contains(&t) {
+                        dfs_cycle(t, plugins, active_by_name, stack, on_stack, visited, cycled);
                     }
                 }
             }
         }
-        visiting.remove(&idx);
+        let _ = stack.pop();
+        on_stack.remove(&idx);
         visited.insert(idx);
     }
 
-    let mut visiting = BTreeSet::new();
+    let mut stack = Vec::new();
+    let mut on_stack = BTreeSet::new();
     let mut visited = BTreeSet::new();
     let mut cycled = BTreeMap::new();
     for idx in 0..plugins.len() {
@@ -487,7 +497,8 @@ pub fn enforce_roam_plugin_dependencies(plugins: &mut [RoamPluginRowDto]) {
                 idx,
                 plugins,
                 &active_by_name,
-                &mut visiting,
+                &mut stack,
+                &mut on_stack,
                 &mut visited,
                 &mut cycled,
             );
@@ -742,6 +753,60 @@ mod roam_policy_tests {
                 assert!(msg.contains("itself"), "got: {msg}");
             }
             other => panic!("expected InvalidInput, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn enforce_plugin_dependencies_attributes_only_cycle_members_regardless_of_order() {
+        let row = |name: &str, requires: &[&str]| RoamPluginRowDto {
+            name: name.to_owned(),
+            title: name.to_owned(),
+            description: "test".to_owned(),
+            version: Some("1.0.0".to_owned()),
+            source: RoamPluginSourceKind::InstanceFolder,
+            path: format!("inst/{name}"),
+            required: false,
+            enabled: true,
+            verdict: RoamPluginVerdict::Active,
+            requires: requires.iter().map(|s| (*s).to_owned()).collect(),
+            warnings: Vec::new(),
+            reason: None,
+        };
+        for mut list in [
+            vec![
+                row("dep.lead", &["cyc.a"]),
+                row("cyc.a", &["cyc.b"]),
+                row("cyc.b", &["cyc.a"]),
+            ],
+            vec![
+                row("cyc.a", &["cyc.b"]),
+                row("cyc.b", &["cyc.a"]),
+                row("dep.lead", &["cyc.a"]),
+            ],
+        ] {
+            enforce_roam_plugin_dependencies(&mut list);
+            let by_name: BTreeMap<&str, &RoamPluginRowDto> =
+                list.iter().map(|p| (p.name.as_str(), p)).collect();
+            for name in ["cyc.a", "cyc.b"] {
+                let p = by_name[name];
+                assert_eq!(p.verdict, RoamPluginVerdict::Refused);
+                assert!(
+                    p.reason.as_deref().unwrap_or("").contains("cycle"),
+                    "expected cycle reason for {name}, got {:?}",
+                    p.reason
+                );
+            }
+            let dep = by_name["dep.lead"];
+            assert_eq!(dep.verdict, RoamPluginVerdict::Refused);
+            let reason = dep.reason.as_deref().unwrap_or("");
+            assert!(
+                reason.contains("missing or inactive dependency 'cyc.a'"),
+                "expected dependency reason for dep.lead, got {reason:?}"
+            );
+            assert!(
+                !reason.contains("cycle"),
+                "non-cycle dependent must not carry cycle reason: {reason:?}"
+            );
         }
     }
 }

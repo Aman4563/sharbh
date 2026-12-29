@@ -610,6 +610,22 @@ mod unix_roam_web_e2e {
             "onboarding reset should clear done flags"
         );
 
+        // 6b. Fail-closed 400 validation on invalid Roam form values.
+        for (path, body) in [
+            ("/invites/create", "scope_place_id=global&role=admin"),
+            ("/roam/onboarding/step", "step=12"),
+            ("/things/create", "title=Bad&place_id=global&kind=bogus"),
+            ("/canvas/op", "action=bogus&text=hi"),
+            ("/roles/set", "place_id=global&principal_id=u1&role=bogus"),
+        ] {
+            let bad = call(&server, addr, "POST", path, &form_hdr, body);
+            assert_eq!(
+                bad.status, 400,
+                "expected 400 for {path} ({body}): {} {}",
+                bad.head, bad.body
+            );
+        }
+
         // 7. Required plugin toggle refuses; optional toggle + apply returns 303 /roam/plugins.
         let req_off = call(
             &server,

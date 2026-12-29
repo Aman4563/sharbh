@@ -195,22 +195,35 @@ impl RoamDesktopState {
         }
     }
 
-    /// Creates a scoped invite unless running in read-only `kiosk_tv` mode or requesting `Admin`.
+    /// Creates a scoped invite unless running in read-only `kiosk_tv` mode or requesting `Admin`/`None`.
     pub fn create_invite(&mut self, invite: RoamInviteDto) -> Result<(), String> {
         if self.kiosk_tv {
             return Err("TV kiosk mode is strictly read-only.".to_owned());
         }
+        if invite.scope_place_id.trim().is_empty() {
+            return Err("Invite scope_place_id must not be empty.".to_owned());
+        }
+        if invite.slug.trim().is_empty() {
+            return Err("Invite slug must not be empty.".to_owned());
+        }
         if invite.role == RoamRole::Admin {
             return Err("Invite links cannot grant Admin directly.".to_owned());
+        }
+        if invite.role == RoamRole::None {
+            return Err("Invite links must grant a non-None role.".to_owned());
         }
         self.workspace.invites.push(invite);
         Ok(())
     }
 
-    /// Resolves an Inbox item unless running in read-only `kiosk_tv` mode.
+    /// Resolves a pending Inbox item unless running in read-only `kiosk_tv` mode.
     pub fn resolve_inbox_item(&mut self, request_id: &str, status: &str) -> Result<(), String> {
         if self.kiosk_tv {
             return Err("TV kiosk mode is strictly read-only.".to_owned());
+        }
+        let next_status = status.trim();
+        if next_status.is_empty() {
+            return Err("Inbox resolution status must not be empty.".to_owned());
         }
         if let Some(item) = self
             .workspace
@@ -218,21 +231,46 @@ impl RoamDesktopState {
             .iter_mut()
             .find(|i: &&mut RoamInboxItemDto| i.request_id == request_id)
         {
-            item.status = status.to_owned();
+            if item.status != "pending" {
+                return Err(format!(
+                    "Inbox request '{request_id}' is already resolved ({}).",
+                    item.status
+                ));
+            }
+            item.status = next_status.to_owned();
             Ok(())
         } else {
             Err(format!("Unknown inbox request: {request_id}"))
         }
     }
 
-    /// Toggles an optional Roam plugin. Refuses read-only `kiosk_tv` mode and required built-ins.
+    /// Toggles an optional Roam plugin. Refuses read-only `kiosk_tv` mode, refused/shadowed rows, and required built-ins.
     pub fn toggle_plugin(&mut self, name: &str, enabled: bool) -> Result<(), String> {
         if self.kiosk_tv {
             return Err("TV kiosk mode is strictly read-only.".to_owned());
         }
-        let Some(row) = self.plugins.iter_mut().find(|p| p.name == name) else {
-            return Err(format!("Unknown Roam plugin: {name}"));
-        };
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Plugin name must not be empty.".to_owned());
+        }
+        let idx = self
+            .plugins
+            .iter()
+            .position(|p| p.name == name && p.verdict != RoamPluginVerdict::Shadowed)
+            .or_else(|| self.plugins.iter().position(|p| p.name == name))
+            .ok_or_else(|| format!("Unknown Roam plugin: {name}"))?;
+        let row = &mut self.plugins[idx];
+        if matches!(
+            row.verdict,
+            RoamPluginVerdict::Refused
+                | RoamPluginVerdict::RefusedStillRunning
+                | RoamPluginVerdict::Shadowed
+        ) {
+            return Err(format!(
+                "Roam plugin '{name}' cannot be toggled while {:?}.",
+                row.verdict
+            ));
+        }
         if !enabled && row.required {
             return Err(format!("Required Roam plugin '{name}' cannot turn off."));
         }
@@ -367,5 +405,93 @@ mod roam_ui_tests {
         );
         st.kiosk_tv = true;
         assert!(st.toggle_plugin("srx.canvas", true).is_err());
+    }
+
+    #[test]
+    fn desktop_state_rejects_bad_invites_double_resolve_and_refused_or_shadowed_toggles() {
+        let mut st = RoamDesktopState::default();
+        let bad_invites = [
+            RoamInviteDto {
+                invite_id: "inv-none".to_owned(),
+                slug: "ok".to_owned(),
+                scope_place_id: "global".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::None,
+                max_uses: 1,
+                used_count: 0,
+                expires_ns: 10,
+                revoked_ns: None,
+            },
+            RoamInviteDto {
+                invite_id: "inv-place".to_owned(),
+                slug: "ok".to_owned(),
+                scope_place_id: "  ".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::Viewer,
+                max_uses: 1,
+                used_count: 0,
+                expires_ns: 10,
+                revoked_ns: None,
+            },
+            RoamInviteDto {
+                invite_id: "inv-slug".to_owned(),
+                slug: "  ".to_owned(),
+                scope_place_id: "global".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::Viewer,
+                max_uses: 1,
+                used_count: 0,
+                expires_ns: 10,
+                revoked_ns: None,
+            },
+        ];
+        for inv in bad_invites {
+            assert!(st.create_invite(inv).is_err());
+        }
+
+        st.workspace.inbox.push(RoamInboxItemDto {
+            request_id: "req-once".to_owned(),
+            place_id: "global".to_owned(),
+            session_id: "s-1".to_owned(),
+            kind: RoamRequestKind::Question,
+            title: "Once?".to_owned(),
+            detail_json: "{}".to_owned(),
+            status: "pending".to_owned(),
+            created_ns: 1,
+            resolved_ns: None,
+        });
+        assert!(st.resolve_inbox_item("req-once", "  ").is_err());
+        assert!(st.resolve_inbox_item("req-once", " submitted ").is_ok());
+        assert_eq!(st.workspace.inbox[0].status, "submitted");
+        assert!(st.resolve_inbox_item("req-once", "declined").is_err());
+
+        let mk_plugin = |name: &str, verdict: RoamPluginVerdict| RoamPluginRowDto {
+            name: name.to_owned(),
+            title: name.to_owned(),
+            description: "demo".to_owned(),
+            version: Some("1.0.0".to_owned()),
+            source: RoamPluginSourceKind::InstanceFolder,
+            path: format!("inst/{name}"),
+            required: false,
+            enabled: verdict == RoamPluginVerdict::Active,
+            verdict,
+            requires: Vec::new(),
+            warnings: Vec::new(),
+            reason: None,
+        };
+        st.plugins = vec![
+            mk_plugin("acme.refused", RoamPluginVerdict::Refused),
+            mk_plugin("acme.running", RoamPluginVerdict::RefusedStillRunning),
+            mk_plugin("acme.only-shadow", RoamPluginVerdict::Shadowed),
+            mk_plugin("acme.dup", RoamPluginVerdict::Shadowed),
+            mk_plugin("acme.dup", RoamPluginVerdict::Active),
+        ];
+        assert!(st.toggle_plugin("  ", false).is_err());
+        assert!(st.toggle_plugin("acme.refused", true).is_err());
+        assert!(st.toggle_plugin("acme.running", false).is_err());
+        assert!(st.toggle_plugin("acme.only-shadow", true).is_err());
+        assert!(st.toggle_plugin(" acme.dup ", false).is_ok());
+        assert_eq!(st.plugins[3].verdict, RoamPluginVerdict::Shadowed);
+        assert_eq!(st.plugins[4].verdict, RoamPluginVerdict::Off);
     }
 }
