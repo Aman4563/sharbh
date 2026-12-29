@@ -1,7 +1,7 @@
 //! Deterministic RGBA8 pixel comparison and 24-theme swatch sheets (`VER-SURF-66`).
 
 use crate::protocol::DriveError;
-use srx_icons::theme::{THEME_COUNT, ThemeId, ThemeSpec};
+use srx_icons::theme::{Rgba8, THEME_COUNT, ThemeId, ThemeSpec, spec_for};
 use srx_ui::RgbaFrame;
 
 /// All 24 built-in schema v2 themes (`48` base + CVD states) audited by `srx-drive` (`VER-SURF-66`).
@@ -307,5 +307,162 @@ pub fn render_swatch_sheet(spec: &ThemeSpec) -> RgbaImage {
         width,
         height,
         pixels,
+    }
+}
+
+/// The four canonical workbench themes audited in the `2×2` contact sheet.
+pub const WORKBENCH_CONTACT_SHEET_THEMES: [ThemeId; 4] = [
+    ThemeId::SharbhDark,
+    ThemeId::SharbhLight,
+    ThemeId::ShunyaDark,
+    ThemeId::HcDark,
+];
+
+/// Per-theme contrast and OLED floor audit result inside [`WorkbenchContactSheetReport`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkbenchThemeAudit {
+    pub theme: ThemeId,
+    pub fg_on_canvas_contrast: f64,
+    pub bg_canvas_rgb: [u8; 3],
+    pub min_contrast_passed: bool,
+    pub oled_black_floor_ok: bool,
+}
+
+/// Composite `2×2` contact sheet and audit report across the four workbench themes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkbenchContactSheetReport {
+    pub cvd_safe: bool,
+    pub sheet: RgbaImage,
+    pub blake3_hex: String,
+    pub themes: Vec<WorkbenchThemeAudit>,
+    pub pairwise_distinct: bool,
+    pub chrome_1x_height_px: f32,
+    pub chrome_2x_height_px: f32,
+    pub passed: bool,
+}
+
+fn srgb_channel_linear(ch: u8) -> f64 {
+    let c = (ch as f64) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn relative_luminance(color: Rgba8) -> f64 {
+    0.2126 * srgb_channel_linear(color.r)
+        + 0.7152 * srgb_channel_linear(color.g)
+        + 0.0722 * srgb_channel_linear(color.b)
+}
+
+fn wcag_contrast_ratio(fg: Rgba8, bg: Rgba8) -> f64 {
+    let l1 = relative_luminance(fg);
+    let l2 = relative_luminance(bg);
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// Renders a deterministic `2×2` contact sheet across [`WORKBENCH_CONTACT_SHEET_THEMES`]
+/// and audits WCAG contrast, OLED black floor, pairwise distinctness, and `1x`/`2x` chrome scale.
+pub fn render_workbench_contact_sheet(cvd_safe: bool) -> WorkbenchContactSheetReport {
+    let mut tiles = Vec::with_capacity(WORKBENCH_CONTACT_SHEET_THEMES.len());
+    let mut themes = Vec::with_capacity(WORKBENCH_CONTACT_SHEET_THEMES.len());
+
+    for theme in WORKBENCH_CONTACT_SHEET_THEMES {
+        let spec = spec_for(theme, cvd_safe);
+        let chrome = spec.chrome();
+        let contrast = wcag_contrast_ratio(chrome.fg_primary, chrome.bg_canvas);
+        let bg_rgb = [chrome.bg_canvas.r, chrome.bg_canvas.g, chrome.bg_canvas.b];
+        let min_req = if theme == ThemeId::HcDark { 7.0 } else { 4.5 };
+        let oled_ok = theme != ThemeId::ShunyaDark || bg_rgb == [0, 0, 0];
+        themes.push(WorkbenchThemeAudit {
+            theme,
+            fg_on_canvas_contrast: contrast,
+            bg_canvas_rgb: bg_rgb,
+            min_contrast_passed: contrast >= min_req,
+            oled_black_floor_ok: oled_ok,
+        });
+        tiles.push(render_swatch_sheet(spec));
+    }
+
+    let mut pairwise_distinct = true;
+    for i in 0..tiles.len() {
+        for j in (i + 1)..tiles.len() {
+            let distinct = diff_images(&tiles[i], &tiles[j], PixelDiffConfig::default())
+                .is_ok_and(|r| r.changed_pixels > 0);
+            if !distinct {
+                pairwise_distinct = false;
+            }
+        }
+    }
+
+    let tile_w = tiles[0].width;
+    let tile_h = tiles[0].height;
+    let out_w = tile_w.saturating_mul(2);
+    let out_h = tile_h.saturating_mul(2);
+    let mut pixels = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
+
+    for (slot, tile) in tiles.iter().enumerate() {
+        let col = (slot % 2) as u32;
+        let row = (slot / 2) as u32;
+        let dst_x0 = col.saturating_mul(tile_w) as usize;
+        let dst_y0 = row.saturating_mul(tile_h) as usize;
+        for y in 0..(tile_h as usize) {
+            let src_start = y * (tile_w as usize) * 4;
+            let src_end = src_start + (tile_w as usize) * 4;
+            let dst_start = ((dst_y0 + y) * (out_w as usize) + dst_x0) * 4;
+            let dst_end = dst_start + (tile_w as usize) * 4;
+            if let (Some(src), Some(dst)) = (
+                tile.pixels.get(src_start..src_end),
+                pixels.get_mut(dst_start..dst_end),
+            ) {
+                dst.copy_from_slice(src);
+            }
+        }
+    }
+
+    let blake3_hex = blake3::hash(&pixels).to_hex().to_string();
+    let sheet = RgbaImage {
+        width: out_w,
+        height: out_h,
+        pixels,
+    };
+
+    let base_input = srx_kit::ChromeLayoutInput {
+        viewport_width_px: 1360.0,
+        rail_width_px: 248.0,
+        fixed_right_chrome_px: srx_kit::APPROVAL_BEACON_SLOT_PX + 420.0,
+        dynamic_type_scale: 1.0,
+        is_macos: true,
+        is_fullscreen: false,
+        main_stage_is_split: false,
+        tab_count: 3,
+        orientation: srx_kit::TabStripOrientation::Horizontal,
+        visibility: srx_kit::TabStripVisibility::Pinned,
+    };
+    let chrome_1x_height_px = srx_kit::ChromeLayoutSolver::solve(base_input).top_bar_height_px;
+    let chrome_2x_height_px = srx_kit::ChromeLayoutSolver::solve(srx_kit::ChromeLayoutInput {
+        dynamic_type_scale: 2.0,
+        ..base_input
+    })
+    .top_bar_height_px;
+
+    let passed = pairwise_distinct
+        && themes
+            .iter()
+            .all(|t| t.min_contrast_passed && t.oled_black_floor_ok)
+        && (chrome_1x_height_px - 40.0).abs() < 0.5
+        && (chrome_2x_height_px - 80.0).abs() < 0.5;
+
+    WorkbenchContactSheetReport {
+        cvd_safe,
+        sheet,
+        blake3_hex,
+        themes,
+        pairwise_distinct,
+        chrome_1x_height_px,
+        chrome_2x_height_px,
+        passed,
     }
 }

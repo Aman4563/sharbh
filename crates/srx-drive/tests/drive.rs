@@ -1878,3 +1878,49 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
         );
     }
 }
+
+#[test]
+fn workbench_four_theme_contact_sheet_contrast_and_cvd_audit() {
+    use srx_drive::{
+        SWATCH_CELL_WIDTH, SWATCH_SHEET_HEIGHT, WORKBENCH_CONTACT_SHEET_THEMES,
+        render_workbench_contact_sheet,
+    };
+
+    let base = render_workbench_contact_sheet(false);
+    let base_repeat = render_workbench_contact_sheet(false);
+    let cvd = render_workbench_contact_sheet(true);
+
+    assert!(base.passed, "base contact sheet failed: {:?}", base.themes);
+    assert!(cvd.passed, "cvd contact sheet failed: {:?}", cvd.themes);
+    assert!(base.pairwise_distinct);
+    assert!(cvd.pairwise_distinct);
+    assert_eq!(base.themes.len(), WORKBENCH_CONTACT_SHEET_THEMES.len());
+    assert_eq!(base.blake3_hex, base_repeat.blake3_hex);
+    assert_ne!(base.blake3_hex, cvd.blake3_hex);
+
+    assert_eq!(base.sheet.width, 2 * 7 * SWATCH_CELL_WIDTH);
+    assert_eq!(base.sheet.height, 2 * SWATCH_SHEET_HEIGHT);
+    assert_eq!(
+        base.sheet.pixels.len(),
+        (base.sheet.width as usize) * (base.sheet.height as usize) * 4
+    );
+
+    let shunya = base
+        .themes
+        .iter()
+        .find(|t| t.theme == ThemeId::ShunyaDark)
+        .unwrap_or_else(|| panic!("missing ShunyaDark"));
+    assert_eq!(shunya.bg_canvas_rgb, [0, 0, 0]);
+    assert!(shunya.oled_black_floor_ok);
+
+    let hc = base
+        .themes
+        .iter()
+        .find(|t| t.theme == ThemeId::HcDark)
+        .unwrap_or_else(|| panic!("missing HcDark"));
+    assert!(
+        hc.fg_on_canvas_contrast >= 7.0,
+        "expected HcDark contrast >= 7.0, got {}",
+        hc.fg_on_canvas_contrast
+    );
+}

@@ -24,7 +24,8 @@ pub use gates::{
 pub use pixeldiff::{
     ALL_THEME_IDS, DiffBoundingBox, MAX_DIFF_IMAGE_BYTES, MAX_DIFF_IMAGE_DIM, PixelDiffConfig,
     PixelDiffReport, PixelDiffVisual, RgbaImage, SWATCH_CELL_WIDTH, SWATCH_SHEET_HEIGHT,
-    diff_images, diff_images_visual, render_swatch_sheet,
+    WORKBENCH_CONTACT_SHEET_THEMES, WorkbenchContactSheetReport, WorkbenchThemeAudit, diff_images,
+    diff_images_visual, render_swatch_sheet, render_workbench_contact_sheet,
 };
 pub use protocol::{
     BenchReport, DRIVE_OPCODE_MAX, DRIVE_OPCODE_MIN, DriveError, DriveOpcode, DriveRequest,
