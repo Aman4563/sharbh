@@ -11681,7 +11681,10 @@ fn dispatch(
                             );
                             (
                                 "alert-ok",
-                                format!("Enrolled device '{}'.", resp.device.device_label),
+                                sanitize_web_error_message(&format!(
+                                    "Enrolled device '{}'.",
+                                    resp.device.device_label
+                                )),
                             )
                         }
                         Err(e) => {
@@ -11785,9 +11788,14 @@ fn dispatch(
                                 "form",
                                 "OK",
                             );
-                            let short =
-                                &resp.revoked_node_id_hex[..resp.revoked_node_id_hex.len().min(12)];
-                            ("alert-ok", format!("Revoked identity device {short}."))
+                            let short: String =
+                                resp.revoked_node_id_hex.chars().take(12).collect();
+                            (
+                                "alert-ok",
+                                sanitize_web_error_message(&format!(
+                                    "Revoked identity device {short}."
+                                )),
+                            )
                         }
                         Err(e) => {
                             record_audit(
@@ -11893,13 +11901,13 @@ fn dispatch(
                                 "form",
                                 "OK",
                             );
-                            let short = &resp.tv_node_id_hex[..resp.tv_node_id_hex.len().min(12)];
+                            let short: String = resp.tv_node_id_hex.chars().take(12).collect();
                             (
                                 "alert-ok",
-                                format!(
+                                sanitize_web_error_message(&format!(
                                     "Linked read-only TV {short} (vault_mask={}).",
                                     resp.vault_mask
-                                ),
+                                )),
                             )
                         }
                         Err(e) => {
@@ -12003,14 +12011,14 @@ fn dispatch(
                                 "form",
                                 "OK",
                             );
-                            let short =
-                                &resp.attestation_id_hex[..resp.attestation_id_hex.len().min(12)];
+                            let short: String =
+                                resp.attestation_id_hex.chars().take(12).collect();
                             (
                                 "alert-ok",
-                                format!(
+                                sanitize_web_error_message(&format!(
                                     "Revoked federation binding {short} (revoked={}).",
                                     resp.revoked
-                                ),
+                                )),
                             )
                         }
                         Err(e) => {
@@ -16687,6 +16695,19 @@ fn dispatch(
                     if body.jwks_json.trim().is_empty() || body.jwks_json.len() > 65_536 {
                         return Err(WebError::BadRequest(
                             "jwks_json must be 1..=65536 non-whitespace bytes.".to_owned(),
+                        ));
+                    }
+                    if body.jwt.chars().any(srx_proto::is_invisible_or_control) {
+                        return Err(WebError::BadRequest(
+                            "jwt contains disallowed control or bidi characters.".to_owned(),
+                        ));
+                    }
+                    if body.jwks_json.chars().any(|c| {
+                        (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                            || srx_proto::is_invisible_format(c)
+                    }) {
+                        return Err(WebError::BadRequest(
+                            "jwks_json contains disallowed control or bidi characters.".to_owned(),
                         ));
                     }
                     if contains_sensitive_identity_marker(&body.jwt)

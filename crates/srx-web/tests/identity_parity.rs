@@ -458,6 +458,50 @@ fn identity_web_redacts_recovery_kit_errors_and_validates_federation_blobs()
             .to_string(),
             Some("srx-rk1-"),
         ),
+        (
+            serde_json::json!({
+                "jwt": "a.b\u{200B}.c",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b\n.c",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{\"k\":\"bad\u{202E}bidi\"}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{\"k\":\"bad\u{0000}nul\"}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
     ] {
         let (s, body) = call_once(
             &srv,

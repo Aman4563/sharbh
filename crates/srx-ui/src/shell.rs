@@ -2316,6 +2316,19 @@ fn validate_desktop_identity_action(action: &DesktopLiveAction) -> Result<(), Su
                     "jwks_json must be 1..=65536 non-whitespace bytes.".to_owned(),
                 ));
             }
+            if req.jwt.chars().any(srx_proto::is_invisible_or_control) {
+                return Err(SurfaceError::Platform(
+                    "jwt contains disallowed control or bidi characters.".to_owned(),
+                ));
+            }
+            if req.jwks_json.chars().any(|c| {
+                (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                    || srx_proto::is_invisible_format(c)
+            }) {
+                return Err(SurfaceError::Platform(
+                    "jwks_json contains disallowed control or bidi characters.".to_owned(),
+                ));
+            }
             if contains_sensitive_identity_marker(&req.jwt)
                 || contains_sensitive_identity_marker(&req.jwks_json)
             {
@@ -2557,6 +2570,42 @@ mod mesh_tests {
             DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
                 jwt: "a.b.c".to_owned(),
                 jwks_json: "{\"k\":\"srx-pqc-sk1:deadbeef\"}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b\u{200B}.c".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b\n.c".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{\"k\":\"bad\u{202E}bidi\"}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{\"k\":\"bad\u{0000}nul\"}".to_owned(),
                 expected_issuer: "https://idp.example.com".to_owned(),
                 expected_audience: "sharbh".to_owned(),
                 expected_did_web: None,
