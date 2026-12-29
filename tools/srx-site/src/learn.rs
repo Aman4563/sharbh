@@ -435,7 +435,7 @@ pub fn render_games_arcade(
     let base = games_base.trim_end_matches('/');
     format!(
         "<p class=\"breadcrumb\">{breadcrumb_prefix}Games</p>\n\
-<div class=\"eyebrow\">{} SHARBH TRIKA ARCADE &middot; SCOPED WEBGL2 + PURE-CSS FALLBACK</div>\n\
+<div class=\"eyebrow\">{} TANTRH ARCADE &middot; SCOPED WEBGL2 + PURE-CSS FALLBACK</div>\n\
 <h1>Interactive Sharbh Simulators</h1>\n\
 <p class=\"lead\">Operate a live Cedar Firewall Console, 6-stage Token Compressor, 3-axis Trishula Control Deck, CAS <code>/undo</code> Time-Machine, Swarm Refinery, and Voice Guard across <strong>{total_rounds} rounds</strong>. M20 WebGL2 arcades add a 3D runway, lane portals, focus ring, clutch parry, shader dither, and instant <code>R</code> restart.</p>\n{}\
 <section class=\"trinity-arcades\">\n\
@@ -857,7 +857,7 @@ pub fn render_play_hub(
         href("/learn/play/climb/"),
         icon("arrow-right"),
     );
-    let trika_td_triad = format!(
+    let tantrh_td_triad = format!(
         "<section class=\"card\" aria-label=\"Vyuha 3D Tower Defense Quartet\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
 <h2>Vyuha 3D Tower Defense Quartet</h2>\n\
@@ -1068,7 +1068,7 @@ pub fn render_play_hub(
         icon("arrow-right"),
     );
     format!(
-        "{}{studio_callout}{flagship_callout}{trika_td_triad}",
+        "{}{studio_callout}{flagship_callout}{tantrh_td_triad}",
         render_games_arcade(scenarios, href, games_base, &prefix)
     )
 }
@@ -1844,8 +1844,8 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
         )
     };
     let tier_label = match slug {
-        "bastion" => "TRIKA TD TRIAD",
-        "pinball" => "TRIKA PINBALL TRIAD",
+        "bastion" => "TANTRH TD TRIAD",
+        "pinball" => "TANTRH PINBALL TRIAD",
         _ => "3D LAB",
     };
     format!(

@@ -851,7 +851,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "Access-Gated",
         "https://prangri.dev/",
         "https://shulni.dev/",
-        "Sharbh Trika",
+        "Tantrh",
         "hero-mark",
         "hero-badge",
         "6</span><span class=\"rail-lbl\">Native Surfaces",
@@ -3046,7 +3046,7 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
         ("showcase", "Guide &middot; Live Showcase", "Live Showcase"),
         (
             "testing",
-            "Guide &middot; Trika TDD",
+            "Guide &middot; Tantrh TDD",
             "Trika TDD, Security Hardening, and Defect-Prevention Architecture",
         ),
     ];
@@ -5574,7 +5574,23 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         ("showcase", &def_showcase),
         ("llms.txt", &def_llms),
     ] {
-        assert!(content.contains("Trika"), "{name} missing Trika branding");
+        assert!(content.contains("Tantrh"), "{name} missing Tantrh branding");
+        if name == "llms.txt" {
+            // Historical ADR titles (e.g. ADR-0028) are ingested verbatim and excluded from renaming.
+            for line in content.lines() {
+                if !line.contains("/docs/adr/") {
+                    assert!(
+                        !line.to_ascii_lowercase().contains("trika"),
+                        "{name} line must not contain stale Trika label: {line}"
+                    );
+                }
+            }
+        } else {
+            assert!(
+                !content.to_ascii_lowercase().contains("trika"),
+                "{name} must not contain stale Trika label"
+            );
+        }
         assert!(
             !content.contains("Sharbh Trinity"),
             "{name} contains stale Sharbh Trinity label"
@@ -5584,7 +5600,7 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         def_play.contains("Tantrh"),
         "play missing Zone-1 Tantrh footer heading"
     );
-    assert!(def_home.contains("Sharbh Trika"));
+    assert!(def_home.contains("Tantrh"));
     assert!(def_home.contains("trinity-lockup-dark.svg"));
     assert!(def_home.contains("trinity-lockup-light.svg"));
     assert!(def_home.contains("/brand/#lockups"));
@@ -5595,9 +5611,9 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         )
         .is_ok()
     );
-    assert!(def_brand.contains("Trika Lockup (Dark)"));
+    assert!(def_brand.contains("Tantrh Lockup (Dark)"));
     assert!(!def_brand.contains("Trinity Lockup"));
-    assert!(def_llms.contains("## Sharbh Trika Websites"));
+    assert!(def_llms.contains("## Tantrh Websites"));
     assert!(def_contain.contains("/showcase/"));
     assert!(def_contain.contains("/learn/play/"));
     assert!(def_contain.contains("srx demo --live --share-url --report"));

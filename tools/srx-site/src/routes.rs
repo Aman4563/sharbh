@@ -1701,7 +1701,7 @@ fn render_sharbh_nx_sections(target: SiteTarget, resolver: &UrlResolver) -> Stri
 
     format!(
         "<div class=\"reveal-card nx-section\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">STANDARDIZED REQUEST LIFECYCLE</div><h2>Trace One Agent Action From Intent to /undo</h2><p class=\"muted\">Shared Trika zero-JavaScript lifecycle stepper across sharbh.dev, prangri.dev, and shulni.dev.</p></div></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">STANDARDIZED REQUEST LIFECYCLE</div><h2>Trace One Agent Action From Intent to /undo</h2><p class=\"muted\">Shared Tantrh zero-JavaScript lifecycle stepper across sharbh.dev, prangri.dev, shulni.dev, and mandrh.dev.</p></div></div>\n\
 {stepper}\n</div>\n\
 <div class=\"reveal-card nx-section\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">HEAD-TO-HEAD COMPARISON</div><h2>Uncontained Baseline vs. Sharbh Containment</h2><p class=\"muted\">Toggle Split, Baseline, or Sharbh Target to compare memory, policy, and runtime posture.</p></div></div>\n\
@@ -2079,7 +2079,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "showcase" => Some("Guide &middot; Live Showcase"),
         "replay" => Some("Guide &middot; Receipt Replay RFC"),
         "demo" => Some("Guide &middot; Demo Funnel RFC"),
-        "testing" => Some("Guide &middot; Trika TDD"),
+        "testing" => Some("Guide &middot; Tantrh TDD"),
         "reliability" => Some("Guide &middot; UI Reliability"),
         "architecture" => Some("Guide &middot; Master Architecture"),
         "rings" => Some("Guide &middot; Five-Layer Rings"),
@@ -2504,7 +2504,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
     }
     if is_pre_ga(data) {
         llms.push_str(
-            "\n## Sharbh Trika Websites\n\
+            "\n## Tantrh Websites\n\
 - [Sharbh (sharbh.dev)](https://sharbh.dev/)\n\
 - [Tantrh Company Hub](https://tantrh.com/llms.txt)\n\
 - [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n\
@@ -2519,7 +2519,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         );
     } else {
         llms.push_str(
-            "\n## Sharbh Trika Websites\n\
+            "\n## Tantrh Websites\n\
 - [Sharbh (sharbh.dev)](https://sharbh.dev/)\n\
 - [Tantrh Company Hub](https://tantrh.com/llms.txt)\n\
 - [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n\
@@ -2836,8 +2836,8 @@ fn build_gh_pages(
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--info\">{}</div><h3>Research ({} Papers)</h3><p>{} domain briefs plus pure-CSS filter and BibTeX export.</p></div><span class=\"card-foot\">Browse Research {}</span></a>\
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--danger\">{}</div><h3>Interactive Games (6)</h3><p>Cedar Gatekeeper, CAS /undo, Token Golf, Trishula Lattice, Swarm, and Voice.</p></div><span class=\"card-foot\">Launch Arcade {}</span></a>\
 </div>\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA ARTWORK</div><h2>Shulni, Sharbh, and Prangri</h2></div><a class=\"btn\" href=\"{}\">Iconography {}</a></div>\n\
-<div class=\"cinema-frame register-b-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Sharbh Trika banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">TANTRH ARTWORK</div><h2>Shulni, Sharbh, and Prangri</h2></div><a class=\"btn\" href=\"{}\">Iconography {}</a></div>\n\
+<div class=\"cinema-frame register-b-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Tantrh banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
 <div class=\"grid grid-4\">\
 <div class=\"gallery-card\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh Hybrid Wave 5 cobra obsidian foundry sculpture\" width=\"1344\" height=\"756\" loading=\"lazy\"><div class=\"gallery-label\"><span>Hybrid Wave 5 + Cobra Foundry</span><a href=\"{}\">foundry-hero.jpg</a></div></div>\
 <div class=\"gallery-card\"><div class=\"register-b-frame\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh flagship hero artwork\" width=\"1344\" height=\"756\" loading=\"lazy\"></div><div class=\"gallery-label\"><span>Sharbh (sr / srx)</span><a href=\"{}\">hero.jpg</a></div></div>\
@@ -3674,10 +3674,10 @@ fn build_website(
 </section>\n\
 <section class=\"home-band\" data-band=\"4\">\n\
 <div class=\"reveal-card\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; 10% SECONDARY SECTION</div><h2>{}</h2><p class=\"muted\">{}</p></div><a class=\"btn\" href=\"{}\">Brand &amp; Tokens {}</a></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">TANTRH &middot; 10% SECONDARY SECTION</div><h2>{}</h2><p class=\"muted\">{}</p></div><a class=\"btn\" href=\"{}\">Brand &amp; Tokens {}</a></div>\n\
 <div class=\"home-brand-showcase reveal-item\">\
 <figure class=\"media-frame\"><a href=\"{brand_href}\"><img src=\"{foundry_url}\" alt=\"Sharbh Hybrid Wave 5 cobra obsidian foundry sculpture\" width=\"1344\" height=\"756\" loading=\"lazy\"></a><figcaption class=\"media-caption\"><span>Foundry Emblem &middot; Hybrid Wave 5 + Cobra</span><a href=\"{brand_href}\">Brand Studio &rarr;</a></figcaption></figure>\
-<figure class=\"media-frame media-frame--lockup\"><a href=\"{lockups_href}\">{trinity_lockup_pair}</a><figcaption class=\"media-caption\"><span>Trika Convergence Lockup &middot; Light / Dark</span><a href=\"{lockups_href}\">Download SVG &rarr;</a></figcaption></figure>\
+<figure class=\"media-frame media-frame--lockup\"><a href=\"{lockups_href}\">{trinity_lockup_pair}</a><figcaption class=\"media-caption\"><span>Tantrh Convergence Lockup &middot; Light / Dark</span><a href=\"{lockups_href}\">Download SVG &rarr;</a></figcaption></figure>\
 </div>\n
 <div class=\"trinity-90-10 reveal-item\">\n{trinity_cards_html}</div>\n\
 </div>\n\
@@ -3770,7 +3770,7 @@ fn build_website(
         trinity_lockup_pair = themed_svg_pair(
             resolver,
             "trinity-lockup",
-            "Sharbh Trika horizontal convergence lockup uniting Shulni, Sharbh, and Prangri",
+            "Tantrh horizontal convergence lockup uniting Shulni, Sharbh, and Prangri",
             960,
             220
         ),
@@ -4748,7 +4748,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
     insert(
         "/labs/",
         "Sharbh Labs (Act-2)",
-        "90/10 Trika posture, permanent Track A Rust boundary, and Wave 0 stop-loss gates.",
+        "90/10 Tantrh posture, permanent Track A Rust boundary, and Wave 0 stop-loss gates.",
         &labs_body,
     );
     insert(
@@ -4762,7 +4762,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
     insert(
         "/brand/",
         "Brand Kit",
-        "Sharbh Precision Foundry tokens, 10-family Trika studio, and visual asset gallery.",
+        "Sharbh Precision Foundry tokens, 10-family Tantrh studio, and visual asset gallery.",
         &brand_body,
     );
 
@@ -5632,7 +5632,7 @@ fn render_search_directory(
         }
         s.push_str("</tbody></table></div>\n</section>\n<!--/email_off-->\n");
     }
-    s.push_str(render_trika_cross_links());
+    s.push_str(render_tantrh_cross_links());
     s
 }
 
@@ -5681,8 +5681,8 @@ fn render_learn_katas(target: SiteTarget, data: &SiteData, resolver: &UrlResolve
     s
 }
 
-fn render_trika_cross_links() -> &'static str {
-    "<section id=\"trika-portals\">\n\
+fn render_tantrh_cross_links() -> &'static str {
+    "<section id=\"tantrh-portals\">\n\
 <h2>Vyuha Reference and Search Portals</h2>\n\
 <ul>\n\
 <li><a href=\"https://shulni.dev/reference/\" rel=\"noopener noreferrer\" target=\"_blank\">Shulni Reference</a> &middot; <a href=\"https://shulni.dev/docs/search/\" rel=\"noopener noreferrer\" target=\"_blank\">Shulni Search</a></li>\n\
@@ -5822,7 +5822,7 @@ fn render_reference_page(
         state_count,
         data.community_themes.len(),
     ));
-    s.push_str(render_trika_cross_links());
+    s.push_str(render_tantrh_cross_links());
     s
 }
 
@@ -6387,7 +6387,7 @@ AVATAR WAVE  MWmw HNhn  0123456789  a e f g k l r y  &lt;-&gt;  ::</pre></div>\n
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Slice</th><th>Unicode Range</th><th>Delivery</th></tr></thead><tbody>\
 <tr><td><code>latin</code></td><td>ASCII, arrows, Box Drawing, Block Elements, coding ligatures</td><td>Content-hashed WOFF 1.0 (<code>immutable</code>)</td></tr>\
 <tr><td><code>scripts</code></td><td>Extended Latin, Sanskrit IAST, Greek, Math, Devanagari</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
-<tr><td><code>symbols</code></td><td>Trika icons (<code>U+E900..=U+E936</code>), Powerline, Nerd Font icons</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
+<tr><td><code>symbols</code></td><td>Tantrh icons (<code>U+E900..=U+E936</code>), Powerline, Nerd Font icons</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
 </tbody></table></div>\n\
 <p class=\"muted\">Zero font binaries are committed to Git. Run <code>cargo xtask font web-subset --out-dir target/web-fonts</code> locally to rebuild all 23 deterministic slices (including interpolated Medium 500 Mono and UI-Sans Latin and Scripts).</p>\n",
     )
@@ -6579,17 +6579,17 @@ fn render_brand_page(
 </tbody></table></div>\n\
 <div class=\"brand-preview-box font-specimen-sans\"><strong>Sharbh Nerd Font — Normal UI Sans</strong><p>Regular, <span class=\"font-w500\">Medium</span>, <strong>Bold</strong>, and <em>Italic</em> proportional text with OpenType <code>GDEF</code> + <code>GPOS</code> (<code>kern</code> + <code>mark</code> + <code>mkmk</code>), Wave 9 Stage 2 semantic Y-only TrueType hinting (<code>gasp = 0x000F</code>, <code>MIAP</code>/<code>MIRP</code>/<code>IP</code>/<code>IUP[0]</code>), <code>1,215</code> / <code>1,234</code> glyphs, and <code>516</code> PUA icons.</p><p><code class=\"font-specimen-mono\">fn main() -&gt; Result&lt;(), Error&gt; {{ a != b &amp;&amp; c &gt;= d }}</code></p><p class=\"muted\">Devanagari <code>GSUB</code> <code>dev2</code>/<code>deva</code> (<code>akhn</code>, <code>rphf</code>, <code>blwf</code>, <code>half</code>, <code>vatu</code>, <code>cjct</code>, <code>pres</code>): शर्भ · धर्म · धर्में · स्वि · अग्नि · प्रत्यङ्गिरा</p></div>\n\
 <h2>Sharbh Clean-Room Apache-2.0 Icon System</h2>\n\
-<p class=\"muted\">First-party clean-room <code>Apache-2.0</code> icon system (<code>734</code> total icons: <code>55</code> Trika <code>U+E900..=U+E936</code>, <code>158</code> ADE UI, <code>100</code> File/Folder, and <code>421</code> Nerd v3 in <code>14.8 KiB</code> zero-dependency <code>0.25 px</code> packed vector IR; zero third-party Lucide assets). Preview locally with <code>cargo xtask icons preview</code>.</p>\n\\
+<p class=\"muted\">First-party clean-room <code>Apache-2.0</code> icon system (<code>734</code> total icons: <code>55</code> Tantrh <code>U+E900..=U+E936</code>, <code>158</code> ADE UI, <code>100</code> File/Folder, and <code>421</code> Nerd v3 in <code>14.8 KiB</code> zero-dependency <code>0.25 px</code> packed vector IR; zero third-party Lucide assets). Preview locally with <code>cargo xtask icons preview</code>.</p>\n\\
 <div class=\"grid-5\">\n",
         html_escape(&resolver.href("/fonts/")),
         icon("arrow-right"),
     ));
     let showcase_icons: &[(&str, &str)] = &[
-        ("sharbh-mark", "Trika"),
-        ("sharbh-trishula", "Trika"),
-        ("shulni-lang", "Trika"),
-        ("prangri-gui", "Trika"),
-        ("sharbh-checkpoint", "Trika"),
+        ("sharbh-mark", "Tantrh"),
+        ("sharbh-trishula", "Tantrh"),
+        ("shulni-lang", "Tantrh"),
+        ("prangri-gui", "Tantrh"),
+        ("sharbh-checkpoint", "Tantrh"),
         ("git-branch", "ADE UI"),
         ("terminal", "ADE UI"),
         ("shield", "ADE UI"),
@@ -6619,7 +6619,7 @@ fn render_brand_page(
     let wide_gallery: &[(&str, &str, &str, bool, bool)] = &[
         (
             "trinity-banner.jpg",
-            "Trika Panoramic Banner",
+            "Tantrh Panoramic Banner",
             "gallery-img--wide",
             true,
             false,
@@ -6647,7 +6647,7 @@ fn render_brand_page(
         ),
         (
             "social-banner.jpg",
-            "Trika Social Card",
+            "Tantrh Social Card",
             "gallery-img--wide",
             false,
             false,
@@ -6871,11 +6871,11 @@ fn render_brand_page(
 <figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--square carousel-media--contain print-media--light\"><span class=\"carousel-badge\">256&times;256 &middot; SVG</span><img src=\"{print_light_url}\" alt=\"Sharbh light-substrate print mark\" width=\"256\" height=\"256\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Light Substrate Mark</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{print_light_url}\" download=\"sharbh-mark-light.svg\">Download</a></span></figcaption></figure>\n\
 <figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--square carousel-media--contain print-media--dark\"><span class=\"carousel-badge\">300&times;300 &middot; SVG</span><img src=\"{print_sticker_url}\" alt=\"Sharbh die-cut sticker artwork with bleed and cut contour\" width=\"300\" height=\"300\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Die-Cut Sticker</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{print_sticker_url}\" download=\"sharbh-sticker-diecut.svg\">Download</a></span></figcaption></figure>\n\
 </div>\n\
-<h2 id=\"lockups\">Wordmarks, Trika Lockups &amp; Guardrails</h2>\n\
+<h2 id=\"lockups\">Wordmarks, Tantrh Lockups &amp; Guardrails</h2>\n\
 <p class=\"muted\">Official horizontal SVG lockups for documentation headers, press kits, and slide decks.</p>\n\
 <div class=\"lockup-grid\">\n\
-<figure class=\"gallery-card lockup-card--full\"><div class=\"lockup-stage lockup-stage--dark\"><img src=\"{trinity_dark_url}\" alt=\"Sharbh Trika horizontal lockup for dark backgrounds\" width=\"960\" height=\"220\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Trika Lockup (Dark)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{trinity_dark_url}\" download=\"trinity-lockup-dark.svg\">Download SVG</a></span></figcaption></figure>\n\
-<figure class=\"gallery-card lockup-card--full\"><div class=\"lockup-stage lockup-stage--light\"><img src=\"{trinity_light_url}\" alt=\"Sharbh Trika horizontal lockup for light backgrounds\" width=\"960\" height=\"220\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Trika Lockup (Light)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{trinity_light_url}\" download=\"trinity-lockup-light.svg\">Download SVG</a></span></figcaption></figure>\n\
+<figure class=\"gallery-card lockup-card--full\"><div class=\"lockup-stage lockup-stage--dark\"><img src=\"{trinity_dark_url}\" alt=\"Tantrh horizontal lockup for dark backgrounds\" width=\"960\" height=\"220\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Tantrh Lockup (Dark)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{trinity_dark_url}\" download=\"trinity-lockup-dark.svg\">Download SVG</a></span></figcaption></figure>\n\
+<figure class=\"gallery-card lockup-card--full\"><div class=\"lockup-stage lockup-stage--light\"><img src=\"{trinity_light_url}\" alt=\"Tantrh horizontal lockup for light backgrounds\" width=\"960\" height=\"220\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Tantrh Lockup (Light)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{trinity_light_url}\" download=\"trinity-lockup-light.svg\">Download SVG</a></span></figcaption></figure>\n\
 <figure class=\"gallery-card\"><div class=\"lockup-stage lockup-stage--dark\"><img src=\"{lockup_dark_url}\" alt=\"Sharbh horizontal wordmark lockup for dark backgrounds\" width=\"520\" height=\"128\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Sharbh Lockup (Dark)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{lockup_dark_url}\" download=\"sharbh-lockup-dark.svg\">Download SVG</a></span></figcaption></figure>\n\
 <figure class=\"gallery-card\"><div class=\"lockup-stage lockup-stage--light\"><img src=\"{lockup_light_url}\" alt=\"Sharbh horizontal wordmark lockup for light backgrounds\" width=\"520\" height=\"128\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Sharbh Lockup (Light)</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{lockup_light_url}\" download=\"sharbh-lockup-light.svg\">Download SVG</a></span></figcaption></figure>\n\
 </div>\n\
@@ -6889,8 +6889,8 @@ fn render_brand_page(
 <div class=\"press-item\"><span class=\"press-lbl\">Canonical Tagline</span><span class=\"press-val\">Run agents locally. Keep secrets contained.</span></div>\n\
 </div>\n\
 <h2 id=\"origin\">Why the Name Sharbh?</h2>\n\
-<div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In the Sharbh Trika, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
-<p class=\"muted\">Trika brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\" target=\"_blank\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\" target=\"_blank\">prangri.dev/brand/</a> &middot; <a href=\"https://mandrh.dev/brand/\" rel=\"noopener noreferrer\" target=\"_blank\">mandrh.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
+<div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In Tantrh, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
+<p class=\"muted\">Tantrh brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\" target=\"_blank\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\" target=\"_blank\">prangri.dev/brand/</a> &middot; <a href=\"https://mandrh.dev/brand/\" rel=\"noopener noreferrer\" target=\"_blank\">mandrh.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
     ));
     if !data.community_themes.is_empty() {
         let mut rows = String::new();
@@ -6905,7 +6905,7 @@ fn render_brand_page(
         }
         s.push_str(&format!(
             "<h2 id=\"community-themes\">Community Theme Packs ({})</h2>\n\
-<p class=\"muted\">Auto-discovered from <code>brand/community/*.toml</code>. Permissive upstream palettes ship alongside the first-party Trika families.</p>\n\
+<p class=\"muted\">Auto-discovered from <code>brand/community/*.toml</code>. Permissive upstream palettes ship alongside the first-party Tantrh families.</p>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>File Slug</th><th>Display Name</th><th>Family</th><th>SPDX</th></tr></thead><tbody>\n{rows}</tbody></table></div>\n",
             data.community_themes.len(),
         ));
