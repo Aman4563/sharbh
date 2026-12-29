@@ -565,6 +565,18 @@ impl OfflineDraft {
         let _ = model.insert_str(&self.body);
         crate::widgets::MobileTextFieldView::from_model("offline-draft", &model, form)
     }
+
+    /// Projects this offline draft body onto a [`crate::widgets::MobileTextAreaView`] snapshot.
+    #[must_use]
+    pub fn text_area_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTextAreaView {
+        let model =
+            srx_kit::TextAreaModel::new(1, "Offline Draft", "Write note...").with_text(&self.body);
+        crate::widgets::MobileTextAreaView::from_model("offline-draft-area", &model, max_rows, form)
+    }
 }
 
 impl Drop for OfflineDraft {
@@ -1935,6 +1947,41 @@ impl MobileSettingsProfile {
         self.compaction_buffer_pct = pct.clamp(5, 50);
     }
 
+    /// Projects the default model selection onto a [`crate::widgets::MobileComboboxView`] snapshot.
+    #[must_use]
+    pub fn model_combobox_widget(
+        &self,
+        max_rows: usize,
+        safety_sealed: bool,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileComboboxView {
+        let mut models = vec![
+            self.default_model.as_str(),
+            "claude-sonnet-4",
+            "claude-opus-4",
+            "gpt-5",
+            "local",
+        ];
+        models.dedup();
+        let options = models
+            .iter()
+            .enumerate()
+            .map(|(i, label)| srx_kit::ActionItemModel::new((i + 1) as u64, *label, ""))
+            .collect();
+        let mut combo = srx_kit::ComboboxModel::new(1, "Default Model", "Select model", options)
+            .with_selected(0);
+        if !safety_sealed {
+            combo.open();
+        }
+        crate::widgets::MobileComboboxView::from_model(
+            "settings-model-combobox",
+            &combo,
+            max_rows,
+            safety_sealed,
+            form,
+        )
+    }
+
     /// Projects boolean settings onto [`crate::widgets::MobileToggleView`] snapshots.
     #[must_use]
     pub fn toggle_widgets(
@@ -2145,6 +2192,29 @@ impl MobilePostureState {
         };
         let model = srx_kit::AlertBannerModel::new(1, severity, title, message);
         crate::widgets::MobileAlertBannerView::from_model("posture-alert", &model, form)
+    }
+
+    /// Projects airgap/proximity posture hint onto a [`crate::widgets::MobileTooltipPopoverView`].
+    #[must_use]
+    pub fn tooltip_popover_widget(
+        &self,
+        safety_sealed: bool,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTooltipPopoverView {
+        let (title, body) = if self.airgap.egress_tier == EgressTier::AirgapLocal {
+            ("Airgap Hint", "Remote network egress is blocked.")
+        } else if self.proximity.radio_active {
+            ("Radio Hint", "Local proximity radio is active.")
+        } else {
+            ("Posture Hint", "Egress policy guards all requests.")
+        };
+        let model = srx_kit::TooltipPopoverModel::new(1, title, body, 0, 0, !safety_sealed);
+        crate::widgets::MobileTooltipPopoverView::from_model(
+            "posture-tooltip",
+            &model,
+            safety_sealed,
+            form,
+        )
     }
 
     fn sanitize_mesh_banner(mut banner: MeshBannerState) -> MeshBannerState {
@@ -2903,6 +2973,25 @@ impl MobileThreadHubState {
         self.default_env_mode.as_str()
     }
 
+    /// Projects default thread environment mode onto a [`crate::widgets::MobileSegmentedControlView`].
+    #[must_use]
+    pub fn env_mode_segmented_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileSegmentedControlView {
+        let selected = usize::from(self.default_env_mode == "local");
+        let model = srx_kit::SegmentedControlModel::new(
+            1,
+            "Env Mode",
+            vec![
+                srx_kit::SegmentItem::new(1, "worktree"),
+                srx_kit::SegmentItem::new(2, "local"),
+            ],
+        )
+        .with_selected(selected);
+        crate::widgets::MobileSegmentedControlView::from_model("thread-hub-env-mode", &model, form)
+    }
+
     /// Toggles automatic per-turn checkpoint creation and returns the new value.
     pub fn toggle_auto_checkpoint(&mut self) -> bool {
         self.auto_checkpoint_per_turn = !self.auto_checkpoint_per_turn;
@@ -3531,6 +3620,37 @@ impl MobileAmbientUsageState {
             },
         ];
         crate::widgets::MobileOverflowBarView::pack("ambient-usage", budget_px, 6, &items)
+    }
+
+    /// Projects ambient usage telemetry onto a [`crate::widgets::MobileKpiStatCardView`].
+    #[must_use]
+    pub fn kpi_stat_card_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileKpiStatCardView {
+        let severity = if self.alert {
+            srx_kit::ToastSeverity::Warn
+        } else {
+            srx_kit::ToastSeverity::Pass
+        };
+        let spent_cents = self.total_usd_micros / 10_000;
+        let ratio_bps = if self.task_usd_cap_micros > 0 {
+            u16::try_from(
+                self.total_usd_micros
+                    .saturating_mul(10_000)
+                    .checked_div(self.task_usd_cap_micros)
+                    .unwrap_or(0)
+                    .min(10_000),
+            )
+            .unwrap_or(10_000)
+        } else {
+            0
+        };
+        let mut model =
+            srx_kit::KpiStatCardModel::new(1, "Usage Spend", spent_cents.to_string(), severity)
+                .with_unit("c");
+        model.push_sample(ratio_bps);
+        crate::widgets::MobileKpiStatCardView::from_model("ambient-usage-kpi", &model, form)
     }
 
     /// Decodes ambient usage state from JSON and recomputes `badge_label` and `alert`.
@@ -6793,5 +6913,54 @@ mod sse_and_escape_tests {
         let alert = posture.alert_banner_widget(crate::widgets::MobileSurfaceForm::Phone);
         assert!(alert.visible);
         assert_eq!(alert.severity, "warn");
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch5_widget_snapshots() {
+        let draft = OfflineDraft {
+            idempotency_key: IdempotencyKey([1u8; 16]),
+            body: "first\nsecond".to_owned(),
+            requires_approval: false,
+            target_vault_id: None,
+            target_rel_path: None,
+            capture_utc_date: None,
+        };
+        let area = draft.text_area_widget(8, crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(area.line_count, 2);
+        assert_eq!(area.min_target_pt, 44);
+
+        let settings = MobileSettingsProfile::default();
+        let open_combo =
+            settings.model_combobox_widget(6, false, crate::widgets::MobileSurfaceForm::Phone);
+        let sealed_combo =
+            settings.model_combobox_widget(6, true, crate::widgets::MobileSurfaceForm::Phone);
+        assert!(open_combo.open);
+        assert!(!open_combo.options.is_empty());
+        assert!(!sealed_combo.open);
+        assert!(sealed_combo.options.is_empty());
+
+        let mut hub = MobileThreadHubState::default();
+        let seg_wt = hub.env_mode_segmented_widget(crate::widgets::MobileSurfaceForm::Phone);
+        assert!(seg_wt.items[0].selected);
+        let _ = hub.toggle_env_mode();
+        let seg_local = hub.env_mode_segmented_widget(crate::widgets::MobileSurfaceForm::Phone);
+        assert!(seg_local.items[1].selected);
+
+        let posture = MobilePostureState::default();
+        assert!(
+            posture
+                .tooltip_popover_widget(false, crate::widgets::MobileSurfaceForm::Phone)
+                .visible
+        );
+        assert!(
+            !posture
+                .tooltip_popover_widget(true, crate::widgets::MobileSurfaceForm::Phone)
+                .visible
+        );
+
+        let usage = MobileAmbientUsageState::from_usage(120, 80, 50_000, 100_000, "closed");
+        let kpi = usage.kpi_stat_card_widget(crate::widgets::MobileSurfaceForm::Tv10ft);
+        assert!(kpi.read_only);
+        assert_eq!(kpi.samples, vec![5_000]);
     }
 }
