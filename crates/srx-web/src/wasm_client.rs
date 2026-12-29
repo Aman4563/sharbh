@@ -482,6 +482,7 @@ fn extract_authority(url: &str) -> Option<&str> {
 fn parse_loopback_authority(authority: &str) -> bool {
     let is_valid_port = |port_str: &str| {
         (1..=5).contains(&port_str.len())
+            && !port_str.starts_with('0')
             && port_str.bytes().all(|b| b.is_ascii_digit())
             && port_str.parse::<u16>().is_ok_and(|p| p >= 1)
     };
@@ -506,6 +507,24 @@ fn parse_loopback_authority(authority: &str) -> bool {
         return false;
     }
     port_opt.is_none_or(is_valid_port)
+}
+
+fn has_unsafe_endpoint_path(path_and_query: &str) -> bool {
+    let path = path_and_query.split(['?', '#']).next().unwrap_or("");
+    if path.split('/').any(|seg| seg == "..") {
+        return true;
+    }
+    let lower = path_and_query.to_ascii_lowercase();
+    if ["%00", "%0a", "%0d", "%2f", "%5c"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+    {
+        return true;
+    }
+    let path_lower = path.to_ascii_lowercase();
+    path_lower
+        .split('/')
+        .any(|seg| seg.replace("%2e", ".") == "..")
 }
 
 /// Validates a `srxd` or `srx-relay` client target against `ServiceWorker` bans,
@@ -581,20 +600,20 @@ pub fn validate_web_endpoint(
         }
     }
 
+    let rest_after_scheme = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("wss://"))
+        .or_else(|| url.strip_prefix("ws://"))
+        .unwrap_or("");
+    let path_and_query = rest_after_scheme.get(authority.len()..).unwrap_or("");
+    if has_unsafe_endpoint_path(path_and_query) {
+        return Err(WebError::RelayConnectBlocked(format!(
+            "Endpoint '{url}' contains forbidden traversal or encoded control sequences."
+        )));
+    }
+
     if !loopback {
         let normalized = validate_relay_url(url, egress)?;
-        let rest = normalized
-            .strip_prefix("https://")
-            .or_else(|| normalized.strip_prefix("wss://"))
-            .or_else(|| normalized.strip_prefix("ws://"))
-            .unwrap_or("");
-        let path_and_query = rest.get(authority.len()..).unwrap_or("");
-        let path = path_and_query.split(['?', '#']).next().unwrap_or("");
-        if path.split('/').any(|seg| seg == "..") {
-            return Err(WebError::RelayConnectBlocked(format!(
-                "Endpoint '{normalized}' contains forbidden '..' path traversal."
-            )));
-        }
         let allowed = allowed_relays.iter().any(|candidate| {
             let trimmed = candidate.trim().trim_end_matches('/');
             normalized == trimmed || normalized.starts_with(&format!("{trimmed}/"))
@@ -2108,5 +2127,50 @@ mod issue_1291_tests {
         cases.sort_lines(LinePermuteOp::RemoveEmpty)?;
         assert_eq!(cases.text(), "http-server\nend\n");
         Ok(())
+    }
+
+    #[test]
+    fn validate_web_endpoint_blocks_encoded_and_loopback_traversal() {
+        let allow = vec!["wss://relay.example.com".to_owned()];
+        let ok_loopback = WebEndpointTarget {
+            transport: WebTransportKind::WebSocket,
+            url: "ws://127.0.0.1:8080/ws/v1".to_owned(),
+            cert_validity_days: None,
+            authenticated_session: true,
+            register_service_worker: false,
+        };
+        assert!(validate_web_endpoint(&ok_loopback, EgressTier::AirgapLocal, &allow).is_ok());
+
+        let ok_remote = WebEndpointTarget {
+            transport: WebTransportKind::WebSocket,
+            url: "wss://relay.example.com/ws/v1".to_owned(),
+            cert_validity_days: None,
+            authenticated_session: true,
+            register_service_worker: false,
+        };
+        assert!(validate_web_endpoint(&ok_remote, EgressTier::InternetRelay, &allow).is_ok());
+
+        for bad_url in [
+            "ws://127.0.0.1:8080/../../admin",
+            "ws://127.0.0.1:08080/ws/v1",
+            "ws://127.0.0.1:8080/%2E./secret",
+            "ws://127.0.0.1:8080/ws%0d%0aX-Injected:1",
+            "wss://relay.example.com/%2e%2e/admin",
+            "wss://relay.example.com/%2fadmin",
+            "wss://relay.example.com/%5cadmin",
+            "wss://relay.example.com/ws%00",
+        ] {
+            let target = WebEndpointTarget {
+                transport: WebTransportKind::WebSocket,
+                url: bad_url.to_owned(),
+                cert_validity_days: None,
+                authenticated_session: true,
+                register_service_worker: false,
+            };
+            assert!(
+                validate_web_endpoint(&target, EgressTier::InternetRelay, &allow).is_err(),
+                "expected rejection for {bad_url}"
+            );
+        }
     }
 }

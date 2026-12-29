@@ -143,7 +143,12 @@ pub fn validate_market_query(q: &MarketQuery) -> Result<(), WebError> {
             "Marketplace query contains control or BiDi characters.".to_owned(),
         ));
     }
-    if has_control_or_bidi(&q.tap) || !is_valid_tap_id(&q.tap) {
+    if q.query != q.query.trim() {
+        return Err(WebError::BadRequest(
+            "Marketplace query must not have leading or trailing whitespace.".to_owned(),
+        ));
+    }
+    if has_control_or_bidi(&q.tap) || q.tap != q.tap.trim() || !is_valid_tap_id(&q.tap) {
         return Err(WebError::BadRequest(
             "Marketplace tap must be 1..=64 lowercase ASCII identifier characters.".to_owned(),
         ));
@@ -154,14 +159,14 @@ pub fn validate_market_query(q: &MarketQuery) -> Result<(), WebError> {
         )));
     }
     if let Some(cls) = q.class.as_deref()
-        && (has_control_or_bidi(cls) || !is_valid_filter_slug(cls))
+        && (has_control_or_bidi(cls) || cls != cls.trim() || !is_valid_filter_slug(cls))
     {
         return Err(WebError::BadRequest(
             "Marketplace class filter must be 1..=64 lowercase ASCII slug characters.".to_owned(),
         ));
     }
     if let Some(facet) = q.facet.as_deref()
-        && (has_control_or_bidi(facet) || !is_valid_filter_slug(facet))
+        && (has_control_or_bidi(facet) || facet != facet.trim() || !is_valid_filter_slug(facet))
     {
         return Err(WebError::BadRequest(
             "Marketplace facet filter must be 1..=64 lowercase ASCII slug characters.".to_owned(),
@@ -175,7 +180,10 @@ pub fn validate_shard_id(raw: &str) -> Result<(), WebError> {
     let bytes = raw.as_bytes();
     if bytes.is_empty()
         || bytes.len() > 128
+        || raw != raw.trim()
+        || has_control_or_bidi(raw)
         || bytes[0] == b'.'
+        || bytes[bytes.len() - 1] == b'.'
         || raw.contains("..")
         || raw.contains('/')
         || raw.contains('\\')
@@ -635,5 +643,53 @@ mod adr0034_tests {
         assert!(has_control_or_bidi("q\u{3164}x"));
         assert!(has_control_or_bidi("q\u{E0001}x"));
         assert!(!has_control_or_bidi("rust-lint"));
+    }
+
+    #[test]
+    fn market_query_and_shard_id_reject_tags_padding_and_trailing_dots() {
+        use super::{MarketQuery, validate_market_query, validate_shard_id};
+
+        let tag_query = MarketQuery {
+            query: "lint\u{E0001}".to_owned(),
+            ..Default::default()
+        };
+        assert!(validate_market_query(&tag_query).is_err());
+
+        let padded_query = MarketQuery {
+            query: " lint".to_owned(),
+            ..Default::default()
+        };
+        assert!(validate_market_query(&padded_query).is_err());
+
+        let padded_tap = MarketQuery {
+            tap: " core ".to_owned(),
+            ..Default::default()
+        };
+        assert!(validate_market_query(&padded_tap).is_err());
+
+        let tag_class = MarketQuery {
+            class: Some("plugin\u{E0061}".to_owned()),
+            ..Default::default()
+        };
+        assert!(validate_market_query(&tag_class).is_err());
+
+        let tag_facet = MarketQuery {
+            facet: Some("rust\u{E0061}".to_owned()),
+            ..Default::default()
+        };
+        assert!(validate_market_query(&tag_facet).is_err());
+
+        assert!(validate_shard_id("plugins-001").is_ok());
+        for bad in [
+            " shard-1",
+            "shard-1 ",
+            "shard-1.",
+            "shard..1",
+            ".shard",
+            "shard\u{E0001}",
+            "shard\u{E0061}",
+        ] {
+            assert!(validate_shard_id(bad).is_err(), "expected rejection: {bad}");
+        }
     }
 }
