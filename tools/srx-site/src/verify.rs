@@ -28,7 +28,6 @@ pub const FLAGSHIP_CSS_GZIP_HARD_CAP: usize = 16_384;
 pub const REPLAY_JS_GZIP_HARD_CAP: usize = 8_192;
 pub const GH_PAGES_MAX_BYTES: u64 = 25 * 1024 * 1024;
 pub const GH_PAGES_FULL_MAX_BYTES: u64 = 96 * 1024 * 1024;
-pub const PREFS_JS_GZIP_HARD_CAP: usize = 1024;
 
 #[derive(Debug, Clone)]
 pub struct VerifyStats {
@@ -150,7 +149,6 @@ pub fn verify_site_all(
         arcade_js,
         arcade_wasm,
         replay_js,
-        prefs_js,
         island_js_rels,
         island_wasm_rels,
         flagship_js_rels,
@@ -161,41 +159,7 @@ pub fn verify_site_all(
         svg_files,
     } = acc;
 
-    if prefs_js != 1 {
-        return Err(SiteError::SecurityViolation(format!(
-            "Expected exactly 1 assets/prefs.js file, found {prefs_js}."
-        )));
-    }
-    let prefs_bytes = fs::read(out_dir.join(crate::theme::PREFS_JS_REL))?;
-    let tier1_js_bytes = prefs_bytes.len() as u64;
-    let prefs_gz = deterministic_gzip_len(&prefs_bytes)?;
-    if prefs_gz > PREFS_JS_GZIP_HARD_CAP {
-        return Err(SiteError::BudgetExceeded(format!(
-            "assets/prefs.js gzip size {prefs_gz} B exceeds {PREFS_JS_GZIP_HARD_CAP} B cap."
-        )));
-    }
-    let prefs_text = std::str::from_utf8(&prefs_bytes).map_err(|_| {
-        SiteError::SecurityViolation("assets/prefs.js must be valid UTF-8.".to_owned())
-    })?;
-    for forbidden in [
-        "fetch(",
-        "XMLHttpRequest",
-        "WebSocket",
-        "eval(",
-        "Function(",
-        "innerHTML",
-        "outerHTML",
-        "document.write",
-        "http://",
-        "https://",
-        "document.cookie",
-    ] {
-        if prefs_text.contains(forbidden) {
-            return Err(SiteError::SecurityViolation(format!(
-                "assets/prefs.js must not contain forbidden token '{forbidden}'."
-            )));
-        }
-    }
+    let tier1_js_bytes: u64 = 0;
 
     if font_bytes > crate::webfont::MAX_WEBFONT_TOTAL_BYTES {
         return Err(SiteError::BudgetExceeded(format!(
@@ -990,12 +954,13 @@ fn verify_website_headers_all(
         SiteError::SecurityViolation("_headers missing '/*' global section.".to_owned())
     })?;
     for required in [
-        "script-src 'self'",
+        "script-src 'none'",
         "img-src 'self'",
         "media-src 'none'",
         "font-src 'self'",
         "frame-ancestors 'none'",
         "form-action 'none'",
+        "Cache-Control: no-cache, must-revalidate",
         "X-Frame-Options: DENY",
         "Cross-Origin-Opener-Policy: same-origin",
         "Strict-Transport-Security: max-age=31536000",
@@ -1008,7 +973,12 @@ fn verify_website_headers_all(
             )));
         }
     }
-    for forbidden in ["'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'"] {
+    for forbidden in [
+        "script-src 'self'",
+        "'unsafe-inline'",
+        "'unsafe-eval'",
+        "'wasm-unsafe-eval'",
+    ] {
         if root.contains(forbidden) {
             return Err(SiteError::SecurityViolation(format!(
                 "_headers '/*' must not contain '{forbidden}'."
@@ -1265,66 +1235,6 @@ fn verify_website_headers_all(
     Ok(())
 }
 
-fn strip_exact_prefs_script_tag(html: &str) -> String {
-    let expected_sri = crate::theme::prefs_js_sri();
-    let lower = html.to_ascii_lowercase();
-    let mut out = String::with_capacity(html.len());
-    let mut offset = 0usize;
-    let mut stripped = false;
-    while let Some(rel) = lower[offset..].find("<script") {
-        let start = offset + rel;
-        let rest_raw = &html[start..];
-        let rest_low = &lower[start..];
-        let Some(open_end) = rest_raw.find('>') else {
-            break;
-        };
-        let Some(close_rel) = rest_low[open_end + 1..].find("</script>") else {
-            break;
-        };
-        let end = start + open_end + 1 + close_rel + "</script>".len();
-        let open_tag = &rest_raw[..=open_end];
-        let body = rest_raw[open_end + 1..open_end + 1 + close_rel].trim();
-        let is_exact_prefs = !stripped
-            && body.is_empty()
-            && !open_tag.to_ascii_lowercase().contains(" on")
-            && open_tag.contains(&format!("integrity=\"{expected_sri}\""))
-            && open_tag.contains("crossorigin=\"anonymous\"")
-            && open_tag
-                .split("src=\"")
-                .nth(1)
-                .and_then(|s| s.split('"').next())
-                .is_some_and(|src| {
-                    if src.contains("://") || src.starts_with("//") || src.contains('#') {
-                        return false;
-                    }
-                    let (path_part, query_ok) = match src.split_once('?') {
-                        Some((p, q)) => (
-                            p,
-                            q.strip_prefix("v=").is_some_and(|v| {
-                                !v.is_empty()
-                                    && v.len() <= 16
-                                    && v.bytes().all(|b| b.is_ascii_hexdigit())
-                            }),
-                        ),
-                        None => (src, true),
-                    };
-                    query_ok
-                        && (path_part == "assets/prefs.js"
-                            || path_part == "/assets/prefs.js"
-                            || path_part.ends_with("/assets/prefs.js"))
-                });
-        if is_exact_prefs {
-            out.push_str(&html[offset..start]);
-            stripped = true;
-        } else {
-            out.push_str(&html[offset..end]);
-        }
-        offset = end;
-    }
-    out.push_str(&html[offset..]);
-    out
-}
-
 fn verify_flagship_script_tag(
     rel_out: &str,
     html: &str,
@@ -1334,7 +1244,6 @@ fn verify_flagship_script_tag(
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
     let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
-    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     if lower.matches("<script").count() != 1 {
@@ -1508,7 +1417,6 @@ fn verify_island_script_tag(
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
     let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
-    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
@@ -1591,7 +1499,6 @@ fn verify_replay_script_tag(
     replay_sri: Option<&str>,
 ) -> Result<(), SiteError> {
     let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
-    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
@@ -1645,7 +1552,6 @@ fn verify_arcade_script_tag(
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
     let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
-    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
@@ -1739,7 +1645,6 @@ struct WalkAcc {
     arcade_js: usize,
     arcade_wasm: usize,
     replay_js: usize,
-    prefs_js: usize,
     island_js_rels: Vec<String>,
     island_wasm_rels: Vec<String>,
     flagship_js_rels: Vec<String>,
@@ -1827,7 +1732,6 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
             let in_flagship = rel.starts_with("assets/flagship/");
             let in_fonts = rel.starts_with("assets/fonts/");
             let is_replay_js = rel == crate::replay::REPLAY_JS_REL;
-            let is_prefs_js = rel == crate::theme::PREFS_JS_REL;
             if in_fonts {
                 if path.extension().and_then(|e| e.to_str()) != Some("woff") {
                     return Err(SiteError::SecurityViolation(format!(
@@ -1852,8 +1756,6 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
                         acc.flagship_js_rels.push(rel);
                     } else if is_replay_js {
                         acc.replay_js += 1;
-                    } else if is_prefs_js {
-                        acc.prefs_js += 1;
                     } else {
                         acc.non_arcade_js += 1;
                     }
@@ -2799,63 +2701,11 @@ pub fn strip_and_verify_json_ld(path: &Path, html: &str) -> Result<String, SiteE
 }
 
 /// Permit `<script>` on Tier-1 routes strictly when it is an inert `application/ld+json` block
-/// or the exact SRI-pinned `assets/prefs.js` persistence helper.
+/// inside `<head>`. Reject all executable `<script>` tags.
 pub fn verify_tier1_no_executable_scripts(path: &Path, html: &str) -> Result<(), SiteError> {
-    const CLOSE: &str = "</script>";
     let html = strip_and_verify_json_ld(path, html)?;
-    let expected_sri = crate::theme::prefs_js_sri();
     let lower = html.to_ascii_lowercase();
-    let mut offset = 0usize;
-    while let Some(rel) = lower[offset..].find("<script") {
-        let start = offset + rel;
-        let rest_raw = &html[start..];
-        let rest_low = &lower[start..];
-        let Some(open_end) = rest_raw.find('>') else {
-            return Err(SiteError::SecurityViolation(format!(
-                "{}: unclosed <script> open tag.",
-                path.display()
-            )));
-        };
-        let open_tag = &rest_raw[..=open_end];
-        let open_tag_low = open_tag.to_ascii_lowercase();
-        let Some(close_rel) = rest_low[open_end + 1..].find(CLOSE) else {
-            return Err(SiteError::SecurityViolation(format!(
-                "{}: unclosed <script> tag.",
-                path.display()
-            )));
-        };
-        let body = rest_raw[open_end + 1..open_end + 1 + close_rel].trim();
-        let valid_src = open_tag
-            .split("src=\"")
-            .nth(1)
-            .and_then(|s| s.split('"').next())
-            .is_some_and(|src| {
-                if src.contains("://") || src.starts_with("//") || src.contains('#') {
-                    return false;
-                }
-                let (path_part, query_ok) = match src.split_once('?') {
-                    Some((p, q)) => (
-                        p,
-                        q.strip_prefix("v=").is_some_and(|v| {
-                            !v.is_empty()
-                                && v.len() <= 16
-                                && v.bytes().all(|b| b.is_ascii_hexdigit())
-                        }),
-                    ),
-                    None => (src, true),
-                };
-                query_ok
-                    && (path_part == "assets/prefs.js"
-                        || path_part == "/assets/prefs.js"
-                        || path_part.ends_with("/assets/prefs.js"))
-            });
-        let valid_sri = open_tag.contains(&format!("integrity=\"{expected_sri}\""));
-        let valid_cors = open_tag.contains("crossorigin=\"anonymous\"");
-        let no_handlers = !open_tag_low.contains(" on");
-        if valid_src && valid_sri && valid_cors && no_handlers && body.is_empty() {
-            offset = start + open_end + 1 + close_rel + CLOSE.len();
-            continue;
-        }
+    if lower.contains("<script") {
         return Err(SiteError::SecurityViolation(format!(
             "{}: forbidden executable or non-canonical <script> tag detected.",
             path.display()
@@ -2925,14 +2775,32 @@ mod tests {
 
     #[test]
     fn website_headers_enforce_strict_csp_and_immutable_assets() {
-        let missing = "/*\n  script-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n";
+        let missing = "/*\n  script-src 'none'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n";
         assert!(verify_website_headers(missing, false, false, false).is_err());
 
-        let missing_islands = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), bluetooth=()\n";
+        let missing_islands = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), bluetooth=()\n";
         assert!(verify_website_headers(missing_islands, false, false, false).is_err());
 
-        let valid = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let valid = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         assert!(verify_website_headers(valid, false, false, false).is_ok());
+        assert!(
+            verify_website_headers(
+                &valid.replace("script-src 'none'", "script-src 'self'"),
+                false,
+                false,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            verify_website_headers(
+                &valid.replace("Cache-Control: no-cache, must-revalidate\n", ""),
+                false,
+                false,
+                false
+            )
+            .is_err()
+        );
         assert!(verify_website_headers(valid, false, true, false).is_err());
         assert!(verify_website_headers(valid, false, false, true).is_err());
 
@@ -2950,7 +2818,7 @@ mod tests {
 
     #[test]
     fn website_headers_enforce_flagship_csp_isolation_and_forbid_leaks() {
-        let base = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let base = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
         let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
         let valid_flagship = format!(
@@ -3016,9 +2884,8 @@ mod tests {
             .is_ok()
         );
 
-        let prefs_sri = crate::theme::prefs_js_sri();
         let bowling_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="10" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="10" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3032,7 +2899,7 @@ mod tests {
             .is_ok()
         );
         let hockey_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="11" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="11" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3046,7 +2913,7 @@ mod tests {
             .is_ok()
         );
         let stack_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="12" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="12" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3060,7 +2927,7 @@ mod tests {
             .is_ok()
         );
         let maze_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="13" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="13" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3074,7 +2941,7 @@ mod tests {
             .is_ok()
         );
         let cycle_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="14" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="14" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3088,7 +2955,7 @@ mod tests {
             .is_ok()
         );
         let roll_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="15" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="15" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3102,7 +2969,7 @@ mod tests {
             .is_ok()
         );
         let cross_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="16" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="16" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3116,7 +2983,7 @@ mod tests {
             .is_ok()
         );
         let tank_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="17" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="17" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3130,7 +2997,7 @@ mod tests {
             .is_ok()
         );
         let hop_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="18" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="18" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3144,7 +3011,7 @@ mod tests {
             .is_ok()
         );
         let invade_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="19" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="19" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3158,7 +3025,7 @@ mod tests {
             .is_ok()
         );
         let bomber_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="20" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="20" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3172,7 +3039,7 @@ mod tests {
             .is_ok()
         );
         let meteor_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="21" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="21" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3186,7 +3053,7 @@ mod tests {
             .is_ok()
         );
         let missile_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="22" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="22" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3200,7 +3067,7 @@ mod tests {
             .is_ok()
         );
         let lander_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="23" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="23" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3214,7 +3081,7 @@ mod tests {
             .is_ok()
         );
         let viper_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="24" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="24" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3228,7 +3095,7 @@ mod tests {
             .is_ok()
         );
         let vortex_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="25" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="25" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3242,7 +3109,7 @@ mod tests {
             .is_ok()
         );
         let dig_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="26" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="26" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3256,7 +3123,7 @@ mod tests {
             .is_ok()
         );
         let defend_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="27" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="27" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3270,7 +3137,7 @@ mod tests {
             .is_ok()
         );
         let joust_html = format!(
-            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="28" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="28" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
         );
         assert!(
             verify_flagship_script_tag(
@@ -3472,6 +3339,7 @@ mod tests {
 
         for bad in [
             r#"<script>alert(1)</script>"#,
+            r#"<script src="/assets/prefs.js" crossorigin="anonymous"></script>"#,
             r#"<script type="module" src="x.js"></script>"#,
             r#"<script type="application/ld+json" src="x.js">{"@context":"https://schema.org"}</script>"#,
             r#"<script type="application/ld+json" onload="x">{"@context":"https://schema.org"}</script>"#,

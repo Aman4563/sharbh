@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-const GH_PAGES_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
-const WEBSITE_HEADERS_BASE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/site.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/themes.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/nx.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/arcade.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/studio.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n\n/install.sh\n  Cache-Control: no-cache, must-revalidate\n\n/install.ps1\n  Cache-Control: no-cache, must-revalidate\n";
-const WEBSITE_HEADERS_ARCADE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/learn/play/cedar/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/undo/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/tokens/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/lattice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/swarm/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/voice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/site.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/themes.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/nx.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/arcade.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/studio.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n\n/install.sh\n  Cache-Control: no-cache, must-revalidate\n\n/install.ps1\n  Cache-Control: no-cache, must-revalidate\n";
+const GH_PAGES_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+const WEBSITE_HEADERS_BASE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/*\n  ! Cache-Control\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/site.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/themes.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/nx.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/arcade.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/studio.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n\n/install.sh\n  Cache-Control: no-cache, must-revalidate\n\n/install.ps1\n  Cache-Control: no-cache, must-revalidate\n";
+const WEBSITE_HEADERS_ARCADE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/learn/play/cedar/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/undo/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/tokens/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/lattice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/swarm/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/learn/play/voice/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n\n/assets/*\n  ! Cache-Control\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/site.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/themes.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/nx.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/arcade.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/studio.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n\n/install.sh\n  Cache-Control: no-cache, must-revalidate\n\n/install.ps1\n  Cache-Control: no-cache, must-revalidate\n";
 const WEBSITE_REDIRECTS: &str = "/audit/* /tools/:splat 301\n/download /downloads/ 301\n/games /learn/play/ 301\n/games/* /learn/play/:splat 301\n/docs/features/matrix/ /matrix/ 301\n/docs/features/matrix /matrix/ 301\n/docs/guides/roadmap/ /roadmap/ 301\n/docs/guides/roadmap /roadmap/ 301\n/rscode /ide/ 301\n/rscode/ /ide/ 301\n/investors https://tantrh.com/investors/ 301\n/investors/* https://tantrh.com/investors/ 301\n";
 
 const WEBSITE_HEADERS_REPLAY_BLOCK: &str = "\n/contain/replay/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
@@ -733,7 +733,7 @@ fn page_shell_with_meta(
     {
         "Rust-WASM &middot; 0 Hz Idle &middot; SHA-256 SRI"
     } else {
-        "0 B JS &middot; 0 B WASM"
+        "0 B JS &middot; 0 B telemetry &middot; 0 B third-party JS"
     };
     let page_title = if title == "Sharbh" {
         let fallback = "Run agents locally. Keep secrets contained.";
@@ -914,17 +914,17 @@ fn page_shell_with_meta(
 <label class=\"mode-opt\" for=\"theme-light\">{}<span>Light</span></label>\
 <label class=\"mode-opt\" for=\"theme-auto\">{}<span>System</span></label>\
 <label class=\"mode-opt\" for=\"theme-obsidian\">{}<span>Dark</span></label></div>\
-<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Effects</div>\
+<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Effects &middot; This page only</div>\
 <div class=\"morph-auto-row\"><label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label><span class=\"morph-auto-meta\">Active: <strong class=\"morph-trigger-val\"></strong></span></div>\
 <div class=\"morph-slider\" role=\"group\" aria-label=\"Effects level\"><span class=\"morph-thumb\" aria-hidden=\"true\"></span>\
 <label class=\"morph-opt\" for=\"morph-f0\">F0</label><label class=\"morph-opt\" for=\"morph-f1\">F1</label><label class=\"morph-opt\" for=\"morph-f2\">F2</label><label class=\"morph-opt\" for=\"morph-f3\">F3</label><label class=\"morph-opt\" for=\"morph-f4\">F4</label><label class=\"morph-opt\" for=\"morph-f5\">F5</label></div></div>\
-<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Spacing</div>\
+<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Spacing &middot; This page only</div>\
 <div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">\
 <label class=\"density-opt\" for=\"density-compact\">Compact</label>\
 <label class=\"density-opt\" for=\"density-normal\">Normal</label>\
 <label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label></div></div>\
 {}\
-<label class=\"cvd-toggle mobile-cvd-btn\" for=\"cvd-safe\" aria-label=\"Color vision palette\">{}<span>Vision</span></label></nav>\n",
+<label class=\"cvd-toggle mobile-cvd-btn\" for=\"cvd-safe\" title=\"This page only\" aria-label=\"Color vision palette (this page only)\">{}<span>Vision &middot; This page only</span></label></nav>\n",
         icon("sun"),
         icon("sun-moon"),
         icon("moon"),
@@ -956,11 +956,6 @@ fn page_shell_with_meta(
         String::new()
     };
     let extra_head = meta.extra_head.unwrap_or("");
-    let prefs_script_tag = format!(
-        "<script src=\"{}\" integrity=\"{}\" crossorigin=\"anonymous\"></script>\n",
-        html_escape(&resolver.asset("prefs.js")),
-        html_escape(&crate::theme::prefs_js_sri()),
-    );
     format!(
         "<!doctype html>\n\
 <html lang=\"en\">\n\
@@ -995,7 +990,6 @@ fn page_shell_with_meta(
 <body class=\"{body_cls}\">\n\
 <a class=\"skip-link\" href=\"#content\">Skip to content</a>\n\
 {theme_radios}\
-{prefs_script_tag}\
 <div class=\"page-backdrop\" aria-hidden=\"true\"></div>\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
 <a class=\"brand-link\" href=\"{}\"><img class=\"brand-mark\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>SHARBH</span><span class=\"{pill_class}\">{}</span></a>\n\
@@ -1005,17 +999,17 @@ fn page_shell_with_meta(
 <button type=\"button\" class=\"density-trigger\" popovertarget=\"density-popover\" title=\"Spacing density\" aria-label=\"Spacing density\">{}<span class=\"sr-only\">Density</span></button>\n\
 <button type=\"button\" class=\"pal-trigger\" popovertarget=\"pal-popover\" title=\"Color theme\" aria-label=\"Color theme\">{}<span class=\"pal-trigger-dot\" aria-hidden=\"true\"></span><span class=\"sr-only\">Themes</span></button>\n\
 <div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
-<label class=\"mode-opt\" for=\"theme-light\" title=\"Light mode (page preview)\">{}<span class=\"sr-only\">Light</span></label>\
+<label class=\"mode-opt\" for=\"theme-light\" title=\"Light mode (This page only)\">{}<span class=\"sr-only\">Light</span></label>\
 <label class=\"mode-opt\" for=\"theme-auto\" title=\"Follow system theme\">{}<span class=\"sr-only\">System</span></label>\
-<label class=\"mode-opt\" for=\"theme-obsidian\" title=\"Dark mode (page preview)\">{}<span class=\"sr-only\">Dark</span></label>\
+<label class=\"mode-opt\" for=\"theme-obsidian\" title=\"Dark mode (This page only)\">{}<span class=\"sr-only\">Dark</span></label>\
 </div>\n\
-<label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Color vision palette (page preview)\" aria-label=\"Color vision palette\">{}<span class=\"sr-only\">Vision</span></label>\n\
+<label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Color vision palette (This page only)\" aria-label=\"Color vision palette\">{}<span class=\"sr-only\">Vision</span></label>\n\
 <a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository\">{}</a>\n\
 <button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" title=\"Menu\" aria-label=\"Open menu\"><svg class=\"icon\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg><span class=\"sr-only\">Menu</span></button>\n\
 </div></div><div class=\"read-progress\" aria-hidden=\"true\"></div></header>\n\
 {mobile_nav}\
 <div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Effects level\">\n\
-<div class=\"pop-head\"><strong>Effects</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div class=\"pop-head\"><strong>Effects</strong><span class=\"morph-auto-meta\">This page only</span><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
 <div class=\"morph-auto-row\">\n\
 <label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label>\n\
 <span class=\"morph-auto-meta\">Active: <strong class=\"morph-trigger-val\"></strong></span>\n\
@@ -1041,7 +1035,7 @@ fn page_shell_with_meta(
 <a class=\"morph-pop-link\" href=\"{}\">Open Interactive Showcase &rarr;</a>\n\
 </div>\n\
 <div id=\"density-popover\" class=\"density-popover\" popover=\"auto\" aria-label=\"Spacing density\">\n\
-<div class=\"pop-head\"><strong>Spacing</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"density-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div class=\"pop-head\"><strong>Spacing</strong><span class=\"morph-auto-meta\">This page only</span><button type=\"button\" class=\"pop-close\" popovertarget=\"density-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
 <div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">\n\
 <label class=\"density-opt\" for=\"density-compact\">Compact</label>\n\
 <label class=\"density-opt\" for=\"density-normal\">Normal</label>\n\
@@ -6967,6 +6961,13 @@ mod canonical_url_tests {
     #[test]
     fn website_headers_mark_hashed_css_stems_immutable() {
         for headers in [super::WEBSITE_HEADERS_BASE, super::WEBSITE_HEADERS_ARCADE] {
+            assert!(headers.contains("script-src 'none'"));
+            assert!(
+                !headers.contains(
+                    "/*\n  Content-Security-Policy: default-src 'none'; script-src 'self'"
+                )
+            );
+            assert!(headers.contains("/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  Cache-Control: no-cache, must-revalidate"));
             for stem in [
                 "/assets/site.*",
                 "/assets/themes.*",

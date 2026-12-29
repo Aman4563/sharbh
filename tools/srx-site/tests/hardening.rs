@@ -636,8 +636,6 @@ fn verify_site_rejects_malicious_emitted_svg_in_output() {
     let brand_dir = out.join("assets/brand");
     std::fs::create_dir_all(&brand_dir).unwrap_or_else(|e| panic!("mkdir brand: {e}"));
     std::fs::write(out.join(".nojekyll"), "").unwrap_or_else(|e| panic!("write .nojekyll: {e}"));
-    std::fs::write(out.join("assets/prefs.js"), "(()=>{})();")
-        .unwrap_or_else(|e| panic!("write prefs.js: {e}"));
     srx_site::theme::write_hashed_css(
         &out.join("assets"),
         "nx",

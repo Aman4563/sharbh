@@ -106,7 +106,7 @@ fn live_repo_dual_target_check_passes() {
             m.nx_css_sha256,
             srx_research::sha256::sha256_hex(srx_site::theme::NX_CSS.as_bytes())
         );
-        assert_eq!(m.tier1_js_bytes, srx_site::theme::PREFS_JS.len() as u64);
+        assert_eq!(m.tier1_js_bytes, 0);
         assert!(!m.css_assets.is_empty());
         let mut sorted = m.css_assets.iter().map(|e| &e.path).collect::<Vec<_>>();
         sorted.sort();
@@ -3091,7 +3091,7 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
                 &html
             )
             .is_ok(),
-            "gh guides/{slug}/index.html must contain only SRI-pinned prefs.js"
+            "gh guides/{slug}/index.html must contain zero executable scripts"
         );
         assert!(
             !html.contains("style=\""),
@@ -3158,7 +3158,7 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
                 &html
             )
             .is_ok(),
-            "web docs/guides/{slug}/index.html must contain only SRI-pinned prefs.js"
+            "web docs/guides/{slug}/index.html must contain zero executable scripts"
         );
         assert!(
             !html.contains("style=\""),
@@ -3425,13 +3425,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         fs::read_to_string(web_out.join("index.html")).unwrap_or_else(|e| panic!("read home: {e}"));
     let web_docs = fs::read_to_string(web_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read docs: {e}"));
-    assert!(web_out.join("assets/prefs.js").is_file());
-    let prefs_sri = srx_site::theme::prefs_js_sri();
-    let prefs_body = fs::read_to_string(web_out.join("assets/prefs.js"))
-        .unwrap_or_else(|e| panic!("read prefs.js: {e}"));
-    for key in ["srx_morph", "srx_theme_v3", "srx_density", "srx_cvd"] {
-        assert!(prefs_body.contains(key), "missing prefs key {key}");
-    }
+    assert!(!web_out.join("assets/prefs.js").exists());
     for html in [&web_home, &web_docs] {
         assert!(html.contains("name=\"srx-morph\""));
         assert!(html.contains("id=\"morph-f5\""));
@@ -3443,8 +3437,8 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
         assert!(html.contains("F5 Optical"));
-        assert!(html.contains("assets/prefs.js"));
-        assert!(html.contains(&prefs_sri));
+        assert!(html.contains("This page only"));
+        assert!(!html.contains("assets/prefs.js"));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -3537,7 +3531,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read gh home: {e}"));
     let gh_docs = fs::read_to_string(gh_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read gh docs: {e}"));
-    assert!(gh_out.join("assets/prefs.js").is_file());
+    assert!(!gh_out.join("assets/prefs.js").exists());
     for html in [&gh_home, &gh_docs] {
         assert!(html.contains("name=\"srx-morph\""));
         assert!(html.contains("id=\"morph-f5\""));
@@ -3547,8 +3541,9 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         assert!(html.contains("class=\"morph-trigger\""));
         assert!(html.contains("popovertarget=\"morph-popover\""));
         assert!(html.contains("F5 Optical"));
-        assert!(html.contains("assets/prefs.js"));
-        assert!(html.contains(&prefs_sri));
+        assert!(html.contains("This page only"));
+        assert!(!html.contains("assets/prefs.js"));
+        assert!(html.contains("script-src 'none'"));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -3699,7 +3694,7 @@ fn website_emits_orca_and_vscode_migration_guides_with_links_and_llms_txt() {
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
                 .is_ok(),
-            "{rel} must contain only SRI-pinned prefs.js"
+            "{rel} must contain zero executable scripts"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -4093,7 +4088,7 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
                 .is_ok(),
-            "{rel} must contain only SRI-pinned prefs.js"
+            "{rel} must contain zero executable scripts"
         );
     }
     let _ = fs::remove_dir_all(&rep_out);
@@ -5466,7 +5461,7 @@ fn website_emits_zed_migration_hub_and_design_guide_zero_js() {
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
                 .is_ok(),
-            "{rel} must contain only SRI-pinned prefs.js"
+            "{rel} must contain zero executable scripts"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5839,7 +5834,7 @@ fn dual_targets_emit_shell_opencode_and_t3code_design_guides() {
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
                 .is_ok(),
-            "gh-pages {rel} must contain only SRI-pinned prefs.js"
+            "gh-pages {rel} must contain zero executable scripts"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5896,7 +5891,7 @@ fn dual_targets_emit_shell_opencode_and_t3code_design_guides() {
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
                 .is_ok(),
-            "website {rel} must contain only SRI-pinned prefs.js"
+            "website {rel} must contain zero executable scripts"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -5958,7 +5953,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
                 .is_ok(),
-            "gh-pages {rel} must contain only SRI-pinned prefs.js"
+            "gh-pages {rel} must contain zero executable scripts"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),
@@ -6008,7 +6003,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(std::path::Path::new(rel), &html)
                 .is_ok(),
-            "website {rel} must contain only SRI-pinned prefs.js"
+            "website {rel} must contain zero executable scripts"
         );
         assert!(
             !html.to_ascii_lowercase().contains("style=\""),

@@ -13,8 +13,6 @@ pub const NX_CSS: &str = pn_web::NX_COMPONENTS_CSS;
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const FLAGSHIP_CSS: &str = include_str!("../assets/flagship.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
-pub const PREFS_JS_REL: &str = "assets/prefs.js";
-pub const PREFS_JS: &str = "(()=>{try{const s=localStorage,g=[[\"srx-morph\",\"srx_morph\"],[\"srx-theme\",\"srx_theme_v3\"],[\"srx-density\",\"srx_density\"],[\"srx-pal\",\"srx_pal\"]];g.forEach(([n,k])=>{const r=s.getItem(k),v=k===\"srx_theme_v3\"&&r===\"fam-nalanda\"?\"theme-parchment\":r,e=v&&document.getElementById(v);if(e&&e.name===n)e.checked=true;});const c=document.getElementById(\"cvd-safe\");if(c&&s.getItem(\"srx_cvd\")===\"1\")c.checked=true;document.addEventListener(\"change\",ev=>{const t=ev.target;if(!t||!t.id)return;for(const[n,k]of g){if(t.name===n&&t.checked){s.setItem(k,t.id);return;}}if(t.id===\"cvd-safe\")s.setItem(\"srx_cvd\",t.checked?\"1\":\"0\");});}catch(_){}})();";
 
 /// Verified MIT-licensed community theme palette entry (dark + light paired).
 pub struct CommunityTheme {
@@ -202,7 +200,7 @@ pub fn community_theme_popover() -> String {
     format!(
         "<div id=\"pal-popover\" class=\"pal-popover\" popover=\"auto\" aria-label=\"Color theme\">\n\
 <div class=\"pop-head\"><strong>Themes</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"pal-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
-<div class=\"pal-default-row\"><label class=\"pal-default-pill\" for=\"pal-default\">Default</label><span class=\"pal-meta\">Active: <strong class=\"pal-val\"></strong></span></div>\n\
+<div class=\"pal-default-row\"><label class=\"pal-default-pill\" for=\"pal-default\">Default</label><span class=\"pal-meta\">Active: <strong class=\"pal-val\"></strong> &middot; This page only</span></div>\n\
 <div class=\"pal-grid\" role=\"group\" aria-label=\"Community themes\">{opts}</div>\n\
 </div>\n"
     )
@@ -211,8 +209,8 @@ pub fn community_theme_popover() -> String {
 pub fn community_theme_mobile_block() -> String {
     let opts = community_theme_options_html();
     format!(
-        "<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Themes</div>\n\
-<div class=\"pal-default-row\"><label class=\"pal-default-pill\" for=\"pal-default\">Default</label><span class=\"pal-meta\">Active: <strong class=\"pal-val\"></strong></span></div>\n\
+        "<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Themes &middot; This page only</div>\n\
+<div class=\"pal-default-row\"><label class=\"pal-default-pill\" for=\"pal-default\">Default</label><span class=\"pal-meta\">Active: <strong class=\"pal-val\"></strong> &middot; This page only</span></div>\n\
 <div class=\"pal-grid\" role=\"group\" aria-label=\"Community themes\">{opts}</div></div>\n"
     )
 }
@@ -309,10 +307,6 @@ pub fn emit_community_themes_css() -> String {
     out
 }
 
-/// Returns the deterministic SHA-256 SRI hash for `assets/prefs.js`.
-pub fn prefs_js_sri() -> String {
-    sha256_sri(PREFS_JS.as_bytes())
-}
 /// Hard raw byte ceiling per Cloudflare Pages pitch media file (`8 MiB`).
 pub const MAX_PITCH_MEDIA_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -733,7 +727,6 @@ pub fn write_theme_and_assets(
     write_hashed_css(&assets_dir, "themes", themes_css.as_bytes())?;
     write_hashed_css(&assets_dir, "nx", NX_CSS.as_bytes())?;
     write_hashed_css(&assets_dir, "studio", studio_compacted.as_bytes())?;
-    fs::write(assets_dir.join("prefs.js"), PREFS_JS)?;
     if target == SiteTarget::Website {
         write_hashed_css(&assets_dir, "pitch", PITCH_CSS.as_bytes())?;
         let pitch_src = repo_root.join("pitch/assets");
@@ -1733,7 +1726,7 @@ mod tests {
     use super::strip_css_comments_and_blank_lines;
 
     #[test]
-    fn community_themes_css_and_prefs_js_are_valid() {
+    fn community_themes_css_is_valid() {
         let css = super::emit_community_themes_css();
         assert_eq!(super::COMMUNITY_THEMES.len(), 12);
         for t in super::COMMUNITY_THEMES {
@@ -1741,8 +1734,6 @@ mod tests {
             assert!(css.contains(&format!(".pal-dot--{}", t.slug)));
         }
         assert!(css.contains("#cvd-safe:checked"));
-        assert!(super::PREFS_JS.contains("srx_pal"));
-        assert!(super::PREFS_JS.len() <= 1024);
         assert!(super::icon("palette").contains("width=\"16\""));
     }
 
