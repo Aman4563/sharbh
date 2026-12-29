@@ -14,6 +14,7 @@ pub mod report;
 pub mod runtime;
 pub mod theme;
 pub mod widgets;
+pub mod widgets_batch3;
 pub mod workspace;
 pub mod zed;
 

@@ -837,6 +837,26 @@ fn render_sessions(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Pad
         app.threads.len(),
         app.pending_device_approvals
     )));
+    {
+        let chip_theme = crate::widgets::TuiWidgetTheme::from_palette(
+            &app.active_palette(),
+            app.output_cap,
+            app.morph_slider.active_profile,
+        );
+        let chips = ["all", "claude", "codex", "gemini"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, p)| {
+                srx_kit::ChipItem::new((i + 1) as u64, p)
+                    .with_selected(app.thread_provider_filter == p)
+            })
+            .collect();
+        let chip_group = srx_kit::ChipGroupModel::new(1, "Filter", chips, false);
+        lines.push(crate::widgets::render_chip_group_line(
+            &chip_group,
+            &chip_theme,
+        ));
+    }
     let filtered_threads: Vec<_> = app
         .threads
         .iter()
@@ -1554,7 +1574,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let popup = if app.overlay == crate::app::TuiOverlay::Identity {
         centered_rect(72, 72, area)
     } else if app.overlay == crate::app::TuiOverlay::Settings {
-        modal_rect_for_lines(area, 76, 19)
+        modal_rect_for_lines(area, 76, 24)
     } else {
         centered_rect(64, 52, area)
     };
@@ -1675,6 +1695,18 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     ),
                     &widget_theme,
                 ),
+                crate::widgets::render_numeric_stepper_line(
+                    &srx_kit::NumericStepperModel::new(
+                        1,
+                        "Esc Timeout",
+                        10,
+                        2_000,
+                        10,
+                        i64::try_from(app.esc_timeout_ms).unwrap_or(2_000),
+                    )
+                    .with_unit("ms"),
+                    &widget_theme,
+                ),
                 Line::from(
                     "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|work_mode|browser_tab_muted|roam_*> <val>",
                 ),
@@ -1692,9 +1724,21 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             if app.btw_lines.is_empty() {
                 lines.push(Line::from("No /btw side questions yet."));
             } else {
-                for l in app.btw_lines.iter().rev().take(8).rev() {
-                    lines.push(Line::from(app.scrub_text(l)));
+                let mut log_model = srx_kit::LogStreamViewerModel::new(1, "Side Questions");
+                for (idx, l) in app.btw_lines.iter().rev().take(8).rev().enumerate() {
+                    log_model.push_entry(srx_kit::LogEntry::new(
+                        (idx + 1) as u64,
+                        idx as u64,
+                        srx_kit::LogLevel::Info,
+                        "btw",
+                        app.scrub_text(l),
+                    ));
                 }
+                lines.extend(crate::widgets::render_log_stream_lines(
+                    &log_model,
+                    8,
+                    &widget_theme,
+                ));
             }
             ("Side Questions (/btw read-only, Esc to close)", lines)
         }
@@ -1771,7 +1815,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     "Passive JSONC import via `srx ide import-vscode` (zero script execution).",
                 ),
             };
-            let lines = vec![
+            let mut lines = vec![
                 Line::from(format!("Active Tab: {tab_name}")),
                 Line::from(desc),
                 Line::from(format!(
@@ -1782,6 +1826,46 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     "Commands: /tasks | /problems | /settings | /keybindings | /trust | /import-vscode | /zen",
                 ),
             ];
+            if tab == crate::app::IdeOverlayTab::Keybindings {
+                let sheet = srx_kit::ShortcutHelpSheetModel::new(
+                    1,
+                    "Core Chords",
+                    vec![
+                        srx_kit::ShortcutEntry::new(1, "Nav", "Tab", "Cycle pane focus"),
+                        srx_kit::ShortcutEntry::new(2, "Cmd", "Ctrl+P", "Command palette"),
+                        srx_kit::ShortcutEntry::new(3, "Overlay", "Esc", "Close active overlay"),
+                        srx_kit::ShortcutEntry::new(4, "Diff", "f", "Toggle boilerplate fold"),
+                        srx_kit::ShortcutEntry::new(5, "IDE", "/zen", "Toggle Zen mode"),
+                        srx_kit::ShortcutEntry::new(6, "Chat", "Alt+Enter", "Steer active turn"),
+                    ],
+                    true,
+                );
+                lines.extend(crate::widgets::render_shortcut_help_lines(
+                    &sheet,
+                    app.has_open_approval(),
+                    6,
+                    &widget_theme,
+                ));
+            } else if tab == crate::app::IdeOverlayTab::Tasks {
+                let menu = srx_kit::ContextMenuModel::new(
+                    1,
+                    "Task Actions",
+                    vec![
+                        srx_kit::MenuItem::action(1, "Run Task").with_shortcut("Enter"),
+                        srx_kit::MenuItem::action(2, "Inspect Log").with_shortcut("l"),
+                        srx_kit::MenuItem::separator(3),
+                        srx_kit::MenuItem::action(4, "Cancel").with_shortcut("Esc"),
+                    ],
+                    0,
+                    0,
+                    true,
+                );
+                lines.extend(crate::widgets::render_context_menu_lines(
+                    &menu,
+                    app.has_open_approval(),
+                    &widget_theme,
+                ));
+            }
             ("IDE Workbench (Esc to close)", lines)
         }
         crate::app::TuiOverlay::EvalGate => {
@@ -3528,5 +3612,48 @@ mod plugin_render_tests {
         );
         let _ = terminal.draw(|f| render_report_modal(f, f.area(), &app, &modal));
         assert!(buf_text(&terminal).contains("/report Summary"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch3_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.thread_provider_filter = "claude".to_owned();
+        app.esc_timeout_ms = 250;
+        app.btw_lines = vec!["side note".to_owned()];
+
+        let backend = TestBackend::new(96, 30);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let _ = terminal.draw(|f| render_sessions(f, f.area(), &app, Padding::ZERO));
+        assert!(buf_text(&terminal).contains("claude"));
+
+        app.overlay = crate::app::TuiOverlay::Settings;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Esc Timeout: [-] 250 ms [+]"));
+
+        app.overlay = crate::app::TuiOverlay::BtwDrawer;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("[INF] [btw] side note"));
+
+        app.overlay = crate::app::TuiOverlay::IdeWorkbench(crate::app::IdeOverlayTab::Keybindings);
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Core Chords"));
+
+        app.overlay = crate::app::TuiOverlay::IdeWorkbench(crate::app::IdeOverlayTab::Tasks);
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Task Actions"));
     }
 }

@@ -1,5 +1,7 @@
 //! Ratatui presenters backed by shared `srx-kit` Prangri widget models.
 
+pub use crate::widgets_batch3::*;
+
 use crate::render::tui_border_type_for_morph;
 use crate::theme::{fg_style, idx256_for_palette_role};
 use ratatui::layout::Rect;
