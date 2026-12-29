@@ -1855,6 +1855,10 @@ impl SharbhDesktopView {
                         self.apply_action_status(res);
                         return true;
                     }
+                    InputTarget::OcSessionRename => {
+                        let _ = self.oc_submit_session_rename();
+                        return true;
+                    }
                     InputTarget::OrcaMailboxBody => {
                         let res = self.orca_submit_mailbox_message().map(|_| ());
                         self.apply_action_status(res);

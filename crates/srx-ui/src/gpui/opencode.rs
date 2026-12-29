@@ -540,19 +540,37 @@ impl SharbhDesktopView {
         self.status_message = format!("OpenCode agent mode: {}.", self.oc.agent_mode);
     }
 
-    pub(crate) fn oc_rename_session(&mut self, title: String) {
+    pub fn oc_rename_session(&mut self, title: String) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let Some(clean) = crate::opencode_desk::OpenCodeDeskState::sanitize_session_title(&title)
+        else {
+            self.status_message = "Rename refused: title is empty or invalid.".to_owned();
+            return false;
+        };
+        let Some(sid) = self.oc.active_session_id.clone() else {
+            self.status_message = "No active session to rename.".to_owned();
+            return false;
+        };
+        for s in &mut self.oc.sessions {
+            if s.session_id == sid {
+                s.title = clean.clone();
+            }
+        }
+        self.persist_session_headers_best_effort();
         #[cfg(unix)]
-        if let (Some(sd), Some(sid)) = (
-            self.shell.daemon_state_dir(),
-            self.oc.active_session_id.clone(),
-        ) {
+        if let Some(sd) = self.shell.daemon_state_dir() {
             let show_archived = self.oc.show_archived;
+            let req_sid = sid.clone();
+            let req_title = clean.clone();
             let _ = self.dispatch_bg_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
                 let result = client
                     .update_chat_session(&srx_proto::ChatSessionUpdateReq {
-                        session_id: sid,
-                        title: Some(title),
+                        session_id: req_sid,
+                        title: Some(req_title),
                         archived: None,
                         agent_mode: None,
                     })
@@ -571,9 +589,54 @@ impl SharbhDesktopView {
                     Err(e) => view.status_message = format!("Rename failed: {e}"),
                 })
             });
-            return;
+            return true;
         }
-        self.status_message = "Offline: select a live session to rename.".to_owned();
+        self.status_message = format!("Renamed {sid} -> {clean}.");
+        true
+    }
+
+    /// Opens the inline session rename composer seeded with the active session title.
+    pub fn oc_open_rename_composer(&mut self) -> Result<(), srx_kit::SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(srx_kit::SurfaceError::TvKioskReadOnly);
+        }
+        let Some(sid) = self.oc.active_session_id.clone() else {
+            self.status_message = "No active session to rename.".to_owned();
+            return Ok(());
+        };
+        let current_title = self
+            .oc
+            .sessions
+            .iter()
+            .find(|s| s.session_id == sid)
+            .map(|s| s.title.clone())
+            .unwrap_or_default();
+        self.oc.rename_draft = current_title;
+        self.oc.rename_composer_open = true;
+        self.focus_input(crate::gpui_app::InputTarget::OcSessionRename)
+    }
+
+    /// Closes the inline session rename composer and clears its draft buffer.
+    pub fn oc_close_rename_composer(&mut self) {
+        self.oc.rename_composer_open = false;
+        self.oc.rename_draft.clear();
+        if self.active_input == crate::gpui_app::InputTarget::OcSessionRename {
+            self.active_input = crate::gpui_app::InputTarget::None;
+        }
+    }
+
+    /// Validates and submits the inline session rename draft.
+    pub fn oc_submit_session_rename(&mut self) -> bool {
+        if self.shell.is_kiosk_tv() {
+            return false;
+        }
+        let draft = self.oc.rename_draft.clone();
+        if self.oc_rename_session(draft) {
+            self.oc_close_rename_composer();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn oc_unarchive_session(&mut self, session_id: String) {

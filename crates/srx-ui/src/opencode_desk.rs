@@ -376,6 +376,8 @@ pub struct OpenCodeDeskState {
     pub active_session_id: Option<String>,
     pub session_query: String,
     pub show_archived: bool,
+    pub rename_composer_open: bool,
+    pub rename_draft: String,
     pub last_export_json: Option<String>,
     pub archived_session_ids: BTreeSet<String>,
     pub nodes: Vec<ChatNodeRecord>,
@@ -442,6 +444,8 @@ impl Default for OpenCodeDeskState {
             active_session_id: None,
             session_query: String::new(),
             show_archived: false,
+            rename_composer_open: false,
+            rename_draft: String::new(),
             last_export_json: None,
             archived_session_ids: BTreeSet::new(),
             nodes: Vec::new(),
@@ -635,6 +639,21 @@ impl OpenCodeDeskState {
             return None;
         }
         Some(trimmed.to_owned())
+    }
+
+    /// Sanitizes a session title by stripping control/BiDi chars, scrubbing secrets, and capping at 120 chars.
+    pub fn sanitize_session_title(raw: &str) -> Option<String> {
+        use srx_policy::{LinearSecretMatcher, SecretMatcher as _};
+        let stripped: String = raw
+            .chars()
+            .filter(|&c| !c.is_control() && !srx_policy::is_invisible_format(c))
+            .collect();
+        let (redacted, _) = LinearSecretMatcher::new().redact(stripped.trim());
+        let trimmed = redacted.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        Some(trimmed.chars().take(120).collect())
     }
 
     /// Toggles resolved state for one hash-anchored diff comment.
@@ -1841,5 +1860,20 @@ mod tests {
             None,
         ));
         assert!(desk.can_mutate_active_session(Some("chg-2-fresh")));
+    }
+
+    #[test]
+    fn sanitize_session_title_strips_bidi_rejects_blank_and_caps_120() {
+        assert_eq!(
+            OpenCodeDeskState::sanitize_session_title("  Refactored\u{202E} Auth\n  "),
+            Some("Refactored Auth".to_owned())
+        );
+        assert_eq!(OpenCodeDeskState::sanitize_session_title("   \u{200B}\t "), None);
+        let long = "a".repeat(150);
+        assert_eq!(
+            OpenCodeDeskState::sanitize_session_title(&long)
+                .map(|s| s.chars().count()),
+            Some(120)
+        );
     }
 }

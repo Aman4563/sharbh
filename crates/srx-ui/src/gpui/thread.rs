@@ -1396,6 +1396,9 @@ pub fn render_thread_stage(
                 ("thread-oc-redo", "Redo", 3u8),
                 ("thread-oc-archive", "Archive", 4u8),
                 ("thread-oc-interrupt", "Stop", 5u8),
+                ("thread-oc-stage-revert", "Stage", 6u8),
+                ("thread-oc-export", "Export", 7u8),
+                ("thread-oc-rename", "Rename", 8u8),
             ] {
                 bar = bar.child(
                     div()
@@ -1418,7 +1421,16 @@ pub fn render_thread_stage(
                                 2 => this.oc_revert(srx_proto::RevertPhaseDto::Undo),
                                 3 => this.oc_revert(srx_proto::RevertPhaseDto::Redo),
                                 4 => this.oc_archive_session(),
-                                _ => this.oc_interrupt(),
+                                5 => this.oc_interrupt(),
+                                6 => this.oc_revert(srx_proto::RevertPhaseDto::Stage),
+                                7 => this.oc_export_session(),
+                                _ => {
+                                    if this.oc.rename_composer_open {
+                                        this.oc_close_rename_composer();
+                                    } else {
+                                        let _ = this.oc_open_rename_composer();
+                                    }
+                                }
                             }
                             cx.notify();
                         }))
@@ -1493,6 +1505,109 @@ pub fn render_thread_stage(
                 });
             el.child(bar)
         })
+        .when(
+            !kiosk && view.oc.rename_composer_open && view.oc.active_session_id.is_some(),
+            |el| {
+                let rename_focused = view.active_input == InputTarget::OcSessionRename;
+                let rename_display = if rename_focused {
+                    view.ime_state.display_with_preedit(&view.oc.rename_draft)
+                } else {
+                    view.oc.rename_draft.clone()
+                };
+                el.child(
+                    div()
+                        .id("thread-oc-rename-bar")
+                        .debug_selector(|| "thread-oc-rename-bar".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px(px(pad))
+                        .py_1()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .child(
+                            div()
+                                .id("thread-oc-rename-input")
+                                .debug_selector(|| "thread-oc-rename-input".to_owned())
+                                .flex_1()
+                                .min_w_0()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_canvas))
+                                .border_1()
+                                .border_color(rgba8(pane_border_ref(
+                                    rename_focused,
+                                    theme_id,
+                                    chrome,
+                                )))
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.focus_input(InputTarget::OcSessionRename);
+                                    cx.notify();
+                                }))
+                                .child({
+                                    let guard = DropPasteGuard::new();
+                                    let bounds_slot = if rename_focused {
+                                        view.ime_state.bounds_cell()
+                                    } else {
+                                        Rc::new(Cell::new(None))
+                                    };
+                                    SrxTextInput {
+                                        id: "oc-session-rename",
+                                        guard: &guard,
+                                        text: &rename_display,
+                                        placeholder: "New session title...",
+                                        focused: rename_focused,
+                                        fg: rgba8(chrome.fg_primary),
+                                        muted: rgba8(chrome.fg_muted),
+                                        caret_bg: rgba8(chrome.accent_primary),
+                                        bounds_slot,
+                                    }
+                                    .render()
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id("thread-oc-rename-save")
+                                .debug_selector(|| "thread-oc-rename-save".to_owned())
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_selection))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.oc_submit_session_rename();
+                                    cx.notify();
+                                }))
+                                .child("Save"),
+                        )
+                        .child(
+                            div()
+                                .id("thread-oc-rename-cancel")
+                                .debug_selector(|| "thread-oc-rename-cancel".to_owned())
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.oc_close_rename_composer();
+                                    cx.notify();
+                                }))
+                                .child("Cancel"),
+                        ),
+                )
+            },
+        )
         .when(!kiosk && view.oc.inbox.iter().any(|i| !i.consumed), |el| {
             el.child(render_oc_inbox_strip(view, pad, card_r, chip_r, border, cx))
         })

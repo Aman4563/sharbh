@@ -4752,3 +4752,134 @@ fn workbench_wave6_horizontal_autohide_overlay_approval_popover_and_tool_cas_bad
         Some(digest.to_owned())
     );
 }
+
+#[test]
+fn wave18_session_bar_stage_export_inline_rename_and_kiosk_headless_e2e() {
+    fn seed_session(id: &str, title: &str) -> srx_proto::ChatSessionRecord {
+        srx_proto::ChatSessionRecord {
+            session_id: id.to_owned(),
+            parent_session_id: None,
+            repo_id: "sharbh".to_owned(),
+            title: title.to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived: false,
+            created_ns: 0,
+            updated_ns: 0,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        }
+    }
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.shell.layout.mode = srx_kit::WorkspaceMode::ThreadFirst;
+        v.oc.sessions = vec![seed_session("sess-w18", "Initial Title")];
+        v.oc.active_session_id = Some("sess-w18".to_owned());
+        v.oc.mutations_locked_until_refresh = false;
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    // 1. Open inline rename composer, verify seed draft and focus.
+    let rename_btn = must_some(vcx.debug_bounds("thread-oc-rename"), "thread-oc-rename");
+    vcx.simulate_click(bounds_center(rename_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("thread-oc-rename-bar").is_some());
+    assert!(vcx.debug_bounds("thread-oc-rename-input").is_some());
+    let save_btn = must_some(
+        vcx.debug_bounds("thread-oc-rename-save"),
+        "thread-oc-rename-save",
+    );
+    assert!(vcx.debug_bounds("thread-oc-rename-cancel").is_some());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.rename_draft, "Initial Title");
+        assert_eq!(v.active_input, InputTarget::OcSessionRename);
+    });
+
+    // 2. Save sanitized title (BiDi stripped and trimmed).
+    view.update(vcx, |v, cx| {
+        v.oc.rename_draft = "  Refactored\u{202E} Auth  ".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    vcx.simulate_click(bounds_center(save_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.sessions[0].title, "Refactored Auth");
+        assert!(!v.oc.rename_composer_open);
+    });
+    assert!(vcx.debug_bounds("thread-oc-rename-bar").is_none());
+
+    // 3. Open and Cancel closes composer.
+    let rename_btn = must_some(vcx.debug_bounds("thread-oc-rename"), "thread-oc-rename reopen");
+    vcx.simulate_click(bounds_center(rename_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let cancel_btn = must_some(
+        vcx.debug_bounds("thread-oc-rename-cancel"),
+        "thread-oc-rename-cancel",
+    );
+    vcx.simulate_click(bounds_center(cancel_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert!(!v.oc.rename_composer_open);
+    });
+    assert!(vcx.debug_bounds("thread-oc-rename-bar").is_none());
+
+    // 4. Export button renders and Stage arms revert banner.
+    assert!(vcx.debug_bounds("thread-oc-export").is_some());
+    let stage_btn = must_some(
+        vcx.debug_bounds("thread-oc-stage-revert"),
+        "thread-oc-stage-revert",
+    );
+    vcx.simulate_click(bounds_center(stage_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert!(v.oc.revert_staged);
+    });
+    assert!(vcx.debug_bounds("thread-oc-revert-banner").is_some());
+
+    // 5. TV Kiosk isolates wallboard and rejects rename actions.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.oc.sessions = vec![seed_session("sess-w18", "Initial Title")];
+        v.oc.active_session_id = Some("sess-w18".to_owned());
+        v.oc.rename_composer_open = true;
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("thread-oc-rename").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-rename-bar").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-stage-revert").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-export").is_none());
+    kview.update(kvcx, |v, _| {
+        assert!(v.oc_open_rename_composer().is_err());
+        assert!(!v.oc_rename_session("Blocked".to_owned()));
+        assert_eq!(v.oc.sessions[0].title, "Initial Title");
+    });
+}
