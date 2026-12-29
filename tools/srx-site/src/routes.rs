@@ -3545,7 +3545,7 @@ fn build_website(
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-2\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-3\">\
 <div class=\"stage-topbar\">\
-<div class=\"stage-cli\"><span class=\"cli-strip-label\">CLI</span><code class=\"stage-cli-cmd\">srx demo --json</code></div>\
+<div class=\"stage-cli\"><span class=\"cli-strip-label\">CLI</span><code class=\"stage-cli-cmd\">cargo build -p srx-sandbox --features proxy,jail --bins &amp;&amp; cargo build -p srx-oracle --bin srx-oracle &amp;&amp; cargo run -p srx -- demo --json</code></div>\
 <div class=\"stage-tabs\">\
 <label class=\"stage-tab\" for=\"wb-5\">Attack vs. Contain</label>\
 <label class=\"stage-tab\" for=\"wb-1\">Workspace Verify</label>\
@@ -3693,7 +3693,8 @@ fn build_website(
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">git clone https://github.com/Tantrh/sharbh.git &amp;&amp; cd sharbh</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">{}</span></span>\n\
-<span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- scan &amp;&amp; cargo run -p srx -- demo --live --card ./proof/card.png --report ./proof/report.html --share-url</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo build -p srx-sandbox --features proxy,jail --bins &amp;&amp; cargo build -p srx-oracle --bin srx-oracle</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- scan &amp;&amp; mkdir -p proof &amp;&amp; cargo run -p srx -- demo --live --card ./proof/card.png --report ./proof/report.html --share-url</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- demo --lab org-mdm --json</span></span></code></pre></div>\
 {verify_links}\n\
 </div>\n\
