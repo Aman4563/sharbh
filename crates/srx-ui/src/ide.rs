@@ -810,6 +810,56 @@ impl IdeBufferSession {
         doc.resolve_conflict(conflict_id, resolution)
     }
 
+    /// Returns `(conflict_id, line_0based)` entries for unresolved 3-way merge conflicts.
+    pub fn unresolved_conflict_lines(&self) -> Vec<(u32, usize)> {
+        let Some(doc) = self.merge_doc.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut line_idx: usize = 0;
+        for region in &doc.regions {
+            match region {
+                srx_editor::MergeRegion::Clean { lines } => {
+                    line_idx = line_idx.saturating_add(lines.len());
+                }
+                srx_editor::MergeRegion::Conflict {
+                    id,
+                    base,
+                    ours,
+                    theirs,
+                    resolution,
+                } => match resolution {
+                    MergeResolution::Unresolved => {
+                        out.push((*id, line_idx));
+                        line_idx = line_idx
+                            .saturating_add(4)
+                            .saturating_add(ours.len())
+                            .saturating_add(base.len())
+                            .saturating_add(theirs.len());
+                    }
+                    MergeResolution::Ours => {
+                        line_idx = line_idx.saturating_add(ours.len());
+                    }
+                    MergeResolution::Theirs => {
+                        line_idx = line_idx.saturating_add(theirs.len());
+                    }
+                    MergeResolution::BothOursFirst | MergeResolution::BothTheirsFirst => {
+                        line_idx = line_idx
+                            .saturating_add(ours.len())
+                            .saturating_add(theirs.len());
+                    }
+                    MergeResolution::Base => {
+                        line_idx = line_idx.saturating_add(base.len());
+                    }
+                    MergeResolution::Custom(text) => {
+                        line_idx = line_idx.saturating_add(text.lines().count());
+                    }
+                },
+            }
+        }
+        out
+    }
+
     /// Returns the base (`HEAD`) snapshot text used for Quick Diff calculations.
     pub fn base_snapshot(&self) -> &str {
         &self.base_snapshot

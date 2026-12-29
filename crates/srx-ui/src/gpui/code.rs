@@ -409,7 +409,18 @@ pub fn render_code_pane(
                         .when(conflict_count > 0, |el| {
                             el.child(
                                 div()
+                                    .id("code-btn-conflicts")
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_color(rgba8(chrome.status_fail))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res =
+                                            this.execute_palette_action("editor: next conflict");
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
                                     .child(format!("Conflicts: {conflict_count}")),
                             )
                         }),
@@ -2037,14 +2048,16 @@ pub fn render_code_pane(
                             .child(
                                 div().flex().flex_row().items_center().gap_2().children(
                                     [
-                                        ("Accept Ours", "editor: resolve conflict ours"),
-                                        ("Accept Theirs", "editor: resolve conflict theirs"),
-                                        ("Accept Both", "editor: resolve conflict both"),
+                                        ("Prev", "code-conflict-prev", "editor: prev conflict"),
+                                        ("Next", "code-conflict-next", "editor: next conflict"),
+                                        ("Accept Ours", "merge-Accept Ours", "editor: resolve conflict ours"),
+                                        ("Accept Theirs", "merge-Accept Theirs", "editor: resolve conflict theirs"),
+                                        ("Accept Both", "merge-Accept Both", "editor: resolve conflict both"),
                                     ]
                                     .into_iter()
-                                    .map(|(lbl, act)| {
+                                    .map(|(lbl, id, act)| {
                                         div()
-                                            .id(SharedString::from(format!("merge-{lbl}")))
+                                            .id(SharedString::from(id))
                                             .px_2()
                                             .rounded(px(chip_r))
                                             .bg(rgba8(chrome.bg_canvas))

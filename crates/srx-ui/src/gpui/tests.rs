@@ -10421,3 +10421,117 @@ fn zed_phase32_local_history_snapshot_restore_and_task_debug_launchers() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase32_merge_conflict_navigation_and_kiosk_read_only() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p32b-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+
+    let base = "h1\nline_a\nmid1\nmid2\nline_b\ntail\n";
+    let ours = "h1\nours_a\nmid1\nmid2\nours_b\ntail\n";
+    let theirs = "h1\ntheirs_a\nmid1\nmid2\ntheirs_b\ntail\n";
+    let merge = srx_editor::compute_three_way_merge(base, ours, theirs);
+    let materialized = merge.materialize("ours", "theirs");
+    let _ = std::fs::write(dir.join("m.rs"), &materialized);
+
+    let marker_lines: Vec<usize> = materialized
+        .lines()
+        .enumerate()
+        .filter_map(|(idx, line)| line.starts_with("<<<<<<<").then_some(idx))
+        .collect();
+    assert_eq!(marker_lines.len(), 2);
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("m.rs").is_ok());
+
+    let mut buf = crate::ide::IdeBufferSession::new("m.rs", &materialized);
+    buf.merge_doc = Some(merge);
+    let detected = buf.unresolved_conflict_lines();
+    assert_eq!(detected.len(), 2);
+    assert_eq!(detected[0].1, marker_lines[0]);
+    assert_eq!(detected[1].1, marker_lines[1]);
+    let first_cid = detected[0].0;
+    view.shell.ide_mut().buffers.insert("m.rs".to_owned(), buf);
+
+    // Next / Prev conflict navigation wraps across both conflicts.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 0;
+    }
+    assert!(view.execute_palette_action("editor: next conflict").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(marker_lines[0])
+    );
+    assert!(view.execute_palette_action("editor: next conflict").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(marker_lines[1])
+    );
+    assert!(view.execute_palette_action("editor: next conflict").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(marker_lines[0])
+    );
+    assert!(view.execute_palette_action("editor: prev conflict").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(marker_lines[1])
+    );
+
+    // Resolving conflict 1 leaves only conflict 2.
+    assert!(
+        view.resolve_active_merge_conflict(first_cid, srx_editor::MergeResolution::Ours)
+            .ok()
+            == Some(true)
+    );
+    assert_eq!(
+        view.shell
+            .ide()
+            .buffers
+            .get("m.rs")
+            .map(|b| b.unresolved_conflict_lines().len()),
+        Some(1)
+    );
+
+    // Raw marker fallback works when merge_doc is None.
+    if let Some(b) = view.shell.ide_mut().buffers.get_mut("m.rs") {
+        b.merge_doc = None;
+    }
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 0;
+    }
+    assert!(view.jump_to_merge_conflict(true).is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(marker_lines[0])
+    );
+
+    // TV kiosk allows read-only jump_to_merge_conflict but rejects resolution.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("m.rs").is_ok());
+    assert!(kiosk.jump_to_merge_conflict(true).is_ok());
+    assert!(matches!(
+        kiosk.execute_palette_action("editor: resolve conflict ours"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

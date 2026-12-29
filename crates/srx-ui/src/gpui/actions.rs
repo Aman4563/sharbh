@@ -168,6 +168,8 @@ impl SharbhDesktopView {
             ("Editor: Resolve Conflict (Ours)", "Merge", "check"),
             ("Editor: Resolve Conflict (Theirs)", "Merge", "check"),
             ("Editor: Resolve Conflict (Both)", "Merge", "check"),
+            ("Editor: Next Merge Conflict", "Merge", "alert"),
+            ("Editor: Previous Merge Conflict", "Merge", "alert"),
             ("Git: Next Hunk", "F7", "git-branch"),
             ("Git: Previous Hunk", "Shift+F7", "git-branch"),
             ("Git: Revert Hunk at Cursor", "Git", "history"),
@@ -740,6 +742,14 @@ impl SharbhDesktopView {
             }
             "Editor: Resolve Conflict (Both)" => {
                 let res = self.execute_palette_action("editor: resolve conflict both");
+                self.apply_action_status(res);
+            }
+            "Editor: Next Merge Conflict" => {
+                let res = self.execute_palette_action("editor: next conflict");
+                self.apply_action_status(res);
+            }
+            "Editor: Previous Merge Conflict" => {
+                let res = self.execute_palette_action("editor: prev conflict");
                 self.apply_action_status(res);
             }
             "Git: Next Hunk" => {
@@ -4461,6 +4471,12 @@ impl SharbhDesktopView {
                     "No unresolved merge conflicts.".to_owned()
                 };
             }
+            "editor: next conflict" => {
+                self.jump_to_merge_conflict(true)?;
+            }
+            "editor: prev conflict" => {
+                self.jump_to_merge_conflict(false)?;
+            }
             "editor: next git hunk" => {
                 self.jump_to_git_hunk(true)?;
             }
@@ -6963,6 +6979,58 @@ impl SharbhDesktopView {
             .zed_delta
             .start_debug_config(Some(label), self.shell.is_kiosk_tv())?;
         self.launch_zed_debugger_in_terminal(&started);
+        Ok(())
+    }
+
+    /// Jumps to the next or previous unresolved merge conflict in the active document (read-only).
+    pub fn jump_to_merge_conflict(&mut self, forward: bool) -> Result<(), SurfaceError> {
+        let Some((rel_path, cur_line, full_text)) = self.workspace.active_doc.as_ref().map(|d| {
+            let text = d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .unwrap_or_default();
+            (d.rel_path.clone(), d.cursor_line, text)
+        }) else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let mut conflicts = self
+            .shell
+            .ide()
+            .buffers
+            .get(&rel_path)
+            .map(|b| b.unresolved_conflict_lines())
+            .unwrap_or_default();
+        if conflicts.is_empty() {
+            conflicts = full_text
+                .lines()
+                .enumerate()
+                .filter(|(_, line)| line.starts_with("<<<<<<<"))
+                .enumerate()
+                .map(|(i, (ln, _))| (u32::try_from(i.saturating_add(1)).unwrap_or(u32::MAX), ln))
+                .collect();
+        }
+        if conflicts.is_empty() {
+            self.status_message = "No unresolved merge conflicts.".to_owned();
+            return Ok(());
+        }
+        let target_idx = if forward {
+            conflicts.iter().position(|&(_, ln)| ln > cur_line).unwrap_or(0)
+        } else {
+            conflicts
+                .iter()
+                .rposition(|&(_, ln)| ln < cur_line)
+                .unwrap_or(conflicts.len() - 1)
+        };
+        let (cid, target_line) = conflicts[target_idx];
+        self.select_editor_line(target_line)?;
+        self.status_message = format!(
+            "Merge conflict {}/{} (#{cid}) at {rel_path}:{}.",
+            target_idx + 1,
+            conflicts.len(),
+            target_line + 1
+        );
         Ok(())
     }
 
