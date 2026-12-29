@@ -837,21 +837,50 @@ fn render_sessions(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Pad
         app.threads.len(),
         app.pending_device_approvals
     )));
-    for t in app
+    let filtered_threads: Vec<_> = app
         .threads
         .iter()
         .filter(|t| app.thread_provider_filter == "all" || t.provider == app.thread_provider_filter)
         .take(6)
-    {
-        let marker = if app.active_thread_id.as_deref() == Some(t.id.as_str()) {
-            "*"
-        } else {
-            " "
-        };
-        lines.push(Line::from(app.scrub_text(&format!(
-            "{marker} thr:{} [{}/{}] t={} q={}",
-            t.title, t.provider, t.model, t.turn_count, t.queued_count
-        ))));
+        .collect();
+    if !filtered_threads.is_empty() {
+        let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+            &app.active_palette(),
+            app.output_cap,
+            app.morph_slider.active_profile,
+        );
+        let columns = vec![
+            srx_kit::TableColumn::new(1, "Thread", 20),
+            srx_kit::TableColumn::new(2, "Provider", 10),
+            srx_kit::TableColumn::new(3, "Model", 12),
+            srx_kit::TableColumn::new(4, "Turns", 6),
+        ];
+        let rows = filtered_threads
+            .iter()
+            .enumerate()
+            .map(|(idx, t)| {
+                let marker = if app.active_thread_id.as_deref() == Some(t.id.as_str()) {
+                    "*"
+                } else {
+                    " "
+                };
+                srx_kit::TableRow::new(
+                    (idx + 1) as u64,
+                    vec![
+                        app.scrub_text(&format!("{marker} thr:{}", t.title)),
+                        app.scrub_text(&t.provider),
+                        app.scrub_text(&t.model),
+                        format!("t={} q={}", t.turn_count, t.queued_count),
+                    ],
+                )
+            })
+            .collect();
+        let table = srx_kit::DataTableModel::new(1, "Thread Hub", columns, rows);
+        lines.extend(crate::widgets::render_data_table_lines(
+            &table,
+            6,
+            &widget_theme,
+        ));
     }
     for s in &app.sessions {
         lines.push(Line::from(app.scrub_text(s)));
@@ -1194,11 +1223,28 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
         app.scrub_text(&ed.rel_path),
         app.scrub_text(&ed.status_message)
     );
-    let mut lines = vec![Line::from(header)];
+    let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+        &app.active_palette(),
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
+    let clean_path = app.scrub_text(&ed.rel_path);
+    let crumb_segments: Vec<srx_kit::CrumbSegment> = clean_path
+        .split('/')
+        .filter(|seg| !seg.is_empty())
+        .enumerate()
+        .map(|(idx, seg)| srx_kit::CrumbSegment::new((idx + 1) as u64, seg))
+        .collect();
+    let crumb_model = srx_kit::CrumbTrailModel::new(1, "Editor Path", crumb_segments);
+    let crumb_width = usize::from(area.width.saturating_sub(4)).max(16);
+    let mut lines = vec![
+        Line::from(header),
+        crate::widgets::render_crumb_trail_line(&crumb_model, crumb_width, &widget_theme),
+    ];
     if !ed.is_large_file_mode() {
         let content = ed.text();
         let all_lines: Vec<&str> = content.lines().collect();
-        let visible_rows = usize::from(area.height.saturating_sub(3)).max(1);
+        let visible_rows = usize::from(area.height.saturating_sub(4)).max(1);
         let cursor_lines = ed.active_cursor_lines();
         let cursor_line = ed
             .session
@@ -3286,5 +3332,62 @@ mod plugin_render_tests {
         assert!(rendered.contains("Theme:"));
         assert!(rendered.contains("[CVD:"));
         assert!(rendered.contains("Filter:"));
+    }
+
+    #[test]
+    fn sessions_pane_renders_data_table_widget() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.threads.push(srx_proto::ThreadRecord {
+            id: "t1".to_owned(),
+            title: "Wire table".to_owned(),
+            provider: "claude".to_owned(),
+            model: "sonnet".to_owned(),
+            env_mode: srx_proto::ThreadEnvMode::Worktree,
+            worktree_id: None,
+            session_id: None,
+            status: srx_proto::ThreadStatus::Active,
+            turn_count: 2,
+            queued_count: 1,
+            created_ns: 0,
+            updated_ns: 0,
+        });
+        let backend = TestBackend::new(100, 20);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_sessions(f, f.area(), &app, Padding::ZERO));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("Thread | Provider | Model | Turns"));
+        assert!(rendered.contains("thr:Wire table"));
+        assert!(rendered.contains("t=2 q=1"));
+    }
+
+    #[test]
+    fn editor_pane_renders_crumb_trail_widget() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.editor.rel_path = "crates/srx-tui/src/render.rs".to_owned();
+        let backend = TestBackend::new(80, 16);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_editor(f, f.area(), &app, Padding::ZERO));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("crates / srx-tui / src / render.rs"));
     }
 }
