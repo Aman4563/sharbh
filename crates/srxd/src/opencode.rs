@@ -37,6 +37,8 @@ const MAX_CHAT_CAS_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_DIFF_COMMENT_BYTES: usize = 16 * 1024;
 /// Maximum pinned sessions per workspace.
 const MAX_PINNED_SESSIONS: usize = 128;
+/// Maximum managed remote machines stored in `machines.json`.
+const MAX_MANAGED_MACHINES: usize = 256;
 /// Maximum sessions tracked in reversible revert staging and undo maps.
 const MAX_REVERT_TRACKED_SESSIONS: usize = 128;
 /// Maximum undo frames retained per session for `RevertPhaseDto::Redo`.
@@ -2424,37 +2426,57 @@ impl DaemonRuntime {
         &self,
         req: &MachineManageReq,
     ) -> Result<Vec<MachineRecord>, DaemonError> {
-        let is_unsafe_machine_text = |s: &str| {
-            s.chars()
-                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
-        };
+        let is_unsafe_machine_text = |s: &str| s.chars().any(srx_proto::is_invisible_or_control);
+        if is_unsafe_machine_text(&req.action) {
+            return Err(DaemonError::BadRequest(
+                "machine action contains invalid characters".to_owned(),
+            ));
+        }
         let path = self.config.state_dir.join("machines.json");
         let mut machines: Vec<MachineRecord> = read_state_json(&path)?;
         match req.action.to_ascii_lowercase().as_str() {
             "add" => {
+                if is_unsafe_machine_text(&req.label)
+                    || is_unsafe_machine_text(&req.transport)
+                    || is_unsafe_machine_text(&req.host)
+                    || req.user.as_deref().is_some_and(is_unsafe_machine_text)
+                {
+                    return Err(DaemonError::BadRequest(
+                        "machine fields contain invalid characters".to_owned(),
+                    ));
+                }
                 let label = req.label.trim();
                 let transport = req.transport.trim().to_ascii_lowercase();
                 let host = req.host.trim();
-                let user = req.user.as_deref().map(str::trim);
+                let user = req.user.as_deref().map(str::trim).filter(|u| !u.is_empty());
                 if label.is_empty() || host.is_empty() {
                     return Err(DaemonError::BadRequest(
                         "machine label and host are required".to_owned(),
                     ));
                 }
-                if label.chars().count() > 64
-                    || host.chars().count() > 253
-                    || is_unsafe_machine_text(label)
-                    || is_unsafe_machine_text(host)
-                    || user.is_some_and(is_unsafe_machine_text)
+                if label.chars().count() > 64 || host.chars().count() > 253 {
+                    return Err(DaemonError::BadRequest(
+                        "machine fields exceed length limits".to_owned(),
+                    ));
+                }
+                if host.starts_with('-')
+                    || host.contains('@')
+                    || host.chars().any(char::is_whitespace)
                 {
                     return Err(DaemonError::BadRequest(
-                        "machine fields contain invalid characters or exceed length limits"
+                        "machine host must not start with '-', contain '@', or contain whitespace"
                             .to_owned(),
                     ));
                 }
-                if host.starts_with('-') || host.chars().any(char::is_whitespace) {
+                if let Some(u) = user
+                    && (u.chars().count() > 64
+                        || u.starts_with('-')
+                        || u.contains(['@', '/', '\\', ':'])
+                        || u.chars().any(char::is_whitespace))
+                {
                     return Err(DaemonError::BadRequest(
-                        "machine host must not start with '-' or contain whitespace".to_owned(),
+                        "machine user must be <= 64 chars without leading '-', whitespace, or separators"
+                            .to_owned(),
                     ));
                 }
                 if !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh") {
@@ -2462,26 +2484,50 @@ impl DaemonRuntime {
                         "transport must be ssh, wsl, relay, or iroh".to_owned(),
                     ));
                 }
+                let matcher = LinearSecretMatcher::default();
+                if matches!(
+                    matcher.scan(label.as_bytes()),
+                    srx_policy::ScrubStatus::SecretFound { .. }
+                ) || matches!(
+                    matcher.scan(host.as_bytes()),
+                    srx_policy::ScrubStatus::SecretFound { .. }
+                ) || user.is_some_and(|u| {
+                    matches!(
+                        matcher.scan(u.as_bytes()),
+                        srx_policy::ScrubStatus::SecretFound { .. }
+                    )
+                }) {
+                    return Err(DaemonError::BadRequest(
+                        "secret detected in machine fields; blocked".to_owned(),
+                    ));
+                }
                 machines.retain(|m| m.label != label);
+                if machines.len() >= MAX_MANAGED_MACHINES {
+                    return Err(DaemonError::BadRequest(format!(
+                        "managed machine limit ({MAX_MANAGED_MACHINES}) reached"
+                    )));
+                }
                 machines.push(MachineRecord {
                     machine_id: uuid::Uuid::now_v7().to_string(),
                     label: label.to_owned(),
                     transport,
                     host: host.to_owned(),
-                    user: user.filter(|u| !u.is_empty()).map(str::to_owned),
+                    user: user.map(str::to_owned),
                     verified: false,
                 });
             }
             "remove" => {
-                let target = req
-                    .machine_id
-                    .as_deref()
-                    .unwrap_or(req.label.as_str())
-                    .trim();
-                if target.is_empty() || is_unsafe_machine_text(target) {
+                let raw_target = req.machine_id.as_deref().unwrap_or(req.label.as_str());
+                if is_unsafe_machine_text(raw_target) {
                     return Err(DaemonError::BadRequest(
                         "machine target is required and must not contain invalid characters"
                             .to_owned(),
+                    ));
+                }
+                let target = raw_target.trim();
+                if target.is_empty() || target.chars().count() > 128 {
+                    return Err(DaemonError::BadRequest(
+                        "machine target must be 1..=128 characters".to_owned(),
                     ));
                 }
                 machines.retain(|m| m.machine_id != target && m.label != target);
@@ -3802,8 +3848,12 @@ mod tests {
         for bad_label_host in [
             ("bad-flag", "ssh", "-oProxyCommand=id"),
             ("bad-space", "ssh", "bad host.local"),
+            ("bad-at", "ssh", "evil@box.local"),
             ("box\u{202E}1", "ssh", "safe.local"),
             ("safe", "ssh", "bad\u{202E}host.local"),
+            ("lead-nl\n", "ssh", "safe.local"),
+            ("safe", "ssh\n", "safe.local"),
+            ("safe", "ssh", "safe.local\n"),
         ] {
             let err = rt.handle_machine_manage(&MachineManageReq {
                 action: "add".to_owned(),
@@ -3818,6 +3868,88 @@ mod tests {
                 "expected BadRequest for {bad_label_host:?}, got {err:?}"
             );
         }
+
+        let long_user = "u".repeat(65);
+        let fake_secret = format!("{}{}", "ghp_", "1234567890abcdefghijklmnopqrstuvwxyz");
+        for bad_user in [
+            "-oProxyCommand=id",
+            "alice bob",
+            "alice@evil",
+            "alice/root",
+            "alice\n",
+            long_user.as_str(),
+            fake_secret.as_str(),
+        ] {
+            let err = rt.handle_machine_manage(&MachineManageReq {
+                action: "add".to_owned(),
+                machine_id: None,
+                label: "u-test".to_owned(),
+                transport: "ssh".to_owned(),
+                host: "safe.local".to_owned(),
+                user: Some(bad_user.to_owned()),
+            });
+            assert!(
+                matches!(err, Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for user {bad_user:?}, got {err:?}"
+            );
+        }
+
+        for bad_secret_req in [
+            (fake_secret.as_str(), "safe.local"),
+            ("sec-host", fake_secret.as_str()),
+        ] {
+            let err = rt.handle_machine_manage(&MachineManageReq {
+                action: "add".to_owned(),
+                machine_id: None,
+                label: bad_secret_req.0.to_owned(),
+                transport: "ssh".to_owned(),
+                host: bad_secret_req.1.to_owned(),
+                user: None,
+            });
+            assert!(matches!(err, Err(DaemonError::BadRequest(_))));
+        }
+
+        assert!(matches!(
+            rt.handle_machine_manage(&MachineManageReq {
+                action: "add\n".to_owned(),
+                machine_id: None,
+                label: "x".to_owned(),
+                transport: "ssh".to_owned(),
+                host: "safe.local".to_owned(),
+                user: None,
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        // Enforce MAX_MANAGED_MACHINES cap while allowing in-place label update at cap.
+        for i in 2..MAX_MANAGED_MACHINES {
+            rt.handle_machine_manage(&MachineManageReq {
+                action: "add".to_owned(),
+                machine_id: None,
+                label: format!("node-{i}"),
+                transport: "ssh".to_owned(),
+                host: format!("node-{i}.local"),
+                user: None,
+            })?;
+        }
+        let overflow = rt.handle_machine_manage(&MachineManageReq {
+            action: "add".to_owned(),
+            machine_id: None,
+            label: "overflow-node".to_owned(),
+            transport: "ssh".to_owned(),
+            host: "overflow.local".to_owned(),
+            user: None,
+        });
+        assert!(matches!(overflow, Err(DaemonError::BadRequest(_))));
+        let updated = rt.handle_machine_manage(&MachineManageReq {
+            action: "add".to_owned(),
+            machine_id: None,
+            label: "mesh-box".to_owned(),
+            transport: "iroh".to_owned(),
+            host: "mesh-node-v2.local".to_owned(),
+            user: None,
+        })?;
+        assert_eq!(updated.len(), MAX_MANAGED_MACHINES);
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())
