@@ -6,12 +6,15 @@ use crate::scip::{
 };
 use crate::types::IndexError;
 use serde_json::{Value, json};
-use srx_proto::{PositionEncoding, is_bidi_override};
+use srx_proto::{PositionEncoding, is_bidi_override, is_invisible_or_control};
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 
 /// Maximum open documents retained in memory by [`SharbhLspServer`].
 pub const MAX_LSP_SERVER_DOCS: usize = 256;
+const MAX_WORKSPACE_SYMBOL_QUERY_BYTES: usize = 256;
+const MAX_WORKSPACE_SYMBOL_RESULTS: usize = 256;
+const MAX_REFERENCE_LOCATIONS: usize = 256;
 
 /// Live diagnostic projection event emitted by [`SharbhLspServer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,8 +82,10 @@ impl SharbhLspServer {
                             "positionEncoding": self.position_encoding.as_lsp_str(),
                             "textDocumentSync": 1,
                             "documentSymbolProvider": true,
+                            "workspaceSymbolProvider": true,
                             "hoverProvider": true,
                             "definitionProvider": true,
+                            "referencesProvider": true,
                             "diagnosticProvider": {
                                 "interFileDependencies": false,
                                 "workspaceDiagnostics": false
@@ -245,6 +250,18 @@ impl SharbhLspServer {
                         )?;
                     }
                 }
+                "workspace/symbol" => {
+                    let items = self.handle_workspace_symbol(params);
+                    if let Some(req_id) = id {
+                        write_lsp_reply(writer, req_id, Ok(Value::Array(items)))?;
+                    }
+                }
+                "textDocument/references" => {
+                    let items = self.handle_references(params);
+                    if let Some(req_id) = id {
+                        write_lsp_reply(writer, req_id, Ok(Value::Array(items)))?;
+                    }
+                }
                 "shutdown" => {
                     self.shutdown_requested = true;
                     if let Some(req_id) = id {
@@ -335,6 +352,136 @@ impl SharbhLspServer {
         }
         None
     }
+
+    fn handle_workspace_symbol(&self, params: &Value) -> Vec<Value> {
+        let raw_query = params.get("query").and_then(Value::as_str).unwrap_or("");
+        let mut clean_query: String = raw_query
+            .chars()
+            .filter(|c| !is_invisible_or_control(*c))
+            .collect();
+        if clean_query.len() > MAX_WORKSPACE_SYMBOL_QUERY_BYTES {
+            let mut end = MAX_WORKSPACE_SYMBOL_QUERY_BYTES;
+            while !clean_query.is_char_boundary(end) {
+                end -= 1;
+            }
+            clean_query.truncate(end);
+        }
+        let query_lower = clean_query.to_ascii_lowercase();
+        let encoding = self.position_encoding;
+        let mut items = Vec::new();
+        for (uri, open) in &self.docs {
+            for sym in &open.scip.symbols {
+                if items.len() >= MAX_WORKSPACE_SYMBOL_RESULTS {
+                    return items;
+                }
+                let name = short_symbol_name(&sym.symbol_id);
+                if !query_lower.is_empty() && !name.to_ascii_lowercase().contains(&query_lower) {
+                    continue;
+                }
+                let line0 = sym.line.saturating_sub(1);
+                let end_char = usize::try_from(line0)
+                    .ok()
+                    .and_then(|idx| open.text.lines().nth(idx))
+                    .map_or(0usize, |l| l.chars().map(|c| char_units(c, encoding)).sum());
+                items.push(json!({
+                    "name": name,
+                    "kind": lsp_symbol_kind(sym.kind),
+                    "location": {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": line0, "character": 0 },
+                            "end": { "line": line0, "character": end_char }
+                        }
+                    }
+                }));
+            }
+        }
+        items
+    }
+
+    fn handle_references(&self, params: &Value) -> Vec<Value> {
+        let Some(uri) = doc_uri(params) else {
+            return Vec::new();
+        };
+        let Some(pos) = params.get("position") else {
+            return Vec::new();
+        };
+        let (Some(line_u64), Some(char_u64)) = (
+            pos.get("line").and_then(Value::as_u64),
+            pos.get("character").and_then(Value::as_u64),
+        ) else {
+            return Vec::new();
+        };
+        let (Ok(line_idx), Ok(character)) = (usize::try_from(line_u64), usize::try_from(char_u64))
+        else {
+            return Vec::new();
+        };
+        let Some(doc) = self.docs.get(uri) else {
+            return Vec::new();
+        };
+        let Some(line_text) = doc.text.lines().nth(line_idx) else {
+            return Vec::new();
+        };
+        let byte_col = character_to_byte(line_text, character, self.position_encoding);
+        let Some(ident) = extract_ident_at(line_text, byte_col) else {
+            return Vec::new();
+        };
+        let include_decl = params
+            .get("context")
+            .and_then(|c| c.get("includeDeclaration"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let decl_loc = if include_decl {
+            None
+        } else {
+            self.find_symbol_at(params).and_then(|(def_uri, sym)| {
+                usize::try_from(sym.line.saturating_sub(1))
+                    .ok()
+                    .map(|line0| (def_uri, line0))
+            })
+        };
+        let encoding = self.position_encoding;
+        let ident_bytes = ident.as_bytes();
+        let is_ident_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let mut locations = Vec::new();
+        for (scan_uri, open) in &self.docs {
+            for (scan_line, scan_text) in open.text.lines().enumerate() {
+                if let Some((ref def_uri, def_line)) = decl_loc
+                    && scan_uri == def_uri
+                    && scan_line == def_line
+                {
+                    continue;
+                }
+                let hay = scan_text.as_bytes();
+                let mut offset = 0usize;
+                while offset + ident_bytes.len() <= hay.len() {
+                    let Some(rel) = scan_text[offset..].find(&ident) else {
+                        break;
+                    };
+                    let start = offset + rel;
+                    let end = start + ident_bytes.len();
+                    let left_ok = start == 0 || !is_ident_byte(hay[start - 1]);
+                    let right_ok = end == hay.len() || !is_ident_byte(hay[end]);
+                    if left_ok && right_ok {
+                        let start_col = byte_to_character(scan_text, start, encoding);
+                        let end_col = byte_to_character(scan_text, end, encoding);
+                        locations.push(json!({
+                            "uri": scan_uri,
+                            "range": {
+                                "start": { "line": scan_line, "character": start_col },
+                                "end": { "line": scan_line, "character": end_col }
+                            }
+                        }));
+                        if locations.len() >= MAX_REFERENCE_LOCATIONS {
+                            return locations;
+                        }
+                    }
+                    offset = end;
+                }
+            }
+        }
+        locations
+    }
 }
 
 fn negotiate_encoding(params: &Value) -> PositionEncoding {
@@ -372,6 +519,14 @@ fn character_to_byte(line: &str, character: usize, encoding: PositionEncoding) -
         }
     }
     line.len()
+}
+
+/// Converts a UTF-8 byte index inside one line to an LSP `character` offset.
+fn byte_to_character(line: &str, byte_offset: usize, encoding: PositionEncoding) -> usize {
+    line.char_indices()
+        .take_while(|(idx, _)| *idx < byte_offset)
+        .map(|(_, ch)| char_units(ch, encoding))
+        .sum()
 }
 
 fn doc_uri(params: &Value) -> Option<&str> {
@@ -880,6 +1035,84 @@ mod tests {
                 uri: "file:///repo/obs.rs".to_owned(),
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn workspace_symbol_and_references_cross_file_utf16_and_boundaries()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let replies = run_session(&[
+            init_request(json!(["utf-16"])),
+            did_open(
+                "file:///a.rs",
+                "pub fn compute_hash() {}\npub fn compute_hash_v2() {}\n",
+            ),
+            did_open(
+                "file:///b.rs",
+                "fn run() { let _ = \"😀\"; compute_hash(); // compute_hash_v2 }\n",
+            ),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "workspace/symbol",
+                "params": { "query": "compute\u{202e}_hash" }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": { "uri": "file:///b.rs" },
+                    "position": { "line": 0, "character": 26 },
+                    "context": { "includeDeclaration": true }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "textDocument/references",
+                "params": {
+                    "textDocument": { "uri": "file:///b.rs" },
+                    "position": { "line": 0, "character": 26 },
+                    "context": { "includeDeclaration": false }
+                }
+            }),
+            json!({ "jsonrpc": "2.0", "method": "exit", "params": null }),
+        ])?;
+        assert_eq!(
+            replies[0]["result"]["capabilities"]["workspaceSymbolProvider"],
+            true
+        );
+        assert_eq!(
+            replies[0]["result"]["capabilities"]["referencesProvider"],
+            true
+        );
+
+        let ws_syms = replies[1]["result"]
+            .as_array()
+            .ok_or("workspace/symbol result not array")?;
+        assert_eq!(ws_syms.len(), 2);
+        assert_eq!(ws_syms[0]["name"], "compute_hash");
+        assert_eq!(ws_syms[0]["location"]["uri"], "file:///a.rs");
+        assert_eq!(ws_syms[1]["name"], "compute_hash_v2");
+
+        let refs_all = replies[2]["result"]
+            .as_array()
+            .ok_or("references result not array")?;
+        assert_eq!(refs_all.len(), 2);
+        assert_eq!(refs_all[0]["uri"], "file:///a.rs");
+        assert_eq!(refs_all[0]["range"]["start"]["line"], 0);
+        assert_eq!(refs_all[1]["uri"], "file:///b.rs");
+        // UTF-16 length of `fn run() { let _ = "😀"; ` is 25 code units.
+        assert_eq!(refs_all[1]["range"]["start"]["character"], 25);
+        assert_eq!(refs_all[1]["range"]["end"]["character"], 37);
+
+        let refs_no_decl = replies[3]["result"]
+            .as_array()
+            .ok_or("references(no decl) result not array")?;
+        assert_eq!(refs_no_decl.len(), 1);
+        assert_eq!(refs_no_decl[0]["uri"], "file:///b.rs");
+        assert_eq!(refs_no_decl[0]["range"]["start"]["character"], 25);
         Ok(())
     }
 }

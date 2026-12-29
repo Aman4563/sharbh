@@ -6745,6 +6745,274 @@ mod opencode_tests {
         );
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn protocol_surface_gateway_e2e_and_kiosk_readonly() -> Result<(), RelayError> {
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("sgp{}-{}", std::process::id(), stamp % 100_000));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| RelayError::Io(e.to_string()))?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let sock_path = dir.join("client.sock");
+        let uds_listener =
+            UnixListener::bind(&sock_path).map_err(|e| RelayError::Io(e.to_string()))?;
+        std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = Arc::clone(&stop);
+        let uds_thread = std::thread::spawn(move || -> Result<(), String> {
+            let mut state = srx_proto::ProtocolSurfaceState::default();
+            while !stop_srv.load(Ordering::Acquire) {
+                let Ok((mut stream, _)) = uds_listener.accept() else {
+                    break;
+                };
+                if stop_srv.load(Ordering::Acquire) {
+                    break;
+                }
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut recv_seq = srx_proto::StreamSeqTracker::new();
+                if srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                    continue;
+                }
+                let sh = srx_proto::ServerHello {
+                    negotiated: srx_proto::ProtoVersion::CURRENT,
+                    daemon_nonce: [0x42; 32],
+                    requires_reconnect_mac: false,
+                    session_caps: 0,
+                };
+                let sh_body =
+                    postcard::to_allocvec(&sh).map_err(|e| format!("encode ServerHello: {e}"))?;
+                let sh_env = srx_proto::RpcEnvelope {
+                    proto_version: srx_proto::ProtoVersion::CURRENT,
+                    kind: srx_proto::ipc::KIND_SERVER_HELLO,
+                    body_bytes: sh_body,
+                    ext_bytes: Vec::new(),
+                };
+                if srx_proto::ipc::write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Client,
+                    srx_proto::FrameFlags::empty(),
+                    0,
+                    &sh_env,
+                    true,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                if srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                    continue;
+                }
+                let Ok((_hdr, req_env)) =
+                    srx_proto::ipc::read_wire_frame(&mut stream, false, &mut recv_seq)
+                else {
+                    continue;
+                };
+                match req_env.kind {
+                    srx_proto::CMD_PROTOCOL_SURFACE_INGEST => {
+                        let req: srx_proto::ProtocolSurfaceIngestReq =
+                            serde_json::from_slice(&req_env.body_bytes)
+                                .map_err(|e| format!("decode ingest: {e}"))?;
+                        if let Some(task) = req.a2a_task {
+                            state.apply_a2a_task(task);
+                        }
+                        if let Some(ev) = req.ag_ui_event {
+                            state.apply_ag_ui_event(ev);
+                        }
+                        if let Some(diag) = req.lsp_diag {
+                            state.apply_lsp_diag(diag);
+                        }
+                    }
+                    srx_proto::CMD_PROTOCOL_SURFACE_GET => {}
+                    srx_proto::CMD_PROTOCOL_SURFACE_CLEAR_LSP => {
+                        let req: srx_proto::ProtocolSurfaceClearLspReq =
+                            serde_json::from_slice(&req_env.body_bytes)
+                                .map_err(|e| format!("decode clear-lsp: {e}"))?;
+                        state.clear_lsp_uri(&req.uri);
+                    }
+                    _ => {
+                        let err_env = srx_proto::RpcEnvelope {
+                            proto_version: srx_proto::ProtoVersion::CURRENT,
+                            kind: req_env.kind,
+                            body_bytes: b"unsupported in mock".to_vec(),
+                            ext_bytes: Vec::new(),
+                        };
+                        let _ = srx_proto::ipc::write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            srx_proto::FrameFlags::ERROR,
+                            1,
+                            &err_env,
+                            false,
+                        );
+                        continue;
+                    }
+                }
+                let resp = srx_proto::ProtocolSurfaceSnapshotResp {
+                    state: state.clone(),
+                };
+                let body = serde_json::to_vec(&resp).map_err(|e| format!("encode resp: {e}"))?;
+                let resp_env = srx_proto::RpcEnvelope {
+                    proto_version: srx_proto::ProtoVersion::CURRENT,
+                    kind: req_env.kind,
+                    body_bytes: body,
+                    ext_bytes: Vec::new(),
+                };
+                let _ = srx_proto::ipc::write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Client,
+                    srx_proto::FrameFlags::empty(),
+                    1,
+                    &resp_env,
+                    false,
+                );
+            }
+            Ok(())
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let addr = listener
+            .local_addr()
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let cfg = GatewayConfig {
+            listen_addr: addr.to_string(),
+            state_dir: dir.clone(),
+            bearer_token: Some("proto-gw-tok".to_owned()),
+            allow_lan: false,
+            allowed_origin: None,
+        };
+        let shutdown = Arc::new(Notify::new());
+        let shutdown_srv = Arc::clone(&shutdown);
+        let gw_task = tokio::spawn(async move {
+            let _ = serve_gateway(cfg, listener, shutdown_srv).await;
+        });
+
+        let send_http = |method: &str, path: &str, surface: &str, body: &str| {
+            let method = method.to_owned();
+            let path = path.to_owned();
+            let surface = surface.to_owned();
+            let body = body.to_owned();
+            async move {
+                let mut client = TcpStream::connect(addr)
+                    .await
+                    .map_err(|e| RelayError::Io(e.to_string()))?;
+                let req = format!(
+                    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer proto-gw-tok\r\nX-Srx-Surface: {surface}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                client
+                    .write_all(req.as_bytes())
+                    .await
+                    .map_err(|e| RelayError::Io(e.to_string()))?;
+                let mut resp = Vec::new();
+                client
+                    .read_to_end(&mut resp)
+                    .await
+                    .map_err(|e| RelayError::Io(e.to_string()))?;
+                let text = String::from_utf8_lossy(&resp).into_owned();
+                let (head, resp_body) = text
+                    .split_once("\r\n\r\n")
+                    .ok_or_else(|| RelayError::Io("malformed HTTP response".to_owned()))?;
+                let status_line = head.lines().next().unwrap_or("").to_owned();
+                Ok::<(String, String), RelayError>((status_line, resp_body.to_owned()))
+            }
+        };
+
+        let ingest_body = serde_json::json!({
+            "a2a_task": {
+                "id": "gw-\u{202e}1",
+                "context_id": "ctx-gw",
+                "status": 1,
+                "trust_rank": 4,
+                "summary": "hello\x1b[31m"
+            },
+            "lsp_diag": {
+                "uri": "file:///gw.rs",
+                "line": 0,
+                "character": 0,
+                "severity": 1,
+                "code": "BIDI",
+                "message": "bidi"
+            }
+        })
+        .to_string();
+        let (st1, b1) = send_http("POST", "/api/v1/protocols/ingest", "ios", &ingest_body).await?;
+        assert!(
+            st1.starts_with("HTTP/1.1 200"),
+            "ingest status={st1} body={b1}"
+        );
+        let j1: serde_json::Value =
+            serde_json::from_str(&b1).map_err(|e| RelayError::Io(e.to_string()))?;
+        assert_eq!(j1["state"]["a2a_tasks"][0]["id"].as_str(), Some("gw-1"));
+        assert_eq!(j1["state"]["a2a_tasks"][0]["trust_rank"].as_u64(), Some(0));
+
+        let (st2, b2) = send_http("GET", "/api/v1/protocols/surface", "ios", "").await?;
+        assert!(
+            st2.starts_with("HTTP/1.1 200"),
+            "get status={st2} body={b2}"
+        );
+        let j2: serde_json::Value =
+            serde_json::from_str(&b2).map_err(|e| RelayError::Io(e.to_string()))?;
+        assert_eq!(j2["state"]["a2a_tasks"].as_array().map(Vec::len), Some(1));
+        assert_eq!(j2["state"]["lsp_diags"].as_array().map(Vec::len), Some(1));
+
+        let (st3, b3) = send_http("GET", "/api/v1/protocols/surface", "tv_kiosk", "").await?;
+        assert!(
+            st3.starts_with("HTTP/1.1 200"),
+            "kiosk get status={st3} body={b3}"
+        );
+
+        let (st4, _) =
+            send_http("POST", "/api/v1/protocols/ingest", "tv_kiosk", &ingest_body).await?;
+        assert!(st4.starts_with("HTTP/1.1 403"), "kiosk ingest status={st4}");
+
+        let (st5, _) = send_http(
+            "POST",
+            "/api/v1/protocols/clear-lsp",
+            "tv_kiosk",
+            r#"{"uri":"file:///gw.rs"}"#,
+        )
+        .await?;
+        assert!(st5.starts_with("HTTP/1.1 403"), "kiosk clear status={st5}");
+
+        let (st6, b6) = send_http(
+            "POST",
+            "/api/v1/protocols/clear-lsp",
+            "ios",
+            r#"{"uri":"file:///gw.rs"}"#,
+        )
+        .await?;
+        assert!(
+            st6.starts_with("HTTP/1.1 200"),
+            "clear status={st6} body={b6}"
+        );
+        let j6: serde_json::Value =
+            serde_json::from_str(&b6).map_err(|e| RelayError::Io(e.to_string()))?;
+        assert_eq!(j6["state"]["lsp_diags"].as_array().map(Vec::len), Some(0));
+
+        shutdown.notify_waiters();
+        let _ = gw_task.await;
+        stop.store(true, Ordering::Release);
+        let _ = UnixStream::connect(&sock_path);
+        uds_thread
+            .join()
+            .map_err(|_| RelayError::Io("mock UDS server panicked".to_owned()))?
+            .map_err(RelayError::Io)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
     #[test]
     fn sse_fanout_hub_single_encode_ring_cap_isolation_and_slow_drop()
     -> Result<(), Box<dyn std::error::Error>> {

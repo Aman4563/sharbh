@@ -116,7 +116,7 @@ fn app_control_enforces_mode_trust_rank_skill_approval_scrubbing_and_receipts() 
             .and_then(|v| v.get("tools"))
             .and_then(|t| t.as_array())
             .map(Vec::len),
-        Some(9)
+        Some(10)
     );
     let sess_list = server.handle_jsonrpc(
         &JsonRpcRequest::new(
@@ -303,7 +303,7 @@ fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
     assert!(resps[1]["result"].is_object());
     assert_eq!(
         resps[2]["result"]["tools"].as_array().map(Vec::len),
-        Some(9)
+        Some(10)
     );
     assert_eq!(resps[3]["result"]["isError"].as_bool(), Some(false));
     assert!(resps[4]["error"].is_object());
@@ -336,7 +336,7 @@ fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
     assert_eq!(airgap_resps.len(), 2);
     assert_eq!(
         airgap_resps[0]["result"]["tools"].as_array().map(Vec::len),
-        Some(9)
+        Some(10)
     );
     assert!(
         airgap_resps[1]["error"]["message"]
@@ -647,6 +647,66 @@ fn cli_app_control_with_state_dir_calls_live_unix_rpc_server_and_persists_0600_s
     assert_eq!(settings_mode, 0o600);
 
     let _ = std::fs::remove_dir_all(&state_dir);
+}
+
+#[test]
+fn app_control_protocol_surface_reads_sanitized_state_in_plan_mode() -> Result<(), McpError> {
+    let backend = InMemoryAppControlBackend::new();
+    let mut poisoned = srx_proto::ProtocolSurfaceState::default();
+    poisoned.a2a_tasks.push(srx_proto::A2aTaskSummary {
+        id: "t-\u{202e}1".to_owned(),
+        context_id: "c1".to_owned(),
+        status: srx_proto::A2aTaskStatus::Working,
+        trust_rank: srx_proto::TrustRank::OperatorSigned,
+        summary: "ok\x1b[31mmsg".to_owned(),
+    });
+    poisoned.lsp_diags.push(srx_proto::LspDiagSummary {
+        uri: "file:///m.rs".to_owned(),
+        line: 0,
+        character: 0,
+        severity: 1,
+        code: Some("BIDI".to_owned()),
+        message: "bidi".to_owned(),
+    });
+    backend.set_protocol_surface(poisoned)?;
+
+    let server = AppControlServer::new(PermitAllPolicy, backend);
+    let plan = call_ctx(AgentMode::Plan, TrustRank::VerifiedArtifact, false, false);
+    let resp = server.handle_jsonrpc(
+        &JsonRpcRequest::new(
+            1,
+            McpMethod::ToolsCall,
+            json!({"name": "srx.protocols.surface", "arguments": {}}),
+        ),
+        &plan,
+    );
+    assert!(resp.error.is_none());
+    let Some(content) = extract_tool_call_structured_content(&resp) else {
+        return Err(McpError::FrameInvalid {
+            reason: "missing structuredContent".to_owned(),
+        });
+    };
+    assert_eq!(content["a2a_tasks"][0]["id"].as_str(), Some("t-1"));
+    assert_eq!(content["a2a_tasks"][0]["trust_rank"].as_u64(), Some(0));
+    assert_eq!(content["lsp_diags"].as_array().map(Vec::len), Some(1));
+
+    let extra_err = server.handle_jsonrpc(
+        &JsonRpcRequest::new(
+            2,
+            McpMethod::ToolsCall,
+            json!({"name": "srx.protocols.surface", "arguments": {"extra": 1}}),
+        ),
+        &plan,
+    );
+    assert!(extra_err.error.is_some());
+
+    let receipts = server.receipts()?;
+    assert!(
+        receipts
+            .iter()
+            .any(|r| r.tool_name == "srx.protocols.surface" && r.allowed)
+    );
+    Ok(())
 }
 
 #[cfg(unix)]

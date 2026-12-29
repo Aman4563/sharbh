@@ -262,6 +262,7 @@ fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
     }
     let dir = temp_dir("lsp")?;
     let uri = "file:///workspace/src/lib.rs";
+    let caller_uri = "file:///workspace/src/caller.rs";
     let msgs = [
         json!({
             "jsonrpc": "2.0",
@@ -283,6 +284,18 @@ fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
         }),
         json!({
             "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": caller_uri,
+                    "languageId": "rust",
+                    "version": 1,
+                    "text": "pub fn run() { greet(); }\n"
+                }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
             "id": 2,
             "method": "textDocument/documentSymbol",
             "params": { "textDocument": { "uri": uri } }
@@ -292,6 +305,22 @@ fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
             "id": 3,
             "method": "textDocument/diagnostic",
             "params": { "textDocument": { "uri": uri } }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "workspace/symbol",
+            "params": { "query": "greet" }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": caller_uri },
+                "position": { "line": 0, "character": 16 },
+                "context": { "includeDeclaration": true }
+            }
         }),
         json!({ "jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": null }),
         json!({ "jsonrpc": "2.0", "method": "exit" }),
@@ -332,6 +361,21 @@ fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
                 .as_array()
                 .is_some_and(|items| !items.is_empty())),
         "expected BiDi diagnostic item in {frames:?}"
+    );
+    assert!(
+        frames.iter().any(|f| f["id"] == 5
+            && f["result"].as_array().is_some_and(|syms| syms
+                .iter()
+                .any(|s| s["name"] == "greet" && s["location"]["uri"] == uri))),
+        "expected workspace/symbol greet in {frames:?}"
+    );
+    assert!(
+        frames.iter().any(|f| f["id"] == 6
+            && f["result"]
+                .as_array()
+                .is_some_and(|locs| locs.iter().any(|l| l["uri"] == uri)
+                    && locs.iter().any(|l| l["uri"] == caller_uri))),
+        "expected cross-file textDocument/references in {frames:?}"
     );
 
     let scip_path = dir.join("index.scip");
@@ -924,6 +968,73 @@ fn a2a_and_lsp_workers_push_into_protocol_surface_uds() -> Result<(), String> {
     );
     let leaked_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
     assert!(!snap_d.to_string().contains(&leaked_secret));
+
+    // Step E: srx-mcp app-control reads live protocol surface over CMD_PROTOCOL_SURFACE_GET in Plan mode.
+    if let Some(mcp_bin) = require_sibling("srx-mcp")? {
+        let mut mcp_child = Command::new(mcp_bin)
+            .args([
+                "app-control",
+                "--mode",
+                "plan",
+                "--egress",
+                "lan",
+                "--state-dir",
+                &dir_str,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("spawn srx-mcp app-control: {e}"))?;
+        {
+            let stdin = mcp_child
+                .stdin
+                .as_mut()
+                .ok_or_else(|| "missing srx-mcp stdin".to_owned())?;
+            let call = json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "srx.protocols.surface",
+                    "arguments": {}
+                }
+            });
+            writeln!(stdin, "{call}").map_err(|e| format!("write srx-mcp: {e}"))?;
+            stdin.flush().map_err(|e| e.to_string())?;
+        }
+        drop(mcp_child.stdin.take());
+        let mcp_out = mcp_child
+            .wait_with_output()
+            .map_err(|e| format!("wait srx-mcp: {e}"))?;
+        if !mcp_out.status.success() {
+            return Err(format!(
+                "srx-mcp app-control failed: stderr={}",
+                String::from_utf8_lossy(&mcp_out.stderr)
+            ));
+        }
+        let line = String::from_utf8_lossy(&mcp_out.stdout)
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .ok_or_else(|| "missing srx-mcp response line".to_owned())?
+            .to_owned();
+        let mcp_resp: Value =
+            serde_json::from_str(&line).map_err(|e| format!("parse srx-mcp response: {e}"))?;
+        assert!(
+            mcp_resp.get("error").is_none(),
+            "srx-mcp returned error: {mcp_resp}"
+        );
+        let surface = &mcp_resp["result"]["structuredContent"];
+        assert_eq!(
+            surface["a2a_tasks"].as_array().map(Vec::len),
+            Some(1),
+            "unexpected mcp_resp: {mcp_resp}"
+        );
+        assert_eq!(surface["a2a_tasks"][0]["trust_rank"], 0);
+        assert_eq!(surface["ag_ui_events"].as_array().map(Vec::len), Some(3));
+        assert_eq!(surface["lsp_diags"].as_array().map(Vec::len), Some(0));
+        assert!(!mcp_resp.to_string().contains(&leaked_secret));
+    }
 
     stop.store(true, Ordering::Release);
     let _ = UnixStream::connect(&sock_path);

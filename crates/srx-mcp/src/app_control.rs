@@ -118,6 +118,12 @@ const APP_CONTROL_TOOLS: &[ToolSpec] = &[
         schema_json: r#"{"type":"object","additionalProperties":false,"required":["key","value"],"properties":{"key":{"type":"string"},"value":{"type":"string"}}}"#,
         action_risk: ActionRisk::LocalStateWrite,
     },
+    ToolSpec {
+        name: "srx.protocols.surface",
+        summary: "Read sanitized live A2A, AG-UI, and LSP protocol surface state.",
+        schema_json: r#"{"type":"object","properties":{},"additionalProperties":false}"#,
+        action_risk: ActionRisk::ReadOnly,
+    },
 ];
 
 /// Returns `true` when `key` is malformed or protected by `SafetyCapsuleLock` rules.
@@ -393,6 +399,9 @@ pub trait AppControlBackend: Send + Sync {
     ) -> Result<AppControlSkillInstallResult, McpError>;
     fn get_setting(&self, key: &str) -> Result<AppControlSettingEntry, McpError>;
     fn set_setting(&self, key: &str, value: &str) -> Result<AppControlSettingEntry, McpError>;
+    fn protocol_surface(&self) -> Result<srx_proto::ProtocolSurfaceState, McpError> {
+        Ok(srx_proto::ProtocolSurfaceState::default())
+    }
 }
 
 #[derive(Default)]
@@ -404,6 +413,7 @@ struct InMemoryBackendState {
     schedules: Vec<AppControlScheduleInfo>,
     skills: Vec<AppControlSkillInstallResult>,
     settings: BTreeMap<String, String>,
+    protocol_surface: srx_proto::ProtocolSurfaceState,
 }
 
 /// Bounded in-memory [`AppControlBackend`] for tests, dry runs, and standalone embedding.
@@ -424,6 +434,16 @@ impl InMemoryAppControlBackend {
         Self {
             state: Mutex::new(InMemoryBackendState::default()),
         }
+    }
+
+    /// Replaces the in-memory protocol surface projection after sanitization.
+    pub fn set_protocol_surface(
+        &self,
+        state: srx_proto::ProtocolSurfaceState,
+    ) -> Result<(), McpError> {
+        self.lock_state()?.protocol_surface =
+            srx_proto::ProtocolSurfaceState::sanitized_from(state);
+        Ok(())
     }
 
     fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, InMemoryBackendState>, McpError> {
@@ -567,6 +587,12 @@ impl AppControlBackend for InMemoryAppControlBackend {
             key: key.to_owned(),
             value: Some(scrubbed_value),
         })
+    }
+
+    fn protocol_surface(&self) -> Result<srx_proto::ProtocolSurfaceState, McpError> {
+        Ok(srx_proto::ProtocolSurfaceState::sanitized_from(
+            self.lock_state()?.protocol_surface.clone(),
+        ))
     }
 }
 
@@ -927,6 +953,12 @@ impl AppControlBackend for DaemonAppControlBackend {
             value: Some(scrubbed_value),
         })
     }
+
+    fn protocol_surface(&self) -> Result<srx_proto::ProtocolSurfaceState, McpError> {
+        let resp: srx_proto::ProtocolSurfaceSnapshotResp =
+            self.rpc_call(srx_proto::CMD_PROTOCOL_SURFACE_GET, &())?;
+        Ok(srx_proto::ProtocolSurfaceState::sanitized_from(resp.state))
+    }
 }
 
 #[derive(Deserialize)]
@@ -1284,6 +1316,13 @@ where
                 }
                 validate_text("value", &parsed.value, MAX_APP_CONTROL_VALUE_BYTES)?;
                 to_value(&self.backend.set_setting(&parsed.key, &parsed.value)?)
+            }
+            "srx.protocols.surface" => {
+                let _: EmptyArgs = parse_args(args)?;
+                let state = srx_proto::ProtocolSurfaceState::sanitized_from(
+                    self.backend.protocol_surface()?,
+                );
+                to_value(&state)
             }
             other => Err(McpError::ToolNotFound {
                 server_id: APP_CONTROL_SERVER_ID.to_owned(),
