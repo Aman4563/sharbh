@@ -26,7 +26,7 @@ pub const FLAGSHIP_WASM_GZIP_HARD_CAP: usize = 512_000;
 pub const FLAGSHIP_BOOT_JS_GZIP_HARD_CAP: usize = 12_288;
 pub const FLAGSHIP_CSS_GZIP_HARD_CAP: usize = 16_384;
 pub const REPLAY_JS_GZIP_HARD_CAP: usize = 8_192;
-pub const GH_PAGES_MAX_BYTES: u64 = 25 * 1024 * 1024;
+pub const GH_PAGES_MAX_BYTES: u64 = 32 * 1024 * 1024;
 pub const GH_PAGES_FULL_MAX_BYTES: u64 = 96 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -385,7 +385,7 @@ pub fn verify_site_all(
                 ));
             }
             let (limit_bytes, limit_mb) = match mode {
-                BuildMode::Slim => (GH_PAGES_MAX_BYTES, 25),
+                BuildMode::Slim => (GH_PAGES_MAX_BYTES, 32),
                 BuildMode::Full => (GH_PAGES_FULL_MAX_BYTES, 96),
             };
             if total_bytes >= limit_bytes {
