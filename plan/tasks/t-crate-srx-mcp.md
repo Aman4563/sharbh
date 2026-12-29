@@ -5,7 +5,7 @@ id = "01a293eb-ab73-7e41-8397-00734169b853"
 key = "t-crate-srx-mcp"
 kind = "task"
 title = "Implement srx-mcp manager and transactional SKILL.md installer"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-cp0c-selfhost"
 depends_on = ["t-cp0b-sandbox-pty"]
@@ -20,6 +20,12 @@ spec = "specs/agent.md"
 ```
 
 # Implement srx-mcp manager and transactional SKILL.md installer
+
+## Status Evidence
+
+The [manager tests](../../crates/srx-mcp/tests/manager.rs) and [installer tests](../../crates/srx-mcp/tests/skills.rs) cover local paths. They do not establish a live StreamableHTTP client or an external server listener.
+
+Open gaps: [#1489](https://github.com/Tantrh/sharbh/issues/1489), [#1490](https://github.com/Tantrh/sharbh/issues/1490).
 
 ## Scope
 

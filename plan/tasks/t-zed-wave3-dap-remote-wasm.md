@@ -5,7 +5,7 @@ id = "01a293f0-0004-7000-8000-000000000004"
 key = "t-zed-wave3-dap-remote-wasm"
 kind = "task"
 title = "Wire DAP debugger UI, REPL, SSH/WSL/DevContainer remote, and WASM extensions"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 depends_on = ["t-zed-wave1-editor-lsp"]
@@ -20,6 +20,12 @@ spec = "features/freeze.md"
 ```
 
 # Wire DAP debugger UI, REPL, SSH/WSL/DevContainer remote, and WASM extensions
+
+## Status Evidence
+
+The [Zed runtime model](../../crates/srx-ui/src/zed_runtime.rs) and [SSH adapter](../../crates/srx-remote/src/ssh.rs) do not establish live debug, REPL, remote, and plugin paths.
+
+Open gaps: [#1532](https://github.com/Tantrh/sharbh/issues/1532), [#1534](https://github.com/Tantrh/sharbh/issues/1534), [#1536](https://github.com/Tantrh/sharbh/issues/1536), [#1537](https://github.com/Tantrh/sharbh/issues/1537), [#1544](https://github.com/Tantrh/sharbh/issues/1544), [#1546](https://github.com/Tantrh/sharbh/issues/1546), [#1547](https://github.com/Tantrh/sharbh/issues/1547).
 
 ## Scope
 

@@ -5,7 +5,7 @@ id = "01a293f0-0009-7000-8000-000000000009"
 key = "t-zed-wave8-e2e-mobile-parity"
 kind = "task"
 title = "Zed Delta Persistence, Live CLI/TUI/GPUI/Web RPCs, and Apple/Android Parity"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 depends_on = ["t-zed-wave7-live-parity"]
@@ -20,6 +20,12 @@ spec = "design/zed.md"
 ```
 
 # Zed Delta Persistence, Live CLI/TUI/GPUI/Web RPCs, and Apple/Android Parity
+
+## Status Evidence
+
+The [Delta state tests](../../crates/srxd/tests/zed_delta_rpc.rs) cover persistence. The [Apple](../../app/apple/Sources/SrxMobileKit/Gateway.swift) and [Android](../../app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt) clients do not establish end-to-end mobile parity.
+
+Open gaps: [#1519](https://github.com/Tantrh/sharbh/issues/1519), [#1520](https://github.com/Tantrh/sharbh/issues/1520).
 
 ## Scope
 

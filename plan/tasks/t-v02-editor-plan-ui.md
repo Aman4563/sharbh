@@ -5,7 +5,7 @@ id = "01a2982b-4d2c-770d-ac11-30c067510b17"
 key = "t-v02-editor-plan-ui"
 kind = "task"
 title = "Add interactive Plan DAG canvas, SCM swimlane, notebooks, and Test Explorer"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v02-platform"
 depends_on = ["t-v02-index-vault-graph"]
@@ -20,6 +20,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Add interactive Plan DAG canvas, SCM swimlane, notebooks, and Test Explorer
+
+## Status Evidence
+
+The [plan board](../../crates/srx-kit/src/plan.rs) and [notebook code](../../crates/srx-editor/src/notebook.rs) give partial evidence. Live notebooks, test runs, and preview formats remain open.
+
+Open gaps: [#1505](https://github.com/Tantrh/sharbh/issues/1505), [#1538](https://github.com/Tantrh/sharbh/issues/1538), [#1539](https://github.com/Tantrh/sharbh/issues/1539), [#1541](https://github.com/Tantrh/sharbh/issues/1541).
 
 ## Scope
 

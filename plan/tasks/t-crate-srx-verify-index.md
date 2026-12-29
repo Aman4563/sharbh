@@ -5,7 +5,7 @@ id = "01a293eb-ad3a-70be-9a6b-acb97f4ccc89"
 key = "t-crate-srx-verify-index"
 kind = "task"
 title = "Implement srx-verify GA lanes"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-cp0f-verify"
 depends_on = ["t-crate-srx-agent", "t-crate-srx-vcs"]
@@ -20,6 +20,12 @@ spec = "specs/verify.md"
 ```
 
 # Implement srx-verify GA lanes
+
+## Status Evidence
+
+The [fast lane tests](../../crates/srx-verify/tests/quick_check.rs) and [Cedar proof tests](../../crates/srx-verify/tests/cedar_smt.rs) do not establish the release budget or the live `Ship` gate.
+
+Open gaps: [#1469](https://github.com/Tantrh/sharbh/issues/1469), [#1478](https://github.com/Tantrh/sharbh/issues/1478), [#1523](https://github.com/Tantrh/sharbh/issues/1523), [#1524](https://github.com/Tantrh/sharbh/issues/1524), [#1529](https://github.com/Tantrh/sharbh/issues/1529).
 
 ## Scope
 

@@ -21,6 +21,10 @@ spec = "specs/surfaces.md"
 
 # Wire srx report CLI to ReportEngine and AuditStore outbox
 
+## Status Evidence
+
+The [report CLI](../../crates/srx/src/report.rs) uses `ReportEngine` and `SqliteOutboxRelay`. The [CLI tests](../../crates/srx/tests/cli.rs) cover outbox idempotency.
+
 ## Scope
 
 Implement the pure-Rust change for this backlog item.

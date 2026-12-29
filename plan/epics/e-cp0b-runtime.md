@@ -5,7 +5,7 @@ id = "01a293eb-a708-7c41-bc12-326b75d8599b"
 key = "e-cp0b-runtime"
 kind = "epic"
 title = "3-OS Sandbox, PTY, Daemon, and CLI"
-status = "done"
+status = "blocked"
 priority = "p0"
 
 [ext]

@@ -5,7 +5,7 @@ id = "01a2982b-4d7d-79ec-a8af-8f7073f3d2a8"
 key = "t-crate-srx-webview"
 kind = "task"
 title = "Implement out-of-process srx-webview browser, PDF view, vault, and @eN refs"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-v02-browser-design"
 depends_on = ["t-v02-schema-v2-loop"]
@@ -20,6 +20,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Implement out-of-process srx-webview browser, PDF view, vault, and @eN refs
+
+## Status Evidence
+
+The [PDF security tests](../../crates/srx-webview/tests/pdf_security.rs) cover parser safeguards, not a visual preview. The browser flow to add a selection to chat also remains open.
+
+Open gaps: [#1526](https://github.com/Tantrh/sharbh/issues/1526), [#1527](https://github.com/Tantrh/sharbh/issues/1527).
 
 ## Scope
 

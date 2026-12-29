@@ -5,7 +5,7 @@ id = "01a2a21b-7c73-7bd6-9083-ea686f12a421"
 key = "t-rscode-w5-ui-workbench-editor"
 kind = "task"
 title = "Wire full RSCode workbench, EditorGrid, LSP overlays, Find/Replace, 3-way merge, and SCM graph into srx-ui"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0g-rscode-parity"
 depends_on = ["t-rscode-w2-lsp-client", "t-rscode-w3-workbench-kit"]
@@ -19,6 +19,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Wire full RSCode workbench, EditorGrid, LSP overlays, Find/Replace, 3-way merge, and SCM graph into srx-ui
+
+## Status Evidence
+
+The [IDE models](../../crates/srx-ui/src/ide.rs) do not establish live LSP overlays or full desktop controls. Surface results remain open.
+
+Open gaps: [#1503](https://github.com/Tantrh/sharbh/issues/1503), [#1512](https://github.com/Tantrh/sharbh/issues/1512), [#1532](https://github.com/Tantrh/sharbh/issues/1532), [#1533](https://github.com/Tantrh/sharbh/issues/1533), [#1535](https://github.com/Tantrh/sharbh/issues/1535), [#1541](https://github.com/Tantrh/sharbh/issues/1541).
 
 ## Scope
 

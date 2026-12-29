@@ -21,6 +21,10 @@ spec = "features/freeze.md"
 
 # Implement clean-room Zed Delta provenance, web view, and website hub
 
+## Status Evidence
+
+The [Delta tests](../../crates/srx-vcs/tests/zed_delta.rs) cover provenance and local comment anchors. The [web tests](../../crates/srx-web/tests/delta_view.rs) cover strict CSP. This scope does not include delivery of annotations to agents.
+
 ## Scope
 
 Build a clean-room `MIT` replacement for proprietary `DeltaDB` and `AGPL-3.0` `delta-claude`.

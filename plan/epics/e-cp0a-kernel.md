@@ -5,7 +5,7 @@ id = "01a293eb-a6c8-7224-9610-fcbedbbf0e52"
 key = "e-cp0a-kernel"
 kind = "epic"
 title = "Core Protocol, Policy, Sys, Kernel, and Store"
-status = "done"
+status = "blocked"
 priority = "p0"
 
 [ext]

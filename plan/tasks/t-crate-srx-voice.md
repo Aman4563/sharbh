@@ -5,7 +5,7 @@ id = "01a299a0-2004-7000-8000-000000000414"
 key = "t-crate-srx-voice"
 kind = "task"
 title = "Implement srx-voice local dictation and TTS over srx-onnx"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v04-voice-computer"
 depends_on = ["t-v04-schema-v4-mdm"]
@@ -20,6 +20,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Implement srx-voice local dictation and TTS over srx-onnx
+
+## Status Evidence
+
+The [speech source](../../crates/srx-voice/src/speech.rs) and [ONNX manifest](../../crates/srx-onnx/Cargo.toml) do not establish real local dictation through the required models.
+
+Open gaps: [#1521](https://github.com/Tantrh/sharbh/issues/1521), [#1552](https://github.com/Tantrh/sharbh/issues/1552).
 
 ## Scope
 

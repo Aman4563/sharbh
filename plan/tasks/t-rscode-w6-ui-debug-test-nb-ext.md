@@ -5,7 +5,7 @@ id = "01a2a21b-7d67-738f-b5e4-2037ae93eb6a"
 key = "t-rscode-w6-ui-debug-test-nb-ext"
 kind = "task"
 title = "Wire DAP debug, Test Explorer, Notebooks, out-of-process Webview, and WASI plugins into srx-ui"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-cp0g-rscode-parity"
 depends_on = ["t-rscode-w4-tasks-i18n-trust", "t-rscode-w5-ui-workbench-editor", "t-crate-srx-debug", "t-crate-srx-webview", "t-crate-srx-wasm-wit"]
@@ -19,6 +19,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Wire DAP debug, Test Explorer, Notebooks, out-of-process Webview, and WASI plugins into srx-ui
+
+## Status Evidence
+
+The [desktop models](../../crates/srx-ui/src/subsystems.rs) and [notebook plans](../../crates/srx-editor/src/notebook.rs) do not establish live debug, test, notebook, browser, and plugin paths.
+
+Open gaps: [#1526](https://github.com/Tantrh/sharbh/issues/1526), [#1532](https://github.com/Tantrh/sharbh/issues/1532), [#1534](https://github.com/Tantrh/sharbh/issues/1534), [#1536](https://github.com/Tantrh/sharbh/issues/1536), [#1537](https://github.com/Tantrh/sharbh/issues/1537), [#1538](https://github.com/Tantrh/sharbh/issues/1538), [#1539](https://github.com/Tantrh/sharbh/issues/1539).
 
 ## Scope
 

@@ -21,6 +21,10 @@ spec = "specs/verify.md"
 
 # Implement srx-dream offline self-refine worker with Bucket D admission gates
 
+## Status Evidence
+
+The [Dream tests](../../crates/srx-dream/tests/dream.rs) cover budget limits, deterministic admission, oracle receipts, and manifest isolation.
+
 ## Scope
 
 Create the `srx-dream` offline self-refine worker backed by `srx-verify` and `srx-oracle` (`FF-040`).

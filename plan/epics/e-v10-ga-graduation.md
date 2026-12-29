@@ -5,7 +5,7 @@ id = "01a299a0-0005-7000-8000-000000001001"
 key = "e-v10-ga-graduation"
 kind = "epic"
 title = "v1.0.0 General Availability Freeze, Fuzz, Miri, Soak, and Release Attestations"
-status = "done"
+status = "blocked"
 priority = "p2"
 
 [ext]
@@ -23,6 +23,8 @@ Complete the `v1.0.0` GA graduation gates from [design/roadmap.md](../../design/
 * Wire CycloneDX `1.6` SBOM generation, `cargo-about` checks, and `sigstore`/DSSE release attestations.
 * Add the multi-surface soak and RSS leak-slope harness across `srxd`, `srx-pty`, `srx-agent`, and `srx-collab`.
 * Freeze wire protocol `1.0` golden frames and all five primary SQLite schemas with deprecation windows.
+
+The release still needs [completed CI](https://github.com/Tantrh/sharbh/issues/1468), [macOS notarization](https://github.com/Tantrh/sharbh/issues/1562), [Windows signatures](https://github.com/Tantrh/sharbh/issues/1563), and a [multi-OS release run](https://github.com/Tantrh/sharbh/issues/1564).
 
 ## Verification Gates
 

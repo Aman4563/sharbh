@@ -21,6 +21,10 @@ spec = "features/plan.md"
 
 # Wire srx plan check Tarjan cycle validation and srx plan sync
 
+## Status Evidence
+
+The [CLI integration tests](../../crates/srx/tests/cli.rs) cover plan sync, fence preservation, and rejection of dependency cycles.
+
 ## Scope
 
 Implement the pure-Rust change for this backlog item.

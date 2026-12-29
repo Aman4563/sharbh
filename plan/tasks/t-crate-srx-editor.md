@@ -21,6 +21,10 @@ spec = "features/editor.md"
 
 # Implement srx-editor rope buffer, diff, TokenStore, and search
 
+## Status Evidence
+
+The [editor tests](../../crates/srx-editor/tests/editor.rs) cover rope coordinates, line endings, diff anchors, token updates, and search. These tests cover the editor core, not desktop integration.
+
 ## Scope
 
 Implement `FF-041`, `FF-042`, `FF-043`, and `FF-124` inside `crates/srx-editor`.

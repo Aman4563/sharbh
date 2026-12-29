@@ -5,7 +5,7 @@ id = "01a293f0-0006-7000-8000-000000000006"
 key = "t-zed-wave5-configs"
 kind = "task"
 title = "Implement Zed JSONC configs, styles, settings UI, and CLI DX"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 depends_on = ["t-zed-wave4-collab-polish"]
@@ -20,6 +20,12 @@ spec = "features/freeze.md"
 ```
 
 # Implement Zed JSONC configs, styles, settings UI, and CLI DX
+
+## Status Evidence
+
+The [import tests](../../crates/srx-kit/tests/zed_config_import.rs) cover passive JSONC import and unsafe value rejection. They do not establish the live task and debug paths behind trust gates.
+
+Open gaps: [#1534](https://github.com/Tantrh/sharbh/issues/1534), [#1540](https://github.com/Tantrh/sharbh/issues/1540).
 
 ## Scope
 

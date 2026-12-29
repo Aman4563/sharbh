@@ -5,7 +5,7 @@ id = "01a29f00-1111-7000-8000-000000000002"
 key = "t-v01-antigravity-parity"
 kind = "task"
 title = "Implement Antigravity ADE, IDE, and CLI parity after v0.1.0"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-v01-antigravity"
 depends_on = ["t-crate-srx-verify-index"]
@@ -19,6 +19,12 @@ milestone = "v0.2.0"
 ```
 
 # Implement Antigravity ADE, IDE, and CLI parity after `v0.1.0`
+
+## Status Evidence
+
+The [ACP entry point](../../crates/srx/src/acp.rs) and [desktop models](../../crates/srx-ui/src/antigravity.rs) give partial evidence. Live agent and editor use remains open.
+
+Open gaps: [#1486](https://github.com/Tantrh/sharbh/issues/1486), [#1526](https://github.com/Tantrh/sharbh/issues/1526), [#1527](https://github.com/Tantrh/sharbh/issues/1527), [#1530](https://github.com/Tantrh/sharbh/issues/1530), [#1531](https://github.com/Tantrh/sharbh/issues/1531).
 
 ## Scope
 

@@ -21,6 +21,10 @@ spec = "specs/surfaces.md"
 
 # Implement srx-tui workspace, srx mini, themes, and report composer
 
+## Status Evidence
+
+The [TUI tests](../../crates/srx-tui/tests/tui.rs) cover mini mode, theme limits, and the report composer. The [interactive tests](../../crates/srx-tui/tests/interactive_runtime.rs) cover workspace search.
+
 ## Scope
 
 Implement the pure-Rust change for this backlog item.

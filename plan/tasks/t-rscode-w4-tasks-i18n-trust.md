@@ -5,7 +5,7 @@ id = "01a2a21b-7bb9-775d-8963-41abdedf3192"
 key = "t-rscode-w4-tasks-i18n-trust"
 kind = "task"
 title = "Implement Tasks runner, Output channels, Process Explorer, multi-root workspaces, profiles, trust, and i18n"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-cp0g-rscode-parity"
 depends_on = ["t-rscode-w3-workbench-kit"]
@@ -19,6 +19,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Implement Tasks runner, Output channels, Process Explorer, multi-root workspaces, profiles, trust, and i18n
+
+## Status Evidence
+
+The [task panel state](../../crates/srx-ui/src/subsystems.rs) tracks tasks and trust. It does not establish that a trusted task runs in a pane.
+
+Open gaps: [#1540](https://github.com/Tantrh/sharbh/issues/1540), [#1541](https://github.com/Tantrh/sharbh/issues/1541).
 
 ## Scope
 

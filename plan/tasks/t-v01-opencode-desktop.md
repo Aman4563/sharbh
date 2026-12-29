@@ -20,6 +20,10 @@ milestone = "v0.2.0"
 
 # Implement OpenCode Desktop OS shell, UI state, and strict-CSP web shell
 
+## Status Evidence
+
+The [OS shell](../../crates/srx-sys/src/desktop.rs) provides desktop adapters. The [desktop test](../../crates/srx-ui/tests/opencode_desktop.rs) exercises daemon calls. The [web shell](../../crates/srx-web/index.html) applies strict CSP.
+
 ## Scope
 
 * Add zero-`unsafe` `srx-sys::desktop` (`DesktopNotifier`, `KeepAwakeGuard`, `OsClipboard`, `ExternalLauncher`).

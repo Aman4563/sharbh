@@ -21,6 +21,10 @@ spec = "specs/surfaces.md"
 
 # Implement srx-design overlays, workspace source-map inspect, and DOM scrubbing
 
+## Status Evidence
+
+The [design integration tests](../../crates/srx-design/tests/design.rs) cover overlay selection, source maps, and secret removal across IPC.
+
 ## Scope
 
 Create the `srx-design` crate for Design Mode overlays, source-map inspection, and DOM secret scrubbing.

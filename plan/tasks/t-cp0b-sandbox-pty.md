@@ -5,7 +5,7 @@ id = "01a293eb-aa00-72f4-9aee-40a501592439"
 key = "t-cp0b-sandbox-pty"
 kind = "task"
 title = "Implement Checkpoint 0B sandbox, PTY, srxd daemon, and srx CLI"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0b-runtime"
 depends_on = ["t-cp0a-foundation"]
@@ -20,6 +20,12 @@ spec = "specs/sandbox.md"
 ```
 
 # Implement Checkpoint 0B sandbox, PTY, srxd daemon, and srx CLI
+
+## Status Evidence
+
+The [IPC](../../crates/srx-proto/src/ipc.rs), [CLI client](../../crates/srx/src/client.rs), and [PTY manager](../../crates/srxd/src/pty_mgr.rs) do not establish the three-OS checkpoint.
+
+Open gaps: [#1476](https://github.com/Tantrh/sharbh/issues/1476), [#1477](https://github.com/Tantrh/sharbh/issues/1477), [#1480](https://github.com/Tantrh/sharbh/issues/1480), [#1493](https://github.com/Tantrh/sharbh/issues/1493), [#1494](https://github.com/Tantrh/sharbh/issues/1494), [#1495](https://github.com/Tantrh/sharbh/issues/1495), [#1496](https://github.com/Tantrh/sharbh/issues/1496), [#1497](https://github.com/Tantrh/sharbh/issues/1497), [#1501](https://github.com/Tantrh/sharbh/issues/1501).
 
 ## Scope
 

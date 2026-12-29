@@ -21,6 +21,10 @@ spec = "specs/verify.md"
 
 # Implement pure-Rust ASD-STE100 Issue 9 linter in srx-lint
 
+## Status Evidence
+
+The [lint tests](../../crates/srx-lint/tests/lint.rs) cover rule detection, byte offsets, and rejection of untrusted dictionary paths.
+
 ## Scope
 
 Implement `FF-057` inside `crates/srx-lint`.

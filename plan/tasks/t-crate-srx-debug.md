@@ -5,7 +5,7 @@ id = "01a299a0-2006-7000-8000-000000000416"
 key = "t-crate-srx-debug"
 kind = "task"
 title = "Implement srx-debug DAP debugger, disassembly view, and probe store"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v04-debug-wasm"
 depends_on = ["t-v04-schema-v4-mdm"]
@@ -20,6 +20,12 @@ spec = "specs/agent.md"
 ```
 
 # Implement srx-debug DAP debugger, disassembly view, and probe store
+
+## Status Evidence
+
+The [debug tests](../../crates/srx-debug/tests/debug.rs) cover adapter plans and DAP messages. They do not establish a live debug session.
+
+Open gap: [#1534](https://github.com/Tantrh/sharbh/issues/1534).
 
 ## Scope
 

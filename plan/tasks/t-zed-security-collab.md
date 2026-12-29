@@ -5,7 +5,7 @@ id = "01a293f0-1002-7000-8000-000000000499"
 key = "t-zed-security-collab"
 kind = "task"
 title = "Harden Zed security boundaries, PDF action scan, and Multiplayer Threads"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 labels = ["v0.1.0", "zed", "security", "collab"]
@@ -19,6 +19,12 @@ spec = "design/zed.md"
 ```
 
 # Harden Zed security boundaries, PDF action scan, and Multiplayer Threads
+
+## Status Evidence
+
+The [PDF security tests](../../crates/srx-webview/tests/pdf_security.rs) cover the scanner. The [collaboration tests](../../crates/srx-collab/tests/zed_live_collab.rs) cover local room state, not remote Multiplayer Threads.
+
+Open gaps: [#1532](https://github.com/Tantrh/sharbh/issues/1532), [#1550](https://github.com/Tantrh/sharbh/issues/1550).
 
 ## Scope
 

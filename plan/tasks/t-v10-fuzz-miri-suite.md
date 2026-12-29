@@ -5,7 +5,7 @@ id = "01a299a0-3001-7000-8000-000000001011"
 key = "t-v10-fuzz-miri-suite"
 kind = "task"
 title = "Add fuzz harnesses for frame_codec, osc_parser, policy_eval, cas_ref and Miri checks"
-status = "done"
+status = "todo"
 priority = "p1"
 epic = "e-v10-ga-graduation"
 depends_on = ["t-cp0a-foundation", "t-crate-srx-verify-index"]
@@ -19,6 +19,12 @@ spec = "specs/verify.md"
 ```
 
 # Add fuzz harnesses for frame_codec, osc_parser, policy_eval, cas_ref and Miri checks
+
+## Status Evidence
+
+The [fuzz targets](../../fuzz/Cargo.toml) and [Miri workflow](../../.github/workflows/miri.yml) exist. The [fuzz instructions](../../fuzz/README.md) state the 10 million run target, not a result for each target.
+
+Audit: [#1465](https://github.com/Tantrh/sharbh/issues/1465). No separate gap issue covers the fuzz run target.
 
 ## Scope
 

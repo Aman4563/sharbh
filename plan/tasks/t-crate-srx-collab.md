@@ -5,7 +5,7 @@ id = "01a299a0-1002-7000-8000-000000000312"
 key = "t-crate-srx-collab"
 kind = "task"
 title = "Implement srx-collab loro CRDT workspaces, SSHSIG COBs, and P2P sync"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v03-collab-web"
 depends_on = ["t-v03-schema-v3-sync"]
@@ -20,6 +20,12 @@ spec = "specs/collab.md"
 ```
 
 # Implement srx-collab loro CRDT workspaces, SSHSIG COBs, and P2P sync
+
+## Status Evidence
+
+The [CRDT source](../../crates/srx-collab/src/crdt.rs) implements a local store. The [live collaboration tests](../../crates/srx-collab/tests/zed_live_collab.rs) cover room state, not remote calls.
+
+Open gaps: [#1548](https://github.com/Tantrh/sharbh/issues/1548), [#1549](https://github.com/Tantrh/sharbh/issues/1549).
 
 ## Scope
 

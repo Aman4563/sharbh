@@ -20,6 +20,10 @@ spec = "features/editor.md"
 
 # Implement srx-editor undo history, find/replace, folding, brackets, wrap, snippets, and 3-way merge
 
+## Status Evidence
+
+The [RSCode editor tests](../../crates/srx-editor/tests/rscode_w1.rs) cover undo, local history, find and replace, folds, brackets, wrap, snippets, and three-way merge.
+
 ## Scope
 
 Implement Wave 1 pure-Rust editor core modules inside `crates/srx-editor` with zero new external dependencies:

@@ -21,6 +21,10 @@ spec = "specs/kernel.md"
 
 # Migrate srx-kernel.db to user_version 3 with sync_queue table
 
+## Status Evidence
+
+The [v3 migration tests](../../crates/srx-store/tests/v3_migration.rs) cover backup, rollback, downgrade refusal, and `sync_queue` constraints and CRUD. This evidence covers the historical migration.
+
 ## Scope
 
 Migrate `srx-kernel.db` forward from `user_version = 2` to `3` and add the `STRICT` `sync_queue` table.

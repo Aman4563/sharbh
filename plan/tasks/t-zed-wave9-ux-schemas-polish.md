@@ -21,6 +21,10 @@ spec = "design/zed.md"
 
 # GPUI Delta Inspector Controls, Zero-JS Web Filters, and Zed/Delta JSON Schemas
 
+## Status Evidence
+
+The [desktop inspector](../../crates/srx-ui/src/gpui/inspector.rs) exposes Delta controls. The [web server](../../crates/srx-web/src/server.rs) handles URL filters. The [site routes](../../tools/srx-site/src/routes.rs) publish both schemas.
+
 ## Scope
 
 * Fix the TV kiosk trust guard and add `Switch`, `Rewind`, `Blame`, and `Sync` controls to the GPUI Zed/Delta inspector.

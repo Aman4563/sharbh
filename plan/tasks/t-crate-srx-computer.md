@@ -5,7 +5,7 @@ id = "01a299a0-2005-7000-8000-000000000415"
 key = "t-crate-srx-computer"
 kind = "task"
 title = "Implement srx-computer three-OS accessibility and verified emulator interop"
-status = "done"
+status = "todo"
 priority = "p2"
 epic = "e-v04-voice-computer"
 depends_on = ["t-v04-schema-v4-mdm"]
@@ -20,6 +20,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Implement srx-computer three-OS accessibility and verified emulator interop
+
+## Status Evidence
+
+The [accessibility backend](../../crates/srx-computer/src/backend.rs) has a dry-run adapter. The native adapter rejects input even when it records permission.
+
+Audit: [#1465](https://github.com/Tantrh/sharbh/issues/1465). No separate gap issue covers this native adapter.
 
 ## Scope
 

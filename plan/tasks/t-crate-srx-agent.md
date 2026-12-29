@@ -5,7 +5,7 @@ id = "01a293eb-abf0-7a73-a64a-b15071217234"
 key = "t-crate-srx-agent"
 kind = "task"
 title = "Implement srx-agent loop, goal, btw, and compaction"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0c-selfhost"
 depends_on = ["t-crate-srx-vcs", "t-crate-srx-llm", "t-crate-srx-mcp"]
@@ -20,6 +20,12 @@ spec = "specs/agent.md"
 ```
 
 # Implement srx-agent loop, goal, btw, and compaction
+
+## Status Evidence
+
+The [agent loop tests](../../crates/srx-agent/tests/live_loop.rs) do not establish a self-hosted turn against a live provider. The [agent tests](../../crates/srx-agent/tests/agent.rs) do not establish all gate IDs.
+
+Open gaps: [#1473](https://github.com/Tantrh/sharbh/issues/1473), [#1482](https://github.com/Tantrh/sharbh/issues/1482), [#1484](https://github.com/Tantrh/sharbh/issues/1484), [#1488](https://github.com/Tantrh/sharbh/issues/1488).
 
 ## Scope
 

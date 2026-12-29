@@ -5,7 +5,7 @@ id = "01a299a0-3004-7000-8000-000000001014"
 key = "t-v10-schema-wire-freeze"
 kind = "task"
 title = "Freeze wire protocol 1.0 golden frames and primary SQLite schemas"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v10-ga-graduation"
 depends_on = ["t-crate-srx-debug", "t-v10-fuzz-miri-suite", "t-v10-sbom-release-attest", "t-v10-soak-rss-harness"]
@@ -19,6 +19,12 @@ spec = "specs/proto.md"
 ```
 
 # Freeze wire protocol 1.0 golden frames and primary SQLite schemas
+
+## Status Evidence
+
+The [store schema tests](../../crates/srx-store/tests/schema_freeze.rs) cover kernel and audit snapshots. They do not establish the final five-database and wire freeze.
+
+Open gaps: [#1491](https://github.com/Tantrh/sharbh/issues/1491), [#1492](https://github.com/Tantrh/sharbh/issues/1492).
 
 ## Scope
 

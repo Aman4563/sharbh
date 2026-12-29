@@ -5,7 +5,7 @@ id = "01a293eb-aaf9-7d4f-98a2-692fecf3b6dc"
 key = "t-crate-srx-vcs"
 kind = "task"
 title = "Implement srx-vcs with gix reads, CoW worktrees, and ghost commits"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0c-selfhost"
 depends_on = ["t-cp0b-sandbox-pty"]
@@ -20,6 +20,12 @@ spec = "specs/collab.md"
 ```
 
 # Implement srx-vcs with gix reads, CoW worktrees, and ghost commits
+
+## Status Evidence
+
+The [VCS tests](../../crates/srx-vcs/tests/vcs.rs) cover worktrees. The [ghost tests](../../crates/srx-vcs/tests/ghost_guards.rs) cover object isolation. Windows native clone support remains open.
+
+Open gap: [#1502](https://github.com/Tantrh/sharbh/issues/1502).
 
 ## Scope
 

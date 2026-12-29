@@ -5,7 +5,7 @@ id = "01a293eb-a792-7846-bce8-c371c174102e"
 key = "e-cp0d-desktop"
 kind = "epic"
 title = "3-OS Native Desktop Workbench"
-status = "done"
+status = "blocked"
 priority = "p1"
 
 [ext]
@@ -18,6 +18,8 @@ milestone = "v0.2.0"
 ## Scope
 
 Define the milestone scope and exit gates for this epic.
+
+The task evidence does not establish [live diff review](https://github.com/Tantrh/sharbh/issues/1509), [forge views](https://github.com/Tantrh/sharbh/issues/1510), or [tracker views](https://github.com/Tantrh/sharbh/issues/1511).
 
 ## Verification Gates
 

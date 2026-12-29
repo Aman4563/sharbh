@@ -5,7 +5,7 @@ id = "01a2a500-1111-7000-8000-000000000003"
 key = "t-t3code-w2-cli-web-relay-ui"
 kind = "task"
 title = "Wire srx lifecycle CLI, srx-web/relay routes, and TUI/Desktop controls"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0j-t3code-parity"
 depends_on = ["t-t3code-w1-proto-kernel-daemon"]
@@ -19,6 +19,12 @@ milestone = "v0.2.0"
 ```
 
 # Wire `srx` lifecycle CLI, `srx-web`/`srx-relay` routes, and TUI/Desktop controls
+
+## Status Evidence
+
+The [CLI](../../crates/srx/src/main.rs) and [web server](../../crates/srx-web/src/server.rs) expose actions. They do not establish live push and PR drafts across surfaces.
+
+Open gaps: [#1510](https://github.com/Tantrh/sharbh/issues/1510), [#1554](https://github.com/Tantrh/sharbh/issues/1554).
 
 ## Scope
 

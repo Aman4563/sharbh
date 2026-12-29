@@ -21,6 +21,10 @@ spec = "specs/agent.md"
 
 # Expand srx-index SCIP semantic call graphs and ai-vault transcript search
 
+## Status Evidence
+
+The [SCIP and vault tests](../../crates/srx-index/tests/scip_and_vault.rs) cover a complete call graph, secret removal, cross-CLI search, and refusal of foreign files.
+
 ## Scope
 
 Expand `srx-index` with full SCIP semantic call graphs and add secret-scrubbed `ai-vault` transcript search.

@@ -5,7 +5,7 @@ id = "01a2a500-1111-7000-8000-000000000002"
 key = "t-t3code-w1-proto-kernel-daemon"
 kind = "task"
 title = "Add Thread Hub RPCs, fail-closed t3.json importer, and srxd handlers"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0j-t3code-parity"
 labels = ["t3code", "proto", "kernel", "srxd", "v0.1.0"]
@@ -18,6 +18,12 @@ milestone = "v0.2.0"
 ```
 
 # Add Thread Hub RPCs, fail-closed `t3.json` importer, and `srxd` handlers
+
+## Status Evidence
+
+The [RPC definitions](../../crates/srx-proto/src/daemon_rpc.rs) and [T3 import code](../../crates/srx-kernel/src/t3_import.rs) do not prove a live commit, push, and PR draft.
+
+Open gap: [#1554](https://github.com/Tantrh/sharbh/issues/1554).
 
 ## Scope
 

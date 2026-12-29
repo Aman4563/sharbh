@@ -21,6 +21,10 @@ spec = "specs/kernel.md"
 
 # Migrate srx-kernel.db to user_version 2 with unified /loop and usage parsers
 
+## Status Evidence
+
+The [v2 migration tests](../../crates/srx-store/tests/v2_migration.rs) cover backup, restore, and CRUD. The [agent tests](../../crates/srx-agent/tests/v2_loop_usage.rs) cover loop and usage behavior. This evidence covers the historical migration, not the fresh database version.
+
 ## Scope
 
 Migrate `srx-kernel.db` from `user_version = 1` to `2` and activate unified `/loop` persistence and local usage parsers.

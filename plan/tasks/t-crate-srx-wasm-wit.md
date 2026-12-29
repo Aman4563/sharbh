@@ -5,7 +5,7 @@ id = "01a299a0-2007-7000-8000-000000000417"
 key = "t-crate-srx-wasm-wit"
 kind = "task"
 title = "Implement srx-wasm and srx-wit WASI 0.3 plugin host and Codemode chaining"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v04-debug-wasm"
 depends_on = ["t-v04-schema-v4-mdm"]
@@ -20,6 +20,12 @@ spec = "specs/sandbox.md"
 ```
 
 # Implement srx-wasm and srx-wit WASI 0.3 plugin host and Codemode chaining
+
+## Status Evidence
+
+The [WASI module](../../crates/srx-wasm/src/module.rs) and [WIT crate](../../crates/srx-wit/src/lib.rs) do not establish the required default host and generated bindings.
+
+Open gaps: [#1536](https://github.com/Tantrh/sharbh/issues/1536), [#1537](https://github.com/Tantrh/sharbh/issues/1537).
 
 ## Scope
 

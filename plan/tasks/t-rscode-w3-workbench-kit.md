@@ -20,6 +20,10 @@ spec = "specs/surfaces.md"
 
 # Implement srx-kit EditorGrid, QuickInput palette, panels, breadcrumbs, settings/keybindings, and VS Code importer
 
+## Status Evidence
+
+The [workbench model tests](../../crates/srx-kit/tests/rscode_w3.rs) cover split groups, tab states, layouts, settings, keybindings, and passive import. The scope is headless.
+
 ## Scope
 
 Implement headless workbench models inside `crates/srx-kit` (`FF-075`, `FF-148`, `FF-149`, `FF-150`):

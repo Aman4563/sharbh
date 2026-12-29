@@ -21,6 +21,10 @@ spec = "specs/agent.md"
 
 # Implement srx-bots runtime, SOUL/MEMORY upkeep, HMAC webhooks, and bridges
 
+## Status Evidence
+
+The [bot tests](../../crates/srx-bots/tests/bots.rs) cover templates, memory upkeep, and webhooks. The [relay tests](../../crates/srx-bots/tests/relay_http_drain_e2e.rs) cover dispatch and recovery.
+
 ## Scope
 
 Create the pure-Rust `srx-bots` crate for self-hosted bot automation, memory upkeep, HMAC webhooks, and chat bridges.

@@ -5,7 +5,7 @@ id = "01a293f0-0002-7000-8000-000000000002"
 key = "t-zed-wave1-editor-lsp"
 kind = "task"
 title = "Implement GPUI editor canvas, multibuffer, splits, palette, LSP, and Vim/Helix engine"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 depends_on = ["t-crate-srx-ui", "t-crate-srx-editor", "t-crate-srx-verify-index"]
@@ -20,6 +20,12 @@ spec = "features/editor.md"
 ```
 
 # Implement GPUI editor canvas, multibuffer, splits, palette, LSP, and Vim/Helix engine
+
+## Status Evidence
+
+The [multibuffer code](../../crates/srx-editor/src/multibuffer.rs) and [LSP client](../../crates/srx-index/src/lsp_client.rs) do not establish a live desktop edit path or full modal conformance.
+
+Open gaps: [#1532](https://github.com/Tantrh/sharbh/issues/1532), [#1533](https://github.com/Tantrh/sharbh/issues/1533), [#1535](https://github.com/Tantrh/sharbh/issues/1535), [#1542](https://github.com/Tantrh/sharbh/issues/1542), [#1543](https://github.com/Tantrh/sharbh/issues/1543).
 
 ## Scope
 

@@ -21,6 +21,10 @@ spec = "specs/kernel.md"
 
 # Migrate srx-kernel.db to user_version 4 with OrgMdm, tar archive, and updater
 
+## Status Evidence
+
+The [v4 migration tests](../../crates/srx-store/tests/v4_migration.rs) cover backup and restore. The [MDM tests](../../crates/srx-kernel/tests/mdm.rs), [archive code](../../crates/srx-remote/src/archive.rs), and [updater tests](../../crates/srx-sandbox/tests/updater.rs) cover the other primitives.
+
 ## Scope
 
 Migrate `srx-kernel.db` forward to `user_version = 4` and complete OS policy, archive, and signed updater primitives.

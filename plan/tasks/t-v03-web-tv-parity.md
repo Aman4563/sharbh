@@ -5,7 +5,7 @@ id = "01a299a0-1003-7000-8000-000000000313"
 key = "t-v03-web-tv-parity"
 kind = "task"
 title = "Complete srx-web wasm32 client and 10-foot TV focus parity"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v03-collab-web"
 depends_on = ["t-v03-schema-v3-sync", "t-v02-editor-plan-ui"]
@@ -20,6 +20,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Complete srx-web wasm32 client and 10-foot TV focus parity
+
+## Status Evidence
+
+The [web bundle tests](../../crates/srx-web/tests/w5_bundle.rs) and [TV focus tests](../../crates/srx-kit/tests/tv_focus_profile.rs) cover parts of the scope. They do not establish the full WebGPU and authenticated TV path.
+
+Open gap: [#1512](https://github.com/Tantrh/sharbh/issues/1512).
 
 ## Scope
 

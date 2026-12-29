@@ -5,7 +5,7 @@ id = "01a2982b-4cd8-7fd7-b148-e7211a0b374f"
 key = "t-v02-forges-trackers"
 kind = "task"
 title = "Add GitLab, Bitbucket, Azure DevOps, Gitea, and bidirectional tracker providers"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-v02-platform"
 depends_on = ["t-v02-schema-v2-loop"]
@@ -20,6 +20,12 @@ spec = "specs/agent.md"
 ```
 
 # Add GitLab, Bitbucket, Azure DevOps, Gitea, and bidirectional tracker providers
+
+## Status Evidence
+
+The [desktop session code](../../crates/srx-ui/src/gpui/session.rs) does not establish live forge actions or bidirectional tracker support.
+
+Open gaps: [#1510](https://github.com/Tantrh/sharbh/issues/1510), [#1511](https://github.com/Tantrh/sharbh/issues/1511), [#1555](https://github.com/Tantrh/sharbh/issues/1555).
 
 ## Scope
 

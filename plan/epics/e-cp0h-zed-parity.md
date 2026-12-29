@@ -5,7 +5,7 @@ id = "01a293f0-0001-7000-8000-000000000001"
 key = "e-cp0h-zed-parity"
 kind = "epic"
 title = "Zed Editor Parity after v0.1.0"
-status = "done"
+status = "blocked"
 priority = "p0"
 
 [ext]
@@ -20,6 +20,8 @@ milestone = "v0.2.0"
 Keep clean-room Zed Editor and Zed Delta parity on the backlog after the lean `v0.1.0` `CUJ 1` cut.
 Ship `srx-collab` in `v0.2.0`. Ship `srx-remote` in `v0.3.0`.
 Refuse all `GPL-3.0`/`AGPL-3.0` crates (`zed`, `delta-claude`), proprietary `DeltaDB`, Zed Cloud billing, and telemetry.
+
+The task evidence does not establish the [`srx edit -w` process wait](https://github.com/Tantrh/sharbh/issues/1557).
 
 ## Verification Gates
 

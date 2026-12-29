@@ -5,7 +5,7 @@ id = "01a2982b-4b8d-7761-9571-c795ed691271"
 key = "t-def-004-cvc5-proofs"
 kind = "task"
 title = "Close DEF-004 with optional cvc5 Cedar formal policy proofs"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-def-gates"
 depends_on = ["t-crate-srx-verify-index"]
@@ -20,6 +20,12 @@ spec = "specs/verify.md"
 ```
 
 # Close DEF-004 with optional cvc5 Cedar formal policy proofs
+
+## Status Evidence
+
+The [Cedar proof source](../../crates/srx-verify/src/cedar_smt.rs) and its [tests](../../crates/srx-verify/tests/cedar_smt.rs) do not establish the full proof and artifact verification gates.
+
+Open gaps: [#1523](https://github.com/Tantrh/sharbh/issues/1523), [#1560](https://github.com/Tantrh/sharbh/issues/1560).
 
 ## Scope
 

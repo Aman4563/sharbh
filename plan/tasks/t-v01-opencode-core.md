@@ -5,7 +5,7 @@ id = "01a29f00-2222-7000-8000-000000000002"
 key = "t-v01-opencode-core"
 kind = "task"
 title = "Implement OpenCode core RPCs, LLM catalog, tools, CLI, and TUI parity"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-v01-opencode"
 depends_on = ["t-v01-antigravity-parity"]
@@ -19,6 +19,12 @@ milestone = "v0.2.0"
 ```
 
 # Implement OpenCode core RPCs, LLM catalog, tools, CLI, and TUI parity
+
+## Status Evidence
+
+The [provider transport](../../crates/srx-llm/src/http.rs) and [MCP manager](../../crates/srx-mcp/src/manager.rs) do not establish live provider and MCP streams.
+
+Open gaps: [#1482](https://github.com/Tantrh/sharbh/issues/1482), [#1490](https://github.com/Tantrh/sharbh/issues/1490).
 
 ## Scope
 

@@ -21,6 +21,10 @@ spec = "design/zed.md"
 
 # Complete 8/8 Delta RPC Write-Through, Kiosk Hardening, Player Colors, and CLI/Web Parity
 
+## Status Evidence
+
+The [desktop editor](../../crates/srx-ui/src/gpui/editor.rs) sends Delta writes. The [web server](../../crates/srx-web/src/server.rs) has eight Delta routes. The [CLI tests](../../crates/srx/tests/zed_delta_cli.rs) cover audit and restart persistence.
+
 ## Scope
 
 * Wire `CMD_DELTA_RECORD_OP` (`0x00B9`) and live comment resolve write-through in `srx-ui`, add `Switch`/`Rewind` to the GPUI thread bar, fix TV kiosk guards in `thread.rs` and `palette.rs`, and render Zed theme `players` hex colors for peer cursors.

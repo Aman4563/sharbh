@@ -22,6 +22,8 @@ Ship self-hosted bot automation (`srx-bots`) and offline self-refine verificatio
 * Run bot templates, `SOUL.md`/`MEMORY.md` upkeep, constant-time HMAC webhooks, and self-hosted chat bridges.
 * Run `srx-dream` offline with deterministic `Bucket D` admission and strict `V-INV-08` verifier isolation.
 
+The [bot task](../tasks/t-crate-srx-bots.md#status-evidence) and [Dream task](../tasks/t-crate-srx-dream.md#status-evidence) have tests for this scope. This status does not establish release readiness.
+
 ## Verification Gates
 
 * Pass HMAC replay, secret-scrub importer, and `srx-proxy --broker` isolation tests.

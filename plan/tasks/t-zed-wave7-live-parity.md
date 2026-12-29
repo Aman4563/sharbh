@@ -5,7 +5,7 @@ id = "01a293f0-0008-7000-8000-000000000008"
 key = "t-zed-wave7-live-parity"
 kind = "task"
 title = "Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and design/zed.md"
-status = "done"
+status = "todo"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 depends_on = ["t-zed-wave6-delta"]
@@ -20,6 +20,12 @@ spec = "design/zed.md"
 ```
 
 # Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and `design/zed.md`
+
+## Status Evidence
+
+The [Delta state tests](../../crates/srxd/tests/zed_delta_rpc.rs) cover daemon state. The [web tests](../../crates/srx-web/tests/delta_view.rs) cover the read path. This evidence does not establish live write-through on all named surfaces.
+
+Audit: [#1465](https://github.com/Tantrh/sharbh/issues/1465). No separate gap issue covers Delta write-through on all surfaces.
 
 ## Scope
 

@@ -20,6 +20,10 @@ spec = "specs/surfaces.md"
 
 # Build deterministic multi-surface soak and RSS leak-slope harness
 
+## Status Evidence
+
+The [soak runner](../../tools/srx-xtask/src/soak.rs) measures process RSS, descriptor counts, and audit continuity. The [workflow](../../.github/workflows/soak.yml) configures smoke and 72-hour modes. This status covers the harness, not a passing 72-hour run.
+
 ## Scope
 
 Implement the repeatable soak harness backing the `v1.0.0` `72 h` stability gate.

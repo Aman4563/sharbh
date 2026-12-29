@@ -21,6 +21,10 @@ spec = "specs/compute.md"
 
 # Implement srx-cluster K8sJobTarget and local-first srx-telemetry OTLP/SARIF
 
+## Status Evidence
+
+The [cluster tests](../../crates/srx-cluster/tests/cluster.rs) cover exact SPIFFE pins and tenant isolation. The [telemetry tests](../../crates/srx-telemetry/tests/telemetry.rs) cover local OTLP and SARIF output.
+
 ## Scope
 
 Create `srx-cluster` for Kubernetes job scheduling and `srx-telemetry` for local-first OTLP and SARIF diagnostics.

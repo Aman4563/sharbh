@@ -5,7 +5,7 @@ id = "01a293eb-ab38-71e0-b1c6-64ec5940d590"
 key = "t-crate-srx-llm"
 kind = "task"
 title = "Implement bounded srx-llm router and quota tracker"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0c-selfhost"
 depends_on = ["t-cp0b-sandbox-pty"]
@@ -20,6 +20,12 @@ spec = "specs/agent.md"
 ```
 
 # Implement bounded srx-llm router and quota tracker
+
+## Status Evidence
+
+The [quota and pool tests](../../crates/srx-llm/tests/quota_pool.rs) cover local accounting. The [pool](../../crates/srx-llm/src/pool.rs) and [router](../../crates/srx-llm/src/router.rs) do not establish production refresh and spend gates.
+
+Open gaps: [#1473](https://github.com/Tantrh/sharbh/issues/1473), [#1479](https://github.com/Tantrh/sharbh/issues/1479), [#1482](https://github.com/Tantrh/sharbh/issues/1482), [#1483](https://github.com/Tantrh/sharbh/issues/1483), [#1555](https://github.com/Tantrh/sharbh/issues/1555), [#1561](https://github.com/Tantrh/sharbh/issues/1561).
 
 ## Scope
 

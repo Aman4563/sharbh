@@ -5,7 +5,7 @@ id = "01a293f0-0003-7000-8000-000000000003"
 key = "t-zed-wave2-tasks-git-ai"
 kind = "task"
 title = "Implement Zed tasks runner, Git hunk UI, edit prediction, Agent Panel, and CLI flags"
-status = "done"
+status = "blocked"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 depends_on = ["t-zed-wave1-editor-lsp"]
@@ -20,6 +20,12 @@ spec = "features/freeze.md"
 ```
 
 # Implement Zed tasks runner, Git hunk UI, edit prediction, Agent Panel, and CLI flags
+
+## Status Evidence
+
+The [Zed AI model](../../crates/srx-ui/src/zed_ai.rs) and [panel state](../../crates/srx-ui/src/subsystems.rs) do not establish live edit prediction and task runs. CLI flag verification remains open.
+
+Open gaps: [#1509](https://github.com/Tantrh/sharbh/issues/1509), [#1540](https://github.com/Tantrh/sharbh/issues/1540), [#1545](https://github.com/Tantrh/sharbh/issues/1545), [#1551](https://github.com/Tantrh/sharbh/issues/1551).
 
 ## Scope
 

@@ -5,7 +5,7 @@ id = "01a2982b-4be3-78e9-b120-56f316724916"
 key = "t-def-005-gpu-a11y-gates"
 kind = "task"
 title = "Close DEF-005 with real-GPU W1-W4, W5 Web, and AccessKit latency gates"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-def-gates"
 depends_on = ["t-crate-srx-ui"]
@@ -20,6 +20,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Close DEF-005 with real-GPU W1-W4, W5 Web, and AccessKit latency gates
+
+## Status Evidence
+
+The [deferred gate tests](../../crates/srx-drive/tests/def_005.rs) do not establish live AccessKit and three-OS GPU results.
+
+Open gaps: [#1504](https://github.com/Tantrh/sharbh/issues/1504), [#1507](https://github.com/Tantrh/sharbh/issues/1507), [#1508](https://github.com/Tantrh/sharbh/issues/1508), [#1512](https://github.com/Tantrh/sharbh/issues/1512).
 
 ## Scope
 

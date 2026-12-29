@@ -5,7 +5,7 @@ id = "01a293eb-acf9-7bdc-af2c-51176eb3e32a"
 key = "t-crate-srx-mobile-relay"
 kind = "task"
 title = "Implement srx-relay and srx-mobile E2EE companion"
-status = "done"
+status = "blocked"
 priority = "p1"
 epic = "e-cp0e-mobile"
 depends_on = ["t-crate-srx-ui"]
@@ -20,6 +20,12 @@ spec = "specs/surfaces.md"
 ```
 
 # Implement srx-relay and srx-mobile E2EE companion
+
+## Status Evidence
+
+The [relay push code](../../crates/srx-relay/src/push.rs) seals messages. The [mobile companion](../../crates/srx-mobile/src/companion.rs) opens them. These files do not prove delivery to a device.
+
+Open gaps: [#1474](https://github.com/Tantrh/sharbh/issues/1474), [#1481](https://github.com/Tantrh/sharbh/issues/1481), [#1513](https://github.com/Tantrh/sharbh/issues/1513), [#1515](https://github.com/Tantrh/sharbh/issues/1515), [#1516](https://github.com/Tantrh/sharbh/issues/1516), [#1517](https://github.com/Tantrh/sharbh/issues/1517), [#1518](https://github.com/Tantrh/sharbh/issues/1518), [#1519](https://github.com/Tantrh/sharbh/issues/1519), [#1520](https://github.com/Tantrh/sharbh/issues/1520), [#1553](https://github.com/Tantrh/sharbh/issues/1553).
 
 ## Scope
 

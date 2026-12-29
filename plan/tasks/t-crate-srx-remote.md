@@ -5,7 +5,7 @@ id = "01a299a0-2002-7000-8000-000000000412"
 key = "t-crate-srx-remote"
 kind = "task"
 title = "Implement srx-remote SSH servers, WSL 2 vsock, cloud VMs, and federated dispatch"
-status = "done"
+status = "blocked"
 priority = "p2"
 epic = "e-v04-remote-cluster"
 depends_on = ["t-v04-schema-v4-mdm"]
@@ -20,6 +20,12 @@ spec = "specs/compute.md"
 ```
 
 # Implement srx-remote SSH servers, WSL 2 vsock, cloud VMs, and federated dispatch
+
+## Status Evidence
+
+The [SSH adapter](../../crates/srx-remote/src/ssh.rs) and [WSL adapter](../../crates/srx-remote/src/wsl.rs) cover activation and verification. They do not establish a live remote project.
+
+Open gaps: [#1546](https://github.com/Tantrh/sharbh/issues/1546), [#1547](https://github.com/Tantrh/sharbh/issues/1547).
 
 ## Scope
 
