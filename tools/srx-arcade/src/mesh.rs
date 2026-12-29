@@ -55,19 +55,22 @@ impl MeshData {
 
     /// Encode this mesh as a `CmdOp::UploadMesh` record.
     pub fn encode_upload(&self, out: &mut Vec<u8>) {
+        let max_u16 = usize::from(u16::MAX);
+        let v_count = self.vertex_count().min(max_u16);
+        let tri_count = self.tris.len().min(max_u16);
+        let line_count = self.lines.len().min(max_u16);
         out.push(CmdOp::UploadMesh as u8);
         out.push(self.id as u8);
-        for v in [
-            self.vertex_count() as u16,
-            self.tris.len() as u16,
-            self.lines.len() as u16,
-        ] {
+        for v in [v_count as u16, tri_count as u16, line_count as u16] {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        for &v in &self.verts {
+        for &v in &self.verts[..v_count * 6] {
             push_f32(out, v);
         }
-        for &i in self.tris.iter().chain(self.lines.iter()) {
+        for &i in self.tris[..tri_count]
+            .iter()
+            .chain(&self.lines[..line_count])
+        {
             out.extend_from_slice(&i.to_le_bytes());
         }
     }
@@ -191,4 +194,38 @@ pub fn build_all_meshes() -> Vec<MeshData> {
         add_prism(MeshId::Shard, 3, 0.16, 0.14, 2.2),
         floor,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MeshData, MeshId, build_all_meshes};
+
+    fn read_u16(buf: &[u8], off: usize) -> usize {
+        usize::from(u16::from_le_bytes([buf[off], buf[off + 1]]))
+    }
+
+    #[test]
+    fn encode_upload_keeps_header_counts_and_emitted_slices_consistent() {
+        let mesh = MeshData {
+            id: MeshId::Shard,
+            verts: vec![1.0; 15], // 2 full vertices + 3 trailing floats
+            tris: vec![0, 1, 0],
+            lines: vec![0, 1],
+        };
+        let mut buf = Vec::new();
+        mesh.encode_upload(&mut buf);
+        assert_eq!(read_u16(&buf, 2), 2);
+        assert_eq!(read_u16(&buf, 4), 3);
+        assert_eq!(read_u16(&buf, 6), 2);
+        assert_eq!(buf.len(), 2 + 6 + 2 * 24 + 3 * 2 + 2 * 2);
+
+        for m in build_all_meshes() {
+            let mut out = Vec::new();
+            m.encode_upload(&mut out);
+            let vc = read_u16(&out, 2);
+            let tc = read_u16(&out, 4);
+            let lc = read_u16(&out, 6);
+            assert_eq!(out.len(), 2 + 6 + vc * 24 + (tc + lc) * 2);
+        }
+    }
 }

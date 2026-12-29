@@ -41,6 +41,9 @@ impl ArcadeEngine {
         let Some(kind) = GameKind::from_id(game_id) else {
             return Err(RC_INVALID_GAME);
         };
+        let mut input_buf = [0u8; INPUT_BUF_LEN];
+        input_buf[1] = 255;
+        input_buf[2] = 255;
         Ok(Self {
             width: width.clamp(1, MAX_VIEWPORT_DIM),
             height: height.clamp(1, MAX_VIEWPORT_DIM),
@@ -48,7 +51,7 @@ impl ArcadeEngine {
             dirty_gpu: true,
             game: CedarGame::new_for(kind, utc_day, flags as u8),
             meshes: build_all_meshes(),
-            input_buf: [0u8; INPUT_BUF_LEN],
+            input_buf,
             cmd_buf: Vec::with_capacity(32 * 1024),
             audio_events: Vec::with_capacity(MAX_AUDIO_EVENTS),
         })
@@ -841,5 +844,86 @@ mod tests {
         fc.apply_action(Action::Forbid, &mut Vec::new());
         assert_eq!((fc.streak, fc.focus), (10, 100));
         assert_eq!(fc.score - pre_m, 200 * 4 + 300);
+    }
+
+    #[test]
+    fn engine_default_input_buf_and_cedar_guards_prevent_spurious_state() {
+        use crate::cedar::Payload;
+
+        let mut engine = ArcadeEngine::new(GAME_ID_CEDAR, 20_809, 960, 540, 0)
+            .unwrap_or_else(|rc| panic!("init failed: {rc}"));
+        assert_eq!(engine.input_buf[1], 255);
+        assert_eq!(engine.input_buf[2], 255);
+        assert_eq!(engine.tick(16_667), RC_OK);
+        assert_eq!(engine.game.player_lane, 1);
+        assert!(engine.game.active_preset.is_none());
+
+        // apply_preset is one-shot and a no-op after game_over.
+        let mut g = CedarGame::new_for(GameKind::Cedar, 20_809, 0);
+        g.payloads.clear();
+        let mut audio = Vec::new();
+        let s0 = g.score;
+        g.apply_preset(SnPreset::BlockPrivateIp, &mut audio);
+        assert_eq!(g.active_preset, Some(SnPreset::BlockPrivateIp));
+        assert_eq!(g.score, s0 + 350);
+        g.apply_preset(SnPreset::RequireApprovalTaint, &mut audio);
+        assert_eq!(g.active_preset, Some(SnPreset::BlockPrivateIp));
+        assert_eq!(g.score, s0 + 350);
+
+        let mut over = CedarGame::new_for(GameKind::Cedar, 20_809, 0);
+        over.game_over = true;
+        let s_over = over.score;
+        over.apply_preset(SnPreset::BlockPrivateIp, &mut audio);
+        assert!(over.active_preset.is_none());
+        assert_eq!(over.score, s_over);
+
+        // tick ignores non-finite and negative dt_s.
+        let mut finite = CedarGame::new_for(GameKind::Cedar, 20_809, 0);
+        finite.payloads.clear();
+        finite.payloads.push(Payload {
+            kind: PayloadKind::ForbidSecret,
+            lane: 1,
+            z: -10.0,
+            speed: 3.4,
+            mutated: false,
+            active: true,
+            boss_hp: 0,
+        });
+        finite.shake_timer = 0.25;
+        let read_eye_x = |game: &CedarGame| {
+            let mut cmds = Vec::new();
+            let _ = game.emit_draw_commands(&mut cmds, 16.0 / 9.0);
+            let off = 1 + 12 + 1 + 16 * 4;
+            f32::from_le_bytes([cmds[off], cmds[off + 1], cmds[off + 2], cmds[off + 3]])
+        };
+        let t0 = finite.time_s;
+        let eye_x0 = read_eye_x(&finite);
+        let sh0 = finite.shake_timer;
+        let z0 = finite.payloads[0].z;
+        for bad_dt in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+            finite.tick(bad_dt, InputState::default(), &mut audio);
+            assert!(finite.time_s.is_finite() && finite.time_s == t0);
+            let eye_x = read_eye_x(&finite);
+            assert!(eye_x.is_finite() && eye_x == eye_x0);
+            assert!(finite.shake_timer.is_finite() && finite.shake_timer == sh0);
+            assert!(finite.payloads[0].z.is_finite() && finite.payloads[0].z == z0);
+        }
+
+        // emit_draw_commands defaults non-finite/non-positive aspect to 1.0.
+        for bad_aspect in [f32::NAN, f32::INFINITY, 0.0, -1.5] {
+            let mut cmds = Vec::new();
+            assert!(finite.emit_draw_commands(&mut cmds, bad_aspect) > 0);
+            let cam_pos = 1 + 12; // CmdOp::Clear (1 + 3*f32)
+            assert_eq!(cmds[cam_pos], CmdOp::SetCamera as u8);
+            for k in 0..16 {
+                let off = cam_pos + 1 + k * 4;
+                let v =
+                    f32::from_le_bytes([cmds[off], cmds[off + 1], cmds[off + 2], cmds[off + 3]]);
+                assert!(
+                    v.is_finite(),
+                    "non-finite VP float at {k} for aspect {bad_aspect}"
+                );
+            }
+        }
     }
 }

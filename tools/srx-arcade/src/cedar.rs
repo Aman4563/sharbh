@@ -869,6 +869,9 @@ impl CedarGame {
     }
 
     pub fn apply_preset(&mut self, preset: SnPreset, audio: &mut Vec<u8>) {
+        if self.active_preset.is_some() || self.game_over {
+            return;
+        }
         self.active_preset = Some(preset);
         self.preset_open = false;
         self.score += 350;
@@ -936,6 +939,11 @@ impl CedarGame {
     }
 
     pub fn tick(&mut self, dt_s: f32, input: InputState, audio: &mut Vec<u8>) {
+        let dt_s = if dt_s.is_finite() && dt_s > 0.0 {
+            dt_s
+        } else {
+            0.0
+        };
         self.cvd_safe = input.options & OPT_CVD_SAFE != 0;
         self.high_contrast = input.options & OPT_HIGH_CONTRAST != 0;
         self.reduced_motion = input.options & OPT_REDUCED_MOTION != 0;
@@ -1081,6 +1089,11 @@ impl CedarGame {
     }
 
     pub fn emit_draw_commands(&self, out: &mut Vec<u8>, aspect: f32) -> u32 {
+        let aspect = if aspect.is_finite() && aspect > 0.0 {
+            aspect
+        } else {
+            1.0
+        };
         let mut draws = 0u32;
         let spec = self.kind.spec();
         let bg = if self.xray {
