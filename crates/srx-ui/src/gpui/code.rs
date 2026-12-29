@@ -294,6 +294,7 @@ pub fn render_code_pane(
             let next_indent_to_spaces = !doc.indentation.use_spaces;
             let wrap_enabled = view.word_wrap;
             let pane_count = view.workspace.splits.root.pane_count();
+            let focused_pane_id = view.workspace.splits.focused_pane_id;
             let lsp_diag_count = view.shell.ide().lsp_overlay.diagnostics.len();
             let mut lsp_diag_rows: Vec<(u8, String, u32, String)> = view
                 .shell
@@ -721,6 +722,46 @@ pub fn render_code_pane(
                                 })
                                 .child(format!("Split ({pane_count})")),
                         )
+                        .when(pane_count > 1, |el| {
+                            el.child(
+                                div()
+                                    .id("code-btn-focus-pane")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this
+                                            .execute_palette_action("workspace: focus next pane");
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child(format!("Pane #{focused_pane_id}")),
+                            )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id("code-btn-close-pane")
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("workspace: close pane");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Close Pane"),
+                                )
+                            })
+                        })
                         .child(
                             div()
                                 .id("code-btn-find")

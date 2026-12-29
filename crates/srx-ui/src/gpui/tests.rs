@@ -11123,3 +11123,111 @@ fn gpui_sublime_wave5s_wrap_tag_flip_align_natural_number_and_rulers()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase33_split_pane_focus_cycling_and_primary_k_arrows() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p33a-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("a.rs"), "pub fn a() {}\n");
+    let _ = std::fs::write(dir.join("b.rs"), "pub fn b() {}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("a.rs").is_ok());
+
+    // 1. Split right & down -> 3 panes; attach b.rs tab to pane 2.
+    assert!(view.execute_palette_action("workspace: split right").is_ok());
+    let p2 = view.workspace.splits.focused_pane_id;
+    if let Some(pane) = view.workspace.splits.focused_pane_mut() {
+        pane.tabs.push(srx_kit::EditorTabItem {
+            id: 42,
+            rel_path: "b.rs".to_owned(),
+            title: "b.rs".to_owned(),
+            dirty: false,
+            pinned: false,
+            preview: false,
+            is_multibuffer: false,
+        });
+        pane.active_tab = pane.tabs.len().saturating_sub(1);
+    }
+    assert!(view.execute_palette_action("workspace: split down").is_ok());
+    assert_eq!(view.workspace.splits.root.pane_count(), 3);
+    let mut ids = Vec::new();
+    view.workspace.splits.root.leaf_ids(&mut ids);
+    assert_eq!(ids.len(), 3);
+
+    // 2. Palette focus next/prev cycles across all 3 panes and wraps.
+    let start_id = view.workspace.splits.focused_pane_id;
+    assert!(
+        view.execute_palette_action("workspace: focus next pane")
+            .is_ok()
+    );
+    let second_id = view.workspace.splits.focused_pane_id;
+    assert_ne!(second_id, start_id);
+    assert!(
+        view.execute_palette_action("workspace: focus next pane")
+            .is_ok()
+    );
+    let third_id = view.workspace.splits.focused_pane_id;
+    assert!(third_id != start_id && third_id != second_id);
+    assert!(
+        view.execute_palette_action("workspace: focus next pane")
+            .is_ok()
+    );
+    assert_eq!(view.workspace.splits.focused_pane_id, start_id);
+
+    // Focusing pane p2 switches active_doc to b.rs.
+    while view.workspace.splits.focused_pane_id != p2 {
+        assert!(
+            view.execute_palette_action("workspace: focus next pane")
+                .is_ok()
+        );
+    }
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("b.rs")
+    );
+
+    // 3. Primary+K followed by Right/Left cycles panes cleanly.
+    view.active_input = InputTarget::EditorCanvas;
+    let before_chord = view.workspace.splits.focused_pane_id;
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("right", None, false, false, false, false));
+    assert_ne!(view.workspace.splits.focused_pane_id, before_chord);
+
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("left", None, false, false, false, false));
+    assert_eq!(view.workspace.splits.focused_pane_id, before_chord);
+
+    // 4. TV kiosk permits read-only focus_split_pane_delta.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    let _ = kiosk
+        .workspace
+        .splits
+        .split_pane(srx_kit::PaneSplitAxis::Horizontal);
+    let kp1 = kiosk.workspace.splits.focused_pane_id;
+    assert!(kiosk.focus_split_pane_delta(true).is_ok());
+    assert_ne!(kiosk.workspace.splits.focused_pane_id, kp1);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -440,6 +440,14 @@ impl SharbhDesktopView {
                     "escape" => {
                         self.status_message = "Cancelled Primary+K chord.".to_owned();
                     }
+                    "right" | "down" => {
+                        let res = self.execute_palette_action("workspace: focus next pane");
+                        self.apply_action_status(res);
+                    }
+                    "left" | "up" => {
+                        let res = self.execute_palette_action("workspace: focus prev pane");
+                        self.apply_action_status(res);
+                    }
                     "d" => {
                         let res = self.dispatch_sublime_command_id("editor.skip_next_match");
                         self.apply_action_status(res.map(|_| ()));

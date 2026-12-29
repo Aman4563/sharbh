@@ -404,6 +404,8 @@ impl SharbhDesktopView {
             ("Workspace: Split Pane Right", "Split", "split-h"),
             ("Workspace: Split Pane Down", "Split", "split-v"),
             ("Workspace: Close Pane", "Split", "x"),
+            ("Workspace: Focus Next Pane", "Cmd+K Right", "panel-right"),
+            ("Workspace: Focus Previous Pane", "Cmd+K Left", "panel-left"),
             ("Workspace: Toggle Zoom", "Split", "maximize"),
             ("Workspace: Grow Left Rail", "Resize", "panel-left"),
             ("Workspace: Shrink Left Rail", "Resize", "panel-left"),
@@ -1632,6 +1634,14 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("workspace: close pane");
                 self.apply_action_status(res);
             }
+            "Workspace: Focus Next Pane" => {
+                let res = self.execute_palette_action("workspace: focus next pane");
+                self.apply_action_status(res);
+            }
+            "Workspace: Focus Previous Pane" => {
+                let res = self.execute_palette_action("workspace: focus prev pane");
+                self.apply_action_status(res);
+            }
             "Workspace: Toggle Zoom" => {
                 let res = self.execute_palette_action("workspace: toggle zoom");
                 self.apply_action_status(res);
@@ -2535,6 +2545,12 @@ impl SharbhDesktopView {
                     "Closed pane ({} panes).",
                     self.workspace.splits.root.pane_count()
                 );
+            }
+            "workspace: focus next pane" => {
+                let _ = self.focus_split_pane_delta(true)?;
+            }
+            "workspace: focus prev pane" => {
+                let _ = self.focus_split_pane_delta(false)?;
             }
             "workspace: toggle zoom" => {
                 let zoomed = self.workspace.splits.toggle_zoom().is_some();
@@ -7196,6 +7212,49 @@ impl SharbhDesktopView {
             .start_debug_config(Some(label), self.shell.is_kiosk_tv())?;
         self.launch_zed_debugger_in_terminal(&started);
         Ok(())
+    }
+
+    /// Cycles focus across split panes and syncs `active_doc` to the pane's active tab (read-only).
+    pub fn focus_split_pane_delta(&mut self, forward: bool) -> Result<u64, SurfaceError> {
+        let mut ids = Vec::new();
+        self.workspace.splits.root.leaf_ids(&mut ids);
+        if ids.is_empty() {
+            return Err(SurfaceError::Platform(
+                "no split panes available".to_owned(),
+            ));
+        }
+        let cur_idx = ids
+            .iter()
+            .position(|&id| id == self.workspace.splits.focused_pane_id)
+            .unwrap_or(0);
+        let next_idx = if forward {
+            (cur_idx + 1) % ids.len()
+        } else {
+            (cur_idx + ids.len() - 1) % ids.len()
+        };
+        let target_id = ids[next_idx];
+        self.workspace.splits.focus_pane(target_id);
+        if let Some(tab_path) = self
+            .workspace
+            .splits
+            .focused_pane()
+            .and_then(|p| p.active())
+            .map(|t| t.rel_path.clone())
+            && !tab_path.is_empty()
+            && self
+                .workspace
+                .active_doc
+                .as_ref()
+                .is_none_or(|d| d.rel_path != tab_path)
+        {
+            let _ = self.open_workspace_file(&tab_path);
+        }
+        self.status_message = format!(
+            "Focused pane #{target_id} ({}/{}).",
+            next_idx + 1,
+            ids.len()
+        );
+        Ok(target_id)
     }
 
     /// Jumps to the next or previous unresolved merge conflict in the active document (read-only).
