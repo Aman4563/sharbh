@@ -1766,6 +1766,41 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     .into_iter()
                     .take(2),
             );
+            let time_input = srx_kit::TimeInputModel::new(
+                1,
+                "Schedule Time",
+                srx_kit::TimeValue::new(9, 0, 0),
+            );
+            lines.push(crate::widgets::render_time_input_line(
+                &time_input,
+                &widget_theme,
+            ));
+            let mut alerts = srx_kit::NotificationCenterModel::new(1, "Swarm Alerts");
+            if app.pending_device_approvals > 0 {
+                alerts.push(srx_kit::NotificationEntry::new(
+                    1,
+                    srx_kit::ToastSeverity::Warn,
+                    "Devices Pending",
+                    format!("{} awaiting approval", app.pending_device_approvals),
+                    0,
+                ));
+            } else {
+                alerts.push(
+                    srx_kit::NotificationEntry::new(
+                        1,
+                        srx_kit::ToastSeverity::Pass,
+                        "Swarm Nominal",
+                        "No pending approvals",
+                        0,
+                    )
+                    .with_read(true),
+                );
+            }
+            lines.extend(crate::widgets::render_notification_center_lines(
+                &alerts,
+                2,
+                &widget_theme,
+            ));
             lines.push(Line::from(
                 "Commands: /agents spawn <type> <role> <prompt> | /agents kill <id|all>",
             ));
@@ -2157,6 +2192,15 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     6,
                     &widget_theme,
                 ));
+                let palette_hotkey = srx_kit::HotkeyRecorderModel::new(
+                    1,
+                    "Command Palette",
+                    Some(srx_kit::KeyBinding::new(true, false, false, false, "P")),
+                );
+                lines.push(crate::widgets::render_hotkey_recorder_line(
+                    &palette_hotkey,
+                    &widget_theme,
+                ));
             } else if tab == crate::app::IdeOverlayTab::Tasks {
                 let menu = srx_kit::ContextMenuModel::new(
                     1,
@@ -2228,6 +2272,37 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             lines.extend(crate::widgets::render_property_inspector_lines(
                 &inspector,
                 4,
+                &widget_theme,
+            ));
+            let passed_count = app.eval_gate.cases.iter().filter(|c| c.passed).count();
+            let total_count = app.eval_gate.cases.len();
+            let failed_count = total_count.saturating_sub(passed_count);
+            let rating = srx_kit::RatingControlModel::new(
+                1,
+                "Gate Quality",
+                5,
+                if total_count > 0 && passed_count == total_count {
+                    5
+                } else {
+                    2
+                },
+            )
+            .with_read_only(true);
+            lines.push(crate::widgets::render_rating_control_line(
+                &rating,
+                &widget_theme,
+            ));
+            let chart = srx_kit::MetricBarChartModel::new(
+                1,
+                "Gate Metrics",
+                vec![
+                    srx_kit::ChartBar::new(1, "Pass", passed_count as u64, srx_kit::ToastSeverity::Pass),
+                    srx_kit::ChartBar::new(2, "Fail", failed_count as u64, srx_kit::ToastSeverity::Fail),
+                ],
+            )
+            .with_max_value(total_count.max(1) as u64);
+            lines.extend(crate::widgets::render_metric_bar_chart_lines(
+                &chart,
                 &widget_theme,
             ));
             for case in &app.eval_gate.cases {
@@ -4342,5 +4417,42 @@ mod plugin_render_tests {
         app.overlay = crate::app::TuiOverlay::AuxPane;
         let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
         assert!(buf_text(&terminal).contains("Aux Terminal"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch8_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+
+        let backend = TestBackend::new(96, 36);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        app.overlay = crate::app::TuiOverlay::IdeWorkbench(crate::app::IdeOverlayTab::Keybindings);
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Command Palette:"));
+
+        app.overlay = crate::app::TuiOverlay::Agents;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let agents_text = buf_text(&terminal);
+        assert!(agents_text.contains("Schedule Time:"));
+        assert!(agents_text.contains("Swarm Alerts"));
+
+        app.overlay = crate::app::TuiOverlay::EvalGate;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let gate_text = buf_text(&terminal);
+        assert!(gate_text.contains("Gate Quality:"));
+        assert!(gate_text.contains("Gate Metrics:"));
     }
 }
