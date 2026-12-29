@@ -1,5 +1,6 @@
 //! Typed `WASI 0.3` WIT interface identifiers and capability sets (`FF-116`).
 
+use crate::bindings::v1;
 use crate::error::WitError;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeSet;
@@ -187,9 +188,9 @@ impl WitCapability {
     /// Returns the canonical WIT interface string associated with this capability.
     pub fn interface_id(&self) -> &str {
         match self {
-            Self::BlobRead | Self::BlobWrite => "sharbh:core/blob-store@1.0.0",
-            Self::ToolInvoke { .. } => "sharbh:core/tool-host@1.0.0",
-            Self::EventEmit => "sharbh:core/event-stream@1.0.0",
+            Self::BlobRead | Self::BlobWrite => v1::blob_store::INTERFACE_ID,
+            Self::ToolInvoke { .. } => v1::tool_host::INTERFACE_ID,
+            Self::EventEmit => v1::event_stream::INTERFACE_ID,
             Self::ClockRead => "wasi:clocks/monotonic-clock@0.3.0",
             Self::Custom(id) => id.as_str(),
         }

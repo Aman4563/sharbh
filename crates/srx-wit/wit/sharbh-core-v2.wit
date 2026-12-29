@@ -19,7 +19,7 @@ interface policy-gate {
         forbid,
     }
 
-    check-action: func(action: string, resource: string) -> result<policy-verdict, string>;
+    check-action: func(action: string, %resource: string) -> result<policy-verdict, string>;
 }
 
 interface ui-slot-host {

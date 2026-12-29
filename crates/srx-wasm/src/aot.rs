@@ -7,6 +7,9 @@
 use crate::error::WasmError;
 use crate::module::{ParsedWasmModule, WasmExecResult};
 use sha2::{Digest, Sha256};
+use srx_wit::bindings::v2::{
+    cas_store, event_stream, outliner_host, policy_gate, tool_host, ui_slot_host,
+};
 use srx_wit::{
     ExtensionLimits, MAX_PUT_BLOB_BYTES, WitCapability, WitCapabilitySet, WitInterfaceId,
 };
@@ -328,25 +331,25 @@ struct V2StoreState {
 }
 
 fn has_policy_gate_cap(caps: &WitCapabilitySet) -> bool {
-    WitInterfaceId::parse("sharbh:core/policy-gate@2.0.0")
+    WitInterfaceId::parse(policy_gate::INTERFACE_ID)
         .map(|id| caps.contains(&WitCapability::Custom(id)))
         .unwrap_or(false)
 }
 
 fn has_outliner_host_cap(caps: &WitCapabilitySet) -> bool {
-    WitInterfaceId::parse("sharbh:core/outliner-host@2.0.0")
+    WitInterfaceId::parse(outliner_host::INTERFACE_ID)
         .map(|id| caps.contains(&WitCapability::Custom(id)))
         .unwrap_or(false)
 }
 
 fn has_ui_slot_host_cap(caps: &WitCapabilitySet) -> bool {
-    WitInterfaceId::parse("sharbh:core/ui-slot-host@2.0.0")
+    WitInterfaceId::parse(ui_slot_host::INTERFACE_ID)
         .map(|id| caps.contains(&WitCapability::Custom(id)))
         .unwrap_or(false)
 }
 
 fn has_tool_host_cap(caps: &WitCapabilitySet) -> bool {
-    let iface_ok = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
+    let iface_ok = WitInterfaceId::parse(tool_host::INTERFACE_ID)
         .map(|id| caps.contains(&WitCapability::Custom(id)))
         .unwrap_or(false);
     iface_ok
@@ -482,7 +485,7 @@ impl WasmtimeAotHost {
         limits: &ExtensionLimits,
         gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
     ) -> Result<WasmExecResult, WasmError> {
-        let iface = WitInterfaceId::parse("sharbh:core/policy-gate@2.0.0")
+        let iface = WitInterfaceId::parse(policy_gate::INTERFACE_ID)
             .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
         let caps = WitCapabilitySet::from_declared(vec![WitCapability::Custom(iface)])
             .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
@@ -640,8 +643,8 @@ impl WasmtimeAotHost {
             if has_policy_gate_cap(caps) {
                 linker
                     .func_wrap(
-                        "sharbh:core/policy-gate@2.0.0",
-                        "check-action",
+                        policy_gate::INTERFACE_ID,
+                        policy_gate::CHECK_ACTION,
                         |caller: Caller<'_, V2StoreState>,
                          action_code: i32,
                          resource_code: i32|
@@ -663,8 +666,8 @@ impl WasmtimeAotHost {
             if caps.contains(&WitCapability::BlobRead) {
                 linker
                     .func_wrap(
-                        "sharbh:core/cas-store@2.0.0",
-                        "byte-len",
+                        cas_store::INTERFACE_ID,
+                        cas_store::CAS_HANDLE_BYTE_LEN,
                         |caller: Caller<'_, V2StoreState>, handle_id: i64| -> i64 {
                             let Ok(id) = u64::try_from(handle_id) else {
                                 return -1;
@@ -687,8 +690,8 @@ impl WasmtimeAotHost {
                     })?;
                 linker
                     .func_wrap(
-                        "sharbh:core/cas-store@2.0.0",
-                        "digest",
+                        cas_store::INTERFACE_ID,
+                        cas_store::CAS_HANDLE_DIGEST,
                         |mut caller: Caller<'_, V2StoreState>,
                          handle_id: i64,
                          dst_ptr: i32|
@@ -718,8 +721,8 @@ impl WasmtimeAotHost {
                     })?;
                 linker
                     .func_wrap(
-                        "sharbh:core/cas-store@2.0.0",
-                        "read-chunk",
+                        cas_store::INTERFACE_ID,
+                        cas_store::CAS_HANDLE_READ_CHUNK,
                         |mut caller: Caller<'_, V2StoreState>,
                          handle_id: i64,
                          offset: i64,
@@ -758,8 +761,8 @@ impl WasmtimeAotHost {
             if caps.contains(&WitCapability::BlobWrite) {
                 linker
                     .func_wrap(
-                        "sharbh:core/cas-store@2.0.0",
-                        "create-handle",
+                        cas_store::INTERFACE_ID,
+                        cas_store::CREATE_HANDLE,
                         |mut caller: Caller<'_, V2StoreState>, src_ptr: i32, len: i32| -> i64 {
                             let (Ok(src), Ok(byte_len)) =
                                 (usize::try_from(src_ptr), usize::try_from(len))
@@ -809,8 +812,8 @@ impl WasmtimeAotHost {
             if caps.contains(&WitCapability::EventEmit) {
                 linker
                     .func_wrap(
-                        "sharbh:core/event-stream@2.0.0",
-                        "emit-event",
+                        event_stream::INTERFACE_ID,
+                        event_stream::EMIT_EVENT,
                         |mut caller: Caller<'_, V2StoreState>,
                          topic_ptr: i32,
                          topic_len: i32,
@@ -866,8 +869,8 @@ impl WasmtimeAotHost {
             if has_outliner_host_cap(caps) {
                 linker
                     .func_wrap(
-                        "sharbh:core/outliner-host@2.0.0",
-                        "propose-patch",
+                        outliner_host::INTERFACE_ID,
+                        outliner_host::PROPOSE_PATCH,
                         |mut caller: Caller<'_, V2StoreState>,
                          path_ptr: i32,
                          path_len: i32,
@@ -927,8 +930,8 @@ impl WasmtimeAotHost {
                     })?;
                 linker
                     .func_wrap(
-                        "sharbh:core/outliner-host@2.0.0",
-                        "get-page",
+                        outliner_host::INTERFACE_ID,
+                        outliner_host::GET_PAGE,
                         |mut caller: Caller<'_, V2StoreState>,
                          slug_ptr: i32,
                          slug_len: i32,
@@ -980,8 +983,8 @@ impl WasmtimeAotHost {
                     })?;
                 linker
                     .func_wrap(
-                        "sharbh:core/outliner-host@2.0.0",
-                        "run-query",
+                        outliner_host::INTERFACE_ID,
+                        outliner_host::RUN_QUERY,
                         |mut caller: Caller<'_, V2StoreState>,
                          expr_ptr: i32,
                          expr_len: i32,
@@ -1044,8 +1047,8 @@ impl WasmtimeAotHost {
             if has_ui_slot_host_cap(caps) {
                 linker
                     .func_wrap(
-                        "sharbh:core/ui-slot-host@2.0.0",
-                        "patch-slot",
+                        ui_slot_host::INTERFACE_ID,
+                        ui_slot_host::PATCH_SLOT,
                         |mut caller: Caller<'_, V2StoreState>,
                          slot_ptr: i32,
                          slot_len: i32,
@@ -1106,8 +1109,8 @@ impl WasmtimeAotHost {
             if has_tool_host_cap(caps) {
                 linker
                     .func_wrap(
-                        "sharbh:core/tool-host@2.0.0",
-                        "invoke-tool",
+                        tool_host::INTERFACE_ID,
+                        tool_host::INVOKE_TOOL,
                         |mut caller: Caller<'_, V2StoreState>,
                          name_ptr: i32,
                          name_len: i32,

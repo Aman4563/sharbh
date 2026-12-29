@@ -1,6 +1,7 @@
 //! Modular `sharbh:core@2.0.0` WIT contracts, opaque CAS handles, 4-state policy gate verdicts,
 //! and `WasiCapabilityProof` validation (`FF-172`, `ADR-0015`).
 
+use crate::bindings::v2::{policy_gate::PolicyVerdict, worlds};
 use crate::capability::{WitCapability, WitCapabilitySet, WitInterfaceId};
 use crate::error::WitError;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -88,6 +89,29 @@ impl WitPolicyGateVerdict {
     /// Returns `true` only when the host authorizes immediate execution without escalation.
     pub const fn is_permitted(self) -> bool {
         matches!(self, Self::Permit)
+    }
+}
+
+// Exhaustive in both directions: a changed `policy-verdict` enum fails the build.
+impl From<PolicyVerdict> for WitPolicyGateVerdict {
+    fn from(verdict: PolicyVerdict) -> Self {
+        match verdict {
+            PolicyVerdict::Permit => Self::Permit,
+            PolicyVerdict::RequireApproval => Self::RequireApproval,
+            PolicyVerdict::RequireDeclassification => Self::RequireDeclassification,
+            PolicyVerdict::Forbid => Self::Forbid,
+        }
+    }
+}
+
+impl From<WitPolicyGateVerdict> for PolicyVerdict {
+    fn from(verdict: WitPolicyGateVerdict) -> Self {
+        match verdict {
+            WitPolicyGateVerdict::Permit => Self::Permit,
+            WitPolicyGateVerdict::RequireApproval => Self::RequireApproval,
+            WitPolicyGateVerdict::RequireDeclassification => Self::RequireDeclassification,
+            WitPolicyGateVerdict::Forbid => Self::Forbid,
+        }
     }
 }
 
@@ -180,50 +204,41 @@ pub enum WasiPluginWorldKind {
     OutlinerExtension,
 }
 
-const UI_SLOT_PROVIDER_IFACES: &[&str] = &[
-    "sharbh:core/cas-store@2.0.0",
-    "sharbh:core/policy-gate@2.0.0",
-    "sharbh:core/ui-slot-host@2.0.0",
-    "wasi:clocks/monotonic-clock@0.3.0",
-];
+const WASI_MONOTONIC_CLOCK: &str = "wasi:clocks/monotonic-clock@0.3.0";
 
-const TOOL_PROVIDER_IFACES: &[&str] = &[
-    "sharbh:core/cas-store@2.0.0",
-    "sharbh:core/policy-gate@2.0.0",
-    "sharbh:core/tool-host@2.0.0",
-    "sharbh:core/event-stream@2.0.0",
-    "wasi:clocks/monotonic-clock@0.3.0",
-];
+/// Appends the one ambient WASI import to the generated world imports.
+const fn with_clock<const N: usize>(imports: &[&'static str]) -> [&'static str; N] {
+    let mut out = [WASI_MONOTONIC_CLOCK; N];
+    let mut index = 0;
+    while index < imports.len() {
+        out[index] = imports[index];
+        index += 1;
+    }
+    out
+}
 
-const HOOK_OBSERVER_IFACES: &[&str] = &[
-    "sharbh:core/policy-gate@2.0.0",
-    "sharbh:core/event-stream@2.0.0",
-    "wasi:clocks/monotonic-clock@0.3.0",
-];
+macro_rules! world_allowlist {
+    ($name:ident, $world:ident) => {
+        const $name: &[&str] =
+            &with_clock::<{ worlds::$world::IMPORTS.len() + 1 }>(worlds::$world::IMPORTS);
+    };
+}
 
-const CODEMODE_RUNNER_IFACES: &[&str] = &[
-    "sharbh:core/policy-gate@2.0.0",
-    "sharbh:core/tool-host@2.0.0",
-    "wasi:clocks/monotonic-clock@0.3.0",
-];
-
-const OUTLINER_EXTENSION_IFACES: &[&str] = &[
-    "sharbh:core/cas-store@2.0.0",
-    "sharbh:core/policy-gate@2.0.0",
-    "sharbh:core/outliner-host@2.0.0",
-    "sharbh:core/event-stream@2.0.0",
-    "wasi:clocks/monotonic-clock@0.3.0",
-];
+world_allowlist!(UI_SLOT_PROVIDER_IFACES, ui_slot_provider);
+world_allowlist!(TOOL_PROVIDER_IFACES, tool_provider);
+world_allowlist!(HOOK_OBSERVER_IFACES, hook_observer);
+world_allowlist!(CODEMODE_RUNNER_IFACES, codemode_runner);
+world_allowlist!(OUTLINER_EXTENSION_IFACES, outliner_extension);
 
 impl WasiPluginWorldKind {
     /// Parses a canonical `sharbh:core/<world>@2.0.0` world identifier.
     pub fn parse(raw: &str) -> Result<Self, WitError> {
         match raw {
-            "sharbh:core/ui-slot-provider@2.0.0" => Ok(Self::UiSlotProvider),
-            "sharbh:core/tool-provider@2.0.0" => Ok(Self::ToolProvider),
-            "sharbh:core/hook-observer@2.0.0" => Ok(Self::HookObserver),
-            "sharbh:core/codemode-runner@2.0.0" => Ok(Self::CodemodeRunner),
-            "sharbh:core/outliner-extension@2.0.0" => Ok(Self::OutlinerExtension),
+            worlds::ui_slot_provider::WORLD_ID => Ok(Self::UiSlotProvider),
+            worlds::tool_provider::WORLD_ID => Ok(Self::ToolProvider),
+            worlds::hook_observer::WORLD_ID => Ok(Self::HookObserver),
+            worlds::codemode_runner::WORLD_ID => Ok(Self::CodemodeRunner),
+            worlds::outliner_extension::WORLD_ID => Ok(Self::OutlinerExtension),
             other => Err(WitError::InvalidInterfaceId(format!(
                 "unknown sharbh:core@2.0.0 plugin world '{other}'"
             ))),
@@ -233,11 +248,11 @@ impl WasiPluginWorldKind {
     /// Returns the canonical `sharbh:core/<world>@2.0.0` string.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::UiSlotProvider => "sharbh:core/ui-slot-provider@2.0.0",
-            Self::ToolProvider => "sharbh:core/tool-provider@2.0.0",
-            Self::HookObserver => "sharbh:core/hook-observer@2.0.0",
-            Self::CodemodeRunner => "sharbh:core/codemode-runner@2.0.0",
-            Self::OutlinerExtension => "sharbh:core/outliner-extension@2.0.0",
+            Self::UiSlotProvider => worlds::ui_slot_provider::WORLD_ID,
+            Self::ToolProvider => worlds::tool_provider::WORLD_ID,
+            Self::HookObserver => worlds::hook_observer::WORLD_ID,
+            Self::CodemodeRunner => worlds::codemode_runner::WORLD_ID,
+            Self::OutlinerExtension => worlds::outliner_extension::WORLD_ID,
         }
     }
 

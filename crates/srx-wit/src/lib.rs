@@ -4,6 +4,9 @@
 //! Typed `WASI 0.3` WIT contracts, signed plugin manifests, capability sets,
 //! and Codemode IPC schemas (`FF-039`, `FF-116`).
 
+/// Host bindings for `sharbh:core`, generated from `wit/`. `build.rs` rejects drift.
+#[rustfmt::skip]
+pub mod bindings;
 pub mod capability;
 pub mod codemode;
 pub mod error;
