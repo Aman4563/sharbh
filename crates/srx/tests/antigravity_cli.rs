@@ -22,14 +22,16 @@ mod unix_antigravity_cli_tests {
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
+            .map(|d| d.as_nanos() % 1_000_000_000)
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("srx-ag-cli-{tag}-{nanos}"));
+        let dir = PathBuf::from(format!("/tmp/srx-ag-c-{}-{tag}-{nanos}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {tag}: {e}"));
-        dir
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+        fs::canonicalize(&dir).unwrap_or(dir)
     }
 
     fn srx_bin() -> &'static Path {
@@ -110,6 +112,10 @@ mod unix_antigravity_cli_tests {
             "cargo",
             "--command-deny",
             "rm",
+            "--work-mode",
+            "knowledge_work",
+            "--browser-tab-muted",
+            "true",
             "--json",
         ]);
         assert!(
@@ -125,6 +131,19 @@ mod unix_antigravity_cli_tests {
         assert_eq!(set_j["keep_awake"], true);
         assert_eq!(set_j["command_allowlist"], serde_json::json!(["cargo"]));
         assert_eq!(set_j["command_denylist"], serde_json::json!(["rm"]));
+        assert_eq!(set_j["work_mode"], "knowledge_work");
+        assert_eq!(set_j["browser_tab_muted"], true);
+
+        let show_after = run_srx(&["settings", "show", "--state-dir", &state_str, "--json"]);
+        assert!(
+            show_after.status.success(),
+            "settings show after set: {}",
+            String::from_utf8_lossy(&show_after.stderr)
+        );
+        let show_after_j: Value = serde_json::from_slice(&show_after.stdout)
+            .unwrap_or_else(|e| panic!("parse settings show after: {e}"));
+        assert_eq!(show_after_j["work_mode"], "knowledge_work");
+        assert_eq!(show_after_j["browser_tab_muted"], true);
 
         // 2. import-antigravity dry-run + --apply with untrusted tighten-only clamping
         let settings_file = work_dir.join("agy-settings.json");
@@ -560,6 +579,139 @@ mod unix_antigravity_cli_tests {
                 "missing acp id={expected_id} result: {acp_stdout2}"
             );
         }
+
+        // 10. Live ACP browser viewport, design mode, and media preview parity + fail-closed checks
+        fs::create_dir_all(work_dir.join("src")).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+        fs::create_dir_all(work_dir.join("dist")).unwrap_or_else(|e| panic!("mkdir dist: {e}"));
+        fs::write(
+            work_dir.join("demo.svg"),
+            r##"<svg width="16" height="16"><rect width="16" height="16" fill="#00ff88"/></svg>"##,
+        )
+        .unwrap_or_else(|e| panic!("write demo.svg: {e}"));
+        fs::write(work_dir.join("demo.svgz"), b"not-allowed-svgz")
+            .unwrap_or_else(|e| panic!("write demo.svgz: {e}"));
+        fs::write(
+            work_dir.join("src/app.ts"),
+            "export function boot() {}\n",
+        )
+        .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
+        fs::write(
+            work_dir.join("dist/app.js.map"),
+            r#"{"version":3,"file":"app.js","sources":["src/app.ts"],"names":["boot"],"mappings":"AAAAA"}"#,
+        )
+        .unwrap_or_else(|e| panic!("write app.js.map: {e}"));
+
+        let mut child3 = Command::new(srx_bin())
+            .args(["acp", "--state-dir", &state_str])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn srx acp 3: {e}"));
+        if let Some(mut stdin) = child3.stdin.take() {
+            for line in [
+                r#"{"jsonrpc":"2.0","id":10,"method":"browser/resize","params":{"profile":"acp","width":1280,"height":720}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":11,"method":"browser/resize","params":{"profile":"acp","width":4097,"height":720}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":12,"method":"browser/history","params":{"profile":"acp","action":"list"}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":13,"method":"browser/history","params":{"profile":"acp","action":"drop"}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":14,"method":"browser/input","params":{"profile":"acp","frame_epoch":0,"kind":"click","payload_json":"bad\u0007"}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":15,"method":"design/overlay","params":{"toggle_modes":["A","G"]}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":16,"method":"design/sourcemap","params":{"map_rel_path":"dist/app.js.map","generated_line":0,"generated_column":0}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":17,"method":"design/sourcemap","params":{"map_rel_path":"../outside.map","generated_line":0,"generated_column":0}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":18,"method":"media/stat","params":{"rel_path":"demo.svg"}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":19,"method":"media/preview","params":{"rel_path":"demo.svg","max_width":256,"max_height":256,"page_index":0}}"#.to_owned(),
+                r#"{"jsonrpc":"2.0","id":20,"method":"media/preview","params":{"rel_path":"demo.svgz","max_width":256,"max_height":256,"page_index":0}}"#.to_owned(),
+            ] {
+                writeln!(stdin, "{line}").unwrap_or_else(|e| panic!("write acp stdin 3: {e}"));
+            }
+        }
+        let acp_out3 = child3
+            .wait_with_output()
+            .unwrap_or_else(|e| panic!("wait srx acp 3: {e}"));
+        assert!(
+            acp_out3.status.success(),
+            "srx acp 3 stderr: {}",
+            String::from_utf8_lossy(&acp_out3.stderr)
+        );
+        let acp_stdout3 = String::from_utf8_lossy(&acp_out3.stdout);
+        let acp_lines3: Vec<Value> = acp_stdout3
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .collect();
+        let find3 = |id: u64| -> &Value {
+            acp_lines3
+                .iter()
+                .find(|v| v["id"] == id)
+                .unwrap_or_else(|| panic!("missing acp id={id}: {acp_stdout3}"))
+        };
+        assert_eq!(find3(10)["result"]["width"], 1280, "{acp_stdout3}");
+        assert_eq!(find3(10)["result"]["height"], 720, "{acp_stdout3}");
+        let live_epoch = find3(10)["result"]["frame_epoch"]
+            .as_u64()
+            .unwrap_or(0);
+        assert!(find3(11).get("error").is_some(), "id 11 must fail: {acp_stdout3}");
+        assert!(find3(12).get("result").is_some(), "id 12 failed: {acp_stdout3}");
+        assert!(find3(13).get("error").is_some(), "id 13 must fail: {acp_stdout3}");
+        assert!(find3(14).get("error").is_some(), "id 14 must fail: {acp_stdout3}");
+        assert_eq!(find3(15)["result"]["alignment"], true, "{acp_stdout3}");
+        assert_eq!(find3(15)["result"]["grid"], true, "{acp_stdout3}");
+        assert_eq!(find3(16)["result"]["found"], true, "{acp_stdout3}");
+        assert!(find3(17).get("error").is_some(), "id 17 must fail: {acp_stdout3}");
+        assert!(find3(18).get("result").is_some(), "id 18 failed: {acp_stdout3}");
+        assert!(
+            find3(19)["result"]["width"].as_u64().unwrap_or(0) > 0,
+            "id 19 missing width: {acp_stdout3}"
+        );
+        assert!(find3(20).get("error").is_some(), "id 20 (.svgz) must fail: {acp_stdout3}");
+
+        let mut child4 = Command::new(srx_bin())
+            .args(["acp", "--state-dir", &state_str])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn srx acp 4: {e}"));
+        if let Some(mut stdin) = child4.stdin.take() {
+            for line in [
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 21,
+                    "method": "browser/input",
+                    "params": {
+                        "profile": "acp",
+                        "frame_epoch": live_epoch,
+                        "kind": "click",
+                        "payload_json": "{\"x\":10,\"y\":20}"
+                    }
+                })
+                .to_string(),
+                r#"{"jsonrpc":"2.0","id":22,"method":"browser/close","params":{"profile":"acp"}}"#
+                    .to_owned(),
+            ] {
+                writeln!(stdin, "{line}").unwrap_or_else(|e| panic!("write acp stdin 4: {e}"));
+            }
+        }
+        let acp_out4 = child4
+            .wait_with_output()
+            .unwrap_or_else(|e| panic!("wait srx acp 4: {e}"));
+        assert!(
+            acp_out4.status.success(),
+            "srx acp 4 stderr: {}",
+            String::from_utf8_lossy(&acp_out4.stderr)
+        );
+        let acp_stdout4 = String::from_utf8_lossy(&acp_out4.stdout);
+        let acp_lines4: Vec<Value> = acp_stdout4
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .collect();
+        let find4 = |id: u64| -> &Value {
+            acp_lines4
+                .iter()
+                .find(|v| v["id"] == id)
+                .unwrap_or_else(|| panic!("missing acp id={id}: {acp_stdout4}"))
+        };
+        assert!(find4(21).get("result").is_some(), "id 21 failed: {acp_stdout4}");
+        assert_eq!(find4(22)["result"]["closed"], true, "{acp_stdout4}");
 
         drop(_srxd);
         let _ = fs::remove_dir_all(&state_dir);

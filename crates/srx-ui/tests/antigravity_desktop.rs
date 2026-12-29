@@ -3,11 +3,13 @@
 #[cfg(unix)]
 mod unix_antigravity_desktop_e2e {
     use srx_proto::{
-        AntigravitySettingsUpdateReq, BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq,
-        LearnApplyReq, LearnDraftReq, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq,
+        AntigravitySettingsUpdateReq, BrowserCloseReq, BrowserHistoryReq, BrowserInputReq,
+        BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq, BrowserResizeReq,
+        DesignOverlayToggleReq, DesignSourcemapResolveReq, LearnApplyReq, LearnDraftReq,
+        MediaRenderPreviewReq, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq,
         SubagentKillReq, SubagentMessageReq, SubagentSpawnReq,
     };
-    use srx_ui::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult};
+    use srx_ui::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult, UiDaemonBridge};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
@@ -23,14 +25,16 @@ mod unix_antigravity_desktop_e2e {
     }
 
     fn unique_tmp(label: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
+            .map(|d| d.as_nanos() % 1_000_000_000)
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("srx-ui-ag-{label}-{nanos}"));
+        let dir = PathBuf::from(format!("/tmp/srx-ag-u-{}-{label}-{nanos}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {label}: {e}"));
-        dir
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+        fs::canonicalize(&dir).unwrap_or(dir)
     }
 
     fn find_srxd_bin() -> PathBuf {
@@ -65,10 +69,15 @@ mod unix_antigravity_desktop_e2e {
 
     #[test]
     fn desktop_client_live_antigravity_full_lifecycle() {
-        let root = unique_tmp("e2e");
-        let state_dir = root.join("state");
-        let work_dir = root.join("ws");
+        let root = unique_tmp("e");
+        let state_dir = root.join("s");
+        let work_dir = root.join("w");
         fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700));
+        }
         fs::create_dir_all(work_dir.join(".agents/rules"))
             .unwrap_or_else(|e| panic!("mkdir rules: {e}"));
         fs::write(
@@ -277,6 +286,108 @@ mod unix_antigravity_desktop_e2e {
             }))
             .unwrap_or_else(|e| panic!("BrowserLogs: {e}"));
         assert!(matches!(logs, DesktopLiveResult::BrowserLogs(_)));
+
+        // 7. Live UiDaemonBridge browser viewport, design mode, and media preview parity.
+        fs::create_dir_all(work_dir.join("src")).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+        fs::create_dir_all(work_dir.join("dist")).unwrap_or_else(|e| panic!("mkdir dist: {e}"));
+        fs::write(
+            work_dir.join("demo.svg"),
+            r##"<svg width="16" height="16"><rect width="16" height="16" fill="#00ff88"/></svg>"##,
+        )
+        .unwrap_or_else(|e| panic!("write demo.svg: {e}"));
+        fs::write(work_dir.join("demo.svgz"), b"not-allowed-svgz")
+            .unwrap_or_else(|e| panic!("write demo.svgz: {e}"));
+        fs::write(
+            work_dir.join("src/app.ts"),
+            "export function boot() {}\n",
+        )
+        .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
+        fs::write(
+            work_dir.join("dist/app.js.map"),
+            r#"{"version":3,"file":"app.js","sources":["src/app.ts"],"names":["boot"],"mappings":"AAAAA"}"#,
+        )
+        .unwrap_or_else(|e| panic!("write app.js.map: {e}"));
+
+        let bridge = UiDaemonBridge::new(state_dir.clone());
+        let resized = bridge
+            .browser_resize(&BrowserResizeReq {
+                profile: "default".to_owned(),
+                width: 1280,
+                height: 720,
+            })
+            .unwrap_or_else(|e| panic!("browser_resize: {e}"));
+        assert_eq!(resized.width, 1280);
+        assert_eq!(resized.height, 720);
+        let _input_resp = bridge
+            .browser_input(&BrowserInputReq {
+                profile: "default".to_owned(),
+                frame_epoch: resized.frame_epoch,
+                kind: "click".to_owned(),
+                payload_json: "{\"x\":10,\"y\":20}".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("browser_input: {e}"));
+        let _hist = bridge
+            .browser_history(&BrowserHistoryReq {
+                profile: "default".to_owned(),
+                action: "list".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("browser_history list: {e}"));
+        let closed = bridge
+            .browser_close(&BrowserCloseReq {
+                profile: "default".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("browser_close: {e}"));
+        assert!(closed.closed);
+
+        let ov = bridge
+            .design_overlay_state(&DesignOverlayToggleReq {
+                toggle_modes: vec!["A".to_owned(), "G".to_owned()],
+                ..Default::default()
+            })
+            .unwrap_or_else(|e| panic!("design_overlay_state: {e}"));
+        assert!(ov.alignment);
+        assert!(ov.grid);
+        let sm = bridge
+            .design_sourcemap_resolve(&DesignSourcemapResolveReq {
+                worktree_id: String::new(),
+                map_rel_path: "dist/app.js.map".to_owned(),
+                generated_line: 0,
+                generated_column: 0,
+            })
+            .unwrap_or_else(|e| panic!("design_sourcemap_resolve: {e}"));
+        assert!(sm.found);
+        assert!(
+            bridge
+                .design_sourcemap_resolve(&DesignSourcemapResolveReq {
+                    worktree_id: String::new(),
+                    map_rel_path: "../outside.map".to_owned(),
+                    generated_line: 0,
+                    generated_column: 0,
+                })
+                .is_err()
+        );
+
+        let prev = bridge
+            .media_render_preview(&MediaRenderPreviewReq {
+                worktree_id: String::new(),
+                rel_path: "demo.svg".to_owned(),
+                max_width: 256,
+                max_height: 256,
+                page_index: 0,
+            })
+            .unwrap_or_else(|e| panic!("media_render_preview demo.svg: {e}"));
+        assert!(prev.width > 0);
+        assert!(
+            bridge
+                .media_render_preview(&MediaRenderPreviewReq {
+                    worktree_id: String::new(),
+                    rel_path: "demo.svgz".to_owned(),
+                    max_width: 256,
+                    max_height: 256,
+                    page_index: 0,
+                })
+                .is_err()
+        );
 
         let usage = client
             .execute(DesktopLiveAction::UsageSummary)

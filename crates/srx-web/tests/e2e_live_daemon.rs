@@ -1378,7 +1378,18 @@ done\n",
     #[test]
     fn antigravity_web_routes_auth_rbac_schedules_and_vault_block() {
         let srxd_bin = find_srxd();
-        let state_dir = temp_dir("ag-state");
+        let state_dir = {
+            use std::os::unix::fs::PermissionsExt;
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos() % 1_000_000_000)
+                .unwrap_or(0);
+            let dir = PathBuf::from(format!("/tmp/srx-ag-w-{}-{nanos}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir ag-state: {e}"));
+            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+            fs::canonicalize(&dir).unwrap_or(dir)
+        };
         let work_dir = temp_dir("ag-ws");
         fs::create_dir_all(work_dir.join(".agents/skills/demo"))
             .unwrap_or_else(|e| panic!("mkdir skills: {e}"));
@@ -2143,6 +2154,198 @@ done\n",
         assert!(ssr_set.body.contains("/workspace/daemon/browser/logs"));
         assert!(!ssr_set.body.contains("<script"));
         assert!(!ssr_set.body.contains("localStorage"));
+
+        // 8. Live Operator/Observer API parity for browser viewport, design mode, and media preview.
+        fs::create_dir_all(work_dir.join("src")).unwrap_or_else(|e| panic!("mkdir src: {e}"));
+        fs::create_dir_all(work_dir.join("dist")).unwrap_or_else(|e| panic!("mkdir dist: {e}"));
+        fs::write(
+            work_dir.join("demo.svg"),
+            r##"<svg width="16" height="16"><rect width="16" height="16" fill="#00ff88"/></svg>"##,
+        )
+        .unwrap_or_else(|e| panic!("write demo.svg: {e}"));
+        fs::write(work_dir.join("demo.svgz"), b"not-allowed-svgz")
+            .unwrap_or_else(|e| panic!("write demo.svgz: {e}"));
+        fs::write(
+            work_dir.join("src/app.ts"),
+            "export function boot() {}\n",
+        )
+        .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
+        fs::write(
+            work_dir.join("dist/app.js.map"),
+            r#"{"version":3,"file":"app.js","sources":["src/app.ts"],"names":["boot"],"mappings":"AAAAA"}"#,
+        )
+        .unwrap_or_else(|e| panic!("write app.js.map: {e}"));
+
+        // Observer (TV kiosk) denied with 403.
+        for (path, body) in [
+            (
+                "/api/v1/browser/resize",
+                r#"{"profile":"default","width":1280,"height":720}"#,
+            ),
+            ("/api/v1/design/overlay", r#"{"toggle_modes":["A","G"]}"#),
+        ] {
+            let h = spawn_one_shot(Arc::clone(&server));
+            let deny = send_http(
+                addr,
+                "POST",
+                path,
+                &[
+                    ("Content-Type", "application/json"),
+                    ("Authorization", &obs_bearer),
+                ],
+                body,
+            );
+            let _ = h.join();
+            assert_eq!(deny.status, 403, "{path}: {}", deny.body);
+        }
+
+        // Operator resize -> input -> history list -> close.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let resize = send_http(
+            addr,
+            "POST",
+            "/api/v1/browser/resize",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"profile":"default","width":1280,"height":720}"#,
+        );
+        let _ = h.join();
+        assert_eq!(resize.status, 200, "{}", resize.body);
+        let rj: Value = serde_json::from_str(&resize.body).unwrap_or_default();
+        assert_eq!(rj["width"], 1280);
+        assert_eq!(rj["height"], 720);
+        let live_epoch = rj["frame_epoch"].as_u64().unwrap_or(0);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let b_in = send_http(
+            addr,
+            "POST",
+            "/api/v1/browser/input",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({
+                "profile": "default",
+                "frame_epoch": live_epoch,
+                "kind": "click",
+                "payload_json": "{\"x\":1,\"y\":2}"
+            })
+            .to_string(),
+        );
+        let _ = h.join();
+        assert_eq!(b_in.status, 200, "{}", b_in.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let b_hist = send_http(
+            addr,
+            "POST",
+            "/api/v1/browser/history",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"profile":"default","action":"list"}"#,
+        );
+        let _ = h.join();
+        assert_eq!(b_hist.status, 200, "{}", b_hist.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let b_close = send_http(
+            addr,
+            "POST",
+            "/api/v1/browser/close",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"profile":"default"}"#,
+        );
+        let _ = h.join();
+        assert_eq!(b_close.status, 200, "{}", b_close.body);
+        assert!(b_close.body.contains("\"closed\":true"), "{}", b_close.body);
+
+        // Operator design overlay & sourcemap.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let d_ov = send_http(
+            addr,
+            "POST",
+            "/api/v1/design/overlay",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"toggle_modes":["A","G"]}"#,
+        );
+        let _ = h.join();
+        assert_eq!(d_ov.status, 200, "{}", d_ov.body);
+        let ov_j: Value = serde_json::from_str(&d_ov.body).unwrap_or_default();
+        assert_eq!(ov_j["alignment"], true);
+        assert_eq!(ov_j["grid"], true);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let d_sm = send_http(
+            addr,
+            "POST",
+            "/api/v1/design/sourcemap",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"worktree_id":"","map_rel_path":"dist/app.js.map","generated_line":0,"generated_column":0}"#,
+        );
+        let _ = h.join();
+        assert_eq!(d_sm.status, 200, "{}", d_sm.body);
+        let sm_j: Value = serde_json::from_str(&d_sm.body).unwrap_or_default();
+        assert_eq!(sm_j["found"], true, "{}", d_sm.body);
+
+        // Operator media preview valid (.svg) and fail-closed (.svgz, bad resize, bad history).
+        let h = spawn_one_shot(Arc::clone(&server));
+        let m_ok = send_http(
+            addr,
+            "POST",
+            "/api/v1/media/preview",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"worktree_id":"","rel_path":"demo.svg","max_width":256,"max_height":256,"page_index":0}"#,
+        );
+        let _ = h.join();
+        assert_eq!(m_ok.status, 200, "{}", m_ok.body);
+        let mj: Value = serde_json::from_str(&m_ok.body).unwrap_or_default();
+        assert!(mj["width"].as_u64().unwrap_or(0) > 0, "{}", m_ok.body);
+
+        for (path, body) in [
+            (
+                "/api/v1/browser/resize",
+                r#"{"profile":"default","width":5000,"height":720}"#,
+            ),
+            (
+                "/api/v1/browser/history",
+                r#"{"profile":"default","action":"drop"}"#,
+            ),
+            (
+                "/api/v1/media/preview",
+                r#"{"worktree_id":"","rel_path":"demo.svgz","max_width":256,"max_height":256,"page_index":0}"#,
+            ),
+        ] {
+            let h = spawn_one_shot(Arc::clone(&server));
+            let bad = send_http(
+                addr,
+                "POST",
+                path,
+                &[
+                    ("Content-Type", "application/json"),
+                    ("Authorization", &op_bearer),
+                ],
+                body,
+            );
+            let _ = h.join();
+            assert_ne!(bad.status, 200, "{path} must reject: {}", bad.body);
+        }
 
         drop(_srxd);
         let _ = fs::remove_dir_all(&state_dir);

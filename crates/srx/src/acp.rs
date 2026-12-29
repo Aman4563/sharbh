@@ -1492,7 +1492,7 @@ impl AcpServer {
                     }
                 };
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::BrowserViewportResp>(
+                    match crate::client::rpc_call::<_, srx_proto::BrowserViewportResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_BROWSER_RESIZE,
@@ -1501,15 +1501,24 @@ impl AcpServer {
                             width,
                             height,
                         },
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(|| {
                     json!({ "profile": profile, "width": width, "height": height, "frame_epoch": 1 })
-                });
+                };
                 vec![Self::ok_response(id, val)]
             }
             "browser/input" => {
@@ -1559,7 +1568,7 @@ impl AcpServer {
                     )];
                 }
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::BrowserInputResp>(
+                    match crate::client::rpc_call::<_, srx_proto::BrowserInputResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_BROWSER_INPUT,
@@ -1569,15 +1578,24 @@ impl AcpServer {
                             kind,
                             payload_json,
                         },
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(|| {
                     json!({ "profile": profile, "frame_epoch": frame_epoch, "accepted": false, "detail": "offline" })
-                });
+                };
                 vec![Self::ok_response(id, val)]
             }
             "browser/history" => {
@@ -1607,7 +1625,7 @@ impl AcpServer {
                     )];
                 }
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::BrowserHistoryResp>(
+                    match crate::client::rpc_call::<_, srx_proto::BrowserHistoryResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_BROWSER_HISTORY,
@@ -1615,15 +1633,24 @@ impl AcpServer {
                             profile: profile.clone(),
                             action,
                         },
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(
-                    || json!({ "profile": profile, "index": 0, "entries": [], "frame_epoch": 1 }),
-                );
+                    json!({ "profile": profile, "index": 0, "entries": [], "frame_epoch": 1 })
+                };
                 vec![Self::ok_response(id, val)]
             }
             "browser/close" => {
@@ -1639,20 +1666,31 @@ impl AcpServer {
                     }
                 };
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::BrowserCloseResp>(
+                    match crate::client::rpc_call::<_, srx_proto::BrowserCloseResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_BROWSER_CLOSE,
                         &srx_proto::BrowserCloseReq {
                             profile: profile.clone(),
                         },
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(|| json!({ "profile": profile, "closed": false }));
+                    json!({ "profile": profile, "closed": false })
+                };
                 vec![Self::ok_response(id, val)]
             }
             "design/overlay" => {
@@ -1695,18 +1733,27 @@ impl AcpServer {
                         .and_then(|v| u16::try_from(v).ok()),
                 };
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::DesignOverlayStateResp>(
+                    match crate::client::rpc_call::<_, srx_proto::DesignOverlayStateResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_DESIGN_OVERLAY_STATE,
                         &toggle_req,
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(|| {
                     json!({
                         "alignment": false,
                         "grid": false,
@@ -1717,7 +1764,7 @@ impl AcpServer {
                         "grid_baseline_px": 8,
                         "active_shortcuts": []
                     })
-                });
+                };
                 vec![Self::ok_response(id, val)]
             }
             "design/sourcemap" => {
@@ -1759,18 +1806,29 @@ impl AcpServer {
                         .unwrap_or(0),
                 };
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::DesignSourcemapResolveResp>(
+                    match crate::client::rpc_call::<_, srx_proto::DesignSourcemapResolveResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_DESIGN_SOURCEMAP_RESOLVE,
                         &sm_req,
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(|| json!({ "found": false }));
+                    json!({ "found": false })
+                };
                 vec![Self::ok_response(id, val)]
             }
             "media/stat" => {
@@ -1795,18 +1853,27 @@ impl AcpServer {
                     rel_path: rel_path.to_owned(),
                 };
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::MediaStatRangeResp>(
+                    match crate::client::rpc_call::<_, srx_proto::MediaStatRangeResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_MEDIA_STAT_RANGE,
                         &stat_req,
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(|| {
                     json!({
                         "rel_path": rel_path,
                         "mime_type": "application/octet-stream",
@@ -1815,7 +1882,7 @@ impl AcpServer {
                         "os_handoff_required": true,
                         "token_id": serde_json::Value::Null
                     })
-                });
+                };
                 vec![Self::ok_response(id, val)]
             }
             "media/preview" => {
@@ -1870,18 +1937,27 @@ impl AcpServer {
                     page_index,
                 };
                 let val = if let Some(ref dir) = self.config.state_dir {
-                    crate::client::rpc_call::<_, srx_proto::MediaRenderPreviewResp>(
+                    match crate::client::rpc_call::<_, srx_proto::MediaRenderPreviewResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_MEDIA_RENDER_PREVIEW,
                         &preview_req,
-                    )
-                    .ok()
-                    .and_then(|r| serde_json::to_value(r).ok())
+                    ) {
+                        Ok(r) => match serde_json::to_value(r) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return vec![Self::err_response(
+                                    id,
+                                    JSONRPC_INVALID_PARAMS,
+                                    e.to_string(),
+                                )];
+                            }
+                        },
+                        Err(e) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, e)];
+                        }
+                    }
                 } else {
-                    None
-                }
-                .unwrap_or_else(|| {
                     json!({
                         "rel_path": rel_path,
                         "format": "offline",
@@ -1891,7 +1967,7 @@ impl AcpServer {
                         "blake3_hex": "",
                         "os_handoff_required": true
                     })
-                });
+                };
                 vec![Self::ok_response(id, val)]
             }
             "subagent/list" => {
