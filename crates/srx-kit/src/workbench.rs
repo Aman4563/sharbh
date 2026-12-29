@@ -24,6 +24,28 @@ pub const MAX_QUICK_PICK_ITEMS: usize = 5_000;
 /// Maximum segments retained inside [`BreadcrumbTrail`].
 pub const MAX_BREADCRUMBS: usize = 64;
 
+/// Maximum UTF-8 byte length permitted for an editor tab path.
+pub const MAX_TAB_PATH_BYTES: usize = 1_024;
+
+/// Maximum UTF-8 byte length permitted for an editor tab title.
+pub const MAX_TAB_TITLE_BYTES: usize = 256;
+
+/// Maximum UTF-8 byte length permitted for a saved layout name.
+pub const MAX_LAYOUT_NAME_BYTES: usize = 128;
+
+fn validate_workbench_label(raw: &str, max_bytes: usize, kind: &str) -> Result<(), SurfaceError> {
+    if raw.is_empty()
+        || raw.len() > max_bytes
+        || raw != raw.trim()
+        || raw.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err(SurfaceError::Platform(format!(
+            "{kind} must be 1..={max_bytes} printable bytes without padding or invisible controls"
+        )));
+    }
+    Ok(())
+}
+
 /// Split direction for creating a new editor group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SplitAxis {
@@ -141,6 +163,8 @@ impl EditorGrid {
     ) -> Result<EditorTabId, SurfaceError> {
         let path = path.into();
         let title = title.into();
+        validate_workbench_label(&path, MAX_TAB_PATH_BYTES, "tab path")?;
+        validate_workbench_label(&title, MAX_TAB_TITLE_BYTES, "tab title")?;
         let tick = self.tick_mru();
         let Some(g_idx) = self.groups.iter().position(|g| g.id == group_id) else {
             return Err(SurfaceError::Platform(format!(
@@ -500,11 +524,7 @@ pub struct NamedLayoutRegistry {
 impl NamedLayoutRegistry {
     /// Saves or replaces a layout preset, enforcing [`MAX_NAMED_LAYOUTS`].
     pub fn save(&mut self, layout: NamedLayout) -> Result<(), SurfaceError> {
-        if layout.name.trim().is_empty() {
-            return Err(SurfaceError::Platform(
-                "layout name must not be empty".to_owned(),
-            ));
-        }
+        validate_workbench_label(&layout.name, MAX_LAYOUT_NAME_BYTES, "layout name")?;
         if !self.layouts.contains_key(&layout.name) && self.layouts.len() >= MAX_NAMED_LAYOUTS {
             return Err(SurfaceError::PlanCapExceeded {
                 detail: format!("named layout registry exceeds {MAX_NAMED_LAYOUTS} entries"),
@@ -715,5 +735,62 @@ impl QuickInputState {
         if self.cursor >= self.filtered_indices.len() {
             self.cursor = 0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workbench_tab_and_layout_names_enforce_bounds_and_reject_invisibles() {
+        let mut grid = EditorGrid::new();
+        let gid = grid.active_group_id();
+        assert!(grid.open_tab(gid, "src/main.rs", "main.rs", false).is_ok());
+
+        let too_long_path = "a".repeat(MAX_TAB_PATH_BYTES + 1);
+        let too_long_title = "t".repeat(MAX_TAB_TITLE_BYTES + 1);
+        for bad in [
+            "",
+            " padded",
+            "padded ",
+            "a\nb",
+            "a\u{202E}b",
+            "a\u{E0001}b",
+        ] {
+            assert!(
+                grid.open_tab(gid, bad, "ok", false).is_err(),
+                "expected bad path rejection: {bad:?}"
+            );
+            assert!(
+                grid.open_tab(gid, "ok.rs", bad, false).is_err(),
+                "expected bad title rejection: {bad:?}"
+            );
+        }
+        assert!(grid.open_tab(gid, too_long_path, "ok", false).is_err());
+        assert!(grid.open_tab(gid, "ok.rs", too_long_title, false).is_err());
+
+        let mut reg = NamedLayoutRegistry::default();
+        let mk = |name: String| NamedLayout {
+            name,
+            primary_sidebar: true,
+            secondary_sidebar: false,
+            bottom_panel: false,
+            bottom_tab: BottomPanelTab::Output,
+            centered: false,
+            group_count: 1,
+        };
+        assert!(reg.save(mk("coding".to_owned())).is_ok());
+        for bad in [
+            "",
+            " coding",
+            "coding ",
+            "c\nd",
+            "c\u{202E}d",
+            "c\u{E0001}d",
+        ] {
+            assert!(reg.save(mk(bad.to_owned())).is_err());
+        }
+        assert!(reg.save(mk("x".repeat(MAX_LAYOUT_NAME_BYTES + 1))).is_err());
     }
 }

@@ -163,6 +163,42 @@ fn validate_fallback_text(text: &str, max_bytes: usize) -> Result<(), SurfaceErr
     Ok(())
 }
 
+fn manifest_payload_bytes(manifest: &McpAppManifest) -> usize {
+    let mut total = manifest
+        .uri
+        .0
+        .len()
+        .saturating_add(manifest.title.len())
+        .saturating_add(manifest.mime_type.len());
+    for node in &manifest.tui_fallback {
+        let node_bytes = match node {
+            TuiFallbackNode::Heading(s) | TuiFallbackNode::Text(s) => s.len(),
+            TuiFallbackNode::StatusRow {
+                icon_id,
+                label,
+                value,
+            } => icon_id
+                .len()
+                .saturating_add(label.len())
+                .saturating_add(value.len()),
+            TuiFallbackNode::Table { headers, rows } => {
+                let h: usize = headers
+                    .iter()
+                    .fold(0usize, |acc, s| acc.saturating_add(s.len()));
+                let r: usize = rows.iter().fold(0usize, |acc, row| {
+                    row.iter().fold(acc, |a, cell| a.saturating_add(cell.len()))
+                });
+                h.saturating_add(r)
+            }
+            TuiFallbackNode::ActionButton {
+                action_id, label, ..
+            } => action_id.len().saturating_add(label.len()),
+        };
+        total = total.saturating_add(node_bytes);
+    }
+    total
+}
+
 fn validate_tui_fallback_node(node: &TuiFallbackNode) -> Result<(), SurfaceError> {
     match node {
         TuiFallbackNode::Heading(s) | TuiFallbackNode::Text(s) => validate_fallback_text(s, 1_024),
@@ -328,6 +364,13 @@ impl McpAppHost for DefaultMcpAppHost {
             return Err(SurfaceError::Platform(
                 "widget manifest mime_type rejected".to_owned(),
             ));
+        }
+        let estimated_bytes = manifest_payload_bytes(&manifest);
+        if estimated_bytes > MAX_WIDGET_FRAME_BYTES {
+            return Err(SurfaceError::WidgetFrameTooLarge {
+                bytes: estimated_bytes,
+                cap: MAX_WIDGET_FRAME_BYTES,
+            });
         }
         if self.mounts.len() >= MAX_ACTIVE_WIDGET_MOUNTS {
             return Err(SurfaceError::Platform(format!(
@@ -739,8 +782,8 @@ impl UiTelemetrySink for SrxCapRing {
             .len()
             .saturating_add(event.detail.len())
             .saturating_add(16);
-        if event.pinned_startup && self.startup_record.is_none() {
-            if cost <= self.max_ring_bytes {
+        if event.pinned_startup {
+            if self.startup_record.is_none() && cost <= self.max_ring_bytes {
                 self.startup_record = Some(event);
             }
             return;
@@ -789,7 +832,7 @@ pub fn validate_ui_slot_tree(tree: &UiSlotTree) -> Result<(), SurfaceError> {
             "UiSlotTree plugin_id, slot_id, and title must be non-empty".to_owned(),
         ));
     }
-    validate_fallback_text(&tree.plugin_id, 128)?;
+    validate_plugin_id(&tree.plugin_id)?;
     validate_fallback_text(&tree.slot_id, 128)?;
     validate_fallback_text(&tree.title, MAX_WIDGET_TITLE_BYTES)?;
     if tree.nodes.len() > MAX_UI_SLOT_NODES {
@@ -847,6 +890,11 @@ pub fn validate_ui_slot_tree(tree: &UiSlotTree) -> Result<(), SurfaceError> {
             UiSlotNode::ActionButton {
                 action_id, label, ..
             } => {
+                if action_id.trim().is_empty() || label.trim().is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "UiSlotTree ActionButton action_id and label must be non-empty".to_owned(),
+                    ));
+                }
                 validate_fallback_text(action_id, 128)?;
                 validate_fallback_text(label, 128)?;
             }
@@ -946,21 +994,55 @@ pub struct PluginApprovalSurfacePlan {
     pub read_only_tv_chip: Option<String>,
 }
 
+fn sanitize_approval_token(raw: &str) -> String {
+    let stripped = crate::secret_compat::strip_unsafe_before_redact(raw);
+    let single = sanitize_single_line(&stripped);
+    if single.len() <= 128 {
+        return single;
+    }
+    let mut end = 128;
+    while end > 0 && !single.is_char_boundary(end) {
+        end -= 1;
+    }
+    single[..end].to_owned()
+}
+
+fn validate_plugin_id(plugin_id: &str) -> Result<(), SurfaceError> {
+    let bytes = plugin_id.as_bytes();
+    if plugin_id.is_empty()
+        || plugin_id.len() > 128
+        || plugin_id != plugin_id.trim()
+        || plugin_id.contains("..")
+        || plugin_id.contains("//")
+        || plugin_id.contains('\\')
+        || plugin_id.chars().any(srx_proto::is_invisible_or_control)
+        || matches!(bytes.first(), Some(b'/' | b'.' | b'-'))
+        || matches!(bytes.last(), Some(b'/' | b'.' | b'-'))
+        || !bytes.iter().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(*b, b'.' | b'_' | b'/' | b'@' | b':' | b'-')
+        })
+    {
+        return Err(SurfaceError::Platform(
+            "UiSlotTree plugin_id is invalid".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// Computes the canonical six-surface approval UX plan enforcing `TvKiosk` and voice invariants.
 pub fn plan_plugin_approval_for_surface(
     prompt: &PluginApprovalPrompt,
     surface: SurfaceKind,
     voice_origin: bool,
 ) -> PluginApprovalSurfacePlan {
+    let clean_plugin_id = sanitize_approval_token(&prompt.plugin_id);
+    let clean_digest = sanitize_approval_token(&prompt.bundle_cas_digest);
     let (can_approve, prompt_mode, action_hint, requires_biometric, read_only_tv_chip) =
         match surface {
             SurfaceKind::Cli => (
                 true,
                 "cli_command",
-                format!(
-                    "srx plugin approve {} --digest {}",
-                    prompt.plugin_id, prompt.bundle_cas_digest
-                ),
+                format!("srx plugin approve {clean_plugin_id} --digest {clean_digest}"),
                 false,
                 None,
             ),
@@ -991,8 +1073,7 @@ pub fn plan_plugin_approval_for_surface(
                 "Use paired mobile or CLI to approve".to_owned(),
                 false,
                 Some(format!(
-                    "Approval required on phone/CLI for {}",
-                    prompt.plugin_id
+                    "Approval required on phone/CLI for {clean_plugin_id}"
                 )),
             ),
         };
@@ -1245,5 +1326,85 @@ mod ui_slot_tests {
         let mut bad_wire = wire;
         bad_wire.widget_uri = "https://evil.example".to_owned();
         assert!(McpAppManifest::from_proto(&bad_wire, rich.tui_fallback).is_err());
+    }
+
+    #[test]
+    fn mount_cap_pinned_startup_slot_validation_and_hint_sanitization() {
+        let mut host = DefaultMcpAppHost::new();
+        let big_fallback = (0..100)
+            .map(|_| TuiFallbackNode::Text("x".repeat(700)))
+            .collect();
+        let oversized = McpAppManifest {
+            uri: McpAppUri("ui://acme/big".to_owned()),
+            title: "Big".to_owned(),
+            mime_type: "text/html".to_owned(),
+            max_payload_bytes: 1024,
+            requested_caps: Vec::new(),
+            tui_fallback: big_fallback,
+        };
+        assert!(matches!(
+            host.mount(oversized),
+            Err(SurfaceError::WidgetFrameTooLarge { .. })
+        ));
+
+        let mut ring = SrxCapRing::new(4096);
+        let mk_ev = |ts: u64, detail: &str| UiTelemetryEvent {
+            timestamp_sec: ts,
+            category: "boot".to_owned(),
+            detail: detail.to_owned(),
+            pinned_startup: true,
+        };
+        ring.record(mk_ev(1, "first"));
+        ring.record(mk_ev(2, "dup"));
+        assert!(ring.startup_record.is_some());
+        assert!(ring.ring.is_empty());
+
+        let base_tree = UiSlotTree {
+            schema_version: 1,
+            plugin_id: "acme/status".to_owned(),
+            slot_id: "main".to_owned(),
+            title: "Status".to_owned(),
+            nodes: vec![UiSlotNode::ActionButton {
+                action_id: "run".to_owned(),
+                label: "Run".to_owned(),
+                destructive: false,
+            }],
+        };
+        assert!(validate_ui_slot_tree(&base_tree).is_ok());
+
+        for bad_id in ["../evil", "bad id", "acme//status", "acme\u{E0001}"] {
+            let mut t = base_tree.clone();
+            t.plugin_id = bad_id.to_owned();
+            assert!(
+                validate_ui_slot_tree(&t).is_err(),
+                "expected rejection: {bad_id:?}"
+            );
+        }
+        let mut empty_btn = base_tree;
+        empty_btn.nodes = vec![UiSlotNode::ActionButton {
+            action_id: "   ".to_owned(),
+            label: "Run".to_owned(),
+            destructive: false,
+        }];
+        assert!(validate_ui_slot_tree(&empty_btn).is_err());
+
+        let dirty_prompt = PluginApprovalPrompt {
+            plugin_id: "acme/ok\x1b[31m\n\u{202E}\u{E0001}".to_owned(),
+            bundle_cas_digest: "blake3:aa\x1b[32m\n".to_owned(),
+            license_spdx: "MIT".to_owned(),
+            trust_rank: TrustRank::VerifiedArtifact,
+            crl_state: PluginCrlState::Fresh,
+            publisher_age_summary: "72h+".to_owned(),
+            buckets: PluginApprovalBuckets::default(),
+        };
+        let cli = plan_plugin_approval_for_surface(&dirty_prompt, SurfaceKind::Cli, false);
+        assert!(!cli.action_hint.contains('\x1b'));
+        assert!(!cli.action_hint.contains('\n'));
+        assert!(!cli.action_hint.contains('\u{202E}'));
+        assert!(!cli.action_hint.contains('\u{E0001}'));
+        let tv = plan_plugin_approval_for_surface(&dirty_prompt, SurfaceKind::TvKiosk, false);
+        let chip = tv.read_only_tv_chip.unwrap_or_default();
+        assert!(!chip.contains('\x1b'));
+        assert!(!chip.contains('\u{E0001}'));
     }
 }

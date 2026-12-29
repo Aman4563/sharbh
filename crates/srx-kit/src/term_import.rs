@@ -106,15 +106,14 @@ const UNSAFE_KEYS: &[&str] = &[
 ];
 
 fn is_unsafe_key(key: &str) -> bool {
-    let lower = key.trim().to_ascii_lowercase();
+    let lower = crate::secret_compat::strip_unsafe_before_redact(key)
+        .trim()
+        .to_ascii_lowercase();
     UNSAFE_KEYS.contains(&lower.as_str())
 }
 
 fn contains_shell_subst(val: &str) -> bool {
-    let stripped: String = val
-        .chars()
-        .filter(|c| !crate::secret_compat::is_bidi_or_invisible_control(*c))
-        .collect();
+    let stripped = crate::secret_compat::strip_unsafe_before_redact(val);
     let check = |s: &str| {
         s.contains("$(")
             || s.contains('`')
@@ -182,7 +181,8 @@ pub fn import_terminal_config(
         };
         let key_trimmed = raw_key.trim();
         let key_unlisted = key_trimmed.strip_prefix("- ").unwrap_or(key_trimmed).trim();
-        let key = key_unlisted
+        let key_cleaned = crate::secret_compat::strip_unsafe_before_redact(key_unlisted);
+        let key = key_cleaned
             .trim_matches(|c| c == '"' || c == '\'')
             .trim()
             .to_ascii_lowercase();
@@ -190,13 +190,7 @@ pub fn import_terminal_config(
 
         if is_unsafe_key(&key) || contains_shell_subst(val) {
             if cfg.ignored_unsafe_keys.len() < MAX_IGNORED_UNSAFE_KEYS {
-                let sanitized: String = key
-                    .chars()
-                    .filter(|c| {
-                        !c.is_control() && !crate::secret_compat::is_bidi_or_invisible_control(*c)
-                    })
-                    .take(64)
-                    .collect();
+                let sanitized: String = key.chars().take(64).collect();
                 cfg.ignored_unsafe_keys.push(sanitized);
             }
             continue;
@@ -246,5 +240,31 @@ fn split_kv(format: TerminalImportFormat, line: &str) -> Option<(&str, &str)> {
         TerminalImportFormat::Kitty => line.split_once(char::is_whitespace),
         TerminalImportFormat::Warp | TerminalImportFormat::OrcaYaml => line.split_once(':'),
         TerminalImportFormat::Conductor => line.split_once(':').or_else(|| line.split_once('=')),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_ansi_and_invisible_tags_before_unsafe_key_and_subst_checks() {
+        let raw = concat!(
+            "com\x1b[31mmand = /bin/sh\n",
+            "sh\u{200B}ell = /bin/bash\n",
+            "ex\u{E0001}ec = id\n",
+            "font-family = $\x1b[31m(whoami)\n",
+            "theme = $\u{E0061}{HOME}\n",
+            "cursor-style = block\n",
+        );
+        let cfg = import_terminal_config(TerminalImportFormat::Ghostty, raw)
+            .unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(cfg.font_family, None);
+        assert_eq!(cfg.theme_name, None);
+        assert_eq!(cfg.cursor_style.as_deref(), Some("block"));
+        assert_eq!(
+            cfg.ignored_unsafe_keys,
+            vec!["command", "shell", "exec", "font-family", "theme"]
+        );
     }
 }
