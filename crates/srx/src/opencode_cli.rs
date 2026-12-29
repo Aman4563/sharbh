@@ -224,6 +224,41 @@ pub enum MachineAction {
         #[arg(long)]
         state_dir: Option<PathBuf>,
     },
+    /// Validate or apply fail-closed SSH environment allowlist sync via srx-remote.
+    EnvSync {
+        target: String,
+        #[arg(long = "allow")]
+        allow: Vec<String>,
+        #[arg(long = "set")]
+        set: Vec<String>,
+        #[arg(long)]
+        allow_remove: bool,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate an FF-003 wildcard HTTPS port forward lease via srx-remote.
+    ForwardCheck {
+        #[arg(long)]
+        host_id: String,
+        #[arg(long)]
+        zone: String,
+        #[arg(long)]
+        cert_san: String,
+        #[arg(long)]
+        cert_sha256: String,
+        #[arg(long)]
+        cert_not_after_ns: i64,
+        #[arg(long)]
+        port: u16,
+        #[arg(long)]
+        ttl_secs: Option<u64>,
+        #[arg(long, default_value = "airgap")]
+        egress: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Subcommands for `srx skill` (read-only discovery and verification).
@@ -1188,6 +1223,111 @@ pub fn run_auth(action: AuthAction) -> Result<(), String> {
     Ok(())
 }
 
+fn build_machine_env_sync_args(
+    target: &str,
+    allow: &[String],
+    set: &[String],
+    allow_remove: bool,
+    apply: bool,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    if target.trim().is_empty() || target.chars().any(srx_proto::is_invisible_or_control) {
+        return Err("invalid target identifier".to_owned());
+    }
+    let mut out = vec![
+        "env-sync".to_owned(),
+        "--target".to_owned(),
+        target.to_owned(),
+    ];
+    for key in allow {
+        out.push("--allow".to_owned());
+        out.push(key.clone());
+    }
+    for entry in set {
+        let Some((k, _)) = entry.split_once('=') else {
+            return Err(format!("invalid --set '{entry}': expected KEY=VALUE"));
+        };
+        if k.is_empty() {
+            return Err(format!("invalid --set '{entry}': key must be non-empty"));
+        }
+        out.push("--set".to_owned());
+        out.push(entry.clone());
+    }
+    if allow_remove {
+        out.push("--allow-remove".to_owned());
+    }
+    if apply {
+        out.push("--apply".to_owned());
+    }
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_machine_forward_check_args(
+    host_id: &str,
+    zone: &str,
+    cert_san: &str,
+    cert_sha256: &str,
+    cert_not_after_ns: i64,
+    port: u16,
+    ttl_secs: Option<u64>,
+    egress: &str,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    if host_id.trim().is_empty() || zone.trim().is_empty() {
+        return Err("--host-id and --zone must be non-empty".to_owned());
+    }
+    if !matches!(egress, "airgap" | "lan" | "internet") {
+        return Err(format!(
+            "invalid --egress '{egress}'; expected airgap, lan, or internet"
+        ));
+    }
+    let mut out = vec![
+        "forward-check".to_owned(),
+        "--host-id".to_owned(),
+        host_id.to_owned(),
+        "--zone".to_owned(),
+        zone.to_owned(),
+        "--cert-san".to_owned(),
+        cert_san.to_owned(),
+        "--cert-sha256".to_owned(),
+        cert_sha256.to_owned(),
+        "--cert-not-after-ns".to_owned(),
+        cert_not_after_ns.to_string(),
+        "--port".to_owned(),
+        port.to_string(),
+        "--egress".to_owned(),
+        egress.to_owned(),
+    ];
+    if let Some(ttl) = ttl_secs {
+        out.push("--ttl-secs".to_owned());
+        out.push(ttl.to_string());
+    }
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+fn run_remote_helper(args: &[String]) -> Result<(), String> {
+    let bin = srx_sys::resolve_helper_bin("srx-remote")
+        .ok_or_else(|| "helper binary 'srx-remote' not found next to srx".to_owned())?;
+    let status = std::process::Command::new(&bin)
+        .args(args)
+        .status()
+        .map_err(|e| format!("failed to launch 'srx-remote': {e}"))?;
+    if !status.success() {
+        return Err(format!(
+            "srx-remote exited with status {}",
+            status.code().unwrap_or(1)
+        ));
+    }
+    Ok(())
+}
+
 /// Dispatches `srx machine`.
 pub fn run_machine(action: MachineAction) -> Result<(), String> {
     match action {
@@ -1251,6 +1391,42 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
                 },
             )?;
             println!("Remaining remote machines: {}.", list.len());
+        }
+        MachineAction::EnvSync {
+            target,
+            allow,
+            set,
+            allow_remove,
+            apply,
+            json,
+        } => {
+            let args =
+                build_machine_env_sync_args(&target, &allow, &set, allow_remove, apply, json)?;
+            run_remote_helper(&args)?;
+        }
+        MachineAction::ForwardCheck {
+            host_id,
+            zone,
+            cert_san,
+            cert_sha256,
+            cert_not_after_ns,
+            port,
+            ttl_secs,
+            egress,
+            json,
+        } => {
+            let args = build_machine_forward_check_args(
+                &host_id,
+                &zone,
+                &cert_san,
+                &cert_sha256,
+                cert_not_after_ns,
+                port,
+                ttl_secs,
+                &egress,
+                json,
+            )?;
+            run_remote_helper(&args)?;
         }
     }
     Ok(())
@@ -2479,5 +2655,60 @@ mod tests {
         assert!(normalize_keychain_ref("keychain://bad/../x").is_err());
         assert!(normalize_keychain_ref("keychain://onlyservice").is_err());
         assert!(normalize_keychain_ref("keychain://svc/a/b").is_err());
+    }
+
+    #[test]
+    fn machine_env_sync_and_forward_check_arg_builders_validate_inputs() {
+        let env_args = super::build_machine_env_sync_args(
+            "node-1",
+            &["RUST_LOG".to_owned()],
+            &["RUST_LOG=info".to_owned()],
+            false,
+            true,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("env args: {e}"));
+        assert_eq!(env_args[0], "env-sync");
+        assert!(env_args.contains(&"--apply".to_owned()));
+        assert!(
+            super::build_machine_env_sync_args(
+                "node-1",
+                &[],
+                &["MISSING_EQ".to_owned()],
+                false,
+                false,
+                false,
+            )
+            .is_err()
+        );
+
+        let fwd_args = super::build_machine_forward_check_args(
+            "devbox-1",
+            "preview.example.com",
+            "*.preview.example.com",
+            &"ab".repeat(32),
+            4_000_000_000_000_000_000,
+            8080,
+            Some(600),
+            "lan",
+            true,
+        )
+        .unwrap_or_else(|e| panic!("fwd args: {e}"));
+        assert_eq!(fwd_args[0], "forward-check");
+        assert!(fwd_args.contains(&"--egress".to_owned()));
+        assert!(
+            super::build_machine_forward_check_args(
+                "devbox-1",
+                "preview.example.com",
+                "*.preview.example.com",
+                &"ab".repeat(32),
+                4_000_000_000_000_000_000,
+                8080,
+                None,
+                "public",
+                false,
+            )
+            .is_err()
+        );
     }
 }
