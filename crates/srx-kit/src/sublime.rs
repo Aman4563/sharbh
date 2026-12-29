@@ -202,13 +202,47 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
     }
 }
 
+fn normalize_sublime_token(token: &str) -> String {
+    match token.to_ascii_lowercase().as_str() {
+        "super" | "primary" | "cmd" | "meta" => "Primary".to_owned(),
+        "ctrl" | "control" => "Ctrl".to_owned(),
+        "alt" | "option" => "Alt".to_owned(),
+        "shift" => "Shift".to_owned(),
+        "escape" | "esc" => "Esc".to_owned(),
+        _ => token.to_owned(),
+    }
+}
+
 fn normalize_sublime_chord(raw: &str) -> String {
-    raw.replace("super+", "Primary+")
-        .replace("ctrl+", "Ctrl+")
-        .replace("alt+", "Alt+")
-        .replace("shift+", "Shift+")
-        .replace("primary+", "Primary+")
-        .replace("escape", "Esc")
+    let mut strokes = Vec::new();
+    for stroke in raw.split_whitespace() {
+        if stroke == "+" {
+            strokes.push("+".to_owned());
+            continue;
+        }
+        let mut parts = Vec::new();
+        let bytes = stroke.as_bytes();
+        let mut start = 0usize;
+        for (idx, &b) in bytes.iter().enumerate() {
+            if b == b'+' {
+                let seg = &stroke[start..idx];
+                if !seg.is_empty() {
+                    parts.push(normalize_sublime_token(seg));
+                } else if idx > 0 && bytes[idx - 1] == b'+' {
+                    parts.push("+".to_owned());
+                }
+                start = idx + 1;
+            }
+        }
+        let tail = &stroke[start..];
+        if !tail.is_empty() {
+            parts.push(normalize_sublime_token(tail));
+        }
+        if !parts.is_empty() {
+            strokes.push(parts.join("+"));
+        }
+    }
+    strokes.join(" ")
 }
 
 fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
@@ -429,11 +463,18 @@ pub fn import_sublime_keymap_jsonc(
             continue;
         }
         if contains_reserved_safety_chord(&raw_chord) || contains_reserved_safety_chord(&chord) {
-            report.blocked_safety_chords.push(chord);
+            report
+                .blocked_safety_chords
+                .push(sanitize_metadata_line(&chord, 128));
+            continue;
+        }
+        if raw_chord.chars().any(is_forbidden_control_or_bidi) || chord.len() > 128 {
             continue;
         }
         let Some(mapped) = map_sublime_command(cmd) else {
-            report.skipped_commands.push(cmd.to_owned());
+            report
+                .skipped_commands
+                .push(sanitize_metadata_line(cmd, 128));
             continue;
         };
         rules.push(KeybindingRule {
@@ -463,8 +504,17 @@ fn is_security_sensitive_setting(key: &str) -> bool {
 pub type ImportedSublimeProject = (Vec<String>, BTreeMap<String, Value>, ImportReport);
 
 fn is_sensitive_external_path(path_str: &str) -> bool {
-    let lower = path_str.to_ascii_lowercase();
-    let trimmed = lower.trim_start_matches('/');
+    let lower = path_str.replace('\\', "/").to_ascii_lowercase();
+    let without_ext = lower
+        .strip_prefix("//?/")
+        .or_else(|| lower.strip_prefix("//./"))
+        .unwrap_or(lower.as_str());
+    let without_drive = match without_ext.as_bytes() {
+        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => &without_ext[3..],
+        [drive, b':'] if drive.is_ascii_alphabetic() => "",
+        _ => without_ext,
+    };
+    let trimmed = without_drive.trim_start_matches('/');
     if trimmed == "etc/shadow"
         || trimmed.starts_with("etc/shadow/")
         || trimmed == "etc/passwd"
@@ -472,7 +522,7 @@ fn is_sensitive_external_path(path_str: &str) -> bool {
     {
         return true;
     }
-    let segs: Vec<&str> = lower
+    let segs: Vec<&str> = trimmed
         .split('/')
         .filter(|s| !s.is_empty() && *s != ".")
         .collect();
@@ -643,8 +693,13 @@ pub fn import_sublime_project_jsonc(
 
     if let Some(map) = obj.get("settings").and_then(Value::as_object) {
         for (k, v) in map.iter().take(MAX_SUBLIME_ENTRIES) {
-            if is_security_sensitive_setting(k) || !is_valid_sublime_setting(k, v) {
-                report.skipped_commands.push(format!("setting:{k}"));
+            if k.chars().any(is_forbidden_control_or_bidi)
+                || is_security_sensitive_setting(k)
+                || !is_valid_sublime_setting(k, v)
+            {
+                report
+                    .skipped_commands
+                    .push(format!("setting:{}", sanitize_metadata_line(k, 128)));
                 continue;
             }
             settings.insert(k.clone(), v.clone());
@@ -668,6 +723,7 @@ pub fn import_sublime_macro_jsonc(
     };
     let mut steps = Vec::new();
     let mut report = ImportReport::default();
+    let mut total_insert_bytes = 0usize;
 
     for entry in items.iter().take(MAX_MACRO_STEPS.min(MAX_SUBLIME_ENTRIES)) {
         let Some(cmd) = entry.get("command").and_then(Value::as_str) else {
@@ -679,9 +735,15 @@ pub fn import_sublime_macro_jsonc(
                 .and_then(|a| a.get("characters"))
                 .and_then(Value::as_str)
                 .filter(|s| {
-                    s.len() <= MAX_SUBLIME_SNIPPET_CONTENT_BYTES && !contains_forbidden_body_char(s)
+                    s.len() <= MAX_SUBLIME_SNIPPET_CONTENT_BYTES
+                        && total_insert_bytes.saturating_add(s.len())
+                            <= MAX_SUBLIME_SNIPPET_CONTENT_BYTES
+                        && !contains_forbidden_body_char(s)
                 })
-                .map(|s| EditorMacroOp::InsertText { text: s.to_owned() }),
+                .map(|s| {
+                    total_insert_bytes = total_insert_bytes.saturating_add(s.len());
+                    EditorMacroOp::InsertText { text: s.to_owned() }
+                }),
             "find_under_expand" => Some(EditorMacroOp::AddNextMatch),
             "find_under_expand_skip" => Some(EditorMacroOp::SkipNextMatch),
             "find_all_under" => Some(EditorMacroOp::SelectAllMatches),
@@ -695,13 +757,22 @@ pub fn import_sublime_macro_jsonc(
             steps.push(op);
             report.imported_count = report.imported_count.saturating_add(1);
         } else {
-            report.skipped_commands.push(cmd.to_owned());
+            report
+                .skipped_commands
+                .push(sanitize_metadata_line(cmd, 128));
         }
     }
 
+    let safe_name = sanitize_metadata_line(name, 128);
+    let macro_name = if safe_name.is_empty() {
+        "unnamed-macro".to_owned()
+    } else {
+        safe_name
+    };
+
     Ok((
         DeclarativeMacro {
-            name: sanitize_metadata_line(name, 128),
+            name: macro_name,
             steps,
         },
         report,
@@ -892,6 +963,9 @@ pub fn parse_imported_sublime_bundle_toml(
 
     if let Some(settings_tbl) = doc.get("settings").and_then(toml_edit::Item::as_table) {
         for (k, item) in settings_tbl.iter().take(MAX_SUBLIME_ENTRIES) {
+            if k.chars().any(is_forbidden_control_or_bidi) {
+                continue;
+            }
             let key = sanitize_metadata_line(k, 128);
             if key.is_empty() || is_security_sensitive_setting(&key) {
                 continue;
@@ -900,11 +974,22 @@ pub fn parse_imported_sublime_bundle_toml(
                 continue;
             };
             let json_val = if let Some(arr) = val.as_array() {
-                let elems: Vec<Value> = arr
-                    .iter()
-                    .take(MAX_SUBLIME_ENTRIES)
-                    .filter_map(toml_scalar_to_json)
-                    .collect();
+                if arr.len() > MAX_SUBLIME_ENTRIES {
+                    continue;
+                }
+                let mut elems = Vec::with_capacity(arr.len());
+                let mut all_valid = true;
+                for elem in arr.iter() {
+                    if let Some(v) = toml_scalar_to_json(elem) {
+                        elems.push(v);
+                    } else {
+                        all_valid = false;
+                        break;
+                    }
+                }
+                if !all_valid {
+                    continue;
+                }
                 Value::Array(elems)
             } else if let Some(scalar) = toml_scalar_to_json(val) {
                 scalar
@@ -2588,5 +2673,73 @@ command = "editor.add_next_match"
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
             assert!(is_allowed_sublime_command_id(srx_cmd));
         }
+    }
+
+    #[test]
+    fn hardening_uppercase_chords_backslash_paths_settings_and_macro_bounds() {
+        assert_eq!(normalize_sublime_chord("SUPER+d"), "Primary+d");
+        assert_eq!(normalize_sublime_chord("CTRL+SHIFT+p"), "Ctrl+Shift+p");
+        assert_eq!(normalize_sublime_chord("OPTION+A"), "Alt+A");
+        assert_eq!(normalize_sublime_chord("ESCAPE"), "Esc");
+        assert_eq!(normalize_sublime_chord("ctrl++"), "Ctrl++");
+
+        let raw_km = r#"[
+            { "keys": ["OPTION+A"], "command": "find_under_expand" },
+            { "keys": ["ALT+A"], "command": "find_under_expand" },
+            { "keys": ["Alt+\u200bA"], "command": "find_under_expand" },
+            { "keys": ["ESCAPE"], "command": "find_under_expand" },
+            { "keys": ["SHIFT+ESC"], "command": "find_under_expand" },
+            { "keys": ["SUPER+d"], "command": "find_under_expand" }
+        ]"#;
+        let (rules, report) = import_sublime_keymap_jsonc(raw_km)
+            .unwrap_or_else(|e| panic!("keymap import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].chord, "Primary+d");
+        assert_eq!(report.blocked_safety_chords.len(), 5);
+        assert!(
+            report
+                .blocked_safety_chords
+                .iter()
+                .all(|c| !c.contains('\u{200B}'))
+        );
+
+        assert!(is_sensitive_external_path(r"sub\.env.local"));
+        assert!(is_sensitive_external_path(r"foo\.ssh\id_rsa"));
+        assert!(is_sensitive_external_path(r"C:\etc\shadow"));
+        assert!(!is_sensitive_external_path(r"sub\src\main.rs"));
+
+        let bad_toml = concat!(
+            "[settings]\n",
+            "\"tab_\u{200B}size\" = 4\n",
+            "rulers = [80, \"bad\"]\n",
+            "tab_size = 2\n",
+        );
+        let bundle = parse_imported_sublime_bundle_toml(bad_toml)
+            .unwrap_or_else(|e| panic!("toml parse failed: {e}"));
+        assert_eq!(bundle.settings.len(), 1);
+        assert_eq!(bundle.settings.get("tab_size"), Some(&serde_json::json!(2)));
+
+        let oversized_name = format!("m{}\u{202E}\x1b", "x".repeat(200));
+        let (mac, _) = import_sublime_macro_jsonc("[]", &oversized_name)
+            .unwrap_or_else(|e| panic!("macro import failed: {e}"));
+        assert!(mac.name.len() <= 128);
+        assert!(!mac.name.contains('\u{202E}'));
+        assert!(!mac.name.contains('\x1b'));
+
+        let (unnamed, _) = import_sublime_macro_jsonc("[]", "\u{200B}\u{E0061}\x07")
+            .unwrap_or_else(|e| panic!("unnamed macro import failed: {e}"));
+        assert_eq!(unnamed.name, "unnamed-macro");
+
+        let chunk = "a".repeat(MAX_SUBLIME_SNIPPET_CONTENT_BYTES / 2 + 10);
+        let macro_raw = format!(
+            r#"[
+                {{"command":"insert","args":{{"characters":"{chunk}"}}}},
+                {{"command":"insert","args":{{"characters":"{chunk}"}}}}
+            ]"#
+        );
+        let (bounded, bounded_rep) = import_sublime_macro_jsonc(&macro_raw, "cap")
+            .unwrap_or_else(|e| panic!("bounded macro failed: {e}"));
+        assert_eq!(bounded.steps.len(), 1);
+        assert_eq!(bounded_rep.skipped_commands, vec!["insert"]);
     }
 }

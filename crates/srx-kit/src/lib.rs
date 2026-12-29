@@ -437,11 +437,11 @@ pub use workspace_layout::{
 pub use zed_config::{
     ImportedZedDebugConfigs, ImportedZedSettings, ImportedZedThemeFamily, MAX_ZED_CONFIG_BYTES,
     MAX_ZED_DEBUG_CONFIGS, MAX_ZED_KEYBINDINGS, MAX_ZED_SNIPPETS, MAX_ZED_TAB_SIZE,
-    MAX_ZED_THEME_PLAYERS, ZedAutosave, ZedBaseKeymap, ZedCursorShape, ZedDebugConfig,
-    ZedDebugRequest, ZedFormatOnSave, ZedKeymapBinding, ZedLanguageOverride, ZedLayoutStyle,
-    ZedLineHeight, ZedPlayerColor, ZedSettings, ZedShowWhitespaces, ZedSnippetCatalog,
-    ZedSnippetEntry, ZedSoftWrap, ZedThemeAppearance, ZedThemeMode, ZedThemeSelection,
-    ZedThemeVariant, import_zed_debug_jsonc, import_zed_keymap_jsonc, import_zed_settings_jsonc,
-    import_zed_snippets_jsonc, import_zed_theme_jsonc, merge_zed_settings,
-    preset_bindings_for_base_keymap,
+    MAX_ZED_THEME_PLAYERS, MAX_ZED_THEMES, ZedAutosave, ZedBaseKeymap, ZedCursorShape,
+    ZedDebugConfig, ZedDebugRequest, ZedFormatOnSave, ZedKeymapBinding, ZedLanguageOverride,
+    ZedLayoutStyle, ZedLineHeight, ZedPlayerColor, ZedSettings, ZedShowWhitespaces,
+    ZedSnippetCatalog, ZedSnippetEntry, ZedSoftWrap, ZedThemeAppearance, ZedThemeMode,
+    ZedThemeSelection, ZedThemeVariant, import_zed_debug_jsonc, import_zed_keymap_jsonc,
+    import_zed_settings_jsonc, import_zed_snippets_jsonc, import_zed_theme_jsonc,
+    merge_zed_settings, preset_bindings_for_base_keymap,
 };

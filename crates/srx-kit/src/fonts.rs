@@ -255,6 +255,9 @@ pub fn audit_ttf_cleanroom(bytes: &[u8]) -> Result<String, String> {
             .get(off..end)
             .ok_or_else(|| "SFNT table extends past EOF".to_owned())?;
         if tag == b"name" {
+            if name_slice.is_some() {
+                return Err("SFNT duplicate name table".to_owned());
+            }
             name_slice = Some(slice);
         }
     }
@@ -272,8 +275,14 @@ pub fn audit_ttf_cleanroom(bytes: &[u8]) -> Result<String, String> {
     let mut license_summary = String::new();
 
     for i in 0..count {
-        let rec = 6 + i * 12;
-        if rec + 12 > name.len() {
+        let rec = i
+            .checked_mul(12)
+            .and_then(|n| n.checked_add(6))
+            .ok_or_else(|| "SFNT name record offset overflow".to_owned())?;
+        let rec_end = rec
+            .checked_add(12)
+            .ok_or_else(|| "SFNT name record overflow".to_owned())?;
+        if rec_end > name.len() {
             return Err("SFNT name record truncated".to_owned());
         }
         let platform_id = read_u16(name, rec)?;
@@ -283,8 +292,12 @@ pub fn audit_ttf_cleanroom(bytes: &[u8]) -> Result<String, String> {
         }
         let len = usize::from(read_u16(name, rec + 8)?);
         let off = usize::from(read_u16(name, rec + 10)?);
-        let start = str_off.saturating_add(off);
-        let end = start.saturating_add(len);
+        let start = str_off
+            .checked_add(off)
+            .ok_or_else(|| "SFNT name string offset overflow".to_owned())?;
+        let end = start
+            .checked_add(len)
+            .ok_or_else(|| "SFNT name string length overflow".to_owned())?;
         let Some(raw) = name.get(start..end) else {
             return Err("SFNT name string extends past table".to_owned());
         };
@@ -579,15 +592,32 @@ pub(crate) fn user_global_config_path() -> Option<PathBuf> {
     }
 }
 
+fn is_safe_manifest_filename(file: &str) -> bool {
+    !file.is_empty()
+        && file.len() <= 128
+        && file.trim() == file
+        && !file.starts_with('.')
+        && !file.contains("..")
+        && !file.contains('/')
+        && !file.contains('\\')
+        && !file.contains(':')
+        && !file
+            .chars()
+            .any(|c| c.is_control() || is_invisible_or_bidi(c))
+}
+
 /// Parses `file = "..."` and `sha256 = "..."` pairs from `[[fonts]]` entries in `MANIFEST.toml`.
 #[must_use]
 pub fn parse_manifest_hashes(text: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
+    let mut in_fonts = false;
     let mut cur_file: Option<String> = None;
     let mut cur_sha: Option<String> = None;
     let flush =
         |f: &mut Option<String>, s: &mut Option<String>, out: &mut BTreeMap<String, String>| {
-            if let (Some(file), Some(sha)) = (f.take(), s.take()) {
+            if let (Some(file), Some(sha)) = (f.take(), s.take())
+                && is_safe_manifest_filename(&file)
+            {
                 out.insert(file, sha);
             }
         };
@@ -595,9 +625,15 @@ pub fn parse_manifest_hashes(text: &str) -> BTreeMap<String, String> {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line == "[[fonts]]" {
             flush(&mut cur_file, &mut cur_sha, &mut map);
+            in_fonts = true;
             continue;
         }
-        if let Some((k, v)) = line.split_once('=') {
+        if line.starts_with('[') && line.ends_with(']') {
+            flush(&mut cur_file, &mut cur_sha, &mut map);
+            in_fonts = false;
+            continue;
+        }
+        if in_fonts && let Some((k, v)) = line.split_once('=') {
             let key = k.trim();
             let val = v.trim().trim_matches('"');
             if key == "file" {
@@ -880,5 +916,117 @@ mode = \"nerd-font\"
             expected.display()
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn audit_rejects_tag_and_filler_ofl_and_duplicate_name_tables() {
+        for obf in ["O\u{E0061}FL 1.1", "O\u{3164}FL 1.1", "O\u{180E}FL"] {
+            let ttf = synthetic_ttf(obf);
+            let err = match audit_ttf_cleanroom(&ttf) {
+                Ok(lic) => panic!("expected OFL rejection, got Ok({lic})"),
+                Err(e) => e,
+            };
+            assert!(err.contains("OFL"), "unexpected error: {err}");
+        }
+
+        // Duplicate `name` table must fail closed even when both contain Apache-2.0.
+        let mut name = Vec::new();
+        let lic_bytes: Vec<u8> = "Apache-2.0"
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        name.extend_from_slice(&0u16.to_be_bytes());
+        name.extend_from_slice(&1u16.to_be_bytes());
+        name.extend_from_slice(&18u16.to_be_bytes());
+        name.extend_from_slice(&3u16.to_be_bytes());
+        name.extend_from_slice(&1u16.to_be_bytes());
+        name.extend_from_slice(&0x0409u16.to_be_bytes());
+        name.extend_from_slice(&13u16.to_be_bytes());
+        name.extend_from_slice(&(lic_bytes.len() as u16).to_be_bytes());
+        name.extend_from_slice(&0u16.to_be_bytes());
+        name.extend_from_slice(&lic_bytes);
+        while !name.len().is_multiple_of(4) {
+            name.push(0);
+        }
+
+        let mut head = vec![0u8; 54];
+        head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+        let head_off = 12 + 48;
+        let name_off = head_off + 56;
+        let mut dup = vec![0u8; name_off + name.len()];
+        dup[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        dup[4..6].copy_from_slice(&3u16.to_be_bytes());
+        for (idx, tag) in [b"head", b"name", b"name"].iter().enumerate() {
+            let base = 12 + idx * 16;
+            dup[base..base + 4].copy_from_slice(*tag);
+            let (off, len, sum) = if idx == 0 {
+                (head_off, 54, sfnt_checksum(&head))
+            } else {
+                (name_off, name.len(), sfnt_checksum(&name))
+            };
+            dup[base + 4..base + 8].copy_from_slice(&sum.to_be_bytes());
+            dup[base + 8..base + 12].copy_from_slice(&(off as u32).to_be_bytes());
+            dup[base + 12..base + 16].copy_from_slice(&(len as u32).to_be_bytes());
+        }
+        dup[head_off..head_off + 54].copy_from_slice(&head);
+        dup[name_off..name_off + name.len()].copy_from_slice(&name);
+        let adj = 0xB1B0_AFBAu32.wrapping_sub(sfnt_checksum(&dup));
+        dup[head_off + 8..head_off + 12].copy_from_slice(&adj.to_be_bytes());
+
+        let err = match audit_ttf_cleanroom(&dup) {
+            Ok(lic) => panic!("expected duplicate name table error, got Ok({lic})"),
+            Err(e) => e,
+        };
+        assert!(err.contains("duplicate"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn parse_manifest_hashes_scopes_to_fonts_and_rejects_unsafe_names() {
+        let manifest = "\
+file = \"TopLevel.ttf\"
+sha256 = \"aaaa\"
+
+[other]
+file = \"Other.ttf\"
+sha256 = \"bbbb\"
+
+[[other]]
+file = \"OtherArr.ttf\"
+sha256 = \"cccc\"
+
+[[fonts]]
+file = \"../evil.ttf\"
+sha256 = \"dddd\"
+
+[[fonts]]
+file = \"a/b.ttf\"
+sha256 = \"eeee\"
+
+[[fonts]]
+file = \"a\\\\b.ttf\"
+sha256 = \"ffff\"
+
+[[fonts]]
+file = \".hidden.ttf\"
+sha256 = \"1111\"
+
+[[fonts]]
+file = \"Go\u{202E}.ttf\"
+sha256 = \"2222\"
+
+[[fonts]]
+file = \"Go-Mono.ttf\"
+sha256 = \"not-a-hex-digest\"
+
+[trailing]
+file = \"Trailing.ttf\"
+sha256 = \"3333\"
+";
+        let parsed = parse_manifest_hashes(manifest);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(
+            parsed.get("Go-Mono.ttf").map(String::as_str),
+            Some("not-a-hex-digest")
+        );
     }
 }

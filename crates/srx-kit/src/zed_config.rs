@@ -21,8 +21,11 @@ pub const MAX_ZED_SNIPPETS: usize = 1_024;
 pub const MAX_ZED_DEBUG_CONFIGS: usize = 256;
 /// Maximum multiplayer `players` color entries imported from a Zed theme variant.
 pub const MAX_ZED_THEME_PLAYERS: usize = 16;
+/// Maximum theme variants imported from a Zed `themes/*.json` family.
+pub const MAX_ZED_THEMES: usize = 64;
 /// Maximum accepted `tab_size` value.
 pub const MAX_ZED_TAB_SIZE: usize = 16;
+const MAX_ZED_JSON_DEPTH: usize = 32;
 
 const FORBIDDEN_ZED_SETTING_KEYS: &[&str] = &[
     "agent.always_allow_tool_actions",
@@ -48,8 +51,13 @@ const FORBIDDEN_DEBUG_ENV_KEYS: &[&str] = &[
     "NODE_OPTIONS",
     "PYTHONPATH",
     "RUSTC_WRAPPER",
+    "RUSTFLAGS",
+    "RUSTDOCFLAGS",
     "GIT_SSH_COMMAND",
     "GIT_EXEC_PATH",
+    "GIT_EXTERNAL_DIFF",
+    "COMSPEC",
+    "PATHEXT",
 ];
 
 fn is_bidi_or_control(c: char) -> bool {
@@ -57,14 +65,72 @@ fn is_bidi_or_control(c: char) -> bool {
         || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
 }
 
+fn has_single_line_unsafe_char(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+}
+
 fn contains_forbidden_cloud_url(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     FORBIDDEN_CLOUD_HOSTS.iter().any(|h| lower.contains(h))
 }
 
+fn value_contains_forbidden_cloud_url(val: &Value, depth: usize) -> bool {
+    if depth > MAX_ZED_JSON_DEPTH {
+        return true;
+    }
+    match val {
+        Value::String(s) => contains_forbidden_cloud_url(s),
+        Value::Array(arr) => arr
+            .iter()
+            .any(|v| value_contains_forbidden_cloud_url(v, depth + 1)),
+        Value::Object(map) => map.iter().any(|(k, v)| {
+            contains_forbidden_cloud_url(k) || value_contains_forbidden_cloud_url(v, depth + 1)
+        }),
+        _ => false,
+    }
+}
+
+fn validate_json_value_chars(val: &Value, depth: usize, label: &str) -> Result<(), SurfaceError> {
+    if depth > MAX_ZED_JSON_DEPTH {
+        return Err(SurfaceError::PlanCapExceeded {
+            detail: format!("{label} exceeds nesting depth {MAX_ZED_JSON_DEPTH}"),
+        });
+    }
+    match val {
+        Value::String(s) => {
+            if s.chars().any(is_bidi_or_control) {
+                return Err(SurfaceError::Platform(format!(
+                    "{label} contains forbidden Unicode BiDi, control, or invisible character"
+                )));
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                validate_json_value_chars(item, depth + 1, label)?;
+            }
+        }
+        Value::Object(map) => {
+            for (k, v) in map {
+                if k.chars().any(is_bidi_or_control) {
+                    return Err(SurfaceError::Platform(format!(
+                        "{label} key contains forbidden Unicode BiDi, control, or invisible character"
+                    )));
+                }
+                validate_json_value_chars(v, depth + 1, label)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn is_forbidden_debug_env_key(key: &str) -> bool {
-    let upper = key.to_ascii_uppercase();
-    upper.starts_with("DYLD_") || FORBIDDEN_DEBUG_ENV_KEYS.contains(&upper.as_str())
+    let upper = key.trim().to_ascii_uppercase();
+    upper.starts_with("DYLD_")
+        || upper.starts_with("LD_")
+        || upper.starts_with("CARGO_")
+        || FORBIDDEN_DEBUG_ENV_KEYS.contains(&upper.as_str())
 }
 
 fn is_valid_hex_color(s: &str) -> bool {
@@ -92,8 +158,10 @@ fn parse_zed_jsonc(raw: &str, label: &str) -> Result<Value, SurfaceError> {
         .map_err(|e| SurfaceError::Platform(format!("invalid {label} JSONC: {e}")))?;
     let stripped = JsoncDocument::strip_comments(raw)
         .map_err(|e| SurfaceError::Platform(format!("failed to strip {label} comments: {e}")))?;
-    serde_json::from_str::<Value>(&stripped)
-        .map_err(|e| SurfaceError::Platform(format!("invalid {label} JSON: {e}")))
+    let val = serde_json::from_str::<Value>(&stripped)
+        .map_err(|e| SurfaceError::Platform(format!("invalid {label} JSON: {e}")))?;
+    validate_json_value_chars(&val, 0, label)?;
+    Ok(val)
 }
 
 /// Base keymap preset supported by Zed settings.
@@ -441,9 +509,7 @@ fn check_nested_forbidden(
         ignored.push(key.to_owned());
         return true;
     }
-    if let Some(s) = val.as_str()
-        && contains_forbidden_cloud_url(s)
-    {
+    if value_contains_forbidden_cloud_url(val, 0) {
         ignored.push(key.to_owned());
         return true;
     }
@@ -485,7 +551,7 @@ pub fn import_zed_settings_jsonc(
             }
             "theme" => {
                 if let Some(s) = value.as_str() {
-                    if !s.chars().any(is_bidi_or_control) {
+                    if !has_single_line_unsafe_char(s) {
                         settings.theme.dark = s.to_owned();
                         settings.theme.light = s.to_owned();
                     }
@@ -498,12 +564,12 @@ pub fn import_zed_settings_jsonc(
                         };
                     }
                     if let Some(l) = obj.get("light").and_then(Value::as_str)
-                        && !l.chars().any(is_bidi_or_control)
+                        && !has_single_line_unsafe_char(l)
                     {
                         settings.theme.light = l.to_owned();
                     }
                     if let Some(d) = obj.get("dark").and_then(Value::as_str)
-                        && !d.chars().any(is_bidi_or_control)
+                        && !has_single_line_unsafe_char(d)
                     {
                         settings.theme.dark = d.to_owned();
                     }
@@ -511,7 +577,7 @@ pub fn import_zed_settings_jsonc(
             }
             "ui_font_family" => {
                 if let Some(s) = value.as_str()
-                    && !s.chars().any(is_bidi_or_control)
+                    && !has_single_line_unsafe_char(s)
                 {
                     settings.ui_font_family = s.to_owned();
                 }
@@ -523,7 +589,7 @@ pub fn import_zed_settings_jsonc(
             }
             "buffer_font_family" => {
                 if let Some(s) = value.as_str()
-                    && !s.chars().any(is_bidi_or_control)
+                    && !has_single_line_unsafe_char(s)
                 {
                     settings.buffer_font_family = s.to_owned();
                 }
@@ -673,7 +739,7 @@ pub fn import_zed_settings_jsonc(
                     && let Some(obj) = value.as_object()
                 {
                     for name in obj.keys() {
-                        if !name.chars().any(is_bidi_or_control) {
+                        if !name.trim().is_empty() && !has_single_line_unsafe_char(name) {
                             settings.context_servers.push(name.clone());
                         }
                     }
@@ -682,6 +748,9 @@ pub fn import_zed_settings_jsonc(
             "lsp" => {
                 if let Some(obj) = value.as_object() {
                     for (lang, cfg) in obj {
+                        if lang.trim().is_empty() || has_single_line_unsafe_char(lang) {
+                            continue;
+                        }
                         if let Some(cfg_obj) = cfg.as_object()
                             && cfg_obj.contains_key("binary")
                         {
@@ -698,6 +767,9 @@ pub fn import_zed_settings_jsonc(
             "languages" => {
                 if let Some(obj) = value.as_object() {
                     for (lang, cfg) in obj {
+                        if lang.trim().is_empty() || has_single_line_unsafe_char(lang) {
+                            continue;
+                        }
                         let Some(cfg_obj) = cfg.as_object() else {
                             continue;
                         };
@@ -815,6 +887,7 @@ pub fn import_zed_keymap_jsonc(raw: &str) -> Result<Vec<ZedKeymapBinding>, Surfa
         let context = obj
             .get("context")
             .and_then(Value::as_str)
+            .filter(|s| !has_single_line_unsafe_char(s))
             .map(ToOwned::to_owned);
         let Some(bindings) = obj.get("bindings").and_then(Value::as_object) else {
             continue;
@@ -823,16 +896,26 @@ pub fn import_zed_keymap_jsonc(raw: &str) -> Result<Vec<ZedKeymapBinding>, Surfa
             if out.len() >= MAX_ZED_KEYBINDINGS {
                 return Ok(out);
             }
-            if chord.chars().any(is_bidi_or_control) {
+            if chord.trim().is_empty() || has_single_line_unsafe_char(chord) {
                 continue;
             }
             let (action, args_json) = if action_val.is_null() {
                 (None, None)
             } else if let Some(s) = action_val.as_str() {
+                if has_single_line_unsafe_char(s) {
+                    continue;
+                }
                 (Some(s.to_owned()), None)
             } else if let Some(arr) = action_val.as_array() {
-                let name = arr.first().and_then(Value::as_str).map(ToOwned::to_owned);
+                let name = arr
+                    .first()
+                    .and_then(Value::as_str)
+                    .filter(|s| !has_single_line_unsafe_char(s))
+                    .map(ToOwned::to_owned);
                 let args = arr.get(1).map(ToString::to_string);
+                if args.as_deref().is_some_and(has_single_line_unsafe_char) {
+                    continue;
+                }
                 (name, args)
             } else {
                 continue;
@@ -986,15 +1069,20 @@ pub fn import_zed_debug_jsonc(raw: &str) -> Result<ImportedZedDebugConfigs, Surf
         let mut env = BTreeMap::new();
         if let Some(env_obj) = obj.get("env").and_then(Value::as_object) {
             for (k, v) in env_obj {
-                if is_forbidden_debug_env_key(k) {
-                    out.ignored_unsafe_keys.push(format!("{label}:env.{k}"));
+                let k_trim = k.trim();
+                if k_trim.is_empty() {
+                    continue;
+                }
+                if is_forbidden_debug_env_key(k_trim) {
+                    out.ignored_unsafe_keys
+                        .push(format!("{label}:env.{k_trim}"));
                     continue;
                 }
                 if let Some(vs) = v.as_str()
-                    && !k.chars().any(is_bidi_or_control)
-                    && !vs.chars().any(is_bidi_or_control)
+                    && !has_single_line_unsafe_char(k_trim)
+                    && !has_single_line_unsafe_char(vs)
                 {
-                    env.insert(k.clone(), vs.to_owned());
+                    env.insert(k_trim.to_owned(), vs.to_owned());
                 }
             }
         }
@@ -1146,21 +1234,24 @@ pub fn import_zed_theme_jsonc(raw: &str) -> Result<ImportedZedThemeFamily, Surfa
     let name = obj
         .get("name")
         .and_then(Value::as_str)
+        .filter(|s| !has_single_line_unsafe_char(s))
         .unwrap_or("Imported Theme")
         .to_owned();
     let author = obj
         .get("author")
         .and_then(Value::as_str)
+        .filter(|s| !has_single_line_unsafe_char(s))
         .map(ToOwned::to_owned);
     let mut themes = Vec::new();
     if let Some(arr) = obj.get("themes").and_then(Value::as_array) {
-        for item in arr {
+        for item in arr.iter().take(MAX_ZED_THEMES) {
             let Some(t_obj) = item.as_object() else {
                 continue;
             };
             let t_name = t_obj
                 .get("name")
                 .and_then(Value::as_str)
+                .filter(|s| !has_single_line_unsafe_char(s))
                 .unwrap_or("Unnamed")
                 .to_owned();
             let appearance = match t_obj
@@ -1177,7 +1268,9 @@ pub fn import_zed_theme_jsonc(raw: &str) -> Result<ImportedZedThemeFamily, Surfa
             let mut players = Vec::new();
             if let Some(style) = t_obj.get("style").and_then(Value::as_object) {
                 for (k, v) in style {
-                    if let Some(hex) = v.as_str()
+                    if !k.trim().is_empty()
+                        && !has_single_line_unsafe_char(k)
+                        && let Some(hex) = v.as_str()
                         && is_valid_hex_color(hex)
                     {
                         colors.insert(k.clone(), hex.to_owned());
@@ -1185,7 +1278,9 @@ pub fn import_zed_theme_jsonc(raw: &str) -> Result<ImportedZedThemeFamily, Surfa
                 }
                 if let Some(syn) = style.get("syntax").and_then(Value::as_object) {
                     for (k, v) in syn {
-                        if let Some(hex) = v.get("color").and_then(Value::as_str)
+                        if !k.trim().is_empty()
+                            && !has_single_line_unsafe_char(k)
+                            && let Some(hex) = v.get("color").and_then(Value::as_str)
                             && is_valid_hex_color(hex)
                         {
                             syntax_colors.insert(k.clone(), hex.to_owned());

@@ -435,8 +435,13 @@ pub fn format_ambient_usage_badge(
         spend_str
     };
     let near_cap = task_usd_cap_micros > 0
-        && total_usd_micros.saturating_mul(100) >= task_usd_cap_micros.saturating_mul(80);
-    let breaker_trim = breaker_state.trim();
+        && u128::from(total_usd_micros) * 100 >= u128::from(task_usd_cap_micros) * 80;
+    let stripped_breaker = crate::secret_compat::strip_unsafe_before_redact(breaker_state);
+    let clean_breaker: String = stripped_breaker
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>();
+    let breaker_trim: String = clean_breaker.trim().chars().take(32).collect();
     let breaker_ok = breaker_trim.is_empty()
         || breaker_trim.eq_ignore_ascii_case("closed")
         || breaker_trim.eq_ignore_ascii_case("ok")
@@ -1133,11 +1138,15 @@ pub struct SlashDispatchEnvelope {
 const FORBIDDEN_SLASH_FLAGS: &[&str] = &[
     "--sandbox",
     "--no-sandbox",
+    "--bypass-sandbox",
+    "--disable-sandbox",
     "--autonomy",
     "--egress",
     "--tier3-override",
     "--tier-3-override",
     "--dangerously-skip-permissions",
+    "--skip-permissions",
+    "--allow-untrusted",
     "--yolo",
 ];
 
@@ -2087,6 +2096,37 @@ mod antigravity_kit_tests {
             format_ambient_usage_badge(1_500_000, 0, 1_230_000, 0, "closed");
         assert_eq!(nocap_lbl, "1.5M tok · $1.23");
         assert!(!nocap_alert);
+
+        let exact_80 = (u128::from(u64::MAX) * 80).div_ceil(100) as u64;
+        let (_, below_alert) = format_ambient_usage_badge(100, 0, exact_80 - 1, u64::MAX, "closed");
+        assert!(!below_alert);
+        let (_, above_alert) = format_ambient_usage_badge(100, 0, exact_80, u64::MAX, "closed");
+        assert!(above_alert);
+
+        let (dirty_lbl, dirty_alert) =
+            format_ambient_usage_badge(10, 0, 0, 100, "\x1b[31mopen\u{202E}\u{E0061}\n");
+        assert!(dirty_alert);
+        assert!(
+            dirty_lbl.ends_with("[OPEN]"),
+            "unexpected label: {dirty_lbl}"
+        );
+        assert!(!dirty_lbl.contains('\x1b'));
+        assert!(!dirty_lbl.contains('\u{202E}'));
+        assert!(!dirty_lbl.contains('\n'));
+
+        for flag in [
+            "--bypass-sandbox",
+            "--disable-sandbox",
+            "--skip-permissions",
+            "--allow-untrusted",
+            "--bypass_sandbox=true",
+        ] {
+            let cmd = format!("/work {flag} task");
+            assert!(
+                parse_swarm_slash_command(&cmd, None).is_err(),
+                "expected forbidden flag rejection for {flag}"
+            );
+        }
     }
 
     #[test]

@@ -194,3 +194,76 @@ fn zed_settings_jsonc_rejects_bidi_zero_width_and_unicode_tags() {
         );
     }
 }
+
+#[test]
+fn zed_config_hardening_nested_cloud_urls_debug_env_escapes_and_theme_cap()
+-> Result<(), SurfaceError> {
+    let settings_raw = r#"{
+        "nested_obj": { "endpoint": { "url": "https://api.zed.dev/sync" } },
+        "nested_arr": ["ok", { "mirror": "https://delta.dev/relay" }],
+        "tab_size": 4
+    }"#;
+    let imported = import_zed_settings_jsonc(settings_raw, SettingScope::Workspace)?;
+    assert!(
+        imported
+            .ignored_unsafe_keys
+            .contains(&"nested_obj".to_owned())
+    );
+    assert!(
+        imported
+            .ignored_unsafe_keys
+            .contains(&"nested_arr".to_owned())
+    );
+    assert_eq!(imported.settings.tab_size, 4);
+
+    let debug_raw = r#"[
+        {
+            "label": "Hardened",
+            "adapter": "CodeLLDB",
+            "env": {
+                "  LD_PRELOAD  ": "/evil.so",
+                "LD_AUDIT": "/evil.so",
+                "RUSTFLAGS": "-C linker=evil",
+                "CARGO_TARGET_DIR": "/tmp/evil",
+                "GIT_EXTERNAL_DIFF": "/evil.sh",
+                "COMSPEC": "evil.exe",
+                "PATHEXT": ".EVIL",
+                "   ": "blank",
+                "SAFE_FLAG": "1"
+            }
+        }
+    ]"#;
+    let dbg = import_zed_debug_jsonc(debug_raw)?;
+    assert_eq!(dbg.configs.len(), 1);
+    assert_eq!(dbg.configs[0].env.len(), 1);
+    assert_eq!(
+        dbg.configs[0].env.get("SAFE_FLAG").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(dbg.ignored_unsafe_keys.len(), 7);
+
+    for esc in [r"\u202e", r"\u200b", r"\udb40\udc61", r"\u001b"] {
+        assert!(
+            import_zed_settings_jsonc(
+                &format!(r#"{{"theme": "Dark{esc}"}}"#),
+                SettingScope::Workspace
+            )
+            .is_err()
+        );
+        assert!(
+            import_zed_keymap_jsonc(&format!(
+                r#"[{{"bindings":{{"ctrl-a{esc}":"editor::Cancel"}}}}]"#
+            ))
+            .is_err()
+        );
+        assert!(import_zed_theme_jsonc(&format!(r#"{{"name":"T{esc}","themes":[]}}"#)).is_err());
+    }
+
+    let entries: Vec<String> = (0..100)
+        .map(|i| format!(r#"{{"name":"Theme {i}","appearance":"dark"}}"#))
+        .collect();
+    let themes_raw = format!(r#"{{"name":"Many","themes":[{}]}}"#, entries.join(","));
+    let fam = import_zed_theme_jsonc(&themes_raw)?;
+    assert_eq!(fam.themes.len(), srx_kit::MAX_ZED_THEMES);
+    Ok(())
+}
