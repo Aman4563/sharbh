@@ -607,7 +607,7 @@ impl SharbhDesktopView {
             }
             PreviewRenderOutput::RawFallback { reason, bytes_len } => {
                 let lower_rel = payload.rel_path.to_ascii_lowercase();
-                let is_svg = lower_rel.ends_with(".svg") || lower_rel.ends_with(".svgz");
+                let is_svg = lower_rel.ends_with(".svg");
                 let mut panel = div()
                     .flex()
                     .flex_col()

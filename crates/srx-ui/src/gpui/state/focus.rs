@@ -252,7 +252,7 @@ impl SharbhDesktopView {
                                 }
                                 None => {
                                     view.status_message = format!(
-                                        "Media '{}' ({}, {}x{}, {} B).",
+                                        "Media '{}' ({}, {}x{}, {} B; inline preview omitted >32 KiB).",
                                         resp.rel_path,
                                         resp.format,
                                         resp.width,
