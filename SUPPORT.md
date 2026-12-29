@@ -88,6 +88,8 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Closed-loop reality-to-proof ADE:** [design/reality.md](./design/reality.md)
 * **Review units with proof metadata:** [design/review.md](./design/review.md)
 * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)
+* **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)
+* **Flagship cinema optics overhaul:** [design/optics.md](./design/optics.md)
 * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)
 * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)
 * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)

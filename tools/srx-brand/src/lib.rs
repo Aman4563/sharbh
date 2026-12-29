@@ -540,7 +540,8 @@ fn push_png_chunk(out: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) -> Resul
 
 fn encode_rgb8_png_bytes(img: &RgbImage) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
-    let enc = PngEncoder::new_with_quality(&mut out, CompressionType::Best, PngFilterType::Adaptive);
+    let enc =
+        PngEncoder::new_with_quality(&mut out, CompressionType::Best, PngFilterType::Adaptive);
     enc.write_image(
         img.as_raw(),
         img.width(),
