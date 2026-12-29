@@ -1660,6 +1660,16 @@ fn plugin_cli_ff172_offline_sigstore_verify_and_rekor_witness_precedence()
     // 2d-f. TUF CRL non-positive expiry, expired CRL, revoked digest, and revoked key/tlog fail closed.
     let crl_path = base.join("verify-sigstore-crl.json");
     let valid_now = fresh_secs + 60;
+    let signer_pk_fp = srx_policy::sha256_hex_lower(
+        &SigningKey::from_bytes(&signer_seed)
+            .verifying_key()
+            .to_bytes(),
+    );
+    let tlog_pk_fp = srx_policy::sha256_hex_lower(
+        &SigningKey::from_bytes(&tlog_seed)
+            .verifying_key()
+            .to_bytes(),
+    );
     for (epoch, expires_utc_secs, revoked_keys, revoked_digests) in [
         (1u64, 0i64, vec![], vec![]),
         (2, valid_now, vec![], vec![]),
@@ -1669,6 +1679,24 @@ fn plugin_cli_ff172_offline_sigstore_verify_and_rekor_witness_precedence()
             5,
             valid_now + 3_600,
             vec!["ci@sharbh.test".to_owned()],
+            vec![],
+        ),
+        (
+            6,
+            valid_now + 3_600,
+            vec![],
+            vec![format!("SHA256:{}", jcs_sha.to_ascii_uppercase())],
+        ),
+        (
+            7,
+            valid_now + 3_600,
+            vec![format!("sha256:{signer_pk_fp}")],
+            vec![],
+        ),
+        (
+            8,
+            valid_now + 3_600,
+            vec![format!("sigstore:sha256:{tlog_pk_fp}")],
             vec![],
         ),
     ] {
@@ -1703,7 +1731,7 @@ fn plugin_cli_ff172_offline_sigstore_verify_and_rekor_witness_precedence()
 
     // 2g. Valid --revocation and --now-utc-secs succeed.
     let ok_crl = srx_proto::TufRevocationMetadata {
-        epoch: 6,
+        epoch: 9,
         expires_utc_secs: valid_now + 3_600,
         revoked_key_ids: Vec::new(),
         revoked_manifest_sha256s: Vec::new(),

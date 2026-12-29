@@ -3799,10 +3799,12 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                         crl.epoch
                     ));
                 }
-                let digest_revoked = crl
-                    .revoked_manifest_sha256s
-                    .iter()
-                    .any(|rev| ct_eq_ascii_lower(rev.trim(), &verified.artifact_sha256_hex));
+                let digest_revoked = crl.revoked_manifest_sha256s.iter().any(|rev| {
+                    ct_eq_ascii_lower(
+                        strip_prefix_ci(rev.trim(), "sha256:"),
+                        &verified.artifact_sha256_hex,
+                    )
+                });
                 if digest_revoked {
                     return Err(format!(
                         "artifact digest is revoked by TUF CRL epoch {}",
@@ -3817,8 +3819,8 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     .unwrap_or("");
                 if is_tuf_key_revoked(&crl, &verified.signer_id)
                     || is_tuf_key_revoked(&crl, &verified.tlog_id)
-                    || is_tuf_key_revoked(&crl, &parsed_root.tlog_public_key_hex)
-                    || is_tuf_key_revoked(&crl, matched_signer_pk)
+                    || is_tuf_hex_key_or_fingerprint_revoked(&crl, &parsed_root.tlog_public_key_hex)
+                    || is_tuf_hex_key_or_fingerprint_revoked(&crl, matched_signer_pk)
                 {
                     return Err(format!(
                         "Sigstore key or transparency log is revoked by TUF CRL epoch {}",
@@ -4575,6 +4577,30 @@ fn is_tuf_key_revoked(crl: &srx_proto::TufRevocationMetadata, candidate: &str) -
     })
 }
 
+fn strip_tuf_key_prefixes_ci(raw: &str) -> &str {
+    let without_sigstore = strip_prefix_ci(raw.trim(), "sigstore:");
+    strip_prefix_ci(without_sigstore, "sha256:")
+}
+
+fn is_tuf_hex_key_or_fingerprint_revoked(
+    crl: &srx_proto::TufRevocationMetadata,
+    key_hex: &str,
+) -> bool {
+    let norm_key = strip_tuf_key_prefixes_ci(key_hex);
+    if norm_key.is_empty() {
+        return false;
+    }
+    let fp = decode_hex_32(norm_key).ok().map(|pk| sha256_hex(&pk));
+    crl.revoked_key_ids.iter().any(|rev| {
+        let norm_rev = strip_tuf_key_prefixes_ci(rev);
+        !norm_rev.is_empty()
+            && (ct_eq_ascii_lower(norm_rev, norm_key)
+                || fp
+                    .as_deref()
+                    .is_some_and(|digest| ct_eq_ascii_lower(norm_rev, digest)))
+    })
+}
+
 fn sanitize_hub_wasi_display(raw: &str) -> String {
     raw.chars()
         .filter(|&c| !is_unsafe_hub_wasi_char(c))
@@ -4812,13 +4838,16 @@ mod tests {
 
     #[test]
     fn tuf_crl_prefix_normalization_handles_sha256_and_sigstore_ci() {
-        use super::{is_tuf_key_revoked, strip_prefix_ci};
+        use super::{
+            is_tuf_hex_key_or_fingerprint_revoked, is_tuf_key_revoked, sha256_hex, strip_prefix_ci,
+        };
 
         assert_eq!(strip_prefix_ci("SHA256:abcd", "sha256:"), "abcd");
         assert_eq!(strip_prefix_ci("Sigstore:abcd", "sigstore:"), "abcd");
         assert_eq!(strip_prefix_ci("abcd", "sha256:"), "abcd");
 
         let bare = "ab".repeat(32);
+        let fp = sha256_hex(&[0xab; 32]);
         let crl = srx_proto::TufRevocationMetadata {
             epoch: 1,
             expires_utc_secs: 4_000_000_000,
@@ -4828,5 +4857,30 @@ mod tests {
         assert!(is_tuf_key_revoked(&crl, &bare));
         assert!(is_tuf_key_revoked(&crl, &format!("sigstore:{bare}")));
         assert!(!is_tuf_key_revoked(&crl, "sigstore:"));
+        assert!(is_tuf_hex_key_or_fingerprint_revoked(&crl, &bare));
+        assert!(is_tuf_hex_key_or_fingerprint_revoked(
+            &crl,
+            &format!("sha256:{bare}")
+        ));
+        assert!(!is_tuf_hex_key_or_fingerprint_revoked(
+            &crl,
+            "sigstore:sha256:"
+        ));
+
+        for entry in [
+            fp.clone(),
+            format!("sha256:{fp}"),
+            format!("SIGSTORE:{fp}"),
+            format!("sigstore:sha256:{}", fp.to_ascii_uppercase()),
+        ] {
+            let fp_crl = srx_proto::TufRevocationMetadata {
+                epoch: 2,
+                expires_utc_secs: 4_000_000_000,
+                revoked_key_ids: vec![entry],
+                revoked_manifest_sha256s: Vec::new(),
+            };
+            assert!(is_tuf_hex_key_or_fingerprint_revoked(&fp_crl, &bare));
+            assert!(!is_tuf_hex_key_or_fingerprint_revoked(&fp_crl, ""));
+        }
     }
 }

@@ -210,15 +210,25 @@ fn is_key_id_revoked(revocation: &TufRevocationMetadata, candidate: &str) -> boo
     })
 }
 
+fn strip_key_prefixes_ci(raw: &str) -> &str {
+    let without_sigstore = strip_prefix_ci(raw.trim(), "sigstore:");
+    strip_prefix_ci(without_sigstore, "sha256:")
+}
+
 fn is_hex_key_or_fingerprint_revoked(revocation: &TufRevocationMetadata, key_hex: &str) -> bool {
-    if is_key_id_revoked(revocation, key_hex) {
-        return true;
+    let norm_key = strip_key_prefixes_ci(key_hex);
+    if norm_key.is_empty() {
+        return false;
     }
-    if let Some(pk_bytes) = hex_decode_32(key_hex) {
-        let fp = sha256_hex_lower(&pk_bytes);
-        return is_key_id_revoked(revocation, &fp);
-    }
-    false
+    let fp = hex_decode_32(norm_key).map(|pk_bytes| sha256_hex_lower(&pk_bytes));
+    revocation.revoked_key_ids.iter().any(|rev| {
+        let norm_rev = strip_key_prefixes_ci(rev);
+        !norm_rev.is_empty()
+            && (ct_eq_ascii_lower(norm_rev, norm_key)
+                || fp
+                    .as_deref()
+                    .is_some_and(|digest| ct_eq_ascii_lower(norm_rev, digest)))
+    })
 }
 
 fn validate_sigstore_pin_field(field: &str, raw: &str) -> Result<(), WasmError> {
@@ -399,9 +409,7 @@ pub fn activate_hub_wasi_plugin(
             )));
         }
         let signer_pk_hex = hex_encode_32(&req.plugin_manifest.signer_public_key);
-        let signer_pk_sha256 = sha256_hex_lower(&req.plugin_manifest.signer_public_key);
-        if is_key_id_revoked(revocation, &signer_pk_hex)
-            || is_key_id_revoked(revocation, &signer_pk_sha256)
+        if is_hex_key_or_fingerprint_revoked(revocation, &signer_pk_hex)
             || is_key_id_revoked(revocation, &req.plugin_manifest.sigstore_pin.subject)
             || is_key_id_revoked(revocation, &req.plugin_manifest.sigstore_pin.oidc_issuer)
             || is_key_id_revoked(revocation, &req.plugin_manifest.sigstore_pin.repo_uri)
@@ -1422,8 +1430,10 @@ mod tests {
             pm.sigstore_pin.oidc_issuer.clone(),
             pm.sigstore_pin.repo_uri.clone(),
             signer_pk_fp.clone(),
-            tlog_pk_fp,
+            tlog_pk_fp.clone(),
             format!("SIGSTORE:{}", signer_pk_fp.to_ascii_uppercase()),
+            format!("sha256:{signer_pk_fp}"),
+            format!("sigstore:sha256:{tlog_pk_fp}"),
         ] {
             let rev = TufRevocationMetadata {
                 epoch: 8,

@@ -105,6 +105,42 @@ fn is_key_id_revoked(crl: &TufRevocationMetadata, candidate: &str) -> bool {
     })
 }
 
+fn hex_decode_32(raw: &str) -> Option<[u8; 32]> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 64 {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let hi = (bytes[i * 2] as char).to_digit(16)?;
+        let lo = (bytes[i * 2 + 1] as char).to_digit(16)?;
+        *slot = ((hi << 4) | lo) as u8;
+    }
+    Some(out)
+}
+
+fn strip_key_prefixes_ci(raw: &str) -> &str {
+    let without_sigstore = strip_prefix_ci(raw.trim(), "sigstore:");
+    strip_prefix_ci(without_sigstore, "sha256:")
+}
+
+fn is_hex_key_or_fingerprint_revoked(crl: &TufRevocationMetadata, key_hex: &str) -> bool {
+    let norm_key = strip_key_prefixes_ci(key_hex);
+    if norm_key.is_empty() {
+        return false;
+    }
+    let fp = hex_decode_32(norm_key).map(|pk_bytes| srx_policy::sha256_hex_lower(&pk_bytes));
+    crl.revoked_key_ids.iter().any(|rev| {
+        let norm_rev = strip_key_prefixes_ci(rev);
+        !norm_rev.is_empty()
+            && (ct_eq_ascii_lower(norm_rev, norm_key)
+                || fp
+                    .as_deref()
+                    .is_some_and(|digest| ct_eq_ascii_lower(norm_rev, digest)))
+    })
+}
+
 /// Input specification validated by [`K8sJobTarget::prepare_wasi_plugin_burst`] (`FF-172`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -753,8 +789,8 @@ impl K8sJobTarget {
                     .unwrap_or("");
                 if is_key_id_revoked(crl, &verified.signer_id)
                     || is_key_id_revoked(crl, &verified.tlog_id)
-                    || is_key_id_revoked(crl, &trusted_root.tlog_public_key_hex)
-                    || is_key_id_revoked(crl, matched_signer_pk)
+                    || is_hex_key_or_fingerprint_revoked(crl, &trusted_root.tlog_public_key_hex)
+                    || is_hex_key_or_fingerprint_revoked(crl, matched_signer_pk)
                 {
                     return Err((
                         HOLD_EXIT_CODE,

@@ -1056,6 +1056,19 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
     ));
 
     // 7. Revoked Sigstore signer ID, tlog ID, tlog pubkey, or signer pubkey fails closed.
+    let decode_pk = |hex: &str| -> Result<[u8; 32], Box<dyn std::error::Error>> {
+        if hex.len() != 64 {
+            return Err("expected 64 hex chars".into());
+        }
+        let mut out = [0u8; 32];
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)?;
+        }
+        Ok(out)
+    };
+    let signer_pk_fp =
+        srx_policy::sha256_hex_lower(&decode_pk(&root.signer_identities[0].public_key_hex)?);
+    let tlog_pk_fp = srx_policy::sha256_hex_lower(&decode_pk(&root.tlog_public_key_hex)?);
     for revoked_id in [
         signer_id.to_owned(),
         tlog_id.to_owned(),
@@ -1067,6 +1080,8 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
                 .public_key_hex
                 .to_ascii_uppercase()
         ),
+        format!("sha256:{signer_pk_fp}"),
+        format!("sigstore:sha256:{tlog_pk_fp}"),
     ] {
         let rev_crl = srx_proto::TufRevocationMetadata {
             epoch: 11,
