@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-29
 * **Version:** `0.0.1`
-* **Status:** Draft (Cross-Surface RFC; Consolidates Quiet Shell, `MinimalShellState`, and Zen Mode)
+* **Status:** Implemented (Phases 1–5 Complete; Cross-Surface Pure-Canvas Verified Across Six Surfaces and Prangri)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Workbench Design](./workbench.md) | [Adaptive Fidelity](./morph.md) | [View Routing](./view.md) | [Sublime Parity](./sublime.md) | [Websites Design](./websites.md) | [Design Index](./README.md) | [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [P-14 Ergonomics](../principles/ergonomics.md) | [P-02 Confinement](../principles/confinement.md) | [P-03 Consent](../principles/consent.md)
 
@@ -331,6 +331,16 @@ flowchart TD
 | **Phase 3** | Update `srx-tui` to `0` resting status rows, `0` outer borders, and remove `" [DF]"`. Audit `srx` CLI `--quiet` vs `Zone-0` output. | `cargo test -p srx-tui` asserts `80x24` cell-grid budget and `NO_COLOR`/`TERM=dumb` fallback. |
 | **Phase 4** | Update `srx-web` CSS-only reveal (`0 B` JS), `srx-mobile` scroll-collapse projection (frozen C-ABI), and `srx-kit::tv` borderless tiles. | `cargo test -p srx-web -p srx-mobile` verifies `script-src 'none'`, top-level `SafetyCapsule` DOM, `>= 44 pt` zones, and unchanged `srx_mobile.h`. |
 | **Phase 5** | Mirror `minimal_chrome_vectors.yaml` into `prangri/` and add `srx-drive` cross-surface checks. | Track B differential parity passes and `srx-drive` confirms `VER-SURF-27`, `INV-SURF-10`, and `INV-SURF-11`. |
+
+### Delivery Status
+
+All five phases landed on `main` across `Tantrh/sharbh` and `Tantrh/prangri`.
+
+* **Phase 1 (`srx-kit`):** Added `ChromePosture`, `EphemeralSurfaceMask`, `Zone0PinReason`, `ChromeRevealTrigger`, `resolve_chrome_policy`, and `minimal_chrome_vectors.yaml` (`c73bebf3b`).
+* **Phase 2 (`srx-ui`):** Switched desktop defaults to `ChromePosture::Canvas`, added zero-reflow peek overlays, and removed duplicate `distraction_free` writes (`3955386a7`).
+* **Phase 3 (`srx-tui` and `srx`):** Applied `0` resting status rows, `0` outer borders, `Alt+S` peek, and CLI posture output (`26b918bcb`).
+* **Phase 4 (`srx-web`, `srx-mobile`, and `srx-kit::tv`):** Added CSS-only reveal (`0 B` JS), scroll-collapse projection with frozen C-ABI, and borderless TV tiles (`97a6a3d73`).
+* **Phase 5 (`Tantrh/prangri` and `srx-drive`):** Mirrored `chrome.rs` and `minimal_chrome_vectors.yaml` into `Tantrh/prangri` (`0df8214`) and added `crates/srx-drive/tests/minimal_chrome.rs`.
 
 ---
 
