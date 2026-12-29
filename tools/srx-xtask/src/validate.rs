@@ -28,6 +28,7 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
     check_website_propagation_triggers(repo_root, &mut errors);
     check_clippy_profiles(repo_root, &mut errors);
     check_k_inv_15_source_walls(repo_root, &mut errors);
+    check_assurance_liveness_wiring(repo_root, &mut errors);
     check_rings_arch_strict(repo_root, &mut errors);
     match crate::release::check_version_consistency(repo_root) {
         Ok(ver_errors) => errors.extend(ver_errors),
@@ -92,6 +93,60 @@ fn check_abi_file_markers(
             errors.push(format!(
                 "ABI counter drift ({label}): '{rel}' missing '{needle}'."
             ));
+        }
+    }
+}
+
+fn check_assurance_liveness_wiring(repo_root: &Path, errors: &mut Vec<String>) {
+    if !repo_root.join("crates/srxd/Cargo.toml").is_file() {
+        return;
+    }
+    check_assurance_liveness_wiring_strict(repo_root, errors);
+}
+
+pub(crate) fn check_assurance_liveness_wiring_strict(repo_root: &Path, errors: &mut Vec<String>) {
+    const MAX_ASSURANCE_FILE_BYTES: u64 = 4 * 1024 * 1024;
+    const REQUIREMENTS: &[(&str, &[&str])] = &[
+        (
+            "crates/srx-verify/src/engine.rs",
+            &["UnknownReason::DetectorInert", "run_liveness"],
+        ),
+        (
+            "crates/srx-verify/src/main.rs",
+            &["--self-test", "run_liveness"],
+        ),
+        (
+            "crates/srx-wasm/src/main.rs",
+            &["--self-test", "--validate-module"],
+        ),
+        (
+            "crates/srxd/src/lib.rs",
+            &["LivenessCache", "srx_assure_v1"],
+        ),
+        (
+            "crates/srx/src/workers.rs",
+            &["VerifyAction::Gate", "DetectorInert"],
+        ),
+    ];
+
+    for (rel, needles) in REQUIREMENTS {
+        let path = repo_root.join(rel);
+        let text = match crate::dispatch::read_regular_utf8_capped(&path, MAX_ASSURANCE_FILE_BYTES)
+        {
+            Ok(t) => t,
+            Err(e) => {
+                errors.push(format!(
+                    "DetectorInert: SRX-ASSURE-08 missing or unreadable '{rel}': {e}"
+                ));
+                continue;
+            }
+        };
+        for needle in *needles {
+            if !text.contains(needle) {
+                errors.push(format!(
+                    "DetectorInert: SRX-ASSURE-08 '{rel}' missing required symbol '{needle}'"
+                ));
+            }
         }
     }
 }
@@ -1834,10 +1889,9 @@ fn parse_vendor_provenance_yaml(text: &str) -> Result<Vec<VendorCrateProvenance>
         }
         if !in_crates {
             if let Some(val) = trimmed.strip_prefix("schema_version:") {
-                let parsed = val
-                    .trim()
-                    .parse::<u32>()
-                    .map_err(|_| format!("vendor/PROVENANCE.yaml:{line_no}: invalid schema_version"))?;
+                let parsed = val.trim().parse::<u32>().map_err(|_| {
+                    format!("vendor/PROVENANCE.yaml:{line_no}: invalid schema_version")
+                })?;
                 schema_version = Some(parsed);
                 continue;
             }
@@ -1851,7 +1905,10 @@ fn parse_vendor_provenance_yaml(text: &str) -> Result<Vec<VendorCrateProvenance>
         }
 
         let indent = without_comment.len() - without_comment.trim_start().len();
-        if in_modified_files && indent >= 6 && let Some(rest) = trimmed.strip_prefix("- ") {
+        if in_modified_files
+            && indent >= 6
+            && let Some(rest) = trimmed.strip_prefix("- ")
+        {
             let entry = current.as_mut().ok_or_else(|| {
                 format!("vendor/PROVENANCE.yaml:{line_no}: modified_files item without crate entry")
             })?;
@@ -1859,7 +1916,9 @@ fn parse_vendor_provenance_yaml(text: &str) -> Result<Vec<VendorCrateProvenance>
             continue;
         }
 
-        if indent <= 2 && let Some(rest) = trimmed.strip_prefix("- ") {
+        if indent <= 2
+            && let Some(rest) = trimmed.strip_prefix("- ")
+        {
             if let Some(prev) = current.take() {
                 items.push(prev);
             }
@@ -1868,7 +1927,13 @@ fn parse_vendor_provenance_yaml(text: &str) -> Result<Vec<VendorCrateProvenance>
             let (k, v) = rest.split_once(':').ok_or_else(|| {
                 format!("vendor/PROVENANCE.yaml:{line_no}: expected key: value after '- '")
             })?;
-            apply_vendor_kv(&mut next, k.trim(), v.trim(), line_no, &mut in_modified_files)?;
+            apply_vendor_kv(
+                &mut next,
+                k.trim(),
+                v.trim(),
+                line_no,
+                &mut in_modified_files,
+            )?;
             current = Some(next);
             continue;
         }
@@ -1877,9 +1942,9 @@ fn parse_vendor_provenance_yaml(text: &str) -> Result<Vec<VendorCrateProvenance>
         let entry = current.as_mut().ok_or_else(|| {
             format!("vendor/PROVENANCE.yaml:{line_no}: field without leading crate entry")
         })?;
-        let (k, v) = trimmed.split_once(':').ok_or_else(|| {
-            format!("vendor/PROVENANCE.yaml:{line_no}: expected key: value")
-        })?;
+        let (k, v) = trimmed
+            .split_once(':')
+            .ok_or_else(|| format!("vendor/PROVENANCE.yaml:{line_no}: expected key: value"))?;
         apply_vendor_kv(entry, k.trim(), v.trim(), line_no, &mut in_modified_files)?;
     }
     if let Some(prev) = current.take() {
@@ -2095,9 +2160,7 @@ fn check_vendor_provenance(repo_root: &Path, errors: &mut Vec<String>) {
     let prov_text = match fs::read_to_string(&prov_path) {
         Ok(t) => t,
         Err(e) => {
-            errors.push(format!(
-                "vendor/PROVENANCE.yaml missing or unreadable: {e}"
-            ));
+            errors.push(format!("vendor/PROVENANCE.yaml missing or unreadable: {e}"));
             return;
         }
     };
@@ -2129,7 +2192,9 @@ fn check_vendor_provenance(repo_root: &Path, errors: &mut Vec<String>) {
             ));
         }
         let Some(version) = item.version else {
-            errors.push(format!("vendor/PROVENANCE.yaml ({name}): missing 'version'"));
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): missing 'version'"
+            ));
             continue;
         };
         let Some(rel_path) = item.path else {
@@ -2183,7 +2248,11 @@ fn check_vendor_provenance(repo_root: &Path, errors: &mut Vec<String>) {
                 "vendor/PROVENANCE.yaml ({name}): local_tree_sha256 must be 64 lowercase hex chars"
             ));
         }
-        if item.rationale.as_deref().is_none_or(|r| r.trim().is_empty()) {
+        if item
+            .rationale
+            .as_deref()
+            .is_none_or(|r| r.trim().is_empty())
+        {
             errors.push(format!(
                 "vendor/PROVENANCE.yaml ({name}): missing non-empty 'rationale'"
             ));
@@ -2211,9 +2280,7 @@ fn check_vendor_provenance(repo_root: &Path, errors: &mut Vec<String>) {
                     ));
                 }
                 if !publish_false {
-                    errors.push(format!(
-                        "{rel_path}/Cargo.toml: must set publish = false"
-                    ));
+                    errors.push(format!("{rel_path}/Cargo.toml: must set publish = false"));
                 }
             }
             Err(e) => errors.push(format!("{rel_path}/Cargo.toml unreadable: {e}")),
@@ -6065,7 +6132,10 @@ mod validate_hardening_tests {
 
         let mut errs = Vec::new();
         super::check_vendor_provenance(&dir, &mut errs);
-        assert!(errs.is_empty(), "expected clean vendor provenance: {errs:?}");
+        assert!(
+            errs.is_empty(),
+            "expected clean vendor provenance: {errs:?}"
+        );
 
         // Tree drift detection
         fs::write(
@@ -6234,6 +6304,44 @@ mod validate_hardening_tests {
         assert!(
             no_sub_errs.is_empty(),
             "expected clean check without submodules: {no_sub_errs:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn assurance_liveness_wiring_passes_repo_and_flags_missing_fixture()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let live_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut live_errs = Vec::new();
+        super::check_assurance_liveness_wiring_strict(&live_root, &mut live_errs);
+        assert!(
+            live_errs.is_empty(),
+            "live repo must pass SRX-ASSURE-08 liveness wiring: {live_errs:?}"
+        );
+
+        let dir = make_temp("srx-val-assurance-liveness")?;
+        let mut missing_errs = Vec::new();
+        super::check_assurance_liveness_wiring_strict(&dir, &mut missing_errs);
+        assert!(
+            !missing_errs.is_empty()
+                && missing_errs
+                    .iter()
+                    .all(|e| e.starts_with("DetectorInert: SRX-ASSURE-08")),
+            "expected DetectorInert errors on empty dir, got: {missing_errs:?}"
+        );
+
+        let verify_engine = dir.join("crates/srx-verify/src/engine.rs");
+        fs::create_dir_all(verify_engine.parent().ok_or("missing parent")?)?;
+        fs::write(&verify_engine, "pub fn inert() {}\n")?;
+        let mut inert_errs = Vec::new();
+        super::check_assurance_liveness_wiring_strict(&dir, &mut inert_errs);
+        assert!(
+            inert_errs
+                .iter()
+                .any(|e| e.contains("UnknownReason::DetectorInert")),
+            "expected missing symbol error, got: {inert_errs:?}"
         );
 
         let _ = fs::remove_dir_all(&dir);

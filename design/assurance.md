@@ -2,8 +2,8 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Date:** `2026-12-28`
-* **Status:** Draft
+* **Date:** `2026-12-29`
+* **Status:** Implemented (Track A v0.1.0; SRX-ASSURE-04 Deferred to v0.2.0)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [design/README.md](./README.md) | [design/architecture.md](./architecture.md) | [design/proof.md](./proof.md) | [design/landscape.md](./landscape.md) | [specs/proto.md](../specs/proto.md) | [specs/kernel.md](../specs/kernel.md) | [specs/verify.md](../specs/verify.md) | [AGENTS.md](../AGENTS.md) | [Shulni](https://github.com/SharbhDev/shulni) | [Prangri](https://github.com/SharbhDev/prangri) | [Mandrh](https://github.com/SharbhDev/mandrh)
 
@@ -482,6 +482,18 @@ Publish sample receipts from `srx audit verify-bundle` and `srx verify drill` (`
 * **Modify `crates/srx/src/main.rs`:** Add `--assurance` flag to `CoreCommands::Doctor`.
 * **Modify `.agents/rules/sharbh.md`:** Record `seven`-control `SRX-ASSURE` posture rule. Run `cargo xtask flow agents render`.
 
+### Landed Commits and Wing Rollout
+
+| Repo | Phase / Scope | Commit |
+| :--- | :--- | :--- |
+| `Tantrh/sharbh` | Phase 1: `SRX-ASSURE-03`, `08` wire and custody | `800c6a21` |
+| `Tantrh/sharbh` | Phase 2: `SRX-ASSURE-01`, `02` ingress and framing | `0981e437` |
+| `Tantrh/sharbh` | Phase 3: `SRX-ASSURE-05`, `06`, `07` VCS, SARIF, and Wasm | `496b4c5b` |
+| `Tantrh/sharbh` | Phase 4: `SRX-ASSURE-08` `srxd` cache, gate CLI, and rules | `68360f0c` |
+| `Tantrh/shulni` | `S1` (`01, 03`), `S2` (`02, 05`), `S3` (`04, 06`) | `80f5d3d8`, `9c2ff144`, `f26cc743` |
+| `Tantrh/prangri` | `P1` (`03, 06`), `P2` (`01, 02`), `P3` (`04, 05`) | `36f9e60b`, `1d3dfc3a`, `c575b25f` |
+| `Tantrh/mandrh` | `M1` (`04, 05`), `M2` (`02, 03`), `M3` (`01, 06`) | `6a6807a7`, `eb43f167`, `c7922a5b` |
+
 ## Verification Plan
 
 | Phase | Crate / File | Test Name | Assertion |
@@ -525,10 +537,10 @@ Run these workspace gates after implementation:
 
 * **`v0.2.0` — Memory Non-Amplification (`SRX-ASSURE-04`):** Propagate `min(prompt_input_ranks)` across `CanonicalFact`, `DreamJournalRecord` (JSONL with `#[serde(default)]`), and `.srx/taste.md`.
 * **`v0.2.0` — Optional `CAS` Evidence Pins:** Add `BLAKE3` (`ContentDigest`) blob pins in `srx-kernel.db` and `--cas-dir` checks once a control emits `CAS` blobs.
-* **`v0.2.0`–`v0.4.0` — External Wing Controls:** Defer wing work until the first wing consumer exists. Do not add Phase 0 `.srx/contracts/assurance_golden_vectors.yaml`.
-  * `Shulni` ([repo](https://github.com/SharbhDev/shulni)): Track compiler taint and capability checks inside its own design document.
-  * `Prangri` ([repo](https://github.com/SharbhDev/prangri)): Track `pn-xtask` (`20/20` live plus `8` roadmap gates) and trusted-chrome boundaries inside its own design document.
-  * `Mandrh` ([repo](https://github.com/SharbhDev/mandrh)): Track `SPDM` hardware attestation and watchdog work inside its own design document.
+* **Wing Controls Landed:** `SN-ASSURE-01..06`, `PN-ASSURE-01..06`, and `MN-ASSURE-01..06` landed in each wing repository. Do not add Phase 0 `.srx/contracts/assurance_golden_vectors.yaml`.
+  * `Shulni`: See [shulni/design/assurance.md](https://github.com/Tantrh/shulni/blob/main/design/assurance.md).
+  * `Prangri`: See [prangri/design/assurance.md](https://github.com/Tantrh/prangri/blob/main/design/assurance.md).
+  * `Mandrh`: See [mandrh/design/assurance.md](https://github.com/Tantrh/mandrh/blob/main/design/assurance.md).
 * **`v0.4.0` — Full `WASI 0.3` `wasmparser` Migration:** Replace `ParsedWasmModule::parse` in `crates/srx-wasm/src/module.rs` with full `wasmparser` validation.
 * **Companion Workspace and `Mandrh` Maintenance PR:** Track these unrelated fixes outside this design:
   * Align the `EXT_TAG_MANDRH_ATTEST = 0x0007` TLV header layout (`7 B` vs `5 B`).
