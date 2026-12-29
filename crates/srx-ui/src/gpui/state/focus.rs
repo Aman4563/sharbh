@@ -1548,24 +1548,34 @@ impl SharbhDesktopView {
             .as_deref()
             .unwrap_or("provider")
             .to_owned();
+        let now_ns = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        )
+        .unwrap_or(i64::MAX);
         let label = live
             .pool_status
             .as_ref()
             .and_then(|pool| {
                 pool.accounts
                     .iter()
-                    .find(|a| a.account_fp == fp)
+                    .find(|a| a.account_fp == fp && a.provider == provider)
+                    .or_else(|| pool.accounts.iter().find(|a| a.account_fp == fp))
                     .map(|a| a.handle_label.clone())
             })
             .unwrap_or_else(|| fp.to_owned());
 
         if let Some((prev_prov, prev_fp, prev_label)) = self.last_active_account.as_ref()
-            && prev_fp != fp
+            && (prev_fp != fp || prev_prov != &provider)
         {
-            let prev_acct = live
-                .pool_status
-                .as_ref()
-                .and_then(|pool| pool.accounts.iter().find(|a| a.account_fp == *prev_fp));
+            let prev_acct = live.pool_status.as_ref().and_then(|pool| {
+                pool.accounts
+                    .iter()
+                    .find(|a| a.account_fp == *prev_fp && a.provider == *prev_prov)
+                    .or_else(|| pool.accounts.iter().find(|a| a.account_fp == *prev_fp))
+            });
             let trigger = if let Some(acct) = prev_acct {
                 if let Some(reason) = acct.reason_code.as_deref() {
                     reason.to_owned()
@@ -1573,7 +1583,9 @@ impl SharbhDesktopView {
                     "403 permanent quarantine".to_owned()
                 } else if matches!(acct.status.as_str(), "reauth_required" | "auth_expired") {
                     "401 re-auth required".to_owned()
-                } else if acct.status == "cooldown" {
+                } else if acct.status == "cooldown"
+                    || acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns)
+                {
                     "rate-limit cooldown".to_owned()
                 } else if acct.draining {
                     "soft-cap draining".to_owned()
@@ -1585,6 +1597,7 @@ impl SharbhDesktopView {
             };
             self.rotation_notice = Some(RotationNotice {
                 provider: prev_prov.clone(),
+                to_provider: provider.clone(),
                 from_account_fp: prev_fp.clone(),
                 from_label: prev_label.clone(),
                 to_account_fp: fp.to_owned(),
@@ -1619,7 +1632,7 @@ impl SharbhDesktopView {
         let Some(notice) = self.rotation_notice.clone() else {
             return;
         };
-        self.run_quota_pool_action("drain", &notice.provider, &notice.to_account_fp);
+        self.run_quota_pool_action("drain", &notice.to_provider, &notice.to_account_fp);
         if !self.shell.is_kiosk_tv() {
             self.dismiss_rotation_notice();
         }

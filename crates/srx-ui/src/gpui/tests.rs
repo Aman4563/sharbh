@@ -5015,8 +5015,48 @@ fn quota_rotation_divider_exhaustion_summary_and_override_scope() {
         .unwrap_or_else(|| panic!("expected rotation notice"));
     assert_eq!(notice.from_account_fp, "fp1111111111");
     assert_eq!(notice.to_account_fp, "fp2222222222");
+    assert_eq!(notice.provider, "openai");
+    assert_eq!(notice.to_provider, "openai");
     assert_eq!(notice.trigger, "429_rate_limit");
     assert!(!notice.dismissed);
+
+    // Cross-provider rotation preserves source provider and records target provider.
+    let mut live3 = view.shell.live_state().clone();
+    live3.quota_summary = Some(srx_proto::QuotaSummaryResp {
+        quota_revision: 3,
+        active_provider: Some("anthropic".to_owned()),
+        active_account_fp: Some("fp3333333333".to_owned()),
+        quarantined_accounts: 0,
+        draining_accounts: 0,
+        windows: Vec::new(),
+    });
+    if let Some(pool) = live3.pool_status.as_mut() {
+        pool.accounts.push(srx_proto::PoolAccountStatusDto {
+            account_fp: "fp3333333333".to_owned(),
+            provider: "anthropic".to_owned(),
+            handle_label: "claude-work".to_owned(),
+            auth_kind: "oauth".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            status: "healthy".to_owned(),
+            draining: false,
+            reason_code: None,
+            consecutive_faults: 0,
+            weight: 100,
+            token_epoch: 1,
+            cooldown_until_ns: None,
+            updated_ns: now_ns,
+        });
+    }
+    view.shell.set_live_state_for_test(live3);
+    view.observe_quota_rotation();
+    let cross_notice = view
+        .rotation_notice
+        .clone()
+        .unwrap_or_else(|| panic!("expected cross-provider rotation notice"));
+    assert_eq!(cross_notice.provider, "openai");
+    assert_eq!(cross_notice.to_provider, "anthropic");
+    assert_eq!(cross_notice.to_account_fp, "fp3333333333");
+    assert_eq!(cross_notice.to_label, "claude-work");
 
     // Override scopes cycle cleanly.
     view.set_quota_override_scope(QuotaOverrideScope::NextTurn);

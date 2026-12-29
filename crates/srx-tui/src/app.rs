@@ -2849,13 +2849,22 @@ impl TuiApp {
     ) {
         if let Some(fp) = quota.active_account_fp.as_deref().filter(|s| !s.is_empty()) {
             let prov = quota.active_provider.as_deref().unwrap_or("provider");
+            let now_ns = i64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos(),
+            )
+            .unwrap_or(i64::MAX);
             if let Some((prev_prov, prev_fp)) = self.last_active_quota_account.as_ref()
-                && prev_fp != fp
+                && (prev_fp != fp || prev_prov != prov)
             {
-                let prev_acct = pool
-                    .as_ref()
-                    .or(self.pool_status.as_ref())
-                    .and_then(|p| p.accounts.iter().find(|a| a.account_fp == *prev_fp));
+                let prev_acct = pool.as_ref().or(self.pool_status.as_ref()).and_then(|p| {
+                    p.accounts
+                        .iter()
+                        .find(|a| a.account_fp == *prev_fp && a.provider == *prev_prov)
+                        .or_else(|| p.accounts.iter().find(|a| a.account_fp == *prev_fp))
+                });
                 let reason = if let Some(acct) = prev_acct {
                     if let Some(code) = acct.reason_code.as_deref().filter(|s| !s.is_empty()) {
                         code
@@ -2863,7 +2872,9 @@ impl TuiApp {
                         "quarantined"
                     } else if matches!(acct.status.as_str(), "reauth_required" | "auth_expired") {
                         acct.status.as_str()
-                    } else if acct.status == "cooldown" {
+                    } else if acct.status == "cooldown"
+                        || acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns)
+                    {
                         "cooldown"
                     } else if acct.draining {
                         "draining"

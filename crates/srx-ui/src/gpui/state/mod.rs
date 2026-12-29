@@ -346,6 +346,7 @@ impl QuotaOverrideScope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RotationNotice {
     pub provider: String,
+    pub to_provider: String,
     pub from_account_fp: String,
     pub from_label: String,
     pub to_account_fp: String,

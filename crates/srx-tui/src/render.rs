@@ -3718,6 +3718,40 @@ mod plugin_render_tests {
                 == "[quota] rotated openai/aaaaaaaaaaaa -> openai/bbbbbbbbbbbb (429_rate_limit)")
         );
 
+        let q_cross = srx_proto::QuotaSummaryResp {
+            quota_revision: 4,
+            active_provider: Some("anthropic".to_owned()),
+            active_account_fp: Some("cccccccccccc".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: Vec::new(),
+        };
+        let p_cross = srx_proto::PoolStatusResp {
+            quota_revision: 4,
+            accounts: vec![
+                make_acct("bbbbbbbbbbbb", "backup", "quarantined", false, None),
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "cccccccccccc".to_owned(),
+                    provider: "anthropic".to_owned(),
+                    handle_label: "claude".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "healthy".to_owned(),
+                    draining: false,
+                    reason_code: None,
+                    consecutive_faults: 0,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: None,
+                    updated_ns: 1_000,
+                },
+            ],
+        };
+        app.observe_quota_pool(q_cross, Some(p_cross));
+        assert!(app.chat_lines.iter().any(|l| {
+            l == "[quota] rotated openai/bbbbbbbbbbbb -> anthropic/cccccccccccc (quarantined)"
+        }));
+
         let p_ex = srx_proto::PoolStatusResp {
             quota_revision: 4,
             accounts: vec![
