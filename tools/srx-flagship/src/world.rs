@@ -2,10 +2,10 @@
 
 use crate::core::sim::{
     BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DefendMutator,
-    DigMutator, DriftMutator, GolfMutator, HockeyMutator, HopMutator, InvadeMutator, LanderMutator,
-    Match3Mutator, MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator,
-    RollMutator, RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator,
-    VortexMutator, WorldPack,
+    DigMutator, DriftMutator, GolfMutator, HockeyMutator, HopMutator, InvadeMutator, JoustMutator,
+    LanderMutator, Match3Mutator, MazeMutator, MeteorMutator, MissileMutator, PinballMutator,
+    PoolMutator, RollMutator, RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator,
+    ViperMutator, VortexMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -121,6 +121,10 @@ impl WorldPack for SharbhWorld {
         "CYBER DEFEND"
     }
 
+    fn joust_title(self) -> &'static str {
+        "CYBER JOUST"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -227,6 +231,10 @@ impl WorldPack for SharbhWorld {
 
     fn defend_mutator(self) -> DefendMutator {
         DefendMutator::CedarSmart
+    }
+
+    fn joust_mutator(self) -> JoustMutator {
+        JoustMutator::CedarLance
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -406,6 +414,10 @@ impl WorldPack for SharbhWorld {
 
     fn defend_caption_start(self) -> &'static str {
         "A/D thrust, W/S altitude, Space/click fires plasma, B triggers Cedar Smart Bomb."
+    }
+
+    fn joust_caption_start(self) -> &'static str {
+        "A/D steer, Space/W flaps wings, S dives, B activates Cedar Lance."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

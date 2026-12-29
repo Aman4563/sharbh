@@ -54,3 +54,5 @@ kata: 26-strata-depth-score|developer|beginner|rustc_test|main.rs|scores_mineral
 hint: 26-strata-depth-score|Guard rows == 0 || row >= rows with None, then return Some(200 + ((row * 4) / rows) as u32 * 100).
 kata: 27-planet-wrap-delta|developer|beginner|rustc_test|main.rs|computes_shortest_wrapped_planet_offset|Compute Shortest Wrapped Planet Offset|Return None if any float is non-finite or world_w <= 0.0, else shortest signed offset in [-world_w/2, world_w/2).
 hint: 27-planet-wrap-delta|Compute raw = (to_x - from_x).rem_euclid(world_w), then subtract world_w if raw >= world_w * 0.5.
+kata: 28-lance-duel-outcome|developer|beginner|rustc_test|main.rs|resolves_lance_duel_height_without_overflow|Resolve Lance Duel Height|Return 0 if tie_band_mm < 0 or abs diff <= tie_band_mm, 1 if player higher, else -1 using i64.
+hint: 28-lance-duel-outcome|Subtract with i64::from to avoid i32 overflow when comparing player_y_mm and foe_y_mm.
