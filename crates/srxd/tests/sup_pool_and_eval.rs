@@ -389,3 +389,162 @@ fn eval_runner_campaign_isolation_paused_cap_checkpoint_and_compare() -> TestRes
     let _ = fs::remove_dir_all(&work_dir);
     Ok(())
 }
+
+#[test]
+fn sdlc_rpc_handlers_and_prangri_telemetry_json_parity() -> TestResult {
+    use srx_proto::{
+        ProtoVersion, RpcEnvelope, SdlcCursorResetReq, SdlcEmptyReq, SdlcIssueSyncReq,
+        SdlcProviderKind, SdlcReceiptPostReq, SdlcWebhookEnvelope, SocketPlane,
+    };
+
+    let state_dir = temp_dir("sdlc-state");
+    let work_dir = temp_dir("sdlc-work");
+    fs::create_dir_all(&work_dir)?;
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        work_dir.clone(),
+    ))?;
+
+    // Verify Prangri FfiFaultRing::encode_client_telemetry_push_json payload parity (0x0DD8).
+    let prangri_json = r#"{"peer_id":"prangri-peer-1","ffi_panic_total":3,"gpu_reset_total":2,"fault_ring_tail":["leaf=1 kind=4 status=65535 gen=0 ts=1000"],"recorded_ns":1700000}"#;
+    let decoded_push: ClientTelemetryPush = serde_json::from_str(prangri_json)?;
+    rt.handle_client_telemetry_push(&decoded_push)?;
+
+    let call = |plane: SocketPlane, kind: u16, body: Vec<u8>| {
+        let env = RpcEnvelope {
+            proto_version: ProtoVersion::CURRENT,
+            kind,
+            body_bytes: body,
+            ext_bytes: Vec::new(),
+        };
+        rt.handle_rpc(plane, &env)
+    };
+
+    // Issue sync (0x0DE2) and status list (0x0DE0).
+    let cursor = rt.handle_sdlc_issue_sync(&SdlcIssueSyncReq {
+        provider: SdlcProviderKind::Linear,
+        external_id: "LIN-42".to_owned(),
+        correlation_id: "task-42".to_owned(),
+    })?;
+    assert_eq!(cursor.provider, SdlcProviderKind::Linear);
+    assert_eq!(cursor.external_id, "LIN-42");
+    assert_eq!(cursor.correlation_id, "task-42");
+
+    let list = rt.handle_sdlc_connector_status(&SdlcEmptyReq {})?;
+    assert_eq!(list.len(), 1);
+
+    // Webhook ingest (0x0DE1): valid, duplicate, loop (hop_count > 2), untrusted rank mismatch.
+    let base_hook = SdlcWebhookEnvelope {
+        provider: SdlcProviderKind::GitHub,
+        delivery_id: "deliv-1".to_owned(),
+        origin_trace_id: [0x11; 16],
+        hop_count: 1,
+        trust_rank: 0,
+        payload_sha256: [0x22; 32],
+        body_cas_blake3: [0x33; 32],
+        received_ns: 1_000,
+    };
+    let ok_ack = rt.handle_sdlc_webhook_ingest(&base_hook)?;
+    assert!(ok_ack.accepted);
+    assert_eq!(ok_ack.dlq_reason, None);
+
+    let dup_ack = rt.handle_sdlc_webhook_ingest(&base_hook)?;
+    assert!(!dup_ack.accepted);
+    assert_eq!(dup_ack.dlq_reason.as_deref(), Some("DuplicateDelivery"));
+
+    let mut loop_hook = base_hook.clone();
+    loop_hook.delivery_id = "deliv-loop".to_owned();
+    loop_hook.hop_count = 3;
+    let loop_ack = rt.handle_sdlc_webhook_ingest(&loop_hook)?;
+    assert!(!loop_ack.accepted);
+    assert_eq!(loop_ack.dlq_reason.as_deref(), Some("LoopDetected"));
+
+    let mut rank_hook = base_hook;
+    rank_hook.delivery_id = "deliv-rank".to_owned();
+    rank_hook.trust_rank = 3;
+    let rank_ack = rt.handle_sdlc_webhook_ingest(&rank_hook)?;
+    assert!(!rank_ack.accepted);
+    assert_eq!(
+        rank_ack.dlq_reason.as_deref(),
+        Some("UntrustedRankMismatch")
+    );
+
+    // Receipt post (0x0DE3) updates matching cursor and rejects hop_count > 2.
+    let post_ack = rt.handle_sdlc_receipt_post(&SdlcReceiptPostReq {
+        provider: SdlcProviderKind::Linear,
+        external_id: "LIN-42".to_owned(),
+        receipt_cas_blake3: [0x77; 32],
+        origin_trace_id: [0x88; 16],
+        hop_count: 1,
+    })?;
+    assert!(post_ack.posted);
+    assert_eq!(
+        rt.handle_sdlc_connector_status(&SdlcEmptyReq {})?[0].last_event_sha256,
+        [0x77; 32]
+    );
+    assert!(
+        rt.handle_sdlc_receipt_post(&SdlcReceiptPostReq {
+            provider: SdlcProviderKind::Linear,
+            external_id: "LIN-42".to_owned(),
+            receipt_cas_blake3: [0x77; 32],
+            origin_trace_id: [0x88; 16],
+            hop_count: 3,
+        })
+        .is_err()
+    );
+
+    // Cursor reset (0x0DE4) clears last_event_sha256.
+    let reset = rt.handle_sdlc_cursor_reset(&SdlcCursorResetReq {
+        provider: SdlcProviderKind::Linear,
+        external_id: "LIN-42".to_owned(),
+    })?;
+    assert_eq!(reset.last_event_sha256, [0u8; 32]);
+    assert_eq!(reset.correlation_id, "task-42");
+
+    // SocketPlane::Worker is unauthorized on every CMD_SDLC_* opcode.
+    for (op, body) in [
+        (
+            rpc_kind::CMD_SDLC_CONNECTOR_STATUS,
+            serde_json::to_vec(&SdlcEmptyReq {})?,
+        ),
+        (
+            rpc_kind::CMD_SDLC_WEBHOOK_INGEST,
+            serde_json::to_vec(&rank_hook)?,
+        ),
+        (
+            rpc_kind::CMD_SDLC_ISSUE_SYNC,
+            serde_json::to_vec(&SdlcIssueSyncReq {
+                provider: SdlcProviderKind::Jira,
+                external_id: "JIRA-1".to_owned(),
+                correlation_id: "task-1".to_owned(),
+            })?,
+        ),
+        (
+            rpc_kind::CMD_SDLC_RECEIPT_POST,
+            serde_json::to_vec(&SdlcReceiptPostReq {
+                provider: SdlcProviderKind::Jira,
+                external_id: "JIRA-1".to_owned(),
+                receipt_cas_blake3: [0x44; 32],
+                origin_trace_id: [0x55; 16],
+                hop_count: 0,
+            })?,
+        ),
+        (
+            rpc_kind::CMD_SDLC_CURSOR_RESET,
+            serde_json::to_vec(&SdlcCursorResetReq {
+                provider: SdlcProviderKind::Jira,
+                external_id: "JIRA-1".to_owned(),
+            })?,
+        ),
+    ] {
+        assert!(
+            call(SocketPlane::Worker, op, body).is_err(),
+            "expected Worker denial for op 0x{op:04X}"
+        );
+    }
+
+    drop(rt);
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_dir);
+    Ok(())
+}

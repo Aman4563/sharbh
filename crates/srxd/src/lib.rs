@@ -29,6 +29,7 @@ pub mod pty_mgr;
 pub mod review;
 pub mod roam;
 pub mod rpc_lanes;
+pub mod sdlc;
 pub mod server;
 mod shell;
 pub mod spaces;
@@ -1209,6 +1210,7 @@ pub struct DaemonRuntime {
     pub(crate) worker_pool: Mutex<sup::LazyWorkerPool>,
     pub(crate) client_telemetry: Mutex<BTreeMap<String, srx_proto::ClientTelemetryPush>>,
     pub(crate) eval_campaigns: Mutex<BTreeMap<[u8; 16], [u8; 16]>>,
+    pub(crate) sdlc_state: Mutex<sdlc::SdlcRuntimeState>,
     liveness_cache: Mutex<LivenessCache>,
 }
 
@@ -1629,6 +1631,7 @@ impl DaemonRuntime {
             worker_pool: Mutex::new(sup::LazyWorkerPool::default_v010()),
             client_telemetry: Mutex::new(BTreeMap::new()),
             eval_campaigns: Mutex::new(BTreeMap::new()),
+            sdlc_state: Mutex::new(sdlc::SdlcRuntimeState::default()),
             liveness_cache: Mutex::new(LivenessCache::default()),
         };
         cuj1::reap_worktree_leases(&runtime);
@@ -5065,6 +5068,51 @@ impl DaemonRuntime {
                 let req: srx_proto::ClientTelemetryPush = decode_json(&env.body_bytes)?;
                 self.handle_client_telemetry_push(&req)?;
                 encode_json(&serde_json::json!({ "ok": true }))
+            }
+            rpc_kind::CMD_SDLC_CONNECTOR_STATUS => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_SDLC_CONNECTOR_STATUS,
+                    ));
+                }
+                let req: srx_proto::SdlcEmptyReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_sdlc_connector_status(&req)?)
+            }
+            rpc_kind::CMD_SDLC_WEBHOOK_INGEST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_SDLC_WEBHOOK_INGEST,
+                    ));
+                }
+                let req: srx_proto::SdlcWebhookEnvelope = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_sdlc_webhook_ingest(&req)?)
+            }
+            rpc_kind::CMD_SDLC_ISSUE_SYNC => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_SDLC_ISSUE_SYNC,
+                    ));
+                }
+                let req: srx_proto::SdlcIssueSyncReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_sdlc_issue_sync(&req)?)
+            }
+            rpc_kind::CMD_SDLC_RECEIPT_POST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_SDLC_RECEIPT_POST,
+                    ));
+                }
+                let req: srx_proto::SdlcReceiptPostReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_sdlc_receipt_post(&req)?)
+            }
+            rpc_kind::CMD_SDLC_CURSOR_RESET => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_SDLC_CURSOR_RESET,
+                    ));
+                }
+                let req: srx_proto::SdlcCursorResetReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_sdlc_cursor_reset(&req)?)
             }
             rpc_kind::CMD_REPLAY_BRANCH_FORK => {
                 if plane == SocketPlane::Worker {
@@ -10725,9 +10773,10 @@ impl DaemonRuntime {
                                     || d.strip_prefix("sha256:").is_some_and(|bare| {
                                         Self::ct_eq_ascii_lower(bare, &req.target_value)
                                     })
-                                    || req.target_value.strip_prefix("sha256:").is_some_and(
-                                        |bare| Self::ct_eq_ascii_lower(d, bare),
-                                    )
+                                    || req
+                                        .target_value
+                                        .strip_prefix("sha256:")
+                                        .is_some_and(|bare| Self::ct_eq_ascii_lower(d, bare))
                             };
                             matches_digest(&r.bundle_cas_digest)
                                 || matches_digest(&r.manifest_jcs_sha256)
