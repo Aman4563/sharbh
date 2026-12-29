@@ -911,6 +911,170 @@ pub fn remove_regular_file_nofollow(path: &Path, label: &str) -> Result<(), SysE
     }
 }
 
+/// Safely removes a directory tree without following parent, root, or inner symlinks.
+///
+/// Missing paths return `Ok(())`. Symlink roots, non-directory roots, traversal paths, and
+/// trees deeper than `128` levels fail closed.
+pub fn remove_dir_all_nofollow(path: &Path, label: &str) -> Result<(), SysError> {
+    validate_clean_dir_path(path, label)?;
+    let pre = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "stat {label} `{}` failed: {e}",
+                path.display()
+            )));
+        }
+    };
+    if pre.file_type().is_symlink() || !pre.file_type().is_dir() {
+        return Err(SysError::PathTraversal(format!(
+            "refusing to remove non-directory {label}: {}",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use rustix::fs::{AtFlags, Mode, OFlags, openat, unlinkat};
+        let parent = check_parent_dir_not_symlink(path)?;
+        let leaf = path.file_name().ok_or_else(|| {
+            SysError::PathTraversal(format!("missing dir name for {label}: {}", path.display()))
+        })?;
+        let parent_fd = openat(
+            rustix::fs::CWD,
+            &parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!(
+                "open parent `{}` for {label} failed: {e}",
+                parent.display()
+            ))
+        })?;
+        let root_fd = match openat(
+            &parent_fd,
+            leaf,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(fd) => fd,
+            Err(rustix::io::Errno::NOENT) => return Ok(()),
+            Err(e) => {
+                return Err(SysError::PathTraversal(format!(
+                    "open {label} `{}` failed: {e}",
+                    path.display()
+                )));
+            }
+        };
+        remove_dir_contents_nofollow(&root_fd, 0, label)?;
+        drop(root_fd);
+        match unlinkat(&parent_fd, leaf, AtFlags::REMOVEDIR) {
+            Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
+            Err(e) => Err(SysError::Io(format!(
+                "rmdir {label} `{}` failed: {e}",
+                path.display()
+            ))),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        #[allow(clippy::disallowed_methods)]
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(SysError::Io(format!(
+                "remove {label} `{}` failed: {e}",
+                path.display()
+            ))),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn remove_dir_contents_nofollow(
+    dir_fd: &std::os::fd::OwnedFd,
+    depth: usize,
+    label: &str,
+) -> Result<(), SysError> {
+    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, statat, unlinkat};
+    use std::ffi::CString;
+    const MAX_REMOVE_DIR_DEPTH: usize = 128;
+
+    if depth > MAX_REMOVE_DIR_DEPTH {
+        return Err(SysError::PathTraversal(format!(
+            "{label} exceeded max removal depth {MAX_REMOVE_DIR_DEPTH}"
+        )));
+    }
+    let dup_fd =
+        rustix::io::dup(dir_fd).map_err(|e| SysError::Io(format!("dup {label} dir: {e}")))?;
+    let reader = Dir::read_from(dup_fd)
+        .map_err(|e| SysError::Io(format!("read {label} dir entries: {e}")))?;
+    let mut names: Vec<CString> = Vec::new();
+    for entry_res in reader {
+        let entry =
+            entry_res.map_err(|e| SysError::Io(format!("iterate {label} dir entry: {e}")))?;
+        let name = entry.file_name();
+        let bytes = name.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        names.push(name.to_owned());
+    }
+
+    for name in names {
+        let st = match statat(dir_fd, name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(st) => st,
+            Err(rustix::io::Errno::NOENT) => continue,
+            Err(e) => {
+                return Err(SysError::Io(format!(
+                    "stat {label} child `{}` failed: {e}",
+                    name.to_string_lossy()
+                )));
+            }
+        };
+        if FileType::from_raw_mode(st.st_mode) == FileType::Directory {
+            let child_fd = match openat(
+                dir_fd,
+                name.as_c_str(),
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            ) {
+                Ok(fd) => fd,
+                Err(rustix::io::Errno::NOENT) => continue,
+                Err(e) => {
+                    return Err(SysError::PathTraversal(format!(
+                        "open {label} child dir `{}` failed: {e}",
+                        name.to_string_lossy()
+                    )));
+                }
+            };
+            remove_dir_contents_nofollow(&child_fd, depth.saturating_add(1), label)?;
+            drop(child_fd);
+            match unlinkat(dir_fd, name.as_c_str(), AtFlags::REMOVEDIR) {
+                Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+                Err(e) => {
+                    return Err(SysError::Io(format!(
+                        "rmdir {label} child `{}` failed: {e}",
+                        name.to_string_lossy()
+                    )));
+                }
+            }
+        } else {
+            match unlinkat(dir_fd, name.as_c_str(), AtFlags::empty()) {
+                Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+                Err(e) => {
+                    return Err(SysError::Io(format!(
+                        "unlink {label} child `{}` failed: {e}",
+                        name.to_string_lossy()
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Validates each relative path before any write.
 /// Writes each file atomically under `root`. Earlier files stay written if a later write fails.
 pub fn write_atomic_batch_under(
@@ -1065,14 +1229,15 @@ fn enforce_single_sqlite_file_at_0600(
                 )));
             }
             if (meta.permissions().mode() & 0o7777) != 0o600 {
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                    .map_err(|e| {
+                rustix::fs::fchmod(&file, rustix::fs::Mode::from_bits_truncate(0o600)).map_err(
+                    |e| {
                         SysError::Io(format!(
                             "chmod 0600 `{}/{}`: {e}",
                             parent.display(),
                             target_name.to_string_lossy()
                         ))
-                    })?;
+                    },
+                )?;
             }
         }
         Err(rustix::io::Errno::NOENT) => {}
@@ -1383,5 +1548,56 @@ mod fs_atomic_tests {
             );
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remove_dir_all_nofollow_removes_nested_tree_without_following_inner_symlink() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("srx-sys-rmdir-tree-{}-{nanos}", std::process::id()));
+        let target = base.join("tree");
+        let nested = target.join("a").join("b");
+        let outside = base.join("outside-keep.txt");
+        fs::create_dir_all(&nested).unwrap_or_else(|e| panic!("mkdir nested: {e}"));
+        fs::write(nested.join("inner.txt"), b"data").unwrap_or_else(|e| panic!("write inner: {e}"));
+        fs::write(&outside, b"sentinel").unwrap_or_else(|e| panic!("write outside: {e}"));
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, target.join("link-to-outside"))
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+
+        super::remove_dir_all_nofollow(&target, "test-tree")
+            .unwrap_or_else(|e| panic!("remove_dir_all_nofollow failed: {e}"));
+        assert!(!target.exists());
+        assert_eq!(fs::read(&outside).ok(), Some(b"sentinel".to_vec()));
+        assert!(super::remove_dir_all_nofollow(&target, "test-tree").is_ok());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_dir_all_nofollow_rejects_symlink_root_without_touching_target() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "srx-sys-rmdir-symroot-{}-{nanos}",
+            std::process::id()
+        ));
+        let real_dir = base.join("real");
+        let keep_file = real_dir.join("keep.txt");
+        let link = base.join("link");
+        fs::create_dir_all(&real_dir).unwrap_or_else(|e| panic!("mkdir real: {e}"));
+        fs::write(&keep_file, b"keep").unwrap_or_else(|e| panic!("write keep: {e}"));
+        std::os::unix::fs::symlink(&real_dir, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+
+        let err = super::remove_dir_all_nofollow(&link, "test-symroot");
+        assert!(matches!(err, Err(crate::SysError::PathTraversal(_))));
+        assert!(real_dir.exists());
+        assert_eq!(fs::read(&keep_file).ok(), Some(b"keep".to_vec()));
+        let _ = fs::remove_dir_all(&base);
     }
 }

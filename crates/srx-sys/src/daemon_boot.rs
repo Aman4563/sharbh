@@ -145,9 +145,35 @@ pub fn reap_stale_socket_if_refused(sock_path: &Path) -> Result<bool, SysError> 
                         sock_path.display()
                     )));
                 }
-                match fs::remove_file(sock_path) {
+                let parent = sock_path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."));
+                let resolved_parent = crate::fs::resolve_parent_dir(parent)?;
+                let leaf = sock_path.file_name().ok_or_else(|| {
+                    SysError::PathTraversal(format!(
+                        "missing socket name for {}",
+                        sock_path.display()
+                    ))
+                })?;
+                let parent_fd = rustix::fs::openat(
+                    rustix::fs::CWD,
+                    &resolved_parent,
+                    rustix::fs::OFlags::RDONLY
+                        | rustix::fs::OFlags::DIRECTORY
+                        | rustix::fs::OFlags::NOFOLLOW
+                        | rustix::fs::OFlags::CLOEXEC,
+                    rustix::fs::Mode::empty(),
+                )
+                .map_err(|re| {
+                    SysError::Io(format!(
+                        "open socket parent {}: {re}",
+                        resolved_parent.display()
+                    ))
+                })?;
+                match rustix::fs::unlinkat(&parent_fd, leaf, rustix::fs::AtFlags::empty()) {
                     Ok(()) => Ok(true),
-                    Err(re) if re.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                    Err(rustix::io::Errno::NOENT) => Ok(false),
                     Err(re) => Err(SysError::Io(format!(
                         "remove stale socket {}: {re}",
                         sock_path.display()
@@ -373,8 +399,7 @@ impl RotatingPrivateLog {
         }
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+            let _ = rustix::fs::fchmod(&file, rustix::fs::Mode::from_bits_truncate(0o600));
         }
         writeln!(file, "{cleaned}")
             .map_err(|e| SysError::Io(format!("write log {}: {e}", self.path.display())))?;
@@ -414,7 +439,14 @@ impl RotatingPrivateLog {
                     dst.display()
                 )));
             }
-            let _ = fs::rename(&src, &dst);
+            #[cfg(unix)]
+            {
+                let _ = rustix::fs::renameat(rustix::fs::CWD, &src, rustix::fs::CWD, &dst);
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = fs::rename(&src, &dst);
+            }
         }
         let first = rotated_path(&self.path, 1);
         if let Ok(dm) = fs::symlink_metadata(&first)
@@ -425,6 +457,10 @@ impl RotatingPrivateLog {
                 first.display()
             )));
         }
+        #[cfg(unix)]
+        rustix::fs::renameat(rustix::fs::CWD, &self.path, rustix::fs::CWD, &first)
+            .map_err(|e| SysError::Io(format!("rotate log {}: {e}", self.path.display())))?;
+        #[cfg(not(unix))]
         fs::rename(&self.path, &first)
             .map_err(|e| SysError::Io(format!("rotate log {}: {e}", self.path.display())))?;
         Ok(())
