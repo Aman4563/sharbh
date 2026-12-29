@@ -116,7 +116,7 @@ fn app_control_enforces_mode_trust_rank_skill_approval_scrubbing_and_receipts() 
             .and_then(|v| v.get("tools"))
             .and_then(|t| t.as_array())
             .map(Vec::len),
-        Some(10)
+        Some(16)
     );
     let sess_list = server.handle_jsonrpc(
         &JsonRpcRequest::new(
@@ -304,7 +304,7 @@ fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
     assert!(resps[1]["result"].is_object());
     assert_eq!(
         resps[2]["result"]["tools"].as_array().map(Vec::len),
-        Some(10)
+        Some(16)
     );
     assert_eq!(resps[3]["result"]["isError"].as_bool(), Some(false));
     assert!(resps[4]["error"].is_object());
@@ -337,7 +337,7 @@ fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
     assert_eq!(airgap_resps.len(), 2);
     assert_eq!(
         airgap_resps[0]["result"]["tools"].as_array().map(Vec::len),
-        Some(10)
+        Some(16)
     );
     assert!(
         airgap_resps[1]["error"]["message"]
@@ -807,4 +807,214 @@ fn cli_app_control_rejects_flag_injection_traversal_and_bidi_paths() {
             "stderr leaked raw value: {stderr}"
         );
     }
+}
+
+#[test]
+fn thread_handoff_and_checkpoint_tools_enforce_policy_scrubbing_and_shared_checkout_guard()
+-> Result<(), McpError> {
+    let server = AppControlServer::new(PermitAllPolicy, InMemoryAppControlBackend::new());
+    let plan = call_ctx(AgentMode::Plan, TrustRank::OperatorSigned, false, false);
+    let build = call_ctx(AgentMode::Build, TrustRank::OperatorSigned, false, false);
+    let approved = call_ctx(AgentMode::Build, TrustRank::OperatorSigned, false, true);
+
+    // tools/list exposes all 6 new tools.
+    let list_resp =
+        server.handle_jsonrpc(&JsonRpcRequest::new(1, McpMethod::ToolsList, json!({})), &plan);
+    let tool_names: Vec<&str> = list_resp
+        .result
+        .as_ref()
+        .and_then(|r| r["tools"].as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|t| t["name"].as_str())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    for required in [
+        "srx.thread.list",
+        "srx.thread.create",
+        "srx.thread.handoff",
+        "srx.checkpoint.list",
+        "srx.checkpoint.create",
+        "srx.checkpoint.revert",
+    ] {
+        assert!(
+            tool_names.contains(&required),
+            "tools/list missing {required}: {tool_names:?}"
+        );
+    }
+
+    // Plan mode allows read-only list tools and denies all mutating thread/checkpoint tools.
+    assert!(server.call_tool("srx.thread.list", &json!({}), &plan).is_ok());
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.create",
+            &json!({"title": "main", "provider": "claude", "model": "sonnet-4"}),
+            &plan
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.handoff",
+            &json!({"source_thread_id": "thr-1", "target_provider": "codex", "target_model": "gpt-5"}),
+            &plan
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        server.call_tool(
+            "srx.checkpoint.create",
+            &json!({"thread_id": "thr-1", "turn_index": 1}),
+            &plan
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        server.call_tool(
+            "srx.checkpoint.revert",
+            &json!({"thread_id": "thr-1", "checkpoint_id": "cp-1", "revert_files": true}),
+            &plan
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+
+    // Build mode without human_approved allows thread create + checkpoint create,
+    // and denies destructive checkpoint revert.
+    let thr = server.call_tool(
+        "srx.thread.create",
+        &json!({"title": "parity-main", "provider": "claude", "model": "sonnet-4"}),
+        &build,
+    )?;
+    let thr_id = thr["thread_id"].as_str().unwrap_or_default().to_owned();
+    assert!(!thr_id.is_empty());
+    assert!(
+        server
+            .call_tool("srx.checkpoint.list", &json!({"thread_id": thr_id}), &plan)
+            .is_ok()
+    );
+
+    let cp = server.call_tool(
+        "srx.checkpoint.create",
+        &json!({"thread_id": thr_id, "turn_index": 1, "label": "turn-1"}),
+        &build,
+    )?;
+    let cp_id = cp["checkpoint_id"].as_str().unwrap_or_default().to_owned();
+    let tree_oid = cp["tree_oid"].as_str().unwrap_or_default().to_owned();
+    assert!(!cp_id.is_empty());
+    assert_eq!(tree_oid.len(), 40);
+
+    assert!(matches!(
+        server.call_tool(
+            "srx.checkpoint.revert",
+            &json!({"thread_id": thr_id, "checkpoint_id": cp_id, "revert_files": true}),
+            &build
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+
+    // Approved build mode permits checkpoint revert when sole owner of checkout.
+    let rev_ok = server.call_tool(
+        "srx.checkpoint.revert",
+        &json!({
+            "thread_id": thr_id,
+            "checkpoint_id": cp_id,
+            "revert_files": true,
+            "expected_tree_oid": tree_oid
+        }),
+        &approved,
+    )?;
+    assert_eq!(rev_ok["reverted_files"].as_bool(), Some(true));
+
+    // Input hardening: invalid provider, malformed OID, and traversal thread_id fail closed.
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.create",
+            &json!({"title": "bad", "provider": "unknown", "model": "m"}),
+            &build
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+    assert!(matches!(
+        server.call_tool(
+            "srx.checkpoint.revert",
+            &json!({
+                "thread_id": thr_id,
+                "checkpoint_id": cp_id,
+                "revert_files": true,
+                "expected_tree_oid": "not-a-hex-oid"
+            }),
+            &approved
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+    assert!(matches!(
+        server.call_tool("srx.checkpoint.list", &json!({"thread_id": "../evil"}), &plan),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    // Shared-checkout handoff scrubs secrets and blocks revert_files=true on the shared checkout.
+    let handoff_shared = server.call_tool(
+        "srx.thread.handoff",
+        &json!({
+            "source_thread_id": thr_id,
+            "target_provider": "codex",
+            "target_model": "gpt-5",
+            "summary": "handoff token=sk-proj-1234567890abcdefghijklmnop",
+            "create_worktree": false
+        }),
+        &build,
+    )?;
+    let scrubbed = handoff_shared["scrubbed_summary"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(!scrubbed.contains("sk-proj-"));
+    assert!(matches!(
+        server.call_tool(
+            "srx.checkpoint.revert",
+            &json!({"thread_id": thr_id, "checkpoint_id": cp_id, "revert_files": true}),
+            &approved
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    // Metadata-only revert (revert_files=false) remains allowed.
+    let rev_meta = server.call_tool(
+        "srx.checkpoint.revert",
+        &json!({"thread_id": thr_id, "checkpoint_id": cp_id, "revert_files": false}),
+        &approved,
+    )?;
+    assert_eq!(rev_meta["reverted_files"].as_bool(), Some(false));
+
+    // Isolated handoff (create_worktree=true) can revert files in its own worktree cleanly.
+    let handoff_iso = server.call_tool(
+        "srx.thread.handoff",
+        &json!({
+            "source_thread_id": thr_id,
+            "target_provider": "opencode",
+            "target_model": "local-default",
+            "create_worktree": true
+        }),
+        &build,
+    )?;
+    let iso_thr_id = handoff_iso["target_thread"]["thread_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let iso_cp = server.call_tool(
+        "srx.checkpoint.create",
+        &json!({"thread_id": iso_thr_id, "turn_index": 1}),
+        &build,
+    )?;
+    let iso_cp_id = iso_cp["checkpoint_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let iso_rev = server.call_tool(
+        "srx.checkpoint.revert",
+        &json!({"thread_id": iso_thr_id, "checkpoint_id": iso_cp_id, "revert_files": true}),
+        &approved,
+    )?;
+    assert_eq!(iso_rev["reverted_files"].as_bool(), Some(true));
+
+    Ok(())
 }

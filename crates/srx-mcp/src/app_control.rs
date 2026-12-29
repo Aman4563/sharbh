@@ -124,6 +124,42 @@ const APP_CONTROL_TOOLS: &[ToolSpec] = &[
         schema_json: r#"{"type":"object","properties":{},"additionalProperties":false}"#,
         action_risk: ActionRisk::ReadOnly,
     },
+    ToolSpec {
+        name: "srx.thread.list",
+        summary: "List Thread Hub threads.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"properties":{}}"#,
+        action_risk: ActionRisk::ReadOnly,
+    },
+    ToolSpec {
+        name: "srx.thread.create",
+        summary: "Create one Thread Hub thread.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["title","provider","model"],"properties":{"title":{"type":"string"},"provider":{"type":"string"},"model":{"type":"string"},"worktree_id":{"type":"string"},"branch":{"type":"string"}}}"#,
+        action_risk: ActionRisk::LocalStateWrite,
+    },
+    ToolSpec {
+        name: "srx.thread.handoff",
+        summary: "Hand off one thread to another provider and model with secret scrubbing.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["source_thread_id","target_provider","target_model"],"properties":{"source_thread_id":{"type":"string"},"target_provider":{"type":"string"},"target_model":{"type":"string"},"summary":{"type":"string"},"create_worktree":{"type":"boolean"}}}"#,
+        action_risk: ActionRisk::LocalStateWrite,
+    },
+    ToolSpec {
+        name: "srx.checkpoint.list",
+        summary: "List turn checkpoints for a thread.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id"],"properties":{"thread_id":{"type":"string"}}}"#,
+        action_risk: ActionRisk::ReadOnly,
+    },
+    ToolSpec {
+        name: "srx.checkpoint.create",
+        summary: "Save one Git tree checkpoint for a thread turn.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id","turn_index"],"properties":{"thread_id":{"type":"string"},"turn_index":{"type":"integer","minimum":0},"label":{"type":"string"}}}"#,
+        action_risk: ActionRisk::LocalStateWrite,
+    },
+    ToolSpec {
+        name: "srx.checkpoint.revert",
+        summary: "Revert a thread to a checkpoint with shared-checkout protection.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id","checkpoint_id"],"properties":{"thread_id":{"type":"string"},"checkpoint_id":{"type":"string"},"revert_files":{"type":"boolean"},"expected_tree_oid":{"type":"string"}}}"#,
+        action_risk: ActionRisk::DestructiveOrPrivilege,
+    },
 ];
 
 /// Returns `true` when `key` is malformed or protected by `SafetyCapsuleLock` rules.
@@ -277,6 +313,58 @@ fn validate_digest_hex(value: &str) -> Result<(), McpError> {
     Ok(())
 }
 
+fn validate_thread_provider(field: &str, value: &str) -> Result<String, McpError> {
+    validate_text(field, value, MAX_APP_CONTROL_LABEL_BYTES)?;
+    let lower = value.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "claude" | "codex" | "cursor" | "grok" | "opencode" | "antigravity" | "acp" | "local" => {
+            Ok(lower)
+        }
+        _ => Err(McpError::FrameInvalid {
+            reason: format!(
+                "{field} must be one of claude, codex, cursor, grok, opencode, antigravity, acp, local"
+            ),
+        }),
+    }
+}
+
+fn validate_git_oid(field: &str, value: &str) -> Result<(), McpError> {
+    let valid_len = value.len() == 40 || value.len() == 64;
+    if !valid_len
+        || !value.bytes().all(|b| b.is_ascii_hexdigit())
+        || value.bytes().all(|b| b == b'0')
+    {
+        return Err(McpError::FrameInvalid {
+            reason: format!("{field} must be 40 or 64 non-zero ASCII hex characters"),
+        });
+    }
+    Ok(())
+}
+
+fn check_shared_checkout_conflict(
+    threads: &[AppControlThreadInfo],
+    target_thread_id: &str,
+) -> Result<(), McpError> {
+    let Some(target) = threads.iter().find(|t| t.thread_id == target_thread_id) else {
+        return Err(McpError::FrameInvalid {
+            reason: format!("thread not found: {target_thread_id}"),
+        });
+    };
+    if let Some(other) = threads.iter().find(|other| {
+        other.thread_id != target_thread_id
+            && other.status.eq_ignore_ascii_case("active")
+            && other.worktree_id == target.worktree_id
+    }) {
+        return Err(McpError::PolicyDenied {
+            reason: format!(
+                "checkpoint file revert blocked: active peer thread '{}' shares checkout; isolate in a worktree or archive peer thread first",
+                other.thread_id
+            ),
+        });
+    }
+    Ok(())
+}
+
 fn hex_digest_bytes(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -343,6 +431,51 @@ pub struct AppControlSettingEntry {
     pub value: Option<String>,
 }
 
+/// Summary of one Thread Hub thread returned by `srx.thread.*`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppControlThreadInfo {
+    pub thread_id: String,
+    pub title: String,
+    pub provider: String,
+    pub model: String,
+    pub worktree_id: Option<String>,
+    pub status: String,
+    pub turn_count: u32,
+}
+
+/// Result returned by `srx.thread.handoff`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppControlThreadHandoffResult {
+    pub source_thread_id: String,
+    pub target_thread: AppControlThreadInfo,
+    pub scrubbed_summary: String,
+}
+
+/// Summary of one saved turn checkpoint returned by `srx.checkpoint.*`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppControlCheckpointInfo {
+    pub checkpoint_id: String,
+    pub thread_id: String,
+    pub turn_index: u32,
+    pub label: String,
+    pub tree_oid: String,
+    pub diff_summary: String,
+    pub reverted: bool,
+}
+
+/// Result returned by `srx.checkpoint.revert`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppControlCheckpointRevertResult {
+    pub checkpoint_id: String,
+    pub thread_id: String,
+    pub reverted_files: bool,
+    pub restored_tree_oid: String,
+}
+
 /// Caller security context evaluated before every app-control tool call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppControlCallContext {
@@ -402,6 +535,67 @@ pub trait AppControlBackend: Send + Sync {
     fn protocol_surface(&self) -> Result<srx_proto::ProtocolSurfaceState, McpError> {
         Ok(srx_proto::ProtocolSurfaceState::default())
     }
+    fn list_threads(&self) -> Result<Vec<AppControlThreadInfo>, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.thread.list".to_owned(),
+        })
+    }
+    fn create_thread(
+        &self,
+        _title: &str,
+        _provider: &str,
+        _model: &str,
+        _worktree_id: Option<&str>,
+        _branch: Option<&str>,
+    ) -> Result<AppControlThreadInfo, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.thread.create".to_owned(),
+        })
+    }
+    fn handoff_thread(
+        &self,
+        _source_thread_id: &str,
+        _target_provider: &str,
+        _target_model: &str,
+        _summary: Option<&str>,
+        _create_worktree: bool,
+    ) -> Result<AppControlThreadHandoffResult, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.thread.handoff".to_owned(),
+        })
+    }
+    fn list_checkpoints(&self, _thread_id: &str) -> Result<Vec<AppControlCheckpointInfo>, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.checkpoint.list".to_owned(),
+        })
+    }
+    fn create_checkpoint(
+        &self,
+        _thread_id: &str,
+        _turn_index: u32,
+        _label: Option<&str>,
+    ) -> Result<AppControlCheckpointInfo, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.checkpoint.create".to_owned(),
+        })
+    }
+    fn revert_checkpoint(
+        &self,
+        _thread_id: &str,
+        _checkpoint_id: &str,
+        _revert_files: bool,
+        _expected_tree_oid: Option<&str>,
+    ) -> Result<AppControlCheckpointRevertResult, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.checkpoint.revert".to_owned(),
+        })
+    }
 }
 
 #[derive(Default)]
@@ -413,6 +607,8 @@ struct InMemoryBackendState {
     schedules: Vec<AppControlScheduleInfo>,
     skills: Vec<AppControlSkillInstallResult>,
     settings: BTreeMap<String, String>,
+    threads: Vec<AppControlThreadInfo>,
+    checkpoints: Vec<AppControlCheckpointInfo>,
     protocol_surface: srx_proto::ProtocolSurfaceState,
 }
 
@@ -593,6 +789,172 @@ impl AppControlBackend for InMemoryAppControlBackend {
         Ok(srx_proto::ProtocolSurfaceState::sanitized_from(
             self.lock_state()?.protocol_surface.clone(),
         ))
+    }
+
+    fn list_threads(&self) -> Result<Vec<AppControlThreadInfo>, McpError> {
+        Ok(self.lock_state()?.threads.clone())
+    }
+
+    fn create_thread(
+        &self,
+        title: &str,
+        provider: &str,
+        model: &str,
+        worktree_id: Option<&str>,
+        _branch: Option<&str>,
+    ) -> Result<AppControlThreadInfo, McpError> {
+        let mut st = self.lock_state()?;
+        Self::check_cap(st.threads.len(), "threads")?;
+        let item = AppControlThreadInfo {
+            thread_id: Self::next_id(&mut st, "thr"),
+            title: scrub_text(title),
+            provider: provider.to_owned(),
+            model: scrub_text(model),
+            worktree_id: worktree_id.map(str::to_owned),
+            status: "active".to_owned(),
+            turn_count: 0,
+        };
+        st.threads.push(item.clone());
+        Ok(item)
+    }
+
+    fn handoff_thread(
+        &self,
+        source_thread_id: &str,
+        target_provider: &str,
+        target_model: &str,
+        summary: Option<&str>,
+        create_worktree: bool,
+    ) -> Result<AppControlThreadHandoffResult, McpError> {
+        let mut st = self.lock_state()?;
+        let Some(source) = st
+            .threads
+            .iter()
+            .find(|t| t.thread_id == source_thread_id)
+            .cloned()
+        else {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {source_thread_id}"),
+            });
+        };
+        Self::check_cap(st.threads.len(), "threads")?;
+        let id = Self::next_id(&mut st, "thr");
+        let worktree_id = if create_worktree {
+            Some(format!("wt-handoff-{}", st.next_id))
+        } else {
+            source.worktree_id
+        };
+        let target_thread = AppControlThreadInfo {
+            thread_id: id,
+            title: format!("{} ({target_provider})", source.title),
+            provider: target_provider.to_owned(),
+            model: scrub_text(target_model),
+            worktree_id,
+            status: "active".to_owned(),
+            turn_count: 0,
+        };
+        let scrubbed_summary = summary.map(scrub_text).unwrap_or_default();
+        st.threads.push(target_thread.clone());
+        Ok(AppControlThreadHandoffResult {
+            source_thread_id: source.thread_id,
+            target_thread,
+            scrubbed_summary,
+        })
+    }
+
+    fn list_checkpoints(&self, thread_id: &str) -> Result<Vec<AppControlCheckpointInfo>, McpError> {
+        let st = self.lock_state()?;
+        if !st.threads.iter().any(|t| t.thread_id == thread_id) {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {thread_id}"),
+            });
+        }
+        Ok(st
+            .checkpoints
+            .iter()
+            .filter(|c| c.thread_id == thread_id)
+            .cloned()
+            .collect())
+    }
+
+    fn create_checkpoint(
+        &self,
+        thread_id: &str,
+        turn_index: u32,
+        label: Option<&str>,
+    ) -> Result<AppControlCheckpointInfo, McpError> {
+        let mut st = self.lock_state()?;
+        let Some(t_idx) = st.threads.iter().position(|t| t.thread_id == thread_id) else {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {thread_id}"),
+            });
+        };
+        Self::check_cap(st.checkpoints.len(), "checkpoints")?;
+        let checkpoint_id = Self::next_id(&mut st, "cp");
+        let label_clean = label.map(scrub_text).unwrap_or_else(|| "turn checkpoint".to_owned());
+        let seed = format!("{thread_id}:{turn_index}:{label_clean}:{checkpoint_id}");
+        let digest = hex_digest_bytes(seed.as_bytes());
+        let tree_oid = hex_encode(&digest[..20]);
+        let item = AppControlCheckpointInfo {
+            checkpoint_id,
+            thread_id: thread_id.to_owned(),
+            turn_index,
+            label: label_clean,
+            tree_oid,
+            diff_summary: "in-memory checkpoint".to_owned(),
+            reverted: false,
+        };
+        st.threads[t_idx].turn_count = st.threads[t_idx].turn_count.max(turn_index);
+        st.checkpoints.push(item.clone());
+        Ok(item)
+    }
+
+    fn revert_checkpoint(
+        &self,
+        thread_id: &str,
+        checkpoint_id: &str,
+        revert_files: bool,
+        expected_tree_oid: Option<&str>,
+    ) -> Result<AppControlCheckpointRevertResult, McpError> {
+        let mut st = self.lock_state()?;
+        if !st.threads.iter().any(|t| t.thread_id == thread_id) {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {thread_id}"),
+            });
+        }
+        let Some(cp_idx) = st
+            .checkpoints
+            .iter()
+            .position(|c| c.checkpoint_id == checkpoint_id && c.thread_id == thread_id)
+        else {
+            return Err(McpError::FrameInvalid {
+                reason: format!("checkpoint not found: {checkpoint_id}"),
+            });
+        };
+        if revert_files {
+            check_shared_checkout_conflict(&st.threads, thread_id)?;
+            if let Some(expected) = expected_tree_oid {
+                let latest = st
+                    .checkpoints
+                    .iter()
+                    .rev()
+                    .find(|c| c.thread_id == thread_id)
+                    .map(|c| c.tree_oid.as_str());
+                if latest != Some(expected) {
+                    return Err(McpError::FrameInvalid {
+                        reason: "checkpoint revert conflict: expected_tree_oid mismatch".to_owned(),
+                    });
+                }
+            }
+        }
+        let restored_tree_oid = st.checkpoints[cp_idx].tree_oid.clone();
+        st.checkpoints[cp_idx].reverted = true;
+        Ok(AppControlCheckpointRevertResult {
+            checkpoint_id: checkpoint_id.to_owned(),
+            thread_id: thread_id.to_owned(),
+            reverted_files: revert_files,
+            restored_tree_oid,
+        })
     }
 }
 
@@ -959,6 +1321,162 @@ impl AppControlBackend for DaemonAppControlBackend {
             self.rpc_call(srx_proto::CMD_PROTOCOL_SURFACE_GET, &())?;
         Ok(srx_proto::ProtocolSurfaceState::sanitized_from(resp.state))
     }
+
+    fn list_threads(&self) -> Result<Vec<AppControlThreadInfo>, McpError> {
+        let records: Vec<srx_proto::ThreadRecord> =
+            self.rpc_call(srx_proto::CMD_THREAD_LIST, &())?;
+        Ok(records
+            .into_iter()
+            .take(MAX_APP_CONTROL_LIST_ITEMS)
+            .map(|r| AppControlThreadInfo {
+                thread_id: r.id,
+                title: scrub_text(&r.title),
+                provider: r.provider,
+                model: scrub_text(&r.model),
+                worktree_id: r.worktree_id,
+                status: r.status.as_str().to_owned(),
+                turn_count: r.turn_count,
+            })
+            .collect())
+    }
+
+    fn create_thread(
+        &self,
+        title: &str,
+        provider: &str,
+        model: &str,
+        worktree_id: Option<&str>,
+        branch: Option<&str>,
+    ) -> Result<AppControlThreadInfo, McpError> {
+        let env_mode = if worktree_id.is_some() || branch.is_some() {
+            srx_proto::ThreadEnvMode::Worktree
+        } else {
+            srx_proto::ThreadEnvMode::Local
+        };
+        let req = srx_proto::ThreadCreateReq {
+            title: title.to_owned(),
+            provider: provider.to_owned(),
+            model: model.to_owned(),
+            env_mode,
+            worktree_id: worktree_id.map(str::to_owned),
+            branch: branch.map(str::to_owned),
+        };
+        let r: srx_proto::ThreadRecord = self.rpc_call(srx_proto::CMD_THREAD_CREATE, &req)?;
+        Ok(AppControlThreadInfo {
+            thread_id: r.id,
+            title: scrub_text(&r.title),
+            provider: r.provider,
+            model: scrub_text(&r.model),
+            worktree_id: r.worktree_id,
+            status: r.status.as_str().to_owned(),
+            turn_count: r.turn_count,
+        })
+    }
+
+    fn handoff_thread(
+        &self,
+        source_thread_id: &str,
+        target_provider: &str,
+        target_model: &str,
+        summary: Option<&str>,
+        create_worktree: bool,
+    ) -> Result<AppControlThreadHandoffResult, McpError> {
+        let req = srx_proto::ThreadHandoffReq {
+            source_thread_id: source_thread_id.to_owned(),
+            target_provider: target_provider.to_owned(),
+            target_model: target_model.to_owned(),
+            summary: summary.map(scrub_text),
+            create_worktree,
+        };
+        let resp: srx_proto::ThreadHandoffResp =
+            self.rpc_call(srx_proto::CMD_THREAD_HANDOFF, &req)?;
+        let r = resp.target_thread;
+        Ok(AppControlThreadHandoffResult {
+            source_thread_id: resp.source_thread_id,
+            target_thread: AppControlThreadInfo {
+                thread_id: r.id,
+                title: scrub_text(&r.title),
+                provider: r.provider,
+                model: scrub_text(&r.model),
+                worktree_id: r.worktree_id,
+                status: r.status.as_str().to_owned(),
+                turn_count: r.turn_count,
+            },
+            scrubbed_summary: scrub_text(&resp.scrubbed_summary),
+        })
+    }
+
+    fn list_checkpoints(&self, thread_id: &str) -> Result<Vec<AppControlCheckpointInfo>, McpError> {
+        let req = srx_proto::ThreadCheckpointListReq {
+            thread_id: thread_id.to_owned(),
+        };
+        let records: Vec<srx_proto::ThreadCheckpointRecord> =
+            self.rpc_call(srx_proto::CMD_THREAD_CHECKPOINT_LIST, &req)?;
+        Ok(records
+            .into_iter()
+            .take(MAX_APP_CONTROL_LIST_ITEMS)
+            .map(|c| AppControlCheckpointInfo {
+                checkpoint_id: c.id,
+                thread_id: c.thread_id,
+                turn_index: c.turn_index,
+                label: scrub_text(&c.label),
+                tree_oid: c.tree_oid,
+                diff_summary: scrub_text(&c.diff_summary),
+                reverted: c.reverted,
+            })
+            .collect())
+    }
+
+    fn create_checkpoint(
+        &self,
+        thread_id: &str,
+        turn_index: u32,
+        label: Option<&str>,
+    ) -> Result<AppControlCheckpointInfo, McpError> {
+        let req = srx_proto::ThreadCheckpointCreateReq {
+            thread_id: thread_id.to_owned(),
+            turn_index,
+            label: label.map(str::to_owned),
+        };
+        let c: srx_proto::ThreadCheckpointRecord =
+            self.rpc_call(srx_proto::CMD_THREAD_CHECKPOINT_CREATE, &req)?;
+        Ok(AppControlCheckpointInfo {
+            checkpoint_id: c.id,
+            thread_id: c.thread_id,
+            turn_index: c.turn_index,
+            label: scrub_text(&c.label),
+            tree_oid: c.tree_oid,
+            diff_summary: scrub_text(&c.diff_summary),
+            reverted: c.reverted,
+        })
+    }
+
+    fn revert_checkpoint(
+        &self,
+        thread_id: &str,
+        checkpoint_id: &str,
+        revert_files: bool,
+        expected_tree_oid: Option<&str>,
+    ) -> Result<AppControlCheckpointRevertResult, McpError> {
+        if revert_files {
+            let threads = self.list_threads()?;
+            check_shared_checkout_conflict(&threads, thread_id)?;
+        }
+        let req = srx_proto::ThreadCheckpointRevertReq {
+            thread_id: thread_id.to_owned(),
+            checkpoint_id: checkpoint_id.to_owned(),
+            revert_files,
+            expected_tree_oid: expected_tree_oid.map(str::to_owned),
+        };
+        let resp: srx_proto::ThreadCheckpointRevertResp =
+            self.rpc_call(srx_proto::CMD_THREAD_CHECKPOINT_REVERT, &req)?;
+        Ok(AppControlCheckpointRevertResult {
+            checkpoint_id: resp.checkpoint_id,
+            thread_id: resp.thread_id,
+            reverted_files: resp.reverted_files,
+            restored_tree_oid: resp.restored_tree_oid,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -1011,6 +1529,56 @@ struct GetSettingArgs {
 struct SetSettingArgs {
     key: String,
     value: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateThreadArgs {
+    title: String,
+    provider: String,
+    model: String,
+    #[serde(default)]
+    worktree_id: Option<String>,
+    #[serde(default)]
+    branch: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HandoffThreadArgs {
+    source_thread_id: String,
+    target_provider: String,
+    target_model: String,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    create_worktree: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListCheckpointsArgs {
+    thread_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateCheckpointArgs {
+    thread_id: String,
+    turn_index: u32,
+    #[serde(default)]
+    label: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RevertCheckpointArgs {
+    thread_id: String,
+    checkpoint_id: String,
+    #[serde(default)]
+    revert_files: bool,
+    #[serde(default)]
+    expected_tree_oid: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1323,6 +1891,81 @@ where
                     self.backend.protocol_surface()?,
                 );
                 to_value(&state)
+            }
+            "srx.thread.list" => {
+                let _: EmptyArgs = parse_args(args)?;
+                to_value(&self.backend.list_threads()?)
+            }
+            "srx.thread.create" => {
+                let parsed: CreateThreadArgs = parse_args(args)?;
+                validate_text("title", &parsed.title, MAX_APP_CONTROL_LABEL_BYTES)?;
+                let provider = validate_thread_provider("provider", &parsed.provider)?;
+                validate_text("model", &parsed.model, MAX_APP_CONTROL_LABEL_BYTES)?;
+                if let Some(ref wt) = parsed.worktree_id {
+                    validate_identifier("worktree_id", wt)?;
+                }
+                if let Some(ref branch) = parsed.branch {
+                    validate_git_ref("branch", branch)?;
+                }
+                to_value(&self.backend.create_thread(
+                    &parsed.title,
+                    &provider,
+                    &parsed.model,
+                    parsed.worktree_id.as_deref(),
+                    parsed.branch.as_deref(),
+                )?)
+            }
+            "srx.thread.handoff" => {
+                let parsed: HandoffThreadArgs = parse_args(args)?;
+                validate_identifier("source_thread_id", &parsed.source_thread_id)?;
+                let target_provider =
+                    validate_thread_provider("target_provider", &parsed.target_provider)?;
+                validate_text(
+                    "target_model",
+                    &parsed.target_model,
+                    MAX_APP_CONTROL_LABEL_BYTES,
+                )?;
+                if let Some(ref summary) = parsed.summary {
+                    validate_text("summary", summary, MAX_APP_CONTROL_VALUE_BYTES)?;
+                }
+                to_value(&self.backend.handoff_thread(
+                    &parsed.source_thread_id,
+                    &target_provider,
+                    &parsed.target_model,
+                    parsed.summary.as_deref(),
+                    parsed.create_worktree,
+                )?)
+            }
+            "srx.checkpoint.list" => {
+                let parsed: ListCheckpointsArgs = parse_args(args)?;
+                validate_identifier("thread_id", &parsed.thread_id)?;
+                to_value(&self.backend.list_checkpoints(&parsed.thread_id)?)
+            }
+            "srx.checkpoint.create" => {
+                let parsed: CreateCheckpointArgs = parse_args(args)?;
+                validate_identifier("thread_id", &parsed.thread_id)?;
+                if let Some(ref label) = parsed.label {
+                    validate_text("label", label, MAX_APP_CONTROL_LABEL_BYTES)?;
+                }
+                to_value(&self.backend.create_checkpoint(
+                    &parsed.thread_id,
+                    parsed.turn_index,
+                    parsed.label.as_deref(),
+                )?)
+            }
+            "srx.checkpoint.revert" => {
+                let parsed: RevertCheckpointArgs = parse_args(args)?;
+                validate_identifier("thread_id", &parsed.thread_id)?;
+                validate_identifier("checkpoint_id", &parsed.checkpoint_id)?;
+                if let Some(ref oid) = parsed.expected_tree_oid {
+                    validate_git_oid("expected_tree_oid", oid)?;
+                }
+                to_value(&self.backend.revert_checkpoint(
+                    &parsed.thread_id,
+                    &parsed.checkpoint_id,
+                    parsed.revert_files,
+                    parsed.expected_tree_oid.as_deref(),
+                )?)
             }
             other => Err(McpError::ToolNotFound {
                 server_id: APP_CONTROL_SERVER_ID.to_owned(),
