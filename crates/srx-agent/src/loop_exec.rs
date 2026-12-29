@@ -1520,14 +1520,64 @@ fn drain_pipe_capped<R: std::io::Read>(mut reader: R, cap: usize) -> Vec<u8> {
 /// Direct-exec sandboxed [`CommandRunner`] (zero `sh -c` / `cmd.exe /c`, rejects `.bat`/`.cmd`/`.ps1`).
 pub struct OsCommandRunner;
 
+struct EphemeralTempDir(PathBuf);
+
+impl EphemeralTempDir {
+    fn create() -> Result<Self, String> {
+        let seq = EPHEMERAL_KEY_SEQ.fetch_add(1, Ordering::Relaxed);
+        let nonce = current_unix_ns();
+        let path =
+            std::env::temp_dir().join(format!("srx-cmd-{}-{seq}-{nonce}", std::process::id()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = std::fs::DirBuilder::new();
+            builder.mode(0o700);
+            builder
+                .create(&path)
+                .map_err(|e| format!("create ephemeral TMPDIR failed: {e}"))?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::create_dir(&path)
+                .map_err(|e| format!("create ephemeral TMPDIR failed: {e}"))?;
+        }
+        let canon = std::fs::canonicalize(&path).unwrap_or(path);
+        Ok(Self(canon))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for EphemeralTempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const CURATED_CMD_ENV_KEYS: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTC",
+    "CARGO",
+];
+
 impl CommandRunner for OsCommandRunner {
     fn run(
         &self,
         program: &str,
         args: &[String],
         cwd: &Path,
-        _sandbox_tier: SandboxTier,
-        _egress_tier: EgressTier,
+        sandbox_tier: SandboxTier,
+        egress_tier: EgressTier,
         max_output_bytes: usize,
         timeout: std::time::Duration,
     ) -> Result<String, String> {
@@ -1547,31 +1597,70 @@ impl CommandRunner for OsCommandRunner {
         {
             return Err("script wrapper execution blocked (CVE-2024-24576)".to_owned());
         }
-        let mut child = std::process::Command::new(program)
-            .args(args)
-            .current_dir(cwd)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
+        let tmpdir = EphemeralTempDir::create()?;
+        let tmpdir_str = tmpdir.path().to_string_lossy().into_owned();
+        let worktree_root_path = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+        let worktree_root = worktree_root_path.to_string_lossy().into_owned();
+
+        let mut clean_env = BTreeMap::new();
+        for key in CURATED_CMD_ENV_KEYS {
+            if let Ok(val) = std::env::var(key) {
+                clean_env.insert((*key).to_owned(), val);
+            }
+        }
+        clean_env.insert("TMPDIR".to_owned(), tmpdir_str.clone());
+        if egress_tier == EgressTier::AirgapLocal {
+            clean_env.insert("CARGO_NET_OFFLINE".to_owned(), "true".to_owned());
+        }
+
+        let mut command = Vec::with_capacity(args.len().saturating_add(1));
+        command.push(program.to_owned());
+        command.extend(args.iter().cloned());
+
+        let plan = srx_sandbox_sys::JailPlan {
+            worktree_root: worktree_root.clone(),
+            read_only_mounts: Vec::new(),
+            writable_dirs: vec![worktree_root, tmpdir_str],
+            command,
+            clean_env,
+            deny_network: egress_tier == EgressTier::AirgapLocal,
+            allow_loopback_port: None,
+            allow_loopback_bind: false,
+            allow_network_bind: false,
+            allow_network_inbound: false,
+            allow_udp: false,
+            allow_unix_socket_dir: None,
+            allow_metal: false,
+            metal_cache_dir: None,
+            restrict_socket_umask: false,
+            stdio_piped: true,
+            use_seatbelt_if_available: matches!(
+                sandbox_tier,
+                SandboxTier::Tier2OsSandbox | SandboxTier::Tier1MicroVm
+            ),
+            inherit_handles: Vec::new(),
+        };
+        let mut handle = srx_sandbox_sys::spawn_confined_process(&plan)
             .map_err(|e| format!("spawn '{program}' failed: {e}"))?;
+        // Close stdin immediately so commands never block waiting for interactive input.
+        drop(handle.take_stdin());
         let cap = max_output_bytes.saturating_add(1);
-        let stdout_handle = child
-            .stdout
-            .take()
+        let stdout_handle = handle
+            .take_stdout()
             .map(|out| std::thread::spawn(move || drain_pipe_capped(out, cap)));
-        let stderr_handle = child
-            .stderr
-            .take()
+        let stderr_handle = handle
+            .take_stderr()
             .map(|err| std::thread::spawn(move || drain_pipe_capped(err, cap)));
         let start = std::time::Instant::now();
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(st)) => break st,
+        let code = loop {
+            match handle.try_wait() {
+                Ok(Some(code)) => break code,
                 Ok(None) => {
                     if start.elapsed() >= timeout {
-                        let _ = child.kill();
-                        let _ = child.wait();
+                        let _ = srx_sandbox_sys::terminate_process_group(
+                            &mut handle,
+                            std::time::Duration::from_millis(250),
+                        );
                         if let Some(h) = stdout_handle {
                             let _ = h.join();
                         }
@@ -1586,8 +1675,10 @@ impl CommandRunner for OsCommandRunner {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 Err(e) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    let _ = srx_sandbox_sys::terminate_process_group(
+                        &mut handle,
+                        std::time::Duration::from_millis(250),
+                    );
                     if let Some(h) = stdout_handle {
                         let _ = h.join();
                     }
@@ -1612,6 +1703,7 @@ impl CommandRunner for OsCommandRunner {
             }
             combined.push_str(&String::from_utf8_lossy(&stderr_bytes));
         }
+        let (mut combined, _) = cached_secret_matcher().redact(&combined);
         if combined.len() > max_output_bytes {
             let mut end = max_output_bytes;
             while !combined.is_char_boundary(end) {
@@ -1619,8 +1711,8 @@ impl CommandRunner for OsCommandRunner {
             }
             combined.truncate(end);
         }
-        if !status.success() {
-            return Err(format!("exit {status}: {combined}"));
+        if code != 0 {
+            return Err(format!("exit status: {code}: {combined}"));
         }
         Ok(combined)
     }
@@ -4439,6 +4531,65 @@ mod batch_ag_tests {
             assert!(timed_out.err().unwrap_or_default().contains("timed out"));
         }
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn os_command_runner_scrubs_env_sets_offline_and_redacts_output() {
+        let dir = temp_dir("runner-confine");
+        let runner = OsCommandRunner;
+        let env_out = runner
+            .run(
+                "/usr/bin/env",
+                &[],
+                &dir,
+                SandboxTier::Tier2OsSandbox,
+                EgressTier::AirgapLocal,
+                16 * 1024,
+                Duration::from_secs(5),
+            )
+            .unwrap_or_else(|e| panic!("env failed: {e}"));
+        assert!(
+            env_out.lines().any(|l| l == "CARGO_NET_OFFLINE=true"),
+            "missing CARGO_NET_OFFLINE=true in:\n{env_out}"
+        );
+        assert!(
+            env_out
+                .lines()
+                .any(|l| l.starts_with("TMPDIR=") && l.contains("srx-cmd-")),
+            "missing ephemeral TMPDIR in:\n{env_out}"
+        );
+        for line in env_out.lines() {
+            if let Some((key, _)) = line.split_once('=') {
+                assert!(
+                    !matches!(
+                        key,
+                        "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "OPENROUTER_API_KEY"
+                    ),
+                    "secret env var leaked: {key}"
+                );
+            }
+        }
+        let secret_out = runner
+            .run(
+                "/bin/echo",
+                &["tok=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".to_owned()],
+                &dir,
+                SandboxTier::Tier2OsSandbox,
+                EgressTier::AirgapLocal,
+                1024,
+                Duration::from_secs(5),
+            )
+            .unwrap_or_else(|e| panic!("echo secret failed: {e}"));
+        assert!(
+            !secret_out.contains("ghp_"),
+            "secret leaked in command output: {secret_out}"
+        );
+        assert!(
+            secret_out.contains("[REDACTED"),
+            "missing redaction sentinel in command output: {secret_out}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
