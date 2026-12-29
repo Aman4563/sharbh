@@ -50,3 +50,5 @@ kata: 24-viper-segment-split|developer|beginner|rustc_test|main.rs|splits_viper_
 hint: 24-viper-segment-split|Guard hit_idx >= len with None, then return Some((hit_idx, len - hit_idx - 1)).
 kata: 25-ring-lane-wrap|developer|beginner|rustc_test|main.rs|wraps_ring_lane_indices_fail_closed|Wrap Ring Lane Indices|Return None if lanes == 0 or lane >= lanes, else wrap lane + delta using rem_euclid.
 hint: 25-ring-lane-wrap|Use ((lane as i64 + i64::from(delta)).rem_euclid(lanes as i64)) as usize after bounds check.
+kata: 26-strata-depth-score|developer|beginner|rustc_test|main.rs|scores_mineral_strata_by_depth_band|Score Mineral Strata By Depth|Return None if rows == 0 or row >= rows, else 200 + ((row * 4) / rows) * 100.
+hint: 26-strata-depth-score|Guard rows == 0 || row >= rows with None, then return Some(200 + ((row * 4) / rows) as u32 * 100).

@@ -1,10 +1,10 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator,
-    GolfMutator, HockeyMutator, HopMutator, InvadeMutator, LanderMutator, Match3Mutator,
-    MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator, RollMutator,
-    RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator,
+    BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DigMutator,
+    DriftMutator, GolfMutator, HockeyMutator, HopMutator, InvadeMutator, LanderMutator,
+    Match3Mutator, MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator,
+    RollMutator, RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator,
     VortexMutator, WorldPack,
 };
 
@@ -113,6 +113,10 @@ impl WorldPack for SharbhWorld {
         "CYBER VORTEX"
     }
 
+    fn dig_title(self) -> &'static str {
+        "CYBER DIG"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -211,6 +215,10 @@ impl WorldPack for SharbhWorld {
 
     fn vortex_mutator(self) -> VortexMutator {
         VortexMutator::CedarZapper
+    }
+
+    fn dig_mutator(self) -> DigMutator {
+        DigMutator::CedarSeismic
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -382,6 +390,10 @@ impl WorldPack for SharbhWorld {
 
     fn vortex_caption_start(self) -> &'static str {
         "A/D or mouse orbits rim, Space/click fires, B triggers Cedar Zapper."
+    }
+
+    fn dig_caption_start(self) -> &'static str {
+        "WASD/Arrows tunnel, Space/click pumps harpoon, B triggers Cedar Seismic."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
