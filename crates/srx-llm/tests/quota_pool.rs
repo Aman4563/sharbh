@@ -1120,3 +1120,104 @@ async fn hydrate_account_preserves_quarantine_cooldown_auth_expired_without_sync
         .unwrap_or_else(|e| panic!("expected ok-seat selection: {e}"));
     assert_eq!(lease.handle().0, "ok-seat");
 }
+
+#[tokio::test]
+async fn reconcile_hydrated_accounts_applies_switch_order_drain_reset_and_prunes_removed_without_sync()
+{
+    struct CountingSink(Arc<std::sync::atomic::AtomicUsize>);
+    impl PoolSyncSink for CountingSink {
+        fn sync_account(&self, _row: PoolSyncUpdate) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let now_ns = 1_760_000_000_000_000_000i64;
+    let pool = StickyCredentialPool::with_clock(
+        Arc::new(NoopRefresher),
+        Arc::new(move || now_ns),
+    );
+    pool.add_account_with_kind(
+        "local",
+        AccountHandle("supervised-local".to_owned()),
+        1,
+        AuthKind::StaticApiKey,
+    )
+    .await;
+
+    let sync_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    pool.set_sync_sink(Arc::new(CountingSink(Arc::clone(&sync_count))));
+
+    let mk = |label: &str, status: &str, draining: bool, token_epoch: u64| {
+        let id = srx_llm::canonical_account_id("openai", label);
+        srx_proto::LlmPoolHydrateAccountDto {
+            account_id: id,
+            account_fp: srx_llm::account_fingerprint(id),
+            provider: "openai".to_owned(),
+            handle_label: label.to_owned(),
+            auth_kind: "oauth".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            status: status.to_owned(),
+            draining,
+            reason_code: None,
+            consecutive_faults: 0,
+            retry_wall_ms: 0,
+            cooldown_until_ns: None,
+            weight: 100,
+            token_epoch,
+            updated_ns: now_ns,
+        }
+    };
+
+    pool.reconcile_hydrated_accounts(&[
+        mk("stale-seat", "healthy", false, 1),
+        mk("work-seat", "healthy", false, 1),
+        mk("backup-seat", "healthy", false, 1),
+    ]);
+    let pinned = pool
+        .select_for_thread(
+            "openai",
+            "t-stale",
+            RotationStrategy::StickyCache,
+            BlobDigest(srx_proto::ContentDigest([0x22; 32])),
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected stale-seat initial pin: {e}"));
+    assert_eq!(pinned.handle().0, "stale-seat");
+    drop(pinned);
+
+    pool.reconcile_hydrated_accounts(&[
+        mk("backup-seat", "healthy", false, 2),
+        mk("work-seat", "healthy", true, 2),
+    ]);
+
+    assert_eq!(sync_count.load(Ordering::SeqCst), 0);
+    assert!(
+        pool.account_sync_meta("local", &AccountHandle("supervised-local".to_owned()))
+            .is_some()
+    );
+    assert!(
+        pool.account_sync_meta("openai", &AccountHandle("stale-seat".to_owned()))
+            .is_none()
+    );
+    assert!(
+        pool.account_sync_meta("openai", &AccountHandle("work-seat".to_owned()))
+            .is_some_and(|m| m.draining)
+    );
+
+    for tid in ["t-stale", "t-new"] {
+        let lease = pool
+            .select_for_thread(
+                "openai",
+                tid,
+                RotationStrategy::StickyCache,
+                BlobDigest(srx_proto::ContentDigest([0x33; 32])),
+                Some(TrustRing::OrgZdr),
+                false,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("expected backup-seat for {tid}: {e}"));
+        assert_eq!(lease.handle().0, "backup-seat");
+    }
+}

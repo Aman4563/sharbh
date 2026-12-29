@@ -1697,6 +1697,64 @@ mod serve_impl {
             state.client.call_json(CMD_LLM_POOL_SYNC, &payload).await;
     }
 
+    fn apply_pool_hydration(
+        pool: &StickyCredentialPool,
+        quota: &QuotaTracker,
+        pool_epoch: &std::sync::atomic::AtomicU64,
+        hydrated: LlmPoolHydrateResp,
+        force: bool,
+        now_ns: i64,
+    ) -> bool {
+        let prev = pool_epoch.load(std::sync::atomic::Ordering::Acquire);
+        if !force && prev > 0 && hydrated.pool_epoch <= prev {
+            return false;
+        }
+        pool.reconcile_hydrated_accounts(&hydrated.accounts);
+        for w in hydrated.quotas {
+            let key = quota_key(&w.provider, &AccountHandle(w.handle_label.clone()));
+            let reset_ms = w
+                .reset_at_ns
+                .and_then(|t| u64::try_from(t.saturating_sub(now_ns).max(0) / 1_000_000).ok())
+                .filter(|&ms| ms > 0);
+            let headers = RateLimitHeaders {
+                limit_requests: w.limit_requests,
+                remaining_requests: w.remaining_requests,
+                limit_tokens: w.limit_tokens,
+                remaining_tokens: w.remaining_tokens,
+                quota_reset_ms: reset_ms,
+                limit_kind: parse_limit_kind(&w.window_kind),
+                ..RateLimitHeaders::default()
+            };
+            if !headers.is_empty() {
+                quota.record_at(&key, &headers, w.updated_ns);
+            }
+        }
+        pool_epoch.store(hydrated.pool_epoch.max(1), std::sync::atomic::Ordering::Release);
+        true
+    }
+
+    async fn reconcile_pool_hydration(state: &ServeState, force: bool) {
+        let Ok(hydrated) = state
+            .client
+            .call_json::<_, LlmPoolHydrateResp>(CMD_LLM_POOL_HYDRATE, &serde_json::json!({}))
+            .await
+        else {
+            return;
+        };
+        let now_ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+            .unwrap_or(0);
+        let _ = apply_pool_hydration(
+            &state.pool,
+            &state.quota,
+            &state.pool_epoch,
+            hydrated,
+            force,
+            now_ns,
+        );
+    }
+
     #[derive(Default)]
     struct ReceiptFinOpsCtx<'a> {
         model_id: Option<&'a str>,
@@ -1868,38 +1926,19 @@ mod serve_impl {
             )
             .await;
         // Hydrate persisted pool accounts and quota windows from srxd (non-fatal on older daemons).
-        let mut hydrated_pool_epoch = 1u64;
+        let pool_epoch = std::sync::atomic::AtomicU64::new(0);
         if let Ok(hydrated) = client
             .call_json::<_, LlmPoolHydrateResp>(CMD_LLM_POOL_HYDRATE, &serde_json::json!({}))
             .await
         {
-            hydrated_pool_epoch = hydrated.pool_epoch.max(1);
-            for acct in hydrated.accounts {
-                pool.hydrate_account(&acct);
-            }
             let now_ns = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
                 .unwrap_or(0);
-            for w in hydrated.quotas {
-                let key = quota_key(&w.provider, &AccountHandle(w.handle_label.clone()));
-                let reset_ms = w
-                    .reset_at_ns
-                    .and_then(|t| u64::try_from(t.saturating_sub(now_ns).max(0) / 1_000_000).ok())
-                    .filter(|&ms| ms > 0);
-                let headers = RateLimitHeaders {
-                    limit_requests: w.limit_requests,
-                    remaining_requests: w.remaining_requests,
-                    limit_tokens: w.limit_tokens,
-                    remaining_tokens: w.remaining_tokens,
-                    quota_reset_ms: reset_ms,
-                    limit_kind: parse_limit_kind(&w.window_kind),
-                    ..RateLimitHeaders::default()
-                };
-                if !headers.is_empty() {
-                    quota.record_at(&key, &headers, w.updated_ns);
-                }
-            }
+            let _ = apply_pool_hydration(&pool, &quota, &pool_epoch, hydrated, true, now_ns);
+        }
+        if pool_epoch.load(std::sync::atomic::Ordering::Acquire) == 0 {
+            pool_epoch.store(1, std::sync::atomic::Ordering::Release);
         }
         // Attach the daemon sync sink after hydration so startup restore does not echo writes.
         pool.set_sync_sink(Arc::new(DaemonPoolSync {
@@ -1934,7 +1973,7 @@ mod serve_impl {
             pricing_rev_sha256: finops_cfg.pricing_rev_sha256,
             spend_lease: finops_cfg.spend_lease,
             cost_center: finops_cfg.cost_center,
-            pool_epoch: std::sync::atomic::AtomicU64::new(hydrated_pool_epoch),
+            pool_epoch,
         });
 
         let flush_state = Arc::clone(&state);
@@ -1942,6 +1981,7 @@ mod serve_impl {
             loop {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 flush_receipts(&flush_state).await;
+                reconcile_pool_hydration(&flush_state, false).await;
             }
         });
 
@@ -3956,6 +3996,85 @@ mod serve_impl {
             assert_eq!(preserved["weight"], 100);
             assert_eq!(preserved["consecutive_faults"], 3);
             assert_eq!(preserved["retry_wall_ms"], 500);
+        }
+
+        #[test]
+        fn apply_pool_hydration_skips_stale_epoch_and_applies_advanced_epoch() {
+            let pool = StickyCredentialPool::new(Arc::new(NoopRefresher));
+            let now_ns: i64 = 1_760_000_000_000_000_000;
+            let quota = QuotaTracker::with_clock(QuotaPolicy::default(), Arc::new(move || now_ns));
+            let epoch = std::sync::atomic::AtomicU64::new(5);
+            let acct_id = srx_proto::canonical_account_id("openai", "work-seat");
+            let mk_resp = |pool_epoch: u64, draining: bool, rem: u64| LlmPoolHydrateResp {
+                pool_epoch,
+                accounts: vec![srx_proto::LlmPoolHydrateAccountDto {
+                    account_id: acct_id,
+                    account_fp: srx_proto::account_fingerprint(acct_id),
+                    provider: "openai".to_owned(),
+                    handle_label: "work-seat".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "healthy".to_owned(),
+                    draining,
+                    reason_code: None,
+                    consecutive_faults: 0,
+                    retry_wall_ms: 0,
+                    cooldown_until_ns: None,
+                    weight: 100,
+                    token_epoch: 1,
+                    updated_ns: now_ns,
+                }],
+                quotas: vec![srx_proto::QuotaWindowStatusDto {
+                    account_fp: srx_proto::account_fingerprint(acct_id),
+                    provider: "openai".to_owned(),
+                    handle_label: "work-seat".to_owned(),
+                    window_kind: "rolling_5h".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(rem),
+                    limit_tokens: None,
+                    remaining_tokens: None,
+                    reset_at_ns: Some(now_ns + 60_000_000_000),
+                    staleness_ms: 0,
+                    updated_ns: now_ns,
+                }],
+            };
+
+            assert!(!apply_pool_hydration(
+                &pool,
+                &quota,
+                &epoch,
+                mk_resp(5, true, 10),
+                false,
+                now_ns,
+            ));
+            assert!(
+                pool.account_sync_meta("openai", &AccountHandle("work-seat".to_owned()))
+                    .is_none()
+            );
+
+            assert!(apply_pool_hydration(
+                &pool,
+                &quota,
+                &epoch,
+                mk_resp(6, true, 42),
+                false,
+                now_ns,
+            ));
+            assert_eq!(epoch.load(std::sync::atomic::Ordering::Acquire), 6);
+            let meta = pool
+                .account_sync_meta("openai", &AccountHandle("work-seat".to_owned()))
+                .unwrap_or_else(|| panic!("expected hydrated work-seat"));
+            assert!(meta.draining);
+            assert_eq!(meta.trust_ring, srx_llm::TrustRing::OrgZdr);
+            let key = quota_key("openai", &AccountHandle("work-seat".to_owned()));
+            assert_eq!(
+                quota.snapshot(&key).and_then(|s| s.remaining_requests),
+                Some(42)
+            );
         }
 
         #[test]

@@ -633,8 +633,9 @@ impl StickyCredentialPool {
         false
     }
 
-    /// Hydrates one persisted account from `srxd` without emitting a `PoolSyncSink` echo.
-    pub fn hydrate_account(&self, acct: &srx_proto::LlmPoolHydrateAccountDto) {
+    fn parse_hydrated_slot_fields(
+        acct: &srx_proto::LlmPoolHydrateAccountDto,
+    ) -> (AuthKind, TrustRing, QuarantineState) {
         let auth_kind = if acct.auth_kind == "oauth" {
             AuthKind::OAuth
         } else {
@@ -663,6 +664,12 @@ impl StickyCredentialPool {
             },
             _ => QuarantineState::Active,
         };
+        (auth_kind, trust_ring, state)
+    }
+
+    /// Hydrates one persisted account from `srxd` without emitting a `PoolSyncSink` echo.
+    pub fn hydrate_account(&self, acct: &srx_proto::LlmPoolHydrateAccountDto) {
+        let (auth_kind, trust_ring, state) = Self::parse_hydrated_slot_fields(acct);
         let handle = AccountHandle(acct.handle_label.clone());
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         for (existing_provider, slots) in &inner.providers {
@@ -701,6 +708,100 @@ impl StickyCredentialPool {
             refresh_epoch: acct.token_epoch,
             refresh_lock: Arc::new(AsyncMutex::new(())),
         });
+    }
+
+    /// Reconciles the in-memory pool with a full `srxd` hydration snapshot in incoming order
+    /// without emitting `PoolSyncSink` echoes. Preserves synthetic `("local", "supervised-local")`
+    /// and prunes removed accounts plus their stale thread/prefix pins.
+    pub fn reconcile_hydrated_accounts(&self, accounts: &[srx_proto::LlmPoolHydrateAccountDto]) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut old_providers = std::mem::take(&mut inner.providers);
+        let mut next_providers: BTreeMap<String, Vec<AccountSlot>> = BTreeMap::new();
+        let mut seen_handles: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+
+        for acct in accounts {
+            let handle = AccountHandle(acct.handle_label.clone());
+            if !seen_handles.insert(handle.0.clone()) {
+                continue;
+            }
+            if !next_providers.contains_key(&acct.provider) && next_providers.len() >= MAX_PROVIDERS
+            {
+                continue;
+            }
+            let (auth_kind, trust_ring, state) = Self::parse_hydrated_slot_fields(acct);
+            let existing = old_providers
+                .get_mut(&acct.provider)
+                .and_then(|slots| {
+                    slots
+                        .iter()
+                        .position(|s| s.handle == handle)
+                        .map(|idx| slots.remove(idx))
+                });
+            let slot = match existing {
+                Some(mut s) => {
+                    s.auth_kind = auth_kind;
+                    s.trust_ring = trust_ring;
+                    s.draining = acct.draining;
+                    s.weight = acct.weight.max(1);
+                    s.state = state;
+                    s.consecutive_faults = acct.consecutive_faults;
+                    s.retry_wall_ms = acct.retry_wall_ms;
+                    s.refresh_epoch = acct.token_epoch;
+                    s
+                }
+                None => AccountSlot {
+                    handle,
+                    auth_kind,
+                    trust_ring,
+                    draining: acct.draining,
+                    weight: acct.weight.max(1),
+                    active_requests: Arc::new(AtomicU32::new(0)),
+                    state,
+                    consecutive_faults: acct.consecutive_faults,
+                    retry_wall_ms: acct.retry_wall_ms,
+                    refresh_epoch: acct.token_epoch,
+                    refresh_lock: Arc::new(AsyncMutex::new(())),
+                },
+            };
+            let dst = next_providers.entry(acct.provider.clone()).or_default();
+            if dst.len() < MAX_ACCOUNTS_PER_PROVIDER {
+                dst.push(slot);
+            }
+        }
+
+        // Keep synthetic ("local", "supervised-local") if present and not overridden.
+        if let Some(local_slots) = old_providers.remove("local")
+            && let Some(synth) = local_slots
+                .into_iter()
+                .find(|s| s.handle.0 == "supervised-local")
+        {
+            let dst = next_providers.entry("local".to_owned()).or_default();
+            if !dst.iter().any(|s| s.handle.0 == "supervised-local")
+                && dst.len() < MAX_ACCOUNTS_PER_PROVIDER
+            {
+                dst.push(synth);
+            }
+        }
+
+        inner.providers = next_providers;
+        let inner_ref = &mut *inner;
+        let providers = &inner_ref.providers;
+        let is_live = |prov: &str, handle: &AccountHandle| -> bool {
+            providers
+                .get(prov)
+                .is_some_and(|slots| slots.iter().any(|s| &s.handle == handle))
+        };
+        inner_ref.thread_pins.retain(|(p, _), h| is_live(p, h));
+        let live_thread_keys: std::collections::BTreeSet<(String, String)> =
+            inner_ref.thread_pins.keys().cloned().collect();
+        inner_ref
+            .thread_pin_order
+            .retain(|k| live_thread_keys.contains(k));
+        inner_ref.sticky_pins.retain(|(p, _), h| is_live(p, h));
+        let live_pin_keys: std::collections::BTreeSet<(String, BlobDigest)> =
+            inner_ref.sticky_pins.keys().cloned().collect();
+        inner_ref.pin_order.retain(|k| live_pin_keys.contains(k));
     }
 
     /// Returns live metadata for `(provider, handle)` so quota syncs do not clobber account state.
