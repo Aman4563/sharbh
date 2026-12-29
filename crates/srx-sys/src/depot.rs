@@ -1404,6 +1404,10 @@ impl SyncFrontierWaterline {
         }
         if self.workspace_id.is_empty()
             || self.workspace_id.len() > 128
+            || self.workspace_id == "."
+            || self.workspace_id == ".."
+            || self.workspace_id.starts_with('-')
+            || self.workspace_id.contains("..")
             || !self
                 .workspace_id
                 .bytes()
@@ -1411,7 +1415,7 @@ impl SyncFrontierWaterline {
         {
             return Err(SysError::Io("invalid SyncFrontier workspace_id".to_owned()));
         }
-        if self.repo_head_oid_hex.len() != 40 && self.repo_head_oid_hex.len() != 64
+        if (self.repo_head_oid_hex.len() != 40 && self.repo_head_oid_hex.len() != 64)
             || !self
                 .repo_head_oid_hex
                 .bytes()
@@ -1429,6 +1433,11 @@ impl SyncFrontierWaterline {
         {
             return Err(SysError::Io(
                 "invalid SyncFrontier crdt_frontier_blake3_hex".to_owned(),
+            ));
+        }
+        if self.created_unix_secs == 0 {
+            return Err(SysError::Io(
+                "SyncFrontier created_unix_secs must be positive".to_owned(),
             ));
         }
         if let Some(ref sig_hex) = self.signature_hex
@@ -1676,6 +1685,30 @@ mod optical_tests {
                 "expected rejection for frame={frame:?}"
             );
         }
+    }
+
+    #[test]
+    fn sync_frontier_waterline_rejects_traversal_leading_dash_and_zero_timestamp() {
+        let base = sample_signed_waterline();
+        assert!(base.validate().is_ok());
+
+        for bad_ws in [".", "..", "a..b", "-ws"] {
+            let w = SyncFrontierWaterline {
+                workspace_id: bad_ws.to_owned(),
+                ..base.clone()
+            };
+            assert!(w.validate().is_err(), "expected rejection for {bad_ws:?}");
+            assert!(w.canonical_unsigned_bytes().is_err());
+            assert!(encode_frontier_optical_frames(&w).is_err());
+        }
+
+        let zero_ts = SyncFrontierWaterline {
+            created_unix_secs: 0,
+            ..base
+        };
+        assert!(zero_ts.validate().is_err());
+        assert!(zero_ts.canonical_unsigned_bytes().is_err());
+        assert!(encode_frontier_optical_frames(&zero_ts).is_err());
     }
 }
 
