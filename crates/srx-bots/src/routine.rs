@@ -20,6 +20,8 @@ type HmacSha256 = Hmac<Sha256>;
 pub const HOLD_EXIT_CODE: u8 = 75;
 /// Payloads larger than `16 KiB` spill from SQLite WAL into encrypted CAS blobs.
 pub const CAS_OFFLOAD_THRESHOLD_BYTES: usize = 16 * 1024;
+/// Maximum plaintext payload size accepted for CAS offload (`16 MiB`).
+pub const MAX_CAS_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 /// Maximum TTL permitted for `ExternalOnly` gate preconditions (`24 hours`).
 pub const EXTERNAL_GATE_MAX_TTL_NS: i64 = 24 * 3_600 * 1_000_000_000;
 /// Maximum TTL permitted for `RepoScoped` gate preconditions (`7 days`).
@@ -220,6 +222,11 @@ fn seal_and_write_cas(
             "CAS subkey must not be all-zero".to_owned(),
         ));
     }
+    if payload.len() > MAX_CAS_PAYLOAD_BYTES {
+        return Err(BotError::InvalidInput(
+            "CAS payload exceeds 16 MiB cap".to_owned(),
+        ));
+    }
     validate_no_symlink_ancestors(cas_dir)?;
     let confined_cas =
         srx_sys::ensure_private_dir(cas_dir, "CAS directory").map_err(crate::map_sys_error)?;
@@ -272,7 +279,10 @@ pub fn read_cas_payload(
         ));
     }
     let path = cas_blob_path(cas_dir, payload_ref);
-    let raw = read_regular_file_bounded(&path, 16 * 1024 * 1024)?;
+    let raw = read_regular_file_bounded(
+        &path,
+        MAX_CAS_PAYLOAD_BYTES + CAS_SEAL_NONCE_BYTES + CAS_SEAL_TAG_BYTES,
+    )?;
     if raw.len() < CAS_SEAL_NONCE_BYTES + CAS_SEAL_TAG_BYTES {
         return Err(BotError::SignatureInvalid(
             "CAS blob shorter than nonce + tag".to_owned(),
@@ -312,6 +322,14 @@ pub fn begin_step_intent(
     subkey: &[u8; 32],
     now_ns: i64,
 ) -> Result<StepIntentRecord, BotError> {
+    if now_ns < 0 {
+        return Err(BotError::InvalidInput("now_ns must be >= 0".to_owned()));
+    }
+    if payload.len() > MAX_CAS_PAYLOAD_BYTES {
+        return Err(BotError::InvalidInput(
+            "CAS payload exceeds 16 MiB cap".to_owned(),
+        ));
+    }
     let intent_id = Uuid::now_v7().into_bytes();
     let payload_ref: [u8; 32] = *blake3::hash(payload).as_bytes();
     if payload.len() > CAS_OFFLOAD_THRESHOLD_BYTES {
@@ -350,6 +368,9 @@ pub fn mark_step_dispatching(
     intent_id: [u8; 16],
     now_ns: i64,
 ) -> Result<(), BotError> {
+    if now_ns < 0 {
+        return Err(BotError::InvalidInput("now_ns must be >= 0".to_owned()));
+    }
     db.with_conn_mut(|conn| {
         let changed = conn
             .execute(
@@ -430,6 +451,9 @@ pub(crate) fn mark_step_committed(
     intent_id: [u8; 16],
     now_ns: i64,
 ) -> Result<(), BotError> {
+    if now_ns < 0 {
+        return Err(BotError::InvalidInput("now_ns must be >= 0".to_owned()));
+    }
     db.with_conn_mut(|conn| {
         let changed = conn
             .execute(
@@ -460,6 +484,14 @@ pub(crate) fn upsert_pending_step_intent(
     subkey: &[u8; 32],
     now_ns: i64,
 ) -> Result<(StepIntentRecord, bool), BotError> {
+    if now_ns < 0 {
+        return Err(BotError::InvalidInput("now_ns must be >= 0".to_owned()));
+    }
+    if payload.len() > MAX_CAS_PAYLOAD_BYTES {
+        return Err(BotError::InvalidInput(
+            "CAS payload exceeds 16 MiB cap".to_owned(),
+        ));
+    }
     let payload_ref: [u8; 32] = *blake3::hash(payload).as_bytes();
     let large = payload.len() > CAS_OFFLOAD_THRESHOLD_BYTES;
     let intent_id = Uuid::now_v7().into_bytes();
@@ -491,7 +523,10 @@ pub(crate) fn upsert_pending_step_intent(
     let record = find_step_intent_by_idempotency(db, &idempotency_key)?.ok_or_else(|| {
         BotError::Storage("step intent missing immediately after upsert".to_owned())
     })?;
-    if large && (created || !cas_blob_path(cas_dir, &payload_ref).is_file()) {
+    let cas_path = cas_blob_path(cas_dir, &payload_ref);
+    let cas_regular = fs::symlink_metadata(&cas_path)
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file());
+    if large && (created || !cas_regular) {
         seal_and_write_cas(cas_dir, &record.intent_id, &payload_ref, payload, subkey)?;
     }
     Ok((record, created))
@@ -506,6 +541,11 @@ pub(crate) fn claim_step_intent_for_dispatch(
     now_ns: i64,
     lease_ns: i64,
 ) -> Result<bool, BotError> {
+    if now_ns < 0 || lease_ns <= 0 {
+        return Err(BotError::InvalidInput(
+            "now_ns must be >= 0 and lease_ns must be > 0".to_owned(),
+        ));
+    }
     let stale_before = now_ns.saturating_sub(lease_ns);
     db.with_conn_mut(|conn| {
         let changed = conn
@@ -527,6 +567,9 @@ pub(crate) fn release_step_intent(
     intent_id: [u8; 16],
     claim_ns: i64,
 ) -> Result<(), BotError> {
+    if claim_ns < 0 {
+        return Err(BotError::InvalidInput("claim_ns must be >= 0".to_owned()));
+    }
     db.with_conn_mut(|conn| {
         conn.execute(
             "UPDATE bot_step_intents SET phase = 'Pending' \
@@ -546,6 +589,11 @@ pub fn recover_crashed_intents(
     now_ns: i64,
     lease_ns: i64,
 ) -> Result<(usize, usize), BotError> {
+    if now_ns < 0 || lease_ns <= 0 {
+        return Err(BotError::InvalidInput(
+            "now_ns must be >= 0 and lease_ns must be > 0".to_owned(),
+        ));
+    }
     let stale_before = now_ns.saturating_sub(lease_ns);
     db.with_conn_mut(|conn| {
         let tx = conn
@@ -578,6 +626,9 @@ pub fn reconcile_ambiguous_intent(
     outcome_committed: bool,
     now_ns: i64,
 ) -> Result<StepIntentPhase, BotError> {
+    if now_ns < 0 {
+        return Err(BotError::InvalidInput("now_ns must be >= 0".to_owned()));
+    }
     let target = if outcome_committed {
         StepIntentPhase::Committed
     } else {
@@ -1188,6 +1239,56 @@ mod tests {
         )?;
         let recent = audit.recent_events(1, None)?;
         assert!(!recent[0].payload_jcs.contains("1234567890abcdefghijklmnop"));
+
+        // Negative timestamps and non-positive leases fail closed.
+        assert!(
+            begin_step_intent(
+                &db, [9; 16], [9; 32], false, b"small", &cas_dir, &subkey, -1
+            )
+            .is_err()
+        );
+        assert!(upsert_pending_step_intent(&db, [9; 32], b"small", &cas_dir, &subkey, -1).is_err());
+        let (ok_intent, _) =
+            upsert_pending_step_intent(&db, [10; 32], b"small", &cas_dir, &subkey, 100)?;
+        assert!(mark_step_dispatching(&db, ok_intent.intent_id, -1).is_err());
+        assert!(mark_step_committed(&db, ok_intent.intent_id, -1).is_err());
+        assert!(release_step_intent(&db, ok_intent.intent_id, -1).is_err());
+        assert!(reconcile_ambiguous_intent(&db, ok_intent.intent_id, true, -1).is_err());
+        assert!(claim_step_intent_for_dispatch(&db, ok_intent.intent_id, 100, 0).is_err());
+        assert!(claim_step_intent_for_dispatch(&db, ok_intent.intent_id, 100, -5).is_err());
+        assert!(claim_step_intent_for_dispatch(&db, ok_intent.intent_id, -1, 100).is_err());
+        assert!(recover_crashed_intents(&db, 100, 0).is_err());
+        assert!(recover_crashed_intents(&db, 100, -5).is_err());
+        assert!(recover_crashed_intents(&db, -1, 100).is_err());
+
+        // Oversized CAS payload fails closed before touching disk or SQLite.
+        let oversized = vec![0x11u8; MAX_CAS_PAYLOAD_BYTES + 1];
+        assert!(
+            begin_step_intent(
+                &db, [11; 16], [11; 32], false, &oversized, &cas_dir, &subkey, 200
+            )
+            .is_err()
+        );
+        assert!(
+            upsert_pending_step_intent(&db, [12; 32], &oversized, &cas_dir, &subkey, 200).is_err()
+        );
+
+        #[cfg(unix)]
+        {
+            // Adopted upsert refuses a symlink at the CAS blob path.
+            let adopt_body = vec![0x77u8; CAS_OFFLOAD_THRESHOLD_BYTES + 32];
+            let adopt_ref: [u8; 32] = *blake3::hash(&adopt_body).as_bytes();
+            let _ = upsert_pending_step_intent(&db, [13; 32], &adopt_body, &cas_dir, &subkey, 300)?;
+            let adopt_path = cas_blob_path(&cas_dir, &adopt_ref);
+            fs::remove_file(&adopt_path)?;
+            let decoy = dir.join("adopt-decoy.enc");
+            fs::write(&decoy, b"decoy")?;
+            std::os::unix::fs::symlink(&decoy, &adopt_path)?;
+            assert!(
+                upsert_pending_step_intent(&db, [13; 32], &adopt_body, &cas_dir, &subkey, 310)
+                    .is_err()
+            );
+        }
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
