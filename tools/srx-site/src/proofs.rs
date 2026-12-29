@@ -1021,6 +1021,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Upgrades flagship renderer to PBR v10 linear HDR/FXAA/2048px Poisson shadows (201fca090) and PBR v11 skyline horizon, obsidian studio, analytic AA, AgX rolloff, and swept wings (7093efee8), wires Wave 5Q editing (d86eaa5cc), Git quick-diff hunk navigation (a44cbf027), and live SSE v2 mobile quota refresh (65d792415).",
         local_cmd: "cargo test -p srx-flagship --lib",
     },
+    Act1ProofAnchor {
+        title: "Cyber Vortex (100-Game / 100-Kata Quartet Parity), 3D Foundry Favicons, & Pinned Roboto/Go Mono Webfonts",
+        commit_ref: "47d232676",
+        anchor_rel: "tools/srx-flagship/src/core/vortex.rs",
+        boundary: "Adds Cyber Vortex and Kata 25 (25-ring-lane-wrap) completing 100-game and 100-kata quartet parity with Forge Vortex, Prism Vortex, and Summit Vortex (6b45cfb19), derives 3D Foundry favicons, icon.jpg marks, and unified foundry-hero backdrop across all five sites (47d232676, f08f3cb90), and pins Roboto v2.138 and Go Mono webfonts (78195afdf).",
+        local_cmd: "cargo test -p srx-flagship --lib",
+    },
+    Act1ProofAnchor {
+        title: "Pure-Rust exaone/ernie4_5 GGUF, Live A2A/LSP Streams, & Orca Worker Dispatch",
+        commit_ref: "13a2e5d60",
+        anchor_rel: "crates/srx-llm/src/gguf_engine.rs",
+        boundary: "Adds native pure-Rust exaone, ernie4_5, and ernie4_5-moe GGUF models (13a2e5d60), streams live A2A and LSP worker updates into srxd protocol surface (96c46fd44), and wires Orca worker dispatch list and settlement controls across Web, Apple, Android, and srx-drive (80e559f4e).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri Batch 10 (68/68) Settings + Batch 3 Parity, Wave 5R Editor, & Atomic Outliner Rename",
+        commit_ref: "fd846fa1b",
+        anchor_rel: "crates/srx-ui/src/gpui/widgets/catalog_batch10.rs",
+        boundary: "Adopts Prangri M3B Batch 10 (68/68 catalog parity) in live Settings (fd846fa1b) and Batch 3 presenters across TUI, Web, and Mobile (0521ee545, 61919fc2b, 05dfecf0c), adds Wave 5R marks, paste-and-indent, tag, case, and empty-line commands (be5e8fd6d, df6415840), local history and conflict nav (8200de41b, 14f11fadd), atomic outliner rename (ff5fbd683), OpenCode machines and voice gate (212326e23), and TV kiosk quota wallboard (b38ea07f0, 9b79f3aeb).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "ADR-0034 Unicode/TOCTOU/Seatbelt/TUF CRL & Apple Keychain Hardening",
+        commit_ref: "752ed78b1",
+        anchor_rel: "crates/srx-sys/src/fs.rs",
+        boundary: "Adds remove_dir_all_nofollow and rustix fchmod/unlinkat/renameat (752ed78b1), unifies ADR-0034 Unicode guards onto srx_proto across 7 modules (e4ffe598d), eliminates MCP TOCTOU and Seatbelt Room A bypasses (3cfe366dc, 216d4e906, 31b3507f5), enforces sigstore: and manifest_jcs_sha256 revocations with positive TUF CRL expiry (784053fc3, 8548290e8), hardens Apple Morph/Keychain/Enclave/TV bounds (3544f20d0, c830403a3), and enforces fail-closed ACP browser validation (932d8984e).",
+        local_cmd: "cargo test -p srx-sys --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1067,7 +1095,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 144);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 148);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1227,6 +1255,14 @@ mod tests {
             "srx-remote",
             "PBR v11",
             "AgX rolloff",
+            "Cyber Vortex",
+            "Roboto v2.138",
+            "exaone",
+            "ernie4_5",
+            "68/68 catalog parity",
+            "Wave 5R",
+            "remove_dir_all_nofollow",
+            "TUF CRL",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
