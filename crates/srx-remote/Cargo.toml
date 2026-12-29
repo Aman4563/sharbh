@@ -8,6 +8,13 @@ repository.workspace = true
 authors.workspace = true
 description = "Managed remote srxd SSH activation, WSL 2 vsock guest relay guards, cloud VM leases, layout sanitization, PKCE broker, and federated dispatch."
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "srx-remote"
+path = "src/main.rs"
+
 [lints]
 workspace = true
 

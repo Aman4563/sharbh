@@ -206,3 +206,87 @@ fn ff003_issues_opaque_unlinkable_leases_with_cookie_auth_cap_and_prune() {
     assert!(!reg.revoke_lease(&l2.forward_uuid));
     assert_eq!(reg.active_count(), 0);
 }
+
+#[test]
+fn cli_forward_check_blocks_airgap_and_issues_opaque_https_origin() {
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let bin = env!("CARGO_BIN_EXE_srx-remote");
+    let now_ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(1_700_000_000_000_000_000);
+    let cert_not_after = (now_ns + 86_400_000_000_000i64).to_string();
+    let sha_hex = "ab".repeat(32);
+
+    // Default egress (airgap) must fail closed.
+    let airgap = Command::new(bin)
+        .args([
+            "forward-check",
+            "--host-id",
+            "devbox-1",
+            "--zone",
+            "preview.example.com",
+            "--cert-san",
+            "*.preview.example.com",
+            "--cert-sha256",
+            &sha_hex,
+            "--cert-not-after-ns",
+            &cert_not_after,
+            "--port",
+            "8080",
+            "--json",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn airgap: {e}"));
+    assert!(!airgap.status.success());
+
+    // Lan egress succeeds with opaque label and omits cookie_token_hex.
+    let ok = Command::new(bin)
+        .args([
+            "forward-check",
+            "--host-id",
+            "devbox-1",
+            "--zone",
+            "preview.example.com",
+            "--cert-san",
+            "*.preview.example.com",
+            "--cert-sha256",
+            &sha_hex,
+            "--cert-not-after-ns",
+            &cert_not_after,
+            "--port",
+            "8080",
+            "--egress",
+            "lan",
+            "--json",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn lan: {e}"));
+    assert!(
+        ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&ok.stdout);
+    assert!(
+        !stdout.contains("cookie_token_hex"),
+        "stdout leaked cookie: {stdout}"
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&ok.stdout).unwrap_or_else(|e| panic!("parse json: {e}"));
+    assert!(
+        parsed["opaque_label"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("f-")
+    );
+    assert!(
+        parsed["https_origin"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("https://f-")
+    );
+}

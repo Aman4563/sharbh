@@ -237,3 +237,60 @@ fn env_sync_hardens_forbidden_keys_digests_policy_overlap_and_target_cap() {
         Err(RemoteError::InvalidInput(_))
     ));
 }
+
+#[test]
+fn cli_env_sync_renders_posix_and_blocks_forbidden_keys() {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-remote");
+    let ok = Command::new(bin)
+        .args([
+            "env-sync",
+            "--target",
+            "node-1",
+            "--allow",
+            "RUST_LOG",
+            "--allow",
+            "APP_NOTE",
+            "--set",
+            "RUST_LOG=info",
+            "--set",
+            "APP_NOTE=it's $(id)",
+            "--apply",
+            "--json",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx-remote env-sync: {e}"));
+    assert!(
+        ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&ok.stdout).unwrap_or_else(|e| panic!("parse env-sync json: {e}"));
+    assert_eq!(parsed["applied"].as_bool(), Some(true));
+    assert_eq!(parsed["added"].as_u64(), Some(2));
+    let exports = parsed["posix_exports"].as_str().unwrap_or("");
+    assert!(exports.contains("export APP_NOTE='it'\\''s $(id)'"));
+    assert!(exports.contains("export RUST_LOG='info'"));
+
+    let forbidden = Command::new(bin)
+        .args([
+            "env-sync",
+            "--target",
+            "node-1",
+            "--allow",
+            "LD_PRELOAD",
+            "--set",
+            "LD_PRELOAD=/evil.so",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn forbidden: {e}"));
+    assert!(!forbidden.status.success());
+
+    let empty_allow = Command::new(bin)
+        .args(["env-sync", "--target", "node-1", "--set", "RUST_LOG=info"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn empty_allow: {e}"));
+    assert!(!empty_allow.status.success());
+}
