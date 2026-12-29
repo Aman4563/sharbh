@@ -2967,4 +2967,90 @@ mod unix_desktop_tests {
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    #[test]
+    fn desktop_workbench_live_srxd_backend_list_and_chat_session_over_uds() {
+        use srx_proto::{ChatPromptReq, ChatSessionCreateReq, EgressTier, InboxDeliveryMode};
+        use srx_ui::{BackendDriver, DesktopDaemonClient, LiveDaemonBackendDriver};
+
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live_desktop workbench srxd test: sibling srxd binary not built");
+            return;
+        };
+
+        let state_dir = temp_dir("wb-live-s");
+        let work_dir = temp_dir("wb-live-w");
+        let _srxd = SrxdChildGuard(
+            std::process::Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    state_dir.to_string_lossy().as_ref(),
+                    "--workspace",
+                    work_dir.to_string_lossy().as_ref(),
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let client_sock = state_dir.join("client.sock");
+        let admin_sock = state_dir.join("admin.sock");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline
+            && (!client_sock.exists() || !admin_sock.exists())
+        {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(
+            client_sock.exists() && admin_sock.exists(),
+            "srxd sockets missing"
+        );
+
+        let client = DesktopDaemonClient::new(state_dir.clone());
+        let driver = LiveDaemonBackendDriver::new(DesktopDaemonClient::new(state_dir.clone()));
+
+        let backends = driver
+            .list_backends()
+            .unwrap_or_else(|e| panic!("list_backends failed: {e}"));
+        assert_eq!(backends.egress_tier, EgressTier::AirgapLocal);
+
+        let session = client
+            .create_chat_session(&ChatSessionCreateReq {
+                repo_id: None,
+                title: Some("Workbench Live".to_owned()),
+                agent_mode: None,
+                parent_session_id: None,
+            })
+            .unwrap_or_else(|e| panic!("create_chat_session failed: {e}"));
+        assert!(!session.session_id.is_empty());
+
+        let seen_events = Arc::new(Mutex::new(Vec::new()));
+        let seen_cb = Arc::clone(&seen_events);
+        driver
+            .subscribe_events(
+                0,
+                Box::new(move |ev| {
+                    seen_cb.lock().unwrap_or_else(|e| e.into_inner()).push(ev);
+                }),
+                None,
+            )
+            .unwrap_or_else(|e| panic!("subscribe_events failed: {e}"));
+
+        let resp = driver
+            .start_turn(&ChatPromptReq {
+                session_id: session.session_id.clone(),
+                prompt: "hello live srxd".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Build".to_owned(),
+                model_id: None,
+                attachments: Vec::new(),
+                btw: false,
+            })
+            .unwrap_or_else(|e| panic!("send_prompt failed: {e}"));
+        assert_eq!(resp.session_id, session.session_id);
+
+        drop(driver);
+        drop(_srxd);
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }
