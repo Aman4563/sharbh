@@ -1720,6 +1720,14 @@ impl DtnHaveSummary {
                 "DTN have summary exceeds prefix limit".to_owned(),
             ));
         }
+        let mut seen = BTreeSet::new();
+        for prefix in &self.prefixes {
+            if !seen.insert(*prefix) {
+                return Err(CollabError::Transport(
+                    "duplicate DTN have summary prefix".to_owned(),
+                ));
+            }
+        }
         let count_u16 = u16::try_from(self.prefixes.len())
             .map_err(|_| CollabError::Transport("DTN have summary count overflow".to_owned()))?;
         let mut out =
@@ -1757,10 +1765,16 @@ impl DtnHaveSummary {
             ));
         }
         let mut prefixes = Vec::with_capacity(count);
+        let mut seen = BTreeSet::new();
         for i in 0..count {
             let start = DTN_HAVE_HEADER_BYTES + i * DTN_HAVE_PREFIX_BYTES;
             let mut prefix = [0u8; DTN_HAVE_PREFIX_BYTES];
             prefix.copy_from_slice(&raw[start..start + DTN_HAVE_PREFIX_BYTES]);
+            if !seen.insert(prefix) {
+                return Err(CollabError::Transport(
+                    "duplicate DTN have summary prefix".to_owned(),
+                ));
+            }
             prefixes.push(prefix);
         }
         Ok(Self { prefixes })
@@ -3739,5 +3753,29 @@ mod tests {
             .summary_badge(Some(ProximityTransportMode::L2capCoc)),
             None
         );
+    }
+
+    #[test]
+    fn dtn_have_summary_wire_rejects_duplicate_prefixes() -> Result<(), CollabError> {
+        let p1 = [0x11u8; DTN_HAVE_PREFIX_BYTES];
+        let p2 = [0x22u8; DTN_HAVE_PREFIX_BYTES];
+        let valid = DtnHaveSummary {
+            prefixes: vec![p1, p2],
+        };
+        let wire = valid.encode_wire()?;
+        assert_eq!(DtnHaveSummary::decode_wire(&wire)?, valid);
+
+        let dup = DtnHaveSummary {
+            prefixes: vec![p1, p1],
+        };
+        assert!(dup.encode_wire().is_err());
+
+        let mut dup_wire = Vec::with_capacity(DTN_HAVE_HEADER_BYTES + 2 * DTN_HAVE_PREFIX_BYTES);
+        dup_wire.push(DTN_HAVE_WIRE_VERSION);
+        dup_wire.extend_from_slice(&2u16.to_le_bytes());
+        dup_wire.extend_from_slice(&p1);
+        dup_wire.extend_from_slice(&p1);
+        assert!(DtnHaveSummary::decode_wire(&dup_wire).is_err());
+        Ok(())
     }
 }
