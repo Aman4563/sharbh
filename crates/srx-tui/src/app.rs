@@ -89,6 +89,30 @@ pub fn verify_nerd_font_glyph_palette() -> NerdFontGlyphAudit {
 /// Default undo toast lifetime after batch `Reject All` (`U-01`).
 pub const DEFAULT_UNDO_TOAST_TTL_MS: u64 = 10_000;
 
+/// Maximum additional workspace directories accepted via `/add-dir`.
+pub const MAX_TUI_EXTRA_DIRS: usize = 32;
+
+fn validate_extra_dir_arg(raw: &str) -> Result<String, &'static str> {
+    use std::path::{Component, Path};
+    if raw.is_empty() || raw.len() > 256 {
+        return Err("directory path must be 1..=256 bytes");
+    }
+    if raw.contains('\0')
+        || raw.contains('\\')
+        || raw.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("directory path contains forbidden control or invisible characters");
+    }
+    if raw.split('/').any(|seg| seg == "..")
+        || Path::new(raw)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("directory path must not contain '..' traversal");
+    }
+    Ok(raw.to_owned())
+}
+
 /// Returns `true` for Unicode Bidirectional isolate/override control characters.
 pub use srx_icons::is_bidi_control;
 
@@ -123,7 +147,7 @@ pub fn sanitize_terminal_text(input: &str) -> String {
                 Some('P' | 'X' | '^' | '_') => {
                     let _ = chars.next();
                     while let Some(next) = chars.next() {
-                        if next == '\u{009C}' {
+                        if next == '\x07' || next == '\u{009C}' {
                             break;
                         }
                         if next == '\x1b' && chars.peek() == Some(&'\\') {
@@ -2187,11 +2211,24 @@ impl TuiApp {
             }
             "/marketplace" => SlashCommandResult::MarketplaceCmd(rest.to_owned()),
             "/add-dir" if !rest.is_empty() => {
-                if !self.extra_dirs.iter().any(|d| d == rest) {
-                    self.extra_dirs.push(rest.to_owned());
+                let clean = match validate_extra_dir_arg(rest) {
+                    Ok(dir) => dir,
+                    Err(msg) => {
+                        self.push_chat_line(&format!("[workspace] Rejected directory: {msg}"));
+                        return SlashCommandResult::None;
+                    }
+                };
+                if !self.extra_dirs.iter().any(|d| d == &clean) {
+                    if self.extra_dirs.len() >= MAX_TUI_EXTRA_DIRS {
+                        self.push_chat_line(&format!(
+                            "[workspace] Directory limit reached ({MAX_TUI_EXTRA_DIRS})."
+                        ));
+                        return SlashCommandResult::None;
+                    }
+                    self.extra_dirs.push(clean.clone());
                 }
-                self.push_chat_line(&format!("[workspace] Added directory: {rest}"));
-                SlashCommandResult::AddedDir(rest.to_owned())
+                self.push_chat_line(&format!("[workspace] Added directory: {clean}"));
+                SlashCommandResult::AddedDir(clean)
             }
             "/schedule" => SlashCommandResult::ScheduleCmd(rest.to_owned()),
             "/fork" => SlashCommandResult::ForkCmd(rest.to_owned()),
@@ -3408,5 +3445,55 @@ foreground = "#f0f0f8"
             app.handle_slash_command("/viewport open vp-1 https://portal.example.com", ctx),
             SlashCommandResult::ViewportCmd("open vp-1 https://portal.example.com".to_owned())
         );
+    }
+
+    #[test]
+    fn sanitize_terminal_text_strips_c1_bel_dcs_and_unicode_tags() {
+        assert_eq!(sanitize_terminal_text("a\u{009B}31mb"), "ab");
+        assert_eq!(sanitize_terminal_text("a\u{009D}0;t\u{009C}b"), "ab");
+        assert_eq!(sanitize_terminal_text("a\u{0090}dcs\u{009C}b"), "ab");
+        assert_eq!(sanitize_terminal_text("a\u{0098}sos\u{009C}b"), "ab");
+        assert_eq!(sanitize_terminal_text("a\u{009E}pm\u{009C}b"), "ab");
+        assert_eq!(sanitize_terminal_text("a\u{009F}apc\u{009C}b"), "ab");
+        assert_eq!(sanitize_terminal_text("a\x1bP1$q\x07b"), "ab");
+        assert_eq!(sanitize_terminal_text("a\x1b_apc\x07b"), "ab");
+        assert_eq!(sanitize_terminal_text("a\u{E0001}\u{200B}\u{3164}b"), "ab");
+    }
+
+    #[test]
+    fn add_dir_rejects_traversal_and_invisibles_and_enforces_cap() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        for bad in [
+            "/add-dir ../secret",
+            "/add-dir foo/../../bar",
+            "/add-dir dir\u{202E}x",
+            "/add-dir dir\u{E0001}x",
+            "/add-dir dir\x1b[31m",
+        ] {
+            assert_eq!(
+                app.handle_slash_command(bad, ctx.clone()),
+                SlashCommandResult::None,
+                "expected rejection for {bad:?}"
+            );
+        }
+        assert!(app.extra_dirs.is_empty());
+
+        assert_eq!(
+            app.handle_slash_command("/add-dir libs", ctx.clone()),
+            SlashCommandResult::AddedDir("libs".to_owned())
+        );
+        for i in 1..MAX_TUI_EXTRA_DIRS {
+            assert_eq!(
+                app.handle_slash_command(&format!("/add-dir dir-{i}"), ctx.clone()),
+                SlashCommandResult::AddedDir(format!("dir-{i}"))
+            );
+        }
+        assert_eq!(app.extra_dirs.len(), MAX_TUI_EXTRA_DIRS);
+        assert_eq!(
+            app.handle_slash_command("/add-dir overflow", ctx),
+            SlashCommandResult::None
+        );
+        assert_eq!(app.extra_dirs.len(), MAX_TUI_EXTRA_DIRS);
     }
 }

@@ -164,6 +164,81 @@ struct MeshPeersWire {
     peers: Vec<MeshPeerWire>,
 }
 
+const MAX_TUI_SYNCED_THREADS: usize = 256;
+#[cfg(unix)]
+const MAX_TUI_MESH_PEERS: usize = 64;
+const MAX_TUI_ROAM_PUBLIC_HOSTS: usize = 32;
+
+fn scrub_daemon_meta(raw: &str, max_bytes: usize) -> String {
+    let clean = crate::app::sanitize_terminal_text(raw).replace(['\n', '\t'], " ");
+    utf8_prefix(&clean, max_bytes).to_owned()
+}
+
+fn apply_synced_threads(app: &mut TuiApp, mut threads: Vec<srx_proto::ThreadRecord>) {
+    threads.truncate(MAX_TUI_SYNCED_THREADS);
+    for t in &mut threads {
+        t.id = scrub_daemon_meta(&app.scrub_text(&t.id), 128);
+        t.title = scrub_daemon_meta(&app.scrub_text(&t.title), 256);
+        t.provider = scrub_daemon_meta(&app.scrub_text(&t.provider), 64);
+        t.model = scrub_daemon_meta(&app.scrub_text(&t.model), 128);
+        t.worktree_id = t
+            .worktree_id
+            .take()
+            .map(|v| scrub_daemon_meta(&app.scrub_text(&v), 128));
+        t.session_id = t
+            .session_id
+            .take()
+            .map(|v| scrub_daemon_meta(&app.scrub_text(&v), 128));
+    }
+    app.threads = threads;
+    if let Some(id) = &app.active_thread_id
+        && !app.threads.iter().any(|t| &t.id == id)
+    {
+        app.active_thread_id = None;
+    }
+    if app.active_thread_id.is_none() {
+        app.active_thread_id = app.threads.first().map(|t| t.id.clone());
+    }
+}
+
+fn apply_synced_settings(app: &mut TuiApp, s: srx_proto::AntigravitySettingsDto) {
+    app.settings_model.default_thread_provider =
+        scrub_daemon_meta(&app.scrub_text(&s.default_thread_provider), 128);
+    app.settings_model.default_thread_env_mode =
+        scrub_daemon_meta(&app.scrub_text(&s.default_thread_env_mode), 128);
+    app.settings_model.default_prompt_delivery =
+        scrub_daemon_meta(&app.scrub_text(&s.default_prompt_delivery), 128);
+    app.settings_model.auto_checkpoint_per_turn = s.auto_checkpoint_per_turn;
+    app.settings_model.default_pr_base_branch =
+        scrub_daemon_meta(&app.scrub_text(&s.default_pr_base_branch), 128);
+    app.settings_model.control_plane_port = s.control_plane_port;
+    app.settings_model.control_plane_port_offset = s.control_plane_port_offset;
+    app.settings_model.t3_untrusted_hooks_blocked = s.t3_untrusted_hooks_blocked;
+    app.settings_model.require_approval_for_new_devices = s.require_approval_for_new_devices;
+    app.settings_model.show_byo_quota_telemetry = s.show_byo_quota_telemetry;
+    app.settings_model.roam_start_app = scrub_daemon_meta(&app.scrub_text(&s.roam_start_app), 128);
+    app.settings_model.roam_chat_mode_default =
+        scrub_daemon_meta(&app.scrub_text(&s.roam_chat_mode_default), 128);
+    app.settings_model.roam_transcript_detail_level = s.roam_transcript_detail_level;
+    app.settings_model.roam_text_zoom_pct = s.roam_text_zoom_pct;
+    app.settings_model.roam_show_all_things = s.roam_show_all_things;
+    app.settings_model.roam_place_inherit_default = s.roam_place_inherit_default;
+    app.settings_model.roam_public_hosts = s
+        .roam_public_hosts
+        .into_iter()
+        .take(MAX_TUI_ROAM_PUBLIC_HOSTS)
+        .map(|h| scrub_daemon_meta(&app.scrub_text(&h), 128))
+        .collect();
+    app.settings_model.roam_a2a_enabled = s.roam_a2a_enabled;
+    app.settings_model.roam_canvas_follow_enabled = s.roam_canvas_follow_enabled;
+    app.settings_model.roam_widgets_sandbox_only = s.roam_widgets_sandbox_only;
+    app.settings_model.roam_backup_target =
+        scrub_daemon_meta(&app.scrub_text(&s.roam_backup_target), 128);
+    app.settings_model.roam_onboarding_completed = s.roam_onboarding_completed;
+    app.settings_model.work_mode = scrub_daemon_meta(&app.scrub_text(&s.work_mode), 128);
+    app.settings_model.browser_tab_muted = s.browser_tab_muted;
+}
+
 #[cfg(unix)]
 fn mesh_wire_to_banner(
     status: &MeshStatusWire,
@@ -179,13 +254,14 @@ fn mesh_wire_to_banner(
         hold_reason: None,
         peers: peers
             .iter()
+            .take(MAX_TUI_MESH_PEERS)
             .map(|p| srx_kit::MeshPeerBadge {
-                peer_short_id: p.peer_short_id.clone(),
+                peer_short_id: scrub_daemon_meta(&p.peer_short_id, 64),
                 trust_tier: p
                     .trust_tier
                     .unwrap_or(srx_proto::MeshTrustTier::PersonalFleet),
                 online: p.online,
-                active_device: p.active_device.clone(),
+                active_device: p.active_device.as_deref().map(|d| scrub_daemon_meta(d, 64)),
             })
             .collect(),
     }
@@ -1465,15 +1541,7 @@ impl DaemonBridge {
         if let Ok(bytes) = client.call_raw(srx_proto::CMD_THREAD_LIST, Vec::new())
             && let Ok(threads) = serde_json::from_slice::<Vec<srx_proto::ThreadRecord>>(&bytes)
         {
-            app.threads = threads;
-            if let Some(id) = &app.active_thread_id
-                && !app.threads.iter().any(|t| &t.id == id)
-            {
-                app.active_thread_id = None;
-            }
-            if app.active_thread_id.is_none() {
-                app.active_thread_id = app.threads.first().map(|t| t.id.clone());
-            }
+            apply_synced_threads(app, threads);
         }
         if let Ok(bytes) = client.call_raw(srx_proto::CMD_PAIR_LIST, Vec::new())
             && let Ok(devices) =
@@ -1485,31 +1553,7 @@ impl DaemonBridge {
         if let Ok(bytes) = client.call_raw(srx_proto::CMD_SETTINGS_GET, Vec::new())
             && let Ok(s) = serde_json::from_slice::<srx_proto::AntigravitySettingsDto>(&bytes)
         {
-            app.settings_model.default_thread_provider = s.default_thread_provider;
-            app.settings_model.default_thread_env_mode = s.default_thread_env_mode;
-            app.settings_model.default_prompt_delivery = s.default_prompt_delivery;
-            app.settings_model.auto_checkpoint_per_turn = s.auto_checkpoint_per_turn;
-            app.settings_model.default_pr_base_branch = s.default_pr_base_branch;
-            app.settings_model.control_plane_port = s.control_plane_port;
-            app.settings_model.control_plane_port_offset = s.control_plane_port_offset;
-            app.settings_model.t3_untrusted_hooks_blocked = s.t3_untrusted_hooks_blocked;
-            app.settings_model.require_approval_for_new_devices =
-                s.require_approval_for_new_devices;
-            app.settings_model.show_byo_quota_telemetry = s.show_byo_quota_telemetry;
-            app.settings_model.roam_start_app = s.roam_start_app;
-            app.settings_model.roam_chat_mode_default = s.roam_chat_mode_default;
-            app.settings_model.roam_transcript_detail_level = s.roam_transcript_detail_level;
-            app.settings_model.roam_text_zoom_pct = s.roam_text_zoom_pct;
-            app.settings_model.roam_show_all_things = s.roam_show_all_things;
-            app.settings_model.roam_place_inherit_default = s.roam_place_inherit_default;
-            app.settings_model.roam_public_hosts = s.roam_public_hosts;
-            app.settings_model.roam_a2a_enabled = s.roam_a2a_enabled;
-            app.settings_model.roam_canvas_follow_enabled = s.roam_canvas_follow_enabled;
-            app.settings_model.roam_widgets_sandbox_only = s.roam_widgets_sandbox_only;
-            app.settings_model.roam_backup_target = s.roam_backup_target;
-            app.settings_model.roam_onboarding_completed = s.roam_onboarding_completed;
-            app.settings_model.work_mode = s.work_mode;
-            app.settings_model.browser_tab_muted = s.browser_tab_muted;
+            apply_synced_settings(app, s);
         }
         if let Ok(bytes) = client.call_raw(srx_proto::rpc_kind::CMD_QUOTA_SUMMARY, Vec::new())
             && let Ok(q) = serde_json::from_slice::<srx_proto::QuotaSummaryResp>(&bytes)
@@ -6758,5 +6802,114 @@ mod approval_binding_tests {
             sanitize_market_text("ok\u{034F}\u{180E}\u{3164}\u{FFA0}\u{FFF9}\u{202E}\u{E0061}txt"),
             "oktxt"
         );
+    }
+
+    #[test]
+    fn daemon_sync_bounds_threads_and_mesh_peers_and_scrubs_metadata() {
+        let mut app = TuiApp::new();
+        let threads: Vec<srx_proto::ThreadRecord> = (0..(MAX_TUI_SYNCED_THREADS + 20))
+            .map(|i| srx_proto::ThreadRecord {
+                id: format!("t-{i}\x1b[31m\u{E0001}"),
+                title: format!("title-{i}\n\u{202E}ok"),
+                provider: "openai\x1b[32m".to_owned(),
+                model: "m1\u{E0061}".to_owned(),
+                env_mode: srx_proto::ThreadEnvMode::Local,
+                worktree_id: Some("wt\x1b[33m".to_owned()),
+                session_id: Some("sess\u{200B}".to_owned()),
+                status: srx_proto::ThreadStatus::Idle,
+                turn_count: 0,
+                queued_count: 0,
+                created_ns: 0,
+                updated_ns: 0,
+            })
+            .collect();
+        apply_synced_threads(&mut app, threads);
+        assert_eq!(app.threads.len(), MAX_TUI_SYNCED_THREADS);
+        assert_eq!(app.threads[0].id, "t-0");
+        assert!(!app.threads[0].title.contains('\n'));
+        assert!(!app.threads[0].title.contains('\u{202E}'));
+        assert_eq!(app.threads[0].provider, "openai");
+        assert_eq!(app.threads[0].model, "m1");
+        assert_eq!(app.threads[0].worktree_id.as_deref(), Some("wt"));
+        assert_eq!(app.threads[0].session_id.as_deref(), Some("sess"));
+
+        #[cfg(unix)]
+        {
+            let status = MeshStatusWire {
+                enabled: true,
+                paused_until_ns: None,
+            };
+            let peers: Vec<MeshPeerWire> = (0..(MAX_TUI_MESH_PEERS + 10))
+                .map(|i| MeshPeerWire {
+                    peer_short_id: format!("p-{i}\x1b[31m\u{E0001}"),
+                    trust_tier: Some(srx_proto::MeshTrustTier::PersonalFleet),
+                    online: true,
+                    active_device: Some("dev\n\u{202E}1".to_owned()),
+                })
+                .collect();
+            let banner = mesh_wire_to_banner(&status, &peers, None);
+            assert_eq!(banner.peers.len(), MAX_TUI_MESH_PEERS);
+            assert_eq!(banner.peers[0].peer_short_id, "p-0");
+            assert_eq!(banner.peers[0].active_device.as_deref(), Some("dev 1"));
+        }
+
+        let mut settings = srx_proto::AntigravitySettingsDto {
+            active_model: "local".to_owned(),
+            thinking_level: "medium".to_owned(),
+            preset: "default".to_owned(),
+            sandbox_enabled: true,
+            non_workspace_file_access: "deny".to_owned(),
+            internet_access: "deny".to_owned(),
+            notifications_enabled: false,
+            keep_awake: false,
+            command_allowlist: Vec::new(),
+            command_denylist: Vec::new(),
+            browser_allowlist: Vec::new(),
+            default_thread_provider: "srx\x1b[31m\n".to_owned(),
+            default_thread_env_mode: "local\u{202E}".to_owned(),
+            default_prompt_delivery: "steer\u{E0001}".to_owned(),
+            auto_checkpoint_per_turn: true,
+            default_pr_base_branch: "main\x1b[32m".to_owned(),
+            control_plane_port: 3773,
+            control_plane_port_offset: 0,
+            t3_untrusted_hooks_blocked: true,
+            require_approval_for_new_devices: true,
+            show_byo_quota_telemetry: true,
+            default_agent_mode: "build".to_owned(),
+            compaction_buffer_pct: 15,
+            theme_slug: "sharbh-dark".to_owned(),
+            diff_mode: "inline".to_owned(),
+            show_thinking: false,
+            keymap_mode: "cua".to_owned(),
+            two_phase_revert: true,
+            voice_safety_gate: true,
+            roam_start_app: "chat\n".to_owned(),
+            roam_chat_mode_default: "plan\u{202E}".to_owned(),
+            roam_transcript_detail_level: 1,
+            roam_text_zoom_pct: 100,
+            roam_show_all_things: false,
+            roam_place_inherit_default: true,
+            roam_public_hosts: (0..40).map(|i| format!("host-{i}\x1b[31m")).collect(),
+            roam_a2a_enabled: false,
+            roam_canvas_follow_enabled: true,
+            roam_widgets_sandbox_only: true,
+            roam_backup_target: "local\u{E0061}".to_owned(),
+            roam_onboarding_completed: false,
+            work_mode: "focus\n\u{200B}".to_owned(),
+            browser_tab_muted: false,
+        };
+        apply_synced_settings(&mut app, settings.clone());
+        assert_eq!(app.settings_model.default_thread_provider, "srx ");
+        assert_eq!(app.settings_model.default_thread_env_mode, "local");
+        assert_eq!(app.settings_model.default_prompt_delivery, "steer");
+        assert_eq!(
+            app.settings_model.roam_public_hosts.len(),
+            MAX_TUI_ROAM_PUBLIC_HOSTS
+        );
+        assert_eq!(app.settings_model.roam_public_hosts[0], "host-0");
+        assert_eq!(app.settings_model.roam_backup_target, "local");
+        assert_eq!(app.settings_model.work_mode, "focus ");
+        settings.roam_start_app = "clean".to_owned();
+        let _ = settings;
     }
 }
