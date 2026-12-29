@@ -14,15 +14,15 @@ use srx_kernel::{AuditCategory, AuditLedger, AuditOutboxEntry, OutboxSeq};
 use srx_policy::{IdentityPolicyContext, PolicyContext, PolicyRequest, PolicyVerdict};
 use srx_proto::{
     ActionRisk, AdeSpanEvent, AgentMode, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, EgressTier,
-    FederatedAttestationRecord, IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRecord,
-    IdDeviceRevokeReq, IdDeviceRevokeResp, IdFederationBindReq, IdFederationBindResp,
-    IdFederationListResp, IdFederationRevokeReq, IdFederationRevokeResp, IdInitReq, IdInitResp,
-    IdLinkTvReq, IdLinkTvResp, IdLogKind, IdProfileListResp, IdRecoveryExportResp,
-    IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq,
-    IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityCtxTlv, IdentityFailureCode,
-    IdentityProfileSummary, PolicyVaultApplyReq, PolicyVaultApplyResp, SessionId, SignerRole,
-    SpanBucket, SurfaceKind, TrustRank, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultEpochSummary,
-    VaultId, decode_ext_tlv,
+    FederatedAttestationRecord, IDENTITY_ENVELOPE_VER_V1, IDENTITY_ENVELOPE_VER_V2_XWING,
+    IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp, IdDeviceRecord, IdDeviceRevokeReq,
+    IdDeviceRevokeResp, IdFederationBindReq, IdFederationBindResp, IdFederationListResp,
+    IdFederationRevokeReq, IdFederationRevokeResp, IdInitReq, IdInitResp, IdLinkTvReq,
+    IdLinkTvResp, IdLogKind, IdProfileListResp, IdRecoveryExportResp, IdRecoveryRotateReq,
+    IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq, IdVaultPurgeChunkResp,
+    IdVaultSyncReq, IdVaultSyncResp, IdentityCtxTlv, IdentityFailureCode, IdentityProfileSummary,
+    PolicyVaultApplyReq, PolicyVaultApplyResp, SessionId, SignerRole, SpanBucket, SurfaceKind,
+    TrustRank, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultEpochSummary, VaultId, decode_ext_tlv,
 };
 use srx_store::{FederatedBindingRow, IdentityRootRow, IdentityStore, validate_profile_slug};
 use srx_sys::{OsClock, SystemClock};
@@ -1131,6 +1131,34 @@ impl DaemonRuntime {
             return Err(DaemonError::BadRequest(
                 "active_secret_providers exceeds 256 entries".to_owned(),
             ));
+        }
+        if !(IDENTITY_ENVELOPE_VER_V1..=IDENTITY_ENVELOPE_VER_V2_XWING)
+            .contains(&req.min_envelope_ver)
+        {
+            return Err(DaemonError::BadRequest(format!(
+                "min_envelope_ver {} must be between {} and {}",
+                req.min_envelope_ver, IDENTITY_ENVELOPE_VER_V1, IDENTITY_ENVELOPE_VER_V2_XWING
+            )));
+        }
+        for raw in &req.active_secret_providers {
+            if contains_recovery_kit_prefix(raw) {
+                return Err(DaemonError::BadRequest(
+                    "active_secret_providers must not contain recovery or PQC key material"
+                        .to_owned(),
+                ));
+            }
+            if raw.chars().any(is_unsafe_identity_char) {
+                return Err(DaemonError::BadRequest(
+                    "active_secret_providers contains unsafe control characters".to_owned(),
+                ));
+            }
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.len() > 64 || trimmed.contains('`') {
+                return Err(DaemonError::BadRequest(
+                    "active_secret_providers entry must be 1..=64 safe characters without backticks"
+                        .to_owned(),
+                ));
+            }
         }
         let (store, root) = open_initialized_identity_store(&self.config.state_dir)?;
         store

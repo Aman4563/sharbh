@@ -1901,6 +1901,58 @@ fn identity_rpcs_never_brick_append_only_id_log_and_enforce_bounds()
         .is_err()
     );
 
+    // 4b. Unsupported min_envelope_ver and unsafe active_secret_providers fail before mutating state.
+    let (before_exp_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_RECOVERY_EXPORT, vec![]),
+    )?;
+    let before_exp: IdRecoveryExportResp = serde_json::from_slice(&before_exp_bytes)?;
+    for bad_ver in [0u16, 3u16] {
+        let bad_ver_req = serde_json::to_vec(&IdRecoveryRotateReq {
+            new_pk_rec_x25519_hex: "de".repeat(32),
+            min_envelope_ver: bad_ver,
+            active_secret_providers: vec!["openai".to_owned()],
+        })?;
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &rpc_env(CMD_ID_RECOVERY_ROTATE, bad_ver_req)
+            )
+            .is_err(),
+            "expected rejection for min_envelope_ver {bad_ver}"
+        );
+    }
+    let long_provider = "a".repeat(65);
+    for bad_provider in [
+        "srx-rk1-secret",
+        "S\u{200B}RX-PQC-SK1:abc",
+        "openai\u{202E}",
+        "open`ai",
+        "   ",
+        long_provider.as_str(),
+    ] {
+        let bad_prov_req = serde_json::to_vec(&IdRecoveryRotateReq {
+            new_pk_rec_x25519_hex: "df".repeat(32),
+            min_envelope_ver: before_exp.min_envelope_ver,
+            active_secret_providers: vec![bad_provider.to_owned()],
+        })?;
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &rpc_env(CMD_ID_RECOVERY_ROTATE, bad_prov_req)
+            )
+            .is_err(),
+            "expected rejection for provider {bad_provider:?}"
+        );
+    }
+    let (after_exp_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_RECOVERY_EXPORT, vec![]),
+    )?;
+    let after_exp: IdRecoveryExportResp = serde_json::from_slice(&after_exp_bytes)?;
+    assert_eq!(after_exp.pk_rec_x25519_hex, before_exp.pk_rec_x25519_hex);
+    assert_eq!(after_exp.min_envelope_ver, before_exp.min_envelope_ver);
+
     // 5. Recovery-kit-shaped pairing code rejected on CMD_ID_LINK_TV.
     let rk_tv = serde_json::to_vec(&IdLinkTvReq {
         pairing_code: "SRX-RK1-AAAA".to_owned(),
