@@ -4474,9 +4474,61 @@ pub fn enable_daemon_proximity(
 
 const MAX_PROXIMITY_DISABLE_REASON_BYTES: usize = 256;
 const MAX_PROXIMITY_TRANSPORT_MODE_BYTES: usize = 64;
+const MAX_PROXIMITY_CHANGE_ID_BYTES: usize = 64;
 
 fn is_unsafe_proximity_char(c: char) -> bool {
     srx_proto::is_invisible_or_control(c)
+}
+
+fn is_windows_reserved_stem(id: &str) -> bool {
+    let stem = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn validate_proximity_change_id(change_id: Option<&str>) -> Result<Option<&str>, WebError> {
+    let Some(raw) = change_id else {
+        return Ok(None);
+    };
+    if raw.is_empty()
+        || raw.len() > MAX_PROXIMITY_CHANGE_ID_BYTES
+        || raw.starts_with('-')
+        || raw.starts_with('.')
+        || raw.ends_with('.')
+        || raw.contains("..")
+        || is_windows_reserved_stem(raw)
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err(WebError::BadRequest(
+            "Proximity change_id must be 1..=64 safe ASCII identifier bytes.".to_owned(),
+        ));
+    }
+    Ok(Some(raw))
 }
 
 fn validate_proximity_disable_reason(reason: Option<&str>) -> Result<Option<&str>, WebError> {
@@ -4613,13 +4665,14 @@ pub fn enqueue_daemon_proximity(
             "Proximity payload byte_len must be > 0.".to_owned(),
         ));
     }
+    let valid_change_id = validate_proximity_change_id(change_id)?;
     #[cfg(unix)]
     {
-        unix::enqueue_proximity(state_dir, byte_len, confirm_large, change_id)
+        unix::enqueue_proximity(state_dir, byte_len, confirm_large, valid_change_id)
     }
     #[cfg(not(unix))]
     {
-        let _ = (state_dir, byte_len, confirm_large, change_id);
+        let _ = (state_dir, byte_len, confirm_large, valid_change_id);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))
@@ -7955,6 +8008,47 @@ mod tests {
         );
         assert_eq!(clean.ttl_remaining_secs, 120);
         assert_eq!(clean.transport_mode.as_deref(), Some("gatt"));
+    }
+
+    #[test]
+    fn enqueue_daemon_proximity_rejects_unsafe_change_ids() {
+        use super::{EgressTier, Path, WebError, enqueue_daemon_proximity};
+        let missing = Path::new("/nonexistent-srx-proximity-test-dir");
+        assert!(matches!(
+            enqueue_daemon_proximity(missing, EgressTier::AirgapLocal, 128, false, Some("chg-1")),
+            Err(WebError::Forbidden(_))
+        ));
+        assert!(matches!(
+            enqueue_daemon_proximity(missing, EgressTier::LanVpnMesh, 0, false, Some("chg-1")),
+            Err(WebError::BadRequest(_))
+        ));
+        let too_long = "a".repeat(65);
+        for bad in [
+            "",
+            "-rf",
+            ".dot",
+            "chg.",
+            "a..b",
+            "CON",
+            "NUL.txt",
+            "a/b",
+            "chg\u{202E}1",
+            too_long.as_str(),
+        ] {
+            assert!(
+                matches!(
+                    enqueue_daemon_proximity(
+                        missing,
+                        EgressTier::LanVpnMesh,
+                        128,
+                        false,
+                        Some(bad)
+                    ),
+                    Err(WebError::BadRequest(_))
+                ),
+                "expected BadRequest for change_id={bad:?}"
+            );
+        }
     }
 
     #[test]
