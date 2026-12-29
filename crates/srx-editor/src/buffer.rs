@@ -1540,6 +1540,182 @@ impl MultiCursorState {
         Ok(self.selections != before_sels || self.primary != before_primary)
     }
 
+    /// Inverts all non-empty selected character spans across `[0, len_chars)`.
+    /// Selects the entire buffer when no text is selected, or collapses to `0` when full.
+    pub fn invert_selection(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        let total = buf.len_chars().0 as usize;
+        if total == 0 {
+            return Ok(false);
+        }
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+
+        let mut spans: Vec<(usize, usize)> = self
+            .selections
+            .iter()
+            .filter_map(|sel| {
+                let (sc, ec) = sel.ordered();
+                let s = (sc.0 as usize).min(total);
+                let e = (ec.0 as usize).min(total);
+                (s < e).then_some((s, e))
+            })
+            .collect();
+        if spans.is_empty() {
+            self.selections = vec![CursorSelection {
+                anchor: CharOffset(0),
+                head: CharOffset(total as u64),
+                preferred_col: None,
+            }];
+            self.primary = 0;
+            return Ok(self.selections != before_sels || self.primary != before_primary);
+        }
+        spans.sort_unstable_by_key(|r| r.0);
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+        for (s, e) in spans {
+            if let Some(last) = merged.last_mut()
+                && s <= last.1
+            {
+                last.1 = last.1.max(e);
+            } else {
+                merged.push((s, e));
+            }
+        }
+        let mut gaps = Vec::with_capacity(merged.len() + 1);
+        let mut cursor = 0usize;
+        for (s, e) in merged {
+            if cursor < s {
+                gaps.push(CursorSelection {
+                    anchor: CharOffset(cursor as u64),
+                    head: CharOffset(s as u64),
+                    preferred_col: None,
+                });
+            }
+            cursor = e;
+        }
+        if cursor < total {
+            gaps.push(CursorSelection {
+                anchor: CharOffset(cursor as u64),
+                head: CharOffset(total as u64),
+                preferred_col: None,
+            });
+        }
+        self.selections = if gaps.is_empty() {
+            vec![CursorSelection::caret(CharOffset(0))]
+        } else {
+            gaps
+        };
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Expands every selection to its enclosing contiguous paragraph (non-blank or blank run).
+    pub fn expand_selection_to_paragraph(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        let line_count = buf.len_lines() as usize;
+        if line_count == 0 {
+            return Ok(false);
+        }
+        let is_blank_line = |ln: usize| -> bool {
+            let start = buf.rope.line_to_char(ln);
+            let end = if ln + 1 < line_count {
+                buf.rope.line_to_char(ln + 1)
+            } else {
+                buf.len_chars().0 as usize
+            };
+            (start..end).all(|i| buf.rope.char(i).is_whitespace())
+        };
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let total_chars = buf.len_chars().0;
+        let mut next = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let start_line = buf.byte_to_line(sb)? as usize;
+            let mut end_line = buf.byte_to_line(eb)? as usize;
+            let end_line_ch = buf.rope.line_to_char(end_line) as u64;
+            if !sel.is_empty() && end_line > start_line && ec.0 == end_line_ch {
+                end_line -= 1;
+            }
+            let target_blank = is_blank_line(start_line);
+            let mut top = start_line;
+            while top > 0 && is_blank_line(top - 1) == target_blank {
+                top -= 1;
+            }
+            let mut bot = end_line;
+            while bot + 1 < line_count && is_blank_line(bot + 1) == target_blank {
+                bot += 1;
+            }
+            let new_start = buf.rope.line_to_char(top) as u64;
+            let new_end = if bot + 1 < line_count {
+                buf.rope.line_to_char(bot + 1) as u64
+            } else {
+                total_chars
+            };
+            next.push(CursorSelection {
+                anchor: CharOffset(new_start),
+                head: CharOffset(new_end),
+                preferred_col: None,
+            });
+        }
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Replaces each selection (in ascending document order) with `start + i * step`.
+    pub fn build_insert_sequence_edits(
+        &self,
+        buf: &RopeBuffer,
+        start: i64,
+        step: i64,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let mut normalized = self.clone();
+        normalized.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        if normalized.selections.is_empty() {
+            return Ok((Vec::new(), normalized));
+        }
+        let mut ordered: Vec<(usize, usize)> = normalized
+            .selections
+            .iter()
+            .map(|sel| {
+                let (sc, ec) = sel.ordered();
+                ((sc.0 as usize).min(total), (ec.0 as usize).min(total))
+            })
+            .collect();
+        ordered.sort_unstable_by_key(|r| r.0);
+
+        let mut edits = Vec::with_capacity(ordered.len());
+        let mut next_sels = Vec::with_capacity(ordered.len());
+        let mut delta: i128 = 0;
+        for (i, (s_idx, e_idx)) in ordered.into_iter().enumerate() {
+            let val =
+                start.saturating_add(step.saturating_mul(i64::try_from(i).unwrap_or(i64::MAX)));
+            let text = val.to_string();
+            let rep_chars = text.chars().count() as i128;
+            let orig_chars = (e_idx.saturating_sub(s_idx)) as i128;
+            let sb = buf.char_to_byte(CharOffset(s_idx as u64))?;
+            let eb = buf.char_to_byte(CharOffset(e_idx as u64))?;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement: text,
+            });
+            let caret = CharOffset((s_idx as i128 + delta + rep_chars).max(0) as u64);
+            next_sels.push(CursorSelection::caret(caret));
+            delta = delta.saturating_add(rep_chars - orig_chars);
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            selections: next_sels,
+            primary: normalized
+                .primary
+                .min(normalized.selections.len().saturating_sub(1)),
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
     /// Adds a new caret directly above (`up == true`) or below (`up == false`) the extreme cursor.
     pub fn add_cursor_vertical(
         &mut self,
@@ -3708,6 +3884,7 @@ pub enum LinePermuteOp {
     Unique,
     SortAsc,
     SortDesc,
+    SortAscIgnoreCase,
 }
 
 /// Builds a [`TextEdit`] that wraps paragraph text inside `range` to `width` characters.
@@ -3756,6 +3933,13 @@ pub fn permute_lines_edits(
         LinePermuteOp::SortDesc => {
             lines.sort_unstable();
             lines.reverse();
+        }
+        LinePermuteOp::SortAscIgnoreCase => {
+            lines.sort_by(|a, b| {
+                a.to_lowercase()
+                    .cmp(&b.to_lowercase())
+                    .then_with(|| a.cmp(b))
+            });
         }
         LinePermuteOp::Unique => {
             let mut seen = std::collections::BTreeSet::new();
@@ -5153,6 +5337,70 @@ mod wave5h_tests {
         assert_eq!(c_sel.extract_find_target(&fbuf)?.as_deref(), Some("foo"));
         let c_ws = MultiCursorState::new(CursorSelection::caret(CharOffset(12)));
         assert_eq!(c_ws.extract_find_target(&fbuf)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn wave5q_invert_paragraph_sequence_and_case_insensitive_sort()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // Invert selection: partial, empty, and full buffer.
+        let ibuf = RopeBuffer::from_str("0123456789");
+        let mut icur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(2),
+            head: CharOffset(5),
+            preferred_col: None,
+        });
+        assert!(icur.invert_selection(&ibuf)?);
+        assert_eq!(icur.selections.len(), 2);
+        assert_eq!(icur.selections[0].ordered(), (CharOffset(0), CharOffset(2)));
+        assert_eq!(
+            icur.selections[1].ordered(),
+            (CharOffset(5), CharOffset(10))
+        );
+
+        let mut ecur = MultiCursorState::new(CursorSelection::caret(CharOffset(3)));
+        assert!(ecur.invert_selection(&ibuf)?);
+        assert_eq!(
+            ecur.selections[0].ordered(),
+            (CharOffset(0), CharOffset(10))
+        );
+        assert!(ecur.invert_selection(&ibuf)?);
+        assert_eq!(ecur.selections[0].ordered(), (CharOffset(0), CharOffset(0)));
+
+        // Expand selection to paragraph.
+        let pbuf = RopeBuffer::from_str("line one\nline two\n\npara two\n");
+        let mut pcur = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert!(pcur.expand_selection_to_paragraph(&pbuf)?);
+        let (ps, pe) = pcur.selections[0].ordered();
+        assert_eq!(
+            pbuf.slice_utf8(pbuf.char_to_byte(ps)?..pbuf.char_to_byte(pe)?)?,
+            "line one\nline two\n"
+        );
+
+        // Multi-cursor sequential numbering.
+        let mut nbuf = RopeBuffer::from_str("a\nb\nc\n");
+        let mut ncur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        ncur.add_cursor(CursorSelection::caret(CharOffset(2)));
+        ncur.add_cursor(CursorSelection::caret(CharOffset(4)));
+        let (nedits, _) = ncur.build_insert_sequence_edits(&nbuf, 1, 1)?;
+        nbuf.apply_batch(nbuf.rev(), &nedits)?;
+        assert_eq!(
+            nbuf.slice_utf8(ByteOffset(0)..nbuf.len_bytes())?,
+            "1a\n2b\n3c\n"
+        );
+
+        // Case-insensitive sort.
+        let mut sbuf = RopeBuffer::from_str("banana\nApple\ncherry\napricot\n");
+        let sedits = permute_lines_edits(
+            &sbuf,
+            ByteOffset(0)..sbuf.len_bytes(),
+            LinePermuteOp::SortAscIgnoreCase,
+        )?;
+        sbuf.apply_batch(sbuf.rev(), &sedits)?;
+        assert_eq!(
+            sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?,
+            "Apple\napricot\nbanana\ncherry\n"
+        );
         Ok(())
     }
 }

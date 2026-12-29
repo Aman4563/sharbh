@@ -159,6 +159,13 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "slurp_replace_string" => Some("editor.use_selection_for_replace"),
         "find_under" => Some("editor.quick_find"),
         "select_all_bookmarks" => Some("editor.select_all_bookmarks"),
+        "invert_selection" => Some("editor.invert_selection"),
+        "expand_selection_to_paragraph" => Some("editor.expand_selection_to_paragraph"),
+        "insert_nums" => Some("editor.insert_line_numbers"),
+        "sort_lines_case_insensitive" => Some("editor.sort_lines_case_insensitive"),
+        "close_to_right" => Some("editor.close_tabs_to_right"),
+        "close_unmodified" => Some("editor.close_unmodified_tabs"),
+        "select_by_index" => Some("editor.select_tab_1"),
         _ => None,
     }
 }
@@ -257,6 +264,13 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.use_selection_for_replace"
             | "editor.quick_find"
             | "editor.select_all_bookmarks"
+            | "editor.invert_selection"
+            | "editor.expand_selection_to_paragraph"
+            | "editor.insert_line_numbers"
+            | "editor.sort_lines_case_insensitive"
+            | "editor.close_tabs_to_right"
+            | "editor.close_unmodified_tabs"
+            | "editor.select_tab_1"
     )
 }
 
@@ -2405,6 +2419,29 @@ command = "editor.add_next_match"
             ("slurp_replace_string", "editor.use_selection_for_replace"),
             ("find_under", "editor.quick_find"),
             ("select_all_bookmarks", "editor.select_all_bookmarks"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+    }
+
+    #[test]
+    fn wave5q_invert_paragraph_numbers_and_tab_mappings() {
+        let cases = [
+            ("invert_selection", "editor.invert_selection"),
+            (
+                "expand_selection_to_paragraph",
+                "editor.expand_selection_to_paragraph",
+            ),
+            ("insert_nums", "editor.insert_line_numbers"),
+            (
+                "sort_lines_case_insensitive",
+                "editor.sort_lines_case_insensitive",
+            ),
+            ("close_to_right", "editor.close_tabs_to_right"),
+            ("close_unmodified", "editor.close_unmodified_tabs"),
+            ("select_by_index", "editor.select_tab_1"),
         ];
         for (sub_cmd, srx_cmd) in cases {
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
