@@ -6631,6 +6631,112 @@ pub fn render_antigravity_workbench_html(
         .with_disabled(!is_operator),
         4,
     );
+    let ade_gauges_html = crate::widgets::render_radial_gauge_strip_html(
+        "ade-radial-gauges",
+        &srx_kit::RadialGaugeStripModel::new(
+            1,
+            "Runtime Gauges",
+            vec![
+                srx_kit::GaugeMetric::new(
+                    1,
+                    "8 ms",
+                    "Frame Budget",
+                    "target",
+                    50,
+                    srx_kit::GaugeTone::Ok,
+                ),
+                srx_kit::GaugeMetric::new(
+                    2,
+                    format!("{}/16", daemon.subagent_count),
+                    "Subagents",
+                    "active",
+                    ((daemon.subagent_count.min(16) * 100) / 16) as u8,
+                    srx_kit::GaugeTone::Info,
+                ),
+            ],
+        ),
+    );
+    let ade_bento_html = crate::widgets::render_bento_grid_html(
+        "ade-feature-bento",
+        &srx_kit::BentoGridModel::new(
+            1,
+            "Toolkit Highlights",
+            vec![
+                srx_kit::BentoCard::new(
+                    1,
+                    6,
+                    "Runtime",
+                    "Zero Unsafe",
+                    "Pure-Rust widgets",
+                    srx_kit::GaugeTone::Ok,
+                ),
+                srx_kit::BentoCard::new(
+                    2,
+                    6,
+                    "Parity",
+                    "78/78 Catalog",
+                    "Four surfaces",
+                    srx_kit::GaugeTone::Accent,
+                )
+                .with_href("https://docs.sharbh.dev/toolkit"),
+            ],
+        ),
+        4,
+    );
+    let ade_comparison_html = crate::widgets::render_comparison_matrix_html(
+        "ade-comparison-matrix",
+        &srx_kit::ComparisonMatrixModel::new(
+            1,
+            "Surface Parity",
+            "Legacy",
+            "Prangri",
+            vec![srx_kit::ComparisonRow::new(
+                1,
+                "Widget Catalog",
+                "13/78",
+                17,
+                "78/78",
+                100,
+                "+65",
+                srx_kit::GaugeTone::Ok,
+            )],
+        )
+        .with_evidence("Ledger", "Verified across four surfaces."),
+        4,
+    );
+    let ade_island_cta_html = crate::widgets::render_island_cta_card_html(
+        "ade-island-cta",
+        &srx_kit::IslandCtaCardModel::new(
+            1,
+            "Prangri",
+            "Prangri Native Path",
+            "Explore shared widget contracts.",
+            "Toolkit Docs",
+            "https://docs.sharbh.dev/toolkit",
+        )
+        .with_badges(vec![srx_kit::CtaBadge::new(
+            "Apache-2.0",
+            srx_kit::GaugeTone::Ok,
+        )]),
+    );
+    let ade_pipeline_html = crate::widgets::render_pipeline_flow_html(
+        "ade-pipeline-flow",
+        &srx_kit::PipelineFlowDiagramModel::new(
+            1,
+            "Execution Pipeline",
+            vec![
+                srx_kit::PipelineStage::new(1, "01", "Plan", "Spec DAG", srx_kit::GaugeTone::Info),
+                srx_kit::PipelineStage::new(
+                    2,
+                    "02",
+                    "Verify",
+                    "Gate checks",
+                    srx_kit::GaugeTone::Warn,
+                ),
+                srx_kit::PipelineStage::new(3, "03", "Land", "Signed push", srx_kit::GaugeTone::Ok),
+            ],
+        ),
+    );
     let ade_drawer_html = crate::widgets::render_drawer_sheet_html(
         "ade-aux-drawer",
         &srx_kit::DrawerSheetModel::new(
@@ -6696,6 +6802,11 @@ pub fn render_antigravity_workbench_html(
 {ade_docs_link_html}\
 {ade_json_tree_html}\
 {ade_transfer_html}\
+{ade_gauges_html}\
+{ade_bento_html}\
+{ade_comparison_html}\
+{ade_island_cta_html}\
+{ade_pipeline_html}\
 {ade_kanban_html}\
 {ade_drawer_html}\
 {ade_quick_menu}\
@@ -11500,6 +11611,22 @@ mod issue_1291_ui_tests {
         assert!(ade.contains("data-widget-id=\"ade-docs-link\""));
         assert!(ade.contains("data-widget-id=\"ade-runtime-json-tree\""));
         assert!(ade.contains("data-widget-id=\"ade-capability-transfer\""));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch12_presenters_zero_js() {
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-radial-gauges\""));
+        assert!(ade.contains("data-widget-id=\"ade-feature-bento\""));
+        assert!(ade.contains("data-widget-id=\"ade-comparison-matrix\""));
+        assert!(ade.contains("data-widget-id=\"ade-island-cta\""));
+        assert!(ade.contains("data-widget-id=\"ade-pipeline-flow\""));
+        assert!(ade.contains("rel=\"noopener noreferrer\""));
         assert!(!ade.contains("<script"));
         assert!(!ade.contains("style="));
     }
