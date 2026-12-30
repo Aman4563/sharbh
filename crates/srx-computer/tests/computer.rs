@@ -6,7 +6,8 @@ use srx_computer::{
     AccessibilityBackend, ChordGuard, ComputerControl, ComputerError, ComputerSessionGate,
     DEFAULT_ALLOWLISTED_ORIGINS, DryRunAccessibilityBackend, DryRunEmulatorRunner, EmulatorKind,
     GuardedComputerController, InputEvent, KEY_A, KEY_DELETE, KEY_ESC, KEY_F4, KEY_L, KEY_Q, KEY_R,
-    KEY_SPACE, KEY_TAB, MAX_CAPTURE_FRAME_BYTES, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT,
+    KEY_SPACE, KEY_TAB, MAX_CAPTURE_FRAME_BYTES, MAX_POINTER_COORD, MOD_ALT, MOD_CTRL, MOD_META,
+    MOD_SHIFT, NativeBridgeCommand, NativeBridgeExecutor, NativeBridgeOutput,
     NativeOsAccessibilityBackend, OsPlatform, WindowInfo, sign_helper_manifest,
     verify_helper_binary_under, verify_helper_manifest,
 };
@@ -480,5 +481,264 @@ fn computer_hardening_blocks_prefixed_srx_bidi_caps_bad_mods_and_origins() {
             DEFAULT_ALLOWLISTED_ORIGINS
         ),
         Err(ComputerError::HelperSignatureInvalid)
+    );
+}
+
+#[derive(Default)]
+struct ScriptedExecutor {
+    calls: std::sync::Mutex<Vec<NativeBridgeCommand>>,
+    handler: std::sync::Mutex<Vec<NativeBridgeOutput>>,
+    write_png_len: std::sync::Mutex<Option<usize>>,
+}
+
+impl ScriptedExecutor {
+    fn new(outputs: Vec<NativeBridgeOutput>, write_png_len: Option<usize>) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            calls: std::sync::Mutex::new(Vec::new()),
+            handler: std::sync::Mutex::new(outputs),
+            write_png_len: std::sync::Mutex::new(write_png_len),
+        })
+    }
+
+    fn calls(&self) -> Vec<NativeBridgeCommand> {
+        self.calls.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+}
+
+impl NativeBridgeExecutor for ScriptedExecutor {
+    fn run(
+        &self,
+        cmd: &NativeBridgeCommand,
+        _max_stdout: usize,
+        _timeout: std::time::Duration,
+    ) -> Result<NativeBridgeOutput, ComputerError> {
+        if let Ok(mut c) = self.calls.lock() {
+            c.push(cmd.clone());
+        }
+        if let Some(ref path) = cmd.capture_file
+            && let Ok(Some(len)) = self.write_png_len.lock().map(|g| *g)
+        {
+            let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+            if len > png.len() {
+                png.resize(len, 0xAA);
+            } else {
+                png.truncate(len);
+            }
+            std::fs::write(path, png).map_err(|e| {
+                ComputerError::PlatformUnavailable(format!("mock write capture failed: {e}"))
+            })?;
+        }
+        let next = self
+            .handler
+            .lock()
+            .ok()
+            .and_then(|mut q| {
+                if q.is_empty() {
+                    None
+                } else {
+                    Some(q.remove(0))
+                }
+            })
+            .unwrap_or(NativeBridgeOutput {
+                exit_code: 0,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            });
+        Ok(next)
+    }
+}
+
+#[test]
+fn native_bridge_supports_all_three_os_lookup_classify_dispatch_and_capture() {
+    let ok_out = |s: &str| NativeBridgeOutput {
+        exit_code: 0,
+        stdout: s.as_bytes().to_vec(),
+        stderr: Vec::new(),
+    };
+    let platforms = [
+        (
+            OsPlatform::MacOsAx,
+            "/usr/bin/osascript",
+            "/usr/bin/osascript",
+            "UserNotificationCenter\tcom.apple.UserNotificationCenter\tAccessibility Permission",
+        ),
+        (
+            OsPlatform::LinuxAtSpi,
+            "/usr/bin/xprop",
+            "/usr/bin/xdotool",
+            "polkit\torg.freedesktop.impl.portal\tAuthentication Required",
+        ),
+        (
+            OsPlatform::WindowsUiAutomation,
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            "consent.exe\tCredential Dialog\tUser Account Control",
+        ),
+    ];
+
+    for (plat, expected_lookup, expected_dispatch, tcc_line) in platforms {
+        // 1. Safe lookup + full classification matrix.
+        let exec = ScriptedExecutor::new(
+            vec![
+                ok_out("Notes\tcom.example.Notes\tDraft"),
+                ok_out("Sharbh\tdev.sharbh.srx-ui\tWorkspace"),
+                ok_out(tcc_line),
+                ok_out("PolicyUI\tcom.example.Modal\tCedar Approval"),
+                // dispatch_input performs lookup before sending move, click, key
+                ok_out("Notes\tcom.example.Notes\tDraft"),
+                ok_out("ok"),
+                ok_out("Notes\tcom.example.Notes\tDraft"),
+                ok_out("ok"),
+                ok_out("Notes\tcom.example.Notes\tDraft"),
+                ok_out("ok"),
+                // direct dispatch refusal on Sharbh window
+                ok_out("Sharbh\tdev.sharbh.srx-ui\tWorkspace"),
+            ],
+            None,
+        );
+        let backend = NativeOsAccessibilityBackend::with_executor(
+            plat,
+            true,
+            std::sync::Arc::clone(&exec) as std::sync::Arc<dyn NativeBridgeExecutor>,
+        );
+        let safe = backend
+            .lookup_window(10)
+            .unwrap_or_else(|e| panic!("{plat:?} lookup safe: {e}"));
+        assert!(!safe.is_sharbh_window);
+        assert!(!safe.is_os_security_or_tcc_dialog);
+        assert!(!safe.is_cedar_approval_modal);
+
+        let sharbh = backend
+            .lookup_window(11)
+            .unwrap_or_else(|e| panic!("{plat:?} lookup sharbh: {e}"));
+        assert!(sharbh.is_sharbh_window);
+
+        let tcc = backend
+            .lookup_window(12)
+            .unwrap_or_else(|e| panic!("{plat:?} lookup tcc: {e}"));
+        assert!(tcc.is_os_security_or_tcc_dialog);
+
+        let modal = backend
+            .lookup_window(13)
+            .unwrap_or_else(|e| panic!("{plat:?} lookup modal: {e}"));
+        assert!(modal.is_cedar_approval_modal);
+
+        assert!(
+            backend
+                .dispatch_input(10, &InputEvent::PointerMove { x: 12, y: 34 })
+                .is_ok()
+        );
+        assert!(
+            backend
+                .dispatch_input(10, &InputEvent::PointerClick { button: 1 })
+                .is_ok()
+        );
+        assert!(
+            backend
+                .dispatch_input(
+                    10,
+                    &InputEvent::KeyPress {
+                        key_code: KEY_A,
+                        mods: MOD_SHIFT
+                    }
+                )
+                .is_ok()
+        );
+        assert!(matches!(
+            backend.dispatch_input(11, &InputEvent::PointerClick { button: 1 }),
+            Err(ComputerError::SharbhWindowBlocked(11))
+        ));
+        assert!(matches!(
+            backend.dispatch_input(
+                10,
+                &InputEvent::PointerMove {
+                    x: MAX_POINTER_COORD + 1,
+                    y: 0
+                }
+            ),
+            Err(ComputerError::DestructiveChordBlocked(
+                "InvalidPointerCoords"
+            ))
+        ));
+        assert!(matches!(
+            backend.dispatch_input(
+                10,
+                &InputEvent::KeyPress {
+                    key_code: KEY_A,
+                    mods: 0x10
+                }
+            ),
+            Err(ComputerError::DestructiveChordBlocked(
+                "InvalidModifierMask"
+            ))
+        ));
+
+        let calls = exec.calls();
+        assert_eq!(calls[0].program, expected_lookup);
+        assert_eq!(calls[5].program, expected_dispatch);
+        assert_eq!(calls[7].program, expected_dispatch);
+        assert_eq!(calls[9].program, expected_dispatch);
+    }
+
+    // 2. Capture budget + temp file cleanup via GuardedComputerController.
+    let cap_exec = ScriptedExecutor::new(vec![ok_out("")], Some(32));
+    let cap_backend = NativeOsAccessibilityBackend::with_executor(
+        OsPlatform::MacOsAx,
+        true,
+        std::sync::Arc::clone(&cap_exec) as std::sync::Arc<dyn NativeBridgeExecutor>,
+    );
+    let key = SigningKey::from_bytes(&[0x55u8; 32])
+        .verifying_key()
+        .to_bytes();
+    let engine = CedarPolicyEngine::new(key).unwrap_or_else(|e| panic!("cedar: {e}"));
+    let ctrl = GuardedComputerController::new(
+        cap_backend,
+        DryRunEmulatorRunner::new(),
+        engine,
+        policy_ctx(false, false),
+        200,
+        key,
+    );
+    ctrl.enable_with_operator_opt_in("grant-native".to_owned())
+        .unwrap_or_else(|e| panic!("enable: {e}"));
+    let png = ctrl
+        .capture_frame_sync(64)
+        .unwrap_or_else(|e| panic!("capture_frame_sync: {e}"));
+    assert_eq!(png.len(), 32);
+    assert!(png.starts_with(b"\x89PNG"));
+    if let Some(ref p) = cap_exec.calls()[0].capture_file {
+        assert!(!p.exists(), "capture temp file leaked");
+    }
+
+    let over_exec = ScriptedExecutor::new(vec![ok_out("")], Some(128));
+    let over_backend = NativeOsAccessibilityBackend::with_executor(
+        OsPlatform::MacOsAx,
+        true,
+        std::sync::Arc::clone(&over_exec) as std::sync::Arc<dyn NativeBridgeExecutor>,
+    );
+    assert!(matches!(
+        over_backend.capture_png(64),
+        Err(ComputerError::CaptureBudgetExceeded {
+            requested: 65,
+            max: 64
+        })
+    ));
+    if let Some(ref p) = over_exec.calls()[0].capture_file {
+        assert!(!p.exists(), "oversized capture temp file leaked");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_macos_backend_with_permission_invokes_real_os_executor() {
+    let backend = NativeOsAccessibilityBackend::new(true);
+    let err = backend.lookup_window(u64::MAX);
+    assert!(
+        !matches!(
+            &err,
+            Err(ComputerError::PlatformUnavailable(msg))
+                if msg.contains("live OS bridge requires desktop worker session")
+        ),
+        "expected real OsProcessExecutor invocation, got stub error: {err:?}"
     );
 }

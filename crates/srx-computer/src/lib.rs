@@ -13,7 +13,11 @@ mod guard;
 mod overlay;
 mod types;
 
-pub use backend::{AccessibilityBackend, DryRunAccessibilityBackend, NativeOsAccessibilityBackend};
+pub use backend::{
+    AccessibilityBackend, DEFAULT_NATIVE_TIMEOUT_MS, DryRunAccessibilityBackend,
+    NativeBridgeCommand, NativeBridgeExecutor, NativeBridgeOutput, NativeOsAccessibilityBackend,
+    OsProcessExecutor,
+};
 pub use controller::GuardedComputerController;
 pub use emulator::{
     DEFAULT_ALLOWLISTED_ORIGINS, DryRunEmulatorRunner, EmulatorRunner, MAX_HELPER_ORIGIN_BYTES,

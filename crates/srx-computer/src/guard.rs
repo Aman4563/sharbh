@@ -101,6 +101,26 @@ fn is_os_security_or_tcc_owner(owner: &str, bundle_or_class: &str, title: &str) 
         || tl.contains("authentication required")
 }
 
+/// Classifies window flags using shared `INV-GUI-10` owner, bundle, and title checks.
+pub(crate) fn classify_window_flags(
+    owner: &str,
+    bundle_or_class: &str,
+    title: &str,
+) -> (bool, bool, bool) {
+    let title_alnum: String = title
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let tl = title.to_ascii_lowercase();
+    let is_sharbh = is_sharbh_owner(owner, bundle_or_class);
+    let is_tcc = is_os_security_or_tcc_owner(owner, bundle_or_class, title);
+    let is_cedar = title_alnum.contains("cedarapproval")
+        || tl.contains("approval modal")
+        || tl.contains("srx approval");
+    (is_sharbh, is_tcc, is_cedar)
+}
+
 /// Returns a blocking error when `window` must never receive synthetic input (`INV-GUI-10`).
 pub fn is_blocked_window(window: &WindowInfo) -> Option<ComputerError> {
     if has_disallowed_window_chars(&window.owner_app)
