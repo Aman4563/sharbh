@@ -1,16 +1,47 @@
-//! Origin-aware, explicit-only `srx update` with pure-Rust OpenSSH `SSHSIG` v1 Ed25519 verification.
+//! Origin-aware, explicit-only `srx update` with `ReleaseTrustBundle`, `SSHSIG` v1 Ed25519,
+//! `UpdateRelease` Cedar policy gating, `hub_download` HTTPS transport, and `N-1` rollback (`ADR-0042`).
 
 use crate::audit::{is_unsafe_path_char, sanitize_terminal_text};
-use clap::Args;
+use clap::{Args, Subcommand};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Serialize;
 use sha2::{Digest, Sha256, Sha512};
+use srx_kernel::{
+    AuditCategory, AuditOutboxEntry, BreakerConfig, FsMdmPolicyLoader, MdmPolicyLoader as _,
+    OutboxSeq,
+};
+use srx_policy::sigstore::{
+    MAX_SIGSTORE_BUNDLE_BYTES, OfflineSigstoreBundle, OfflineSigstoreTrustedRoot,
+    verify_offline_sigstore_bundle,
+};
+use srx_policy::{
+    CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict, ReleaseVerifyMode,
+    ReleaseVerifyOptions, UpdateReleasePolicyContext, VerifiedReleaseBundle,
+    default_release_tuf_root, release_artifact_class, verify_release_trust_bundle,
+};
+use srx_proto::{
+    ActionRisk, AgentMode, AutonomyMode, EgressTier, HUB_MAX_SNAPSHOT_BYTES, SandboxTier,
+    SessionId, SurfaceKind, TrustRank, TufClientState, TufRootMetadata,
+};
+use srx_sandbox::{
+    HubDownloadPolicy, HubFetchTarget, PinnedAllowRule, download_hub_artifact_blocking,
+};
+use srx_store::{
+    AuditStore, KERNEL_SCHEMA_VERSION, migration_backup_path_for,
+    rollback_kernel_db_with_security_replay,
+};
+use srx_sys::{
+    PendingAuditReceipt, UPDATE_STATE_SCHEMA_VERSION, UpdatePhase, UpdateState,
+    acquire_update_lock, compare_update_semver, load_update_state, rollback_standalone_slot,
+    save_update_state, system_utc_secs,
+};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use subtle::ConstantTimeEq;
 
 pub const DEFAULT_ALLOWED_SIGNERS: &str = "\
 sarvex@sharbh,sarvex.jatasra@gmail.com namespaces=\"file,git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEho9NXaCEGrhxrVVn6V+h+SkdGWmdD835KFNn+YcHVp\n\
@@ -18,6 +49,7 @@ sarvex@sharbh,sarvex@shulni,sarvex@prangri,sarvex@mandrh,sarvex@gateway,sarvex@h
 sarvex@sharbh,sarvex.jatasra@gmail.com namespaces=\"file,git\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcKMrbhsbiPIB+ldrxoVjnPuZPPqbSfPUMksLO7VSTk";
 pub const DEFAULT_PRINCIPAL: &str = "sarvex@sharbh";
 pub const DEFAULT_NAMESPACE: &str = "file";
+pub const RELEASE_TRUST_BUNDLE_FILENAME: &str = "ReleaseTrustBundle.json";
 
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Tantrh/sharbh/releases/download/";
 const RELEASES_API_URL: &str = "https://api.github.com/repos/Tantrh/sharbh/releases";
@@ -25,16 +57,16 @@ const MAX_SIGNERS_BYTES: u64 = 64 * 1024;
 const MAX_SUMS_BYTES: u64 = 1024 * 1024;
 const MAX_SIG_BYTES: u64 = 64 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_RELEASE_ROOT_BYTES: u64 = 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_EXTRACTED_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_DOWNLOAD_URL_BYTES: usize = 2_048;
 const MAX_STAGED_DEPTH: usize = 16;
 const MAX_ARCHIVE_ENTRIES: usize = 4_096;
-const RELEASE_QUERY_TIMEOUT: Duration = Duration::from_secs(35);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(135);
 const ARCHIVE_LIST_TIMEOUT: Duration = Duration::from_secs(60);
 const ARCHIVE_EXTRACT_TIMEOUT: Duration = Duration::from_secs(120);
 const SMOKE_VERSION_TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_RELEASE_QUERY_BYTES: usize = 2 * 1024 * 1024;
+const MAX_RELEASE_QUERY_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ARCHIVE_LIST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SUBPROCESS_LOG_BYTES: usize = 64 * 1024;
 const SUBPROCESS_POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -43,7 +75,7 @@ const SSHSIG_BEGIN: &str = "-----BEGIN SSH SIGNATURE-----";
 struct BoundedCommandOutput {
     status: ExitStatus,
     stdout: Vec<u8>,
-    stderr: Vec<u8>,
+    _stderr: Vec<u8>,
     stdout_truncated: bool,
 }
 
@@ -114,7 +146,7 @@ fn run_command_bounded(
     Ok(BoundedCommandOutput {
         status,
         stdout,
-        stderr,
+        _stderr: stderr,
         stdout_truncated,
     })
 }
@@ -122,23 +154,59 @@ const SSHSIG_END: &str = "-----END SSH SIGNATURE-----";
 const SSHSIG_MAGIC: &[u8; 6] = b"SSHSIG";
 const SSHSIG_VERSION: u32 = 1;
 
+#[derive(Debug, Clone, Subcommand)]
+pub enum UpdateSubcommand {
+    /// Roll back a standalone install to the retained `N-1` slot (`.prev`).
+    Rollback {
+        /// Override standalone installation prefix (rejected if symlink).
+        #[arg(long)]
+        install_prefix: Option<PathBuf>,
+        /// Override daemon state directory holding `srx-kernel.db` and `srx-audit.db`.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Permit rollback below `min_allowed_semver` and emit an `OperatorOverride` audit event.
+        #[arg(long)]
+        force_below_floor: bool,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
+    #[command(subcommand)]
+    pub subcommand: Option<UpdateSubcommand>,
     /// Check for updates and verify signatures without modifying installed files.
     #[arg(long)]
     pub check: bool,
     /// Release channel to query (stable, alpha, beta, or rc).
     #[arg(long)]
     pub channel: Option<String>,
-    /// Offline airgapped directory containing SHA256SUMS, SHA256SUMS.sig, feed JSON, and archive.
+    /// Offline airgapped directory containing ReleaseTrustBundle.json, SHA256SUMS, SHA256SUMS.sig, feed JSON, and archive.
     #[arg(long)]
     pub from_dir: Option<PathBuf>,
-    /// Optional custom allowed_signers file (defaults to compiled Sharbh release key).
+    /// Optional custom allowed_signers file (forbidden when OrgMdm is active).
     #[arg(long)]
     pub signers: Option<PathBuf>,
+    /// Optional custom release TUF root JSON file (forbidden when OrgMdm is active).
+    #[arg(long)]
+    pub release_root: Option<PathBuf>,
+    /// Optional explicit path to ReleaseTrustBundle.json.
+    #[arg(long)]
+    pub release_bundle: Option<PathBuf>,
     /// Override standalone installation prefix (rejected if symlink).
     #[arg(long)]
     pub install_prefix: Option<PathBuf>,
+    /// Override daemon state directory holding `srx-kernel.db` and `srx-audit.db`.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
+    /// Explicitly permit HTTPS egress to GitHub Releases during this update command.
+    #[arg(long)]
+    pub allow_update_egress: bool,
+    /// Verify offline Sigstore/Rekor build provenance bundle (`<archive>.sigstore.json`).
+    #[arg(long)]
+    pub verify_provenance: bool,
     /// Apply the verified update on standalone installs (without --yes, runs check/plan only).
     #[arg(long)]
     pub yes: bool,
@@ -179,6 +247,19 @@ struct UpdateReport {
     verified_signer: String,
     managed_hint: Option<String>,
     artifact: ArtifactRef,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct RollbackReport {
+    rolled_back_from: String,
+    rolled_back_to: String,
+    install_prefix: PathBuf,
+    quarantine_dir: PathBuf,
+    db_replayed: bool,
+    forced_below_floor: bool,
+    audit_queued: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -715,8 +796,15 @@ fn split_signer_options(opts: &str) -> Result<Vec<&str>, String> {
     Ok(out)
 }
 
+fn ct_eq_hex(actual: &str, expected: &str) -> bool {
+    let a = actual.trim().to_ascii_lowercase();
+    let e = expected.trim().to_ascii_lowercase();
+    a.len() == e.len() && a.as_bytes().ct_eq(e.as_bytes()).unwrap_u8() == 1
+}
+
 /// Verifies an OpenSSH `SSHSIG` v1 Ed25519 detached signature against `allowed_signers_text`.
-/// Returns a short SHA-256 hex fingerprint of the matched signer key.
+/// Returns a short SHA-256 hex fingerprint of the matched signer SSH public key blob.
+#[cfg(test)]
 pub fn verify_sshsig_ed25519(
     message: &[u8],
     sig_pem: &str,
@@ -724,6 +812,19 @@ pub fn verify_sshsig_ed25519(
     principal: &str,
     namespace: &str,
 ) -> Result<String, String> {
+    verify_sshsig_ed25519_with_digest(message, sig_pem, allowed_signers_text, principal, namespace)
+        .map(|(fp, _)| fp)
+}
+
+/// Verifies an OpenSSH `SSHSIG` v1 Ed25519 detached signature against `allowed_signers_text`.
+/// Returns `(short_blob_fingerprint, raw_ed25519_pubkey_sha256_hex)`.
+pub fn verify_sshsig_ed25519_with_digest(
+    message: &[u8],
+    sig_pem: &str,
+    allowed_signers_text: &str,
+    principal: &str,
+    namespace: &str,
+) -> Result<(String, String), String> {
     let authorized = parse_allowed_signers(allowed_signers_text, principal, namespace)?;
     let begin_idx = sig_pem
         .find(SSHSIG_BEGIN)
@@ -823,7 +924,8 @@ pub fn verify_sshsig_ed25519(
         .map_err(|e| format!("SSHSIG verification failed: {e}"))?;
 
     let fp = sha256_hex_bytes(pubkey_blob);
-    Ok(format!("sha256:{}", &fp[..16]))
+    let raw_pk_sha256 = sha256_hex_bytes(&pubkey_bytes);
+    Ok((format!("sha256:{}", &fp[..16]), raw_pk_sha256))
 }
 
 pub fn current_target_triple() -> &'static str {
@@ -1079,7 +1181,7 @@ fn parse_feed_and_select_artifact(
     let expected_sum = sums
         .get(&artifact.filename)
         .ok_or_else(|| format!("'{}' missing from verified SHA256SUMS", artifact.filename))?;
-    if expected_sum != &artifact.sha256 {
+    if !ct_eq_hex(expected_sum, &artifact.sha256) {
         return Err(format!(
             "SHA-256 mismatch between feed and SHA256SUMS for '{}'",
             artifact.filename
@@ -1116,81 +1218,76 @@ fn find_feed_file_in_dir(dir: &Path, channel: &str) -> Result<PathBuf, String> {
     })
 }
 
-fn resolve_online_tag(channel: &str) -> Result<String, String> {
-    let mut gh_cmd = Command::new("gh");
-    gh_cmd.args([
-        "release",
-        "list",
-        "--repo",
-        "Tantrh/sharbh",
-        "--limit",
-        "30",
-        "--json",
-        "tagName,isPrerelease,isDraft",
-    ]);
-    if let Ok(out) = run_command_bounded(
-        &mut gh_cmd,
-        RELEASE_QUERY_TIMEOUT,
-        MAX_RELEASE_QUERY_BYTES,
-        MAX_SUBPROCESS_LOG_BYTES,
-    ) && out.status.success()
-        && !out.stdout_truncated
-        && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout)
-        && let Some(items) = val.as_array()
-    {
-        for item in items {
-            if item
-                .get("isDraft")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false)
-            {
-                continue;
-            }
-            let tag = item
-                .get("tagName")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            if tag_matches_channel(tag, channel) {
-                return Ok(tag.to_owned());
-            }
-        }
+fn build_github_download_policy(allow_update_egress: bool) -> HubDownloadPolicy {
+    let egress_tier = if allow_update_egress {
+        EgressTier::InternetRelay
+    } else {
+        EgressTier::AirgapLocal
+    };
+    HubDownloadPolicy {
+        egress_tier,
+        allow_lan_rfc1918: false,
+        pqc_strict_tls: false,
+        allowlist: vec![
+            PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "api.github.com".to_owned(),
+                path_prefix: "/repos/Tantrh/sharbh/releases".to_owned(),
+                credential_slot: String::new(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 3,
+            },
+            PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "github.com".to_owned(),
+                path_prefix: "/Tantrh/sharbh/releases/download/".to_owned(),
+                credential_slot: String::new(),
+                account_handle_header: None,
+                require_cedar_permit: false,
+                max_redirects: 5,
+            },
+        ],
+        redirect_host_allowlist: vec![PinnedAllowRule {
+            scheme: "https".to_owned(),
+            host: "objects.githubusercontent.com".to_owned(),
+            path_prefix: "/".to_owned(),
+            credential_slot: String::new(),
+            account_handle_header: None,
+            require_cedar_permit: false,
+            max_redirects: 3,
+        }],
+        max_redirects: 5,
+        auth_bearer: None,
+        tls_config: None,
+        tls_addr_override: None,
     }
-    let mut curl_cmd = Command::new("curl");
-    curl_cmd.args([
-        "-fsSL",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--tlsv1.2",
-        "--max-time",
-        "30",
-        "--max-filesize",
-        "2097152",
-        "-H",
-        "Accept: application/vnd.github+json",
-        RELEASES_API_URL,
-    ]);
-    let out = run_command_bounded(
-        &mut curl_cmd,
-        RELEASE_QUERY_TIMEOUT,
-        MAX_RELEASE_QUERY_BYTES,
-        MAX_SUBPROCESS_LOG_BYTES,
-    )
-    .map_err(|e| format!("failed to query GitHub releases via curl: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "failed to query GitHub releases: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+}
+
+fn resolve_online_tag(
+    channel: &str,
+    work_dir: &Path,
+    allow_update_egress: bool,
+) -> Result<String, String> {
+    if !allow_update_egress {
+        return Err(
+            "online update requires explicit --allow-update-egress (or use --from-dir for airgapped updates)"
+                .to_owned(),
+        );
     }
-    if out.stdout_truncated {
-        return Err(format!(
-            "GitHub releases response exceeded {MAX_RELEASE_QUERY_BYTES} bytes"
-        ));
-    }
-    let items: serde_json::Value = serde_json::from_slice(&out.stdout)
-        .map_err(|e| format!("invalid GitHub releases JSON: {e}"))?;
+    let tmp = work_dir.join("releases-api.json");
+    let target = HubFetchTarget {
+        url: RELEASES_API_URL.to_owned(),
+        max_bytes: MAX_RELEASE_QUERY_BYTES,
+        expected_sha256: None,
+    };
+    let policy = build_github_download_policy(allow_update_egress);
+    download_hub_artifact_blocking(&target, &tmp, &policy)
+        .map_err(|e| format!("failed to query GitHub releases via hub_download: {e}"))?;
+    let body = read_regular_capped(&tmp, MAX_RELEASE_QUERY_BYTES)?;
+    let _ = fs::remove_file(&tmp);
+    let items: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|e| format!("invalid GitHub releases JSON: {e}"))?;
     for item in items.as_array().into_iter().flatten() {
         if item
             .get("draft")
@@ -1243,36 +1340,23 @@ fn validate_download_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn download_https_file(url: &str, dst: &Path) -> Result<(), String> {
+fn download_https_file(
+    url: &str,
+    dst: &Path,
+    max_bytes: u64,
+    expected_sha256: Option<String>,
+    allow_update_egress: bool,
+) -> Result<(), String> {
     validate_download_url(url)?;
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-fsSL",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--tlsv1.2",
-        "--max-time",
-        "120",
-        "--max-filesize",
-        "268435456",
-        "-o",
-    ])
-    .arg(dst)
-    .arg("--")
-    .arg(url);
-    let out = run_command_bounded(
-        &mut cmd,
-        DOWNLOAD_TIMEOUT,
-        MAX_SUBPROCESS_LOG_BYTES,
-        MAX_SUBPROCESS_LOG_BYTES,
-    )
-    .map_err(|e| format!("failed to run curl: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("download failed for '{url}'"));
-    }
-    Ok(())
+    let target = HubFetchTarget {
+        url: url.to_owned(),
+        max_bytes,
+        expected_sha256,
+    };
+    let policy = build_github_download_policy(allow_update_egress);
+    download_hub_artifact_blocking(&target, dst, &policy)
+        .map(|_| ())
+        .map_err(|e| format!("download failed for '{url}': {e}"))
 }
 
 fn has_windows_drive_prefix(entry: &str) -> bool {
@@ -1323,10 +1407,15 @@ fn create_private_dir_exclusive(dir: &Path, label: &str) -> Result<(), String> {
 }
 
 fn verify_staged_tree_safe(root: &Path) -> Result<(), String> {
-    verify_staged_dir_recursive(root, 0)
+    let mut total_bytes = 0u64;
+    verify_staged_dir_recursive(root, 0, &mut total_bytes)
 }
 
-fn verify_staged_dir_recursive(dir: &Path, depth: usize) -> Result<(), String> {
+fn verify_staged_dir_recursive(
+    dir: &Path,
+    depth: usize,
+    total_bytes: &mut u64,
+) -> Result<(), String> {
     if depth > MAX_STAGED_DEPTH {
         return Err("staged archive exceeds maximum directory depth".to_owned());
     }
@@ -1358,13 +1447,19 @@ fn verify_staged_dir_recursive(dir: &Path, depth: usize) -> Result<(), String> {
             ));
         }
         if meta.file_type().is_dir() {
-            verify_staged_dir_recursive(&path, depth + 1)?;
+            verify_staged_dir_recursive(&path, depth + 1, total_bytes)?;
             continue;
         }
         if !meta.file_type().is_file() {
             return Err(format!(
                 "staged archive forbids non-regular entry '{}'",
                 path.display()
+            ));
+        }
+        *total_bytes = total_bytes.saturating_add(meta.len());
+        if *total_bytes > MAX_EXTRACTED_TOTAL_BYTES {
+            return Err(format!(
+                "staged archive exceeds MAX_EXTRACTED_TOTAL_BYTES ({MAX_EXTRACTED_TOTAL_BYTES} bytes)"
             ));
         }
         #[cfg(unix)]
@@ -1509,21 +1604,41 @@ fn extract_archive(archive: &Path, dst_dir: &Path) -> Result<(), String> {
         }
         #[cfg(windows)]
         {
-            let src = archive.to_string_lossy().replace('\'', "''");
-            let dst = dst_dir.to_string_lossy().replace('\'', "''");
-            let script =
-                format!("Expand-Archive -LiteralPath '{src}' -DestinationPath '{dst}' -Force");
-            let mut extract_cmd = Command::new("powershell");
-            extract_cmd.args(["-NoProfile", "-Command", &script]);
+            let mut list_cmd = Command::new("tar");
+            list_cmd.args(["-tf"]).arg(archive);
+            let list = run_command_bounded(
+                &mut list_cmd,
+                ARCHIVE_LIST_TIMEOUT,
+                MAX_ARCHIVE_LIST_BYTES,
+                MAX_SUBPROCESS_LOG_BYTES,
+            )
+            .map_err(|e| format!("tar -tf (zip) failed: {e}"))?;
+            if !list.status.success() {
+                return Err("tar -tf (zip) exited non-zero".to_owned());
+            }
+            if list.stdout_truncated {
+                return Err(format!(
+                    "tar -tf (zip) listing exceeded {MAX_ARCHIVE_LIST_BYTES} bytes"
+                ));
+            }
+            let listing = std::str::from_utf8(&list.stdout)
+                .map_err(|_| "archive listing contains invalid UTF-8".to_owned())?;
+            validate_tar_listing_safe(listing)?;
+            let mut extract_cmd = Command::new("tar");
+            extract_cmd
+                .args(["-xf"])
+                .arg(archive)
+                .arg("-C")
+                .arg(dst_dir);
             let extract = run_command_bounded(
                 &mut extract_cmd,
                 ARCHIVE_EXTRACT_TIMEOUT,
                 MAX_SUBPROCESS_LOG_BYTES,
                 MAX_SUBPROCESS_LOG_BYTES,
             )
-            .map_err(|e| format!("Expand-Archive failed: {e}"))?;
+            .map_err(|e| format!("tar -xf (zip) failed: {e}"))?;
             if !extract.status.success() {
-                return Err("Expand-Archive exited non-zero".to_owned());
+                return Err("tar -xf (zip) exited non-zero".to_owned());
             }
         }
         Ok(())
@@ -1535,14 +1650,277 @@ fn extract_archive(archive: &Path, dst_dir: &Path) -> Result<(), String> {
     }
 }
 
+fn load_org_mdm_active() -> Result<bool, String> {
+    FsMdmPolicyLoader::os_default()
+        .load_org_policy()
+        .map(|opt| opt.is_some())
+        .map_err(|e| format!("OrgMdm loader failed closed: {e}"))
+}
+
+fn evaluate_update_release_policy(
+    egress_tier: EgressTier,
+    below_min_semver: bool,
+    channel: &str,
+    mirror_origin: &str,
+    from_dir: bool,
+) -> Result<(), String> {
+    let engine = CedarPolicyEngine::new([0u8; 32])
+        .map_err(|e| format!("init CedarPolicyEngine failed: {e}"))?;
+    let req = PolicyRequest {
+        principal_type: "User".to_owned(),
+        principal_id: "operator".to_owned(),
+        action: "UpdateRelease".to_owned(),
+        resource_type: "Repo".to_owned(),
+        resource_id: "sharbh".to_owned(),
+        context: PolicyContext {
+            session_id: SessionId([0u8; 16]),
+            autonomy_mode: AutonomyMode::SupervisedWave,
+            sandbox_tier: SandboxTier::Tier2OsSandbox,
+            egress_tier,
+            agent_mode: AgentMode::Build,
+            tainted_by_untrusted_read: false,
+            action_consumes_tainted_input: false,
+            source_trust_rank: TrustRank::OperatorSigned,
+            action_risk: ActionRisk::ExternalMutation,
+            target_is_pinned_llm_provider: false,
+            has_verified_tier3_override: false,
+            human_approved: true,
+            hardware_biometric_verified: false,
+            voice_confirmed: false,
+            declassification: None,
+            expected_source_digest: None,
+            pinned_allowlist_match: !from_dir,
+            room_shared: false,
+            scrubbed_clean: true,
+            surface_kind: SurfaceKind::Cli,
+            peer_role: "Member".to_owned(),
+            peer_verified: false,
+            peer_revoked: false,
+            target_url_scheme: None,
+            target_url_host: None,
+            target_url_path: None,
+        },
+    };
+    let update_ctx = UpdateReleasePolicyContext {
+        below_min_semver,
+        update_channel: channel.to_owned(),
+        update_mirror_origin: mirror_origin.to_owned(),
+        update_from_dir: from_dir,
+    };
+    let now_ns = system_utc_secs().saturating_mul(1_000_000_000);
+    let decision = engine
+        .evaluate_with_update_release(&req, &update_ctx, now_ns)
+        .map_err(|e| format!("UpdateRelease policy evaluation failed: {e}"))?;
+    match decision.verdict {
+        PolicyVerdict::Permit => Ok(()),
+        PolicyVerdict::Forbid { rule_id, .. } => {
+            Err(format!("UpdateRelease denied by Cedar policy: {rule_id}"))
+        }
+        other => Err(format!("UpdateRelease denied by Cedar policy: {other:?}")),
+    }
+}
+
+fn verify_native_binary_signature(staged_bin: &Path, native_sig_kind: &str) -> Result<(), String> {
+    match native_sig_kind {
+        "linux_tuf_sigstore" => Ok(()),
+        "apple_notarized" => {
+            #[cfg(target_os = "macos")]
+            {
+                let mut cmd = Command::new("codesign");
+                cmd.args(["--verify", "--deep", "--strict"]).arg(staged_bin);
+                let out = run_command_bounded(
+                    &mut cmd,
+                    SMOKE_VERSION_TIMEOUT,
+                    MAX_SUBPROCESS_LOG_BYTES,
+                    MAX_SUBPROCESS_LOG_BYTES,
+                )
+                .map_err(|e| format!("codesign verify failed: {e}"))?;
+                if !out.status.success() {
+                    return Err("macOS native code signature verification failed".to_owned());
+                }
+                Ok(())
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = staged_bin;
+                Ok(())
+            }
+        }
+        "windows_authenticode" => {
+            #[cfg(windows)]
+            {
+                let path_esc = staged_bin.to_string_lossy().replace('\'', "''");
+                let script = format!(
+                    "$s = Get-AuthenticodeSignature -LiteralPath '{path_esc}'; if ($s.Status -ne 'Valid') {{ exit 1 }}"
+                );
+                let mut cmd = Command::new("powershell");
+                cmd.args(["-NoProfile", "-Command", &script]);
+                let out = run_command_bounded(
+                    &mut cmd,
+                    SMOKE_VERSION_TIMEOUT,
+                    MAX_SUBPROCESS_LOG_BYTES,
+                    MAX_SUBPROCESS_LOG_BYTES,
+                )
+                .map_err(|e| format!("Authenticode verify failed: {e}"))?;
+                if !out.status.success() {
+                    return Err("Windows Authenticode signature verification failed".to_owned());
+                }
+                Ok(())
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = staged_bin;
+                Ok(())
+            }
+        }
+        other => Err(format!("unsupported native_sig_kind '{other}'")),
+    }
+}
+
+fn verify_optional_sigstore_provenance(
+    archive_path: &Path,
+    expected_sha256: &str,
+    required: bool,
+) -> Result<(), String> {
+    if !required {
+        return Ok(());
+    }
+    let bundle_path = PathBuf::from(format!("{}.sigstore.json", archive_path.display()));
+    let root_path = PathBuf::from(format!("{}.sigstore.root.json", archive_path.display()));
+    if !bundle_path.is_file() || !root_path.is_file() {
+        return Err(format!(
+            "Sigstore provenance verification required but missing '{}' or '{}'",
+            bundle_path.display(),
+            root_path.display()
+        ));
+    }
+    let bundle_bytes = read_regular_capped(&bundle_path, MAX_SIGSTORE_BUNDLE_BYTES as u64)?;
+    let root_bytes = read_regular_capped(&root_path, MAX_SIGSTORE_BUNDLE_BYTES as u64)?;
+    let bundle: OfflineSigstoreBundle = serde_json::from_slice(&bundle_bytes)
+        .map_err(|e| format!("invalid OfflineSigstoreBundle JSON: {e}"))?;
+    let root: OfflineSigstoreTrustedRoot = serde_json::from_slice(&root_bytes)
+        .map_err(|e| format!("invalid OfflineSigstoreTrustedRoot JSON: {e}"))?;
+    verify_offline_sigstore_bundle(&bundle, &root, Some(expected_sha256))
+        .map(|_| ())
+        .map_err(|e| format!("OfflineSigstoreBundle verification failed: {e}"))
+}
+
+fn tuf_state_from_update_state(state: Option<&UpdateState>) -> TufClientState {
+    let Some(s) = state else {
+        return TufClientState::default();
+    };
+    let mut targets_versions = BTreeMap::new();
+    if s.tuf_targets_version > 0 {
+        targets_versions.insert(release_artifact_class(), s.tuf_targets_version);
+    }
+    TufClientState {
+        root_version: s.tuf_root_version,
+        timestamp_version: s.tuf_timestamp_version,
+        snapshot_version: s.tuf_snapshot_version,
+        revocation_epoch: s.tuf_revocation_epoch,
+        targets_versions,
+    }
+}
+
+fn max_semver_opt(a: Option<&str>, b: Option<&str>) -> Option<String> {
+    match (a, b) {
+        (Some(x), Some(y)) => match compare_update_semver(x, y) {
+            Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal) => Some(x.to_owned()),
+            Some(std::cmp::Ordering::Less) => Some(y.to_owned()),
+            None => Some(x.to_owned()),
+        },
+        (Some(x), None) => Some(x.to_owned()),
+        (None, Some(y)) => Some(y.to_owned()),
+        (None, None) => None,
+    }
+}
+
+fn default_state_dir_for_update() -> PathBuf {
+    crate::default_state_dir()
+}
+
+fn append_update_audit_or_queue(
+    state_dir: &Path,
+    category: AuditCategory,
+    actor: &str,
+    payload_jcs: &str,
+    now_utc_secs: i64,
+) -> Option<PendingAuditReceipt> {
+    let audit_path = state_dir.join("srx-audit.db");
+    let ok = AuditStore::open(&audit_path, BreakerConfig::default())
+        .and_then(|audit| {
+            audit.append_event_with_ext(
+                &AuditOutboxEntry {
+                    outbox_seq: OutboxSeq(1),
+                    event_id: uuid::Uuid::now_v7(),
+                    category,
+                    actor: actor.to_owned(),
+                    payload_jcs: payload_jcs.to_owned(),
+                    created_ns: now_utc_secs.saturating_mul(1_000_000_000),
+                },
+                "{}",
+            )
+        })
+        .is_ok();
+    if ok {
+        None
+    } else {
+        let cat_str = match category {
+            AuditCategory::OperatorOverride => "OperatorOverride",
+            _ => "CheckpointEvent",
+        };
+        Some(PendingAuditReceipt {
+            category: cat_str.to_owned(),
+            actor: actor.to_owned(),
+            payload_jcs: payload_jcs.to_owned(),
+            created_utc_secs: now_utc_secs,
+        })
+    }
+}
+
+fn select_release_target<'a>(
+    verified: &'a VerifiedReleaseBundle,
+    channel: &str,
+    target_triple: &str,
+    semver: &str,
+) -> Result<&'a srx_proto::HubTargetDigest, String> {
+    let mut matched = None;
+    for digest in verified.targets.manifests.values() {
+        let Some(ref meta) = digest.release else {
+            continue;
+        };
+        if meta.channel == channel && meta.target == target_triple && meta.semver == semver {
+            matched = Some(digest);
+            break;
+        }
+    }
+    matched.ok_or_else(|| {
+        format!(
+            "ReleaseTrustBundle missing os_release target for channel='{channel}', target='{target_triple}', semver='{semver}'"
+        )
+    })
+}
+
+fn should_promote_prev_slot(existing: Option<&UpdateState>) -> bool {
+    match existing {
+        None => true,
+        Some(s) => s.phase == UpdatePhase::Committed && s.boot_healthy,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn apply_standalone_archive(
     archive: &Path,
     expected_sha256: &str,
+    native_sig_kind: &str,
     prefix: &Path,
     unix_libexec: bool,
+    new_version: &str,
+    verified_bundle: &VerifiedReleaseBundle,
+    effective_floor: Option<String>,
 ) -> Result<(), String> {
     let actual_sha = sha256_hex_file(archive)?;
-    if actual_sha != expected_sha256 {
+    if !ct_eq_hex(&actual_sha, expected_sha256) {
         return Err(format!(
             "archive SHA-256 verification failed: expected {expected_sha256}, got {actual_sha}"
         ));
@@ -1558,11 +1936,16 @@ fn apply_standalone_archive(
     fs::create_dir_all(prefix)
         .map_err(|e| format!("cannot create prefix '{}': {e}", prefix.display()))?;
 
+    let _lock = acquire_update_lock(prefix).map_err(|e| format!("update lock failed: {e}"))?;
+    let existing = load_update_state(prefix).map_err(|e| format!("load update state: {e}"))?;
+    let promote_prev = should_promote_prev_slot(existing.as_ref());
+
     let pid = std::process::id();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
+    let now_secs = system_utc_secs();
     let staging = prefix.join(format!(".sharbh-staging-{pid}-{nanos}"));
     create_private_dir_exclusive(&staging, "staging")?;
 
@@ -1577,6 +1960,9 @@ fn apply_standalone_archive(
         if !staged_srx.is_file() {
             return Err("staged archive is missing 'srx' executable".to_owned());
         }
+        // Verify native signature BEFORE executing staged_srx --version.
+        verify_native_binary_signature(&staged_srx, native_sig_kind)?;
+
         let mut smoke_cmd = Command::new(&staged_srx);
         smoke_cmd.arg("--version");
         let smoke = run_command_bounded(
@@ -1590,12 +1976,77 @@ fn apply_standalone_archive(
             return Err("staged srx --version exited non-zero".to_owned());
         }
 
+        let prev_version = if promote_prev {
+            existing
+                .as_ref()
+                .map(|s| s.active_version.clone())
+                .or_else(|| Some(env!("CARGO_PKG_VERSION").to_owned()))
+        } else {
+            existing
+                .as_ref()
+                .and_then(|s| s.previous_version.clone())
+                .or_else(|| Some(env!("CARGO_PKG_VERSION").to_owned()))
+        };
+        let prev_schema = if promote_prev {
+            existing
+                .as_ref()
+                .map(|s| s.active_schema_version)
+                .unwrap_or(KERNEL_SCHEMA_VERSION)
+        } else {
+            existing
+                .as_ref()
+                .map(|s| s.previous_schema_version)
+                .unwrap_or(KERNEL_SCHEMA_VERSION)
+        };
+        let mut next_state = UpdateState {
+            schema_version: UPDATE_STATE_SCHEMA_VERSION,
+            phase: UpdatePhase::Swapping,
+            active_version: new_version.to_owned(),
+            previous_version: prev_version,
+            active_schema_version: KERNEL_SCHEMA_VERSION,
+            previous_schema_version: prev_schema,
+            boot_attempts: 0,
+            first_trial_start_utc_secs: 0,
+            boot_healthy: false,
+            last_backup_path: existing.as_ref().and_then(|s| s.last_backup_path.clone()),
+            last_rollback_reason: None,
+            pending_audit_receipt: existing
+                .as_ref()
+                .and_then(|s| s.pending_audit_receipt.clone()),
+            last_verified_utc_secs: verified_bundle.next_verified_utc_secs,
+            min_allowed_semver: effective_floor,
+            active_root_json: Some(verified_bundle.active_root_json.clone()),
+            tuf_root_version: verified_bundle.next_client_state.root_version,
+            tuf_timestamp_version: verified_bundle.next_client_state.timestamp_version,
+            tuf_snapshot_version: verified_bundle.next_client_state.snapshot_version,
+            tuf_revocation_epoch: verified_bundle.next_client_state.revocation_epoch,
+            tuf_targets_version: verified_bundle
+                .next_client_state
+                .targets_versions
+                .get(&release_artifact_class())
+                .copied()
+                .unwrap_or(0),
+            replaced_files: Vec::new(),
+        };
+        save_update_state(prefix, &next_state)
+            .map_err(|e| format!("persist Swapping update state: {e}"))?;
+
+        let mut replaced_files = Vec::new();
         if unix_libexec || staging.join("libexec/sharbh").is_dir() {
             let bin_dir = prefix.join("bin");
             let libexec_parent = prefix.join("libexec");
             let libexec_dst = libexec_parent.join("sharbh");
-            let libexec_bak = libexec_parent.join(format!(".sharbh-old-{pid}-{nanos}"));
-            for p in [&bin_dir, &libexec_parent, &libexec_dst] {
+            let libexec_prev = libexec_parent.join("sharbh.prev");
+            let srx_dst = bin_dir.join("srx");
+            let srx_prev = bin_dir.join("srx.prev");
+            for p in [
+                &bin_dir,
+                &libexec_parent,
+                &libexec_dst,
+                &libexec_prev,
+                &srx_dst,
+                &srx_prev,
+            ] {
                 if let Ok(m) = fs::symlink_metadata(p)
                     && m.file_type().is_symlink()
                 {
@@ -1611,41 +2062,83 @@ fn apply_standalone_archive(
             if !staged_libexec.is_dir() {
                 return Err("staged Unix archive is missing 'libexec/sharbh'".to_owned());
             }
-            let had_old = libexec_dst.exists();
-            if had_old {
-                fs::rename(&libexec_dst, &libexec_bak)
-                    .map_err(|e| format!("cannot back up '{}': {e}", libexec_dst.display()))?;
+
+            let quarantine_dir = prefix.join(format!(".srx-failed-{now_secs}-{pid}"));
+            let libexec_bak = if promote_prev {
+                libexec_prev.clone()
+            } else {
+                create_private_dir_exclusive(&quarantine_dir, "quarantine")?;
+                quarantine_dir.join("sharbh")
+            };
+            let srx_bak = if promote_prev {
+                srx_prev.clone()
+            } else {
+                let _ = create_private_dir_exclusive(&quarantine_dir, "quarantine");
+                quarantine_dir.join("srx")
+            };
+
+            let had_old_lib = libexec_dst.exists();
+            if had_old_lib {
+                if promote_prev && libexec_prev.exists() {
+                    let old_prev = libexec_parent.join(format!(".sharbh-prev-old-{pid}-{nanos}"));
+                    fs::rename(&libexec_prev, &old_prev)
+                        .map_err(|e| format!("cannot rotate '{}': {e}", libexec_prev.display()))?;
+                    if let Err(e) = fs::rename(&libexec_dst, &libexec_bak) {
+                        let _ = fs::rename(&old_prev, &libexec_prev);
+                        return Err(format!("cannot back up '{}': {e}", libexec_dst.display()));
+                    }
+                    let _ = fs::remove_dir_all(&old_prev);
+                } else {
+                    fs::rename(&libexec_dst, &libexec_bak)
+                        .map_err(|e| format!("cannot back up '{}': {e}", libexec_dst.display()))?;
+                }
             }
             if let Err(e) = fs::rename(&staged_libexec, &libexec_dst) {
-                if had_old {
+                if had_old_lib {
                     let _ = fs::rename(&libexec_bak, &libexec_dst);
                 }
                 return Err(format!("cannot swap '{}': {e}", libexec_dst.display()));
             }
-            let srx_dst = bin_dir.join("srx");
-            if let Ok(m) = fs::symlink_metadata(&srx_dst)
-                && m.file_type().is_symlink()
-            {
-                let _ = fs::remove_dir_all(&libexec_dst);
-                if had_old {
-                    let _ = fs::rename(&libexec_bak, &libexec_dst);
+
+            let had_old_srx = srx_dst.exists();
+            if had_old_srx {
+                if promote_prev && srx_prev.exists() {
+                    let old_srx_prev = bin_dir.join(format!(".srx-prev-old-{pid}-{nanos}"));
+                    fs::rename(&srx_prev, &old_srx_prev)
+                        .map_err(|e| format!("cannot rotate '{}': {e}", srx_prev.display()))?;
+                    if let Err(e) = fs::rename(&srx_dst, &srx_bak) {
+                        let _ = fs::rename(&old_srx_prev, &srx_prev);
+                        let _ = fs::remove_dir_all(&libexec_dst);
+                        if had_old_lib {
+                            let _ = fs::rename(&libexec_bak, &libexec_dst);
+                        }
+                        return Err(format!("cannot back up '{}': {e}", srx_dst.display()));
+                    }
+                    let _ = fs::remove_file(&old_srx_prev);
+                } else {
+                    if let Err(e) = fs::rename(&srx_dst, &srx_bak) {
+                        let _ = fs::remove_dir_all(&libexec_dst);
+                        if had_old_lib {
+                            let _ = fs::rename(&libexec_bak, &libexec_dst);
+                        }
+                        return Err(format!("cannot back up '{}': {e}", srx_dst.display()));
+                    }
                 }
-                return Err(format!(
-                    "refusing to overwrite symlink '{}'",
-                    srx_dst.display()
-                ));
             }
             if let Err(e) = fs::rename(&staged_srx, &srx_dst) {
+                if had_old_srx {
+                    let _ = fs::rename(&srx_bak, &srx_dst);
+                }
                 let _ = fs::remove_dir_all(&libexec_dst);
-                if had_old {
+                if had_old_lib {
                     let _ = fs::rename(&libexec_bak, &libexec_dst);
                 }
                 return Err(format!("cannot swap '{}': {e}", srx_dst.display()));
             }
-            if had_old {
-                let _ = fs::remove_dir_all(&libexec_bak);
-            }
+            replaced_files.push("bin/srx".to_owned());
+            replaced_files.push("libexec/sharbh".to_owned());
         } else {
+            let quarantine_dir = prefix.join(format!(".srx-failed-{now_secs}-{pid}"));
             let mut moved: Vec<(PathBuf, PathBuf, bool)> = Vec::new();
             for entry in fs::read_dir(&staging)
                 .map_err(|e| format!("cannot read staging '{}': {e}", staging.display()))?
@@ -1659,13 +2152,19 @@ fn apply_standalone_archive(
                     continue;
                 }
                 let name = entry.file_name();
+                let name_str = name.to_string_lossy().into_owned();
                 let dst = prefix.join(&name);
                 if let Ok(m) = fs::symlink_metadata(&dst)
                     && m.file_type().is_symlink()
                 {
                     return Err(format!("refusing to overwrite symlink '{}'", dst.display()));
                 }
-                let bak = prefix.join(format!("{}.old", name.to_string_lossy()));
+                let bak = if promote_prev {
+                    prefix.join(format!("{name_str}.prev"))
+                } else {
+                    let _ = create_private_dir_exclusive(&quarantine_dir, "quarantine");
+                    quarantine_dir.join(&name_str)
+                };
                 let had_old = dst.exists();
                 if had_old {
                     if let Ok(bm) = fs::symlink_metadata(&bak) {
@@ -1675,7 +2174,9 @@ fn apply_standalone_archive(
                                 bak.display()
                             ));
                         }
-                        let _ = fs::remove_file(&bak);
+                        if promote_prev {
+                            let _ = fs::remove_file(&bak);
+                        }
                     }
                     if let Err(e) = fs::rename(&dst, &bak) {
                         for (m_dst, m_bak, m_had) in moved.into_iter().rev() {
@@ -1699,14 +2200,15 @@ fn apply_standalone_archive(
                     }
                     return Err(format!("cannot install '{}': {e}", dst.display()));
                 }
+                replaced_files.push(name_str);
                 moved.push((dst, bak, had_old));
             }
-            for (_, bak, had_old) in moved {
-                if had_old {
-                    let _ = fs::remove_file(&bak);
-                }
-            }
         }
+
+        next_state.phase = UpdatePhase::Trial;
+        next_state.replaced_files = replaced_files;
+        save_update_state(prefix, &next_state)
+            .map_err(|e| format!("persist Trial update state: {e}"))?;
         Ok(())
     })();
 
@@ -1714,7 +2216,164 @@ fn apply_standalone_archive(
     res
 }
 
+fn cmd_update_rollback(
+    install_prefix: Option<PathBuf>,
+    state_dir: Option<PathBuf>,
+    force_below_floor: bool,
+    json: bool,
+) -> Result<ExitCode, String> {
+    let prefix = match install_prefix {
+        Some(p) => {
+            validate_update_path(&p, "--install-prefix")?;
+            p
+        }
+        None => match std::env::current_exe()
+            .ok()
+            .map(|p| detect_install_origin_from(&p))
+        {
+            Some(InstallOrigin::Standalone { prefix, .. }) => prefix,
+            _ => {
+                return Err(
+                    "rollback is only supported for standalone installs (pass --install-prefix)"
+                        .to_owned(),
+                );
+            }
+        },
+    };
+    let sd = state_dir.unwrap_or_else(default_state_dir_for_update);
+    let _lock = acquire_update_lock(&prefix).map_err(|e| format!("acquire update lock: {e}"))?;
+    let Some(mut state) =
+        load_update_state(&prefix).map_err(|e| format!("load update state: {e}"))?
+    else {
+        return Err(format!(
+            "no .srx-update-state.toml found under '{}'",
+            prefix.display()
+        ));
+    };
+    let Some(prev_ver) = state.previous_version.clone() else {
+        return Err("cannot roll back: no previous_version recorded".to_owned());
+    };
+    if let Some(ref floor) = state.min_allowed_semver
+        && matches!(
+            compare_update_semver(&prev_ver, floor),
+            None | Some(std::cmp::Ordering::Less)
+        )
+        && !force_below_floor
+    {
+        return Err(format!(
+            "rollback to {prev_ver} blocked by min_allowed_semver {floor} (pass --force-below-floor to override)"
+        ));
+    }
+
+    let now = system_utc_secs();
+    let old_active = state.active_version.clone();
+    state.phase = UpdatePhase::RollingBack;
+    let _ = save_update_state(&prefix, &state);
+
+    let unix_libexec = prefix.join("libexec/sharbh.prev").is_dir();
+    let quarantine_dir =
+        rollback_standalone_slot(&prefix, unix_libexec, &state.replaced_files, now as u64)
+            .map_err(|e| {
+                state.phase = UpdatePhase::RollbackFailed;
+                state.last_rollback_reason = Some(format!("manual_slot_rollback_failed: {e}"));
+                let _ = save_update_state(&prefix, &state);
+                format!("rollback standalone slot failed: {e}")
+            })?;
+
+    let mut db_replayed = false;
+    if state.active_schema_version > state.previous_schema_version {
+        let db_path = sd.join("srx-kernel.db");
+        let bak_path = match state.last_backup_path.as_deref() {
+            Some(name) => sd.join(name),
+            None => migration_backup_path_for(&db_path, state.active_schema_version),
+        };
+        rollback_kernel_db_with_security_replay(
+            &db_path,
+            &bak_path,
+            state.previous_schema_version,
+            now as u64,
+        )
+        .map_err(|e| {
+            state.phase = UpdatePhase::RollbackFailed;
+            state.last_rollback_reason = Some(format!("manual_db_rollback_failed: {e}"));
+            let _ = save_update_state(&prefix, &state);
+            format!("db rollback failed: {e}")
+        })?;
+        db_replayed = true;
+    }
+
+    let category = if force_below_floor {
+        AuditCategory::OperatorOverride
+    } else {
+        AuditCategory::CheckpointEvent
+    };
+    let payload_jcs = serde_json::json!({
+        "event": "manual_update_rollback",
+        "from": old_active,
+        "to": prev_ver,
+        "force_below_floor": force_below_floor,
+    })
+    .to_string();
+    let pending =
+        append_update_audit_or_queue(&sd, category, "srx_update_rollback", &payload_jcs, now);
+    let audit_queued = pending.is_some();
+
+    state.phase = UpdatePhase::RolledBack;
+    state.active_version = prev_ver.clone();
+    state.active_schema_version = state.previous_schema_version;
+    state.boot_attempts = 0;
+    state.boot_healthy = true;
+    state.pending_audit_receipt = pending;
+    state.last_rollback_reason = Some(if force_below_floor {
+        "manual_rollback_force_below_floor".to_owned()
+    } else {
+        "manual_rollback".to_owned()
+    });
+    save_update_state(&prefix, &state).map_err(|e| format!("save rolled-back state: {e}"))?;
+
+    let report = RollbackReport {
+        rolled_back_from: old_active,
+        rolled_back_to: prev_ver,
+        install_prefix: prefix,
+        quarantine_dir,
+        db_replayed,
+        forced_below_floor: force_below_floor,
+        audit_queued,
+    };
+    if json {
+        let rendered = serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("cannot serialize rollback report: {e}"))?;
+        println!("{rendered}");
+    } else {
+        println!(
+            "Rolled back Sharbh: {} -> {} (quarantine {}).",
+            sanitize_terminal_text(&report.rolled_back_from),
+            sanitize_terminal_text(&report.rolled_back_to),
+            sanitize_terminal_text(&report.quarantine_dir.display().to_string())
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
+    if let Some(UpdateSubcommand::Rollback {
+        install_prefix,
+        state_dir,
+        force_below_floor,
+        json,
+    }) = args.subcommand
+    {
+        return cmd_update_rollback(install_prefix, state_dir, force_below_floor, json);
+    }
+
+    let org_mdm_active = load_org_mdm_active()?;
+    if org_mdm_active && args.signers.is_some() {
+        return Err("--signers override is forbidden when OrgMdm policy is active".to_owned());
+    }
+    if org_mdm_active && args.release_root.is_some() {
+        return Err("--release-root override is forbidden when OrgMdm policy is active".to_owned());
+    }
+
     let current_raw = env!("CARGO_PKG_VERSION");
     let current_ver = SemVer::parse(current_raw)?;
     let channel = match args.channel.as_deref() {
@@ -1749,6 +2408,22 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
             }),
     };
     let managed_hint = managed_upgrade_hint(&origin);
+    let from_dir_mode = args.from_dir.is_some();
+    let egress_tier = if from_dir_mode {
+        EgressTier::AirgapLocal
+    } else if args.allow_update_egress {
+        EgressTier::InternetRelay
+    } else {
+        EgressTier::AirgapLocal
+    };
+    let mirror_origin = if from_dir_mode {
+        String::new()
+    } else {
+        ALLOWED_DOWNLOAD_PREFIX.to_owned()
+    };
+
+    // Pre-flight Cedar UpdateRelease gate before touching the network.
+    evaluate_update_release_policy(egress_tier, false, &channel, &mirror_origin, from_dir_mode)?;
 
     let allowed_signers = match args.signers.as_ref() {
         Some(path) => {
@@ -1759,6 +2434,30 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
         }
         None => DEFAULT_ALLOWED_SIGNERS.to_owned(),
     };
+    let compiled_root: TufRootMetadata = match args.release_root.as_ref() {
+        Some(path) => {
+            validate_update_path(path, "--release-root")?;
+            let bytes = read_regular_capped(path, MAX_RELEASE_ROOT_BYTES)?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| format!("invalid release root JSON '{}': {e}", path.display()))?
+        }
+        None => default_release_tuf_root()
+            .map_err(|e| format!("invalid compiled-in release root: {e}"))?,
+    };
+    let existing_state = match origin {
+        InstallOrigin::Standalone { ref prefix, .. } => {
+            load_update_state(prefix).map_err(|e| format!("load update state: {e}"))?
+        }
+        _ => None,
+    };
+    let persisted_root: Option<TufRootMetadata> = existing_state
+        .as_ref()
+        .and_then(|s| s.active_root_json.as_deref())
+        .map(|raw| {
+            serde_json::from_str(raw)
+                .map_err(|e| format!("invalid persisted active_root_json: {e}"))
+        })
+        .transpose()?;
 
     let pid = std::process::id();
     let nanos = SystemTime::now()
@@ -1767,7 +2466,7 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
         .unwrap_or(0);
     let mut temp_dl_dir: Option<PathBuf> = None;
 
-    let (work_dir, feed_path) = match args.from_dir.as_ref() {
+    let (work_dir, feed_path, bundle_path) = match args.from_dir.as_ref() {
         Some(dir) => {
             validate_update_path(dir, "--from-dir")?;
             let meta = fs::symlink_metadata(dir)
@@ -1779,39 +2478,88 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
                 ));
             }
             let feed = find_feed_file_in_dir(dir, &channel)?;
-            (dir.clone(), feed)
+            let bundle = args
+                .release_bundle
+                .clone()
+                .unwrap_or_else(|| dir.join(RELEASE_TRUST_BUNDLE_FILENAME));
+            (dir.clone(), feed, bundle)
         }
         None => {
-            let tag = resolve_online_tag(&channel)?;
             let dir = std::env::temp_dir().join(format!("srx-update-{pid}-{nanos}"));
             create_private_dir_exclusive(&dir, "temp download dir")?;
             temp_dl_dir = Some(dir.clone());
+            let tag = resolve_online_tag(&channel, &dir, args.allow_update_egress)?;
             let sums_dst = dir.join("SHA256SUMS");
             let sig_dst = dir.join("SHA256SUMS.sig");
             let feed_name = format!("channel-{channel}.json");
             let feed_dst = dir.join(&feed_name);
+            let bundle_dst = args
+                .release_bundle
+                .clone()
+                .unwrap_or_else(|| dir.join(RELEASE_TRUST_BUNDLE_FILENAME));
             download_https_file(
                 &format!("{ALLOWED_DOWNLOAD_PREFIX}{tag}/SHA256SUMS"),
                 &sums_dst,
+                MAX_SUMS_BYTES,
+                None,
+                args.allow_update_egress,
             )?;
             download_https_file(
                 &format!("{ALLOWED_DOWNLOAD_PREFIX}{tag}/SHA256SUMS.sig"),
                 &sig_dst,
+                MAX_SIG_BYTES,
+                None,
+                args.allow_update_egress,
             )?;
             download_https_file(
                 &format!("{ALLOWED_DOWNLOAD_PREFIX}{tag}/{feed_name}"),
                 &feed_dst,
+                MAX_MANIFEST_BYTES,
+                None,
+                args.allow_update_egress,
             )?;
-            (dir, feed_dst)
+            if args.release_bundle.is_none() {
+                download_https_file(
+                    &format!("{ALLOWED_DOWNLOAD_PREFIX}{tag}/{RELEASE_TRUST_BUNDLE_FILENAME}"),
+                    &bundle_dst,
+                    HUB_MAX_SNAPSHOT_BYTES as u64,
+                    None,
+                    args.allow_update_egress,
+                )?;
+            }
+            (dir, feed_dst, bundle_dst)
         }
     };
 
     let result = (|| -> Result<UpdateReport, String> {
+        let bundle_bytes = read_regular_capped(&bundle_path, HUB_MAX_SNAPSHOT_BYTES as u64)?;
+        let verify_mode = if from_dir_mode {
+            ReleaseVerifyMode::OfflineFromDir
+        } else {
+            ReleaseVerifyMode::Online
+        };
+        let verified_bundle = verify_release_trust_bundle(
+            &bundle_bytes,
+            &compiled_root,
+            persisted_root.as_ref(),
+            &tuf_state_from_update_state(existing_state.as_ref()),
+            system_utc_secs(),
+            ReleaseVerifyOptions {
+                mode: verify_mode,
+                last_verified_utc_secs: existing_state
+                    .as_ref()
+                    .map(|s| s.last_verified_utc_secs)
+                    .unwrap_or(0),
+                require_min_root_threshold: compiled_root.root.threshold.max(2),
+            },
+        )
+        .map_err(|e| format!("ReleaseTrustBundle verification failed: {e}"))?;
+
         let sums_bytes = read_regular_capped(&work_dir.join("SHA256SUMS"), MAX_SUMS_BYTES)?;
         let sig_bytes = read_regular_capped(&work_dir.join("SHA256SUMS.sig"), MAX_SIG_BYTES)?;
         let sig_pem = String::from_utf8(sig_bytes)
             .map_err(|e| format!("SHA256SUMS.sig is not UTF-8: {e}"))?;
-        let verified_signer = verify_sshsig_ed25519(
+        let (verified_signer, ssh_raw_pk_sha256) = verify_sshsig_ed25519_with_digest(
             &sums_bytes,
             &sig_pem,
             &allowed_signers,
@@ -1831,12 +2579,71 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
             .get(feed_name)
             .ok_or_else(|| format!("'{feed_name}' missing from verified SHA256SUMS"))?;
         let actual_feed_sha = sha256_hex_bytes(&feed_bytes);
-        if &actual_feed_sha != expected_feed_sha {
+        if !ct_eq_hex(&actual_feed_sha, expected_feed_sha) {
             return Err(format!("SHA-256 mismatch for '{feed_name}'"));
         }
         let feed_text =
             String::from_utf8(feed_bytes).map_err(|e| format!("feed JSON is not UTF-8: {e}"))?;
         let (latest_raw, artifact) = parse_feed_and_select_artifact(&feed_text, &sums, &target)?;
+
+        // Cross-envelope equality between ReleaseTrustBundle, SHA256SUMS, and feed JSON.
+        let bundle_target =
+            select_release_target(&verified_bundle, &channel, &target, &latest_raw)?;
+        let bundle_meta = bundle_target
+            .release
+            .as_ref()
+            .ok_or_else(|| "missing ReleaseTargetMetadata".to_owned())?;
+        if !ct_eq_hex(&bundle_target.sha256, &artifact.sha256) {
+            return Err(
+                "cross-envelope SHA-256 mismatch between ReleaseTrustBundle and release feed"
+                    .to_owned(),
+            );
+        }
+        if bundle_target.byte_size != artifact.bytes {
+            return Err(
+                "cross-envelope byte_size mismatch between ReleaseTrustBundle and release feed"
+                    .to_owned(),
+            );
+        }
+        if verified_bundle
+            .revocation
+            .revoked_key_ids
+            .iter()
+            .any(|k| ct_eq_hex(k, &ssh_raw_pk_sha256))
+        {
+            return Err("SSHSIG release signing key is revoked by ReleaseTrustBundle".to_owned());
+        }
+        if !bundle_meta
+            .allowed_ssh_key_sha256s
+            .iter()
+            .any(|k| ct_eq_hex(k, &ssh_raw_pk_sha256))
+        {
+            return Err(
+                "SSHSIG release signing key is not listed in ReleaseTargetMetadata.allowed_ssh_key_sha256s"
+                    .to_owned(),
+            );
+        }
+
+        let effective_floor = max_semver_opt(
+            existing_state
+                .as_ref()
+                .and_then(|s| s.min_allowed_semver.as_deref()),
+            bundle_meta.min_allowed_semver.as_deref(),
+        );
+        let below_min_semver = effective_floor.as_deref().is_some_and(|floor| {
+            matches!(
+                compare_update_semver(&latest_raw, floor),
+                None | Some(std::cmp::Ordering::Less)
+            )
+        });
+        evaluate_update_release_policy(
+            egress_tier,
+            below_min_semver,
+            &channel,
+            &mirror_origin,
+            from_dir_mode,
+        )?;
+
         let latest_ver = SemVer::parse(&latest_raw)?;
         let update_available = is_newer(&latest_ver, &current_ver);
 
@@ -1853,10 +2660,30 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
                 work_dir.join(&artifact.filename)
             } else {
                 let dst = work_dir.join(&artifact.filename);
-                download_https_file(&artifact.url, &dst)?;
+                download_https_file(
+                    &artifact.url,
+                    &dst,
+                    MAX_ARCHIVE_BYTES,
+                    Some(artifact.sha256.clone()),
+                    args.allow_update_egress,
+                )?;
                 dst
             };
-            apply_standalone_archive(&archive_path, &artifact.sha256, prefix, unix_libexec)?;
+            verify_optional_sigstore_provenance(
+                &archive_path,
+                &artifact.sha256,
+                args.verify_provenance || org_mdm_active,
+            )?;
+            apply_standalone_archive(
+                &archive_path,
+                &artifact.sha256,
+                &bundle_meta.native_sig_kind,
+                prefix,
+                unix_libexec,
+                &latest_raw,
+                &verified_bundle,
+                effective_floor,
+            )?;
             applied = true;
         }
 
@@ -1871,6 +2698,7 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
             verified_signer,
             managed_hint: managed_hint.clone(),
             artifact,
+            warnings: verified_bundle.warnings,
         })
     })();
 
@@ -1883,37 +2711,42 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
         let json = serde_json::to_string_pretty(&report)
             .map_err(|e| format!("cannot serialize update report: {e}"))?;
         println!("{json}");
-    } else if report.applied {
-        println!(
-            "Updated Sharbh: {} -> {} (signer {}).",
-            sanitize_terminal_text(&report.current_version),
-            sanitize_terminal_text(&report.latest_version),
-            sanitize_terminal_text(&report.verified_signer)
-        );
-        println!("If srxd is running, restart it with: srx daemon stop && srx daemon start");
-    } else if report.update_available {
-        println!(
-            "Update available ({} channel): {} -> {} (verified signer {}).",
-            sanitize_terminal_text(&report.channel),
-            sanitize_terminal_text(&report.current_version),
-            sanitize_terminal_text(&report.latest_version),
-            sanitize_terminal_text(&report.verified_signer)
-        );
-        if let Some(hint) = report.managed_hint {
-            println!(
-                "Install is managed externally. Upgrade with: {}",
-                sanitize_terminal_text(&hint)
-            );
-        } else if args.check || !args.yes {
-            println!("Run `srx update --yes` to apply the verified standalone update.");
-        }
     } else {
-        println!(
-            "Sharbh {} is up to date on channel '{}' (verified signer {}).",
-            sanitize_terminal_text(&report.current_version),
-            sanitize_terminal_text(&report.channel),
-            sanitize_terminal_text(&report.verified_signer)
-        );
+        for warning in &report.warnings {
+            eprintln!("WARN: {}", sanitize_terminal_text(warning));
+        }
+        if report.applied {
+            println!(
+                "Updated Sharbh: {} -> {} (signer {}).",
+                sanitize_terminal_text(&report.current_version),
+                sanitize_terminal_text(&report.latest_version),
+                sanitize_terminal_text(&report.verified_signer)
+            );
+            println!("If srxd is running, restart it with: srx daemon stop && srx daemon start");
+        } else if report.update_available {
+            println!(
+                "Update available ({} channel): {} -> {} (verified signer {}).",
+                sanitize_terminal_text(&report.channel),
+                sanitize_terminal_text(&report.current_version),
+                sanitize_terminal_text(&report.latest_version),
+                sanitize_terminal_text(&report.verified_signer)
+            );
+            if let Some(hint) = report.managed_hint {
+                println!(
+                    "Install is managed externally. Upgrade with: {}",
+                    sanitize_terminal_text(&hint)
+                );
+            } else if args.check || !args.yes {
+                println!("Run `srx update --yes` to apply the verified standalone update.");
+            }
+        } else {
+            println!(
+                "Sharbh {} is up to date on channel '{}' (verified signer {}).",
+                sanitize_terminal_text(&report.current_version),
+                sanitize_terminal_text(&report.channel),
+                sanitize_terminal_text(&report.verified_signer)
+            );
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -2075,13 +2908,30 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn offline_update_verifies_sshsig_and_swaps_standalone_atomically() {
+        use ed25519_dalek::SigningKey;
+        use srx_policy::{HubSnapshotSigningKeys, build_signed_release_trust_bundle};
+        use srx_proto::{
+            HubTargetDigest, RELEASE_TARGET_METADATA_SCHEMA_VERSION, ReleaseTargetMetadata,
+            TufRevocationMetadata, TufRoleDelegation,
+        };
         use std::os::unix::fs::PermissionsExt;
+
+        fn hex_pk(key: &SigningKey) -> String {
+            let bytes = key.verifying_key().to_bytes();
+            let mut out = String::with_capacity(64);
+            for b in bytes {
+                out.push_str(&format!("{b:02x}"));
+            }
+            out
+        }
 
         let dir = tmp_dir("offline-swap");
         let rel_dir = dir.join("rel");
         let stage = dir.join("stage");
         let prefix = dir.join("install");
+        let state_dir = dir.join("state");
         fs::create_dir_all(&rel_dir).unwrap_or_else(|e| panic!("mkdir rel: {e}"));
+        fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
         fs::create_dir_all(stage.join("bin")).unwrap_or_else(|e| panic!("mkdir bin: {e}"));
         fs::create_dir_all(stage.join("libexec/sharbh"))
             .unwrap_or_else(|e| panic!("mkdir libexec: {e}"));
@@ -2121,10 +2971,13 @@ mod tests {
             .unwrap_or_else(|e| panic!("tar -czf: {e}"));
         assert!(tar_status.success());
 
+        let archive_bytes = fs::metadata(&archive_path)
+            .unwrap_or_else(|e| panic!("stat archive: {e}"))
+            .len();
         let archive_sha = sha256_hex_file(&archive_path).unwrap_or_else(|e| panic!("sha256: {e}"));
         let feed_name = "channel-stable.json";
         let feed_body = format!(
-            "{{\"schema_version\":1,\"version\":\"9.9.9\",\"tag\":\"v9.9.9\",\"channel\":\"stable\",\"published_at\":\"2026-12-23\",\"artifacts\":[{{\"os\":\"macOS\",\"arch\":\"aarch64\",\"kind\":\"cli-archive\",\"target\":\"{target}\",\"filename\":\"{archive_name}\",\"bytes\":100,\"sha256\":\"{archive_sha}\",\"url\":\"{ALLOWED_DOWNLOAD_PREFIX}v9.9.9/{archive_name}\"}}]}}\n"
+            "{{\"schema_version\":1,\"version\":\"9.9.9\",\"tag\":\"v9.9.9\",\"channel\":\"stable\",\"published_at\":\"2026-12-23\",\"artifacts\":[{{\"os\":\"macOS\",\"arch\":\"aarch64\",\"kind\":\"cli-archive\",\"target\":\"{target}\",\"filename\":\"{archive_name}\",\"bytes\":{archive_bytes},\"sha256\":\"{archive_sha}\",\"url\":\"{ALLOWED_DOWNLOAD_PREFIX}v9.9.9/{archive_name}\"}}]}}\n"
         );
         let feed_path = rel_dir.join(feed_name);
         fs::write(&feed_path, &feed_body).unwrap_or_else(|e| panic!("write feed: {e}"));
@@ -2144,12 +2997,9 @@ mod tests {
             .unwrap_or_else(|e| panic!("read pub: {e}"))
             .trim()
             .to_owned();
+        let signers_text = format!("sarvex@sharbh namespaces=\"file,git\" {pub_line}\n");
         let signers_path = dir.join("allowed_signers");
-        fs::write(
-            &signers_path,
-            format!("sarvex@sharbh namespaces=\"file,git\" {pub_line}\n"),
-        )
-        .unwrap_or_else(|e| panic!("write signers: {e}"));
+        fs::write(&signers_path, &signers_text).unwrap_or_else(|e| panic!("write signers: {e}"));
         let sign = Command::new("ssh-keygen")
             .args(["-Y", "sign", "-f"])
             .arg(&key_path)
@@ -2158,24 +3008,160 @@ mod tests {
             .status()
             .unwrap_or_else(|e| panic!("sign: {e}"));
         assert!(sign.success());
+        let sig_pem = fs::read_to_string(rel_dir.join("SHA256SUMS.sig"))
+            .unwrap_or_else(|e| panic!("read sig: {e}"));
+        let (_, ssh_raw_pk_sha) = verify_sshsig_ed25519_with_digest(
+            sums_body.as_bytes(),
+            &sig_pem,
+            &signers_text,
+            DEFAULT_PRINCIPAL,
+            DEFAULT_NAMESPACE,
+        )
+        .unwrap_or_else(|e| panic!("sshsig digest: {e}"));
+
+        // Build test ReleaseTrustBundle (2-of-3 root) + matching test root JSON.
+        let r1 = SigningKey::from_bytes(&[1u8; 32]);
+        let r2 = SigningKey::from_bytes(&[2u8; 32]);
+        let r3 = SigningKey::from_bytes(&[3u8; 32]);
+        let ts_k = SigningKey::from_bytes(&[4u8; 32]);
+        let sn_k = SigningKey::from_bytes(&[5u8; 32]);
+        let rv_k = SigningKey::from_bytes(&[6u8; 32]);
+        let tg_k = SigningKey::from_bytes(&[7u8; 32]);
+        let now = system_utc_secs();
+        let mut keys = BTreeMap::new();
+        keys.insert("r1".to_owned(), hex_pk(&r1));
+        keys.insert("r2".to_owned(), hex_pk(&r2));
+        keys.insert("r3".to_owned(), hex_pk(&r3));
+        keys.insert("ts".to_owned(), hex_pk(&ts_k));
+        keys.insert("sn".to_owned(), hex_pk(&sn_k));
+        keys.insert("rv".to_owned(), hex_pk(&rv_k));
+        keys.insert("tg".to_owned(), hex_pk(&tg_k));
+        let mut targets_roles = BTreeMap::new();
+        targets_roles.insert(
+            release_artifact_class(),
+            TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["tg".to_owned()],
+            },
+        );
+        let root = TufRootMetadata {
+            schema_version: 1,
+            version: 1,
+            expires_utc_secs: now + 30 * 24 * 3600,
+            keys,
+            root: TufRoleDelegation {
+                threshold: 2,
+                key_ids: vec!["r1".to_owned(), "r2".to_owned(), "r3".to_owned()],
+            },
+            timestamp: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["ts".to_owned()],
+            },
+            snapshot: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["sn".to_owned()],
+            },
+            revocation: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["rv".to_owned()],
+            },
+            targets: targets_roles,
+        };
+        let root_path = dir.join("release-root.json");
+        fs::write(
+            &root_path,
+            serde_json::to_vec(&root).unwrap_or_else(|e| panic!("ser root: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("write root: {e}"));
+        let mut release_targets = BTreeMap::new();
+        release_targets.insert(
+            format!("os_release/stable-{target}-9.9.9"),
+            HubTargetDigest {
+                sha256: archive_sha.clone(),
+                byte_size: archive_bytes,
+                license_spdx: "Apache-2.0".to_owned(),
+                release: Some(ReleaseTargetMetadata {
+                    schema_version: RELEASE_TARGET_METADATA_SCHEMA_VERSION,
+                    channel: "stable".to_owned(),
+                    semver: "9.9.9".to_owned(),
+                    target: target.to_owned(),
+                    min_allowed_semver: Some("0.0.1".to_owned()),
+                    native_sig_kind: "linux_tuf_sigstore".to_owned(),
+                    allowed_ssh_key_sha256s: vec![ssh_raw_pk_sha],
+                }),
+            },
+        );
+        let mut tg_map = BTreeMap::new();
+        tg_map.insert(release_artifact_class(), vec![("tg", &tg_k)]);
+        let signing_keys = HubSnapshotSigningKeys {
+            root: vec![("r1", &r1), ("r2", &r2)],
+            timestamp: vec![("ts", &ts_k)],
+            snapshot: vec![("sn", &sn_k)],
+            revocation: vec![("rv", &rv_k)],
+            targets: tg_map,
+        };
+        let revocation = TufRevocationMetadata {
+            epoch: 1,
+            expires_utc_secs: now + 30 * 24 * 3600,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        let bundle = build_signed_release_trust_bundle(
+            &root,
+            Vec::new(),
+            &revocation,
+            release_targets,
+            now,
+            now + 24 * 3600,
+            now + 7 * 24 * 3600,
+            now + 30 * 24 * 3600,
+            1,
+            1,
+            1,
+            &signing_keys,
+        )
+        .unwrap_or_else(|e| panic!("build bundle: {e}"));
+        let bundle_bytes =
+            serde_json::to_vec(&bundle).unwrap_or_else(|e| panic!("ser bundle: {e}"));
+        fs::write(rel_dir.join(RELEASE_TRUST_BUNDLE_FILENAME), &bundle_bytes)
+            .unwrap_or_else(|e| panic!("write bundle: {e}"));
+        let verified_for_tamper = verify_release_trust_bundle(
+            &bundle_bytes,
+            &root,
+            None,
+            &TufClientState::default(),
+            now,
+            ReleaseVerifyOptions::default(),
+        )
+        .unwrap_or_else(|e| panic!("verify bundle: {e}"));
 
         // Tampered archive SHA-256 must fail before extraction.
         let err = apply_standalone_archive(
             &archive_path,
             "0000000000000000000000000000000000000000000000000000000000000000",
+            "linux_tuf_sigstore",
             &prefix,
             true,
+            "9.9.9",
+            &verified_for_tamper,
+            Some("0.0.1".to_owned()),
         )
         .err()
         .unwrap_or_else(|| panic!("expected sha mismatch"));
         assert!(err.contains("SHA-256 verification failed"));
 
         let code = cmd_update(UpdateArgs {
+            subcommand: None,
             check: false,
             channel: Some("stable".to_owned()),
             from_dir: Some(rel_dir),
             signers: Some(signers_path),
+            release_root: Some(root_path),
+            release_bundle: None,
             install_prefix: Some(prefix.clone()),
+            state_dir: Some(state_dir.clone()),
+            allow_update_egress: false,
+            verify_provenance: false,
             yes: true,
             json: false,
         })
@@ -2188,6 +3174,49 @@ mod tests {
             .unwrap_or_else(|e| panic!("read updated srxd: {e}"));
         assert!(updated_srx.contains("srx 9.9.9"));
         assert!(updated_srxd.contains("srxd 9.9.9"));
+        assert!(
+            fs::read_to_string(prefix.join("bin/srx.prev"))
+                .unwrap_or_else(|e| panic!("read prev srx: {e}"))
+                .contains("old")
+        );
+        assert!(prefix.join("libexec/sharbh.prev/srxd").is_file());
+        let mode = fs::symlink_metadata(srx_sys::update_state_path(&prefix))
+            .unwrap_or_else(|e| panic!("stat update state: {e}"))
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let st = load_update_state(&prefix)
+            .unwrap_or_else(|e| panic!("load update state: {e}"))
+            .unwrap_or_else(|| panic!("expected Some(UpdateState)"));
+        assert_eq!(st.phase, UpdatePhase::Trial);
+
+        let rb_code = cmd_update(UpdateArgs {
+            subcommand: Some(UpdateSubcommand::Rollback {
+                install_prefix: Some(prefix.clone()),
+                state_dir: Some(state_dir),
+                force_below_floor: true,
+                json: false,
+            }),
+            check: false,
+            channel: None,
+            from_dir: None,
+            signers: None,
+            release_root: None,
+            release_bundle: None,
+            install_prefix: None,
+            state_dir: None,
+            allow_update_egress: false,
+            verify_provenance: false,
+            yes: false,
+            json: false,
+        })
+        .unwrap_or_else(|e| panic!("cmd_update rollback: {e}"));
+        assert_eq!(rb_code, ExitCode::SUCCESS);
+        assert!(
+            fs::read_to_string(prefix.join("bin/srx"))
+                .unwrap_or_else(|e| panic!("read rolled-back srx: {e}"))
+                .contains("old")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

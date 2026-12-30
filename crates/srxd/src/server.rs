@@ -289,6 +289,88 @@ pub async fn serve_daemon(
         }
     });
 
+    let trial_runtime = Arc::clone(&runtime);
+    let trial_shutdown = Arc::clone(&shutdown_notify);
+    let trial_commit_task = runtime.config.install_prefix.clone().map(|prefix| {
+        tokio::spawn(async move {
+            let Ok(Some(initial)) = srx_sys::load_update_state(&prefix) else {
+                return;
+            };
+            if initial.phase != srx_sys::UpdatePhase::Trial {
+                return;
+            }
+            let wait_ms = std::env::var("SRX_TEST_TRIAL_COMMIT_MS")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .map(|ms| ms.clamp(10, srx_sys::BOOT_HEALTHY_UPTIME_SECS * 1_000))
+                .unwrap_or(srx_sys::BOOT_HEALTHY_UPTIME_SECS * 1_000);
+            tokio::select! {
+                _ = trial_shutdown.notified() => return,
+                _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+            }
+            if trial_runtime.status().is_err() {
+                return;
+            }
+            let db_ok = {
+                let k_arc = trial_runtime.kernel_store_arc();
+                k_arc
+                    .lock()
+                    .ok()
+                    .and_then(|store| store.pending_migration_backup().ok())
+                    .is_some()
+            };
+            if !db_ok {
+                return;
+            }
+            if let Ok(_lock) = srx_sys::acquire_update_lock(&prefix)
+                && let Ok(Some(mut state)) = srx_sys::load_update_state(&prefix)
+                && state.phase == srx_sys::UpdatePhase::Trial
+            {
+                state.phase = srx_sys::UpdatePhase::Committed;
+                state.boot_healthy = true;
+                state.boot_attempts = 0;
+                if let Some(pending) = state.pending_audit_receipt.clone() {
+                    let cat = match pending.category.as_str() {
+                        "OperatorOverride" => srx_kernel::AuditCategory::OperatorOverride,
+                        _ => srx_kernel::AuditCategory::CheckpointEvent,
+                    };
+                    let audit_arc = trial_runtime.audit_store_arc();
+                    let ok = audit_arc
+                        .lock()
+                        .ok()
+                        .and_then(|audit| {
+                            audit
+                                .append_event_with_ext(
+                                    &srx_kernel::AuditOutboxEntry {
+                                        outbox_seq: srx_kernel::OutboxSeq(1),
+                                        event_id: uuid::Uuid::now_v7(),
+                                        category: cat,
+                                        actor: pending.actor,
+                                        payload_jcs: pending.payload_jcs,
+                                        created_ns: pending
+                                            .created_utc_secs
+                                            .saturating_mul(1_000_000_000),
+                                    },
+                                    "{}",
+                                )
+                                .ok()
+                        })
+                        .is_some();
+                    if ok {
+                        state.pending_audit_receipt = None;
+                    }
+                }
+                let _ = srx_sys::save_update_state(&prefix, &state);
+                let now_prune = srx_sys::system_utc_secs();
+                let _ = srx_sys::prune_stale_update_artifacts(&prefix, now_prune);
+                let _ = srx_sys::prune_stale_update_artifacts(
+                    &trial_runtime.config.state_dir,
+                    now_prune,
+                );
+            }
+        })
+    });
+
     loop {
         tokio::select! {
             _ = shutdown_notify.notified() => break,
@@ -345,6 +427,10 @@ pub async fn serve_daemon(
     let _ = runtime.sup_handle().tx.send(SupCmd::Shutdown).await;
     schedule_ticker.abort();
     let _ = schedule_ticker.await;
+    if let Some(task) = trial_commit_task {
+        task.abort();
+        let _ = task.await;
+    }
     // Wait up to the budget for running handlers; kill_all then runs even if one still runs.
     runtime
         .rpc_lanes

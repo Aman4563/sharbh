@@ -11,7 +11,8 @@ description = "Root-confined OS filesystem, lock, CoW clone, port scan, tar, and
 [features]
 default = []
 desktop = []
-depot = ["dep:blake3", "dep:serde", "dep:sha2", "dep:toml"]
+update-state = ["dep:serde", "dep:toml"]
+depot = ["update-state", "dep:blake3", "dep:sha2"]
 
 [lints]
 workspace = true

@@ -11,18 +11,23 @@ description = "SandboxProvider facade, SSRF guard, PreviewProxy, and isolated sr
 [features]
 default = []
 jail = ["srx-sandbox-sys/jail"]
-proxy = [
-    "srx-sandbox-sys/keychain",
+client-fetch = [
     "dep:tokio",
     "dep:rustls",
     "dep:tokio-rustls",
     "dep:webpki-roots",
-    "dep:argon2",
-    "dep:rcgen",
     "dep:bytes",
     "dep:hyper",
     "dep:hyper-util",
     "dep:http-body-util",
+]
+proxy = [
+    "client-fetch",
+    "srx-sandbox-sys/keychain",
+    "dep:argon2",
+    "dep:rcgen",
+    "hyper/server",
+    "hyper-util/server",
 ]
 oci-fetch = ["proxy"]
 pqc-tls = ["proxy", "srx-sandbox-sys/pqc-compsig"]
@@ -62,6 +67,6 @@ webpki-roots = { version = "1", optional = true }
 argon2 = { version = "0.5", optional = true, features = ["std"] }
 rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring", "crypto", "pem"] }
 bytes = { workspace = true, optional = true }
-hyper = { workspace = true, optional = true, features = ["client", "server", "http1"] }
-hyper-util = { workspace = true, optional = true, features = ["server"] }
+hyper = { workspace = true, optional = true, features = ["client", "http1"] }
+hyper-util = { workspace = true, optional = true, features = ["tokio"] }
 http-body-util = { workspace = true, optional = true }

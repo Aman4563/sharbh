@@ -193,6 +193,7 @@ pub struct DaemonConfig {
     pub cli_overrides_jcs: Option<String>,
     pub safe_mode: bool,
     pub no_plugins: bool,
+    pub install_prefix: Option<PathBuf>,
 }
 
 impl DaemonConfig {
@@ -204,6 +205,7 @@ impl DaemonConfig {
             cli_overrides_jcs: None,
             safe_mode: false,
             no_plugins: false,
+            install_prefix: None,
         }
     }
 }

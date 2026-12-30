@@ -5,7 +5,7 @@
 
 pub mod broker;
 pub mod byok_guard;
-#[cfg(feature = "proxy")]
+#[cfg(feature = "client-fetch")]
 pub mod hub_download;
 #[cfg(feature = "proxy")]
 pub mod kdf;
@@ -23,6 +23,8 @@ pub mod proxy_server;
 mod scrub;
 mod ssrf;
 pub mod tier1;
+#[cfg(feature = "client-fetch")]
+pub mod tls_dial;
 mod types;
 pub mod updater;
 
@@ -38,12 +40,13 @@ pub use byok_guard::{
     SENSITIVE_BYOK_ENV_KEYS, sanitize_tool_child_env, validate_byok_inference_route,
     validate_registry_mount_path,
 };
-#[cfg(feature = "proxy")]
+#[cfg(feature = "client-fetch")]
 pub use hub_download::{
     BEP52_BLOCK_BYTES, HubDownloadPolicy, HubDownloadResult, HubDownloadTarget, HubFetchResult,
     HubFetchTarget, MAX_MIRROR_CHUNK_BYTES, MAX_MIRROR_REDIRECTS, MAX_MIRROR_RESPONSE_HEADER_BYTES,
     WebSeedBep52Target, compute_bep52_merkle_root_from_pieces, compute_bep52_piece_hash,
-    download_hub_artifact, download_verified_webseed, download_verified_weight,
+    download_hub_artifact, download_hub_artifact_blocking, download_verified_webseed,
+    download_verified_weight,
 };
 
 pub use oauth::{

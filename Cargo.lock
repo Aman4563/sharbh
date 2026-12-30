@@ -10051,6 +10051,7 @@ dependencies = [
  "srx-vcs",
  "srx-verify",
  "srx-wit",
+ "subtle",
  "toml",
  "uuid",
  "zeroize",

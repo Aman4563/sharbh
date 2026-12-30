@@ -1,0 +1,1016 @@
+//! Tier 1 integration tests for `ADR-0042` Waves A + B updater trust, `N-1` rollback slot,
+//! transient `Boot Watchdog`, `0600` custody, and five-table security rollback replay.
+
+use ed25519_dalek::SigningKey;
+use sha2::{Digest, Sha256};
+use srx_kernel::{AuditCategory, AuditOutboxEntry, BreakerConfig, OutboxSeq};
+use srx_policy::{
+    HubSnapshotSigningKeys, ReleaseVerifyMode, ReleaseVerifyOptions,
+    build_signed_release_trust_bundle, release_artifact_class, sign_dsse_envelope,
+    verify_release_trust_bundle,
+};
+use srx_proto::{
+    HUB_DSSE_ROOT_PAYLOAD_TYPE, HubTargetDigest, PluginRevocationTargetKind,
+    RELEASE_TARGET_METADATA_SCHEMA_VERSION, ReleaseTargetMetadata, TufClientState,
+    TufRevocationMetadata, TufRoleDelegation, TufRootMetadata,
+};
+use srx_store::{
+    AuditStore, ConsumedReceiptRecord, KERNEL_SCHEMA_VERSION, KernelStore, OrgPolicyStateRow,
+    PluginRevocationRecord, PluginTapRecord, migration_backup_path_for,
+    rollback_kernel_db_with_security_replay, security_rollback_journal_path,
+    write_security_rollback_journal,
+};
+use srx_sys::{
+    UPDATE_STATE_SCHEMA_VERSION, UpdatePhase, UpdateState, load_update_state, save_update_state,
+    system_utc_secs, update_state_path,
+};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Tantrh/sharbh/releases/download/";
+
+fn tmp_dir(tag: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "srx-update-rb-{tag}-{}-{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {}: {e}", dir.display()));
+    dir
+}
+
+fn hex_pk(key: &SigningKey) -> String {
+    let mut out = String::with_capacity(64);
+    for b in key.verifying_key().to_bytes() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(64);
+    for b in Sha256::digest(bytes) {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn current_target_triple() -> &'static str {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        "aarch64-apple-darwin"
+    }
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        "x86_64-apple-darwin"
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
+    {
+        "x86_64-unknown-linux-musl"
+    }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "musl"))]
+    {
+        "aarch64-unknown-linux-musl"
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", not(target_env = "musl")))]
+    {
+        "x86_64-unknown-linux-gnu"
+    }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64", not(target_env = "musl")))]
+    {
+        "aarch64-unknown-linux-gnu"
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        "x86_64-pc-windows-msvc"
+    }
+    #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
+    {
+        "aarch64-pc-windows-msvc"
+    }
+}
+
+struct TestKeys {
+    r1: SigningKey,
+    r2: SigningKey,
+    r3: SigningKey,
+    ts: SigningKey,
+    sn: SigningKey,
+    rv: SigningKey,
+    tg: SigningKey,
+}
+
+impl TestKeys {
+    fn from_offset(off: u8) -> Self {
+        Self {
+            r1: SigningKey::from_bytes(&[10 + off; 32]),
+            r2: SigningKey::from_bytes(&[20 + off; 32]),
+            r3: SigningKey::from_bytes(&[30 + off; 32]),
+            ts: SigningKey::from_bytes(&[40 + off; 32]),
+            sn: SigningKey::from_bytes(&[50 + off; 32]),
+            rv: SigningKey::from_bytes(&[60 + off; 32]),
+            tg: SigningKey::from_bytes(&[70 + off; 32]),
+        }
+    }
+
+    fn root(&self, version: u64, expires_utc_secs: i64) -> TufRootMetadata {
+        let mut keys = BTreeMap::new();
+        keys.insert(format!("r1-v{version}"), hex_pk(&self.r1));
+        keys.insert(format!("r2-v{version}"), hex_pk(&self.r2));
+        keys.insert(format!("r3-v{version}"), hex_pk(&self.r3));
+        keys.insert("ts".to_owned(), hex_pk(&self.ts));
+        keys.insert("sn".to_owned(), hex_pk(&self.sn));
+        keys.insert("rv".to_owned(), hex_pk(&self.rv));
+        keys.insert("tg".to_owned(), hex_pk(&self.tg));
+        let mut targets = BTreeMap::new();
+        targets.insert(
+            release_artifact_class(),
+            TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["tg".to_owned()],
+            },
+        );
+        TufRootMetadata {
+            schema_version: 1,
+            version,
+            expires_utc_secs,
+            keys,
+            root: TufRoleDelegation {
+                threshold: 2,
+                key_ids: vec![
+                    format!("r1-v{version}"),
+                    format!("r2-v{version}"),
+                    format!("r3-v{version}"),
+                ],
+            },
+            timestamp: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["ts".to_owned()],
+            },
+            snapshot: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["sn".to_owned()],
+            },
+            revocation: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["rv".to_owned()],
+            },
+            targets,
+        }
+    }
+}
+
+#[test]
+fn release_trust_bundle_threshold_root_chain_and_freshness_checks() {
+    let now = system_utc_secs();
+    let k1 = TestKeys::from_offset(1);
+    let k2 = TestKeys::from_offset(2);
+    let k3 = TestKeys::from_offset(3);
+    let r1 = k1.root(1, now + 30 * 24 * 3600);
+    let r2 = k2.root(2, now + 30 * 24 * 3600);
+    let r3 = k3.root(3, now + 30 * 24 * 3600);
+
+    let target = current_target_triple();
+    let mut release_targets = BTreeMap::new();
+    release_targets.insert(
+        format!("os_release/stable-{target}-9.9.9"),
+        HubTargetDigest {
+            sha256: "a".repeat(64),
+            byte_size: 123,
+            license_spdx: "Apache-2.0".to_owned(),
+            release: Some(ReleaseTargetMetadata {
+                schema_version: RELEASE_TARGET_METADATA_SCHEMA_VERSION,
+                channel: "stable".to_owned(),
+                semver: "9.9.9".to_owned(),
+                target: target.to_owned(),
+                min_allowed_semver: Some("0.0.1".to_owned()),
+                native_sig_kind: "linux_tuf_sigstore".to_owned(),
+                allowed_ssh_key_sha256s: vec!["b".repeat(64)],
+            }),
+        },
+    );
+    let revocation = TufRevocationMetadata {
+        epoch: 3,
+        expires_utc_secs: now + 30 * 24 * 3600,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+
+    // 1. Single-signature root rejected when threshold is 2.
+    let mut tg_single = BTreeMap::new();
+    tg_single.insert(release_artifact_class(), vec![("tg", &k1.tg)]);
+    let single_keys = HubSnapshotSigningKeys {
+        root: vec![("r1-v1", &k1.r1)],
+        timestamp: vec![("ts", &k1.ts)],
+        snapshot: vec![("sn", &k1.sn)],
+        revocation: vec![("rv", &k1.rv)],
+        targets: tg_single,
+    };
+    let bad_bundle = build_signed_release_trust_bundle(
+        &r1,
+        Vec::new(),
+        &revocation,
+        release_targets.clone(),
+        now,
+        now + 3600,
+        now + 7 * 24 * 3600,
+        now + 30 * 24 * 3600,
+        2,
+        2,
+        2,
+        &single_keys,
+    )
+    .unwrap_or_else(|e| panic!("build bad bundle: {e}"));
+    let bad_bytes = serde_json::to_vec(&bad_bundle).unwrap_or_else(|e| panic!("ser: {e}"));
+    assert!(
+        verify_release_trust_bundle(
+            &bad_bytes,
+            &r1,
+            None,
+            &TufClientState::default(),
+            now,
+            ReleaseVerifyOptions::default(),
+        )
+        .is_err()
+    );
+
+    // 2. Sequential root_chain v1 -> v2 -> v3 accepted.
+    let r2_bytes = serde_json::to_vec(&r2).unwrap_or_else(|e| panic!("ser r2: {e}"));
+    let r3_bytes = serde_json::to_vec(&r3).unwrap_or_else(|e| panic!("ser r3: {e}"));
+    let rot_1_2 = sign_dsse_envelope(
+        HUB_DSSE_ROOT_PAYLOAD_TYPE,
+        &r2_bytes,
+        &[
+            ("r1-v1", &k1.r1),
+            ("r2-v1", &k1.r2),
+            ("r1-v2", &k2.r1),
+            ("r2-v2", &k2.r2),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("sign 1->2: {e}"));
+    let rot_2_3 = sign_dsse_envelope(
+        HUB_DSSE_ROOT_PAYLOAD_TYPE,
+        &r3_bytes,
+        &[
+            ("r1-v2", &k2.r1),
+            ("r2-v2", &k2.r2),
+            ("r1-v3", &k3.r1),
+            ("r2-v3", &k3.r2),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("sign 2->3: {e}"));
+    let mut tg3 = BTreeMap::new();
+    tg3.insert(release_artifact_class(), vec![("tg", &k3.tg)]);
+    let k3_signers = HubSnapshotSigningKeys {
+        root: vec![("r1-v3", &k3.r1), ("r2-v3", &k3.r2)],
+        timestamp: vec![("ts", &k3.ts)],
+        snapshot: vec![("sn", &k3.sn)],
+        revocation: vec![("rv", &k3.rv)],
+        targets: tg3,
+    };
+    let chain_bundle = build_signed_release_trust_bundle(
+        &r3,
+        vec![rot_1_2, rot_2_3.clone()],
+        &revocation,
+        release_targets.clone(),
+        now,
+        now + 3600,
+        now + 7 * 24 * 3600,
+        now + 30 * 24 * 3600,
+        2,
+        2,
+        2,
+        &k3_signers,
+    )
+    .unwrap_or_else(|e| panic!("build chain: {e}"));
+    let chain_bytes = serde_json::to_vec(&chain_bundle).unwrap_or_else(|e| panic!("ser: {e}"));
+    let ok = verify_release_trust_bundle(
+        &chain_bytes,
+        &r1,
+        None,
+        &TufClientState::default(),
+        now,
+        ReleaseVerifyOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("expected v1->v2->v3 chain accept: {e}"));
+    assert_eq!(ok.active_root.version, 3);
+
+    // 3. Skipped v1 -> v3 rejected.
+    let mut tg3b = BTreeMap::new();
+    tg3b.insert(release_artifact_class(), vec![("tg", &k3.tg)]);
+    let k3_signers_b = HubSnapshotSigningKeys {
+        root: vec![("r1-v3", &k3.r1), ("r2-v3", &k3.r2)],
+        timestamp: vec![("ts", &k3.ts)],
+        snapshot: vec![("sn", &k3.sn)],
+        revocation: vec![("rv", &k3.rv)],
+        targets: tg3b,
+    };
+    let skip_bundle = build_signed_release_trust_bundle(
+        &r3,
+        vec![rot_2_3],
+        &revocation,
+        release_targets.clone(),
+        now,
+        now + 3600,
+        now + 7 * 24 * 3600,
+        now + 30 * 24 * 3600,
+        2,
+        2,
+        2,
+        &k3_signers_b,
+    )
+    .unwrap_or_else(|e| panic!("build skip: {e}"));
+    let skip_bytes = serde_json::to_vec(&skip_bundle).unwrap_or_else(|e| panic!("ser: {e}"));
+    assert!(
+        verify_release_trust_bundle(
+            &skip_bytes,
+            &r1,
+            None,
+            &TufClientState::default(),
+            now,
+            ReleaseVerifyOptions::default(),
+        )
+        .is_err()
+    );
+
+    // 4. Expired online timestamp rejected; stale offline warns and succeeds when monotonic.
+    let mut tg1 = BTreeMap::new();
+    tg1.insert(release_artifact_class(), vec![("tg", &k1.tg)]);
+    let k1_signers = HubSnapshotSigningKeys {
+        root: vec![("r1-v1", &k1.r1), ("r2-v1", &k1.r2)],
+        timestamp: vec![("ts", &k1.ts)],
+        snapshot: vec![("sn", &k1.sn)],
+        revocation: vec![("rv", &k1.rv)],
+        targets: tg1,
+    };
+    let stale_bundle = build_signed_release_trust_bundle(
+        &r1,
+        Vec::new(),
+        &revocation,
+        release_targets,
+        now - 10_000,
+        now - 3_600,
+        now + 7 * 24 * 3600,
+        now + 30 * 24 * 3600,
+        2,
+        2,
+        2,
+        &k1_signers,
+    )
+    .unwrap_or_else(|e| panic!("build stale: {e}"));
+    let stale_bytes = serde_json::to_vec(&stale_bundle).unwrap_or_else(|e| panic!("ser: {e}"));
+    assert!(
+        verify_release_trust_bundle(
+            &stale_bytes,
+            &r1,
+            None,
+            &TufClientState::default(),
+            now,
+            ReleaseVerifyOptions {
+                mode: ReleaseVerifyMode::Online,
+                ..ReleaseVerifyOptions::default()
+            },
+        )
+        .is_err()
+    );
+    let offline_ok = verify_release_trust_bundle(
+        &stale_bytes,
+        &r1,
+        None,
+        &TufClientState::default(),
+        now,
+        ReleaseVerifyOptions {
+            mode: ReleaseVerifyMode::OfflineFromDir,
+            ..ReleaseVerifyOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("offline stale should warn and succeed: {e}"));
+    assert!(!offline_ok.warnings.is_empty());
+
+    // 5. Monotonic epoch rollback rejected.
+    let newer_state = TufClientState {
+        root_version: 1,
+        timestamp_version: 2,
+        snapshot_version: 2,
+        revocation_epoch: 9,
+        targets_versions: BTreeMap::new(),
+    };
+    assert!(
+        verify_release_trust_bundle(
+            &stale_bytes,
+            &r1,
+            None,
+            &newer_state,
+            now,
+            ReleaseVerifyOptions {
+                mode: ReleaseVerifyMode::OfflineFromDir,
+                ..ReleaseVerifyOptions::default()
+            },
+        )
+        .is_err()
+    );
+}
+
+#[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
+fn write_signed_release_dir(
+    rel_dir: &Path,
+    version: &str,
+    keys: &TestKeys,
+    root: &TufRootMetadata,
+    ssh_key: &Path,
+    ssh_pub_sha256: &str,
+    tuf_ver: u64,
+    tamper_bundle_sha: bool,
+) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let stage = rel_dir.join(format!("stage-{version}"));
+    fs::create_dir_all(stage.join("bin")).unwrap_or_else(|e| panic!("mkdir bin: {e}"));
+    fs::create_dir_all(stage.join("libexec/sharbh"))
+        .unwrap_or_else(|e| panic!("mkdir libexec: {e}"));
+    let srx_bin = stage.join("bin/srx");
+    let srxd_bin = stage.join("libexec/sharbh/srxd");
+    fs::write(&srx_bin, format!("#!/bin/sh\necho 'srx {version}'\n"))
+        .unwrap_or_else(|e| panic!("write srx: {e}"));
+    fs::write(&srxd_bin, format!("#!/bin/sh\necho 'srxd {version}'\n"))
+        .unwrap_or_else(|e| panic!("write srxd: {e}"));
+    fs::set_permissions(&srx_bin, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| panic!("chmod srx: {e}"));
+    fs::set_permissions(&srxd_bin, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| panic!("chmod srxd: {e}"));
+
+    let target = current_target_triple();
+    let archive_name = format!("sharbh-cli-v{version}-{target}.tar.gz");
+    let archive_path = rel_dir.join(&archive_name);
+    let tar = Command::new("tar")
+        .args(["-czf"])
+        .arg(&archive_path)
+        .args(["-C"])
+        .arg(&stage)
+        .args(["bin", "libexec"])
+        .status()
+        .unwrap_or_else(|e| panic!("tar: {e}"));
+    assert!(tar.success());
+    let _ = fs::remove_dir_all(&stage);
+
+    let archive_bytes = fs::read(&archive_path).unwrap_or_else(|e| panic!("read arch: {e}"));
+    let archive_sha = sha256_hex(&archive_bytes);
+    let feed_name = "channel-stable.json";
+    let feed_body = format!(
+        "{{\"schema_version\":1,\"version\":\"{version}\",\"tag\":\"v{version}\",\"channel\":\"stable\",\"published_at\":\"2026-12-30\",\"artifacts\":[{{\"os\":\"macOS\",\"arch\":\"aarch64\",\"kind\":\"cli-archive\",\"target\":\"{target}\",\"filename\":\"{archive_name}\",\"bytes\":{},\"sha256\":\"{archive_sha}\",\"url\":\"{ALLOWED_DOWNLOAD_PREFIX}v{version}/{archive_name}\"}}]}}\n",
+        archive_bytes.len()
+    );
+    fs::write(rel_dir.join(feed_name), &feed_body).unwrap_or_else(|e| panic!("write feed: {e}"));
+    let feed_sha = sha256_hex(feed_body.as_bytes());
+    let sums_body = format!("{archive_sha}  {archive_name}\n{feed_sha}  {feed_name}\n");
+    let sums_path = rel_dir.join("SHA256SUMS");
+    fs::write(&sums_path, &sums_body).unwrap_or_else(|e| panic!("write sums: {e}"));
+    let _ = fs::remove_file(rel_dir.join("SHA256SUMS.sig"));
+    let sign = Command::new("ssh-keygen")
+        .args(["-Y", "sign", "-f"])
+        .arg(ssh_key)
+        .args(["-n", "file"])
+        .arg(&sums_path)
+        .status()
+        .unwrap_or_else(|e| panic!("ssh-keygen sign: {e}"));
+    assert!(sign.success());
+
+    let now = system_utc_secs();
+    let bundle_sha = if tamper_bundle_sha {
+        "f".repeat(64)
+    } else {
+        archive_sha
+    };
+    let mut release_targets = BTreeMap::new();
+    release_targets.insert(
+        format!("os_release/stable-{target}-{version}"),
+        HubTargetDigest {
+            sha256: bundle_sha,
+            byte_size: archive_bytes.len() as u64,
+            license_spdx: "Apache-2.0".to_owned(),
+            release: Some(ReleaseTargetMetadata {
+                schema_version: RELEASE_TARGET_METADATA_SCHEMA_VERSION,
+                channel: "stable".to_owned(),
+                semver: version.to_owned(),
+                target: target.to_owned(),
+                min_allowed_semver: Some("0.0.1".to_owned()),
+                native_sig_kind: "linux_tuf_sigstore".to_owned(),
+                allowed_ssh_key_sha256s: vec![ssh_pub_sha256.to_owned()],
+            }),
+        },
+    );
+    let mut tg = BTreeMap::new();
+    tg.insert(release_artifact_class(), vec![("tg", &keys.tg)]);
+    let signers = HubSnapshotSigningKeys {
+        root: vec![("r1-v1", &keys.r1), ("r2-v1", &keys.r2)],
+        timestamp: vec![("ts", &keys.ts)],
+        snapshot: vec![("sn", &keys.sn)],
+        revocation: vec![("rv", &keys.rv)],
+        targets: tg,
+    };
+    let rev = TufRevocationMetadata {
+        epoch: tuf_ver,
+        expires_utc_secs: now + 30 * 24 * 3600,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let bundle = build_signed_release_trust_bundle(
+        root,
+        Vec::new(),
+        &rev,
+        release_targets,
+        now,
+        now + 24 * 3600,
+        now + 7 * 24 * 3600,
+        now + 30 * 24 * 3600,
+        tuf_ver,
+        tuf_ver,
+        tuf_ver,
+        &signers,
+    )
+    .unwrap_or_else(|e| panic!("build bundle: {e}"));
+    fs::write(
+        rel_dir.join("ReleaseTrustBundle.json"),
+        serde_json::to_vec(&bundle).unwrap_or_else(|e| panic!("ser bundle: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write bundle: {e}"));
+}
+
+#[cfg(unix)]
+#[test]
+fn guarded_prev_promotion_cross_envelope_reject_and_manual_rollback() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let srx_exe = env!("CARGO_BIN_EXE_srx");
+    let dir = tmp_dir("cli-slot");
+    let prefix = dir.join("prefix");
+    let state_dir = dir.join("state");
+    let rel1 = dir.join("rel1");
+    let rel2 = dir.join("rel2");
+    let rel_bad = dir.join("rel-bad");
+    for p in [
+        prefix.join("bin"),
+        prefix.join("libexec/sharbh"),
+        state_dir.clone(),
+        rel1.clone(),
+        rel2.clone(),
+        rel_bad.clone(),
+    ] {
+        fs::create_dir_all(&p).unwrap_or_else(|e| panic!("mkdir {}: {e}", p.display()));
+    }
+    fs::write(prefix.join("bin/srx"), b"#!/bin/sh\necho 'srx orig'\n")
+        .unwrap_or_else(|e| panic!("write orig srx: {e}"));
+    fs::write(
+        prefix.join("libexec/sharbh/srxd"),
+        b"#!/bin/sh\necho 'srxd orig'\n",
+    )
+    .unwrap_or_else(|e| panic!("write orig srxd: {e}"));
+
+    let ssh_key = dir.join("id_ed25519");
+    assert!(
+        Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(&ssh_key)
+            .status()
+            .unwrap_or_else(|e| panic!("keygen: {e}"))
+            .success()
+    );
+    let pub_line = fs::read_to_string(dir.join("id_ed25519.pub"))
+        .unwrap_or_else(|e| panic!("read pub: {e}"))
+        .trim()
+        .to_owned();
+    let signers_path = dir.join("allowed_signers");
+    fs::write(
+        &signers_path,
+        format!("sarvex@sharbh namespaces=\"file,git\" {pub_line}\n"),
+    )
+    .unwrap_or_else(|e| panic!("write signers: {e}"));
+
+    let b64_part = pub_line
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or_else(|| panic!("bad pub line"));
+    let blob = srx_policy::decode_base64_bounded(b64_part, 256)
+        .unwrap_or_else(|e| panic!("decode pub blob: {e}"));
+    let raw_pk = &blob[blob.len() - 32..];
+    let ssh_raw_sha = sha256_hex(raw_pk);
+
+    let keys = TestKeys::from_offset(5);
+    let root_path = dir.join("release-root.json");
+    let root = keys.root(1, system_utc_secs() + 30 * 24 * 3600);
+    fs::write(
+        &root_path,
+        serde_json::to_vec(&root).unwrap_or_else(|e| panic!("ser root: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write root: {e}"));
+
+    // Cross-envelope SHA-256 mismatch must fail closed.
+    write_signed_release_dir(
+        &rel_bad,
+        "9.9.0",
+        &keys,
+        &root,
+        &ssh_key,
+        &ssh_raw_sha,
+        1,
+        true,
+    );
+    let bad_out = Command::new(srx_exe)
+        .args(["update", "--channel", "stable", "--from-dir"])
+        .arg(&rel_bad)
+        .args(["--signers"])
+        .arg(&signers_path)
+        .args(["--release-root"])
+        .arg(&root_path)
+        .args(["--install-prefix"])
+        .arg(&prefix)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .arg("--yes")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx bad: {e}"));
+    assert!(!bad_out.status.success());
+    let bad_stderr = String::from_utf8_lossy(&bad_out.stderr);
+    assert!(
+        bad_stderr.contains("cross-envelope SHA-256 mismatch"),
+        "expected cross-envelope mismatch error, got: {bad_stderr}"
+    );
+
+    // First apply (9.9.1) promotes orig -> .prev and enters Trial.
+    write_signed_release_dir(
+        &rel1,
+        "9.9.1",
+        &keys,
+        &root,
+        &ssh_key,
+        &ssh_raw_sha,
+        1,
+        false,
+    );
+    let ok1 = Command::new(srx_exe)
+        .args(["update", "--channel", "stable", "--from-dir"])
+        .arg(&rel1)
+        .args(["--signers"])
+        .arg(&signers_path)
+        .args(["--release-root"])
+        .arg(&root_path)
+        .args(["--install-prefix"])
+        .arg(&prefix)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .arg("--yes")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx 1: {e}"));
+    assert!(
+        ok1.status.success(),
+        "apply 9.9.1 failed: {}",
+        String::from_utf8_lossy(&ok1.stderr)
+    );
+    assert!(
+        fs::read_to_string(prefix.join("bin/srx"))
+            .unwrap_or_default()
+            .contains("9.9.1")
+    );
+    assert!(
+        fs::read_to_string(prefix.join("bin/srx.prev"))
+            .unwrap_or_default()
+            .contains("orig")
+    );
+    let mode = fs::symlink_metadata(update_state_path(&prefix))
+        .unwrap_or_else(|e| panic!("stat state: {e}"))
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    // Second apply (9.9.2) over uncommitted Trial MUST keep .prev pinned to orig!
+    write_signed_release_dir(
+        &rel2,
+        "9.9.2",
+        &keys,
+        &root,
+        &ssh_key,
+        &ssh_raw_sha,
+        2,
+        false,
+    );
+    let ok2 = Command::new(srx_exe)
+        .args(["update", "--channel", "stable", "--from-dir"])
+        .arg(&rel2)
+        .args(["--signers"])
+        .arg(&signers_path)
+        .args(["--release-root"])
+        .arg(&root_path)
+        .args(["--install-prefix"])
+        .arg(&prefix)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .arg("--yes")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx 2: {e}"));
+    assert!(
+        ok2.status.success(),
+        "apply 9.9.2 failed: {}",
+        String::from_utf8_lossy(&ok2.stderr)
+    );
+    assert!(
+        fs::read_to_string(prefix.join("bin/srx"))
+            .unwrap_or_default()
+            .contains("9.9.2")
+    );
+    assert!(
+        fs::read_to_string(prefix.join("bin/srx.prev"))
+            .unwrap_or_default()
+            .contains("orig"),
+        "hotfix over uncommitted Trial must keep .prev pinned to original N-1"
+    );
+
+    // Manual rollback restores orig.
+    let rb = Command::new(srx_exe)
+        .args(["update", "rollback", "--install-prefix"])
+        .arg(&prefix)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .arg("--force-below-floor")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn rollback: {e}"));
+    assert!(
+        rb.status.success(),
+        "rollback failed: {}",
+        String::from_utf8_lossy(&rb.stderr)
+    );
+    assert!(
+        fs::read_to_string(prefix.join("bin/srx"))
+            .unwrap_or_default()
+            .contains("orig")
+    );
+    let st = load_update_state(&prefix)
+        .unwrap_or_else(|e| panic!("load state: {e}"))
+        .unwrap_or_else(|| panic!("expected Some(state)"));
+    assert_eq!(st.phase, UpdatePhase::RolledBack);
+
+    // Read-only srx --version must not bump boot_attempts.
+    let mut trial = st;
+    trial.phase = UpdatePhase::Trial;
+    trial.boot_attempts = 0;
+    trial.boot_healthy = false;
+    save_update_state(&prefix, &trial).unwrap_or_else(|e| panic!("save trial: {e}"));
+    let ver_out = Command::new(srx_exe)
+        .arg("--version")
+        .output()
+        .unwrap_or_else(|e| panic!("srx --version: {e}"));
+    assert!(ver_out.status.success());
+    let after_ver = load_update_state(&prefix)
+        .unwrap_or_else(|e| panic!("reload: {e}"))
+        .unwrap_or_else(|| panic!("missing state"));
+    assert_eq!(after_ver.boot_attempts, 0);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn boot_watchdog_rolls_back_after_three_crashes_and_skips_readonly_flags() {
+    let srx_exe = PathBuf::from(env!("CARGO_BIN_EXE_srx"));
+    let srxd_exe = srx_exe
+        .parent()
+        .map(|p| p.join("srxd"))
+        .unwrap_or_else(|| PathBuf::from("srxd"));
+    if !srxd_exe.is_file() {
+        eprintln!(
+            "skipping srxd spawn test (srxd binary not built at {})",
+            srxd_exe.display()
+        );
+        return;
+    }
+
+    let dir = tmp_dir("watchdog");
+    let prefix = dir.join("prefix");
+    let state_dir = dir.join("state");
+    for p in [
+        prefix.join("bin"),
+        prefix.join("libexec/sharbh"),
+        prefix.join("libexec/sharbh.prev"),
+        state_dir.clone(),
+    ] {
+        fs::create_dir_all(&p).unwrap_or_else(|e| panic!("mkdir {}: {e}", p.display()));
+    }
+    fs::write(prefix.join("bin/srx"), b"new-srx").unwrap_or_else(|e| panic!("write: {e}"));
+    fs::write(prefix.join("bin/srx.prev"), b"old-srx").unwrap_or_else(|e| panic!("write: {e}"));
+    fs::write(prefix.join("libexec/sharbh/srxd"), b"new-srxd")
+        .unwrap_or_else(|e| panic!("write: {e}"));
+    fs::write(prefix.join("libexec/sharbh.prev/srxd"), b"old-srxd")
+        .unwrap_or_else(|e| panic!("write: {e}"));
+
+    let state = UpdateState {
+        schema_version: UPDATE_STATE_SCHEMA_VERSION,
+        phase: UpdatePhase::Trial,
+        active_version: "0.2.1".to_owned(),
+        previous_version: Some("0.2.0".to_owned()),
+        active_schema_version: KERNEL_SCHEMA_VERSION,
+        previous_schema_version: KERNEL_SCHEMA_VERSION,
+        boot_attempts: 0,
+        first_trial_start_utc_secs: 0,
+        boot_healthy: false,
+        last_backup_path: None,
+        last_rollback_reason: None,
+        pending_audit_receipt: None,
+        last_verified_utc_secs: system_utc_secs(),
+        min_allowed_semver: Some("0.2.0".to_owned()),
+        active_root_json: None,
+        tuf_root_version: 1,
+        tuf_timestamp_version: 1,
+        tuf_snapshot_version: 1,
+        tuf_revocation_epoch: 1,
+        tuf_targets_version: 1,
+        replaced_files: vec!["bin/srx".to_owned(), "libexec/sharbh".to_owned()],
+    };
+    save_update_state(&prefix, &state).unwrap_or_else(|e| panic!("save state: {e}"));
+
+    for args in [vec!["--version"], vec!["--help"]] {
+        let out = Command::new(&srxd_exe)
+            .args(args)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srxd flag: {e}"));
+        assert!(out.status.success());
+    }
+    let once = Command::new(&srxd_exe)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .args(["--install-prefix"])
+        .arg(&prefix)
+        .arg("--once-ready-print")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srxd once: {e}"));
+    assert!(once.status.success());
+    assert_eq!(
+        load_update_state(&prefix)
+            .unwrap_or_else(|e| panic!("load: {e}"))
+            .unwrap_or_else(|| panic!("missing state"))
+            .boot_attempts,
+        0
+    );
+
+    let mut almost = state;
+    almost.boot_attempts = 2;
+    almost.first_trial_start_utc_secs = system_utc_secs();
+    save_update_state(&prefix, &almost).unwrap_or_else(|e| panic!("save 2: {e}"));
+    let third = Command::new(&srxd_exe)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .args(["--install-prefix"])
+        .arg(&prefix)
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srxd 3rd: {e}"));
+    assert!(!third.status.success());
+    assert_eq!(
+        fs::read(prefix.join("bin/srx")).ok(),
+        Some(b"old-srx".to_vec())
+    );
+    assert_eq!(
+        fs::read(prefix.join("libexec/sharbh/srxd")).ok(),
+        Some(b"old-srxd".to_vec())
+    );
+    let final_st = load_update_state(&prefix)
+        .unwrap_or_else(|e| panic!("load final: {e}"))
+        .unwrap_or_else(|| panic!("missing final state"));
+    assert_eq!(final_st.phase, UpdatePhase::RolledBack);
+    assert_eq!(final_st.active_version, "0.2.0");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn five_non_rewindable_tables_survive_rollback_and_journal_enforces_0600() {
+    let dir = tmp_dir("db-replay");
+    let dir = fs::canonicalize(&dir).unwrap_or_else(|e| panic!("canonicalize: {e}"));
+    let db_path = dir.join("srx-kernel.db");
+    let audit_path = dir.join("srx-audit.db");
+    let bak_path = migration_backup_path_for(&db_path, KERNEL_SCHEMA_VERSION);
+
+    {
+        let audit = AuditStore::open(&audit_path, BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("open audit: {e}"));
+        audit
+            .append_event_with_ext(
+                &AuditOutboxEntry {
+                    outbox_seq: OutboxSeq(1),
+                    event_id: uuid::Uuid::now_v7(),
+                    category: AuditCategory::CheckpointEvent,
+                    actor: "test".to_owned(),
+                    payload_jcs: r#"{"event":"baseline"}"#.to_owned(),
+                    created_ns: 1_000,
+                },
+                "{}",
+            )
+            .unwrap_or_else(|e| panic!("append audit: {e}"));
+    }
+    let audit_bytes_before = fs::read(&audit_path).unwrap_or_else(|e| panic!("read audit: {e}"));
+
+    drop(KernelStore::open_at(&db_path, 1_000).unwrap_or_else(|e| panic!("open kernel: {e}")));
+    fs::copy(&db_path, &bak_path).unwrap_or_else(|e| panic!("copy bak: {e}"));
+    srx_sys::harden_regular_file_mode_0600(&bak_path, "test backup")
+        .unwrap_or_else(|e| panic!("chmod bak: {e}"));
+
+    let store = KernelStore::open_at(&db_path, 2_000).unwrap_or_else(|e| panic!("reopen: {e}"));
+    store
+        .upsert_plugin_revocation(
+            &PluginRevocationRecord {
+                target_kind: PluginRevocationTargetKind::BundleDigest,
+                target_value: "a".repeat(64),
+                epoch: 7,
+                reason: "compromised".to_owned(),
+                tap_id: "hub".to_owned(),
+                revoked_at_ns: 2_000,
+                expires_ns: None,
+            },
+            "test",
+            2_000,
+        )
+        .unwrap_or_else(|e| panic!("revocation: {e}"));
+    store
+        .upsert_plugin_tap(&PluginTapRecord {
+            tap_id: "hub".to_owned(),
+            root_version: 3,
+            snapshot_version: 9,
+            timestamp_version: 12,
+            crl_epoch: 7,
+            last_verified_ns: 2_500,
+            crl_expires_ns: 9_999,
+            trust_root_sha256: "b".repeat(64),
+        })
+        .unwrap_or_else(|e| panic!("tap: {e}"));
+    store
+        .consume_export_receipt(&ConsumedReceiptRecord {
+            receipt_id: "rcpt-1".to_owned(),
+            manifest_commitment_hex: "c".repeat(96),
+            issuer_key_id: "org-1".to_owned(),
+            consumed_unix_ns: 2_600,
+        })
+        .unwrap_or_else(|e| panic!("receipt: {e}"));
+    store
+        .upsert_org_policy_state(&OrgPolicyStateRow {
+            org_scope: "acme".to_owned(),
+            signer_set_epoch: 4,
+            policy_epoch: 8,
+            not_after_ns: 9_000,
+            max_wall_ns: 5_000,
+            elapsed_wall_ns: 100,
+            freeze_active: true,
+            freeze_epoch: 2,
+            updated_ns: 2_700,
+        })
+        .unwrap_or_else(|e| panic!("org state: {e}"));
+    let dev_id = [0x11u8; 16];
+    store
+        .upsert_paired_device_key(dev_id, [0x22u8; 32], None, 1, 1, 1_500)
+        .unwrap_or_else(|e| panic!("pair: {e}"));
+    let _ = store
+        .revoke_paired_device_key(dev_id, 2_800)
+        .unwrap_or_else(|e| panic!("revoke device: {e}"));
+
+    let snap = store
+        .snapshot_non_rewindable_security_rows()
+        .unwrap_or_else(|e| panic!("snap: {e}"));
+    let journal_path =
+        write_security_rollback_journal(&dir, &snap).unwrap_or_else(|e| panic!("write jrn: {e}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::symlink_metadata(&journal_path)
+            .unwrap_or_else(|e| panic!("stat jrn: {e}"))
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    assert!(KernelStore::open_at(&db_path, 3_000).is_err());
+    srx_store::clear_security_rollback_journal(&dir).unwrap_or_else(|e| panic!("clear jrn: {e}"));
+    drop(store);
+
+    let _ = rollback_kernel_db_with_security_replay(&db_path, &bak_path, KERNEL_SCHEMA_VERSION, 99)
+        .unwrap_or_else(|e| panic!("rollback db: {e}"));
+    assert!(!security_rollback_journal_path(&dir).exists());
+
+    let restored = KernelStore::open_at(&db_path, 4_000).unwrap_or_else(|e| panic!("reopen: {e}"));
+    let post = restored
+        .snapshot_non_rewindable_security_rows()
+        .unwrap_or_else(|e| panic!("post snap: {e}"));
+    assert_eq!(post.plugin_revocations.len(), 1);
+    assert_eq!(post.plugin_taps.len(), 1);
+    assert_eq!(post.consumed_receipts.len(), 1);
+    assert_eq!(post.org_policy_state.len(), 1);
+    assert!(post.org_policy_state[0].freeze_active);
+    assert_eq!(post.revoked_paired_devices.len(), 1);
+    assert!(post.revoked_paired_devices[0].revoked);
+
+    let audit_bytes_after = fs::read(&audit_path).unwrap_or_else(|e| panic!("read audit: {e}"));
+    assert_eq!(audit_bytes_before, audit_bytes_after);
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -5,11 +5,11 @@
 //! exact byte ceilings, and `4 MiB` per-chunk + whole-file constant-time SHA-256 verification.
 
 use crate::broker::is_bidi_or_invisible_control;
-use crate::proxy_server::{
+use crate::ssrf::split_authority_host_port;
+use crate::tls_dial::{
     build_pqc_required_rustls_client_config, build_rustls_client_config,
     connect_pinned_tls_to_addr, dial_pinned_outbound_tls,
 };
-use crate::ssrf::split_authority_host_port;
 use crate::{
     PinnedAllowRule, SandboxError, check_redirect_with_targets, match_pinned_allowlist,
     parse_and_check_host_ip,
@@ -335,10 +335,8 @@ fn open_part_file_truncate(part_path: &Path) -> Result<std::fs::File, SandboxErr
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(
-            crate::proxy_server::unix_o_nofollow() | crate::proxy_server::unix_o_nonblock(),
-        )
-        .mode(0o600);
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK)
+            .mode(0o600);
     }
     let file = opts.open(part_path).map_err(|e| {
         SandboxError::HelperSpawnFailed(format!("open part {}: {e}", part_path.display()))
@@ -353,10 +351,8 @@ fn open_part_file_rw_nofollow(part_path: &Path) -> Result<std::fs::File, Sandbox
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(
-            crate::proxy_server::unix_o_nofollow() | crate::proxy_server::unix_o_nonblock(),
-        )
-        .mode(0o600);
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK)
+            .mode(0o600);
     }
     let file = opts.open(part_path).map_err(|e| {
         SandboxError::HelperSpawnFailed(format!("open resume part {}: {e}", part_path.display()))
@@ -1256,6 +1252,19 @@ pub async fn download_hub_artifact(
         redirects_followed,
         final_origin,
     })
+}
+
+/// Executes [`download_hub_artifact`] synchronously on a one-shot `current_thread` Tokio runtime.
+pub fn download_hub_artifact_blocking(
+    target: &HubFetchTarget,
+    dest_path: &Path,
+    policy: &HubDownloadPolicy,
+) -> Result<HubFetchResult, SandboxError> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| SandboxError::HelperSpawnFailed(format!("build fetch tokio runtime: {e}")))?;
+    rt.block_on(download_hub_artifact(target, dest_path, policy))
 }
 
 #[cfg(all(test, not(feature = "pqc-tls")))]

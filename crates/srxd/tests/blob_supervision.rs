@@ -3160,6 +3160,7 @@ fn daemon_cmd_pressure_update_soft_unloads_live_blob_seeder() {
         cli_overrides_jcs: Some(r#"{"egress":"LanVpnMesh","collab.blob.enabled":true}"#.to_owned()),
         safe_mode: false,
         no_plugins: true,
+        install_prefix: None,
     };
     let daemon = DaemonRuntime::open(cfg).unwrap_or_else(|e| panic!("DaemonRuntime::open: {e}"));
 

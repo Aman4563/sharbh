@@ -3,8 +3,15 @@
 
 //! Resident `srxd` control-plane daemon binary serving `client.sock` and `admin.sock`.
 
+use srx_kernel::{AuditCategory, AuditOutboxEntry, BreakerConfig, OutboxSeq};
+use srx_store::{AuditStore, migration_backup_path_for, rollback_kernel_db_with_security_replay};
+use srx_sys::{
+    AdvisoryFileLock, BOOT_WATCHDOG_MAX_ATTEMPTS, BOOT_WATCHDOG_WINDOW_SECS, FileLock,
+    PendingAuditReceipt, TRIAL_LOCK_FILENAME, UpdatePhase, acquire_update_lock, load_update_state,
+    save_update_state, system_utc_secs,
+};
 use srxd::{DaemonConfig, DaemonRuntime};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 #[cfg(unix)]
@@ -48,6 +55,7 @@ async fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut state_dir_opt: Option<PathBuf> = None;
     let mut workspace_opt: Option<PathBuf> = None;
+    let mut install_prefix_opt: Option<PathBuf> = None;
     let mut egress_override: Option<String> = None;
     let mut once_ready_print = false;
     let mut safe_mode = false;
@@ -69,7 +77,7 @@ async fn run() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
                 println!(
-                    "srxd - Resident control-plane daemon\nUSAGE: srxd [--state-dir <path>] [--workspace <path>] [--egress <airgap|lan|internet>] [--safe-mode] [--no-plugins] [--once-ready-print]"
+                    "srxd - Resident control-plane daemon\nUSAGE: srxd [--state-dir <path>] [--workspace <path>] [--install-prefix <path>] [--egress <airgap|lan|internet>] [--safe-mode] [--no-plugins] [--once-ready-print]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -87,6 +95,14 @@ async fn run() -> ExitCode {
                     return ExitCode::FAILURE;
                 };
                 workspace_opt = Some(PathBuf::from(val));
+                i += 2;
+            }
+            "--install-prefix" => {
+                let Some(val) = args.get(i + 1).filter(|v| is_safe_cli_path(v)) else {
+                    eprintln!("ERROR: invalid or missing value for --install-prefix");
+                    return ExitCode::FAILURE;
+                };
+                install_prefix_opt = Some(PathBuf::from(val));
                 i += 2;
             }
             "--egress" => {
@@ -131,11 +147,23 @@ async fn run() -> ExitCode {
     let state_dir = state_dir_opt.unwrap_or_else(default_state_dir);
     let workspace_root = workspace_opt.unwrap_or_else(|| PathBuf::from("."));
     let boot_log_dir = state_dir.clone();
+    let install_prefix = install_prefix_opt.or_else(infer_standalone_install_prefix);
 
-    let mut cfg = DaemonConfig::zero_config(state_dir, workspace_root);
+    // Exclude --once-ready-print (alongside --version/--help handled above) from boot_attempts.
+    if !once_ready_print
+        && let Some(ref prefix) = install_prefix
+        && let Err(err) = boot_watchdog_precheck(&state_dir, prefix)
+    {
+        record_boot_fault(&boot_log_dir, &format!("srxd boot watchdog: {err}"));
+        eprintln!("ERROR: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    let mut cfg = DaemonConfig::zero_config(state_dir.clone(), workspace_root);
     cfg.cli_overrides_jcs = egress_override;
     cfg.safe_mode = safe_mode;
     cfg.no_plugins = no_plugins;
+    cfg.install_prefix = install_prefix.clone();
     let runtime = match DaemonRuntime::open(cfg) {
         Ok(rt) => Arc::new(rt),
         Err(err) => {
@@ -144,6 +172,10 @@ async fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    if !once_ready_print && let Some(ref prefix) = install_prefix {
+        flush_pending_audit_receipt(prefix, &runtime);
+    }
 
     if once_ready_print {
         match runtime.status() {
@@ -194,6 +226,201 @@ async fn run() -> ExitCode {
 ///
 /// `srx daemon start` reads this line and shows the real boot failure reason.
 /// The rotating log stays bounded and `0o600`. The scrubber removes secrets.
+fn infer_standalone_install_prefix() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let parent = exe.parent()?;
+    if parent.file_name().and_then(|s| s.to_str()) == Some("sharbh")
+        && let Some(libexec) = parent.parent()
+        && libexec.file_name().and_then(|s| s.to_str()) == Some("libexec")
+    {
+        return libexec.parent().map(Path::to_path_buf);
+    }
+    None
+}
+
+fn boot_watchdog_precheck(state_dir: &Path, prefix: &Path) -> Result<(), String> {
+    let Some(initial) = load_update_state(prefix).map_err(|e| format!("load update state: {e}"))?
+    else {
+        return Ok(());
+    };
+    if initial.phase != UpdatePhase::Trial {
+        return Ok(());
+    }
+
+    let _ = std::fs::create_dir_all(state_dir);
+    let trial_lock_path = state_dir.join(TRIAL_LOCK_FILENAME);
+    let trial_lock_str = trial_lock_path
+        .to_str()
+        .ok_or_else(|| "trial lock path must be UTF-8".to_owned())?;
+    let trial_lock = AdvisoryFileLock::new();
+    if !trial_lock
+        .try_lock_exclusive(trial_lock_str)
+        .map_err(|e| format!("acquire trial lock: {e}"))?
+    {
+        return Err("another srxd trial startup holds srxd.trial.lock".to_owned());
+    }
+    let _update_lock =
+        acquire_update_lock(prefix).map_err(|e| format!("acquire update lock: {e}"))?;
+
+    let Some(mut state) =
+        load_update_state(prefix).map_err(|e| format!("reload update state: {e}"))?
+    else {
+        return Ok(());
+    };
+    if state.phase != UpdatePhase::Trial {
+        return Ok(());
+    }
+
+    let now = system_utc_secs();
+    if state.first_trial_start_utc_secs == 0
+        || now.saturating_sub(state.first_trial_start_utc_secs) > BOOT_WATCHDOG_WINDOW_SECS
+    {
+        state.first_trial_start_utc_secs = now;
+        state.boot_attempts = 1;
+    } else {
+        state.boot_attempts = state.boot_attempts.saturating_add(1);
+    }
+    save_update_state(prefix, &state).map_err(|e| format!("save boot_attempts: {e}"))?;
+
+    if state.boot_attempts < BOOT_WATCHDOG_MAX_ATTEMPTS {
+        return Ok(());
+    }
+
+    let Some(prev_ver) = state.previous_version.clone() else {
+        state.phase = UpdatePhase::RollbackFailed;
+        state.last_rollback_reason = Some("missing_previous_version".to_owned());
+        let _ = save_update_state(prefix, &state);
+        return Err("boot watchdog exhausted without previous_version".to_owned());
+    };
+
+    if let Some(ref floor) = state.min_allowed_semver
+        && matches!(
+            srx_sys::compare_update_semver(&prev_ver, floor),
+            None | Some(std::cmp::Ordering::Less)
+        )
+    {
+        state.phase = UpdatePhase::RollbackFailed;
+        state.last_rollback_reason = Some("auto_rollback_blocked_by_security_floor".to_owned());
+        let _ = save_update_state(prefix, &state);
+        return Err(format!(
+            "automatic rollback to {prev_ver} blocked by min_allowed_semver {floor}"
+        ));
+    }
+
+    state.phase = UpdatePhase::RollingBack;
+    let _ = save_update_state(prefix, &state);
+
+    let unix_libexec = prefix.join("libexec/sharbh.prev").is_dir();
+    srx_sys::rollback_standalone_slot(prefix, unix_libexec, &state.replaced_files, now as u64)
+        .map_err(|e| {
+            state.phase = UpdatePhase::RollbackFailed;
+            state.last_rollback_reason = Some(format!("slot_rollback_failed: {e}"));
+            let _ = save_update_state(prefix, &state);
+            format!("rollback standalone slot failed: {e}")
+        })?;
+
+    if state.active_schema_version > state.previous_schema_version {
+        let db_path = state_dir.join("srx-kernel.db");
+        let bak_path = match state.last_backup_path.as_deref() {
+            Some(name) => state_dir.join(name),
+            None => migration_backup_path_for(&db_path, state.active_schema_version),
+        };
+        rollback_kernel_db_with_security_replay(
+            &db_path,
+            &bak_path,
+            state.previous_schema_version,
+            now as u64,
+        )
+        .map_err(|e| {
+            state.phase = UpdatePhase::RollbackFailed;
+            state.last_rollback_reason = Some(format!("db_rollback_failed: {e}"));
+            let _ = save_update_state(prefix, &state);
+            format!("db rollback failed: {e}")
+        })?;
+    }
+
+    let payload_jcs = serde_json::json!({
+        "event": "boot_watchdog_rollback",
+        "from": state.active_version,
+        "to": prev_ver,
+        "attempts": state.boot_attempts,
+    })
+    .to_string();
+    let audit_path = state_dir.join("srx-audit.db");
+    let receipt_written = AuditStore::open(&audit_path, BreakerConfig::default())
+        .and_then(|audit| {
+            audit.append_event_with_ext(
+                &AuditOutboxEntry {
+                    outbox_seq: OutboxSeq(1),
+                    event_id: uuid::Uuid::now_v7(),
+                    category: AuditCategory::CheckpointEvent,
+                    actor: "srxd_boot_watchdog".to_owned(),
+                    payload_jcs: payload_jcs.clone(),
+                    created_ns: now.saturating_mul(1_000_000_000),
+                },
+                "{}",
+            )
+        })
+        .is_ok();
+    if !receipt_written {
+        state.pending_audit_receipt = Some(PendingAuditReceipt {
+            category: "CheckpointEvent".to_owned(),
+            actor: "srxd_boot_watchdog".to_owned(),
+            payload_jcs,
+            created_utc_secs: now,
+        });
+    }
+
+    state.phase = UpdatePhase::RolledBack;
+    state.active_version = prev_ver;
+    state.active_schema_version = state.previous_schema_version;
+    state.boot_attempts = 0;
+    state.boot_healthy = true;
+    state.last_rollback_reason = Some("boot_watchdog_3_crashes_60s".to_owned());
+    save_update_state(prefix, &state).map_err(|e| format!("save rolled-back state: {e}"))?;
+    Err("boot watchdog rolled back standalone install to N-1; restart srxd".to_owned())
+}
+
+fn flush_pending_audit_receipt(prefix: &Path, runtime: &DaemonRuntime) {
+    let Ok(_lock) = acquire_update_lock(prefix) else {
+        return;
+    };
+    let Ok(Some(mut state)) = load_update_state(prefix) else {
+        return;
+    };
+    let Some(pending) = state.pending_audit_receipt.clone() else {
+        return;
+    };
+    let category = match pending.category.as_str() {
+        "OperatorOverride" => AuditCategory::OperatorOverride,
+        _ => AuditCategory::CheckpointEvent,
+    };
+    let audit_arc = runtime.audit_store_arc();
+    let ok = audit_arc
+        .lock()
+        .ok()
+        .and_then(|audit| {
+            audit
+                .append_event_with_ext(
+                    &AuditOutboxEntry {
+                        outbox_seq: OutboxSeq(1),
+                        event_id: uuid::Uuid::now_v7(),
+                        category,
+                        actor: pending.actor,
+                        payload_jcs: pending.payload_jcs,
+                        created_ns: pending.created_utc_secs.saturating_mul(1_000_000_000),
+                    },
+                    "{}",
+                )
+                .ok()
+        })
+        .is_some();
+    if ok {
+        state.pending_audit_receipt = None;
+        let _ = save_update_state(prefix, &state);
+    }
+}
+
 fn record_boot_fault(state_dir: &std::path::Path, message: &str) {
     use srx_policy::SecretMatcher;
     let matcher = srx_policy::LinearSecretMatcher::new();

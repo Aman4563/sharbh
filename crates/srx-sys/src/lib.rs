@@ -17,6 +17,8 @@ pub mod memory;
 mod platform;
 mod tar;
 pub mod timezone;
+#[cfg(feature = "update-state")]
+pub mod update_state;
 pub mod workspace_ro;
 
 pub(crate) const fn is_bidi_or_invisible(c: char) -> bool {
@@ -108,6 +110,15 @@ pub use tar::{
     DeterministicTarArchive, MAX_PAX_PATH_BYTES, MAX_PAX_PAYLOAD_BYTES, MAX_TAR_DECOMPRESS_RATIO,
     MAX_TAR_DEPTH, MAX_TAR_EXTRACT_BYTES, MAX_TAR_EXTRACT_ENTRIES, MAX_TAR_FILE_BYTES,
     MAX_TAR_FILES, MAX_TAR_TOTAL_BYTES, TarExtractReport,
+};
+#[cfg(feature = "update-state")]
+pub use update_state::{
+    BOOT_HEALTHY_UPTIME_SECS, BOOT_WATCHDOG_MAX_ATTEMPTS, BOOT_WATCHDOG_WINDOW_SECS,
+    FAILED_ARTIFACT_PRUNE_AGE_SECS, MAX_UPDATE_STATE_BYTES, PendingAuditReceipt,
+    TRIAL_LOCK_FILENAME, UPDATE_LOCK_FILENAME, UPDATE_STATE_FILENAME, UPDATE_STATE_SCHEMA_VERSION,
+    UpdatePhase, UpdateState, acquire_update_lock, compare_update_semver, load_update_state,
+    prune_stale_update_artifacts, rollback_standalone_slot, save_update_state, system_utc_secs,
+    update_lock_path, update_state_path, validate_update_state,
 };
 pub use workspace_ro::{
     DEFAULT_RO_MAX_GLOB_RESULTS, DEFAULT_RO_MAX_GREP_MATCHES, DEFAULT_RO_MAX_LIST_ENTRIES,
