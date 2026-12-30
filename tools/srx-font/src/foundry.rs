@@ -1,5 +1,5 @@
 //! SHA-256-pinned permissive foundry font fetcher, pure-Rust empty-glyph subsetter,
-//! and desktop/web Nerd Font patcher (`Apache-2.0` Roboto v2.138 + `BSD-3-Clause` Go Mono).
+//! and desktop/web Nerd Font patcher (`Apache-2.0` Roboto v2.138 + Roboto Mono v3.000).
 //!
 //! Zero external crates, `#![forbid(unsafe_code)]`, zero `OFL-1.1`, zero font binaries in Git.
 
@@ -32,8 +32,8 @@ use std::process::Command;
 const MAX_FOUNDRY_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const SHORT_LOCA_MAX_BYTES: usize = 131_070;
 
-/// Combined SPDX expression for patched foundry outputs (Roboto v2.138 + Go Mono + Sharbh).
-pub const FOUNDRY_SPDX: &str = "Apache-2.0 AND BSD-3-Clause";
+/// Combined SPDX expression for patched foundry outputs (Roboto v2.138 + Roboto Mono v3.000 + Sharbh).
+pub const FOUNDRY_SPDX: &str = "Apache-2.0";
 
 /// Foundry `unicode-range` for `Sharbh Nerd Font` Regular `Latin` (Roboto + IAST + math + Box + status).
 pub const FOUNDRY_SANS_LATIN_REGULAR_RANGE: &str = "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
@@ -41,10 +41,10 @@ pub const FOUNDRY_SANS_LATIN_REGULAR_RANGE: &str = "U+0020-007E, U+00A0-017F, U+
 /// Foundry `unicode-range` for `Sharbh Nerd Font` non-Regular `Latin` (100% native Roboto).
 pub const FOUNDRY_SANS_LATIN_CORE_RANGE: &str = "U+0020-007E, U+00A0-017F, U+1E00-1E7F, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
 
-/// Foundry `unicode-range` for `Sharbh Mono Nerd Font` Regular `Latin` (Go Mono + math + Box + status).
+/// Foundry `unicode-range` for `Sharbh Mono Nerd Font` Regular `Latin` (Roboto Mono + arrows + math + Box + status).
 pub const FOUNDRY_MONO_LATIN_REGULAR_RANGE: &str = "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265, U+2500-259F, U+2610-27F3";
 
-/// Foundry `unicode-range` for `Sharbh Mono Nerd Font` non-Regular `Latin` (100% native Go Mono).
+/// Foundry `unicode-range` for `Sharbh Mono Nerd Font` non-Regular `Latin` (Roboto Mono + arrows + math).
 pub const FOUNDRY_MONO_LATIN_CORE_RANGE: &str = "U+0020-007E, U+00A0-00FF, U+015A-015B, U+2013-2026, U+20AC, U+2190-2195, U+2212, U+2248, U+2260, U+2264-2265";
 
 /// Backwards-compatible alias for [`FOUNDRY_SANS_LATIN_REGULAR_RANGE`].
@@ -62,7 +62,7 @@ pub struct FoundryAssetSpec {
     pub sha256: &'static str,
 }
 
-/// All 9 SHA-256-pinned permissive upstream foundry TTFs (`Apache-2.0` + `BSD-3-Clause`).
+/// All 10 SHA-256-pinned permissive upstream foundry TTFs (`Apache-2.0`).
 pub const FOUNDRY_ASSETS: &[FoundryAssetSpec] = &[
     FoundryAssetSpec {
         filename: "Roboto-Regular.ttf",
@@ -95,32 +95,38 @@ pub const FOUNDRY_ASSETS: &[FoundryAssetSpec] = &[
         sha256: "40083ed54338397cf49d2c49f59eddcd963a30fdb301813d4bd3abbb37a13d12",
     },
     FoundryAssetSpec {
-        filename: "Go-Mono.ttf",
-        spdx: "BSD-3-Clause",
-        url: "https://raw.githubusercontent.com/golang/image/eae7e8f60254a10df19f06d97f8ea61e95408f32/font/gofont/ttfs/Go-Mono.ttf",
-        sha256: "8bc66a0154bbf69cd24e5bde41a12ec9495c8a242c5def2255e4a164900f1ed7",
+        filename: "RobotoMono-Regular.ttf",
+        spdx: "Apache-2.0",
+        url: "https://raw.githubusercontent.com/googlefonts/RobotoMono/3479a228ba99f69d6e504e7d798a3f8e8239bbe7/fonts/ttf/RobotoMono-Regular.ttf",
+        sha256: "7432e74ff02682c6e207be405f00381569ec96aa247d232762fe721ae41b39e2",
     },
     FoundryAssetSpec {
-        filename: "Go-Mono-Bold.ttf",
-        spdx: "BSD-3-Clause",
-        url: "https://raw.githubusercontent.com/golang/image/eae7e8f60254a10df19f06d97f8ea61e95408f32/font/gofont/ttfs/Go-Mono-Bold.ttf",
-        sha256: "b165f1a142dc88d3c388de2c89d3ab62dd04620ef21ad07f43fb51f77857edc3",
+        filename: "RobotoMono-Medium.ttf",
+        spdx: "Apache-2.0",
+        url: "https://raw.githubusercontent.com/googlefonts/RobotoMono/3479a228ba99f69d6e504e7d798a3f8e8239bbe7/fonts/ttf/RobotoMono-Medium.ttf",
+        sha256: "0c4e5c4d4c3c37ca47cb4047ce8821965c8fbe51884d5b0098c79c7afa6e6ab0",
     },
     FoundryAssetSpec {
-        filename: "Go-Mono-Italic.ttf",
-        spdx: "BSD-3-Clause",
-        url: "https://raw.githubusercontent.com/golang/image/eae7e8f60254a10df19f06d97f8ea61e95408f32/font/gofont/ttfs/Go-Mono-Italic.ttf",
-        sha256: "10d5f73519ea32b4882897a9bec6c42ba2ca27d6c06ba9a0e55ae38a383cf7e6",
+        filename: "RobotoMono-Bold.ttf",
+        spdx: "Apache-2.0",
+        url: "https://raw.githubusercontent.com/googlefonts/RobotoMono/3479a228ba99f69d6e504e7d798a3f8e8239bbe7/fonts/ttf/RobotoMono-Bold.ttf",
+        sha256: "3c669d2987b72e83a924460900aec74448661d857d4de7076dfd08e931887db1",
     },
     FoundryAssetSpec {
-        filename: "Go-Mono-Bold-Italic.ttf",
-        spdx: "BSD-3-Clause",
-        url: "https://raw.githubusercontent.com/golang/image/eae7e8f60254a10df19f06d97f8ea61e95408f32/font/gofont/ttfs/Go-Mono-Bold-Italic.ttf",
-        sha256: "cb43aca5ab36631c0b4679831017cf249c33db4f721daad7379e04bba383ef1f",
+        filename: "RobotoMono-Italic.ttf",
+        spdx: "Apache-2.0",
+        url: "https://raw.githubusercontent.com/googlefonts/RobotoMono/3479a228ba99f69d6e504e7d798a3f8e8239bbe7/fonts/ttf/RobotoMono-Italic.ttf",
+        sha256: "a1c3d85c3e9fd456cca6c79d65701ee549ecdeb628bb4578ff0a9290c6a67453",
+    },
+    FoundryAssetSpec {
+        filename: "RobotoMono-BoldItalic.ttf",
+        spdx: "Apache-2.0",
+        url: "https://raw.githubusercontent.com/googlefonts/RobotoMono/3479a228ba99f69d6e504e7d798a3f8e8239bbe7/fonts/ttf/RobotoMono-BoldItalic.ttf",
+        sha256: "f11c756558506d22b4f1244b03cfe77dd83ddf37fa334915c1f5107ea99002bd",
     },
 ];
 
-/// Verified in-memory collection of all 9 pinned upstream foundry TTFs.
+/// Verified in-memory collection of all 10 pinned upstream foundry TTFs.
 #[derive(Debug, Clone)]
 pub struct FoundryBundle {
     pub files: BTreeMap<&'static str, Vec<u8>>,
@@ -194,7 +200,7 @@ fn verify_asset_bytes(spec: &FoundryAssetSpec, bytes: &[u8]) -> Result<FontAudit
     verify_foundry_ttf(bytes)
 }
 
-/// Downloads and SHA-256-verifies all 9 pinned foundry fonts into `out_dir`.
+/// Downloads and SHA-256-verifies all 10 pinned foundry fonts into `out_dir`.
 ///
 /// Existing valid files matching their pinned SHA-256 are reused without network access.
 ///
@@ -269,7 +275,7 @@ pub fn fetch_foundry_assets(out_dir: &Path) -> Result<(), String> {
 }
 
 impl FoundryBundle {
-    /// Loads and SHA-256-verifies all 9 pinned foundry TTFs from `dir`.
+    /// Loads and SHA-256-verifies all 10 pinned foundry TTFs from `dir`.
     ///
     /// # Errors
     /// Returns an error if any asset is missing, fails SHA-256 check, or fails SFNT/OFL checks.
@@ -822,17 +828,18 @@ fn select_foundry_source<'a>(
             (FontStyle::Italic, FontWeight::Bold, _) => "Roboto-BoldItalic.ttf",
         }
     } else {
-        match (style, weight) {
-            (FontStyle::Upright, FontWeight::Regular) => "Go-Mono.ttf",
-            (FontStyle::Upright, FontWeight::Bold) => "Go-Mono-Bold.ttf",
-            (FontStyle::Italic, FontWeight::Regular) => "Go-Mono-Italic.ttf",
-            (FontStyle::Italic, FontWeight::Bold) => "Go-Mono-Bold-Italic.ttf",
+        match (style, weight, weight_override) {
+            (FontStyle::Upright, _, Some(500)) => "RobotoMono-Medium.ttf",
+            (FontStyle::Upright, FontWeight::Regular, _) => "RobotoMono-Regular.ttf",
+            (FontStyle::Upright, FontWeight::Bold, _) => "RobotoMono-Bold.ttf",
+            (FontStyle::Italic, FontWeight::Regular, _) => "RobotoMono-Italic.ttf",
+            (FontStyle::Italic, FontWeight::Bold, _) => "RobotoMono-BoldItalic.ttf",
         }
     };
     bundle.get(asset)
 }
 
-/// Builds all 23 canonical webfont subsets using patched Roboto v2.138 + Go Mono for `Latin`,
+/// Builds all 23 canonical webfont subsets using patched Roboto v2.138 + Roboto Mono v3.000 for `Latin`,
 /// clean-room Devanagari + math for `Scripts`, and clean-room `Symbols` for Nerd/Trinity icons.
 ///
 /// # Errors
@@ -878,7 +885,11 @@ pub fn build_all_web_subsets_with_foundry(
                         FOUNDRY_MONO_LATIN_REGULAR_RANGE,
                         build_latin_and_symbols(variant.weight, variant.style, variant.metric_mode),
                     ),
-                    (false, false) => (&mono_core_keep, FOUNDRY_MONO_LATIN_CORE_RANGE, Vec::new()),
+                    (false, false) => (
+                        &mono_core_keep,
+                        FOUNDRY_MONO_LATIN_CORE_RANGE,
+                        build_latin_and_symbols(variant.weight, variant.style, variant.metric_mode),
+                    ),
                 };
                 let subfamily = if spec.weight_override == Some(500) && !variant.style.is_italic() {
                     "Medium"
@@ -931,7 +942,7 @@ pub fn build_all_web_subsets_with_foundry(
     Ok(out)
 }
 
-/// Builds all 14 canonical desktop `.ttf` binaries backed by full hinted Roboto v2.138 & Go Mono,
+/// Builds all 14 canonical desktop `.ttf` binaries backed by full hinted Roboto v2.138 & Roboto Mono v3.000,
 /// patched with missing BMP symbols, clean-room Devanagari, Sharbh Trinity, and Nerd Font v3 PUA.
 ///
 /// # Errors

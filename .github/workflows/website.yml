@@ -247,7 +247,7 @@ jobs:
           SRX_NO_PREBUILT=1 cargo xtask flagship build --out-dir target/flagship
           SRX_NO_PREBUILT=1 cargo xtask flagship check --out-dir target/flagship
 
-      - name: Cache pinned permissive foundry fonts (Roboto v2.138 + Go Mono)
+      - name: Cache pinned permissive foundry fonts (Roboto v2.138 + Roboto Mono v3.000)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/foundry-fonts

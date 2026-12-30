@@ -60,11 +60,12 @@ Selective upstream attribution (clean-room / permissive ports):
   verification (zero font binaries committed in Git), subsetted in place, and
   patched with Sharbh icons and Devanagari by tools/srx-font for
   Sharbh Nerd Font (UI Sans).
-- Go Mono (https://github.com/golang/image, commit
-  eae7e8f60254a10df19f06d97f8ea61e95408f32, BSD-3-Clause, Copyright Bigelow &
-  Holmes Inc.): fetched at build/CI time with SHA-256 verification (zero font
-  binaries committed in Git), subsetted in place, and patched with Sharbh icons
-  and Devanagari by tools/srx-font for Sharbh Mono Nerd Font.
+- Roboto Mono v3.000 (https://github.com/googlefonts/RobotoMono, commit
+  3479a228ba99f69d6e504e7d798a3f8e8239bbe7, Apache-2.0, Copyright 2015 The
+  Roboto Mono Project Authors): fetched at build/CI time with SHA-256
+  verification (zero font binaries committed in Git), subsetted in place, and
+  patched with Sharbh icons, arrows, and Devanagari by tools/srx-font for
+  Sharbh Mono Nerd Font.
 
 Community Theme Palettes (brand/community/*.toml, all MIT License):
 - Ayu (https://github.com/ayu-theme/ayu-colors):

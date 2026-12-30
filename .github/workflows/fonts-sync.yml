@@ -29,7 +29,7 @@ jobs:
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
-      - name: Cache pinned permissive foundry fonts (Roboto v2.138 + Go Mono)
+      - name: Cache pinned permissive foundry fonts (Roboto v2.138 + Roboto Mono v3.000)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/foundry-fonts

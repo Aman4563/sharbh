@@ -317,3 +317,24 @@ fn foundry_latin_owns_common_math_operators_without_scripts_overlap() {
     }
     assert!(scripts.contains("U+2200-2211, U+2213-2247, U+2249-225F, U+2261-2263, U+2266-22FF"));
 }
+
+#[test]
+fn foundry_assets_use_pure_apache2_roboto_and_roboto_mono() {
+    assert_eq!(srx_font::FOUNDRY_SPDX, "Apache-2.0");
+    assert_eq!(srx_font::FOUNDRY_ASSETS.len(), 10);
+    assert!(
+        srx_font::FOUNDRY_ASSETS
+            .iter()
+            .all(|spec| spec.spdx == "Apache-2.0")
+    );
+    assert!(
+        srx_font::FOUNDRY_ASSETS
+            .iter()
+            .any(|spec| spec.filename == "RobotoMono-Medium.ttf")
+    );
+    assert!(
+        !srx_font::FOUNDRY_ASSETS
+            .iter()
+            .any(|spec| spec.filename.starts_with("Go-Mono"))
+    );
+}

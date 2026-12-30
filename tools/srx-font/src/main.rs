@@ -242,7 +242,7 @@ fn print_usage() {
     println!("Usage: srx-font <command> [options]");
     println!("Commands:");
     println!(
-        "  fetch-foundry [--out-dir <dir>]               Download and SHA-256-verify Roboto + Go Mono"
+        "  fetch-foundry [--out-dir <dir>]               Download and SHA-256-verify Roboto + Roboto Mono"
     );
     println!("  build [--out-dir <dir>] [--foundry-dir <dir>] [--write-manifest]");
     println!(
@@ -421,7 +421,7 @@ fn run() -> Result<(), String> {
 
 fn cmd_fetch_foundry(out_dir: &Path) -> Result<(), String> {
     println!(
-        "Fetching and SHA-256-verifying pinned Roboto v2.138 + Go Mono assets into {}:",
+        "Fetching and SHA-256-verifying pinned Roboto v2.138 + Roboto Mono v3.000 assets into {}:",
         out_dir.display()
     );
     fetch_foundry_assets(out_dir)
