@@ -72,10 +72,10 @@ pub fn read_os_keyring_secret(service: &str, account: &str) -> Option<String> {
         ) {
             return Some(secret);
         }
-        return read_command_secret(
+        read_command_secret(
             "secret-tool",
             &["lookup", "service", service, "username", account],
-        );
+        )
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
