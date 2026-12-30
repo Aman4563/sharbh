@@ -1195,9 +1195,11 @@ pub fn handle_key_event(
             return TuiLoopAction::Quit;
         }
         (KeyCode::Char('k'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+            app.dismiss_canvas_turn0_hint();
             app.open_leader();
         }
         (KeyCode::Char('p'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+            app.dismiss_canvas_turn0_hint();
             app.picker = Some(crate::opencode::PickerModal::open(
                 crate::opencode::PickerKind::CommandPalette,
                 &app.sessions,
@@ -1253,6 +1255,7 @@ pub fn handle_key_event(
         (KeyCode::BackTab, _) => app.composer.shift_tab(),
         (KeyCode::Enter, mods) if mods.contains(KeyModifiers::ALT) => {
             if let Some(SubmitAction::Steer(text)) = app.composer.submit_steer() {
+                app.dismiss_canvas_turn0_hint();
                 if text.starts_with('/') {
                     return dispatch_submitted_line(app, &text, ctx, workspace_root, bridge);
                 }
@@ -1285,6 +1288,10 @@ pub fn handle_key_event(
         (KeyCode::Esc, _) => {
             if app.status_bar_peek_open && app.live_chat.is_none() {
                 app.status_bar_peek_open = false;
+                return TuiLoopAction::Continue;
+            }
+            if app.should_show_canvas_turn0_hint() && app.live_chat.is_none() {
+                app.dismiss_canvas_turn0_hint();
                 return TuiLoopAction::Continue;
             }
             if app.live_chat.is_some() {
@@ -1792,6 +1799,7 @@ pub fn dispatch_submitted_line(
     if trimmed.is_empty() {
         return TuiLoopAction::Continue;
     }
+    app.dismiss_canvas_turn0_hint();
     if !trimmed.starts_with('/') {
         app.push_chat_line(&format!("> {trimmed}"));
         if let Some(b) = bridge {

@@ -680,12 +680,41 @@ fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             TuiPane::Editor => render_editor(frame, chat_area, app, Padding::ZERO),
         }
     }
+    if app.should_show_canvas_turn0_hint() && chat_area.height >= 4 {
+        let inset = u16::from(!policy.mask.hide_outer_borders);
+        let hint_width = chat_area.width.saturating_sub(inset.saturating_mul(2));
+        if hint_width > 0 && chat_area.height > inset.saturating_mul(2).saturating_add(1) {
+            let hint_rect = Rect {
+                x: chat_area.x.saturating_add(inset),
+                y: chat_area
+                    .y
+                    .saturating_add(chat_area.height)
+                    .saturating_sub(1 + inset),
+                width: hint_width,
+                height: 1,
+            };
+            render_canvas_turn0_hint_line(frame, hint_rect, app);
+        }
+    }
 
     let composer_col = centered_column(outer[3], max_col);
     render_composer_box(frame, composer_col, app);
     if show_hint_bar {
         render_hint_bar(frame, outer[4], app);
     }
+}
+
+fn render_canvas_turn0_hint_line(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let spec = app.active_palette();
+    let role = spec.ansi().role_muted;
+    let style = fg_style(
+        role,
+        spec.chrome().fg_muted,
+        idx256_for_palette_role(&spec, role),
+        app.output_cap,
+    );
+    let text = truncate_chars(crate::app::CANVAS_TURN0_HINT_TEXT, usize::from(area.width));
+    frame.render_widget(Paragraph::new(Line::from(Span::styled(text, style))), area);
 }
 
 fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {

@@ -89,6 +89,9 @@ pub fn verify_nerd_font_glyph_palette() -> NerdFontGlyphAudit {
 /// Default undo toast lifetime after batch `Reject All` (`U-01`).
 pub const DEFAULT_UNDO_TOAST_TTL_MS: u64 = 10_000;
 
+/// Concise ASD-STE100 turn-0 discoverability hint rendered inside resting `Canvas` mode.
+pub const CANVAS_TURN0_HINT_TEXT: &str = "Ctrl+P Palette · Alt+S Status · Esc Hide";
+
 /// Maximum additional workspace directories accepted via `/add-dir`.
 pub const MAX_TUI_EXTRA_DIRS: usize = 32;
 
@@ -1054,6 +1057,7 @@ pub struct TuiApp {
     pub zen_mode: bool,
     pub minimal_shell: srx_kit::MinimalShellState,
     pub status_bar_peek_open: bool,
+    pub canvas_hint_dismissed: bool,
     pub pending_question: Option<crate::antigravity::PendingQuestionState>,
     pub last_learn_draft: Option<srx_proto::LearnDraftResp>,
     pub sessions: Vec<String>,
@@ -1332,6 +1336,7 @@ impl TuiApp {
             zen_mode: false,
             minimal_shell: srx_kit::MinimalShellState::new(),
             status_bar_peek_open: false,
+            canvas_hint_dismissed: false,
             pending_question: None,
             last_learn_draft: None,
             sessions: vec!["session-main (PairXp)".to_owned()],
@@ -1492,6 +1497,31 @@ impl TuiApp {
     /// Toggles the ephemeral 1-row bottom status/hint bar peek (`Alt+S`).
     pub fn toggle_status_bar_peek(&mut self) {
         self.status_bar_peek_open = !self.status_bar_peek_open;
+        self.dismiss_canvas_turn0_hint();
+    }
+
+    /// Retires the turn-0 `Canvas` discoverability hint for the remainder of the session.
+    pub fn dismiss_canvas_turn0_hint(&mut self) {
+        self.canvas_hint_dismissed = true;
+    }
+
+    /// Returns `true` when the dismissible turn-0 shortcut hint renders inside resting `Canvas` mode.
+    #[must_use]
+    pub fn should_show_canvas_turn0_hint(&self) -> bool {
+        !self.canvas_hint_dismissed
+            && self.layout_mode == LayoutMode::Minimal
+            && !self.zen_mode
+            && self.active_pane == TuiPane::ChatPty
+            && !self.outliner.active
+            && !self.status_bar_peek_open
+            && !self.leader_hud.active
+            && self.picker.is_none()
+            && self.report_modal.is_none()
+            && !self.has_open_approval()
+            && self.overlay == TuiOverlay::None
+            && self.live_chat.is_none()
+            && self.minimal_shell.posture == srx_kit::ChromePosture::Canvas
+            && self.resolved_chrome_policy().mask.hide_status_bar
     }
 
     /// Sets the requested orthogonal [`srx_kit::UiDensity`] preset.
