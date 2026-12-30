@@ -1,12 +1,17 @@
 use crate::lock::now_epoch_secs;
+use std::collections::BTreeSet;
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 pub const META_FILE_NAME: &str = ".srx-worktree.meta";
+pub const CARGO_CACHEDIR_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
+const MAX_DIR_WALK_DEPTH: usize = 64;
+const MAX_ORPHAN_SCAN_DEPTH: usize = 5;
+const MAX_GITDIR_POINTER_BYTES: u64 = 4_096;
 pub(crate) const MAX_CMD_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_CMD_STDERR_BYTES: usize = 256 * 1024;
 pub(crate) const PROBE_CMD_TIMEOUT: Duration = Duration::from_secs(5);
@@ -177,9 +182,17 @@ pub struct WorktreeInfo {
     pub head_oid: String,
     pub branch: String,
     pub slug: Option<String>,
+    pub repo_id: Option<String>,
     pub owner: Option<String>,
     pub created_epoch: Option<u64>,
+    pub heartbeat_epoch: Option<u64>,
     pub dirty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrphanTarget {
+    pub path: PathBuf,
+    pub bytes: u64,
 }
 
 pub fn validate_slug(slug: &str) -> Result<(), String> {
@@ -203,18 +216,89 @@ pub fn validate_slug(slug: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolve the persistent worktree root directory and reject `/tmp` paths.
-pub fn resolve_worktree_root(repo: &Path) -> Result<PathBuf, String> {
-    let candidate = if let Ok(custom) = env::var("SRX_WORKTREE_ROOT")
+/// Resolve the superproject root when `repo` uses a submodule `.git` pointer file.
+fn detect_submodule_superproject_root(canonical_repo: &Path) -> Option<PathBuf> {
+    let git_entry = canonical_repo.join(".git");
+    let meta = fs::symlink_metadata(&git_entry).ok()?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return None;
+    }
+    let raw = crate::lock::read_regular_utf8_capped(&git_entry, MAX_GITDIR_POINTER_BYTES).ok()?;
+    let gitdir_raw = raw.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("gitdir:")
+            .map(|rest| rest.trim().to_owned())
+    })?;
+    if gitdir_raw.is_empty() {
+        return None;
+    }
+    let joined = {
+        let p = Path::new(&gitdir_raw);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            canonical_repo.join(p)
+        }
+    };
+    let resolved = fs::canonicalize(&joined).unwrap_or(joined);
+    let comps: Vec<std::path::Component<'_>> = resolved.components().collect();
+    for i in 0..comps.len().saturating_sub(2) {
+        if comps[i].as_os_str() == ".git" && comps[i + 1].as_os_str() == "modules" {
+            let mut superproject = PathBuf::new();
+            for comp in &comps[..i] {
+                superproject.push(comp.as_os_str());
+            }
+            if !superproject.as_os_str().is_empty() {
+                return Some(superproject);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_worktree_root_with(
+    repo: &Path,
+    env_override: Option<&str>,
+    host_worktree_root: Option<&Path>,
+    use_host_root: bool,
+) -> Result<PathBuf, String> {
+    let candidate = if let Some(custom) = env_override
         && !custom.trim().is_empty()
     {
         PathBuf::from(custom.trim())
+    } else if use_host_root && let Some(root) = host_worktree_root {
+        root.to_path_buf()
     } else {
         let canonical = fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
-        canonical.parent().unwrap_or(repo).join("worktrees")
+        if let Some(superproject) = detect_submodule_superproject_root(&canonical) {
+            superproject
+                .parent()
+                .unwrap_or(&superproject)
+                .join("worktrees")
+        } else {
+            canonical.parent().unwrap_or(repo).join("worktrees")
+        }
     };
     validate_worktree_root(&candidate)?;
     Ok(candidate)
+}
+
+/// Resolve the persistent worktree root directory and reject `/tmp` paths.
+pub fn resolve_worktree_root(repo: &Path) -> Result<PathBuf, String> {
+    let env_override = env::var("SRX_WORKTREE_ROOT")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let explicit_cfg = env::var("SRX_FLOW_CONFIG")
+        .ok()
+        .is_some_and(|s| !s.trim().is_empty());
+    let host_cfg = crate::config::load_host_config().ok().flatten();
+    let repo_matches_host = host_cfg.as_ref().is_some_and(|hc| {
+        crate::config::resolve_repo_policy(repo, None, hc).is_some()
+            || repo.join(crate::config::REPO_FLOW_CONFIG_REL).is_file()
+    });
+    let use_host_root = explicit_cfg || repo_matches_host;
+    let host_root = host_cfg.as_ref().map(|hc| hc.worktree_root.as_path());
+    resolve_worktree_root_with(repo, env_override.as_deref(), host_root, use_host_root)
 }
 
 pub(crate) fn is_bidi_override(c: char) -> bool {
@@ -370,8 +454,13 @@ fn sanitize_prefix(raw: &str) -> String {
     }
 }
 
-/// Derive a safe lowercase worktree prefix from `origin` remote repo name or primary checkout basename.
+/// Derive a safe lowercase worktree prefix from `.srx/flow.yaml`, `origin` remote repo name, or primary checkout basename.
 pub fn repo_prefix_for(repo: &Path) -> String {
+    if let Ok(Some(cfg)) = crate::config::load_repo_config(repo)
+        && !cfg.worktree_prefix.is_empty()
+    {
+        return cfg.worktree_prefix;
+    }
     if let Ok(url) = git_output(repo, &["remote", "get-url", "origin"])
         && let Ok(slug) = crate::issue::parse_github_remote(&url)
         && let Some((_, name)) = slug.split_once('/')
@@ -394,18 +483,10 @@ pub fn worktree_path_for(root: &Path, slug: &str) -> PathBuf {
     worktree_path_for_prefix(root, "sharbh", slug)
 }
 
-/// Resolve the worktree path for `repo`, checking legacy `sharbh-<slug>` when looking up an existing worktree.
+/// Resolve the worktree path for `repo` strictly under its own worktree prefix.
 pub fn worktree_path_for_repo(repo: &Path, root: &Path, slug: &str) -> PathBuf {
     let prefix = repo_prefix_for(repo);
-    let candidate = worktree_path_for_prefix(root, &prefix, slug);
-    if candidate.exists() {
-        return candidate;
-    }
-    let legacy = worktree_path_for_prefix(root, "sharbh", slug);
-    if legacy.exists() {
-        return legacy;
-    }
-    candidate
+    worktree_path_for_prefix(root, &prefix, slug)
 }
 
 pub fn common_git_dir(repo: &Path) -> Result<PathBuf, String> {
@@ -461,10 +542,26 @@ pub fn start_worktree(
         git_run(repo, &["worktree", "add", "--detach", &dst_str, base_ref])?;
     }
 
+    if let Ok(Some(host_cfg)) = crate::config::load_host_config() {
+        let repo_cfg = crate::config::load_repo_config(repo).ok().flatten();
+        if let Some((_, policy)) =
+            crate::config::resolve_repo_policy(repo, repo_cfg.as_ref(), &host_cfg)
+        {
+            let common = common_git_dir(repo)?;
+            let _qlock = crate::lock::QueueLock::acquire(&common)?;
+            git_run(repo, &["config", "--local", "user.name", &policy.git_name])?;
+            git_run(
+                repo,
+                &["config", "--local", "user.email", &policy.git_email],
+            )?;
+        }
+    }
+
     let ts = now_epoch_secs();
     let pid = std::process::id();
+    let repo_id = crate::config::effective_repo_id(repo);
     let meta = format!(
-        "slug={slug}\nowner={owner_val}\npid={pid}\ncreated_epoch={ts}\nbase_ref={base_ref}\n"
+        "slug={slug}\nrepo_id={repo_id}\nowner={owner_val}\npid={pid}\ncreated_epoch={ts}\nheartbeat_epoch={ts}\nbase_ref={base_ref}\n"
     );
     if let Ok(m) = fs::symlink_metadata(&dst)
         && (m.file_type().is_symlink() || !m.file_type().is_dir())
@@ -505,17 +602,22 @@ pub fn list_worktrees(repo: &Path) -> Result<Vec<WorktreeInfo>, String> {
                  out: &mut Vec<WorktreeInfo>| {
         if let Some(p) = path {
             let slug = read_meta_field(&p, "slug");
+            let repo_id = read_meta_field(&p, "repo_id");
             let owner = read_meta_field(&p, "owner");
             let created_epoch =
                 read_meta_field(&p, "created_epoch").and_then(|v| v.parse::<u64>().ok());
+            let heartbeat_epoch =
+                read_meta_field(&p, "heartbeat_epoch").and_then(|v| v.parse::<u64>().ok());
             let dirty = is_worktree_dirty(&p);
             out.push(WorktreeInfo {
                 path: p,
                 head_oid: head.clone(),
                 branch: branch.clone(),
                 slug,
+                repo_id,
                 owner,
                 created_epoch,
+                heartbeat_epoch,
                 dirty,
             });
             head.clear();
@@ -743,6 +845,190 @@ pub fn git_run(repo: &Path, args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+pub fn dir_size_bytes(path: &Path) -> u64 {
+    dir_size_bytes_depth(path, 0)
+}
+
+fn dir_size_bytes_depth(path: &Path, depth: usize) -> u64 {
+    if depth > MAX_DIR_WALK_DEPTH {
+        return 0;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.file_type().is_file() {
+        return meta.len();
+    }
+    if !meta.file_type().is_dir() {
+        return 0;
+    }
+    let Ok(rd) = fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in rd.flatten() {
+        let child = entry.path();
+        let Ok(cmeta) = fs::symlink_metadata(&child) else {
+            continue;
+        };
+        if cmeta.file_type().is_symlink() {
+            continue;
+        }
+        if cmeta.file_type().is_file() {
+            total = total.saturating_add(cmeta.len());
+        } else if cmeta.file_type().is_dir() {
+            total = total.saturating_add(dir_size_bytes_depth(&child, depth + 1));
+        }
+    }
+    total
+}
+
+/// Return `true` when `dir/CACHEDIR.TAG` is a regular file with the standard Cargo signature.
+pub fn is_cargo_cachedir_tag(dir: &Path) -> bool {
+    let tag_path = dir.join("CACHEDIR.TAG");
+    let Ok(text) = crate::lock::read_regular_utf8_capped(&tag_path, 4_096) else {
+        return false;
+    };
+    text.lines()
+        .next()
+        .is_some_and(|line| line.trim() == CARGO_CACHEDIR_SIGNATURE)
+}
+
+/// Return `true` when `dir/.cargo-lock` is held or cannot be safely probed.
+pub fn is_cargo_target_locked(dir: &Path) -> bool {
+    let lock_path = dir.join(".cargo-lock");
+    let meta = match fs::symlink_metadata(&lock_path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(m) => m,
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return true;
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::lock::unix_o_nofollow() | crate::lock::unix_o_nonblock());
+    }
+    let Ok(file) = opts.open(&lock_path) else {
+        return true;
+    };
+    match file.try_lock() {
+        Ok(()) => false,
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(_) => true,
+    }
+}
+
+fn scan_orphans_in_dir(
+    dir: &Path,
+    depth: usize,
+    managed_canon: &BTreeSet<PathBuf>,
+    skip_canon: &BTreeSet<PathBuf>,
+    seen: &mut BTreeSet<PathBuf>,
+    out: &mut Vec<OrphanTarget>,
+) {
+    if depth > MAX_ORPHAN_SCAN_DEPTH {
+        return;
+    }
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return;
+    }
+    if dir.file_name().is_some_and(|n| n == ".git") {
+        return;
+    }
+    let canon = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if managed_canon.iter().any(|m| canon.starts_with(m))
+        || skip_canon.iter().any(|s| canon.starts_with(s))
+    {
+        return;
+    }
+    if is_cargo_cachedir_tag(dir) {
+        if !is_cargo_target_locked(dir) && seen.insert(canon) {
+            out.push(OrphanTarget {
+                path: dir.to_path_buf(),
+                bytes: dir_size_bytes(dir),
+            });
+        }
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let child = entry.path();
+        if let Ok(cmeta) = fs::symlink_metadata(&child)
+            && !cmeta.file_type().is_symlink()
+            && cmeta.file_type().is_dir()
+        {
+            scan_orphans_in_dir(&child, depth + 1, managed_canon, skip_canon, seen, out);
+        }
+    }
+}
+
+/// Detect unlocked Cargo `target/` directories carrying `CACHEDIR.TAG` under `roots`.
+pub fn detect_orphaned_targets(
+    roots: &[PathBuf],
+    managed_target_dirs: &[PathBuf],
+    skip_subdirs: &[PathBuf],
+) -> Vec<OrphanTarget> {
+    let managed_canon: BTreeSet<PathBuf> = managed_target_dirs
+        .iter()
+        .map(|p| fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+        .collect();
+    let skip_canon: BTreeSet<PathBuf> = skip_subdirs
+        .iter()
+        .map(|p| fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for root in roots {
+        scan_orphans_in_dir(root, 0, &managed_canon, &skip_canon, &mut seen, &mut out);
+    }
+    out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
+    out
+}
+
+/// Detect and optionally remove unlocked orphaned Cargo `target/` directories.
+pub fn clean_orphaned_targets(
+    roots: &[PathBuf],
+    managed_target_dirs: &[PathBuf],
+    skip_subdirs: &[PathBuf],
+    dry_run: bool,
+) -> Result<(Vec<OrphanTarget>, u64), String> {
+    let detected = detect_orphaned_targets(roots, managed_target_dirs, skip_subdirs);
+    let mut handled = Vec::new();
+    let mut total_bytes = 0u64;
+    for target in detected {
+        if dry_run {
+            total_bytes = total_bytes.saturating_add(target.bytes);
+            handled.push(target);
+            continue;
+        }
+        // Re-verify tag and lock immediately before removal.
+        if !is_cargo_cachedir_tag(&target.path) || is_cargo_target_locked(&target.path) {
+            continue;
+        }
+        fs::remove_dir_all(&target.path).map_err(|e| {
+            format!(
+                "failed to remove orphan target {}: {e}",
+                target.path.display()
+            )
+        })?;
+        total_bytes = total_bytes.saturating_add(target.bytes);
+        handled.push(target);
+    }
+    Ok((handled, total_bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -875,5 +1161,104 @@ mod tests {
             );
         }
         assert!(!super::is_bidi_override('a'));
+    }
+
+    #[test]
+    fn resolve_worktree_root_detects_submodule_gitdir_pointer() {
+        let base = std::env::temp_dir().join(format!("srx-wt-sub-{}", std::process::id()));
+        let super_repo = base.join("sharbh");
+        let sub_repo = super_repo.join("shulni");
+        let modules_dir = super_repo.join(".git").join("modules").join("shulni");
+        let _ = fs::create_dir_all(&sub_repo);
+        let _ = fs::create_dir_all(&modules_dir);
+        let _ = fs::write(sub_repo.join(".git"), "gitdir: ../.git/modules/shulni\n");
+        if !base.to_string_lossy().starts_with("/tmp")
+            && !base.to_string_lossy().starts_with("/private/tmp")
+        {
+            let resolved = resolve_worktree_root_with(&sub_repo, None, None, false)
+                .unwrap_or_else(|e| panic!("resolve_worktree_root_with failed: {e}"));
+            let expected = fs::canonicalize(&base)
+                .unwrap_or_else(|_| base.clone())
+                .join("worktrees");
+            assert_eq!(resolved, expected);
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn worktree_path_for_repo_does_not_fallback_to_sharbh_for_other_repos() {
+        let base = std::env::temp_dir().join(format!("srx-wt-nofb-{}", std::process::id()));
+        let repo = base.join("shulni");
+        let root = base.join("worktrees");
+        let _ = fs::create_dir_all(repo.join(".srx"));
+        let _ = fs::write(
+            repo.join(".srx").join("flow.yaml"),
+            "schema_version: 1\nrepo_id: shulni\nworktree_prefix: shulni\nlanding_mode: direct-main\nhooks_path: .githooks\nxtask:\n  binary: sn-xtask\n  manifest_path: crates/sn-xtask/Cargo.toml\n  source_paths:\n    - crates/sn-xtask\n",
+        );
+        let _ = fs::create_dir_all(root.join("sharbh-demo"));
+        let got = worktree_path_for_repo(&repo, &root, "demo");
+        assert_eq!(got, root.join("shulni-demo"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn orphan_target_detection_and_cleanup_respects_tag_and_lock() {
+        let base = std::env::temp_dir().join(format!("srx-orphan-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let orphan = base.join("repo").join("target");
+        let locked = base.join("repo").join("locked-target");
+        let plain = base.join("repo").join("plain-dir");
+        let managed = base.join("state").join("slots");
+        let skip = base.join("repo").join("gateway");
+        let skipped_target = skip.join("target");
+        for d in [&orphan, &locked, &plain, &managed, &skipped_target] {
+            let _ = fs::create_dir_all(d);
+        }
+        let _ = fs::write(
+            orphan.join("CACHEDIR.TAG"),
+            format!("{CARGO_CACHEDIR_SIGNATURE}\n"),
+        );
+        let _ = fs::write(orphan.join("artifact.rlib"), vec![0u8; 64]);
+        let _ = fs::write(
+            locked.join("CACHEDIR.TAG"),
+            format!("{CARGO_CACHEDIR_SIGNATURE}\n"),
+        );
+        let lock_file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(locked.join(".cargo-lock"))
+            .unwrap_or_else(|e| panic!("open lock: {e}"));
+        lock_file
+            .lock()
+            .unwrap_or_else(|e| panic!("lock file: {e}"));
+        let _ = fs::write(plain.join("notes.txt"), "keep\n");
+        let _ = fs::write(
+            skipped_target.join("CACHEDIR.TAG"),
+            format!("{CARGO_CACHEDIR_SIGNATURE}\n"),
+        );
+
+        let roots = vec![base.join("repo")];
+        let managed_dirs = vec![managed];
+        let skip_dirs = vec![skip];
+
+        let (dry, dry_bytes) = clean_orphaned_targets(&roots, &managed_dirs, &skip_dirs, true)
+            .unwrap_or_else(|e| panic!("dry run failed: {e}"));
+        assert_eq!(dry.len(), 1);
+        assert_eq!(dry[0].path, orphan);
+        assert!(dry_bytes >= 64);
+        assert!(orphan.is_dir());
+
+        let (removed, _) = clean_orphaned_targets(&roots, &managed_dirs, &skip_dirs, false)
+            .unwrap_or_else(|e| panic!("cleanup failed: {e}"));
+        assert_eq!(removed.len(), 1);
+        assert!(!orphan.exists());
+        assert!(locked.is_dir());
+        assert!(plain.is_dir());
+        assert!(skipped_target.is_dir());
+
+        drop(lock_file);
+        let _ = fs::remove_dir_all(&base);
     }
 }

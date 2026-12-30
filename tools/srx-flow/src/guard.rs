@@ -616,18 +616,35 @@ where
         );
     }
 
-    // Enforce founder email strictly when user.signingkey matches the founder entry in .srx/allowed_signers.
-    let using_founder_key = is_using_founder_signing_key(repo);
-    if using_founder_key && repo_email != REQUIRED_SHARBH_EMAIL {
+    // Enforce pinned email strictly when user.signingkey matches the configured principal in .srx/allowed_signers.
+    let policy_identity = crate::config::load_host_config()
+        .ok()
+        .flatten()
+        .and_then(|hc| {
+            let repo_cfg = crate::config::load_repo_config(repo).ok().flatten();
+            crate::config::resolve_repo_policy(repo, repo_cfg.as_ref(), &hc)
+                .map(|(_, p)| (p.git_email.clone(), p.signer_principal.clone()))
+        });
+    let (required_email, required_principal) = match &policy_identity {
+        Some((email, principal)) => (email.as_str(), principal.as_str()),
+        None => (REQUIRED_SHARBH_EMAIL, "sarvex@sharbh"),
+    };
+    let using_founder_key = is_using_signing_key_for_principal(repo, required_principal);
+    if using_founder_key && repo_email != required_email {
+        if policy_identity.is_none() {
+            return Err(format!(
+                "user.email is '{repo_email}'; expected '{required_email}' for the founder signing key."
+            ));
+        }
         return Err(format!(
-            "user.email is '{repo_email}'; expected '{REQUIRED_SHARBH_EMAIL}' for the founder signing key."
+            "user.email is '{repo_email}'; expected '{required_email}' for signer '{required_principal}'."
         ));
     }
 
     // Git exports GIT_AUTHOR_EMAIL / GIT_COMMITTER_EMAIL into pre-commit hooks from repo config.
     // Fail closed on whitespace-only values or spoofed overrides disagreeing with user.email.
     let expected_email = if using_founder_key {
-        REQUIRED_SHARBH_EMAIL
+        required_email
     } else {
         repo_email.as_str()
     };
@@ -689,9 +706,14 @@ where
 
 const MAX_SIGNING_KEY_FILE_BYTES: u64 = 64 * 1024;
 
+#[cfg(test)]
 fn founder_signing_key_matches(signers_path: &Path, signing_key: &str) -> bool {
+    signing_key_matches_principal(signers_path, signing_key, "sarvex@sharbh")
+}
+
+fn signing_key_matches_principal(signers_path: &Path, signing_key: &str, principal: &str) -> bool {
     let key = signing_key.trim();
-    if key.is_empty() {
+    if key.is_empty() || principal.trim().is_empty() {
         return false;
     }
     let Ok(signers) = read_regular_utf8_capped(signers_path, MAX_SIGNING_KEY_FILE_BYTES) else {
@@ -722,20 +744,20 @@ fn founder_signing_key_matches(signers_path: &Path, signing_key: &str) -> bool {
     };
     signers.lines().any(|line| {
         let t = line.trim();
-        !t.starts_with('#') && t.contains("sarvex@sharbh") && t.contains(&key_payload)
+        !t.starts_with('#') && t.contains(principal) && t.contains(&key_payload)
     })
 }
 
-/// Report whether the effective `user.signingkey` is the founder key in `.srx/allowed_signers`.
+/// Report whether the effective `user.signingkey` matches `principal` in `.srx/allowed_signers`.
 ///
 /// The read keeps the user global config in scope, because the rules keep `user.signingkey` in
 /// `~/.gitconfig` and a plain `git commit` signs with that key. A repo-local read misses it.
-fn is_using_founder_signing_key(repo: &Path) -> bool {
+fn is_using_signing_key_for_principal(repo: &Path, principal: &str) -> bool {
     let Ok(signing_key) = git_output_user_scope(repo, &["config", "--get", "user.signingkey"])
     else {
         return false;
     };
-    founder_signing_key_matches(&repo.join(".srx/allowed_signers"), &signing_key)
+    signing_key_matches_principal(&repo.join(".srx/allowed_signers"), &signing_key, principal)
 }
 
 pub fn check_commit_env(repo: &Path, require_worktree: bool) -> Result<(), String> {
@@ -1363,10 +1385,10 @@ pub fn run_doctor_checked(repo: &Path) -> (String, bool) {
         ] {
             let path = bin_dir.join(bin);
             if path.is_file() {
-                let crate_dir = repo.join("crates").join(bin);
+                let crate_dir = repo.join("tools").join(bin);
                 if crate_dir.is_dir() && !is_prebuilt_fresh(&path, &crate_dir) {
                     lines.push(format!(
-                        "  [stale] installed: {} (rebuild with: cargo install --path crates/{bin} --locked --force --root ~/.local)",
+                        "  [stale] installed: {} (rebuild with: cargo install --path tools/{bin} --locked --force --root ~/.local)",
                         path.display()
                     ));
                 } else {
@@ -1374,10 +1396,44 @@ pub fn run_doctor_checked(repo: &Path) -> (String, bool) {
                 }
             } else {
                 lines.push(format!(
-                    "  [info] not installed: {} (run cargo install --path crates/{bin} --locked --root ~/.local)",
+                    "  [info] not installed: {} (run cargo install --path tools/{bin} --locked --root ~/.local)",
                     path.display()
                 ));
             }
+        }
+    }
+
+    match crate::config::load_repo_config(repo) {
+        Ok(Some(cfg)) => lines.push(format!(
+            "  [ok] repo config: {} (repo_id={}, landing_mode={})",
+            crate::config::REPO_FLOW_CONFIG_REL,
+            cfg.repo_id,
+            cfg.landing_mode.as_str()
+        )),
+        Ok(None) => lines.push(format!(
+            "  [info] repo config: {} not found",
+            crate::config::REPO_FLOW_CONFIG_REL
+        )),
+        Err(e) => {
+            ok = false;
+            lines.push(format!("  [error] repo config: {e}"));
+        }
+    }
+
+    match crate::config::load_host_config() {
+        Ok(Some(cfg)) => lines.push(format!(
+            "  [ok] host config: state_root={} budget_gib={} free_floor_gib={}",
+            cfg.state_root.display(),
+            cfg.budget_gib,
+            cfg.free_floor_gib
+        )),
+        Ok(None) => lines.push(
+            "  [info] host config: ~/.config/srx/flow.yaml not found (run `srx-flow doctor --fix`)"
+                .to_owned(),
+        ),
+        Err(e) => {
+            ok = false;
+            lines.push(format!("  [error] host config: {e}"));
         }
     }
 
@@ -1433,6 +1489,60 @@ pub fn run_doctor_checked(repo: &Path) -> (String, bool) {
     }
 
     (lines.join("\n"), ok)
+}
+
+/// Create missing managed state directories and initialize default host config without overwriting.
+pub fn run_doctor_fix(repo: &Path) -> (String, bool) {
+    let mut actions = Vec::new();
+    let mut ok = true;
+
+    if let Some(cfg_path) = crate::config::default_host_config_path()
+        && !cfg_path.exists()
+    {
+        if let Some(parent) = cfg_path.parent()
+            && let Err(e) = std::fs::create_dir_all(parent)
+        {
+            ok = false;
+            actions.push(format!("  [error] mkdir {}: {e}", parent.display()));
+        } else {
+            let yaml = crate::config::default_host_config_yaml();
+            match crate::lock::write_regular_atomic(&cfg_path, &yaml) {
+                Ok(()) => actions.push(format!(
+                    "  [fix] created default host config: {}",
+                    cfg_path.display()
+                )),
+                Err(e) => {
+                    ok = false;
+                    actions.push(format!("  [error] write {}: {e}", cfg_path.display()));
+                }
+            }
+        }
+    }
+
+    let state_root = crate::config::load_host_config()
+        .ok()
+        .flatten()
+        .map(|c| c.state_root)
+        .unwrap_or_else(crate::config::default_state_root);
+    for sub in ["slots", "tools-target", "ra", "leases"] {
+        let dir = state_root.join(sub);
+        if !dir.exists() {
+            match std::fs::create_dir_all(&dir) {
+                Ok(()) => actions.push(format!("  [fix] created directory: {}", dir.display())),
+                Err(e) => {
+                    ok = false;
+                    actions.push(format!("  [error] mkdir {}: {e}", dir.display()));
+                }
+            }
+        }
+    }
+
+    let (report, check_ok) = run_doctor_checked(repo);
+    if actions.is_empty() {
+        (report, ok && check_ok)
+    } else {
+        (format!("{}\n{report}", actions.join("\n")), ok && check_ok)
+    }
 }
 
 fn find_worktree_meta_ancestor(path: &Path) -> Option<PathBuf> {

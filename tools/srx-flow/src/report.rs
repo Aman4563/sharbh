@@ -22,6 +22,16 @@ pub const ALLOWED_SURFACES: &[&str] =
     &["cli", "tui", "gui", "web", "mobile", "tablet", "tv", "docs"];
 pub const PRANGRI_SURFACES: &[&str] = &["desktop", "web", "mobile", "tablet", "tv", "sbc", "docs"];
 pub const SHULNI_SURFACES: &[&str] = &["compiler", "stdlib", "wasm32", "c11-abi", "xtask", "docs"];
+pub const MANDRH_SURFACES: &[&str] = &[
+    "hypervisor",
+    "uki",
+    "boot",
+    "policy",
+    "ring0",
+    "cli",
+    "xtask",
+    "docs",
+];
 pub const ALLOWED_SYMPTOMS: &[&str] = &[
     "crash",
     "wrong-result",
@@ -30,14 +40,15 @@ pub const ALLOWED_SYMPTOMS: &[&str] = &[
     "security-policy",
 ];
 
-/// Return allowed surface tokens for a Trinity repository profile.
+/// Return allowed surface tokens for a Vyuha repository profile.
 pub fn allowed_surfaces_for_profile(profile: &str) -> Result<&'static [&'static str], String> {
     match profile {
         "sharbh" => Ok(ALLOWED_SURFACES),
         "prangri" => Ok(PRANGRI_SURFACES),
         "shulni" => Ok(SHULNI_SURFACES),
+        "mandrh" => Ok(MANDRH_SURFACES),
         other => Err(format!(
-            "invalid --profile '{other}'. Allowed: sharbh, prangri, shulni."
+            "invalid --profile '{other}'. Allowed: sharbh, prangri, shulni, mandrh."
         )),
     }
 }

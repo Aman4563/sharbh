@@ -1,10 +1,13 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LOCK_FILE_NAME: &str = "refinery.lock";
 pub const HOLDER_FILE_NAME: &str = "lock-holder.txt";
+pub const QUEUE_LOCK_FILE_NAME: &str = "queue.lock";
+pub const QUEUE_HOLDER_FILE_NAME: &str = "queue-lock-holder.txt";
 const MAX_HOLDER_BYTES: u64 = 4096;
 
 #[cfg(any(
@@ -144,6 +147,156 @@ pub(crate) fn reject_if_symlink_or_nonfile(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn write_regular_atomic(path: &Path, content: &str) -> Result<(), String> {
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    reject_if_symlink_or_nonfile(path)?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if let Ok(pm) = fs::symlink_metadata(parent)
+        && (pm.file_type().is_symlink() || !pm.file_type().is_dir())
+    {
+        return Err(format!(
+            "parent directory {} must be a regular non-symlink directory",
+            parent.display()
+        ));
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("tmp");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".{name}.{}.{seq}.tmp", std::process::id()));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
+    }
+    let mut file = opts
+        .open(&tmp)
+        .map_err(|e| format!("failed to create temp file {}: {e}", tmp.display()))?;
+    let fmeta = file.metadata().map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("failed to stat temp file {}: {e}", tmp.display())
+    })?;
+    if !fmeta.file_type().is_file() {
+        drop(file);
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("temp file {} is not a regular file", tmp.display()));
+    }
+    if let Err(e) = file
+        .write_all(content.as_bytes())
+        .and_then(|()| file.sync_all())
+    {
+        drop(file);
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed to write temp file {}: {e}", tmp.display()));
+    }
+    drop(file);
+    reject_if_symlink_or_nonfile(path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("failed to replace {}: {e}", path.display())
+    })
+}
+
+fn acquire_named_lock(
+    common_git_dir: &Path,
+    lock_file: &str,
+    holder_file: &str,
+) -> Result<(File, PathBuf), String> {
+    let dir = common_git_dir.join("srx-flow");
+    if let Ok(meta) = fs::symlink_metadata(&dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!(
+            "lock directory {} must be a real non-symlink directory",
+            dir.display()
+        ));
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
+    let lock_path = dir.join(lock_file);
+    let holder_path = dir.join(holder_file);
+    reject_if_symlink_or_nonfile(&lock_path)?;
+    reject_if_symlink_or_nonfile(&holder_path)?;
+
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(unix_o_nofollow() | unix_o_nonblock())
+            .open(&lock_path)
+            .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?
+    };
+    #[cfg(not(unix))]
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("failed to stat {}: {e}", lock_path.display()))?;
+    if !meta.file_type().is_file() {
+        return Err(format!(
+            "lock file {} must be a regular file",
+            lock_path.display()
+        ));
+    }
+    file.lock()
+        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    let ts = now_epoch_secs();
+    let pid = std::process::id();
+    let body = format!("pid={pid}\nacquired_epoch={ts}\n");
+    let _ = write_holder_nofollow(&holder_path, body.as_bytes());
+    Ok((file, dir))
+}
+
+fn read_named_holder(common_git_dir: &Path, holder_file: &str) -> Option<String> {
+    let path = common_git_dir.join("srx-flow").join(holder_file);
+    let text = read_regular_utf8_capped(&path, MAX_HOLDER_BYTES).ok()?;
+    let compact = text.lines().collect::<Vec<_>>().join(" ");
+    if compact.is_empty() {
+        None
+    } else {
+        Some(compact)
+    }
+}
+
+fn is_named_lock_held(common_git_dir: &Path, lock_file: &str) -> bool {
+    let lock_path = common_git_dir.join("srx-flow").join(lock_file);
+    let Ok(meta) = fs::symlink_metadata(&lock_path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return false;
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
+    }
+    let Ok(file) = opts.open(&lock_path) else {
+        return false;
+    };
+    match file.try_lock() {
+        Ok(()) => false,
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(_) => false,
+    }
+}
+
 /// Exclusive advisory lock on a permanent non-unlinked file (`std::fs::File::lock`, Rust 1.89+).
 pub struct FlowLock {
     _file: File,
@@ -152,95 +305,40 @@ pub struct FlowLock {
 
 impl FlowLock {
     pub fn acquire(common_git_dir: &Path) -> Result<Self, String> {
-        let dir = common_git_dir.join("srx-flow");
-        if let Ok(meta) = fs::symlink_metadata(&dir)
-            && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
-        {
-            return Err(format!(
-                "lock directory {} must be a real non-symlink directory",
-                dir.display()
-            ));
-        }
-        fs::create_dir_all(&dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
-        let lock_path = dir.join(LOCK_FILE_NAME);
-        let holder_path = dir.join(HOLDER_FILE_NAME);
-        reject_if_symlink_or_nonfile(&lock_path)?;
-        reject_if_symlink_or_nonfile(&holder_path)?;
-
-        #[cfg(unix)]
-        let file = {
-            use std::os::unix::fs::OpenOptionsExt;
-            OpenOptions::new()
-                .create(true)
-                .read(true)
-                .write(true)
-                .truncate(false)
-                .mode(0o600)
-                .custom_flags(unix_o_nofollow() | unix_o_nonblock())
-                .open(&lock_path)
-                .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?
-        };
-        #[cfg(not(unix))]
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
-        let meta = file
-            .metadata()
-            .map_err(|e| format!("failed to stat {}: {e}", lock_path.display()))?;
-        if !meta.file_type().is_file() {
-            return Err(format!(
-                "lock file {} must be a regular file",
-                lock_path.display()
-            ));
-        }
-        file.lock()
-            .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
-        let ts = now_epoch_secs();
-        let pid = std::process::id();
-        let body = format!("pid={pid}\nacquired_epoch={ts}\n");
-        let _ = write_holder_nofollow(&holder_path, body.as_bytes());
-        Ok(Self { _file: file, dir })
+        let (_file, dir) = acquire_named_lock(common_git_dir, LOCK_FILE_NAME, HOLDER_FILE_NAME)?;
+        Ok(Self { _file, dir })
     }
 
     pub fn try_read_holder(common_git_dir: &Path) -> Option<String> {
-        let path = common_git_dir.join("srx-flow").join(HOLDER_FILE_NAME);
-        let text = read_regular_utf8_capped(&path, MAX_HOLDER_BYTES).ok()?;
-        let compact = text.lines().collect::<Vec<_>>().join(" ");
-        if compact.is_empty() {
-            None
-        } else {
-            Some(compact)
-        }
+        read_named_holder(common_git_dir, HOLDER_FILE_NAME)
     }
 
     /// Return `true` if another process or handle currently holds the Refinery advisory lock.
     pub fn is_held(common_git_dir: &Path) -> bool {
-        let lock_path = common_git_dir.join("srx-flow").join(LOCK_FILE_NAME);
-        let Ok(meta) = fs::symlink_metadata(&lock_path) else {
-            return false;
-        };
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            return false;
-        }
-        let mut opts = OpenOptions::new();
-        opts.read(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
-        }
-        let Ok(file) = opts.open(&lock_path) else {
-            return false;
-        };
-        match file.try_lock() {
-            Ok(()) => false,
-            Err(std::fs::TryLockError::WouldBlock) => true,
-            Err(_) => false,
-        }
+        is_named_lock_held(common_git_dir, LOCK_FILE_NAME)
+    }
+}
+
+/// Short-lived advisory lock serializing `queue.tsv` updates and shared Git config writes.
+pub struct QueueLock {
+    _file: File,
+    pub dir: PathBuf,
+}
+
+impl QueueLock {
+    pub fn acquire(common_git_dir: &Path) -> Result<Self, String> {
+        let (_file, dir) =
+            acquire_named_lock(common_git_dir, QUEUE_LOCK_FILE_NAME, QUEUE_HOLDER_FILE_NAME)?;
+        Ok(Self { _file, dir })
+    }
+
+    pub fn try_read_holder(common_git_dir: &Path) -> Option<String> {
+        read_named_holder(common_git_dir, QUEUE_HOLDER_FILE_NAME)
+    }
+
+    /// Return `true` if another process or handle currently holds the queue advisory lock.
+    pub fn is_held(common_git_dir: &Path) -> bool {
+        is_named_lock_held(common_git_dir, QUEUE_LOCK_FILE_NAME)
     }
 }
 
@@ -279,6 +377,15 @@ impl Drop for FlowLock {
     fn drop(&mut self) {
         // Never unlink the lock file; removing it breaks inode-based mutual exclusion.
         let holder_path = self.dir.join(HOLDER_FILE_NAME);
+        let body = format!("released_epoch={}\n", now_epoch_secs());
+        let _ = write_holder_nofollow(&holder_path, body.as_bytes());
+    }
+}
+
+impl Drop for QueueLock {
+    fn drop(&mut self) {
+        // Never unlink the lock file; removing it breaks inode-based mutual exclusion.
+        let holder_path = self.dir.join(QUEUE_HOLDER_FILE_NAME);
         let body = format!("released_epoch={}\n", now_epoch_secs());
         let _ = write_holder_nofollow(&holder_path, body.as_bytes());
     }

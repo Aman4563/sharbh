@@ -1,0 +1,11 @@
+schema_version: 1
+repo_id: sharbh
+worktree_prefix: sharbh
+landing_mode: refinery
+hooks_path: .githooks
+xtask:
+  binary: srx-xtask
+  manifest_path: tools/srx-xtask/Cargo.toml
+  source_paths:
+    - tools/srx-xtask
+    - Cargo.lock

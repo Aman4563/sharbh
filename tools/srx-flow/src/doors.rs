@@ -1,10 +1,9 @@
 use crate::guard::escape_json_str;
 use crate::json::parse_json;
+use crate::lock::write_regular_atomic;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
+use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAX_DOOR_SOURCE_FILE_BYTES: u64 = 256 * 1024;
 const MAX_AGENT_RULE_BYTES: u64 = 512 * 1024;
@@ -38,61 +37,6 @@ fn reject_symlink_dir(path: &Path) -> Result<(), String> {
     }
 }
 
-pub(crate) fn write_regular_atomic(path: &Path, content: &str) -> Result<(), String> {
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-    reject_symlink_or_nonfile(path)?;
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    if let Ok(pm) = fs::symlink_metadata(parent)
-        && (pm.file_type().is_symlink() || !pm.file_type().is_dir())
-    {
-        return Err(format!(
-            "parent directory {} must be a regular non-symlink directory",
-            parent.display()
-        ));
-    }
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("door");
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = parent.join(format!(".{name}.{}.{seq}.tmp", std::process::id()));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(crate::lock::unix_o_nofollow() | crate::lock::unix_o_nonblock());
-    }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| format!("failed to create temp file {}: {e}", tmp.display()))?;
-    let fmeta = file.metadata().map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("failed to stat temp file {}: {e}", tmp.display())
-    })?;
-    if !fmeta.file_type().is_file() {
-        drop(file);
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("temp file {} is not a regular file", tmp.display()));
-    }
-    if let Err(e) = file
-        .write_all(content.as_bytes())
-        .and_then(|()| file.sync_all())
-    {
-        drop(file);
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("failed to write temp file {}: {e}", tmp.display()));
-    }
-    drop(file);
-    reject_symlink_or_nonfile(path).inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("failed to replace {}: {e}", path.display())
-    })
-}
-
 pub const DOOR_SOURCES_DIR: &str = ".agents/doors";
 pub const CANONICAL_RULE_PATH: &str = ".agents/rules/sharbh.md";
 pub const CANONICAL_HOOKS_PATH: &str = ".agents/hooks.yaml";
@@ -103,7 +47,18 @@ pub const GENERATED_MARKER: &str = "<!-- srx:door:generated -->";
 pub const RUNTIME_COUNT: usize = 7;
 
 const CODEX_POLICY: &str = "policy:\n  allow_implicit_invocation: false\n";
-const CURSOR_RULE_HEADER: &str = "---\ndescription: Sharbh workspace architecture, license, ASD-STE100, and Git rules.\nalwaysApply: true\n---\n\n";
+
+fn cursor_rule_header(profile: &str) -> String {
+    let label = match profile {
+        "prangri" => "Prangri",
+        "shulni" => "Shulni",
+        "mandrh" => "Mandrh",
+        _ => "Sharbh",
+    };
+    format!(
+        "---\ndescription: {label} workspace architecture, license, ASD-STE100, and Git rules.\nalwaysApply: true\n---\n\n"
+    )
+}
 
 const CLAUDE_SETTINGS_JSON: &str = r#"{
   "hooks": {
@@ -589,7 +544,7 @@ fn render_all(sources: &[DoorSource]) -> BTreeMap<String, String> {
 }
 
 fn detect_rule_profile(repo: &Path) -> &'static str {
-    for profile in ["sharbh", "prangri", "shulni"] {
+    for profile in ["sharbh", "prangri", "shulni", "mandrh"] {
         if is_real_file(&repo.join(format!(".agents/rules/{profile}.md"))) {
             return profile;
         }
@@ -629,7 +584,7 @@ fn render_rules(repo: &Path) -> Result<BTreeMap<String, String>, String> {
     out.insert(format!(".grok/rules/{profile}.md"), normalized.clone());
     out.insert(
         format!(".cursor/rules/{profile}.mdc"),
-        format!("{CURSOR_RULE_HEADER}{normalized}"),
+        format!("{}{normalized}", cursor_rule_header(profile)),
     );
     Ok(out)
 }
@@ -704,14 +659,23 @@ fn render_hooks(repo: &Path) -> Result<BTreeMap<String, String>, String> {
     };
     if hooks_present {
         let raw = crate::lock::read_regular_utf8_capped(&hooks_path, MAX_DOOR_SOURCE_FILE_BYTES)?;
-        if raw.trim().is_empty() || !raw.contains("PreToolUse:") || !raw.contains("command:") {
-            return Err(format!(
-                "{CANONICAL_HOOKS_PATH}: expected YAML hook definition with PreToolUse and command entries"
-            ));
-        }
         if raw.contains(".sh") {
             return Err(format!(
                 "{CANONICAL_HOOKS_PATH}: legacy shell script hook forbidden; invoke `srx-flow hook-guard`."
+            ));
+        }
+        let is_simple_git_hooks = (detect_rule_profile(repo) == "mandrh"
+            || (raw.contains("version: 1") && raw.contains("pre_commit:")))
+            && !raw.contains("PreToolUse:");
+        if is_simple_git_hooks {
+            if raw.trim().is_empty() {
+                return Err(format!("{CANONICAL_HOOKS_PATH}: hooks file is empty"));
+            }
+            return Ok(out);
+        }
+        if raw.trim().is_empty() || !raw.contains("PreToolUse:") || !raw.contains("command:") {
+            return Err(format!(
+                "{CANONICAL_HOOKS_PATH}: expected YAML hook definition with PreToolUse and command entries"
             ));
         }
     } else {

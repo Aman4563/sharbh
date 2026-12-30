@@ -295,7 +295,7 @@ pub fn fold_changelog_fragments(repo: &Path, dry_run: bool) -> Result<FoldReport
     let mut files_removed = 0usize;
     if !dry_run {
         if updated != current {
-            crate::doors::write_regular_atomic(&changelog_path, &updated)?;
+            crate::lock::write_regular_atomic(&changelog_path, &updated)?;
         }
         for file in &files {
             let fmeta = fs::symlink_metadata(file)

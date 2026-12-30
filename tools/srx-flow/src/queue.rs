@@ -1,6 +1,6 @@
 use crate::fragment::fold_changelog_fragments;
 use crate::guard::{escape_json_str, redact_secrets};
-use crate::lock::{FlowLock, now_epoch_secs};
+use crate::lock::{FlowLock, QueueLock, now_epoch_secs, write_regular_atomic};
 use crate::worktree::{
     BUILD_VERIFY_TIMEOUT, GIT_CMD_TIMEOUT, MAX_CMD_STDERR_BYTES, MAX_CMD_STDOUT_BYTES,
     PROBE_CMD_TIMEOUT, common_git_dir, git_output, git_run, hardened_git_cmd, repo_prefix_for,
@@ -298,7 +298,7 @@ fn save_rows(common: &Path, rows: &[QueueRow]) -> Result<(), String> {
             clean_note
         ));
     }
-    fs::write(&path, buf).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+    write_regular_atomic(&path, &buf)?;
     Ok(())
 }
 
@@ -331,6 +331,56 @@ pub fn build_env_for_stage(wt_root: &Path, stage: &Path) -> Vec<(String, String)
         ));
     }
     vars
+}
+
+/// Build isolated environment variables for repo-namespaced Refinery verification.
+pub fn build_env_for_stage_repo(
+    repo_id: &str,
+    state_root: &Path,
+    _stage: &Path,
+) -> Vec<(String, String)> {
+    vec![
+        (
+            "CARGO_TARGET_DIR".to_owned(),
+            state_root
+                .join("slots")
+                .join(repo_id)
+                .join("refinery")
+                .join("target")
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        ("CARGO_INCREMENTAL".to_owned(), "0".to_owned()),
+    ]
+}
+
+fn resolve_refinery_identity(repo: &Path) -> Result<(String, String), FailureAttribution> {
+    if let Ok(Some(host_cfg)) = crate::config::load_host_config() {
+        let repo_cfg = crate::config::load_repo_config(repo).ok().flatten();
+        if let Some((_, policy)) =
+            crate::config::resolve_repo_policy(repo, repo_cfg.as_ref(), &host_cfg)
+        {
+            return Ok((policy.git_name.clone(), policy.git_email.clone()));
+        }
+    }
+    let name = git_output(repo, &["config", "--get", "user.name"])
+        .map(|s| s.trim().to_owned())
+        .map_err(|_| FailureAttribution::ToolchainFault)?;
+    let email = git_output(repo, &["config", "--get", "user.email"])
+        .map(|s| s.trim().to_owned())
+        .map_err(|_| FailureAttribution::ToolchainFault)?;
+    if name.is_empty() || email.is_empty() {
+        return Err(FailureAttribution::ToolchainFault);
+    }
+    Ok((name, email))
+}
+
+fn refinery_state_root() -> PathBuf {
+    crate::config::load_host_config()
+        .ok()
+        .flatten()
+        .map(|c| c.state_root)
+        .unwrap_or_else(crate::config::default_state_root)
 }
 
 /// Return true when commits between `base_oid` and `HEAD` touch any Cargo manifest or lockfile.
@@ -373,9 +423,12 @@ pub fn check_dependency_lane(
         }
         return Ok("advisory: cargo-deny unavailable (AvailabilityHold)".to_owned());
     }
+    let repo_id = crate::config::effective_repo_id(repo);
+    let tools_target = refinery_state_root().join("tools-target").join(&repo_id);
     let mut deny_cmd = Command::new("cargo");
     deny_cmd
         .args(["deny", "check", "--config", "deny.toml"])
+        .env("CARGO_TARGET_DIR", &tools_target)
         .current_dir(repo);
     let out = run_command_bounded(
         &mut deny_cmd,
@@ -465,7 +518,7 @@ pub fn enqueue(repo: &Path, slug: &str, target_branch: &str) -> Result<QueueRow,
     let head = git_output(&wt_path, &["rev-parse", "HEAD"])?;
     let head_oid = head.trim().to_owned();
     let common = common_git_dir(repo)?;
-    let _lock = FlowLock::acquire(&common)?;
+    let _lock = QueueLock::acquire(&common)?;
     let mut rows = load_rows(&common)?;
     if let Some(existing) = rows
         .iter()
@@ -569,6 +622,12 @@ fn eval_subset(
     let guard = StageGuard::prepare(repo, stage_path, base_oid)
         .map_err(|_| FailureAttribution::ToolchainFault)?;
     let stage = &guard.path;
+    let repo_id = crate::config::effective_repo_id(repo);
+    let state_root = refinery_state_root();
+    let tools_target = state_root.join("tools-target").join(&repo_id);
+    let (author_name, author_email) = resolve_refinery_identity(repo)?;
+    let name_cfg = format!("user.name={author_name}");
+    let email_cfg = format!("user.email={author_email}");
 
     for row in subset {
         let cur_head = git_output(stage, &["rev-parse", "HEAD"])
@@ -592,9 +651,9 @@ fn eval_subset(
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
-                "user.name=srx-flow",
+                &name_cfg,
                 "-c",
-                "user.email=sarvex.jatasra@gmail.com",
+                &email_cfg,
                 "cherry-pick",
                 "--no-edit",
                 &range,
@@ -621,7 +680,10 @@ fn eval_subset(
         && stage.join("tools/srx-xtask/Cargo.toml").is_file()
     {
         let mut sync_cmd = Command::new("cargo");
-        sync_cmd.args(["xtask", "docs", "sync"]).current_dir(stage);
+        sync_cmd
+            .args(["xtask", "docs", "sync"])
+            .env("CARGO_TARGET_DIR", &tools_target)
+            .current_dir(stage);
         let sync_out = run_command_bounded(
             &mut sync_cmd,
             None,
@@ -636,6 +698,7 @@ fn eval_subset(
         let mut check_cmd = Command::new("cargo");
         check_cmd
             .args(["xtask", "docs", "check"])
+            .env("CARGO_TARGET_DIR", &tools_target)
             .current_dir(stage);
         let check_out = run_command_bounded(
             &mut check_cmd,
@@ -656,8 +719,7 @@ fn eval_subset(
     }
 
     if let Some(cmd) = verify_cmd {
-        let wt_root = stage_path.parent().unwrap_or(repo);
-        let env_vars = build_env_for_stage(wt_root, stage);
+        let env_vars = build_env_for_stage_repo(&repo_id, &state_root, stage);
         let mut verify = Command::new("sh");
         verify.args(["-c", cmd]).current_dir(stage).envs(env_vars);
         let out = run_command_bounded(
@@ -681,9 +743,9 @@ fn eval_subset(
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
-                "user.name=srx-flow",
+                &name_cfg,
                 "-c",
-                "user.email=sarvex.jatasra@gmail.com",
+                &email_cfg,
                 "commit",
                 "-m",
                 "chore(refinery): fold changelog and sync docs",
@@ -717,19 +779,17 @@ pub fn step_queue(
     let common = common_git_dir(repo)?;
     let _lock = FlowLock::acquire(&common)?;
     cleanup_legacy_verified_ref(repo);
-    let mut rows = load_rows(&common)?;
     let ts = now_epoch_secs();
     let batch_size = max_batch.max(1);
-    let mut claimed_indices = Vec::new();
-    for (idx, row) in rows.iter().enumerate() {
-        if row.state == "Queued" {
-            claimed_indices.push(idx);
-            if claimed_indices.len() >= batch_size {
-                break;
-            }
-        }
-    }
-    if claimed_indices.is_empty() {
+    let claimed: Vec<QueueRow> = {
+        let _qlock = QueueLock::acquire(&common)?;
+        let rows = load_rows(&common)?;
+        rows.into_iter()
+            .filter(|r| r.state == "Queued")
+            .take(batch_size)
+            .collect()
+    };
+    if claimed.is_empty() {
         return Ok(StepReport {
             batch_id: ts,
             claimed: Vec::new(),
@@ -742,7 +802,6 @@ pub fn step_queue(
         });
     }
 
-    let claimed: Vec<QueueRow> = claimed_indices.iter().map(|&i| rows[i].clone()).collect();
     if dry_run {
         for r in &claimed {
             emit_event(
@@ -786,22 +845,28 @@ pub fn step_queue(
     let mut advanced_to: Option<String> = None;
     let attribution: String;
 
+    let _qlock = QueueLock::acquire(&common)?;
+    let mut rows = load_rows(&common)?;
+    let claimed_ids: Vec<u64> = claimed.iter().map(|r| r.queue_id).collect();
+
     match outcome {
         BisectOutcome::AllPassed { tip } => {
             git_run(repo, &["update-ref", VERIFIED_REF, &tip])?;
-            for &idx in &claimed_indices {
-                let slug = rows[idx].slug.clone();
-                rows[idx].state = "Landed".to_owned();
-                rows[idx].updated_epoch = ts;
-                rows[idx].note = format!("verified={}", &tip[..tip.len().min(10)]);
-                emit_event(
-                    &common,
-                    ts,
-                    &slug,
-                    "batch_landed",
-                    FailureAttribution::Ok.as_str(),
-                )?;
-                landed_slugs.push(slug);
+            for id in &claimed_ids {
+                if let Some(r) = rows.iter_mut().find(|r| r.queue_id == *id) {
+                    let slug = r.slug.clone();
+                    r.state = "Landed".to_owned();
+                    r.updated_epoch = ts;
+                    r.note = format!("verified={}", &tip[..tip.len().min(10)]);
+                    emit_event(
+                        &common,
+                        ts,
+                        &slug,
+                        "batch_landed",
+                        FailureAttribution::Ok.as_str(),
+                    )?;
+                    landed_slugs.push(slug);
+                }
             }
             advanced_to = Some(tip);
             attribution = FailureAttribution::Ok.as_str().to_owned();
@@ -834,11 +899,13 @@ pub fn step_queue(
             }
 
             if let Some(attr) = halted_attr {
-                for &idx in &claimed_indices {
-                    let slug = rows[idx].slug.clone();
-                    rows[idx].updated_epoch = ts;
-                    rows[idx].note = format!("halted={} batch={ts}", attr.as_str());
-                    emit_event(&common, ts, &slug, "batch_halted", attr.as_str())?;
+                for id in &claimed_ids {
+                    if let Some(r) = rows.iter_mut().find(|r| r.queue_id == *id) {
+                        let slug = r.slug.clone();
+                        r.updated_epoch = ts;
+                        r.note = format!("halted={} batch={ts}", attr.as_str());
+                        emit_event(&common, ts, &slug, "batch_halted", attr.as_str())?;
+                    }
                 }
                 attribution = attr.as_str().to_owned();
             } else {
@@ -900,11 +967,13 @@ pub fn step_queue(
         BisectOutcome::Halted {
             attribution: attr, ..
         } => {
-            for &idx in &claimed_indices {
-                let slug = rows[idx].slug.clone();
-                rows[idx].updated_epoch = ts;
-                rows[idx].note = format!("halted={} batch={ts}", attr.as_str());
-                emit_event(&common, ts, &slug, "batch_halted", attr.as_str())?;
+            for id in &claimed_ids {
+                if let Some(r) = rows.iter_mut().find(|r| r.queue_id == *id) {
+                    let slug = r.slug.clone();
+                    r.updated_epoch = ts;
+                    r.note = format!("halted={} batch={ts}", attr.as_str());
+                    emit_event(&common, ts, &slug, "batch_halted", attr.as_str())?;
+                }
             }
             attribution = attr.as_str().to_owned();
         }
@@ -1216,5 +1285,30 @@ mod tests {
         let res = load_rows(&dir);
         let _ = fs::remove_dir_all(&dir);
         assert!(res.is_err(), "expected symlinked queue file to be rejected");
+    }
+
+    #[test]
+    fn queue_lock_is_independent_of_flow_lock_and_saves_atomically() -> Result<(), String> {
+        let dir = unique_tmp_dir("split-lock");
+        let _flow = FlowLock::acquire(&dir)?;
+        let _queue = QueueLock::acquire(&dir)?;
+        assert!(FlowLock::is_held(&dir));
+        assert!(QueueLock::is_held(&dir));
+        let row = QueueRow {
+            queue_id: 1,
+            slug: "atomic".to_owned(),
+            head_oid: "deadbeef".to_owned(),
+            target_branch: "main".to_owned(),
+            state: "Queued".to_owned(),
+            enqueued_epoch: 100,
+            updated_epoch: 100,
+            note: "ok".to_owned(),
+        };
+        save_rows(&dir, &[row])?;
+        let loaded = load_rows(&dir)?;
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].slug, "atomic");
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

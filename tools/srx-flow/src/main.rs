@@ -1,10 +1,15 @@
+use srx_flow::config::{default_host_config_in_memory, load_host_config, resolve_repo_arg};
+use srx_flow::disk::{
+    collect_disk_report, format_bytes, format_disk_report_human, format_disk_report_json,
+    managed_orphan_scan_roots,
+};
 use srx_flow::doors::{
     CANONICAL_HOOKS_PATH, CANONICAL_RULE_PATH, RUNTIME_COUNT, check_doors, list_doors, render_doors,
 };
 use srx_flow::fragment::fold_changelog_fragments;
 use srx_flow::guard::{
     check_commit_env, check_pre_push, check_ref_transaction, eval_hook_guard_with_room_a,
-    format_guard_output, parse_hook_payload_full, run_doctor_checked,
+    format_guard_output, parse_hook_payload_full, run_doctor_checked, run_doctor_fix,
 };
 use srx_flow::issue::{
     CiState, CommentMode, DEFAULT_STALE_CLAIM_HOURS, FetchOptions, ci_status, claim_issue,
@@ -20,8 +25,10 @@ use srx_flow::queue::{
 use srx_flow::report::{
     MAX_INPUT_BYTES, file_report, prepare_report, report_schema, validate_report, validated_to_json,
 };
-use srx_flow::worktree::repo_prefix_for;
-use srx_flow::worktree::{cleanup_worktree, list_worktrees, start_worktree, sweep_worktrees};
+use srx_flow::worktree::{
+    clean_orphaned_targets, cleanup_worktree, list_worktrees, repo_prefix_for, start_worktree,
+    sweep_worktrees,
+};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal as _, Read as _};
@@ -61,7 +68,7 @@ fn print_help() {
         "  srx-flow issue fetch [--issue <n>]... [--label <name>]... [--type <Bug|Feature>] [--include-claimed] [--include-clarify] [--stale-hours <n>] [--target-repo <owner/name>] [--json] [--repo <path>]"
     );
     println!(
-        "  srx-flow issue validate-intake [--issue <n> | --file <path>] [--profile <sharbh|prangri|shulni>] [--target-repo <owner/name>] [--json] [--repo <path>]"
+        "  srx-flow issue validate-intake [--issue <n> | --file <path>] [--profile <sharbh|prangri|shulni|mandrh>] [--target-repo <owner/name>] [--json] [--repo <id|path>]"
     );
     println!(
         "  srx-flow issue claim <n> [--assignee <login>] [--reclaim] [--target-repo <owner/name>] [--repo <path>]"
@@ -87,11 +94,22 @@ fn print_help() {
     println!("  srx-flow check-commit [--require-worktree] [--repo <path>]");
     println!("  srx-flow check-push [--repo <path>]");
     println!("  srx-flow check-ref-tx <prepared|committed|aborted>");
-    println!("  srx-flow doctor [--repo <path>]");
+    println!("  srx-flow disk report [--json] [--repo <id|path>]");
+    println!("  srx-flow clean-orphans [--dry-run] [--repo <id|path>]");
+    println!("  srx-flow doctor [--fix] [--repo <id|path>]");
+    println!();
+    println!(
+        "All --repo flags accept a host-configured repository id (sharbh, shulni, prangri, mandrh) or a filesystem path."
+    );
 }
 
 fn default_repo() -> Result<PathBuf, String> {
     env::current_dir().map_err(|e| format!("failed to read current directory: {e}"))
+}
+
+fn resolve_repo_flag(raw: &str) -> Result<PathBuf, String> {
+    let host_cfg = load_host_config().ok().flatten();
+    resolve_repo_arg(raw, host_cfg.as_ref())
 }
 
 fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
@@ -136,7 +154,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--base" => base = next_val(args, &mut i, "--base")?.to_owned(),
                     "--branch" => branch_mode = true,
                     "--owner" => owner = Some(next_val(args, &mut i, "--owner")?.to_owned()),
@@ -157,7 +175,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     other => return Err(format!("unknown argument: {other}")),
                 }
                 i += 1;
@@ -186,7 +204,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--force" => force = true,
                     "--archive-ghost" => archive_ghost = true,
                     other if other.starts_with("--") => {
@@ -210,7 +228,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--base" => base = next_val(args, &mut i, "--base")?.to_owned(),
                     "--max-age-hours" => {
                         let raw = next_val(args, &mut i, "--max-age-hours")?;
@@ -233,7 +251,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--target" => target = next_val(args, &mut i, "--target")?.to_owned(),
                     other if other.starts_with("--") => {
                         return Err(format!("unknown argument: {other}"));
@@ -259,7 +277,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--max-batch" => {
                         let raw = next_val(args, &mut i, "--max-batch")?;
                         max_batch = raw
@@ -282,7 +300,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--max-batch" => {
                         let raw = next_val(args, &mut i, "--max-batch")?;
                         max_batch = raw
@@ -329,7 +347,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--dry-run" => dry_run = true,
                     other => return Err(format!("unknown argument: {other}")),
                 }
@@ -349,7 +367,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--base" => base = next_val(args, &mut i, "--base")?.to_owned(),
                     "--require-deny" => require_deny = true,
                     other => return Err(format!("unknown argument: {other}")),
@@ -369,7 +387,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     other => return Err(format!("unknown argument: {other}")),
                 }
                 i += 1;
@@ -384,7 +402,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--json" => json = true,
                     other => return Err(format!("unknown argument: {other}")),
                 }
@@ -400,7 +418,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--message" => message = Some(next_val(args, &mut i, "--message")?.to_owned()),
                     "--sign-off" => {
                         sign_off = Some(next_val(args, &mut i, "--sign-off")?.to_owned());
@@ -430,7 +448,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--runtime" => runtime = next_val(args, &mut i, "--runtime")?.to_owned(),
                     "--target" => target = Some(PathBuf::from(next_val(args, &mut i, "--target")?)),
                     "--command" => {
@@ -484,7 +502,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     "--require-worktree" => require_worktree = true,
                     other => return Err(format!("unknown argument: {other}")),
                 }
@@ -499,7 +517,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
                     other => return Err(format!("unknown argument: {other}")),
                 }
                 i += 1;
@@ -519,17 +537,57 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             check_ref_transaction(phase, &stdin_text)?;
             Ok(ExitCode::SUCCESS)
         }
-        "doctor" => {
-            let mut repo = default_repo()?;
+        "disk" => dispatch_disk(args),
+        "clean-orphans" => {
+            let mut explicit_repo: Option<PathBuf> = None;
+            let mut dry_run = false;
             let mut i = 0;
             while i < args.len() {
                 match args[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+                    "--repo" => {
+                        explicit_repo = Some(resolve_repo_flag(next_val(args, &mut i, "--repo")?)?);
+                    }
+                    "--dry-run" => dry_run = true,
                     other => return Err(format!("unknown argument: {other}")),
                 }
                 i += 1;
             }
-            let (out, ok) = run_doctor_checked(&repo);
+            let host_cfg = load_host_config()?.unwrap_or_else(default_host_config_in_memory);
+            let (mut roots, managed_dirs, skip_dirs) = managed_orphan_scan_roots(&host_cfg);
+            if let Some(repo) = explicit_repo {
+                roots = vec![repo];
+            }
+            let (targets, total_bytes) =
+                clean_orphaned_targets(&roots, &managed_dirs, &skip_dirs, dry_run)?;
+            let verb = if dry_run { "would remove" } else { "removed" };
+            for t in &targets {
+                println!("{} {} ({})", verb, t.path.display(), format_bytes(t.bytes));
+            }
+            println!(
+                "OK: {} {} orphan target(s) ({})",
+                verb,
+                targets.len(),
+                format_bytes(total_bytes)
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        "doctor" => {
+            let mut repo = default_repo()?;
+            let mut fix = false;
+            let mut i = 0;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
+                    "--fix" => fix = true,
+                    other => return Err(format!("unknown argument: {other}")),
+                }
+                i += 1;
+            }
+            let (out, ok) = if fix {
+                run_doctor_fix(&repo)
+            } else {
+                run_doctor_checked(&repo)
+            };
             println!("{out}");
             if ok {
                 Ok(ExitCode::SUCCESS)
@@ -708,6 +766,42 @@ fn read_input_json(file: Option<&PathBuf>) -> Result<String, String> {
     }
 }
 
+fn dispatch_disk(args: &[String]) -> Result<ExitCode, String> {
+    let sub = args
+        .first()
+        .ok_or_else(|| "missing disk subcommand: report".to_owned())?;
+    if sub != "report" {
+        return Err(format!("unknown disk subcommand: {sub}"));
+    }
+    let mut as_json = false;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => as_json = true,
+            "--repo" => {
+                let _ = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?;
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+        i += 1;
+    }
+    let host_cfg = load_host_config()?.unwrap_or_else(default_host_config_in_memory);
+    let report = collect_disk_report(&host_cfg)?;
+    if as_json {
+        print!("{}", format_disk_report_json(&report));
+    } else {
+        println!("{}", format_disk_report_human(&report));
+    }
+    if !report.unmanaged_worktrees.is_empty() {
+        eprintln!(
+            "WARN: {} unmanaged external worktree(s) hold {} outside the managed budget (read-only).",
+            report.unmanaged_worktrees.len(),
+            format_bytes(report.buckets.unmanaged_worktrees_bytes)
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn dispatch_doors(args: &[String]) -> Result<ExitCode, String> {
     let sub = args
         .first()
@@ -717,7 +811,7 @@ fn dispatch_doors(args: &[String]) -> Result<ExitCode, String> {
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
-            "--repo" => repo = PathBuf::from(next_val(args, &mut i, "--repo")?),
+            "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
             "--dry-run" => dry_run = true,
             other => return Err(format!("unknown argument: {other}")),
         }
@@ -794,7 +888,7 @@ fn dispatch_report(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--surface" => surface = Some(next_val(rest, &mut i, "--surface")?.to_owned()),
                     "--crate" => crate_scope = Some(next_val(rest, &mut i, "--crate")?.to_owned()),
                     other if other.starts_with("--") => {
@@ -818,7 +912,7 @@ fn dispatch_report(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--file" => file = Some(PathBuf::from(next_val(rest, &mut i, "--file")?)),
                     "--dry-run" => {}
                     "--json" => as_json = true,
@@ -851,7 +945,7 @@ fn dispatch_report(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--file" => file = Some(PathBuf::from(next_val(rest, &mut i, "--file")?)),
                     "--confirm-body-sha256" => {
                         confirm_sha =
@@ -903,7 +997,7 @@ fn dispatch_issue(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
@@ -949,7 +1043,7 @@ fn dispatch_issue(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
@@ -994,6 +1088,7 @@ fn dispatch_issue(args: &[String]) -> Result<ExitCode, String> {
                 None => match repo_prefix_for(&repo).as_str() {
                     "prangri" => "prangri".to_owned(),
                     "shulni" => "shulni".to_owned(),
+                    "mandrh" => "mandrh".to_owned(),
                     _ => "sharbh".to_owned(),
                 },
             };
@@ -1047,7 +1142,7 @@ fn dispatch_issue(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
@@ -1089,7 +1184,7 @@ fn dispatch_issue(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
@@ -1125,7 +1220,7 @@ fn dispatch_issue(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
@@ -1171,7 +1266,7 @@ fn dispatch_issue(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
@@ -1218,7 +1313,7 @@ fn dispatch_pr(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
@@ -1265,7 +1360,7 @@ fn dispatch_pr(args: &[String]) -> Result<ExitCode, String> {
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
-                    "--repo" => repo = PathBuf::from(next_val(rest, &mut i, "--repo")?),
+                    "--repo" => repo = resolve_repo_flag(next_val(rest, &mut i, "--repo")?)?,
                     "--target-repo" => {
                         target_repo = Some(next_val(rest, &mut i, "--target-repo")?.to_owned());
                     }
