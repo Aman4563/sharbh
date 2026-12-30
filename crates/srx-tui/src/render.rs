@@ -3284,6 +3284,9 @@ pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, boo
     if draining {
         return Some((format!("Quota: {prov}/{label} DRAINING"), true));
     }
+    if matching.is_some_and(|w| srx_proto::is_quota_window_expired(w, now_ns)) {
+        return Some((format!("Quota: {prov}/{label} reset"), false));
+    }
     let pct = matching.and_then(|w| match (w.remaining_requests, w.limit_requests) {
         (Some(rem), Some(lim)) if lim > 0 => Some(rem.saturating_mul(100) / lim),
         _ => match (w.remaining_tokens, w.limit_tokens) {
@@ -4205,13 +4208,13 @@ mod plugin_render_tests {
             Some(("[QUOTA:EXHAUSTED]".to_owned(), true))
         );
 
-        // Expired reset timestamp clears exhaustion even when remaining requests are zero.
+        // Expired reset timestamp clears exhaustion and renders "reset" instead of a false 0% alert.
         if let Some(q) = app.quota_summary.as_mut() {
             q.windows[0].reset_at_ns = Some(1_000);
         }
         assert_eq!(
             format_tui_quota_header_badge(&app),
-            Some(("Quota: openai/work 0%".to_owned(), true))
+            Some(("Quota: openai/work reset".to_owned(), false))
         );
         if let Some(q) = app.quota_summary.as_mut() {
             q.windows[0].reset_at_ns = None;
@@ -4261,6 +4264,23 @@ mod plugin_render_tests {
         assert_eq!(
             format_tui_quota_header_badge(&app),
             Some(("Quota: openai/backup 60%".to_owned(), false))
+        );
+
+        // Expired 0/100 window renders "reset" without a false 0% alert.
+        if let Some(q) = app.quota_summary.as_mut() {
+            q.active_account_fp = Some("bbbbbbbbbbbb".to_owned());
+            if let Some(w) = q
+                .windows
+                .iter_mut()
+                .find(|w| w.account_fp == "bbbbbbbbbbbb" && w.window_kind == "rolling_5h")
+            {
+                w.remaining_requests = Some(0);
+                w.reset_at_ns = Some(1);
+            }
+        }
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("Quota: openai/backup reset".to_owned(), false))
         );
     }
 

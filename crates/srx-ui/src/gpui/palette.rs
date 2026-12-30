@@ -5481,29 +5481,33 @@ pub fn render_quota_popover(
             filtered
         };
         for (idx, w) in display_list.into_iter().take(6).enumerate() {
-            let (pct_txt, meter_bps, tracking_tag) = match (w.remaining_requests, w.limit_requests)
-            {
-                (Some(rem), Some(lim)) if lim > 0 => {
-                    let pct = (rem.saturating_mul(100)) / lim;
-                    let bps = ((rem.min(lim) as u128 * 10_000) / lim as u128) as u16;
-                    (format!("{pct}% ({rem}/{lim})"), bps, false)
-                }
-                _ => match (w.remaining_tokens, w.limit_tokens) {
+            let expired = srx_proto::is_quota_window_expired(w, now_ns);
+            let (pct_txt, meter_bps, tracking_tag) = if expired {
+                ("reset (awaiting sync)".to_owned(), 0, Some("reset"))
+            } else {
+                match (w.remaining_requests, w.limit_requests) {
                     (Some(rem), Some(lim)) if lim > 0 => {
                         let pct = (rem.saturating_mul(100)) / lim;
                         let bps = ((rem.min(lim) as u128 * 10_000) / lim as u128) as u16;
-                        (format!("{pct}% tok"), bps, false)
+                        (format!("{pct}% ({rem}/{lim})"), bps, None)
                     }
-                    _ => ("tracking".to_owned(), 0, true),
-                },
+                    _ => match (w.remaining_tokens, w.limit_tokens) {
+                        (Some(rem), Some(lim)) if lim > 0 => {
+                            let pct = (rem.saturating_mul(100)) / lim;
+                            let bps = ((rem.min(lim) as u128 * 10_000) / lim as u128) as u16;
+                            (format!("{pct}% tok"), bps, None)
+                        }
+                        _ => ("tracking".to_owned(), 0, Some("tracking")),
+                    },
+                }
             };
             let mut meter = srx_kit::ProgressMeterModel::new(
                 (idx + 1) as u64,
                 format!("{} · {}", w.provider, w.handle_label),
                 meter_bps,
             );
-            if tracking_tag {
-                meter = meter.with_status_tag("tracking");
+            if let Some(tag) = tracking_tag {
+                meter = meter.with_status_tag(tag);
             }
             let src = match w.source.as_str() {
                 "official_header" => "Measured",
@@ -5515,11 +5519,14 @@ pub fn render_quota_popover(
             } else {
                 String::new()
             };
-            let reset_suffix = w
-                .reset_at_ns
-                .and_then(|t| format_duration_remaining(t, now_ns))
-                .map(|eta| format!(" · resets in {eta}"))
-                .unwrap_or_default();
+            let reset_suffix = if expired {
+                " · reset".to_owned()
+            } else {
+                w.reset_at_ns
+                    .and_then(|t| format_duration_remaining(t, now_ns))
+                    .map(|eta| format!(" · resets in {eta}"))
+                    .unwrap_or_default()
+            };
             let fg = if w.draining {
                 chrome.status_warn
             } else {

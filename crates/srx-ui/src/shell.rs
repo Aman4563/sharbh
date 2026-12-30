@@ -692,6 +692,20 @@ impl DesktopShell {
 
     /// Formats the single ambient quota pill label and alert flag for desktop chrome.
     pub fn format_quota_pill_label(summary: &srx_proto::QuotaSummaryResp) -> (String, bool) {
+        let now_ns = summary
+            .windows
+            .iter()
+            .map(|w| w.updated_ns)
+            .max()
+            .unwrap_or(0);
+        Self::format_quota_pill_label_at(summary, now_ns)
+    }
+
+    /// Formats the single ambient quota pill label and alert flag at explicit timestamp `now_ns`.
+    pub fn format_quota_pill_label_at(
+        summary: &srx_proto::QuotaSummaryResp,
+        now_ns: i64,
+    ) -> (String, bool) {
         let alert = summary.quarantined_accounts > 0 || summary.draining_accounts > 0;
         let Some(win) = srx_proto::select_active_quota_window(summary) else {
             if summary.quarantined_accounts > 0 {
@@ -720,11 +734,15 @@ impl DesktopShell {
             "reconciled" => "Reconciled",
             _ => "Estimated",
         };
-        let remaining = match (win.remaining_tokens, win.remaining_requests) {
-            (Some(t), _) if t >= 1_000 => format!("{}k tok", t / 1_000),
-            (Some(t), _) => format!("{t} tok"),
-            (None, Some(r)) => format!("{r} req"),
-            (None, None) => "active".to_owned(),
+        let remaining = if srx_proto::is_quota_window_expired(win, now_ns) {
+            "reset".to_owned()
+        } else {
+            match (win.remaining_tokens, win.remaining_requests) {
+                (Some(t), _) if t >= 1_000 => format!("{}k tok", t / 1_000),
+                (Some(t), _) => format!("{t} tok"),
+                (None, Some(r)) => format!("{r} req"),
+                (None, None) => "active".to_owned(),
+            }
         };
         let suffix = if summary.quarantined_accounts > 0 {
             format!(" · {}!", summary.quarantined_accounts)
@@ -3143,6 +3161,15 @@ mod sublime_shell_tests {
         assert_eq!(
             DesktopShell::format_quota_pill_label(&summary),
             ("7d: 12k tok (Measured)".to_owned(), false)
+        );
+
+        let mut expired = summary;
+        expired.windows[2].remaining_requests = Some(0);
+        expired.windows[2].remaining_tokens = Some(0);
+        expired.windows[2].reset_at_ns = Some(500);
+        assert_eq!(
+            DesktopShell::format_quota_pill_label_at(&expired, 500),
+            ("7d: reset (Measured)".to_owned(), false)
         );
     }
 

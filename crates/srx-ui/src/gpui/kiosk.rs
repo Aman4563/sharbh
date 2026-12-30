@@ -164,18 +164,22 @@ pub fn build_tv_wallboard_model(
                                 ),
                             )
                         } else if let Some(w) = srx_proto::select_active_quota_window(q) {
-                            let pct_part = match (w.remaining_requests, w.limit_requests) {
-                                (Some(rem), Some(lim)) if lim > 0 => {
-                                    let pct = (rem.saturating_mul(100)) / lim;
-                                    format!("{pct}% left")
-                                }
-                                _ => match (w.remaining_tokens, w.limit_tokens) {
+                            let pct_part = if srx_proto::is_quota_window_expired(w, now_ns) {
+                                "reset".to_owned()
+                            } else {
+                                match (w.remaining_requests, w.limit_requests) {
                                     (Some(rem), Some(lim)) if lim > 0 => {
                                         let pct = (rem.saturating_mul(100)) / lim;
-                                        format!("{pct}% tok")
+                                        format!("{pct}% left")
                                     }
-                                    _ => "tracking".to_owned(),
-                                },
+                                    _ => match (w.remaining_tokens, w.limit_tokens) {
+                                        (Some(rem), Some(lim)) if lim > 0 => {
+                                            let pct = (rem.saturating_mul(100)) / lim;
+                                            format!("{pct}% tok")
+                                        }
+                                        _ => "tracking".to_owned(),
+                                    },
+                                }
                             };
                             (
                                 "LIVE",
@@ -588,7 +592,11 @@ mod tests {
     #[test]
     fn tv_wallboard_tile4_surfaces_read_only_quota_status_and_respects_toggle() {
         let mut view = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
-        let now_ns = 1_750_000_000_000_000_000i64;
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_750_000_000_000_000_000i64);
         let quota = srx_proto::QuotaSummaryResp {
             quota_revision: 4,
             active_provider: Some("openai".to_owned()),
@@ -680,5 +688,25 @@ mod tests {
             .unwrap_or_else(|| panic!("missing tile 4"));
         assert_eq!(tile4.status_badge, "LIVE");
         assert!(tile4.detail_line.contains("Theme sharbh-dark"));
+
+        // Expired 0/100 window renders "reset" instead of stale "0% left".
+        let mut expired_live = view.shell.live_state().clone();
+        expired_live.pool_status = None;
+        if let Some(q) = expired_live.quota_summary.as_mut()
+            && let Some(w) = q.windows.first_mut()
+        {
+            w.remaining_requests = Some(0);
+            w.reset_at_ns = Some(now_ns - 1_000);
+        }
+        view.settings_desk.model.show_byo_quota_telemetry = true;
+        view.shell.set_live_state_for_test(expired_live);
+        let reset_model = build_tv_wallboard_model(&view, 1920, 1080, 0, 1);
+        let tile4 = reset_model
+            .tiles
+            .iter()
+            .find(|t| t.tile_id == 4)
+            .unwrap_or_else(|| panic!("missing tile 4"));
+        assert_eq!(tile4.status_badge, "LIVE");
+        assert_eq!(tile4.detail_line, "Quota: openai/work reset · safe view");
     }
 }

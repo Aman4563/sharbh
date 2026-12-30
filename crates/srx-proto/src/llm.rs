@@ -888,10 +888,18 @@ pub fn format_quota_duration_remaining(target_ns: i64, now_ns: i64) -> Option<St
     }
 }
 
+/// Returns `true` when `window` carries a reset timestamp at or before `now_ns`.
+#[must_use]
+pub fn is_quota_window_expired(window: &QuotaWindowStatusDto, now_ns: i64) -> bool {
+    window
+        .reset_at_ns
+        .is_some_and(|reset_at_ns| reset_at_ns <= now_ns)
+}
+
 /// Returns `true` when a quota window has zero remaining capacity and has not yet reset.
 #[must_use]
 pub fn is_quota_window_actively_exhausted(w: &QuotaWindowStatusDto, now_ns: i64) -> bool {
-    if w.reset_at_ns.is_some_and(|reset| reset <= now_ns) {
+    if is_quota_window_expired(w, now_ns) {
         return false;
     }
     matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0)
@@ -1224,6 +1232,22 @@ mod pool_exhaustion_tests {
         let sec = 1_000_000_000i64;
 
         // Window helper: expired reset clears exhaustion; None/future stays exhausted; non-zero is not.
+        assert!(!is_quota_window_expired(
+            &mk_win("fp1", "openai", Some(0), Some(100), None),
+            now_ns
+        ));
+        assert!(!is_quota_window_expired(
+            &mk_win("fp1", "openai", Some(0), Some(100), Some(now_ns + sec)),
+            now_ns
+        ));
+        assert!(is_quota_window_expired(
+            &mk_win("fp1", "openai", Some(0), Some(100), Some(now_ns)),
+            now_ns
+        ));
+        assert!(is_quota_window_expired(
+            &mk_win("fp1", "openai", Some(0), Some(100), Some(now_ns - 1)),
+            now_ns
+        ));
         assert!(!is_quota_window_actively_exhausted(
             &mk_win("fp1", "openai", Some(0), Some(100), Some(now_ns)),
             now_ns

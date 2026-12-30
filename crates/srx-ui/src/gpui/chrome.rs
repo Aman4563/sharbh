@@ -1400,7 +1400,7 @@ pub(crate) fn resolve_status_quota_and_alert(
     } else {
         live.quota_summary
             .as_ref()
-            .map(crate::shell::DesktopShell::format_quota_pill_label)
+            .map(|q| crate::shell::DesktopShell::format_quota_pill_label_at(q, now_ns))
     };
     let alert_slot_label = if pool_exhausted.is_some() {
         Some("Quota Exhausted".to_owned())

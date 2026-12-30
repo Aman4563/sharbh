@@ -10245,7 +10245,11 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         let sess = sample_session();
         let board = WorkspacePlanBoard::default();
         let probe = PolicyProbeInput::default();
-        let now_ns = 1_750_000_000_000_000_000i64;
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_750_000_000_000_000_000i64);
         let base_quota = srx_proto::QuotaSummaryResp {
             quota_revision: 5,
             active_provider: Some("anthropic".to_owned()),
@@ -10404,6 +10408,44 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(!healthy_tv_pill.contains("ghp_123456789012345678901234567890123456"));
         assert!(!healthy_tv_pill.contains("<script"));
         assert!(!healthy_tv_pill.contains("style=\""));
+
+        // Expired 0/100 window shows "reset" / "reset (awaiting sync)" instead of stale 0%.
+        let expired_daemon = DaemonSnapshot {
+            connected: true,
+            quota_summary: Some(srx_proto::QuotaSummaryResp {
+                windows: vec![srx_proto::QuotaWindowStatusDto {
+                    remaining_requests: Some(0),
+                    limit_requests: Some(100),
+                    reset_at_ns: Some(1_000),
+                    ..healthy_daemon
+                        .quota_summary
+                        .as_ref()
+                        .unwrap_or_else(|| panic!("expected healthy summary"))
+                        .windows[1]
+                        .clone()
+                }],
+                ..healthy_daemon
+                    .quota_summary
+                    .clone()
+                    .unwrap_or_else(|| panic!("expected healthy summary"))
+            }),
+            pool_status: Some(srx_proto::PoolStatusResp {
+                quota_revision: 1,
+                accounts: Vec::new(),
+            }),
+            ..DaemonSnapshot::default()
+        };
+        let expired_pill = render_quota_pill_html(&expired_daemon, false);
+        assert!(expired_pill.contains("reset (Measured)"));
+        assert!(!expired_pill.contains("0% left"));
+        assert!(!expired_pill.contains("<script"));
+        assert!(!expired_pill.contains("style=\""));
+        let expired_card = render_quota_pool_card(&expired_daemon, "tok123", "", true);
+        assert!(expired_card.contains("reset (awaiting sync)"));
+        assert!(expired_card.contains("<span class=\"badge\">reset</span>"));
+        assert!(!expired_card.contains("0% (0/100)"));
+        assert!(!expired_card.contains("<script"));
+        assert!(!expired_card.contains("style=\""));
     }
 
     #[test]
@@ -10562,18 +10604,22 @@ fn render_quota_pill_html(daemon: &DaemonSnapshot, tv_kiosk: bool) -> String {
         .and_then(|pool| pool_exhaustion_summary(pool, Some(q), now_ns));
     let active_win = srx_proto::select_active_quota_window(q);
     let active_win_detail = active_win.map(|w| {
-        let pct_part = match (w.remaining_requests, w.limit_requests) {
-            (Some(rem), Some(lim)) if lim > 0 => {
-                let pct = (rem.saturating_mul(100)) / lim;
-                format!("{pct}% left")
-            }
-            _ => match (w.remaining_tokens, w.limit_tokens) {
+        let pct_part = if srx_proto::is_quota_window_expired(w, now_ns) {
+            "reset".to_owned()
+        } else {
+            match (w.remaining_requests, w.limit_requests) {
                 (Some(rem), Some(lim)) if lim > 0 => {
                     let pct = (rem.saturating_mul(100)) / lim;
-                    format!("{pct}% tok")
+                    format!("{pct}% left")
                 }
-                _ => "tracking".to_owned(),
-            },
+                _ => match (w.remaining_tokens, w.limit_tokens) {
+                    (Some(rem), Some(lim)) if lim > 0 => {
+                        let pct = (rem.saturating_mul(100)) / lim;
+                        format!("{pct}% tok")
+                    }
+                    _ => "tracking".to_owned(),
+                },
+            }
         };
         let src = match w.source.as_str() {
             "official_header" => "Measured",
@@ -10673,29 +10719,37 @@ fn render_quota_pool_card(
                 "reconciled" => "Reconciled",
                 _ => "Estimated",
             };
-            let pct_txt = match (w.remaining_requests, w.limit_requests) {
-                (Some(rem), Some(lim)) if lim > 0 => {
-                    let pct = (rem.saturating_mul(100)) / lim;
-                    format!("{pct}% ({rem}/{lim})")
-                }
-                _ => match (w.remaining_tokens, w.limit_tokens) {
+            let expired = srx_proto::is_quota_window_expired(w, now_ns);
+            let pct_txt = if expired {
+                "reset (awaiting sync)".to_owned()
+            } else {
+                match (w.remaining_requests, w.limit_requests) {
                     (Some(rem), Some(lim)) if lim > 0 => {
                         let pct = (rem.saturating_mul(100)) / lim;
-                        format!("{pct}% tok")
+                        format!("{pct}% ({rem}/{lim})")
                     }
-                    _ => "tracking".to_owned(),
-                },
+                    _ => match (w.remaining_tokens, w.limit_tokens) {
+                        (Some(rem), Some(lim)) if lim > 0 => {
+                            let pct = (rem.saturating_mul(100)) / lim;
+                            format!("{pct}% tok")
+                        }
+                        _ => "tracking".to_owned(),
+                    },
+                }
             };
-            let reset_badge = w
-                .reset_at_ns
-                .and_then(|t| format_duration_remaining(t, now_ns))
-                .map(|eta| {
-                    format!(
-                        "<span class=\"badge\">resets in {}</span>",
-                        html_escape(&eta)
-                    )
-                })
-                .unwrap_or_default();
+            let reset_badge = if expired {
+                "<span class=\"badge\">reset</span>".to_owned()
+            } else {
+                w.reset_at_ns
+                    .and_then(|t| format_duration_remaining(t, now_ns))
+                    .map(|eta| {
+                        format!(
+                            "<span class=\"badge\">resets in {}</span>",
+                            html_escape(&eta)
+                        )
+                    })
+                    .unwrap_or_default()
+            };
             rows.push_str(&format!(
                 "<div class=\"audit-row\" data-quota-window=\"true\">\
 <span class=\"badge\">{prov}</span>\

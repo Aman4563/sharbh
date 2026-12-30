@@ -7512,11 +7512,14 @@ fn format_quota_window_line(w: &srx_proto::QuotaWindowStatusDto, now_ns: i64) ->
         "reconciled" => "Reconciled",
         _ => "Estimated",
     };
-    let reset_suffix = w
-        .reset_at_ns
-        .and_then(|t| format_pool_eta(t, now_ns))
-        .map(|eta| format!(" resets_in={eta}"))
-        .unwrap_or_default();
+    let reset_suffix = if srx_proto::is_quota_window_expired(w, now_ns) {
+        " reset=elapsed".to_owned()
+    } else {
+        w.reset_at_ns
+            .and_then(|t| format_pool_eta(t, now_ns))
+            .map(|eta| format!(" resets_in={eta}"))
+            .unwrap_or_default()
+    };
     format!(
         "  window={} / {} ({}) {} rem_tok={:?} rem_req={:?} source={} staleness_ms={}{reset_suffix}",
         w.provider,
@@ -8586,6 +8589,12 @@ mod llm_pool_cli_tests {
         let wline = format_quota_window_line(&window, now_ns);
         assert!(wline.contains("source=Measured"));
         assert!(wline.contains("resets_in=15m 0s"));
+
+        let mut elapsed_window = window.clone();
+        elapsed_window.reset_at_ns = Some(now_ns);
+        let eline = format_quota_window_line(&elapsed_window, now_ns);
+        assert!(eline.contains("reset=elapsed"));
+        assert!(!eline.contains("resets_in="));
 
         let pool = srx_proto::PoolStatusResp {
             quota_revision: 3,
