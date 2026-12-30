@@ -216,6 +216,7 @@ jobs:
       - name: Build Prangri website with updated Sharbh webfonts
         working-directory: prangri-repo
         run: |
+          rustup target add wasm32-unknown-unknown
           mkdir -p target/arcade target/island target/flagship
           cargo build --manifest-path crates/pn-arcade-sys/Cargo.toml --target wasm32-unknown-unknown --release
           cp crates/pn-arcade-sys/target/wasm32-unknown-unknown/release/pn_arcade_sys.wasm target/arcade/pn_arcade.wasm
