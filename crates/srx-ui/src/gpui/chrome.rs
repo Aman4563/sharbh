@@ -1552,6 +1552,40 @@ pub fn render_canvas_drag_strip(
         .child(beacon_slot)
 }
 
+/// Renders the calm matte turn-0 discoverability hint chip (`design/minimal.md` FMEA mitigation).
+///
+/// Mounted strictly on `bg_overlay` outer bottom-right margin (`0 px` reflow, zero timers).
+pub fn render_canvas_turn0_hint_chip(
+    view: &SharbhDesktopView,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let border = chrome_border_ref(theme_id, chrome);
+    let label = if cfg!(target_os = "macos") {
+        "Cmd+Shift+P Palette  ·  Alt+S Status  ·  ×"
+    } else {
+        "Ctrl+Shift+P Palette  ·  Alt+S Status  ·  ×"
+    };
+    div()
+        .id("canvas-turn0-hint-chip")
+        .px_2()
+        .py(px(3.0))
+        .rounded(px(6.0))
+        .bg(rgba8(chrome.bg_elevated))
+        .border_1()
+        .border_color(rgba8(border))
+        .text_xs()
+        .text_color(rgba8(chrome.fg_muted))
+        .cursor_pointer()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.dismiss_canvas_turn0_hint();
+            cx.notify();
+        }))
+        .child(label)
+}
+
 #[cfg(test)]
 mod multiplayer_pill_tests {
     use super::{multiplayer_pill_label, resolve_status_quota_and_alert};

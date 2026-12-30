@@ -181,7 +181,30 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return;
         }
+        self.canvas_hint_dismissed = true;
         self.status_bar_peek_open = !self.status_bar_peek_open;
+    }
+
+    /// Returns `true` when the dismissible turn-0 pure-canvas hint chip should float at bottom-right.
+    #[must_use]
+    pub fn should_show_canvas_turn0_hint(
+        &self,
+        policy: &srx_kit::ResolvedChromePolicy,
+        raw_lock_active: bool,
+    ) -> bool {
+        !self.canvas_hint_dismissed
+            && !self.shell.is_kiosk_tv()
+            && !self.distraction_free
+            && policy.mask.hide_status_bar
+            && !self.status_bar_peek_open
+            && !raw_lock_active
+            && self.chat_timeline.block_count() == 0
+            && self.minimal_shell.turn_count == 0
+    }
+
+    /// Permanently dismisses the turn-0 pure-canvas hint chip for this session.
+    pub fn dismiss_canvas_turn0_hint(&mut self) {
+        self.canvas_hint_dismissed = true;
     }
 
     /// Returns `(added_lines, removed_lines)` across all loaded review diff hunks.

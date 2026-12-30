@@ -271,6 +271,7 @@ pub struct SharbhDesktopView {
     pub workbench_surface_cfg: crate::state::UserSurfaceConfig,
     pub minimal_shell: srx_kit::MinimalShellState,
     pub status_bar_peek_open: bool,
+    pub canvas_hint_dismissed: bool,
     pub tab_strip: srx_kit::TabStripState,
     pub swipe_tracker: crate::gpui::tabs::TwoFingerSwipeTracker,
     pub edge_hot_zone: crate::gpui::tabs::EdgeHotZoneState,
@@ -795,6 +796,7 @@ impl SharbhDesktopView {
             workbench_surface_cfg,
             minimal_shell,
             status_bar_peek_open: false,
+            canvas_hint_dismissed: false,
             tab_strip,
             swipe_tracker: crate::gpui::tabs::TwoFingerSwipeTracker::default(),
             edge_hot_zone: crate::gpui::tabs::EdgeHotZoneState::default(),
@@ -1716,6 +1718,14 @@ impl Render for SharbhDesktopView {
                 root = root.child(div().absolute().bottom_0().left_0().right_0().child(
                     crate::gpui::chrome::render_status_bar(self, viewport_w_u32, cx),
                 ));
+            } else if self.should_show_canvas_turn0_hint(&chrome_policy, raw_lock_active) {
+                root = root.child(
+                    div()
+                        .absolute()
+                        .bottom(px(8.0))
+                        .right(px(12.0))
+                        .child(crate::gpui::chrome::render_canvas_turn0_hint_chip(self, cx)),
+                );
             }
         }
 

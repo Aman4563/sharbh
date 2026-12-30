@@ -13251,3 +13251,47 @@ fn gpui_sublime_wave5y_json_unicode_ansi_lines_suffix_align_and_copy_bookmarks()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn minimal_canvas_turn0_hint_chip_visibility_dismiss_and_kiosk_guard() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let _ = view.set_chrome_posture(srx_kit::ChromePosture::Canvas);
+    let policy = view.resolved_chrome_policy();
+    assert!(view.should_show_canvas_turn0_hint(&policy, false));
+    assert!(!view.should_show_canvas_turn0_hint(&policy, true));
+
+    // Pinned posture hides the turn-0 hint chip.
+    let _ = view.set_chrome_posture(srx_kit::ChromePosture::Pinned);
+    let pinned_policy = view.resolved_chrome_policy();
+    assert!(!view.should_show_canvas_turn0_hint(&pinned_policy, false));
+
+    // Discovering Alt+S retires the turn-0 hint permanently.
+    let _ = view.set_chrome_posture(srx_kit::ChromePosture::Canvas);
+    let canvas_policy = view.resolved_chrome_policy();
+    view.toggle_status_bar_peek();
+    assert!(view.canvas_hint_dismissed);
+    assert!(!view.should_show_canvas_turn0_hint(&canvas_policy, false));
+    view.toggle_status_bar_peek();
+    assert!(!view.should_show_canvas_turn0_hint(&canvas_policy, false));
+
+    // Explicit dismiss hides hint permanently.
+    let mut fresh = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let _ = fresh.set_chrome_posture(srx_kit::ChromePosture::Canvas);
+    let fresh_policy = fresh.resolved_chrome_policy();
+    assert!(fresh.should_show_canvas_turn0_hint(&fresh_policy, false));
+    fresh.dismiss_canvas_turn0_hint();
+    assert!(!fresh.should_show_canvas_turn0_hint(&fresh_policy, false));
+
+    // First chat turn hides hint even if not manually dismissed.
+    let mut turn1 = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let _ = turn1.set_chrome_posture(srx_kit::ChromePosture::Canvas);
+    let turn1_policy = turn1.resolved_chrome_policy();
+    assert!(turn1.should_show_canvas_turn0_hint(&turn1_policy, false));
+    turn1.chat_timeline.push_delta("turn 1");
+    assert!(!turn1.should_show_canvas_turn0_hint(&turn1_policy, false));
+
+    // TV kiosk never displays the turn-0 hint chip.
+    let kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    let kiosk_policy = kiosk.resolved_chrome_policy();
+    assert!(!kiosk.should_show_canvas_turn0_hint(&kiosk_policy, false));
+}

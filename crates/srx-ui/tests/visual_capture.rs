@@ -693,7 +693,48 @@ fn main() -> Result<(), String> {
         "expected ephemeral status bar peek to render in bottom 24 px band"
     );
 
+    let turn0_hint = capture_frame(
+        &mut cx,
+        "minimal-canvas-turn0-hint",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            let _ = view.set_chrome_posture(ChromePosture::Canvas);
+            view.sidebar_collapsed = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+        },
+    )?;
+
+    let turn0_hint_dismissed = capture_frame(
+        &mut cx,
+        "minimal-canvas-turn0-hint-dismissed",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            let _ = view.set_chrome_posture(ChromePosture::Canvas);
+            view.sidebar_collapsed = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            view.dismiss_canvas_turn0_hint();
+        },
+    )?;
+
+    let mid_hint_diffs = diff_count(&turn0_hint, &turn0_hint_dismissed, mid_y0, mid_y1);
+    assert_eq!(
+        mid_hint_diffs, 0,
+        "expected 0 px reflow inside reading column when turn-0 hint dismisses ({mid_hint_diffs} diffs)"
+    );
+    let bot_hint_y0 = img_h.saturating_sub(40 * scale);
+    let bot_hint_diffs = diff_count(&turn0_hint, &turn0_hint_dismissed, bot_hint_y0, img_h);
+    assert!(
+        bot_hint_diffs > 0,
+        "expected turn-0 hint chip to render and dismiss inside bottom 40 px band"
+    );
+
     let _ = std::fs::remove_dir_all(&workspace);
-    println!("visual_capture: 19/19 Metal screenshots verified.");
+    println!("visual_capture: 21/21 Metal screenshots verified.");
     Ok(())
 }

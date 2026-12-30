@@ -1828,6 +1828,7 @@ impl SharbhDesktopView {
                 self.approval_beacon_popover_open = false;
                 if !self.approval_capsule_open {
                     self.status_bar_peek_open = false;
+                    self.canvas_hint_dismissed = true;
                 }
                 match self.active_input {
                     InputTarget::OrcaTaskTitle => self.orca_close_task_composer(),
