@@ -17,8 +17,8 @@ An epic stays `blocked` if a task has an open gap.
 ## Summary
 
 <!-- srx:plan:start:summary -->
-* **Epics:** 20 | **Tasks:** 61 (`20` done, `0` in progress, `0` in review, `38` blocked, `3` todo, `0` backlog, `0` cancelled)
-* **Next Ready Feature:** [`t-zed-wave7-live-parity`](./tasks/t-zed-wave7-live-parity.md) (`p0`, Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and design/zed.md)
+* **Epics:** 20 | **Tasks:** 61 (`21` done, `0` in progress, `0` in review, `38` blocked, `2` todo, `0` backlog, `0` cancelled)
+* **Next Ready Feature:** [`t-crate-srx-computer`](./tasks/t-crate-srx-computer.md) (`p2`, Implement srx-computer three-OS accessibility and verified emulator interop)
 <!-- srx:plan:end:summary -->
 
 ## Epics
@@ -33,7 +33,7 @@ An epic stays `blocked` if a task has an open gap.
 | [`e-cp0e-mobile`](./epics/e-cp0e-mobile.md) | `blocked` | `p1` | `v0.3.0` | `0/1` | Mobile Companion and Self-Hosted Relay |
 | [`e-cp0f-verify`](./epics/e-cp0f-verify.md) | `blocked` | `p1` | `v0.1.0` | `0/1` | v0.1.0 srx-verify GA |
 | [`e-cp0g-rscode-parity`](./epics/e-cp0g-rscode-parity.md) | `blocked` | `p0` | `v0.2.0` | `2/6` | RSCode Pure-Rust IDE Parity after v0.1.0 |
-| [`e-cp0h-zed-parity`](./epics/e-cp0h-zed-parity.md) | `blocked` | `p0` | `v0.2.0` | `3/11` | Zed Editor Parity after v0.1.0 |
+| [`e-cp0h-zed-parity`](./epics/e-cp0h-zed-parity.md) | `blocked` | `p0` | `v0.2.0` | `4/11` | Zed Editor Parity after v0.1.0 |
 | [`e-cp0j-t3code-parity`](./epics/e-cp0j-t3code-parity.md) | `blocked` | `p0` | `v0.2.0` | `0/2` | T3 Code Control-Plane Parity after v0.1.0 |
 | [`e-def-gates`](./epics/e-def-gates.md) | `blocked` | `p1` | `v0.1.0` | `0/2` | Close Deferred Enforcement Register (DEF-004 and DEF-005) |
 | [`e-v01-antigravity`](./epics/e-v01-antigravity.md) | `blocked` | `p0` | `v0.2.0` | `0/1` | Antigravity ADE, IDE, and CLI Parity after v0.1.0 |
@@ -143,7 +143,6 @@ Note: Mermaid DAG truncated to stay within 40 nodes and 32 KiB.
 <!-- srx:plan:start:kanban -->
 | Key | Status | Priority | Epic | Milestone | Depends On | Title |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| [`t-zed-wave7-live-parity`](./tasks/t-zed-wave7-live-parity.md) | `todo` (ready) | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave6-delta | Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and design/zed.md |
 | [`t-cp0a-foundation`](./tasks/t-cp0a-foundation.md) | `blocked` | `p0` | `e-cp0a-kernel` | `v0.0.x` | - | Implement Checkpoint 0A kernel, proto, policy, sys, and store |
 | [`t-cp0b-sandbox-pty`](./tasks/t-cp0b-sandbox-pty.md) | `blocked` | `p0` | `e-cp0b-runtime` | `v0.0.x` | t-cp0a-foundation | Implement Checkpoint 0B sandbox, PTY, srxd daemon, and srx CLI |
 | [`t-crate-srx-agent`](./tasks/t-crate-srx-agent.md) | `blocked` | `p0` | `e-cp0c-selfhost` | `v0.0.x` | t-crate-srx-vcs, t-crate-srx-llm, t-crate-srx-mcp | Implement srx-agent loop, goal, btw, and compaction |
@@ -170,6 +169,7 @@ Note: Mermaid DAG truncated to stay within 40 nodes and 32 KiB.
 | [`t-v01-opencode-desktop`](./tasks/t-v01-opencode-desktop.md) | `done` | `p0` | `e-v01-opencode` | `v0.2.0` | t-v01-opencode-core | Implement OpenCode Desktop OS shell, UI state, and strict-CSP web shell |
 | [`t-zed-wave10-complete-parity`](./tasks/t-zed-wave10-complete-parity.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave9-ux-schemas-polish | Complete 8/8 Delta RPC Write-Through, Kiosk Hardening, Player Colors, and CLI/Web Parity |
 | [`t-zed-wave6-delta`](./tasks/t-zed-wave6-delta.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave5-configs | Implement clean-room Zed Delta provenance, web view, and website hub |
+| [`t-zed-wave7-live-parity`](./tasks/t-zed-wave7-live-parity.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave6-delta | Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and design/zed.md |
 | [`t-zed-wave9-ux-schemas-polish`](./tasks/t-zed-wave9-ux-schemas-polish.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave8-e2e-mobile-parity | GPUI Delta Inspector Controls, Zero-JS Web Filters, and Zed/Delta JSON Schemas |
 | [`t-v10-fuzz-miri-suite`](./tasks/t-v10-fuzz-miri-suite.md) | `todo` | `p1` | `e-v10-ga-graduation` | `v1.0.0` | t-cp0a-foundation, t-crate-srx-verify-index | Add fuzz harnesses for frame_codec, osc_parser, policy_eval, cas_ref and Miri checks |
 | [`t-crate-srx-mcp`](./tasks/t-crate-srx-mcp.md) | `blocked` | `p1` | `e-cp0c-selfhost` | `v0.2.0` | t-cp0b-sandbox-pty | Implement srx-mcp manager and transactional SKILL.md installer |

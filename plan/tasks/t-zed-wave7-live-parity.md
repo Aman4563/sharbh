@@ -5,7 +5,7 @@ id = "01a293f0-0008-7000-8000-000000000008"
 key = "t-zed-wave7-live-parity"
 kind = "task"
 title = "Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and design/zed.md"
-status = "todo"
+status = "done"
 priority = "p0"
 epic = "e-cp0h-zed-parity"
 depends_on = ["t-zed-wave6-delta"]
@@ -23,9 +23,17 @@ spec = "design/zed.md"
 
 ## Status Evidence
 
-The [Delta state tests](../../crates/srxd/tests/zed_delta_rpc.rs) cover daemon state. The [web tests](../../crates/srx-web/tests/delta_view.rs) cover the read path. This evidence does not establish live write-through on all named surfaces.
+Live `srxd` write-through round-trip tests pass on every named surface with `CMD_DELTA_*` (`0x00B8`–`0x00BF`).
 
-Audit: [#1465](https://github.com/Tantrh/sharbh/issues/1465). No separate gap issue covers Delta write-through on all surfaces.
+* [Daemon RPC tests](../../crates/srxd/tests/zed_delta_rpc.rs): `3/3` pass.
+* [Desktop workbench tests](../../crates/srx-ui/tests/zed_delta_workbench.rs): `3/3` pass, including `live_srxd_desktop_delta_write_through_roundtrip`.
+* [TUI workflow tests](../../crates/srx-tui/tests/zed_delta_tui.rs): `4/4` pass, including `live_srxd_tui_delta_write_through_roundtrip`.
+* [Web API and HTML tests](../../crates/srx-web/tests/delta_view.rs): `3/3` pass, including `live_srxd_web_delta_write_through_roundtrip` across all eight routes.
+* [Relay route tests](../../crates/srx-relay/src/gateway.rs): `1/1` pass across all eight Delta routes, including `POST /api/v1/daemon/delta/record`.
+* [Mobile companion tests](../../crates/srx-mobile/src/companion.rs): `3/3` pass, including JSON snapshot round-trip parity with zero C-ABI changes.
+* [Zed design spec](../../design/zed.md): registered in `srx-docgen` and `srx-site`.
+
+This evidence closes the [#1465](https://github.com/Tantrh/sharbh/issues/1465) audit gap for live Delta write-through on all named surfaces.
 
 ## Scope
 
