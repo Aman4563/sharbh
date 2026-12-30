@@ -1556,6 +1556,27 @@ fn family_bar() -> String {
     out
 }
 
+fn sanitize_single_line_badge(raw: &str) -> String {
+    srx_kit::sanitize_lane_b_display(raw)
+        .chars()
+        .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
+        .collect()
+}
+
+fn sanitize_active_proximity(proximity: &ProximitySurfaceView) -> Option<ProximitySurfaceView> {
+    if !proximity.is_active_posture_valid() {
+        return None;
+    }
+    let mut clean = proximity.clone();
+    clean.badge_label = sanitize_single_line_badge(&clean.badge_label);
+    clean.hostname_exposure_warning = sanitize_single_line_badge(&clean.hostname_exposure_warning);
+    clean.controller_power_disclosure =
+        sanitize_single_line_badge(&clean.controller_power_disclosure);
+    clean.oversize_fallback_hint = sanitize_single_line_badge(&clean.oversize_fallback_hint);
+    clean.pairing_sheet = None;
+    clean.validate().ok().map(|()| clean)
+}
+
 /// Renders fail-closed air-gap and proximity posture header badges (`ADR-0017`, `ADR-0018`).
 ///
 /// Suppresses `BLE:ACTIVE` whenever effective egress posture is `AirgapLocal`.
@@ -1572,30 +1593,32 @@ pub fn render_posture_badges_html(
             html_escape(srx_kit::AIRGAP_BADGE_LOCAL)
         );
     }
-    let primary_label = if airgap.badge_label.is_empty() {
+    let clean_airgap = sanitize_single_line_badge(&airgap.badge_label);
+    let primary_label = if clean_airgap.is_empty() {
         format!("{egress:?}")
     } else {
-        airgap.badge_label.clone()
+        clean_airgap
     };
     let mut out = format!(
         "<span class=\"badge badge-info\">{}</span>",
         html_escape(&primary_label)
     );
-    if proximity.radio_active && !proximity.badge_label.is_empty() {
-        let hostname_warning =
-            srx_kit::sanitize_lane_b_display(&proximity.hostname_exposure_warning);
+    if let Some(clean) = sanitize_active_proximity(proximity) {
         out.push_str(&format!(
             "<span class=\"badge badge-warn\" title=\"{}\">{}</span>",
-            html_escape(&hostname_warning),
-            html_escape(&proximity.badge_label),
+            html_escape(&clean.hostname_exposure_warning),
+            html_escape(&clean.badge_label),
         ));
-        if proximity.transport_mode.is_some()
-            && let Some(spool) = proximity.dtn_spool_summary()
+        if clean.transport_mode.is_some()
+            && let Some(spool) = clean.dtn_spool_summary()
         {
-            out.push_str(&format!(
-                "<span class=\"badge badge-info\">{}</span>",
-                html_escape(&spool)
-            ));
+            let clean_spool = sanitize_single_line_badge(&spool);
+            if !clean_spool.is_empty() {
+                out.push_str(&format!(
+                    "<span class=\"badge badge-info\">{}</span>",
+                    html_escape(&clean_spool)
+                ));
+            }
         }
     }
     out
@@ -2351,12 +2374,15 @@ pub fn render_proximity_disclosure_card_html(
 ) -> String {
     let airgap_local =
         egress == EgressTier::AirgapLocal || airgap.egress_tier == EgressTier::AirgapLocal;
-    if airgap_local || !proximity.radio_active {
+    if airgap_local {
         return String::new();
     }
-    let ttl_text = format!("TTL remaining: {}s", proximity.ttl_remaining_secs);
-    let spool_summary = if proximity.transport_mode.is_some() {
-        proximity.dtn_spool_summary()
+    let Some(clean) = sanitize_active_proximity(proximity) else {
+        return String::new();
+    };
+    let ttl_text = format!("TTL remaining: {}s", clean.ttl_remaining_secs);
+    let spool_summary = if clean.transport_mode.is_some() {
+        clean.dtn_spool_summary()
     } else {
         None
     };
@@ -2364,9 +2390,9 @@ pub fn render_proximity_disclosure_card_html(
         .as_deref()
         .map(|s| format!("<p class=\"muted\"><code>{}</code></p>", html_escape(s)))
         .unwrap_or_default();
-    let hostname = srx_kit::sanitize_lane_b_display(&proximity.hostname_exposure_warning);
-    let power = srx_kit::sanitize_lane_b_display(&proximity.controller_power_disclosure);
-    let fallback = srx_kit::sanitize_lane_b_display(&proximity.oversize_fallback_hint);
+    let hostname = clean.hostname_exposure_warning;
+    let power = clean.controller_power_disclosure;
+    let fallback = clean.oversize_fallback_hint;
     let mut segments = vec![srx_kit::StatusSegment::new(
         1,
         srx_kit::PROXIMITY_BADGE_ACTIVE,
@@ -9129,6 +9155,96 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
     }
 
     #[test]
+    fn posture_badges_and_proximity_card_fail_closed_on_invalid_posture_and_multiline_hazards() {
+        let mut airgap =
+            AirgapSurfaceView::from_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+        airgap.badge_label = "\x1b[31mLAN:\nMESH\r\t\u{202E}".to_owned();
+
+        let mut invalid_posture = ProximitySurfaceView::active(600, None);
+        invalid_posture.posture = srx_proto::ProximityPosture::Disabled;
+        assert!(
+            !render_posture_badges_html(EgressTier::LanVpnMesh, &airgap, &invalid_posture)
+                .contains("BLE:ACTIVE")
+        );
+        assert!(
+            render_proximity_disclosure_card_html(
+                EgressTier::LanVpnMesh,
+                &airgap,
+                &invalid_posture
+            )
+            .is_empty()
+        );
+
+        let mut zero_ttl = ProximitySurfaceView::active(600, None);
+        zero_ttl.ttl_remaining_secs = 0;
+        assert!(
+            !render_posture_badges_html(EgressTier::LanVpnMesh, &airgap, &zero_ttl)
+                .contains("BLE:ACTIVE")
+        );
+        assert!(
+            render_proximity_disclosure_card_html(EgressTier::LanVpnMesh, &airgap, &zero_ttl)
+                .is_empty()
+        );
+
+        let mut over_ttl = ProximitySurfaceView::active(600, None);
+        over_ttl.ttl_remaining_secs = 86_401;
+        assert!(
+            !render_posture_badges_html(EgressTier::LanVpnMesh, &airgap, &over_ttl)
+                .contains("BLE:ACTIVE")
+        );
+        assert!(
+            render_proximity_disclosure_card_html(EgressTier::LanVpnMesh, &airgap, &over_ttl)
+                .is_empty()
+        );
+
+        let mut bad_dtn = ProximitySurfaceView::active(600, None);
+        bad_dtn.transport_mode = Some("l2cap_coc".to_owned());
+        bad_dtn.spool_control = 2;
+        bad_dtn.spool_bulk = 2;
+        bad_dtn.spool_queued = 1;
+        assert!(
+            !render_posture_badges_html(EgressTier::LanVpnMesh, &airgap, &bad_dtn)
+                .contains("BLE:ACTIVE")
+        );
+        assert!(
+            render_proximity_disclosure_card_html(EgressTier::LanVpnMesh, &airgap, &bad_dtn)
+                .is_empty()
+        );
+
+        let mut multiline = ProximitySurfaceView::active(600, None);
+        multiline.badge_label = "\x1b[31mBLE:\nACTIVE\r\t\u{202E}".to_owned();
+        multiline.hostname_exposure_warning = "0x2A00\nwarn\r\t\u{202E}".to_owned();
+        multiline.controller_power_disclosure = "ctrl\npower\r\t".to_owned();
+        multiline.oversize_fallback_hint = "srx\nbundle\r\t".to_owned();
+        let header = render_posture_badges_html(EgressTier::LanVpnMesh, &airgap, &multiline);
+        assert!(header.contains(">LAN:MESH<"));
+        assert!(header.contains(">BLE:ACTIVE<"));
+        assert!(header.contains("title=\"0x2A00warn\""));
+        assert!(!header.contains(['\n', '\r', '\t']));
+
+        let card =
+            render_proximity_disclosure_card_html(EgressTier::LanVpnMesh, &airgap, &multiline);
+        assert!(card.contains("0x2A00warn"));
+        assert!(card.contains("ctrlpower"));
+        assert!(card.contains("srxbundle"));
+        assert!(!card.contains(['\r', '\t']));
+
+        let mut emptied_badge = ProximitySurfaceView::active(600, None);
+        emptied_badge.badge_label = "\x1b[31m\n\r\t\u{202E}".to_owned();
+        assert!(
+            !render_posture_badges_html(EgressTier::LanVpnMesh, &airgap, &emptied_badge)
+                .contains("badge-warn")
+        );
+
+        let mut emptied_disc = ProximitySurfaceView::active(600, None);
+        emptied_disc.controller_power_disclosure = "\x1b[31m\n\r\t\u{202E}".to_owned();
+        assert!(
+            render_proximity_disclosure_card_html(EgressTier::LanVpnMesh, &airgap, &emptied_disc)
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn optical_frontier_card_renders_strict_csp_html_and_fails_closed() {
         let verified = OpticalFrontierSurfaceView {
             workspace_id: "ws-airgap-25".to_owned(),
@@ -10925,11 +11041,7 @@ mod issue_1291_ui_tests {
     fn proximity_and_optical_cards_render_prangri_status_widgets() {
         let airgap =
             AirgapSurfaceView::from_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
-        let proximity = ProximitySurfaceView {
-            radio_active: true,
-            ttl_remaining_secs: 120,
-            ..ProximitySurfaceView::disabled()
-        };
+        let proximity = ProximitySurfaceView::active(120, None);
         let prox_html =
             render_proximity_disclosure_card_html(EgressTier::LanVpnMesh, &airgap, &proximity);
         assert!(prox_html.contains("data-widget-id=\"proximity-status\""));
