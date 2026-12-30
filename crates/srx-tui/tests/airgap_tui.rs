@@ -642,3 +642,42 @@ fn tui_sanitizes_proximity_badges_and_fails_closed_on_invalid_posture() {
     }
     assert!(!header.contains("[BLE:ACTIVE]"), "header was:\n{header}");
 }
+
+#[test]
+fn tui_normalizes_inactive_proximity_and_single_line_sanitizes_disclosures() {
+    let mut app = TuiApp::new();
+    app.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+
+    let mut spoofed = ProximitySurfaceView::disabled();
+    spoofed.posture = srx_proto::ProximityPosture::PairedTeamDtn;
+    spoofed.ttl_remaining_secs = 600;
+    spoofed.badge_label = "BLE:SPOOF".to_owned();
+    spoofed.pairing_sheet = Some(srx_kit::ProximityPairingSheetView {
+        peer_short_fingerprint: "ABCD-1234".to_owned(),
+        session_ttl_secs: 600,
+        foreground_manual_only: true,
+    });
+    app.set_proximity_view(spoofed);
+    assert_eq!(app.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut multiline = ProximitySurfaceView::active(600, None);
+    multiline.badge_label = "\x1b[31mBLE:\nACTIVE\r\t\u{202E}".to_owned();
+    multiline.hostname_exposure_warning = "0x2A00\nwarn\r\t\u{202E}".to_owned();
+    multiline.controller_power_disclosure = "ctrl\npower\r\t".to_owned();
+    multiline.oversize_fallback_hint = "srx\nbundle\r\t".to_owned();
+    app.set_proximity_view(multiline);
+    assert_eq!(app.proximity_view.badge_label, "BLE:ACTIVE");
+    assert_eq!(app.proximity_view.hostname_exposure_warning, "0x2A00warn");
+    assert_eq!(app.proximity_view.controller_power_disclosure, "ctrlpower");
+    assert_eq!(app.proximity_view.oversize_fallback_hint, "srxbundle");
+
+    let mut emptied_badge = ProximitySurfaceView::active(600, None);
+    emptied_badge.badge_label = "\x1b[31m\n\r\t\u{202E}".to_owned();
+    app.set_proximity_view(emptied_badge);
+    assert_eq!(app.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut emptied_disclosure = ProximitySurfaceView::active(600, None);
+    emptied_disclosure.hostname_exposure_warning = "\x1b[31m\n\r\t".to_owned();
+    app.set_proximity_view(emptied_disclosure);
+    assert_eq!(app.proximity_view, ProximitySurfaceView::disabled());
+}

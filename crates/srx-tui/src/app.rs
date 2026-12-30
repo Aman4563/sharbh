@@ -1719,29 +1719,29 @@ impl TuiApp {
 
     /// Updates the displayed proximity view while enforcing `AirgapLocal` precedence.
     pub fn set_proximity_view(&mut self, mut view: srx_kit::ProximitySurfaceView) {
-        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal || !view.radio_active
+        {
             self.proximity_view = srx_kit::ProximitySurfaceView::for_airgap_override();
+            return;
+        }
+        view.badge_label = Self::sanitize_single_line_badge(&view.badge_label);
+        view.hostname_exposure_warning =
+            Self::sanitize_single_line_badge(&view.hostname_exposure_warning);
+        view.controller_power_disclosure =
+            Self::sanitize_single_line_badge(&view.controller_power_disclosure);
+        view.oversize_fallback_hint =
+            Self::sanitize_single_line_badge(&view.oversize_fallback_hint);
+        if view
+            .pairing_sheet
+            .as_ref()
+            .is_some_and(|s| s.validate().is_err())
+        {
+            view.pairing_sheet = None;
+        }
+        if view.validate().is_err() {
+            self.proximity_view = srx_kit::ProximitySurfaceView::disabled();
         } else {
-            view.badge_label = Self::sanitize_single_line_badge(&view.badge_label);
-            view.hostname_exposure_warning =
-                srx_kit::sanitize_lane_b_display(&view.hostname_exposure_warning);
-            view.controller_power_disclosure =
-                srx_kit::sanitize_lane_b_display(&view.controller_power_disclosure);
-            view.oversize_fallback_hint =
-                srx_kit::sanitize_lane_b_display(&view.oversize_fallback_hint);
-            if !view.radio_active
-                || view
-                    .pairing_sheet
-                    .as_ref()
-                    .is_some_and(|s| s.validate().is_err())
-            {
-                view.pairing_sheet = None;
-            }
-            if view.validate().is_err() {
-                self.proximity_view = srx_kit::ProximitySurfaceView::disabled();
-            } else {
-                self.proximity_view = view;
-            }
+            self.proximity_view = view;
         }
     }
 
