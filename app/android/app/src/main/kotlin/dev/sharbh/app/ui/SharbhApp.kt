@@ -65,7 +65,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -164,6 +168,10 @@ import dev.sharbh.app.ffi.getAppearance
 import dev.sharbh.app.ffi.listThemes
 import dev.sharbh.app.ffi.setAppearance
 import dev.sharbh.app.ffi.setSurface
+import dev.sharbh.app.theme.SRX_MOBILE_ANDROID_MIN_TOUCH_TARGET_DP
+import dev.sharbh.app.theme.SRX_MOBILE_LEFT_EDGE_OS_EXCLUSION_DP
+import dev.sharbh.app.theme.SrxChromePosture
+import dev.sharbh.app.theme.SrxMobileChromeScrollState
 import dev.sharbh.app.theme.SrxMorphEffectIntent
 import dev.sharbh.app.theme.SrxMorphPolicy
 import dev.sharbh.app.theme.SrxMorphProfile
@@ -262,6 +270,20 @@ fun SharbhApp(
         mode = morphMode,
         telemetry = morphTelemetry.copy(tvKiosk = client.tvKiosk),
     )
+    var chromeScroll by remember { mutableStateOf(SrxMobileChromeScrollState()) }
+    LaunchedEffect(approvals.size) {
+        chromeScroll = chromeScroll.withZone0Active(approvals.isNotEmpty())
+    }
+    val chromeNestedScroll = remember(approvals.size, chromeScroll.posture) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -4f || available.y > 4f) {
+                    chromeScroll = chromeScroll.withScrollDelta(-available.y)
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     var themeId by remember {
         mutableStateOf(appearance?.let { SrxThemeId.fromSlug(it.themeSlug) } ?: SrxThemeId.SHARBH_DARK)
@@ -321,6 +343,7 @@ fun SharbhApp(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = SRX_MOBILE_ANDROID_MIN_TOUCH_TARGET_DP.dp)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                 .clickable { selectedTab = 1 },
                         ) {
@@ -338,7 +361,7 @@ fun SharbhApp(
                         }
                     }
                     val bannerText = statusBanner ?: localBanner
-                    if (!bannerText.isNullOrEmpty()) {
+                    if (!bannerText.isNullOrEmpty() && (!chromeScroll.barsCollapsed || approvals.isNotEmpty())) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -424,8 +447,11 @@ fun SharbhApp(
                     content(Modifier.weight(1f).fillMaxSize())
                 }
             } else {
+                // Reserve >= 24 dp left-edge OS back-swipe exclusion when drawer is closed.
+                val _leftEdgeExclusionDp = SRX_MOBILE_LEFT_EDGE_OS_EXCLUSION_DP
                 ModalNavigationDrawer(
                     drawerState = drawerState,
+                    gesturesEnabled = drawerState.isOpen,
                     drawerContent = {
                         ModalDrawerSheet {
                             Column(
@@ -449,25 +475,44 @@ fun SharbhApp(
                                         },
                                     ) { Text(label) }
                                 }
+                                if (!client.tvKiosk) {
+                                    HorizontalDivider()
+                                    Text("Chrome Posture", style = MaterialTheme.typography.labelLarge)
+                                    SrxChromePosture.entries.forEach { posture ->
+                                        TextButton(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = SRX_MOBILE_ANDROID_MIN_TOUCH_TARGET_DP.dp),
+                                            onClick = {
+                                                chromeScroll = chromeScroll.withPosture(posture)
+                                            },
+                                        ) {
+                                            val suffix = if (chromeScroll.posture == posture) " (Active)" else ""
+                                            Text("${posture.label}$suffix")
+                                        }
+                                    }
+                                }
                             }
                         }
                     },
                 ) {
                     Scaffold(
                         bottomBar = {
-                            NavigationBar {
-                                labels.forEachIndexed { idx, label ->
-                                    NavigationBarItem(
-                                        selected = selectedTab == idx,
-                                        onClick = { selectedTab = idx },
-                                        icon = { Text(label.take(1)) },
-                                        label = { Text(label) },
-                                    )
+                            if (!chromeScroll.barsCollapsed || approvals.isNotEmpty()) {
+                                NavigationBar {
+                                    labels.forEachIndexed { idx, label ->
+                                        NavigationBarItem(
+                                            selected = selectedTab == idx,
+                                            onClick = { selectedTab = idx },
+                                            icon = { Text(label.take(1)) },
+                                            label = { Text(label) },
+                                        )
+                                    }
                                 }
                             }
                         },
                     ) { padding ->
-                        content(Modifier.padding(padding).fillMaxSize())
+                        content(Modifier.padding(padding).fillMaxSize().nestedScroll(chromeNestedScroll))
                     }
                 }
             }
@@ -846,6 +891,7 @@ private fun WallboardCard(
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(morphIntent.cardCornerRadiusDp.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontSize = 28.sp)

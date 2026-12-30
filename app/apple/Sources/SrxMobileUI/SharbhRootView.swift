@@ -185,10 +185,15 @@ public struct SharbhRootView: View {
                     } else {
                         VStack(spacing: 0) {
                             zoneZeroApprovalBeacon
-                            statusBannerView
+                            if !store.isChromeCollapsed {
+                                statusBannerView
+                            }
                             TabView(selection: $selectedTab) {
                                 ForEach(SharbhTab.allCases) { tab in
                                     tabContent(tab)
+                                        #if os(iOS)
+                                        .toolbar(store.isChromeCollapsed ? .hidden : .visible, for: .tabBar)
+                                        #endif
                                         .tabItem {
                                             Label(tab.title, systemImage: tab.systemImage)
                                         }
@@ -196,6 +201,15 @@ public struct SharbhRootView: View {
                                 }
                             }
                         }
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 12)
+                                .onChanged { value in
+                                    store.handleChromeRevealDrag(
+                                        startXPt: value.startLocation.x,
+                                        deltaY: -value.translation.height
+                                    )
+                                }
+                        )
                     }
                 }
             }
@@ -263,6 +277,9 @@ public struct SharbhRootView: View {
         .onChange(of: reduceMotion) { _, next in
             store.updateMorphTelemetry(reduceMotion: next)
         }
+        .onChange(of: store.approvals.count) { _, count in
+            store.chromeScroll.setZone0Active(count > 0)
+        }
         .task {
             store.updateMorphTelemetry(reduceMotion: reduceMotion)
             await store.refresh()
@@ -292,6 +309,27 @@ public struct SharbhRootView: View {
                         Label(tab.title, systemImage: tab.systemImage)
                     }
                     .frame(minHeight: CGFloat(store.appearance.touchTargetIosPt), alignment: .leading)
+                }
+            }
+            if !store.client.tvKiosk {
+                Section("Chrome Posture") {
+                    ForEach(SrxChromePosture.allCases) { posture in
+                        Button {
+                            store.setChromePosture(posture)
+                        } label: {
+                            HStack {
+                                Text(posture.displayName)
+                                Spacer()
+                                if store.chromeScroll.posture == posture {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        .frame(
+                            minHeight: CGFloat(max(Int(store.appearance.touchTargetIosPt), srxMobileIosMinTouchTargetPt)),
+                            alignment: .leading
+                        )
+                    }
                 }
             }
             Section("Sessions (\(store.chatSessions.count))") {
@@ -338,7 +376,11 @@ public struct SharbhRootView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: CGFloat(max(Int(store.appearance.touchTargetIosPt), srxMobileIosMinTouchTargetPt)),
+                    alignment: .leading
+                )
                 .background(Color(srxRgba: palette.capsuleTaintedBgRgba))
                 .foregroundStyle(Color(srxRgba: palette.capsuleTaintedFgRgba))
                 .overlay(

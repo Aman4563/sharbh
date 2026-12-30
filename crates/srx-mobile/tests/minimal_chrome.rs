@@ -71,3 +71,65 @@ fn left_edge_exclusion_touch_floors_and_frozen_c_abi_symbols() {
         );
     }
 }
+
+#[test]
+fn native_apple_and_android_wire_canvas_scroll_collapse_and_24pt_edge_exclusion() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let swift_policy =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/ChromePolicy.swift"))
+            .unwrap_or_else(|e| panic!("read ChromePolicy.swift: {e}"));
+    let swift_store =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
+    let swift_ui =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/SharbhRootView.swift"))
+            .unwrap_or_else(|e| panic!("read SharbhRootView.swift: {e}"));
+
+    for tok in [
+        "srxMobileLeftEdgeOsExclusionPt: Int = 24",
+        "srxMobileIosMinTouchTargetPt: Int = 44",
+        "enum SrxChromePosture",
+        "struct SrxMobileChromeScrollState",
+        "acceptsRevealDrag",
+        "repoOverrideRejected",
+        "zone0Active",
+    ] {
+        assert!(
+            swift_policy.contains(tok),
+            "ChromePolicy.swift missing {tok}"
+        );
+    }
+    assert!(swift_store.contains("chromeScroll"));
+    assert!(swift_store.contains("handleChromeRevealDrag"));
+    assert!(swift_ui.contains("store.isChromeCollapsed"));
+    assert!(swift_ui.contains("srxMobileIosMinTouchTargetPt"));
+    assert!(swift_ui.contains("Section(\"Chrome Posture\")"));
+
+    let kt_policy = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/theme/ChromePolicy.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read ChromePolicy.kt: {e}"));
+    let kt_ui = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+
+    for tok in [
+        "SRX_MOBILE_LEFT_EDGE_OS_EXCLUSION_DP: Int = 24",
+        "SRX_MOBILE_ANDROID_MIN_TOUCH_TARGET_DP: Int = 48",
+        "enum class SrxChromePosture",
+        "data class SrxMobileChromeScrollState",
+        "acceptsRevealDrag",
+        "repoOverrideRejected",
+        "zone0Active",
+    ] {
+        assert!(kt_policy.contains(tok), "ChromePolicy.kt missing {tok}");
+    }
+    assert!(kt_ui.contains("chromeNestedScroll"));
+    assert!(kt_ui.contains("gesturesEnabled = drawerState.isOpen"));
+    assert!(kt_ui.contains("SRX_MOBILE_ANDROID_MIN_TOUCH_TARGET_DP"));
+    assert!(kt_ui.contains("SRX_MOBILE_LEFT_EDGE_OS_EXCLUSION_DP"));
+    assert!(kt_ui.contains("Chrome Posture"));
+    assert!(!kt_ui.contains("Thread {"));
+    assert!(!kt_ui.contains(" Thread("));
+}

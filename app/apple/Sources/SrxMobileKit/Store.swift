@@ -107,6 +107,11 @@ public final class SharbhStore: ObservableObject {
     @Published public var roamDocPreview: RoamDocsRespDto?
     @Published public var roamDocTitle: String?
     @Published public var roamDocOutline: Bool = false
+    @Published public var chromeScroll: SrxMobileChromeScrollState = SrxMobileChromeScrollState()
+
+    public var isChromeCollapsed: Bool {
+        chromeScroll.barsCollapsed && approvals.isEmpty && !client.tvKiosk
+    }
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -1981,6 +1986,22 @@ public final class SharbhStore: ObservableObject {
         } catch {
             lastErrorMessage = error.localizedDescription
         }
+    }
+
+    @discardableResult
+    public func setChromePosture(_ posture: SrxChromePosture, fromRepoConfig: Bool = false) -> Bool {
+        guard !client.tvKiosk else { return false }
+        return chromeScroll.setPosture(posture, fromRepoConfig: fromRepoConfig)
+    }
+
+    public func handleChromeScrollDelta(_ dy: Double) {
+        chromeScroll.setZone0Active(!approvals.isEmpty)
+        chromeScroll.onScrollDelta(dy)
+    }
+
+    public func handleChromeRevealDrag(startXPt: Double, deltaY: Double) {
+        guard SrxMobileChromeScrollState.acceptsRevealDrag(startXPt: startXPt) else { return }
+        handleChromeScrollDelta(deltaY)
     }
 
     public func setRoamRole(placeId: String, principalId: String, role: Int = 2) async {

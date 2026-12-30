@@ -1,5 +1,10 @@
 package dev.sharbh.app
 
+import dev.sharbh.app.theme.SRX_MOBILE_ANDROID_MIN_TOUCH_TARGET_DP
+import dev.sharbh.app.theme.SRX_MOBILE_IOS_MIN_TOUCH_TARGET_PT
+import dev.sharbh.app.theme.SRX_MOBILE_LEFT_EDGE_OS_EXCLUSION_DP
+import dev.sharbh.app.theme.SrxChromePosture
+import dev.sharbh.app.theme.SrxMobileChromeScrollState
 import dev.sharbh.app.theme.SrxMorphPolicy
 import dev.sharbh.app.theme.SrxMorphProfile
 import dev.sharbh.app.theme.SrxMorphSliderMode
@@ -176,5 +181,46 @@ class MorphPolicyTest {
             assertEquals(elevationDp, intent.cardElevationDp)
             assertTrue(intent.zone0OpaqueLocked)
         }
+    }
+
+    @Test
+    fun chromePostureAndScrollCollapseRespectLeftEdgeExclusionAndZone0() {
+        assertEquals(24, SRX_MOBILE_LEFT_EDGE_OS_EXCLUSION_DP)
+        assertEquals(44, SRX_MOBILE_IOS_MIN_TOUCH_TARGET_PT)
+        assertEquals(48, SRX_MOBILE_ANDROID_MIN_TOUCH_TARGET_DP)
+        assertFalse(SrxMobileChromeScrollState.acceptsRevealDrag(0f))
+        assertFalse(SrxMobileChromeScrollState.acceptsRevealDrag(23.5f))
+        assertTrue(SrxMobileChromeScrollState.acceptsRevealDrag(24f))
+
+        assertEquals(SrxChromePosture.Quiet, SrxChromePosture.parse("QUIET"))
+        assertNull(SrxChromePosture.parse("pinned\u202E"))
+        assertNull(SrxChromePosture.parse("canvas\u0007"))
+        assertNull(SrxChromePosture.parse("bogus"))
+
+        var state = SrxMobileChromeScrollState()
+        assertEquals(SrxChromePosture.Canvas, state.posture)
+        assertTrue(state.barsCollapsed)
+
+        // INV-SURF-02: repo-level override rejected fail-closed.
+        state = state.withPosture(SrxChromePosture.Pinned, fromRepoConfig = true)
+        assertTrue(state.repoOverrideRejected)
+        assertEquals(SrxChromePosture.Canvas, state.posture)
+
+        // Pull up reveals, scroll down collapses.
+        state = state.withScrollDelta(-24f)
+        assertFalse(state.barsCollapsed)
+        state = state.withScrollDelta(32f)
+        assertTrue(state.barsCollapsed)
+
+        // VER-SURF-27: active Zone-0 SafetyCapsule blocks collapse unconditionally.
+        state = state.withZone0Active(true).withScrollDelta(120f)
+        assertFalse(state.barsCollapsed)
+
+        state = state.withZone0Active(false).withScrollDelta(16f)
+        assertTrue(state.barsCollapsed)
+
+        state = state.withPosture(SrxChromePosture.Pinned).withScrollDelta(80f)
+        assertFalse(state.repoOverrideRejected)
+        assertFalse(state.barsCollapsed)
     }
 }

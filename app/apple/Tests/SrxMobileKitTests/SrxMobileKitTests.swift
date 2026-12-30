@@ -1807,4 +1807,43 @@ final class SrxMobileKitTests: XCTestCase {
             XCTAssertThrowsError(try GatewayClient.validateSelfHostedDeltaRelay(bad), "Expected rejection for \(bad)")
         }
     }
+
+    func testMobileChromeScrollCollapseLeftEdgeExclusionAndZone0Lock() {
+        XCTAssertEqual(srxMobileLeftEdgeOsExclusionPt, 24)
+        XCTAssertEqual(srxMobileIosMinTouchTargetPt, 44)
+        XCTAssertEqual(srxMobileAndroidMinTouchTargetDp, 48)
+        XCTAssertFalse(SrxMobileChromeScrollState.acceptsRevealDrag(startXPt: 0))
+        XCTAssertFalse(SrxMobileChromeScrollState.acceptsRevealDrag(startXPt: 23.5))
+        XCTAssertTrue(SrxMobileChromeScrollState.acceptsRevealDrag(startXPt: 24))
+
+        XCTAssertEqual(SrxChromePosture.parse("QUIET"), .quiet)
+        XCTAssertNil(SrxChromePosture.parse("pinned\u{202E}"))
+        XCTAssertNil(SrxChromePosture.parse("canvas\u{0007}"))
+        XCTAssertNil(SrxChromePosture.parse("bogus"))
+
+        var state = SrxMobileChromeScrollState()
+        XCTAssertEqual(state.posture, .canvas)
+        XCTAssertTrue(state.barsCollapsed)
+
+        // INV-SURF-02: repo-level override rejected fail-closed.
+        XCTAssertFalse(state.setPosture(.pinned, fromRepoConfig: true))
+        XCTAssertTrue(state.repoOverrideRejected)
+        XCTAssertEqual(state.posture, .canvas)
+
+        // Pull up reveals, scroll down collapses.
+        XCTAssertFalse(state.onScrollDelta(-24))
+        XCTAssertTrue(state.onScrollDelta(32))
+
+        // VER-SURF-27: active Zone-0 SafetyCapsule prevents collapse unconditionally.
+        state.setZone0Active(true)
+        XCTAssertFalse(state.barsCollapsed)
+        XCTAssertFalse(state.onScrollDelta(120))
+
+        state.setZone0Active(false)
+        XCTAssertTrue(state.onScrollDelta(16))
+
+        XCTAssertTrue(state.setPosture(.pinned))
+        XCTAssertFalse(state.repoOverrideRejected)
+        XCTAssertFalse(state.onScrollDelta(80))
+    }
 }
