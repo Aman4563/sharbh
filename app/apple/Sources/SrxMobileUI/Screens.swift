@@ -120,30 +120,26 @@ struct BoardScreen: View {
                             if !store.client.tvKiosk && run.status == "active" {
                                 Button("Stop") {
                                     Task {
-                                        _ = try? await store.client.updateRun(runId: run.id, status: "stopped")
-                                        await store.refresh()
+                                        await store.updateOrcaRun(runId: run.id, status: "stopped")
                                     }
                                 }
                                 .buttonStyle(.bordered)
                                 Button("Complete") {
                                     Task {
-                                        _ = try? await store.client.updateRun(runId: run.id, status: "completed")
-                                        await store.refresh()
+                                        await store.updateOrcaRun(runId: run.id, status: "completed")
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
                             } else if !store.client.tvKiosk && run.status == "stopped" {
                                 Button("Resume") {
                                     Task {
-                                        _ = try? await store.client.updateRun(runId: run.id, status: "active")
-                                        await store.refresh()
+                                        await store.updateOrcaRun(runId: run.id, status: "active")
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
                                 Button("Complete") {
                                     Task {
-                                        _ = try? await store.client.updateRun(runId: run.id, status: "completed")
-                                        await store.refresh()
+                                        await store.updateOrcaRun(runId: run.id, status: "completed")
                                     }
                                 }
                                 .buttonStyle(.bordered)
@@ -154,12 +150,11 @@ struct BoardScreen: View {
                         HStack {
                             TextField("New run name", text: $newRunName)
                             Button("Create") {
-                                let name = newRunName.trimmingCharacters(in: .whitespaces)
+                                let name = newRunName.trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !name.isEmpty else { return }
                                 Task {
-                                    _ = try? await store.client.createRun(name: name)
+                                    await store.createOrcaRun(name: name)
                                     newRunName = ""
-                                    await store.refresh()
                                 }
                             }
                             .buttonStyle(.borderedProminent)

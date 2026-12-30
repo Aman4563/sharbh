@@ -2177,6 +2177,13 @@ async fn handle_client(
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
     }
 
+    if req.method == "POST"
+        && let Err(msg) = validate_orca_post_body(&req.path, &req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
     let (cmd, payload) = match route_rest(&req) {
         Some(pair) => pair,
         None => {
@@ -2291,6 +2298,64 @@ fn validate_roam_invite_redeem_body(body: &[u8]) -> Result<(), &'static str> {
         return Err("principal_id must be non-empty");
     }
     Ok(())
+}
+
+fn validate_orca_post_body(path: &str, body: &[u8]) -> Result<(), &'static str> {
+    match path {
+        "/api/v1/runs/update" => {
+            let parsed: srx_proto::RunUpdateReq =
+                serde_json::from_slice(body).map_err(|_| "invalid run update payload")?;
+            if parsed.run_id.trim().is_empty() {
+                return Err("run_id must be non-empty");
+            }
+            if !matches!(parsed.status.trim(), "active" | "stopped" | "completed") {
+                return Err("run status must be active, stopped, or completed");
+            }
+            Ok(())
+        }
+        "/api/v1/tasks/update" => {
+            let parsed: srx_proto::TaskUpdateReq =
+                serde_json::from_slice(body).map_err(|_| "invalid task update payload")?;
+            if parsed.task_id.trim().is_empty() {
+                return Err("task_id must be non-empty");
+            }
+            if parsed.status == srx_proto::OrchTaskStatus::Dispatched {
+                return Err("task status cannot be set to dispatched directly");
+            }
+            Ok(())
+        }
+        "/api/v1/workers/done" => {
+            let parsed: srx_proto::WorkerDoneReq =
+                serde_json::from_slice(body).map_err(|_| "invalid worker done payload")?;
+            if parsed.task_id.trim().is_empty() {
+                return Err("task_id must be non-empty");
+            }
+            if parsed.dispatch_id.trim().is_empty() {
+                return Err("dispatch_id must be non-empty");
+            }
+            if !matches!(
+                parsed.outcome,
+                srx_proto::OrchTaskStatus::Completed
+                    | srx_proto::OrchTaskStatus::Failed
+                    | srx_proto::OrchTaskStatus::Blocked
+            ) {
+                return Err("worker outcome must be completed, failed, or blocked");
+            }
+            Ok(())
+        }
+        "/api/v1/inbox/check" => {
+            let parsed: srx_proto::MailboxCheckReq =
+                serde_json::from_slice(body).map_err(|_| "invalid mailbox check payload")?;
+            if parsed.run_id.trim().is_empty() {
+                return Err("run_id must be non-empty");
+            }
+            if parsed.recipient.trim().is_empty() {
+                return Err("recipient must be non-empty");
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 fn is_kiosk_forbidden_get(path: &str) -> bool {
@@ -6781,6 +6846,67 @@ mod opencode_tests {
             "/api/v1/inbox/check",
             br#"{"run_id":"r1","recipient":"@all","mark_read":false}"#.to_vec(),
         )));
+    }
+
+    #[test]
+    fn orca_post_body_validation_rejects_invalid_run_task_worker_and_inbox_payloads() {
+        for status in ["active", "stopped", "completed"] {
+            let body = format!(r#"{{"run_id":"r1","status":"{status}"}}"#);
+            assert!(validate_orca_post_body("/api/v1/runs/update", body.as_bytes()).is_ok());
+        }
+        for bad in [
+            r#"{"run_id":"   ","status":"active"}"#,
+            r#"{"run_id":"r1","status":"bogus"}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/runs/update", bad.as_bytes()).is_err());
+        }
+
+        for status in ["pending", "ready", "completed", "failed", "blocked"] {
+            let body = format!(r#"{{"task_id":"t1","status":"{status}","note":null}}"#);
+            assert!(validate_orca_post_body("/api/v1/tasks/update", body.as_bytes()).is_ok());
+        }
+        for bad in [
+            r#"{"task_id":"","status":"completed","note":null}"#,
+            r#"{"task_id":"t1","status":"dispatched","note":null}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/tasks/update", bad.as_bytes()).is_err());
+        }
+
+        for outcome in ["completed", "failed", "blocked"] {
+            let body = format!(
+                r#"{{"task_id":"t1","dispatch_id":"d1","outcome":"{outcome}","summary":"ok"}}"#
+            );
+            assert!(validate_orca_post_body("/api/v1/workers/done", body.as_bytes()).is_ok());
+        }
+        for bad in [
+            r#"{"task_id":"   ","dispatch_id":"d1","outcome":"completed","summary":""}"#,
+            r#"{"task_id":"t1","dispatch_id":"","outcome":"completed","summary":""}"#,
+            r#"{"task_id":"t1","dispatch_id":"d1","outcome":"pending","summary":""}"#,
+            r#"{"task_id":"t1","dispatch_id":"d1","outcome":"ready","summary":""}"#,
+            r#"{"task_id":"t1","dispatch_id":"d1","outcome":"dispatched","summary":""}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/workers/done", bad.as_bytes()).is_err());
+        }
+
+        assert!(
+            validate_orca_post_body(
+                "/api/v1/inbox/check",
+                br#"{"run_id":"r1","recipient":"@all","mark_read":false}"#,
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#"{"run_id":"  ","recipient":"@all","mark_read":false}"#,
+            r#"{"run_id":"r1","recipient":"   ","mark_read":false}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/inbox/check", bad.as_bytes()).is_err());
+        }
+
+        assert!(validate_orca_post_body("/api/v1/status", b"").is_ok());
     }
 
     #[test]

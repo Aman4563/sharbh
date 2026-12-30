@@ -6518,6 +6518,8 @@ fn orca_migration_page_builds_cleanly_for_website() {
     assert!(html.contains("active-run, DAG <code>pending</code>, and open-gate"));
     assert!(html.contains("worktree remove"));
     assert!(html.contains("bounded mailbox address, gate option, and task dependency caps"));
+    assert!(html.contains("fail-fast <code>400</code> validation across <code>srx-web</code> and <code>srx-relay</code>"));
+    assert!(html.contains("constrained worker outcome chips and Run ID sync"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(
             std::path::Path::new("migrate/orca/index.html"),

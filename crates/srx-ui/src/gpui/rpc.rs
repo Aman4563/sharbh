@@ -192,6 +192,19 @@ impl SharbhDesktopView {
         status: srx_proto::OrchTaskStatus,
         note: Option<String>,
     ) -> Result<TaskRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if task_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "task_id must be non-empty".to_owned(),
+            ));
+        }
+        if status == srx_proto::OrchTaskStatus::Dispatched {
+            return Err(SurfaceError::Platform(
+                "task_update cannot set dispatched directly; use start_orca_worker".to_owned(),
+            ));
+        }
         let result = self
             .shell
             .dispatch_live_action(DesktopLiveAction::UpdateTask(srx_proto::TaskUpdateReq {
@@ -283,6 +296,27 @@ impl SharbhDesktopView {
         outcome: OrchTaskStatus,
         summary: String,
     ) -> Result<DispatchRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if task_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "task_id must be non-empty".to_owned(),
+            ));
+        }
+        if dispatch_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "dispatch_id must be non-empty".to_owned(),
+            ));
+        }
+        if !matches!(
+            outcome,
+            OrchTaskStatus::Completed | OrchTaskStatus::Failed | OrchTaskStatus::Blocked
+        ) {
+            return Err(SurfaceError::Platform(
+                "worker outcome must be completed, failed, or blocked".to_owned(),
+            ));
+        }
         let result = self
             .shell
             .dispatch_live_action(DesktopLiveAction::FinishWorker(WorkerDoneReq {

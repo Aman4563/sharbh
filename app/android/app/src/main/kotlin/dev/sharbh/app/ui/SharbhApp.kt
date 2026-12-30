@@ -2067,6 +2067,7 @@ private fun RoadmapScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ApprovalsScreen(
     modifier: Modifier,
@@ -2321,6 +2322,11 @@ private fun ApprovalsScreen(
             var readerRecipient by remember { mutableStateOf("@all") }
             var readerPreview by remember { mutableStateOf("") }
             var readerStatus by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(runs) {
+                if (readerRunId.isBlank()) {
+                    runs.firstOrNull()?.id?.let { readerRunId = it }
+                }
+            }
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2330,9 +2336,18 @@ private fun ApprovalsScreen(
                     OutlinedButton(
                         onClick = {
                             val effectiveRun = readerRunId.trim().ifEmpty { runs.firstOrNull()?.id.orEmpty() }
+                            val recipient = readerRecipient.trim()
+                            if (effectiveRun.isEmpty()) {
+                                readerStatus = "Run ID is required"
+                                return@OutlinedButton
+                            }
+                            if (recipient.isEmpty()) {
+                                readerStatus = "Recipient is required"
+                                return@OutlinedButton
+                            }
                             coroutineScope.launch(Dispatchers.IO) {
                                 val res = runCatching {
-                                    client.checkInbox(effectiveRun, readerRecipient.trim(), markRead = false)
+                                    client.checkInbox(effectiveRun, recipient, markRead = false)
                                 }
                                 mainHandler.post {
                                     res
@@ -2375,6 +2390,11 @@ private fun ApprovalsScreen(
                 var orcaSummary by remember { mutableStateOf("") }
                 var orcaStatus by remember { mutableStateOf<String?>(null) }
                 var orcaInboxPreview by remember { mutableStateOf("") }
+                LaunchedEffect(runs) {
+                    if (orcaRunId.isBlank()) {
+                        runs.firstOrNull()?.id?.let { orcaRunId = it }
+                    }
+                }
 
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2382,9 +2402,14 @@ private fun ApprovalsScreen(
                         OutlinedTextField(value = orcaCowSlug, onValueChange = { orcaCowSlug = it }, label = { Text("CoW Worktree Slug") }, modifier = Modifier.fillMaxWidth())
                         OutlinedButton(
                             onClick = {
+                                val slug = orcaCowSlug.trim()
+                                if (slug.isEmpty()) {
+                                    orcaStatus = "Worktree slug is required"
+                                    return@OutlinedButton
+                                }
                                 coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
-                                        client.createWorktree(orcaCowSlug.trim(), cowSeed = true)
+                                        client.createWorktree(slug, cowSeed = true)
                                     }
                                     mainHandler.post {
                                         res
@@ -2401,9 +2426,19 @@ private fun ApprovalsScreen(
                         OutlinedTextField(value = orcaTaskTitle, onValueChange = { orcaTaskTitle = it }, label = { Text("Task title") }, modifier = Modifier.fillMaxWidth())
                         OutlinedButton(
                             onClick = {
+                                val runId = orcaRunId.trim()
+                                val title = orcaTaskTitle.trim()
+                                if (runId.isEmpty()) {
+                                    orcaStatus = "Run ID is required"
+                                    return@OutlinedButton
+                                }
+                                if (title.isEmpty()) {
+                                    orcaStatus = "Task title is required"
+                                    return@OutlinedButton
+                                }
                                 coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
-                                        client.createTask(orcaRunId.trim(), orcaTaskTitle.trim())
+                                        client.createTask(runId, title)
                                     }
                                     mainHandler.post {
                                         res
@@ -2421,9 +2456,19 @@ private fun ApprovalsScreen(
                         OutlinedTextField(value = orcaGateQuestion, onValueChange = { orcaGateQuestion = it }, label = { Text("Decision gate question") }, modifier = Modifier.fillMaxWidth())
                         OutlinedButton(
                             onClick = {
+                                val runId = orcaRunId.trim()
+                                val question = orcaGateQuestion.trim()
+                                if (runId.isEmpty()) {
+                                    orcaStatus = "Run ID is required"
+                                    return@OutlinedButton
+                                }
+                                if (question.isEmpty()) {
+                                    orcaStatus = "Decision gate question is required"
+                                    return@OutlinedButton
+                                }
                                 coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
-                                        client.createGate(orcaRunId.trim(), orcaGateQuestion.trim(), listOf("approve", "reject"))
+                                        client.createGate(runId, question, listOf("approve", "reject"))
                                     }
                                     mainHandler.post {
                                         res
@@ -2444,11 +2489,26 @@ private fun ApprovalsScreen(
                         OutlinedTextField(value = orcaInjectPrompt, onValueChange = { orcaInjectPrompt = it }, label = { Text("Inject Prompt (--inject, optional)") }, modifier = Modifier.fillMaxWidth())
                         Button(
                             onClick = {
+                                val runId = orcaRunId.trim()
+                                val taskId = orcaTaskId.trim()
+                                val agent = orcaAgent.trim()
+                                if (runId.isEmpty()) {
+                                    orcaStatus = "Run ID is required"
+                                    return@Button
+                                }
+                                if (taskId.isEmpty()) {
+                                    orcaStatus = "Task ID is required"
+                                    return@Button
+                                }
+                                if (agent.isEmpty()) {
+                                    orcaStatus = "Agent is required"
+                                    return@Button
+                                }
                                 val srv = orcaTargetServer.trim().ifEmpty { null }
                                 val prompt = orcaInjectPrompt.trim().ifEmpty { null }
                                 coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
-                                        client.startWorker(orcaRunId.trim(), orcaTaskId.trim(), orcaAgent.trim(), srv, prompt)
+                                        client.startWorker(runId, taskId, agent, srv, prompt)
                                     }
                                     mainHandler.post {
                                         res
@@ -2462,23 +2522,48 @@ private fun ApprovalsScreen(
                             },
                         ) { Text("Start Worker") }
                         OutlinedTextField(value = orcaDispatchId, onValueChange = { orcaDispatchId = it }, label = { Text("Dispatch ID") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = orcaOutcome, onValueChange = { orcaOutcome = it }, label = { Text("Outcome (completed|failed|blocked)") }, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("completed", "failed", "blocked").forEach { choice ->
+                                FilterChip(
+                                    selected = orcaOutcome == choice,
+                                    onClick = { orcaOutcome = choice },
+                                    label = { Text(choice) },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                )
+                            }
+                        }
                         OutlinedTextField(value = orcaSummary, onValueChange = { orcaSummary = it }, label = { Text("Summary (optional)") }, modifier = Modifier.fillMaxWidth())
                         OutlinedButton(
                             onClick = {
+                                val taskId = orcaTaskId.trim()
+                                val dispatchId = orcaDispatchId.trim()
+                                val outcome = orcaOutcome.trim().lowercase()
+                                val summary = orcaSummary.trim()
+                                if (taskId.isEmpty()) {
+                                    orcaStatus = "Task ID is required"
+                                    return@OutlinedButton
+                                }
+                                if (dispatchId.isEmpty()) {
+                                    orcaStatus = "Dispatch ID is required"
+                                    return@OutlinedButton
+                                }
+                                if (outcome !in setOf("completed", "failed", "blocked")) {
+                                    orcaStatus = "Worker outcome must be completed, failed, or blocked"
+                                    return@OutlinedButton
+                                }
                                 coroutineScope.launch(Dispatchers.IO) {
                                     val res = runCatching {
                                         client.finishWorker(
-                                            orcaTaskId.trim(),
-                                            orcaDispatchId.trim(),
-                                            orcaOutcome.trim(),
-                                            orcaSummary.trim(),
+                                            taskId,
+                                            dispatchId,
+                                            outcome,
+                                            summary,
                                         )
                                     }
                                     mainHandler.post {
                                         res
                                             .onSuccess {
-                                                orcaStatus = "Worker ${it.optString("dispatch_id", orcaDispatchId.trim())} settled (${it.optString("status", orcaOutcome.trim())})"
+                                                orcaStatus = "Worker ${it.optString("dispatch_id", dispatchId)} settled (${it.optString("status", outcome)})"
                                                 onRefresh()
                                             }
                                             .onFailure { orcaStatus = it.message ?: "Worker settle failed" }
@@ -2491,13 +2576,28 @@ private fun ApprovalsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
+                                    val runId = orcaRunId.trim()
+                                    val recipient = orcaRecipient.trim()
+                                    val body = orcaMessage.trim()
+                                    if (runId.isEmpty()) {
+                                        orcaStatus = "Run ID is required"
+                                        return@OutlinedButton
+                                    }
+                                    if (recipient.isEmpty()) {
+                                        orcaStatus = "Recipient is required"
+                                        return@OutlinedButton
+                                    }
+                                    if (body.isEmpty()) {
+                                        orcaStatus = "Mailbox message is required"
+                                        return@OutlinedButton
+                                    }
                                     coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching {
-                                            client.sendInbox(orcaRunId.trim(), "android-operator", orcaRecipient.trim(), orcaMessage.trim())
+                                            client.sendInbox(runId, "android-operator", recipient, body)
                                         }
                                         mainHandler.post {
                                             res
-                                                .onSuccess { orcaStatus = "Sent to ${orcaRecipient.trim()}" }
+                                                .onSuccess { orcaStatus = "Sent to $recipient" }
                                                 .onFailure { orcaStatus = it.message ?: "Send failed" }
                                         }
                                     }
@@ -2505,9 +2605,19 @@ private fun ApprovalsScreen(
                             ) { Text("Send") }
                             OutlinedButton(
                                 onClick = {
+                                    val runId = orcaRunId.trim()
+                                    val recipient = orcaRecipient.trim()
+                                    if (runId.isEmpty()) {
+                                        orcaStatus = "Run ID is required"
+                                        return@OutlinedButton
+                                    }
+                                    if (recipient.isEmpty()) {
+                                        orcaStatus = "Recipient is required"
+                                        return@OutlinedButton
+                                    }
                                     coroutineScope.launch(Dispatchers.IO) {
                                         val res = runCatching {
-                                            client.checkInbox(orcaRunId.trim(), orcaRecipient.trim(), markRead = false)
+                                            client.checkInbox(runId, recipient, markRead = false)
                                         }
                                         mainHandler.post {
                                             res

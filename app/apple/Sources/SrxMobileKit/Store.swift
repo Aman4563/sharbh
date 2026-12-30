@@ -1583,6 +1583,49 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
+    public func createOrcaRun(name: String, worktreeId: String? = nil) async {
+        guard !client.tvKiosk else { return }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            orcaNotice = "Run name is required."
+            return
+        }
+        let trimmedWorktree = worktreeId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let run = try await client.createRun(
+                name: trimmedName,
+                worktreeId: (trimmedWorktree?.isEmpty == false) ? trimmedWorktree : nil
+            )
+            orcaNotice = "Created run \(run.id)"
+            await refresh()
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func updateOrcaRun(runId: String, status: String) async {
+        guard !client.tvKiosk else { return }
+        let trimmedRunId = runId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedStatus = status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmedRunId.isEmpty else {
+            orcaNotice = "Run ID is required."
+            return
+        }
+        guard ["active", "stopped", "completed"].contains(normalizedStatus) else {
+            orcaNotice = "Run status must be active, stopped, or completed."
+            return
+        }
+        do {
+            let run = try await client.updateRun(runId: trimmedRunId, status: normalizedStatus)
+            orcaNotice = "Updated run \(run.id) -> \(run.status)"
+            await refresh()
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
     public func startOrcaWorker(
         runId: String,
         taskId: String,
@@ -1591,13 +1634,30 @@ public final class SharbhStore: ObservableObject {
         injectPrompt: String? = nil
     ) async {
         guard !client.tvKiosk else { return }
+        let trimmedRunId = runId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTaskId = taskId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedAgent = agent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRunId.isEmpty else {
+            orcaNotice = "Run ID is required."
+            return
+        }
+        guard !trimmedTaskId.isEmpty else {
+            orcaNotice = "Task ID is required."
+            return
+        }
+        guard !trimmedAgent.isEmpty else {
+            orcaNotice = "Agent name is required."
+            return
+        }
+        let trimmedServer = targetServer?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPrompt = injectPrompt?.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let resp = try await client.startWorker(
-                runId: runId,
-                taskId: taskId,
-                agent: agent,
-                targetServer: targetServer,
-                injectPrompt: injectPrompt
+                runId: trimmedRunId,
+                taskId: trimmedTaskId,
+                agent: trimmedAgent,
+                targetServer: (trimmedServer?.isEmpty == false) ? trimmedServer : nil,
+                injectPrompt: (trimmedPrompt?.isEmpty == false) ? trimmedPrompt : nil
             )
             let dispId = (resp["dispatch_id"] as? String) ?? "started"
             orcaNotice = "Worker \(dispId) started"
@@ -1615,15 +1675,31 @@ public final class SharbhStore: ObservableObject {
         summary: String = ""
     ) async {
         guard !client.tvKiosk else { return }
+        let trimmedTaskId = taskId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDispatchId = dispatchId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedOutcome = outcome.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmedSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTaskId.isEmpty else {
+            orcaNotice = "Task ID is required."
+            return
+        }
+        guard !trimmedDispatchId.isEmpty else {
+            orcaNotice = "Dispatch ID is required."
+            return
+        }
+        guard ["completed", "failed", "blocked"].contains(normalizedOutcome) else {
+            orcaNotice = "Worker outcome must be completed, failed, or blocked."
+            return
+        }
         do {
             let resp = try await client.finishWorker(
-                taskId: taskId,
-                dispatchId: dispatchId,
-                outcome: outcome,
-                summary: summary
+                taskId: trimmedTaskId,
+                dispatchId: trimmedDispatchId,
+                outcome: normalizedOutcome,
+                summary: trimmedSummary
             )
-            let dispId = (resp["dispatch_id"] as? String) ?? dispatchId
-            let status = (resp["status"] as? String) ?? outcome
+            let dispId = (resp["dispatch_id"] as? String) ?? trimmedDispatchId
+            let status = (resp["status"] as? String) ?? normalizedOutcome
             orcaNotice = "Worker \(dispId) settled (\(status))"
             await refresh()
         } catch {
@@ -1634,9 +1710,30 @@ public final class SharbhStore: ObservableObject {
 
     public func sendOrcaInbox(runId: String, recipient: String, body: String, sender: String = "apple-operator") async {
         guard !client.tvKiosk else { return }
+        let trimmedRunId = runId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRecipient = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSender = sender.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRunId.isEmpty else {
+            orcaNotice = "Run ID is required."
+            return
+        }
+        guard !trimmedRecipient.isEmpty else {
+            orcaNotice = "Recipient is required."
+            return
+        }
+        guard !trimmedBody.isEmpty else {
+            orcaNotice = "Mailbox message is required."
+            return
+        }
         do {
-            try await client.sendInbox(runId: runId, sender: sender, recipient: recipient, body: body)
-            orcaNotice = "Sent message to \(recipient)"
+            try await client.sendInbox(
+                runId: trimmedRunId,
+                sender: trimmedSender.isEmpty ? "apple-operator" : trimmedSender,
+                recipient: trimmedRecipient,
+                body: trimmedBody
+            )
+            orcaNotice = "Sent message to \(trimmedRecipient)"
         } catch {
             orcaNotice = error.localizedDescription
             lastErrorMessage = error.localizedDescription
@@ -1644,15 +1741,25 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func checkOrcaInbox(runId: String, recipient: String, markRead: Bool = false) async {
+        let trimmedRunId = runId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRecipient = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRunId.isEmpty else {
+            orcaNotice = "Run ID is required."
+            return
+        }
+        guard !trimmedRecipient.isEmpty else {
+            orcaNotice = "Recipient is required."
+            return
+        }
         let effectiveMarkRead = client.tvKiosk ? false : markRead
         do {
-            let msgs = try await client.checkInbox(runId: runId, recipient: recipient, markRead: effectiveMarkRead)
+            let msgs = try await client.checkInbox(runId: trimmedRunId, recipient: trimmedRecipient, markRead: effectiveMarkRead)
             inboxPreview = msgs.prefix(5).map { m in
                 let from = (m["sender"] as? String) ?? "?"
                 let text = (m["body"] as? String) ?? ""
                 return "\(from): \(text)"
             }.joined(separator: " | ")
-            orcaNotice = "Checked \(msgs.count) message(s) for \(recipient)"
+            orcaNotice = "Checked \(msgs.count) message(s) for \(trimmedRecipient)"
         } catch {
             orcaNotice = error.localizedDescription
             lastErrorMessage = error.localizedDescription
@@ -1661,8 +1768,19 @@ public final class SharbhStore: ObservableObject {
 
     public func createOrcaTask(runId: String, title: String, spec: String = "") async {
         guard !client.tvKiosk else { return }
+        let trimmedRunId = runId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSpec = spec.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRunId.isEmpty else {
+            orcaNotice = "Run ID is required."
+            return
+        }
+        guard !trimmedTitle.isEmpty else {
+            orcaNotice = "Task title is required."
+            return
+        }
         do {
-            let task = try await client.createTask(runId: runId, title: title, spec: spec)
+            let task = try await client.createTask(runId: trimmedRunId, title: trimmedTitle, spec: trimmedSpec)
             orcaNotice = "Created task \(task.id)"
             await refresh()
         } catch {
@@ -1673,8 +1791,27 @@ public final class SharbhStore: ObservableObject {
 
     public func updateOrcaTask(taskId: String, status: String, note: String? = nil) async {
         guard !client.tvKiosk else { return }
+        let trimmedTaskId = taskId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedStatus = status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTaskId.isEmpty else {
+            orcaNotice = "Task ID is required."
+            return
+        }
+        guard normalizedStatus != "dispatched" else {
+            orcaNotice = "Task status cannot be set to dispatched directly."
+            return
+        }
+        guard ["pending", "ready", "completed", "failed", "blocked"].contains(normalizedStatus) else {
+            orcaNotice = "Task status must be pending, ready, completed, failed, or blocked."
+            return
+        }
         do {
-            let task = try await client.updateTask(taskId: taskId, status: status, note: note)
+            let task = try await client.updateTask(
+                taskId: trimmedTaskId,
+                status: normalizedStatus,
+                note: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
+            )
             orcaNotice = "Updated task \(task.id) -> \(task.status)"
             await refresh()
         } catch {
@@ -1685,8 +1822,18 @@ public final class SharbhStore: ObservableObject {
 
     public func createOrcaGate(runId: String, question: String, options: [String] = ["approve", "reject"]) async {
         guard !client.tvKiosk else { return }
+        let trimmedRunId = runId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRunId.isEmpty else {
+            orcaNotice = "Run ID is required."
+            return
+        }
+        guard !trimmedQuestion.isEmpty else {
+            orcaNotice = "Gate question is required."
+            return
+        }
         do {
-            let gate = try await client.createGate(runId: runId, question: question, options: options)
+            let gate = try await client.createGate(runId: trimmedRunId, question: trimmedQuestion, options: options)
             orcaNotice = "Created gate \(gate.id)"
             await refresh()
         } catch {

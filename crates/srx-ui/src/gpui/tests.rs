@@ -6008,6 +6008,70 @@ fn orca_gpui_wave17_palette_and_task_gate_composers_enforce_kiosk_guard() {
 }
 
 #[test]
+fn gpui_orca_rpc_helpers_fail_fast_on_dispatched_task_non_terminal_worker_and_blank_ids() {
+    let mut desk = SharbhDesktopView::with_workspace(None, None, false, ThemeId::SharbhDark, false);
+    assert!(matches!(
+        desk.update_orca_task("   ".to_owned(), srx_proto::OrchTaskStatus::Completed, None),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.update_orca_task(
+            "t-1".to_owned(),
+            srx_proto::OrchTaskStatus::Dispatched,
+            None,
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.finish_orca_worker(
+            "  ".to_owned(),
+            "d-1".to_owned(),
+            srx_proto::OrchTaskStatus::Completed,
+            String::new(),
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.finish_orca_worker(
+            "t-1".to_owned(),
+            "".to_owned(),
+            srx_proto::OrchTaskStatus::Completed,
+            String::new(),
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+    for bad in [
+        srx_proto::OrchTaskStatus::Dispatched,
+        srx_proto::OrchTaskStatus::Pending,
+        srx_proto::OrchTaskStatus::Ready,
+    ] {
+        assert!(matches!(
+            desk.finish_orca_worker("t-1".to_owned(), "d-1".to_owned(), bad, String::new()),
+            Err(SurfaceError::Platform(_))
+        ));
+    }
+
+    let mut kiosk = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.update_orca_task(
+            "t-1".to_owned(),
+            srx_proto::OrchTaskStatus::Dispatched,
+            None,
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.finish_orca_worker(
+            "t-1".to_owned(),
+            "d-1".to_owned(),
+            srx_proto::OrchTaskStatus::Dispatched,
+            String::new(),
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+}
+
+#[test]
 fn gpui_sublime_wave5g_live_imported_keymap_dispatch_and_primary_i_incremental_find() {
     let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5g-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
