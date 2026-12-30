@@ -95,9 +95,134 @@ pub struct OpenDispatchPlan {
     pub wait: bool,
     pub add_to_window: bool,
     pub new_window: bool,
+    #[serde(default)]
+    pub reuse_window: bool,
+    #[serde(default)]
+    pub foreground: bool,
     pub diff_pair: Option<(OpenTarget, OpenTarget)>,
     pub diff_pairs: Vec<(OpenTarget, OpenTarget)>,
 }
+
+/// CLI window and lifecycle flags for building an [`OpenDispatchPlan`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OpenPlanFlags {
+    pub wait: bool,
+    pub add_to_window: bool,
+    pub new_window: bool,
+    pub reuse_window: bool,
+    pub foreground: bool,
+}
+
+/// One entry mapping an upstream Zed CLI flag or operand to its Sharbh `srx` equivalent.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZedCliFlagMapping {
+    pub zed_flag: &'static str,
+    pub srx_flag: &'static str,
+    pub status: &'static str,
+    pub notes: &'static str,
+}
+
+/// Canonical 16-entry parity matrix for upstream Zed CLI flags (`FF-165`, Gap `0H-10`).
+#[cfg(test)]
+pub const ZED_CLI_FLAG_PARITY_MATRIX: &[ZedCliFlagMapping] = &[
+    ZedCliFlagMapping {
+        zed_flag: "PATHS_WITH_POSITION",
+        srx_flag: "srx [TARGET]...",
+        status: "mapped",
+        notes: "Local files, directories, and `path[:line[:col]]` coordinates.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "-",
+        srx_flag: "srx -",
+        status: "mapped",
+        notes: "Bounded UTF-8 stdin capture with line count and SHA-256 digest.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "ssh://[user@]host[:port]/path",
+        srx_flag: "srx ssh://...",
+        status: "mapped",
+        notes: "Validated remote URI emitting typed shell-free `ssh_argv`.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "-w, --wait",
+        srx_flag: "srx -w, --wait",
+        status: "mapped",
+        notes: "Blocks on daemon wait pipe `0x00B0`-`0x00B2` until close or discard.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "-a, --add",
+        srx_flag: "srx -a, --add",
+        status: "mapped",
+        notes: "Adds targets to the active window; mutually exclusive with `--new` and `--reuse`.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "-n, --new",
+        srx_flag: "srx -n, --new",
+        status: "mapped",
+        notes: "Opens targets in a new window; mutually exclusive with `--add` and `--reuse`.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "-r, --reuse",
+        srx_flag: "srx -r, --reuse",
+        status: "mapped",
+        notes: "Replaces the active window; mutually exclusive with `--add` and `--new`.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "--foreground",
+        srx_flag: "srx --foreground",
+        status: "mapped",
+        notes: "Keeps the editor invocation attached in the foreground.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "--diff <OLD> <NEW>",
+        srx_flag: "srx --diff <LEFT> <RIGHT>",
+        status: "mapped",
+        notes: "Repeatable local-file diff pairs (capped at 16 pairs).",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "--user-data-dir <DIR>",
+        srx_flag: "srx --user-data-dir <DIR> (--state-dir)",
+        status: "mapped",
+        notes: "Visible alias routing daemon and UI state directory to `--state-dir`.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "-v, --version",
+        srx_flag: "srx -v, -V, --version",
+        status: "mapped",
+        notes: "Prints `srx` crate version and exits with status 0.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "-h, --help",
+        srx_flag: "srx -h, --help",
+        status: "mapped",
+        notes: "Prints CLI help for root and `srx edit` invocations.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "--system-specs",
+        srx_flag: "srx doctor",
+        status: "superseded",
+        notes: "Replaced by non-destructive `srx doctor --json` host diagnostics.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "--dev-server-token",
+        srx_flag: "refused",
+        status: "refused",
+        notes: "Proprietary Zed cloud dev-server tokens are rejected fail-closed.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "--zed",
+        srx_flag: "refused",
+        status: "refused",
+        notes: "External rival editor binary wrapper flag is refused.",
+    },
+    ZedCliFlagMapping {
+        zed_flag: "--uninstall",
+        srx_flag: "refused",
+        status: "refused",
+        notes: "Self-uninstall wrapper flag is not supported; use package manager removal.",
+    },
+];
 
 /// Exit outcome returned when `srx --wait` completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -546,12 +671,14 @@ pub fn execute_open_plan(
             .map(|h| format!(" wait_handle={h}"))
             .unwrap_or_default();
         println!(
-            "open plan: targets={} diffs={} wait={} add={} new={}{}{}",
+            "open plan: targets={} diffs={} wait={} add={} new={} reuse={} foreground={}{}{}",
             plan.targets.len(),
             plan.diff_pairs.len(),
             plan.wait,
             plan.add_to_window,
             plan.new_window,
+            plan.reuse_window,
+            plan.foreground,
             stdin_capture
                 .map(|c| format!(
                     " stdin_bytes={} stdin_lines={} stdin_sha256={}",
@@ -853,13 +980,14 @@ impl OpenTarget {
 /// Validates and builds an [`OpenDispatchPlan`] from CLI flags and positional targets.
 pub fn build_open_dispatch_plan(
     raw_targets: &[String],
-    wait: bool,
-    add_to_window: bool,
-    new_window: bool,
+    flags: OpenPlanFlags,
     diff_args: &[String],
 ) -> Result<OpenDispatchPlan, String> {
-    if add_to_window && new_window {
+    if flags.add_to_window && flags.new_window {
         return Err("--add and --new cannot be combined".to_owned());
+    }
+    if flags.reuse_window && (flags.add_to_window || flags.new_window) {
+        return Err("--reuse cannot be combined with --add or --new".to_owned());
     }
     if raw_targets.len() > MAX_OPEN_TARGETS {
         return Err(format!(
@@ -904,9 +1032,11 @@ pub fn build_open_dispatch_plan(
 
     Ok(OpenDispatchPlan {
         targets,
-        wait,
-        add_to_window,
-        new_window,
+        wait: flags.wait,
+        add_to_window: flags.add_to_window,
+        new_window: flags.new_window,
+        reuse_window: flags.reuse_window,
+        foreground: flags.foreground,
         diff_pair,
         diff_pairs,
     })
@@ -1161,9 +1291,7 @@ mod tests {
 
             let plan = build_open_dispatch_plan(
                 &[link.to_string_lossy().into_owned()],
-                false,
-                false,
-                false,
+                OpenPlanFlags::default(),
                 &[],
             )?;
             let code = execute_open_plan(&plan, &UiLaunchOptions::default(), "text", false)?;
@@ -1172,15 +1300,80 @@ mod tests {
 
         let ok_plan = build_open_dispatch_plan(
             &[regular.to_string_lossy().into_owned()],
-            false,
-            false,
-            false,
+            OpenPlanFlags::default(),
             &[],
         )?;
         let ok_code = execute_open_plan(&ok_plan, &UiLaunchOptions::default(), "text", false)?;
         assert_eq!(ok_code, ExitCode::SUCCESS);
 
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn zed_cli_flag_parity_matrix_is_complete_and_unique() {
+        assert_eq!(ZED_CLI_FLAG_PARITY_MATRIX.len(), 16);
+        let mut seen = std::collections::BTreeSet::new();
+        for entry in ZED_CLI_FLAG_PARITY_MATRIX {
+            assert!(!entry.zed_flag.is_empty());
+            assert!(!entry.srx_flag.is_empty());
+            assert!(!entry.notes.is_empty());
+            assert!(
+                matches!(entry.status, "mapped" | "superseded" | "refused"),
+                "unexpected status `{}` for `{}`",
+                entry.status,
+                entry.zed_flag
+            );
+            assert!(
+                seen.insert(entry.zed_flag),
+                "duplicate zed_flag `{}`",
+                entry.zed_flag
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_reuse_combined_with_add_or_new() -> Result<(), String> {
+        let targets = vec!["src/lib.rs".to_owned()];
+        assert!(
+            build_open_dispatch_plan(
+                &targets,
+                OpenPlanFlags {
+                    reuse_window: true,
+                    add_to_window: true,
+                    ..OpenPlanFlags::default()
+                },
+                &[],
+            )
+            .is_err()
+        );
+        assert!(
+            build_open_dispatch_plan(
+                &targets,
+                OpenPlanFlags {
+                    reuse_window: true,
+                    new_window: true,
+                    ..OpenPlanFlags::default()
+                },
+                &[],
+            )
+            .is_err()
+        );
+        let ok = build_open_dispatch_plan(
+            &targets,
+            OpenPlanFlags {
+                wait: true,
+                reuse_window: true,
+                foreground: true,
+                ..OpenPlanFlags::default()
+            },
+            &[],
+        )?;
+        assert!(ok.wait);
+        assert!(ok.reuse_window);
+        assert!(ok.foreground);
+        assert!(!ok.add_to_window);
+        assert!(!ok.new_window);
         Ok(())
     }
 

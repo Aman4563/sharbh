@@ -81,11 +81,20 @@ use std::process::ExitCode;
 #[command(
     name = "srx",
     version,
+    disable_version_flag = true,
     about = "Unified Sharbh terminal UI (TTY) and scriptable CLI (subcommands or piped output).",
     subcommand_precedence_over_arg = true,
     after_help = "Quick Start:\n  srx                              Start the interactive TUI\n  srx -p \"summarize git status\"    Run a one-shot prompt\n  srx theme list                   List all 64 Vyuha and community themes\n  srx --theme catppuccin-mocha     Run with an open-source community theme\n  srx --density compact            Override UI spacing density (compact, normal, comfortable)\n  srx doctor                       Check local runtime health and config layers"
 )]
 struct Cli {
+    /// Print version information and exit (Zed parity: `-v` / `--version`).
+    #[arg(
+        short = 'V',
+        visible_short_alias = 'v',
+        long = "version",
+        action = clap::ArgAction::Version
+    )]
+    print_version: Option<bool>,
     /// Override active theme slug (e.g. sharbh-dark, catppuccin-mocha, nord, ayu-dark, rose-pine, hc-dark).
     #[arg(long, global = true)]
     theme: Option<String>,
@@ -116,8 +125,8 @@ struct Cli {
     /// Run a headless TUI smoke render and exit.
     #[arg(long)]
     smoke_render: bool,
-    /// Connect interactive TUI to a live srxd daemon state directory.
-    #[arg(long)]
+    /// Connect to a live srxd daemon state directory (Zed parity alias: `--user-data-dir`).
+    #[arg(long, visible_alias = "user-data-dir")]
     state_dir: Option<PathBuf>,
     /// Force OS terminal sandbox for the session.
     #[arg(long)]
@@ -155,6 +164,12 @@ struct Cli {
     /// Open paths in a new window (Zed parity).
     #[arg(short = 'n', long = "new")]
     new_window: bool,
+    /// Replace the currently open window with the opened paths (Zed parity).
+    #[arg(short = 'r', long = "reuse")]
+    reuse: bool,
+    /// Keep the editor attached in the foreground instead of detaching (Zed parity).
+    #[arg(long = "foreground")]
+    foreground: bool,
     /// Diff two file paths side by side (repeatable, Zed parity).
     #[arg(
         long = "diff",
@@ -917,6 +932,12 @@ struct EditArgs {
     /// Open paths in a new window.
     #[arg(short = 'n', long = "new")]
     new_window: bool,
+    /// Replace the currently open window with the opened paths (Zed parity).
+    #[arg(short = 'r', long = "reuse")]
+    reuse: bool,
+    /// Keep the editor attached in the foreground instead of detaching (Zed parity).
+    #[arg(long = "foreground")]
+    foreground: bool,
     /// Diff two local file paths side by side (repeatable).
     #[arg(
         long = "diff",
@@ -925,8 +946,8 @@ struct EditArgs {
         action = clap::ArgAction::Append
     )]
     diff: Vec<String>,
-    /// Override daemon state directory for live wait-handle dispatch.
-    #[arg(long)]
+    /// Override daemon state directory for live wait-handle dispatch (Zed parity alias: `--user-data-dir`).
+    #[arg(long, visible_alias = "user-data-dir")]
     state_dir: Option<PathBuf>,
     /// Files, `path[:line[:col]]`, `-` (stdin), or `ssh://...` remote URIs.
     #[arg(value_name = "TARGET")]
@@ -1866,6 +1887,7 @@ fn theme_telemetry_json(ctx: &CliThemeContext) -> serde_json::Value {
 }
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
+    let _ = cli.print_version;
     if let Some(raw) = cli.mode.as_deref() {
         refuse_locked_mode(raw)?;
     }
@@ -1886,13 +1908,23 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
         }
         let _ = init::harvest_and_isolate_provider_keys(&sd);
-        if cli.wait || cli.add || cli.new_window || !cli.diff.is_empty() || !cli.targets.is_empty()
+        if cli.wait
+            || cli.add
+            || cli.new_window
+            || cli.reuse
+            || cli.foreground
+            || !cli.diff.is_empty()
+            || !cli.targets.is_empty()
         {
             let plan = match open_cli::build_open_dispatch_plan(
                 &cli.targets,
-                cli.wait,
-                cli.add,
-                cli.new_window,
+                open_cli::OpenPlanFlags {
+                    wait: cli.wait,
+                    add_to_window: cli.add,
+                    new_window: cli.new_window,
+                    reuse_window: cli.reuse,
+                    foreground: cli.foreground,
+                },
                 &cli.diff,
             ) {
                 Ok(p) => p,
@@ -2182,9 +2214,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     };
 
-    if cli.wait || cli.add || cli.new_window || !cli.diff.is_empty() || !cli.targets.is_empty() {
+    if cli.wait
+        || cli.add
+        || cli.new_window
+        || cli.reuse
+        || cli.foreground
+        || !cli.diff.is_empty()
+        || !cli.targets.is_empty()
+    {
         eprintln!(
-            "ERROR: open flags (--wait, --diff, --add, --new) and targets cannot combine with a subcommand"
+            "ERROR: open flags (--wait, --diff, --add, --new, --reuse, --foreground) and targets cannot combine with a subcommand"
         );
         return Ok(ExitCode::from(2));
     }
@@ -2913,9 +2952,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::Edit(args) => {
                 let plan = match open_cli::build_open_dispatch_plan(
                     &args.targets,
-                    args.wait,
-                    args.add,
-                    args.new_window,
+                    open_cli::OpenPlanFlags {
+                        wait: args.wait,
+                        add_to_window: args.add,
+                        new_window: args.new_window,
+                        reuse_window: args.reuse,
+                        foreground: args.foreground,
+                    },
                     &args.diff,
                 ) {
                     Ok(p) => p,

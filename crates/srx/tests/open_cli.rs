@@ -245,6 +245,282 @@ fn parses_valid_srx_ref_targets_and_rejects_hostile_ones() -> Result<(), Box<dyn
     Ok(())
 }
 
+#[test]
+fn zed_cli_parity_reuse_and_foreground_on_root_and_edit() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root_short = Command::new(srx_bin())
+        .args([
+            "--output-format",
+            "json",
+            "-r",
+            "--foreground",
+            "src/lib.rs:10:2",
+        ])
+        .output()?;
+    assert!(
+        root_short.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&root_short.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&root_short.stdout)?;
+    assert_eq!(json["reuse_window"], true);
+    assert_eq!(json["foreground"], true);
+    assert_eq!(json["targets"][0]["path"], "src/lib.rs");
+    assert_eq!(json["targets"][0]["line"], 10);
+    assert_eq!(json["targets"][0]["col"], 2);
+
+    let root_long = Command::new(srx_bin())
+        .args(["--output-format", "json", "--reuse", "src/lib.rs"])
+        .output()?;
+    assert!(
+        root_long.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&root_long.stderr)
+    );
+    let long_json: serde_json::Value = serde_json::from_slice(&root_long.stdout)?;
+    assert_eq!(long_json["reuse_window"], true);
+    assert_eq!(long_json["foreground"], false);
+
+    let edit_out = Command::new(srx_bin())
+        .args([
+            "edit",
+            "--output-format",
+            "json",
+            "-r",
+            "--foreground",
+            "src/lib.rs",
+        ])
+        .output()?;
+    assert!(
+        edit_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&edit_out.stderr)
+    );
+    let edit_json: serde_json::Value = serde_json::from_slice(&edit_out.stdout)?;
+    assert_eq!(edit_json["reuse_window"], true);
+    assert_eq!(edit_json["foreground"], true);
+
+    let text_out = Command::new(srx_bin())
+        .args(["-r", "--foreground", "src/lib.rs"])
+        .output()?;
+    assert!(text_out.status.success());
+    let text = String::from_utf8_lossy(&text_out.stdout);
+    assert!(text.contains("reuse=true"), "stdout: {text}");
+    assert!(text.contains("foreground=true"), "stdout: {text}");
+
+    for conflict in [
+        &["--reuse", "--add", "a.rs"][..],
+        &["--reuse", "--new", "a.rs"][..],
+        &["-r", "-a", "a.rs"][..],
+        &["-r", "-n", "a.rs"][..],
+        &["edit", "--reuse", "--add", "a.rs"][..],
+        &["edit", "--reuse", "--new", "a.rs"][..],
+    ] {
+        let out = Command::new(srx_bin()).args(conflict).output()?;
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "expected exit 2 for conflict {conflict:?}"
+        );
+    }
+
+    for mixed in [&["--reuse", "doctor"][..], &["--foreground", "doctor"][..]] {
+        let out = Command::new(srx_bin()).args(mixed).output()?;
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "expected exit 2 for mixed subcommand {mixed:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn zed_cli_parity_user_data_dir_alias_routes_state_dir() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_dir("user-data-dir")?;
+    let dir_str = dir.to_string_lossy().into_owned();
+
+    let root_out = Command::new(srx_bin())
+        .args([
+            "--output-format",
+            "json",
+            "--user-data-dir",
+            &dir_str,
+            "src/main.rs",
+        ])
+        .output()?;
+    assert!(
+        root_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&root_out.stderr)
+    );
+    let root_json: serde_json::Value = serde_json::from_slice(&root_out.stdout)?;
+    let root_argv: Vec<&str> = root_json["ui_argv"]
+        .as_array()
+        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+    assert!(
+        root_argv
+            .windows(2)
+            .any(|w| w == ["--state-dir", dir_str.as_str()]),
+        "root ui_argv missing --state-dir alias: {root_argv:?}"
+    );
+
+    let edit_out = Command::new(srx_bin())
+        .args([
+            "edit",
+            "--output-format",
+            "json",
+            "--user-data-dir",
+            &dir_str,
+            "src/main.rs",
+        ])
+        .output()?;
+    assert!(
+        edit_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&edit_out.stderr)
+    );
+    let edit_json: serde_json::Value = serde_json::from_slice(&edit_out.stdout)?;
+    let edit_argv: Vec<&str> = edit_json["ui_argv"]
+        .as_array()
+        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+    assert!(
+        edit_argv
+            .windows(2)
+            .any(|w| w == ["--state-dir", dir_str.as_str()]),
+        "edit ui_argv missing --state-dir alias: {edit_argv:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn zed_cli_parity_version_help_and_doctor_mapping() -> Result<(), Box<dyn std::error::Error>> {
+    let expected_ver = env!("CARGO_PKG_VERSION");
+    for flag in ["-v", "-V", "--version"] {
+        let out = Command::new(srx_bin()).arg(flag).output()?;
+        assert!(
+            out.status.success(),
+            "flag `{flag}` stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.starts_with("srx ") && stdout.contains(expected_ver),
+            "unexpected version output for `{flag}`: {stdout:?}"
+        );
+    }
+
+    for args in [&["-h"][..], &["--help"][..], &["edit", "--help"][..]] {
+        let out = Command::new(srx_bin()).args(args).output()?;
+        assert!(
+            out.status.success(),
+            "args `{args:?}` stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for token in [
+            "--wait",
+            "--add",
+            "--new",
+            "--reuse",
+            "--foreground",
+            "--diff",
+            "user-data-dir",
+        ] {
+            assert!(
+                stdout.contains(token),
+                "help for {args:?} missing `{token}`:\n{stdout}"
+            );
+        }
+    }
+
+    let doc = Command::new(srx_bin())
+        .args(["doctor", "--json"])
+        .output()?;
+    assert!(
+        doc.status.success(),
+        "doctor stderr: {}",
+        String::from_utf8_lossy(&doc.stderr)
+    );
+    let _parsed: serde_json::Value = serde_json::from_slice(&doc.stdout)?;
+    Ok(())
+}
+
+#[test]
+fn zed_cli_parity_edit_subcommand_maps_short_and_long_flags()
+-> Result<(), Box<dyn std::error::Error>> {
+    let out = Command::new(srx_bin())
+        .args([
+            "edit",
+            "--output-format",
+            "json",
+            "-w",
+            "-n",
+            "--diff",
+            "a.rs",
+            "b.rs",
+            "src/main.rs:5:3",
+            "ssh://bob@host.example/app/lib.rs:9",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(json["wait"], true);
+    assert_eq!(json["new_window"], true);
+    assert_eq!(json["diff_pairs"].as_array().map(Vec::len), Some(1));
+    assert_eq!(json["targets"][0]["line"], 5);
+    assert_eq!(json["targets"][0]["col"], 3);
+    assert_eq!(json["targets"][1]["kind"], "ssh_remote");
+    assert_eq!(json["targets"][1]["user"], "bob");
+    assert_eq!(json["targets"][1]["host"], "host.example");
+    assert_eq!(json["targets"][1]["path"], "/app/lib.rs");
+    assert_eq!(json["targets"][1]["line"], 9);
+
+    let mut child = Command::new(srx_bin())
+        .args(["edit", "--output-format", "json", "-a", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(b"line1\nline2\n")?;
+    }
+    let stdin_out = child.wait_with_output()?;
+    assert!(stdin_out.status.success());
+    let sj: serde_json::Value = serde_json::from_slice(&stdin_out.stdout)?;
+    assert_eq!(sj["add_to_window"], true);
+    assert_eq!(sj["stdin_bytes"], 12);
+    assert_eq!(sj["stdin_lines"], 2);
+    assert_eq!(sj["stdin_sha256"].as_str().map(str::len), Some(64));
+    Ok(())
+}
+
+#[test]
+fn zed_cli_parity_refuses_proprietary_and_wrapper_flags() -> Result<(), Box<dyn std::error::Error>>
+{
+    for refused in [
+        &["--dev-server-token", "tok"][..],
+        &["--zed", "/usr/bin/zed"][..],
+        &["--uninstall"][..],
+        &["--system-specs"][..],
+    ] {
+        let out = Command::new(srx_bin()).args(refused).output()?;
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "expected exit 2 for refused flag {refused:?}"
+        );
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 mod wait_pipe_e2e {
     use super::srx_bin;
