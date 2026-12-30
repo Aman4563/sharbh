@@ -169,6 +169,11 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/reality.md](./design/reality.md) — Closed-loop reality-to-proof ADE architecture brief.\n\
              * [design/review.md](./design/review.md) — Review units with proof metadata (`RFC-A` / `B3-Review`).\n\
              * [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, checker lifecycle, and future-cost badges (`RFC-H1`).\n\
+             * [design/storage.md](./design/storage.md) — Lean disk-bounded developer workflow across the four repositories.\n\
+             * [design/switchblade.md](./design/switchblade.md) — Deep-link ingress and fast palette summon.\n\
+             * [design/contracts.md](./design/contracts.md) — Cross-repo contracts and expand-migrate-contract DAGs.\n\
+             * [design/repro.md](./design/repro.md) — Causal incident reproducers and counterfactual replay.\n\
+             * [design/editorial.md](./design/editorial.md) — Five-site editorial redesign (draft).\n\
              * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.\n\
              * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).\n\
              * [design/optics.md](./design/optics.md) — Flagship WebGL2 cinema optics overhaul (`TRON: Legacy` and `TRON: Ares` look-dev).\n\
@@ -285,6 +290,11 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Closed-loop reality-to-proof ADE:** [design/reality.md](./design/reality.md)\n\
              * **Review units with proof metadata:** [design/review.md](./design/review.md)\n\
              * **Lexicographic `HAVO` and checker lifecycle (`RFC-H1`):** [design/attention.md](./design/attention.md)\n\
+             * **Disk-bounded multi-repo workflow:** [design/storage.md](./design/storage.md)\n\
+             * **Deep-link ingress and palette summon:** [design/switchblade.md](./design/switchblade.md)\n\
+             * **Cross-repo contracts:** [design/contracts.md](./design/contracts.md)\n\
+             * **Causal incident reproducers:** [design/repro.md](./design/repro.md)\n\
+             * **Five-site editorial redesign (draft):** [design/editorial.md](./design/editorial.md)\n\
              * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)\n\
              * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)\n\
              * **Flagship cinema optics overhaul:** [design/optics.md](./design/optics.md)\n\

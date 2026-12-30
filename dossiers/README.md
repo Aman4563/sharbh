@@ -128,6 +128,7 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Contour | [contour](./contour/README.md) | Open-source, **Apache-2.0** | **Supersede** |
 | mprocs | [mprocs](./mprocs/README.md) | Open-source, **MIT** | **Supersede** |
 | OpenTUI | [opentui](./opentui/README.md) | Open-source, **MIT** | **Supersede** |
+| Switchblade | [switchblade](./switchblade/README.md) | Open-source, **MIT** | **Supersede** |
 | WezTerm | [wezterm](./wezterm/README.md) | Open-source, **MIT** | **Foundation** |
 | Alacritty | [alacritty](./alacritty/README.md) | Open-source, **Apache-2.0 OR MIT** | **Foundation** |
 | Ghostty | [ghostty](./ghostty/README.md) | Open-source, **MIT** | **Foundation** |

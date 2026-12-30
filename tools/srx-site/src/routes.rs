@@ -2025,6 +2025,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "contracts" => Some("Guide &middot; Cross-Repo Contracts"),
         "repro" => Some("Guide &middot; Causal Incident Reproducers"),
         "switchblade" => Some("Guide &middot; Deep-Link &amp; Palette Summon"),
+        "editorial" => Some("Guide &middot; Editorial Redesign"),
         "minimal" => Some("Guide &middot; Minimalistic Interface"),
         "reality" => Some("Guide &middot; Reality-to-Proof ADE"),
         "toolkit" => Some("Guide &middot; Toolkit &amp; Golden Vectors"),
