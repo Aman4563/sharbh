@@ -2312,6 +2312,67 @@ impl DesktopDaemonClient {
         QuotaEventSubscriber { stop, rx, handle }
     }
 
+    /// Spawns a zero-`tokio` push subscriber for `"ui"` events (`CMD_EVENTS_SUBSCRIBE`, `0x00CE`).
+    pub fn spawn_ui_event_subscriber(&self, wakeup: Option<WorkerWakeupFn>) -> UiEventSubscriber {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_bg = std::sync::Arc::clone(&stop);
+        let (tx, rx) = std::sync::mpsc::channel::<srx_proto::DaemonEventFrame>();
+        #[cfg(unix)]
+        let handle = {
+            let client = self.clone();
+            std::thread::Builder::new()
+                .name("srx-ui-events".to_owned())
+                .spawn(move || {
+                    let Ok(mut conn) = client.connect() else {
+                        return;
+                    };
+                    let Ok(body) = serde_json::to_vec(&srx_proto::EventsSubscribeReq {
+                        last_seq: 0,
+                        topics: vec!["ui".to_owned()],
+                    }) else {
+                        return;
+                    };
+                    if conn
+                        .call_raw(srx_proto::CMD_EVENTS_SUBSCRIBE, body)
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if conn
+                        .set_read_timeout(Some(std::time::Duration::from_millis(100)))
+                        .is_err()
+                    {
+                        return;
+                    }
+                    while !stop_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                        match conn.try_recv_push() {
+                            Ok(Some((_hdr, env))) if env.kind == srx_proto::CMD_EVENTS_SUBSCRIBE => {
+                                if let Ok(ev) = serde_json::from_slice::<srx_proto::DaemonEventFrame>(
+                                    &env.body_bytes,
+                                ) {
+                                    if tx.send(ev).is_err() {
+                                        break;
+                                    }
+                                    if let Some(ref cb) = wakeup {
+                                        cb();
+                                    }
+                                }
+                            }
+                            Ok(Some(_)) | Ok(None) => continue,
+                            Err(_) => break,
+                        }
+                    }
+                })
+                .ok()
+        };
+        #[cfg(not(unix))]
+        let handle: Option<std::thread::JoinHandle<()>> = {
+            let _ = (&stop_bg, &tx, &wakeup);
+            None
+        };
+        UiEventSubscriber { stop, rx, handle }
+    }
+
     /// Subscribes to `CMD_EVENTS_SUBSCRIBE` (`0x00CE`, topic `quota.updated`) and drains up to 16 frames.
     #[cfg(unix)]
     pub fn subscribe_quota_events(
@@ -2830,6 +2891,69 @@ impl QuotaEventSubscriber {
 }
 
 impl Drop for QuotaEventSubscriber {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Maximum JSON payload length accepted for a daemon `"ui"` push event (`64 KiB`).
+pub const MAX_UI_PUSH_PAYLOAD_BYTES: usize = 65_536;
+
+/// Decoded action emitted by `srxd` on the `"ui"` topic (`CMD_EVENTS_SUBSCRIBE`, `0x00CE`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiPushAction {
+    PaletteSummon { query: Option<String> },
+    DeepLink(srx_proto::DeepLinkDispatchResp),
+}
+
+/// Parses one `srxd` `"ui"` topic event frame fail-closed (`design/switchblade.md`).
+#[must_use]
+pub fn parse_ui_event_frame(frame: &srx_proto::DaemonEventFrame) -> Option<UiPushAction> {
+    if frame.topic != "ui" || frame.payload_json.len() > MAX_UI_PUSH_PAYLOAD_BYTES {
+        return None;
+    }
+    let raw: serde_json::Value = serde_json::from_str(&frame.payload_json).ok()?;
+    match raw.get("kind").and_then(serde_json::Value::as_str)? {
+        "palette_summon" => {
+            let query = match raw.get("query") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(serde_json::Value::String(s)) => Some(s.clone()),
+                Some(_) => return None,
+            };
+            Some(UiPushAction::PaletteSummon { query })
+        }
+        "deep_link" => {
+            let dispatch_val = raw.get("dispatch")?.clone();
+            let resp: srx_proto::DeepLinkDispatchResp =
+                serde_json::from_value(dispatch_val).ok()?;
+            Some(UiPushAction::DeepLink(resp))
+        }
+        _ => None,
+    }
+}
+
+/// Background push listener for `"ui"` events (`CMD_EVENTS_SUBSCRIBE`, `0x00CE`).
+pub struct UiEventSubscriber {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    rx: std::sync::mpsc::Receiver<srx_proto::DaemonEventFrame>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl UiEventSubscriber {
+    /// Drains all buffered `"ui"` frames without blocking the UI thread.
+    pub fn drain(&self) -> Vec<srx_proto::DaemonEventFrame> {
+        let mut out = Vec::new();
+        while let Ok(ev) = self.rx.try_recv() {
+            out.push(ev);
+        }
+        out
+    }
+}
+
+impl Drop for UiEventSubscriber {
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(handle) = self.handle.take() {

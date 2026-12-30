@@ -14923,3 +14923,108 @@ fn palette_lists_every_matching_file_when_many_commands_match() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ui_event_frames_drive_palette_summon_deep_link_confirm_and_kiosk_guard() {
+    use srx_proto::{DaemonEventFrame, DeepLinkDispatchResp, DeepLinkTarget, LinkActionMode};
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(!view.canvas_hint_dismissed);
+
+    // 1. palette_summon opens palette, strips BiDi/control chars, and retires turn-0 hint.
+    let summon_frame = DaemonEventFrame {
+        seq: 1,
+        topic: "ui".to_owned(),
+        payload_json: r#"{"kind":"palette_summon","query":"review\u202e\ndiff"}"#.to_owned(),
+    };
+    assert_eq!(view.apply_ui_event_frames(&[summon_frame.clone()]), 1);
+    assert!(view.palette_open);
+    assert_eq!(view.palette_query, "reviewdiff");
+    assert!(view.canvas_hint_dismissed);
+
+    // 2. StagePrompt fills composer without auto-submit; StagePalette prefills palette.
+    let stage_prompt = DeepLinkDispatchResp {
+        mode: LinkActionMode::Stage,
+        action: Some(DeepLinkTarget::StagePrompt {
+            query: "summarize PR".to_owned(),
+        }),
+        approval_id: None,
+        challenge_blake3: None,
+        deny_reason: None,
+    };
+    let stage_palette = DeepLinkDispatchResp {
+        mode: LinkActionMode::Stage,
+        action: Some(DeepLinkTarget::StagePalette {
+            query: "open settings".to_owned(),
+        }),
+        approval_id: None,
+        challenge_blake3: None,
+        deny_reason: None,
+    };
+    let stage_frames = [
+        DaemonEventFrame {
+            seq: 2,
+            topic: "ui".to_owned(),
+            payload_json: serde_json::json!({
+                "kind": "deep_link",
+                "dispatch": &stage_prompt,
+            })
+            .to_string(),
+        },
+        DaemonEventFrame {
+            seq: 3,
+            topic: "ui".to_owned(),
+            payload_json: serde_json::json!({
+                "kind": "deep_link",
+                "dispatch": &stage_palette,
+            })
+            .to_string(),
+        },
+    ];
+    assert_eq!(view.apply_ui_event_frames(&stage_frames), 2);
+    assert_eq!(view.oc.composer_text, "summarize PR");
+    assert_eq!(view.palette_query, "open settings");
+
+    // 3. Confirm JoinThread stages pending_thread_join with 500 ms dwell and Alt+A minimize.
+    let confirm_resp = DeepLinkDispatchResp {
+        mode: LinkActionMode::Confirm,
+        action: Some(DeepLinkTarget::JoinThread {
+            thread_id: "room-42".to_owned(),
+            relay_url: "https://relay.example.com".to_owned(),
+        }),
+        approval_id: Some("apr-42".to_owned()),
+        challenge_blake3: Some([9u8; 32]),
+        deny_reason: None,
+    };
+    let confirm_frame = DaemonEventFrame {
+        seq: 4,
+        topic: "ui".to_owned(),
+        payload_json: serde_json::json!({
+            "kind": "deep_link",
+            "dispatch": &confirm_resp,
+        })
+        .to_string(),
+    };
+    assert_eq!(view.apply_ui_event_frames(&[confirm_frame]), 1);
+    let pending = view
+        .pending_thread_join
+        .as_ref()
+        .unwrap_or_else(|| panic!("expected pending_thread_join"));
+    assert_eq!(pending.thread_id, "room-42");
+    assert_eq!(pending.approval_id.as_deref(), Some("apr-42"));
+    assert_eq!(pending.challenge_blake3, Some([9u8; 32]));
+    assert!(!pending.minimized);
+    assert!(view.confirm_pending_thread_join(499).is_err());
+    view.toggle_minimize_pending_thread_join();
+    assert!(
+        view.pending_thread_join
+            .as_ref()
+            .is_some_and(|p| p.minimized)
+    );
+
+    // 4. TV kiosk ignores palette_summon (INV-SURF-10).
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    let _ = kiosk.apply_ui_event_frames(&[summon_frame]);
+    assert!(!kiosk.palette_open);
+    assert!(kiosk.palette_query.is_empty());
+}

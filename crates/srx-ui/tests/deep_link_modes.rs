@@ -141,3 +141,116 @@ fn osc8_link_guard_restricts_deep_links_to_open_only() {
         );
     }
 }
+
+#[test]
+fn parse_ui_event_frame_decodes_summon_and_deep_link_fail_closed() {
+    use srx_proto::{DaemonEventFrame, DeepLinkDispatchResp, DeepLinkTarget};
+    use srx_ui::{MAX_UI_PUSH_PAYLOAD_BYTES, UiPushAction, parse_ui_event_frame};
+
+    let summon_q = DaemonEventFrame {
+        seq: 1,
+        topic: "ui".to_owned(),
+        payload_json: r#"{"kind":"palette_summon","query":"review diff"}"#.to_owned(),
+    };
+    assert_eq!(
+        parse_ui_event_frame(&summon_q),
+        Some(UiPushAction::PaletteSummon {
+            query: Some("review diff".to_owned())
+        })
+    );
+
+    let summon_none = DaemonEventFrame {
+        seq: 2,
+        topic: "ui".to_owned(),
+        payload_json: r#"{"kind":"palette_summon","query":null}"#.to_owned(),
+    };
+    assert_eq!(
+        parse_ui_event_frame(&summon_none),
+        Some(UiPushAction::PaletteSummon { query: None })
+    );
+
+    let bad_query = DaemonEventFrame {
+        seq: 3,
+        topic: "ui".to_owned(),
+        payload_json: r#"{"kind":"palette_summon","query":42}"#.to_owned(),
+    };
+    assert_eq!(parse_ui_event_frame(&bad_query), None);
+
+    for resp in [
+        DeepLinkDispatchResp {
+            mode: LinkActionMode::Open,
+            action: Some(DeepLinkTarget::OpenWorkspace {
+                path: "src".to_owned(),
+            }),
+            approval_id: None,
+            challenge_blake3: None,
+            deny_reason: None,
+        },
+        DeepLinkDispatchResp {
+            mode: LinkActionMode::Stage,
+            action: Some(DeepLinkTarget::StagePalette {
+                query: "diff".to_owned(),
+            }),
+            approval_id: None,
+            challenge_blake3: None,
+            deny_reason: None,
+        },
+        DeepLinkDispatchResp {
+            mode: LinkActionMode::Confirm,
+            action: Some(DeepLinkTarget::JoinThread {
+                thread_id: "t1".to_owned(),
+                relay_url: "https://relay.example.com".to_owned(),
+            }),
+            approval_id: Some("apr-1".to_owned()),
+            challenge_blake3: Some([7u8; 32]),
+            deny_reason: None,
+        },
+        DeepLinkDispatchResp {
+            mode: LinkActionMode::Deny,
+            action: None,
+            approval_id: None,
+            challenge_blake3: None,
+            deny_reason: Some("blocked".to_owned()),
+        },
+    ] {
+        let payload = serde_json::json!({
+            "kind": "deep_link",
+            "dispatch": &resp,
+        })
+        .to_string();
+        let frame = DaemonEventFrame {
+            seq: 4,
+            topic: "ui".to_owned(),
+            payload_json: payload,
+        };
+        assert_eq!(
+            parse_ui_event_frame(&frame),
+            Some(UiPushAction::DeepLink(resp))
+        );
+    }
+
+    assert_eq!(
+        parse_ui_event_frame(&DaemonEventFrame {
+            seq: 5,
+            topic: "quota.updated".to_owned(),
+            payload_json: r#"{"kind":"palette_summon","query":null}"#.to_owned(),
+        }),
+        None
+    );
+    assert_eq!(
+        parse_ui_event_frame(&DaemonEventFrame {
+            seq: 6,
+            topic: "ui".to_owned(),
+            payload_json: r#"{"kind":"unknown_event"}"#.to_owned(),
+        }),
+        None
+    );
+    assert_eq!(
+        parse_ui_event_frame(&DaemonEventFrame {
+            seq: 7,
+            topic: "ui".to_owned(),
+            payload_json: "x".repeat(MAX_UI_PUSH_PAYLOAD_BYTES + 1),
+        }),
+        None
+    );
+}

@@ -1768,6 +1768,10 @@ impl SharbhDesktopView {
 
     /// Opens the Command Palette and prefills `query` without auto-submitting (`CMD_PALETTE_SUMMON`).
     pub fn apply_palette_summon(&mut self, query: Option<&str>) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        self.dismiss_canvas_turn0_hint();
         self.open_palette();
         if let Some(q) = query {
             let capped: String = q

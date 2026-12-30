@@ -341,6 +341,7 @@ impl SharbhDesktopView {
         let client = DesktopDaemonClient::new(dir);
         let quota_sub =
             client.spawn_quota_event_subscriber(Some(std::sync::Arc::clone(&notify_cb)));
+        let ui_sub = client.spawn_ui_event_subscriber(Some(std::sync::Arc::clone(&notify_cb)));
         let chat_driver =
             std::sync::Arc::new(crate::daemon::LiveDaemonBackendDriver::new(client.clone()));
         let (chat_ev_tx, chat_ev_rx) = std::sync::mpsc::channel::<srx_proto::ChatStreamEvent>();
@@ -360,6 +361,7 @@ impl SharbhDesktopView {
         let worker = client.spawn_worker_with_wakeup(Some(notify_cb));
         self.daemon_worker = Some(worker);
         self.quota_event_sub = Some(quota_sub);
+        self.ui_event_sub = Some(ui_sub);
         self.chat_backend_driver = Some(chat_driver);
         self.chat_events_rx = Some(chat_ev_rx);
         self.refresh_chat_backends_live();
@@ -557,7 +559,39 @@ impl SharbhDesktopView {
                 count += 1;
             }
         }
+        let ui_events = self
+            .ui_event_sub
+            .as_ref()
+            .map(crate::daemon::UiEventSubscriber::drain)
+            .unwrap_or_default();
+        if !ui_events.is_empty() {
+            count += self.apply_ui_event_frames(&ui_events);
+        }
         count
+    }
+
+    /// Applies drained `"ui"` topic push frames (`CMD_PALETTE_SUMMON`, `CMD_DEEP_LINK_DISPATCH`).
+    pub fn apply_ui_event_frames(&mut self, frames: &[srx_proto::DaemonEventFrame]) -> usize {
+        let mut applied = 0usize;
+        for frame in frames {
+            match crate::daemon::parse_ui_event_frame(frame) {
+                Some(crate::daemon::UiPushAction::PaletteSummon { query }) => {
+                    self.apply_palette_summon(query.as_deref());
+                    self.mark_region_dirty(PartRegion::TopBar);
+                    self.mark_region_dirty(PartRegion::StatusBar);
+                    applied += 1;
+                }
+                Some(crate::daemon::UiPushAction::DeepLink(resp)) => {
+                    self.apply_deep_link_dispatch(&resp);
+                    self.mark_region_dirty(PartRegion::TopBar);
+                    self.mark_region_dirty(PartRegion::MainStage);
+                    self.mark_region_dirty(PartRegion::StatusBar);
+                    applied += 1;
+                }
+                None => {}
+            }
+        }
+        applied
     }
 
     /// Restarts the background stream loop if it halted under `Dormant0Hz` and is now active.

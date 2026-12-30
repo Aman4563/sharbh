@@ -41,11 +41,12 @@ pub use daemon::{
     BackendDriver, ChatEventCallback, DaemonSnapshot, DaemonWorker, DaemonWorkerMetrics,
     DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult, DesktopLiveState, IpcLane,
     LiveDaemonBackendDriver, MAX_IPC_LANE0_DEPTH, MAX_IPC_LANE1_DEPTH, MAX_IPC_LANE2_DEPTH,
-    MockEchoBackendDriver, NON_REVERSIBLE_DWELL_MS, OrcaImportPreview, ProximityPairView,
-    QuotaEventSubscriber, UiDaemonBridge, UiPressureSubscriber, WorkerRequestMeta,
-    WorkerResponseEnvelope, WorkerWakeupFn, check_approval_dwell, default_ui_state_dir,
-    desktop_plugin_approval_plan, ensure_desktop_daemon_running, format_approval_binding,
-    is_non_reversible_approval, main_thread_ipc_calls_total, preview_orca_yaml_import,
+    MAX_UI_PUSH_PAYLOAD_BYTES, MockEchoBackendDriver, NON_REVERSIBLE_DWELL_MS, OrcaImportPreview,
+    ProximityPairView, QuotaEventSubscriber, UiDaemonBridge, UiEventSubscriber,
+    UiPressureSubscriber, UiPushAction, WorkerRequestMeta, WorkerResponseEnvelope, WorkerWakeupFn,
+    check_approval_dwell, default_ui_state_dir, desktop_plugin_approval_plan,
+    ensure_desktop_daemon_running, format_approval_binding, is_non_reversible_approval,
+    main_thread_ipc_calls_total, parse_ui_event_frame, preview_orca_yaml_import,
     register_ui_main_thread, set_strict_main_thread_ipc_guard,
 };
 pub use fonts::{
