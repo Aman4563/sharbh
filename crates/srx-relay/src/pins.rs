@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use srx_sys::{NativeFs, OsFs};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 
 const PIN_DIR: &str = "pins";
@@ -19,6 +21,8 @@ const LOCK_FILE: &str = "p256.lock";
 const PIN_VERSION: u32 = 1;
 /// Holds `4,096` entries with escaped `128`-byte device IDs and `65`-byte keys.
 const MAX_PIN_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+const LOCK_RETRY: Duration = Duration::from_millis(10);
 const P256_KEY_HEX_LEN: usize = 130;
 const MAX_P256_FIELD_BYTES: usize = 128;
 
@@ -185,8 +189,20 @@ impl PinStore {
                 .mode(0o600);
         }
         let file = options.open(path).map_err(unavailable)?;
-        file.lock().map_err(unavailable)?;
-        Ok(file)
+        // A suspended lock holder must deny approvals, not stall them without limit.
+        let deadline = Instant::now() + LOCK_WAIT;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(LOCK_RETRY);
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(unavailable("another process holds the lock"));
+                }
+                Err(TryLockError::Error(e)) => return Err(unavailable(e)),
+            }
+        }
     }
 
     /// Replaces the pin file atomically. Call only while [`Self::lock`] is held.

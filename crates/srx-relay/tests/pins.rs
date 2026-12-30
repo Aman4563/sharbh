@@ -409,3 +409,21 @@ async fn pin_state_corrupted_while_serving_rejects_approvals() {
     assert_eq!(daemon.decisions(), 1);
     gateway.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_pin_lock_denies_instead_of_stalling_the_gateway() {
+    let daemon = Daemon::spawn("locked");
+    let device = Device::new();
+
+    let gateway = Gateway::start(&daemon.state_dir).await;
+    assert_status(&gateway.approve(&device, 0).await, "200");
+    let holder = std::fs::File::options()
+        .append(true)
+        .open(daemon.state_dir.join("pins/p256.lock"))
+        .unwrap_or_else(|e| panic!("open lock: {e}"));
+    holder.lock().unwrap_or_else(|e| panic!("lock: {e}"));
+    assert_status(&gateway.approve(&device, 1).await, "503");
+    drop(holder);
+    assert_status(&gateway.approve(&device, 1).await, "200");
+    gateway.stop().await;
+}

@@ -1945,14 +1945,6 @@ async fn handle_client(
                     .await;
                 }
             };
-            let revoked_devices: Vec<&str> = pairs
-                .iter()
-                .filter(|p| p.revoked)
-                .map(|p| p.id.as_str())
-                .collect();
-            if let Err(err) = runtime.pins.revoke(&revoked_devices) {
-                return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
-            }
             let now_ns = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
@@ -1967,7 +1959,23 @@ async fn handle_client(
                 })
                 .map(|p| p.id.clone())
                 .collect();
-            prune_inactive_p256_devices(&runtime.p256_state, &active_devices);
+            let revoked_devices: Vec<String> = pairs
+                .iter()
+                .filter(|p| p.revoked)
+                .map(|p| p.id.clone())
+                .collect();
+            let still_active = active_devices.clone();
+            let recorded = off_worker(&runtime, move |rt| {
+                let ids: Vec<&str> = revoked_devices.iter().map(String::as_str).collect();
+                rt.pins.revoke(&ids)?;
+                prune_inactive_p256_devices(&rt.p256_state, &still_active);
+                Ok(())
+            })
+            .await
+            .and_then(|r| r);
+            if let Err(err) = recorded {
+                return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
+            }
             if !active_devices.contains(&signed_req.device_id) {
                 let err = serde_json::json!({ "error": "device is not an active non-kiosk paired device" });
                 return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
@@ -2022,12 +2030,18 @@ async fn handle_client(
                 .filter(|a| a.status == "pending")
                 .map(|a| a.id.clone())
                 .collect();
-            let nonce_key = match verify_p256_approval_with_state(
-                &runtime.p256_state,
-                &runtime.pins,
-                &signed_req,
-                &active_pending,
-            ) {
+            let checked_req = signed_req.clone();
+            let verified = off_worker(&runtime, move |rt| {
+                verify_p256_approval_with_state(
+                    &rt.p256_state,
+                    &rt.pins,
+                    &checked_req,
+                    &active_pending,
+                )
+            })
+            .await
+            .unwrap_or_else(|err| Err(P256VerifyError::StoreUnavailable(err)));
+            let nonce_key = match verified {
                 Ok(key) => key,
                 Err(P256VerifyError::StoreUnavailable(err)) => {
                     return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
@@ -2168,8 +2182,13 @@ async fn handle_client(
     let trace_ext = parse_inbound_trace_ext(&req.headers);
     match daemon_rpc_with_ext(config.state_dir.clone(), cmd, payload, trace_ext).await {
         Ok(resp_bytes) => {
-            if let Err(err) = record_pair_revocation(&runtime.pins, cmd, &req.body) {
-                return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
+            if let Some(device_id) = revoked_by(cmd, &req.body) {
+                let recorded = off_worker(&runtime, move |rt| rt.pins.revoke(&[&device_id]))
+                    .await
+                    .and_then(|r| r);
+                if let Err(err) = recorded {
+                    return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
+                }
             }
             let final_bytes = if cmd == CMD_PAIR_LIST {
                 redact_pair_list(&resp_bytes)
@@ -3203,9 +3222,20 @@ fn prune_inactive_p256_devices(state: &Mutex<P256ReplayState>, active_devices: &
     }
 }
 
-/// Records the revocation that a successful pairing command made in `srxd`.
-fn record_pair_revocation(pins: &PinStore, cmd: u16, body: &[u8]) -> Result<(), RelayError> {
-    let device_id = match cmd {
+/// Runs pin store work off the async workers, because it waits on a file lock and `fsync`.
+async fn off_worker<T: Send + 'static>(
+    runtime: &Arc<GatewayRuntimeState>,
+    work: impl FnOnce(&GatewayRuntimeState) -> T + Send + 'static,
+) -> Result<T, RelayError> {
+    let runtime = Arc::clone(runtime);
+    tokio::task::spawn_blocking(move || work(&runtime))
+        .await
+        .map_err(|e| RelayError::Io(format!("pin store task failed: {e}")))
+}
+
+/// Returns the device that a successful pairing command revoked in `srxd`.
+fn revoked_by(cmd: u16, body: &[u8]) -> Option<String> {
+    match cmd {
         CMD_PAIR_REVOKE => serde_json::from_slice::<PairRevokeReq>(body)
             .ok()
             .map(|r| r.device_id),
@@ -3214,10 +3244,6 @@ fn record_pair_revocation(pins: &PinStore, cmd: u16, body: &[u8]) -> Result<(), 
             .filter(|r| !r.approve)
             .map(|r| r.device_id),
         _ => None,
-    };
-    match device_id {
-        Some(id) => pins.revoke(&[id.as_str()]),
-        None => Ok(()),
     }
 }
 
