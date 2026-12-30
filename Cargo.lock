@@ -10780,6 +10780,7 @@ dependencies = [
  "srx-sys",
  "srx-wit",
  "thiserror 2.0.21",
+ "wasmparser",
  "wasmtime",
 ]
 

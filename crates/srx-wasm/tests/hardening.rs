@@ -522,19 +522,18 @@ fn deep_wasm_section_smuggling_billion_laughs_and_cli_hardening()
         Err(WasmError::InvalidModule(_))
     ));
 
-    // 5. Non-zero memory index in memory.size rejected at execution time.
+    // 5. Non-zero memory index in memory.size rejected at parse time via wasmparser.
     let mut bad_mem_idx = WASM_MAGIC.to_vec();
     push_section(&mut bad_mem_idx, 1, &[1, 0x60, 0, 1, 0x7f]);
     push_section(&mut bad_mem_idx, 3, &[1, 0]);
     push_section(&mut bad_mem_idx, 5, &[1, 0x00, 1]);
     push_section(&mut bad_mem_idx, 7, &[1, 1, b'm', 0x00, 0]);
     push_section(&mut bad_mem_idx, 10, &[1, 4, 0, 0x3f, 0x01, 0x0b]);
-    let parsed_bad_mem = ParsedWasmModule::parse(&bad_mem_idx)?;
-    let mut null = NullHostDispatcher;
     assert!(matches!(
-        parsed_bad_mem.execute_export("m", &[], &ExtensionLimits::default(), &mut null),
+        ParsedWasmModule::parse(&bad_mem_idx),
         Err(WasmError::InvalidModule(_))
     ));
+    let mut null = NullHostDispatcher;
 
     // 6. Extra arguments rejected by execute_export.
     let add = ParsedWasmModule::parse(&asm_fixture::add_module())?;

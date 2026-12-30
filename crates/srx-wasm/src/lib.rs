@@ -42,8 +42,8 @@ pub use hub::{
 pub use module::{
     FuncType, MAX_WASM_BLOCK_DEPTH, MAX_WASM_CALL_DEPTH, MAX_WASM_VALUE_STACK, NullHostDispatcher,
     OutlinerPatchProposal, ParsedWasmModule, WASM_MAGIC, WASM_PAGE_BYTES, WasmExecResult,
-    WasmHostDispatcher, WasmImport, asm_fixture, map_import_to_capability,
-    mediate_outliner_plugin_patch,
+    WasmHostDispatcher, WasmImport, WasmModuleValidator, WasmParserValidator,
+    WasmValidationSummary, asm_fixture, map_import_to_capability, mediate_outliner_plugin_patch,
 };
 pub use ptc::PtcVmRunner;
 pub use ptc::ir::{PtcEffectHost, PtcHostError};

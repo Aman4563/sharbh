@@ -355,9 +355,30 @@ fn is_native_or_precompiled_header(bytes: &[u8]) -> bool {
     false
 }
 
-impl ParsedWasmModule {
-    /// Parses a binary `.wasm` module and checks basic structural validity.
-    pub fn parse(bytes: &[u8]) -> Result<Self, WasmError> {
+/// Validation summary emitted by [`WasmModuleValidator::validate_module`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WasmValidationSummary {
+    pub type_count: usize,
+    pub import_count: usize,
+    pub func_count: usize,
+    pub export_count: usize,
+    pub custom_section_count: usize,
+    pub custom_section_bytes: usize,
+}
+
+/// First-party Sharbh validation boundary wrapping external `Foundation` Wasm validators (`SRX-ASSURE-07`).
+pub trait WasmModuleValidator {
+    /// Validates a portable WebAssembly binary module and enforces Sharbh resource caps.
+    fn validate_module(&self, bytes: &[u8]) -> Result<WasmValidationSummary, WasmError>;
+}
+
+/// `wasmparser`-backed implementation of [`WasmModuleValidator`] restricted to core WebAssembly 1.0.
+pub struct WasmParserValidator;
+
+impl WasmModuleValidator for WasmParserValidator {
+    fn validate_module(&self, bytes: &[u8]) -> Result<WasmValidationSummary, WasmError> {
+        use wasmparser::{Encoding, ExternalKind, Parser, Payload, Validator, WasmFeatures};
+
         if is_native_or_precompiled_header(bytes) {
             return Err(WasmError::InvalidModule(
                 "precompiled native or .cwasm binary rejected; only portable WebAssembly v1 modules are permitted".to_owned(),
@@ -368,12 +389,236 @@ impl ParsedWasmModule {
                 "missing WebAssembly v1 magic header".to_owned(),
             ));
         }
-
         if bytes.len() > MAX_WASM_MODULE_BYTES {
             return Err(WasmError::InvalidModule(format!(
                 "wasm module exceeds {MAX_WASM_MODULE_BYTES} byte limit"
             )));
         }
+
+        let map_err = |e: wasmparser::BinaryReaderError| {
+            WasmError::InvalidModule(format!("wasmparser validation failed: {e}"))
+        };
+        let mut validator = Validator::new_with_features(WasmFeatures::WASM1);
+        let mut summary = WasmValidationSummary {
+            type_count: 0,
+            import_count: 0,
+            func_count: 0,
+            export_count: 0,
+            custom_section_count: 0,
+            custom_section_bytes: 0,
+        };
+        let mut data_bytes_total = 0usize;
+        let mut has_memory = false;
+        let mut seen_export_names = BTreeSet::new();
+
+        for payload in Parser::new(0).parse_all(bytes) {
+            match payload.map_err(map_err)? {
+                Payload::Version {
+                    num,
+                    encoding,
+                    range,
+                } => {
+                    if encoding != Encoding::Module {
+                        return Err(WasmError::InvalidModule(
+                            "only core WebAssembly v1 modules are permitted".to_owned(),
+                        ));
+                    }
+                    validator.version(num, encoding, &range).map_err(map_err)?;
+                }
+                Payload::CustomSection(reader) => {
+                    summary.custom_section_count =
+                        summary.custom_section_count.checked_add(1).ok_or_else(|| {
+                            WasmError::InvalidModule("custom section count overflow".to_owned())
+                        })?;
+                    if summary.custom_section_count > MAX_CUSTOM_SECTIONS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "custom section count exceeds {MAX_CUSTOM_SECTIONS}"
+                        )));
+                    }
+                    summary.custom_section_bytes = summary
+                        .custom_section_bytes
+                        .checked_add(reader.data().len())
+                        .ok_or_else(|| {
+                            WasmError::InvalidModule("custom section byte overflow".to_owned())
+                        })?;
+                    if summary.custom_section_bytes > MAX_CUSTOM_BYTES {
+                        return Err(WasmError::InvalidModule(format!(
+                            "custom section bytes exceed {MAX_CUSTOM_BYTES}"
+                        )));
+                    }
+                }
+                Payload::TypeSection(reader) => {
+                    let count = reader.count() as usize;
+                    if count > MAX_WASM_TYPES {
+                        return Err(WasmError::InvalidModule(format!(
+                            "type count {count} exceeds {MAX_WASM_TYPES}"
+                        )));
+                    }
+                    summary.type_count = count;
+                    validator.type_section(&reader).map_err(map_err)?;
+                }
+                Payload::ImportSection(reader) => {
+                    let count = reader.count() as usize;
+                    if count > MAX_WASM_IMPORTS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "import count {count} exceeds {MAX_WASM_IMPORTS}"
+                        )));
+                    }
+                    summary.import_count = count;
+                    validator.import_section(&reader).map_err(map_err)?;
+                }
+                Payload::FunctionSection(reader) => {
+                    let count = reader.count() as usize;
+                    if count > MAX_WASM_FUNCS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "function count {count} exceeds {MAX_WASM_FUNCS}"
+                        )));
+                    }
+                    summary.func_count = count;
+                    validator.function_section(&reader).map_err(map_err)?;
+                }
+                Payload::TableSection(reader) => {
+                    let count = reader.count() as usize;
+                    if count > MAX_WASM_TABLES {
+                        return Err(WasmError::InvalidModule(format!(
+                            "table count {count} exceeds {MAX_WASM_TABLES}"
+                        )));
+                    }
+                    validator.table_section(&reader).map_err(map_err)?;
+                }
+                Payload::MemorySection(reader) => {
+                    if reader.count() > 1 {
+                        return Err(WasmError::InvalidModule(
+                            "multiple memories are not supported".to_owned(),
+                        ));
+                    }
+                    validator.memory_section(&reader).map_err(map_err)?;
+                    for mem in reader.clone() {
+                        let mem = mem.map_err(map_err)?;
+                        let max_pages = u64::from(MAX_WASM_MEMORY_PAGES);
+                        if mem.initial > max_pages || mem.maximum.is_some_and(|m| m > max_pages) {
+                            return Err(WasmError::MemoryLimitExceeded);
+                        }
+                        has_memory = true;
+                    }
+                }
+                Payload::GlobalSection(reader) => {
+                    let count = reader.count() as usize;
+                    if count > MAX_WASM_GLOBALS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "global count {count} exceeds {MAX_WASM_GLOBALS}"
+                        )));
+                    }
+                    validator.global_section(&reader).map_err(map_err)?;
+                }
+                Payload::ExportSection(reader) => {
+                    let count = reader.count() as usize;
+                    if count > MAX_WASM_EXPORTS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "export count {count} exceeds {MAX_WASM_EXPORTS}"
+                        )));
+                    }
+                    validator.export_section(&reader).map_err(map_err)?;
+                    for export in reader.clone() {
+                        let export = export.map_err(map_err)?;
+                        if !seen_export_names.insert(export.name.to_owned()) {
+                            return Err(WasmError::InvalidModule(format!(
+                                "duplicate export name '{}'",
+                                export.name
+                            )));
+                        }
+                        let allowed = export.kind == ExternalKind::Func
+                            || (export.kind == ExternalKind::Memory
+                                && export.name == "memory"
+                                && export.index == 0
+                                && has_memory);
+                        if !allowed {
+                            return Err(WasmError::InvalidModule(format!(
+                                "unsupported wasm export '{}' ({:?})",
+                                export.name, export.kind
+                            )));
+                        }
+                    }
+                    summary.export_count = count;
+                }
+                Payload::StartSection { .. } => {
+                    return Err(WasmError::InvalidModule(
+                        "unsupported wasm section id 8 (start)".to_owned(),
+                    ));
+                }
+                Payload::ElementSection(_) => {
+                    return Err(WasmError::InvalidModule(
+                        "unsupported wasm section id 9 (element)".to_owned(),
+                    ));
+                }
+                Payload::DataCountSection { .. } => {
+                    return Err(WasmError::InvalidModule(
+                        "unsupported wasm section id 12 (data count)".to_owned(),
+                    ));
+                }
+                Payload::TagSection(_) => {
+                    return Err(WasmError::InvalidModule(
+                        "unsupported wasm section id 13 (tag)".to_owned(),
+                    ));
+                }
+                Payload::DataSection(reader) => {
+                    let count = reader.count() as usize;
+                    if count > MAX_WASM_DATA_SEGMENTS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "data segment count {count} exceeds {MAX_WASM_DATA_SEGMENTS}"
+                        )));
+                    }
+                    validator.data_section(&reader).map_err(map_err)?;
+                    for seg in reader.clone() {
+                        let seg = seg.map_err(map_err)?;
+                        data_bytes_total = data_bytes_total
+                            .checked_add(seg.data.len())
+                            .ok_or_else(|| {
+                                WasmError::InvalidModule("data segment byte overflow".to_owned())
+                            })?;
+                        if data_bytes_total > MAX_WASM_DATA_BYTES {
+                            return Err(WasmError::InvalidModule(format!(
+                                "data segment bytes exceed {MAX_WASM_DATA_BYTES}"
+                            )));
+                        }
+                    }
+                }
+                Payload::CodeSectionStart { count, range, .. } => {
+                    if count as usize > MAX_WASM_FUNCS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "code body count {count} exceeds {MAX_WASM_FUNCS}"
+                        )));
+                    }
+                    validator.code_section_start(&range).map_err(map_err)?;
+                }
+                Payload::CodeSectionEntry(body) => {
+                    let func_to_validate = validator.code_section_entry(&body).map_err(map_err)?;
+                    let mut func_validator = func_to_validate.into_validator(Default::default());
+                    func_validator.validate(&body).map_err(map_err)?;
+                }
+                Payload::End(offset) => {
+                    validator.end(offset).map_err(map_err)?;
+                }
+                Payload::UnknownSection { id, .. } => {
+                    return Err(WasmError::InvalidModule(format!(
+                        "unsupported wasm section id {id}"
+                    )));
+                }
+                _ => {
+                    return Err(WasmError::InvalidModule(
+                        "unsupported wasm section payload".to_owned(),
+                    ));
+                }
+            }
+        }
+        Ok(summary)
+    }
+}
+
+impl ParsedWasmModule {
+    /// Parses a binary `.wasm` module and runs full `wasmparser` spec validation (`SRX-ASSURE-07`).
+    pub fn parse(bytes: &[u8]) -> Result<Self, WasmError> {
+        let _ = WasmParserValidator.validate_module(bytes)?;
 
         let mut reader = Reader::new(&bytes[8..]);
         let mut seen_sections = BTreeSet::new();
@@ -2444,16 +2689,15 @@ mod tests {
         let res = parsed.execute_export("run", &[], &limits, &mut host)?;
         assert_eq!(res.values, vec![(0x42 | 0x15) + 13]);
 
-        // Reject immutable global.set at runtime.
+        // Reject immutable global.set at parse time via wasmparser.
         let mut imm_set = WASM_MAGIC.to_vec();
         imm_set.extend_from_slice(&[1, 4, 1, 0x60, 0, 0]);
         imm_set.extend_from_slice(&[3, 2, 1, 0]);
         imm_set.extend_from_slice(&[6, 6, 1, 0x7f, 0x00, 0x41, 1, 0x0b]);
         imm_set.extend_from_slice(&[7, 5, 1, 1, b's', 0x00, 0]);
         imm_set.extend_from_slice(&[10, 8, 1, 6, 0, 0x41, 2, 0x24, 0, 0x0b]);
-        let parsed_imm = ParsedWasmModule::parse(&imm_set)?;
         assert!(matches!(
-            parsed_imm.execute_export("s", &[], &limits, &mut host),
+            ParsedWasmModule::parse(&imm_set),
             Err(WasmError::InvalidModule(_))
         ));
 
@@ -2537,6 +2781,69 @@ mod tests {
                 .values,
             vec![17]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wasmparser_rejects_type_stack_underflow_and_else_in_block_at_parse_time()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // (a) i32.add on an empty stack rejected at parse time.
+        let mut underflow = WASM_MAGIC.to_vec();
+        underflow.extend_from_slice(&[1, 5, 1, 0x60, 0, 1, 0x7f]);
+        underflow.extend_from_slice(&[3, 2, 1, 0]);
+        underflow.extend_from_slice(&[7, 5, 1, 1, b'f', 0x00, 0]);
+        underflow.extend_from_slice(&[10, 5, 1, 3, 0, 0x6a, 0x0b]);
+        assert!(matches!(
+            WasmParserValidator.validate_module(&underflow),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            ParsedWasmModule::parse(&underflow),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        // (b) `block void; else; end; end` rejected at parse time (not only at execute time).
+        let mut bad_else = WASM_MAGIC.to_vec();
+        bad_else.extend_from_slice(&[1, 4, 1, 0x60, 0, 0]);
+        bad_else.extend_from_slice(&[3, 2, 1, 0]);
+        bad_else.extend_from_slice(&[7, 5, 1, 1, b'b', 0x00, 0]);
+        bad_else.extend_from_slice(&[10, 8, 1, 6, 0, 0x02, 0x40, 0x05, 0x0b, 0x0b]);
+        assert!(matches!(
+            ParsedWasmModule::parse(&bad_else),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        // (c) Returning i64 for an i32 signature rejected at parse time.
+        let mut bad_ret = WASM_MAGIC.to_vec();
+        bad_ret.extend_from_slice(&[1, 5, 1, 0x60, 0, 1, 0x7f]);
+        bad_ret.extend_from_slice(&[3, 2, 1, 0]);
+        bad_ret.extend_from_slice(&[7, 5, 1, 1, b'r', 0x00, 0]);
+        bad_ret.extend_from_slice(&[10, 6, 1, 4, 0, 0x42, 7, 0x0b]);
+        assert!(matches!(
+            ParsedWasmModule::parse(&bad_ret),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        // (d) Valid module returns exact WasmValidationSummary counts.
+        let mut valid = WASM_MAGIC.to_vec();
+        valid.extend_from_slice(&[0, 3, 1, b'c', 0x42]);
+        valid.extend_from_slice(&[1, 5, 1, 0x60, 0, 1, 0x7f]);
+        valid.extend_from_slice(&[3, 2, 1, 0]);
+        valid.extend_from_slice(&[7, 5, 1, 1, b'v', 0x00, 0]);
+        valid.extend_from_slice(&[10, 6, 1, 4, 0, 0x41, 42, 0x0b]);
+        let summary = WasmParserValidator.validate_module(&valid)?;
+        assert_eq!(
+            summary,
+            WasmValidationSummary {
+                type_count: 1,
+                import_count: 0,
+                func_count: 1,
+                export_count: 1,
+                custom_section_count: 1,
+                custom_section_bytes: 1,
+            }
+        );
+        assert!(ParsedWasmModule::parse(&valid).is_ok());
         Ok(())
     }
 }

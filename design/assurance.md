@@ -24,7 +24,7 @@ All types, rules, tests, and documents in this design are clean-room `Apache-2.0
 ### Document Scope Split
 
 This document specifies `sharbh` `v0.1.0` `Track A` controls only.
-[Future Work](#future-work) tracks full `wasmparser` validation, `SPDM`, and wing controls.
+[Future Work](#future-work) tracks `SPDM` and wing controls.
 
 ### Key Terms
 
@@ -96,7 +96,7 @@ Seven gaps weaken preventive security in current Sharbh `Track A` (`v0.1.0`):
 
 * Post-deploy penetration tests, helpdesk voice drills, and third-party regulator audits stay outside the ADE.
 * This design adds zero crates to the `44`-crate `sharbh` workspace.
-* Full `wasmparser` validation, `SPDM`, and wing controls stay in [Future Work](#future-work).
+* `SPDM` and wing controls stay in [Future Work](#future-work).
 * Optional `CAS` evidence pins are implemented through `--cas-dir`, `--state-dir`, and `srx audit verify-bundle --cas-dir`.
 
 ## Critical User Journeys (CUJs)
@@ -538,7 +538,7 @@ Run these workspace gates after implementation:
 
 * **Memory Non-Amplification (`SRX-ASSURE-04`, implemented):** `srx-proto` adds `TrustRank` lattice helpers.
   `srx-store`, `srx-index`, and `srx-dream` enforce `min(prompt_input_ranks)` on `memory_facts`, `bot_memory_index`, `.srx/taste.md`, `CanonicalFact`, and `DreamJournalRecord` (`#[serde(default)]`) with no DDL bump.
-  Live callers enforce the invariant in `srx-bots` (`run_look_around`, `run_memory_upkeep_checked`), `srx-agent` (`derive_memory_trust_rank`, `check_memory_write_non_amplifying`), and `srx-index` (`rebuild_from_canonical_checked`).
+  Live callers enforce the invariant in `srx-bots` (`run_look_around`, `run_memory_upkeep_checked`, CLI `--input-rank`, eval), `srx-agent` (`derive_memory_trust_rank`, `check_memory_write_non_amplifying`), and `srx-index` (`rebuild_from_canonical_checked`).
 * **Cross-Repo `sn-verify` DSSE Parity (implemented):** `Tantrh/shulni` (`c87ec2e0`) emits `in-toto Statement/v1` JSON under `https://sharbh.dev/attestation/sarif/v1`.
   `srx-verify` verifies both SHA-256 (`algo: 2`) and SHA-1 (`algo: 1`) statements end to end.
 * **Optional `CAS` Evidence Pins (implemented):** `srx verify gate --cas-dir` writes `BLAKE3` (`ContentDigest`) blobs (`0600`).
@@ -548,7 +548,8 @@ Run these workspace gates after implementation:
   * `Shulni`: See [shulni/design/assurance.md](https://github.com/Tantrh/shulni/blob/main/design/assurance.md).
   * `Prangri`: See [prangri/design/assurance.md](https://github.com/Tantrh/prangri/blob/main/design/assurance.md).
   * `Mandrh`: See [mandrh/design/assurance.md](https://github.com/Tantrh/mandrh/blob/main/design/assurance.md).
-* **`v0.4.0` — Full `WASI 0.3` `wasmparser` Migration:** Replace `ParsedWasmModule::parse` in `crates/srx-wasm/src/module.rs` with full `wasmparser` validation.
+* **Full `wasmparser` Validation (`SRX-ASSURE-07`, implemented):** `WasmParserValidator` wraps `wasmparser = "0.254.2"` behind `WasmModuleValidator` inside `ParsedWasmModule::parse`.
+  It validates WebAssembly 1.0 bytecode, types, and stacks under all `SRX-ASSURE-07` section, custom, and export caps.
 * **Companion Workspace and `Mandrh` Maintenance (completed):** Contiguous `ADR-0030..0034` numbering, `"mandrh"` allowlists, `KERNEL_SCHEMA_VERSION = 16`, `SpanBucket::IdentitySync`, and static hold env removal all landed on `origin/main`.
 
 ## Research Evidence Base

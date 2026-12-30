@@ -1374,6 +1374,7 @@ fn run_validate_module(path: &str, json_output: bool) -> Result<(), String> {
             "{}",
             json!({
                 "valid": true,
+                "validator": "wasmparser",
                 "path": path,
                 "size_bytes": bytes.len(),
                 "sha256": sha256,

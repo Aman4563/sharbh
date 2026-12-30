@@ -12,7 +12,8 @@ use srx_bots::{
     builtin_templates, create_profile_space, default_offline_eval_suite, import_bot_dir,
     list_profile_spaces, list_step_intents, load_eval_suite, promote_memory_entry,
     read_profile_memory_filtered, reconcile_ambiguous_intent, recover_crashed_intents,
-    routine_status_report, run_memory_upkeep, run_offline_eval_suite, transfer_profile_file,
+    routine_status_report, run_memory_upkeep_checked, run_offline_eval_suite,
+    transfer_profile_file,
 };
 use srx_policy::{CedarPolicyEngine, LinearSecretMatcher, SessionId};
 use srx_proto::{DeclassificationReceipt, TrustRank};
@@ -96,6 +97,9 @@ enum BotsAction {
         memory: PathBuf,
         #[arg(long, default_value_t = 2048)]
         max_tokens: usize,
+        /// Minimum prompt input TrustRank ceiling (0..=4; defaults to ToolOutput = 2).
+        #[arg(long, default_value_t = 2)]
+        input_rank: u8,
         #[arg(long)]
         json: bool,
     },
@@ -547,8 +551,16 @@ fn run(action: BotsAction) -> ExitCode {
         BotsAction::Upkeep {
             memory,
             max_tokens,
+            input_rank,
             json,
         } => {
+            let floor_rank = match parse_trust_rank(Some(input_rank)) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("ERROR: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
             let bytes = match read_regular_bounded(&memory, MAX_CLI_FILE_BYTES) {
                 Ok(b) => b,
                 Err(e) => {
@@ -584,7 +596,7 @@ fn run(action: BotsAction) -> ExitCode {
                 requested_tools: Vec::new(),
             };
             let matcher = LinearSecretMatcher::new();
-            match run_memory_upkeep(&entries, &cfg, &matcher) {
+            match run_memory_upkeep_checked(&entries, &[floor_rank], &cfg, &matcher) {
                 Ok(res) => {
                     if json {
                         let Ok(val) = serde_json::to_value(&res) else {
@@ -1291,8 +1303,19 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod adr0034_tests {
-    use super::read_regular_bounded;
+    use super::{parse_trust_rank, read_regular_bounded};
+    use srx_proto::TrustRank;
     use std::path::Path;
+
+    #[test]
+    fn parse_trust_rank_accepts_zero_to_four_and_rejects_five() {
+        assert_eq!(parse_trust_rank(Some(0)), Ok(TrustRank::UntrustedExternal));
+        assert_eq!(parse_trust_rank(Some(1)), Ok(TrustRank::RepoUnverified));
+        assert_eq!(parse_trust_rank(Some(2)), Ok(TrustRank::ToolOutput));
+        assert_eq!(parse_trust_rank(Some(3)), Ok(TrustRank::VerifiedArtifact));
+        assert_eq!(parse_trust_rank(Some(4)), Ok(TrustRank::OperatorSigned));
+        assert!(parse_trust_rank(Some(5)).is_err());
+    }
 
     #[test]
     fn adr0034_bots_read_regular_bounded_rejects_fillers_and_tag_chars() {

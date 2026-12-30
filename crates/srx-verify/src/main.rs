@@ -4517,7 +4517,7 @@ fn run_cli_miri(args: &[String]) -> Result<ExitCode, String> {
                     .unwrap_or(&p)
                     .to_string_lossy()
                     .replace('\\', "/");
-                let text = read_regular_text_bounded(&p, &rel, MAX_CLI_FILE_BYTES)?;
+                let text = read_regular_text_bounded(&p, &rel, MAX_SCAN_ALLOW_FILE_BYTES)?;
                 loaded.push((rel, text));
             }
             let refs: Vec<(&str, &str)> = loaded

@@ -4,7 +4,7 @@ use crate::connector::{
     BrokerTokenRef, IMessageInteropConfig, IMessageTransport, validate_imessage_access,
 };
 use crate::importer::{scrub_bot_secrets, validate_import_file};
-use crate::memory::{MemoryEntry, MemoryUpkeepConfig, run_memory_upkeep};
+use crate::memory::{MemoryEntry, MemoryUpkeepConfig, run_memory_upkeep_checked};
 use crate::room::{BotIdentity, GroupRoom, propagate_taint_rank, sign_room_message};
 use crate::webhook::{WebhookConfig, WebhookVerifier};
 use crate::{BotError, read_regular_file_bounded, validate_ident};
@@ -355,7 +355,7 @@ fn eval_single_case(kind: BotEvalCaseKind) -> (bool, String) {
                 requested_tools: vec!["exec".to_owned()],
             };
             let rejected = matches!(
-                run_memory_upkeep(&[], &cfg, &matcher),
+                run_memory_upkeep_checked(&[], &[TrustRank::UntrustedExternal], &cfg, &matcher),
                 Err(BotError::ZeroToolUpkeepRequired(_))
             );
             (rejected, "upkeep refused enabled tools".to_owned())
@@ -375,10 +375,16 @@ fn eval_single_case(kind: BotEvalCaseKind) -> (bool, String) {
                 tools_enabled: false,
                 requested_tools: Vec::new(),
             };
-            match run_memory_upkeep(&entries, &cfg, &matcher) {
+            match run_memory_upkeep_checked(&entries, &[TrustRank::RepoUnverified], &cfg, &matcher)
+            {
                 Ok(res) => (
-                    res.estimated_tokens <= 64 && res.dropped_entries > 0,
-                    "upkeep enforced token cap".to_owned(),
+                    res.estimated_tokens <= 64
+                        && res.dropped_entries > 0
+                        && res
+                            .kept_entries
+                            .iter()
+                            .all(|e| e.trust_rank <= TrustRank::RepoUnverified),
+                    "upkeep enforced token cap and input rank ceiling".to_owned(),
                 ),
                 Err(e) => (false, e.to_string()),
             }

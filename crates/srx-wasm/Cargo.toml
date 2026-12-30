@@ -32,6 +32,7 @@ serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 postcard.workspace = true
+wasmparser = { version = "=0.254.2", default-features = false, features = ["std", "validate", "features"] }
 wasmtime = { version = "=48.0.12", optional = true, default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [dev-dependencies]
