@@ -28,6 +28,7 @@ pub mod review;
 pub mod rpc;
 pub mod session;
 pub mod splits;
+pub mod stage;
 pub mod state;
 pub mod subview;
 pub mod tabs;
