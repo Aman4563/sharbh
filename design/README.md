@@ -102,6 +102,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [antigravity.md](./antigravity.md) | Superseded reconciled pointer to [workbench.md](./workbench.md) Wave 3 (records design review remediations for `DesktopShell` reuse, `DaemonWorker` lanes, approval TOCTOU binding, off-thread media bounds, and `v0.2.0` `srx-webview` role isolation). |
 | [shop.md](./shop.md) | Community merchandise design for `sharbh.shop` (off-`eTLD+1` `Interop` MoR isolation, staged `brand/shop/catalog.yaml`, Checkpoint `0C` gate, and `ADR-0020` compliance). |
 | [switchblade.md](./switchblade.md) | (Draft) Focused `v0.1.0` design for fail-closed deep-link ingress (`DeepLinkGuard`, `Cedar` `InvokeDeepLink`, `srx open-link --`), fast `srx palette` IPC summon (`CapFlags::SUMMON_DISPATCH_V1 = 1 << 50`, `0x00F4..=0x00F6`), and staged follow-up splits from Switchblade review. |
+| [updater.md](./updater.md) | (Draft) `v0.2.0+` release code-signature and updater rollback RFC unifying `SSHSIG`, `ADR-0014` `TUF`/`DSSE`, `ocpatch-v1` deltas, `N-1` `Boot Watchdog` rollback, non-rewindable SQLite security-table reconciliation, and mandatory CI native signing. |
 
 ## Related Directories
 
