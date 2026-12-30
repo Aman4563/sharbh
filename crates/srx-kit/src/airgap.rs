@@ -52,13 +52,20 @@ pub struct AirgapExportReceiptView {
 }
 
 fn is_windows_reserved_stem(id: &str) -> bool {
-    let stem = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    let stem = id
+        .split('.')
+        .next()
+        .unwrap_or(id)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
     matches!(
         stem.as_str(),
         "CON"
             | "PRN"
             | "AUX"
             | "NUL"
+            | "CONIN$"
+            | "CONOUT$"
             | "COM1"
             | "COM2"
             | "COM3"
@@ -161,6 +168,22 @@ impl AirgapSurfaceView {
             lane_b_diff_sanitized: true,
             pending_receipt: None,
         }
+    }
+
+    /// Validates fail-closed air-gap surface fields and any pending export receipt.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.badge_label.is_empty()
+            || self
+                .badge_label
+                .chars()
+                .any(|c| c.is_control() || is_bidi_or_invisible(c))
+        {
+            return Err("airgap badge_label must be clean and non-empty".to_owned());
+        }
+        if let Some(ref receipt) = self.pending_receipt {
+            receipt.validate()?;
+        }
+        Ok(())
     }
 }
 
@@ -266,6 +289,19 @@ impl ProximitySurfaceView {
             && self.posture == ProximityPosture::PairedTeamDtn
             && self.ttl_remaining_secs > 0
             && self.ttl_remaining_secs <= PROXIMITY_MAX_TTL_SECS
+    }
+
+    /// Returns `true` when optional DTN telemetry mode and counters are consistent.
+    pub fn is_dtn_consistent(&self) -> bool {
+        if let Some(mode) = self.transport_mode.as_deref() {
+            matches!(mode, "gatt" | "l2cap_coc")
+                && self
+                    .spool_control
+                    .checked_add(self.spool_bulk)
+                    .is_some_and(|sum| self.spool_queued >= sum)
+        } else {
+            true
+        }
     }
 
     fn clear_dtn_telemetry(&mut self) {
@@ -1109,5 +1145,63 @@ mod tests {
                 .validate()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn airgap_surface_view_validate_reserved_stems_and_dtn_consistency() {
+        assert!(super::AirgapSurfaceView::default().validate().is_ok());
+
+        for bad in ["", "AIRGAP\nLOCAL", "AIRGAP\u{202E}", "AIRGAP\u{FE0E}"] {
+            let view = super::AirgapSurfaceView {
+                badge_label: bad.to_owned(),
+                ..Default::default()
+            };
+            assert!(view.validate().is_err(), "expected badge reject: {bad:?}");
+        }
+
+        for stem in ["CONIN$", "CONOUT$", "conin$.json", "conout$.txt"] {
+            let receipt = super::AirgapExportReceiptView {
+                receipt_id: stem.to_owned(),
+                issuer_key_id: "issuer-1".to_owned(),
+                org_mdm_authorized: true,
+                expires_in_secs: 60,
+            };
+            assert!(receipt.validate().is_err(), "expected stem reject: {stem}");
+        }
+        assert!(super::is_windows_reserved_stem("CON "));
+        assert!(super::is_windows_reserved_stem("conout$ .json"));
+
+        let with_bad_receipt = super::AirgapSurfaceView {
+            pending_receipt: Some(super::AirgapExportReceiptView {
+                receipt_id: "CONIN$".to_owned(),
+                issuer_key_id: "issuer-1".to_owned(),
+                org_mdm_authorized: false,
+                expires_in_secs: 60,
+            }),
+            ..Default::default()
+        };
+        assert!(with_bad_receipt.validate().is_err());
+
+        let mut ok_dtn = super::ProximitySurfaceView::active(60, None);
+        assert!(ok_dtn.is_dtn_consistent());
+        ok_dtn.transport_mode = Some("gatt".to_owned());
+        ok_dtn.spool_control = 2;
+        ok_dtn.spool_bulk = 3;
+        ok_dtn.spool_queued = 5;
+        assert!(ok_dtn.is_dtn_consistent());
+
+        let mut bad_mode = ok_dtn.clone();
+        bad_mode.transport_mode = Some("mesh_spoof".to_owned());
+        assert!(!bad_mode.is_dtn_consistent());
+
+        let mut under_queued = ok_dtn.clone();
+        under_queued.spool_queued = 4;
+        assert!(!under_queued.is_dtn_consistent());
+
+        let mut overflow = ok_dtn;
+        overflow.spool_control = u32::MAX;
+        overflow.spool_bulk = 1;
+        overflow.spool_queued = u32::MAX;
+        assert!(!overflow.is_dtn_consistent());
     }
 }
