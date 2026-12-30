@@ -338,6 +338,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `instrumenta/conftest` | [conftest](./conftest/README.md) | Transferred to `open-policy-agent/conftest` (verified 2026-12-29) |
 | `woodruffw/zizmor` | [zizmor](./zizmor/README.md) | Transferred to `zizmorcore/zizmor` (verified 2026-12-30) |
 | `dsherret/dprint` | [dprint](./dprint/README.md) | Transferred to `dprint/dprint` (verified 2026-12-30) |
+| `MarcoIeni/release-plz` | [release-plz](./release-plz/README.md) | Transferred to `release-plz/release-plz` (verified 2026-12-30) |
 
 ---
 

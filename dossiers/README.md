@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1166 (7 manual source-level audits + 1159 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 277 | `Foundation`: 65 | `Interop`: 703 | `Disqualified`: 121
+* **Total Tool Dossiers:** 1174 (7 manual source-level audits + 1167 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 277 | `Foundation`: 65 | `Interop`: 711 | `Disqualified`: 121
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 41 ADRs | 20 feature docs (16 subsystem) | 536 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1377,3 +1377,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | cargo-llvm-cov | [cargo-llvm-cov](./cargo-llvm-cov/README.md) | Open-source, **Apache-2.0** and **MIT** *(LLVM source-based coverage wrapper for Cargo)* | **Interop** |
 | cargo-machete | [cargo-machete](./cargo-machete/README.md) | Open-source, **MIT** *(Zero-compile ripgrep unused Cargo dependency scanner)* | **Interop** |
 | sigstore-rs | [sigstore-rs](./sigstore-rs/README.md) | Open-source, **Apache-2.0** *(Pure-Rust OpenSSF Sigstore SDK; default-features = false, pin >= v0.16.0)* | **Foundation** |
+| git-cliff | [git-cliff](./git-cliff/README.md) | Open-source, **Apache-2.0** and **MIT** *(Pure-Rust Conventional Commits changelog generator)* | **Interop** |
+| typos | [typos](./typos/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust 2024 low-false-positive source code spell checker)* | **Interop** |
+| lychee | [lychee](./lychee/README.md) | Open-source, **Apache-2.0** and **MIT** *(Fast async Rust link checker for Markdown, HTML, and text)* | **Interop** |
+| cargo-chef | [cargo-chef](./cargo-chef/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust Docker dependency-layer caching Cargo subcommand)* | **Interop** |
+| cargo-zigbuild | [cargo-zigbuild](./cargo-zigbuild/README.md) | Open-source, **MIT** *(Cargo cross-compiler wrapper using zig cc and glibc pinning)* | **Interop** |
+| release-plz | [release-plz](./release-plz/README.md) | Open-source, **Apache-2.0** and **MIT** *(Automated Cargo release PR and crates.io publisher; alias MarcoIeni/release-plz)* | **Interop** |
+| cargo-mutants | [cargo-mutants](./cargo-mutants/README.md) | Open-source, **MIT** *(Reflink-isolated AST mutation tester for Rust test suites)* | **Interop** |
+| cargo-hack | [cargo-hack](./cargo-hack/README.md) | Open-source, **Apache-2.0** and **MIT** *(Cargo feature-powerset and MSRV matrix CI helper)* | **Interop** |
