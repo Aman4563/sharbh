@@ -12,12 +12,95 @@ pub mod tokens;
 use check::{Violation, collect_markdown_files, is_header_required, rel_path};
 use render::{sync_design_frontmatter, sync_text_with_options};
 use scan::{RepoFacts, scan_repo};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const MAX_DOC_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+pub(crate) const UI_DIAGRAM_SVGS: &[&str] = &[
+    "brand/assets/budgets-dark.svg",
+    "brand/assets/budgets-light.svg",
+    "brand/assets/terminal-dark.svg",
+    "brand/assets/terminal-light.svg",
+    "brand/assets/topology-dark.svg",
+    "brand/assets/topology-light.svg",
+    "brand/assets/typography-dark.svg",
+    "brand/assets/typography-light.svg",
+];
+
+fn extract_manifest_path(raw: &str) -> Option<String> {
+    let item = raw.trim().strip_prefix("- ")?;
+    if let Some(inner) = item.trim().strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        for part in inner.split(',') {
+            let Some((k, v)) = part.split_once(':') else {
+                continue;
+            };
+            if k.trim() == "path" {
+                let val = v.trim().trim_matches('"').trim_matches('\'');
+                if !val.is_empty() {
+                    return Some(val.to_owned());
+                }
+            }
+        }
+        None
+    } else if let Some(rest) = item.trim().strip_prefix("path:") {
+        let val = rest.trim().trim_matches('"').trim_matches('\'');
+        if val.is_empty() {
+            None
+        } else {
+            Some(val.to_owned())
+        }
+    } else {
+        None
+    }
+}
+
+/// Reads `brand/assets/*.svg` paths listed under `generated:` in schema v2 `brand/manifest.yaml`.
+/// Returns an empty set when the manifest is absent or `schema_version != 2`.
+pub(crate) fn load_brand_generated_svgs(root: &Path) -> io::Result<HashSet<String>> {
+    let path = root.join("brand/manifest.yaml");
+    match fs::symlink_metadata(&path) {
+        Ok(m) if m.file_type().is_symlink() || !m.file_type().is_file() => return Ok(HashSet::new()),
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(HashSet::new()),
+        Err(e) => return Err(e),
+    }
+    let text = read_regular_utf8_capped(&path, MAX_DOC_FILE_BYTES)?;
+    let mut is_v2 = false;
+    for raw in text.lines() {
+        let t = raw.trim();
+        if let Some(rest) = t.strip_prefix("schema_version:") {
+            is_v2 = rest.trim() == "2";
+            break;
+        }
+    }
+    if !is_v2 {
+        return Ok(HashSet::new());
+    }
+    let mut out = HashSet::new();
+    let mut in_generated = false;
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if !raw.starts_with(' ') {
+            in_generated = trimmed == "generated:";
+            continue;
+        }
+        if in_generated
+            && let Some(p) = extract_manifest_path(trimmed)
+            && p.starts_with("brand/assets/")
+            && p.ends_with(".svg")
+        {
+            out.insert(p);
+        }
+    }
+    Ok(out)
+}
 
 #[cfg(any(
     target_os = "macos",
@@ -265,6 +348,17 @@ pub fn sync_repo(root: &Path) -> io::Result<(RepoFacts, Vec<String>)> {
             }
         }
 
+        let brand_generated_svgs = load_brand_generated_svgs(root)?;
+        for &ui_svg in UI_DIAGRAM_SVGS {
+            if brand_generated_svgs.contains(ui_svg) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "OWNERSHIP_CONFLICT: UI diagram '{ui_svg}' cannot appear under brand/manifest.yaml generated:"
+                    ),
+                ));
+            }
+        }
         let assets_dir = root.join("brand/assets");
         if fs::symlink_metadata(&assets_dir)
             .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
@@ -285,11 +379,15 @@ pub fn sync_repo(root: &Path) -> io::Result<(RepoFacts, Vec<String>)> {
             }
             svgs.sort();
             for svg_path in svgs {
+                let rel = rel_path(root, &svg_path);
+                if brand_generated_svgs.contains(&rel) {
+                    continue;
+                }
                 let svg_text = read_regular_utf8_capped(&svg_path, MAX_DOC_FILE_BYTES)?;
                 let (updated_svg, svg_changed) = tokens.sync_svg_palette_blocks(&svg_text);
                 if svg_changed {
                     write_regular_atomic(&svg_path, &updated_svg)?;
-                    modified.push(rel_path(root, &svg_path));
+                    modified.push(rel);
                 }
             }
         }

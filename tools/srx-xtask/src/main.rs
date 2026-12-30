@@ -39,7 +39,7 @@ fn print_usage() {
         "  font <cmd> [args...]   Build, check, patch, inspect, or install Sharbh Apache-2.0 Nerd Fonts"
     );
     println!(
-        "  brand <sync|check> [args...]  Derive and verify Sharbh Trika Foundry brand assets and brand/manifest.yaml"
+        "  brand <sync|check> [args...]  Derive and verify brand assets and brand/manifest.yaml"
     );
     println!(
         "  icons <check|preview|export> [args...] Validate, preview, or export Sharbh Trinity icons"

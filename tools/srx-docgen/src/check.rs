@@ -427,6 +427,19 @@ fn check_brand_tokens(root: &Path, facts: &RepoFacts, out: &mut Vec<Violation>) 
         }
     }
 
+    let brand_generated_svgs = crate::load_brand_generated_svgs(root)?;
+    for &ui_svg in crate::UI_DIAGRAM_SVGS {
+        if brand_generated_svgs.contains(ui_svg) {
+            out.push(Violation::error(
+                ui_svg.to_owned(),
+                1,
+                "OWNERSHIP_CONFLICT",
+                "UI diagram SVG owned by srx-docgen cannot appear under brand/manifest.yaml generated:."
+                    .to_owned(),
+            ));
+        }
+    }
+
     let assets_dir = root.join("brand/assets");
     if let Some(entries) = open_real_dir_entries(&assets_dir)? {
         let mut svgs = Vec::new();
@@ -444,6 +457,11 @@ fn check_brand_tokens(root: &Path, facts: &RepoFacts, out: &mut Vec<Violation>) 
         svgs.sort();
         for svg_path in svgs {
             let rel = rel_path(root, &svg_path);
+            if brand_generated_svgs.contains(&rel)
+                && !crate::UI_DIAGRAM_SVGS.contains(&rel.as_str())
+            {
+                continue;
+            }
             let text = crate::read_regular_utf8_capped(&svg_path, crate::MAX_DOC_FILE_BYTES)?;
             let (_updated, svg_drifted) = tokens.sync_svg_palette_blocks(&text);
             if svg_drifted {

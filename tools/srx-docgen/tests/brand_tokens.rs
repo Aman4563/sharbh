@@ -923,3 +923,96 @@ fn optional_chrome_extension_keys_validate_and_fail_closed() {
         "unpaired bg_active without bg_active_alpha must fail closed"
     );
 }
+
+#[test]
+fn manifest_v2_drives_brand_svg_skip_and_ui_diagram_ownership_conflict()
+-> Result<(), Box<dyn std::error::Error>> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("srx-docgen-ownership-{nanos}"));
+    let assets = dir.join("brand/assets");
+    let themes = dir.join("brand/themes");
+    fs::create_dir_all(&assets)?;
+    fs::create_dir_all(&themes)?;
+
+    let live_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (manifest_toml, theme_entries) = load_live_brand_sources(&live_root);
+    fs::write(dir.join("brand/tokens.toml"), &manifest_toml)?;
+    for (rel, body) in &theme_entries {
+        let dst = dir.join(rel);
+        if let Some(p) = dst.parent() {
+            fs::create_dir_all(p)?;
+        }
+        fs::write(dst, body)?;
+    }
+    fs::write(dir.join("VERSION"), "0.0.1\n")?;
+    fs::write(dir.join("Cargo.toml"), fs::read_to_string(live_root.join("Cargo.toml"))?)?;
+    fs::create_dir_all(dir.join("design"))?;
+    fs::write(
+        dir.join("design/roadmap.md"),
+        fs::read_to_string(live_root.join("design/roadmap.md"))?,
+    )?;
+    fs::write(
+        assets.join("mark.svg"),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"#123456\"/></svg>\n",
+    )?;
+
+    // No manifest: mark.svg is audited and triggers TOKEN_DRIFT.
+    let (_, v_none) = srx_docgen::check_all(&dir)?;
+    assert!(
+        v_none
+            .iter()
+            .any(|v| v.file == "brand/assets/mark.svg" && v.code == "TOKEN_DRIFT"),
+        "missing manifest must not skip mark.svg"
+    );
+
+    // schema_version: 1 manifest skips nothing.
+    fs::write(
+        dir.join("brand/manifest.yaml"),
+        "schema_version: 1\npillar: sharbh\n",
+    )?;
+    let (_, v_v1) = srx_docgen::check_all(&dir)?;
+    assert!(
+        v_v1.iter()
+            .any(|v| v.file == "brand/assets/mark.svg" && v.code == "TOKEN_DRIFT"),
+        "v1 manifest must not skip mark.svg"
+    );
+
+    // schema_version: 2 manifest skips listed generated brand/assets/mark.svg in both check_all and sync_repo.
+    fs::write(
+        dir.join("brand/manifest.yaml"),
+        "schema_version: 2\ngenerated:\n  - { path: brand/assets/mark.svg, width: null, height: null, bytes: 1, sha256: \"00\" }\n",
+    )?;
+    let (_, v_v2) = srx_docgen::check_all(&dir)?;
+    assert!(
+        !v_v2
+            .iter()
+            .any(|v| v.file == "brand/assets/mark.svg" && v.code == "TOKEN_DRIFT"),
+        "v2 manifest must skip generated brand/assets/mark.svg"
+    );
+    let _ = srx_docgen::sync_repo(&dir)?;
+
+    // UI diagram SVG listed under generated: emits OWNERSHIP_CONFLICT in check_all and sync_repo.
+    fs::write(
+        dir.join("brand/manifest.yaml"),
+        "schema_version: 2\ngenerated:\n  - { path: brand/assets/budgets-dark.svg, width: null, height: null, bytes: 1, sha256: \"00\" }\n",
+    )?;
+    let (_, v_conflict) = srx_docgen::check_all(&dir)?;
+    assert!(
+        v_conflict
+            .iter()
+            .any(|v| v.code == "OWNERSHIP_CONFLICT" && v.file == "brand/assets/budgets-dark.svg"),
+        "expected OWNERSHIP_CONFLICT for UI diagram SVG, got {v_conflict:?}"
+    );
+    let sync_err = srx_docgen::sync_repo(&dir)
+        .err()
+        .ok_or("expected sync_repo OWNERSHIP_CONFLICT error")?;
+    assert!(
+        sync_err.to_string().contains("OWNERSHIP_CONFLICT"),
+        "unexpected sync_repo error: {sync_err}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

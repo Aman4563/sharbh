@@ -9,7 +9,7 @@ rust-version = "1.92.0"
 license = "Apache-2.0"
 repository = "https://github.com/Tantrh/sharbh"
 authors = ["Sarvex Jatasra <sarvex.jatasra@gmail.com>"]
-description = "Pure-Rust Sharbh Trika Foundry brand asset deriver and brand/manifest.yaml verifier."
+description = "Pure-Rust brand asset deriver, vector plate processor, and brand/manifest.yaml verifier."
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
