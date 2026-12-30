@@ -100,8 +100,11 @@ These measured values update pending Phase 0A items from live CI runs and local 
 | `srx-drive` symlink fixture authorization (`VER-SURF-73`) | Approved | Authorized `srx-drive: std::os::unix::fs::symlink: 1` in `.srx/lint-baseline.yaml` for `crates/srx-drive/src/workloads.rs:6379` |
 | `cargo-mutants` `48`-shard run (`52516463947`, `7b32ad575`) | Partial | `46/48` shards passed; `srx-policy 8/12` and `srxd 12/14` hit `60 min` timeout (`MUTATION_GATE_MODE` stays `warn`) |
 | Phase 3 staged CI gate cutover (`2026-12-30`) | Active | `AUDIT_MAIN_MODE=enforce`, `TDD_GATE_MODE=enforce`, `CLIPPY_RATCHET_MODE=warn`, `MUTATION_GATE_MODE=warn`, `CDP_GATE_MODE=off` |
+| `audit-main.yml` and `tdd-replay` post-cutover enforcement (`2026-12-30`) | Pass | `audit-main.yml` passed `9/9` completed runs (`52825939916..52832474974`); `ci.yml` `52823982309` `tdd-replay` (`163517739841`) passed in `enforce` mode |
+| `cargo-mutants` `48`-shard run (`52741825778`, `62f3df607`) | Pass | `48/48` passed (`srx-sandbox` `13–44 min`, `srx-proto` `8–58 min`, `srx-policy` `25–59 min`, `srxd` `31–51 min`) |
+| `nightly-mutants.yml` shard expansion (`48 -> 60` shards) | Applied | Expanded `srx-proto` (`16`), `srx-policy` (`16`), and `srxd` (`18`) to keep each shard under `45 min` |
 
 Workflow `nightly-mutants.yml` passed `48/48` shards in run `52386113669` with `0` timeouts and `0` baseline failures.
 Linux `gpui-headless` Step `34` stayed skipped in `ci.yml` runs `52413227986` and `52444863535` because upstream Step `5` formatting failed.
 Gate `CLIPPY_RATCHET_MODE` stays `warn` until newly merged `srx` and `srxd` upstream drift is cleared.
-Gate `MUTATION_GATE_MODE` stays `warn` until `srx-policy` and `srxd` shard counts expand below the `60 min` timeout.
+Gate `MUTATION_GATE_MODE` stays `warn` until one `60`-shard `nightly-mutants.yml` validation run completes.
