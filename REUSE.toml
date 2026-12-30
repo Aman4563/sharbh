@@ -38,6 +38,7 @@ path = [
   ".codex/**",
   ".cursor/**",
   ".gemini/**",
+  ".grok/**",
   ".srx/**",
 ]
 precedence = "override"
@@ -61,6 +62,7 @@ path = [
   "SUPPORT.md",
   "CONDUCT.md",
   "CHANGELOG.md",
+  "CRITIQUE.md",
   "DEFERRED.md",
 ]
 precedence = "override"
