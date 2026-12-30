@@ -1273,6 +1273,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Includes the artifact URI in every SARIF fingerprint (7ec967497), refuses an undo conflict that would overwrite later edits (f627bc076), honors --output-format json in doctor/scan/config show (82f69de9a), reports real srxd boot failures (a58e0a26f), lets cargo start in confined quick check (2177e30d5), reports short safe rejection reasons (f1ec8f57b), retries srxd-boot.lock O_CREAT race (c34fada51), applies default proxy body cap (b6a56ca2f), and uses Invalid Request for non-request JSON (edabf70b5, 8ce826d41).",
         local_cmd: "cargo test -p srx-verify --lib",
     },
+    Act1ProofAnchor {
+        title: "Wave 26 Cyber Burst (128-Game Quartet), 21/21 Metal Captures, & tools-target",
+        commit_ref: "dbd42f2d8",
+        anchor_rel: "tools/srx-site/Cargo.toml",
+        boundary: "Ships Wave 26 Cyber Burst and Kata 32 completing 128-game and 128-kata quartet parity (dbd42f2d8), adds a dismissible turn-0 pure-canvas hint chip and verifies 21/21 Metal captures (433a63ed4), routes xtask and hooks through prebuilt tools-target (3f01a9196), and adds OAuth 2.1 check and live StreamableHTTP MCP test (84a3803af).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "srx-computer Three-OS Native Accessibility Bridge & Waves 1-2 Palette Summon",
+        commit_ref: "8bbf96d28",
+        anchor_rel: "crates/srx-computer/src/lib.rs",
+        boundary: "Implements the three-OS native accessibility bridge in srx-computer closing t-crate-srx-computer (8bbf96d28, 74b314531) and delivers Waves 1-2 deep-link ingress, palette summon, flag-safe open-link, and doctor probe (47c0d61d6, 468d1ab27).",
+        local_cmd: "cargo test -p srx-computer --lib",
+    },
+    Act1ProofAnchor {
+        title: "srx-wasm wasmparser Migration, OpenCode Wave 25, & DarkFactory 0F Policy Guard",
+        commit_ref: "14cd6fb65",
+        anchor_rel: "crates/srx-wasm/src/lib.rs",
+        boundary: "Migrates srx-wasm to wasmparser, wires bots upkeep, and fixes the verify bench cap (14cd6fb65), ships OpenCode Wave 25 import integrity, voice anti-evasion, and cross-surface validation (b95cb2ffd), and refuses DarkFactory and Ship until checkpoint 0F (2276ce38d).",
+        local_cmd: "cargo test -p srx-wasm --lib",
+    },
+    Act1ProofAnchor {
+        title: "10-Commit Kernel, Collab, VCS, LLM, & Proximity Hardening Wave",
+        commit_ref: "76eb43b44",
+        anchor_rel: "crates/srx-kernel/src/lib.rs",
+        boundary: "Bounds JCS input size, output bytes, and node count against OOM DoS (76eb43b44), prunes skewed crash timestamps and sanitizes quarantine_reason (66bfd4b47), validates broker holder_id/expiry/pid/totals (485f92486), enforces leaf max_att_bytes and soak symlink guards (fab9f5af7, 042ef1f52), rejects non-canonical blame paths (7c71eabe9), recursively scrubs mesh diag JSON (7d7aee37a), caps LLM grammar/VRAM (f91055f96), and hardens proximity view/CLI validation (d73cc48a1, acb059123).",
+        local_cmd: "cargo test -p srx-kernel --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1319,7 +1347,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 180);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 184);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1555,6 +1583,15 @@ mod tests {
             "11-pillar",
             "artifact URI in every SARIF fingerprint",
             "undo conflict",
+            "Cyber Burst",
+            "three-OS native accessibility",
+            "palette summon",
+            "wasmparser",
+            "DarkFactory",
+            "OAuth 2.1",
+            "21/21 Metal",
+            "tools-target",
+            "JCS input size",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
