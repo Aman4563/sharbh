@@ -53,6 +53,10 @@ const MAX_VOICE_TRANSCRIPT_BYTES: usize = 4_096;
 const MAX_PUSH_DEVICES: usize = 256;
 /// Maximum event ids accepted in one push-clear request.
 const MAX_PUSH_CLEAR_EVENTS: usize = 256;
+/// Maximum attachments accepted in one chat prompt request.
+const MAX_CHAT_ATTACHMENTS: usize = 32;
+/// Maximum active device sessions stored in `device-sessions.json`.
+const MAX_DEVICE_SESSIONS: usize = 256;
 /// Allowed OS-keychain backend prefixes for `CMD_AUTH_PROVIDER`.
 const ALLOWED_KEYRING_PREFIXES: &[&str] = &[
     "keychain://",
@@ -972,10 +976,65 @@ impl DaemonRuntime {
             ));
         }
         let sid = parse_uuid16(&req.session_id, "session_id")?;
-        let model_id = req
-            .model_id
-            .clone()
-            .unwrap_or_else(|| "sharbh-local-default".to_owned());
+        if has_unsafe_opencode_field_char(&req.agent_mode) {
+            return Err(DaemonError::BadRequest("invalid agent_mode".to_owned()));
+        }
+        let agent_mode = match req.agent_mode.trim().to_ascii_lowercase().as_str() {
+            "" | "build" => "Build",
+            "plan" => "Plan",
+            "general" => "General",
+            "explore" => "Explore",
+            _ => {
+                return Err(DaemonError::BadRequest("invalid agent_mode".to_owned()));
+            }
+        };
+        let model_id = match req.model_id.as_deref() {
+            Some(raw) if !raw.trim().is_empty() => {
+                let trimmed = raw.trim();
+                if trimmed.chars().count() > 128
+                    || trimmed.chars().any(char::is_whitespace)
+                    || has_unsafe_opencode_field_char(raw)
+                {
+                    return Err(DaemonError::BadRequest("invalid model_id".to_owned()));
+                }
+                trimmed.to_owned()
+            }
+            _ => "sharbh-local-default".to_owned(),
+        };
+        if req.attachments.len() > MAX_CHAT_ATTACHMENTS {
+            return Err(DaemonError::BadRequest(
+                "too many chat attachments".to_owned(),
+            ));
+        }
+        for att in &req.attachments {
+            let name = att.name.trim();
+            if name.is_empty()
+                || name.chars().count() > 256
+                || has_unsafe_opencode_field_char(&att.name)
+            {
+                return Err(DaemonError::BadRequest(
+                    "invalid attachment name".to_owned(),
+                ));
+            }
+            if att.media_type.trim().chars().count() > 128
+                || has_unsafe_opencode_field_char(&att.media_type)
+            {
+                return Err(DaemonError::BadRequest(
+                    "invalid attachment media_type".to_owned(),
+                ));
+            }
+            if let Some(digest) = att.digest_hex.as_deref().filter(|s| !s.trim().is_empty()) {
+                let d = digest.trim();
+                if d.len() > 128
+                    || has_unsafe_opencode_field_char(digest)
+                    || !d.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err(DaemonError::BadRequest(
+                        "invalid attachment digest_hex".to_owned(),
+                    ));
+                }
+            }
+        }
         let matcher = LinearSecretMatcher::default();
         let prompt_source = match req.cas_prompt_digest() {
             Some(digest) => format!("[cas-prompt:{digest}] {}", req.prompt),
@@ -1005,7 +1064,7 @@ impl DaemonRuntime {
         let delivery = req.delivery.as_str();
         let inbox_payload = serde_json::json!({
             "prompt": prompt_redacted,
-            "agent_mode": req.agent_mode,
+            "agent_mode": agent_mode,
             "model_id": model_id,
             "attachments": req.attachments.len(),
         })
@@ -1590,6 +1649,11 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         req: &ChatCompactReq,
     ) -> Result<ChatCompactResp, DaemonError> {
         let sid = parse_uuid16(&req.session_id, "session_id")?;
+        if matches!(req.target_ratio_pct, Some(0) | Some(101..)) {
+            return Err(DaemonError::BadRequest(
+                "target_ratio_pct must be within 1..=100".to_owned(),
+            ));
+        }
         let now_ns = SystemClock.now_ns();
         let nodes = {
             let db = self
@@ -1709,9 +1773,12 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 })
             }
             PinSyncAction::Toggle => {
-                let target = req.session_ids.first().ok_or_else(|| {
-                    DaemonError::BadRequest("toggle requires session_id".to_owned())
-                })?;
+                if req.session_ids.len() != 1 {
+                    return Err(DaemonError::BadRequest(
+                        "toggle requires exactly one session_id".to_owned(),
+                    ));
+                }
+                let target = &req.session_ids[0];
                 let tid = parse_uuid16(target, "session_id")?;
                 let mut ordered: Vec<[u8; 16]> = db
                     .list_thread_pins(wid)
@@ -1722,6 +1789,11 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 if let Some(pos) = ordered.iter().position(|id| *id == tid) {
                     ordered.remove(pos);
                 } else {
+                    if ordered.len() >= MAX_PINNED_SESSIONS {
+                        return Err(DaemonError::BadRequest(
+                            "too many pinned sessions".to_owned(),
+                        ));
+                    }
                     ordered.push(tid);
                 }
                 let rev = db
@@ -1839,21 +1911,43 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         &self,
         req: &DiffCommentListReq,
     ) -> Result<Vec<DiffCommentRecord>, DaemonError> {
+        let file_filter = match req.file_path.as_deref() {
+            Some(raw) if !raw.trim().is_empty() => {
+                let trimmed = raw.trim();
+                if trimmed.chars().count() > 512
+                    || trimmed.starts_with('/')
+                    || raw.contains('\\')
+                    || raw.contains("..")
+                    || has_unsafe_opencode_field_char(raw)
+                {
+                    return Err(DaemonError::BadRequest("invalid file_path".to_owned()));
+                }
+                Some(trimmed)
+            }
+            _ => None,
+        };
+        let worktree_filter = match req.worktree_id.as_deref() {
+            Some(raw) if !raw.trim().is_empty() => {
+                let trimmed = raw.trim();
+                if trimmed.chars().count() > 128 || has_unsafe_opencode_field_char(raw) {
+                    return Err(DaemonError::BadRequest("invalid worktree_id".to_owned()));
+                }
+                Some(trimmed)
+            }
+            _ => None,
+        };
         let parsed_sid = req
             .session_id
             .as_deref()
-            .and_then(|s| uuid::Uuid::parse_str(s.trim()).ok())
-            .map(|u| *u.as_bytes());
+            .filter(|s| !s.trim().is_empty())
+            .map(|raw| parse_uuid16(raw, "session_id"))
+            .transpose()?;
         let db = self
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
         let rows = db
-            .list_diff_annotations_filtered(
-                req.file_path.as_deref(),
-                parsed_sid.as_ref(),
-                req.worktree_id.as_deref(),
-            )
+            .list_diff_annotations_filtered(file_filter, parsed_sid.as_ref(), worktree_filter)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         Ok(rows
             .into_iter()
@@ -1911,13 +2005,48 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         &self,
         req: &PairExchangeReq,
     ) -> Result<PairExchangeResp, DaemonError> {
+        let ticket_code = req.ticket_code.trim();
+        if ticket_code.is_empty()
+            || ticket_code.chars().count() > 128
+            || ticket_code.chars().any(char::is_whitespace)
+            || has_unsafe_opencode_field_char(&req.ticket_code)
+        {
+            return Err(DaemonError::BadRequest("invalid ticket_code".to_owned()));
+        }
+        let device_name = req.device_name.trim();
+        if device_name.is_empty()
+            || device_name.chars().count() > 128
+            || has_unsafe_opencode_field_char(&req.device_name)
+        {
+            return Err(DaemonError::BadRequest("invalid device_name".to_owned()));
+        }
+        let platform = req.platform.trim().to_ascii_lowercase();
+        if has_unsafe_opencode_field_char(&req.platform)
+            || !matches!(
+                platform.as_str(),
+                "ios"
+                    | "ipados"
+                    | "android"
+                    | "macos"
+                    | "linux"
+                    | "windows"
+                    | "web"
+                    | "tv"
+                    | "desktop"
+            )
+        {
+            return Err(DaemonError::BadRequest("invalid pair platform".to_owned()));
+        }
+        if let Some(tok) = req.push_token.as_deref().filter(|s| !s.trim().is_empty())
+            && (tok.trim().len() > 4_096 || has_unsafe_opencode_field_char(tok))
+        {
+            return Err(DaemonError::BadRequest("invalid push_token".to_owned()));
+        }
         let now_ns = SystemClock.now_ns();
         let pairs = self.orch.pair_list()?;
         let ticket = pairs
             .iter()
-            .find(|p| {
-                p.ticket_code == req.ticket_code.trim() && !p.revoked && p.expires_ns >= now_ns
-            })
+            .find(|p| p.ticket_code == ticket_code && !p.revoked && p.expires_ns >= now_ns)
             .ok_or_else(|| {
                 DaemonError::BadRequest("invalid, expired, or revoked pairing ticket".to_owned())
             })?;
@@ -1953,7 +2082,7 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         } else {
             None
         };
-        let surface_kind = match req.platform.to_ascii_lowercase().as_str() {
+        let surface_kind = match platform.as_str() {
             "ios" | "ipados" => 1u8,
             "android" => 2u8,
             "tv" => 3u8,
@@ -1978,15 +2107,22 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         let token_secret = format!(
             "srxdv_{}{}",
             hex_encode(raw_tok.as_bytes()),
-            hex_encode(&sha256_bytes(req.device_name.as_bytes())[..8])
+            hex_encode(&sha256_bytes(device_name.as_bytes())[..8])
         );
-        let expires_at_unix = (now_ns / 1_000_000_000).saturating_add(30 * 24 * 3600);
+        let now_unix = now_ns / 1_000_000_000;
+        let expires_at_unix = now_unix.saturating_add(30 * 24 * 3600);
         let sessions_path = self.config.state_dir.join("device-sessions.json");
         let mut sessions: Vec<DeviceSessionEntry> = read_state_json(&sessions_path)?;
+        sessions.retain(|e| !e.revoked && e.expires_at_unix >= now_unix);
+        if sessions.len() >= MAX_DEVICE_SESSIONS {
+            return Err(DaemonError::BadRequest(
+                "device session registry capacity exceeded".to_owned(),
+            ));
+        }
         sessions.push(DeviceSessionEntry {
             device_id: ticket.id.clone(),
-            device_name: req.device_name.trim().to_owned(),
-            platform: req.platform.trim().to_owned(),
+            device_name: device_name.to_owned(),
+            platform: platform.clone(),
             token_sha256: hex_encode(&sha256_bytes(token_secret.as_bytes())),
             expires_at_unix,
             revoked: false,
@@ -1994,14 +2130,14 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         write_state_json(&sessions_path, &sessions)?;
         let qr_uri = format!(
             "sharbh://pair?device_id={}&code={}&platform={}",
-            ticket.id, ticket.ticket_code, req.platform
+            ticket.id, ticket.ticket_code, platform
         );
         self.append_oc_audit(
             "srxd:pair",
             "pair_exchanged",
             &serde_json::json!({
                 "device_id": ticket.id,
-                "platform": req.platform,
+                "platform": platform,
             })
             .to_string(),
         );
@@ -2019,6 +2155,28 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         req: &ApprovalDecideSignedReq,
     ) -> Result<ApprovalDecideResp, DaemonError> {
         let now_ns = SystemClock.now_ns();
+        let nonce_trimmed = req.nonce.trim();
+        if nonce_trimmed.is_empty()
+            || nonce_trimmed.chars().count() > 128
+            || nonce_trimmed.chars().any(char::is_whitespace)
+            || has_unsafe_opencode_field_char(&req.nonce)
+        {
+            return Err(DaemonError::BadRequest("invalid approval nonce".to_owned()));
+        }
+        let actor_trimmed = req.actor.trim();
+        if actor_trimmed.is_empty()
+            || actor_trimmed.chars().count() > 128
+            || has_unsafe_opencode_field_char(&req.actor)
+        {
+            return Err(DaemonError::BadRequest("invalid approval actor".to_owned()));
+        }
+        let alg_trimmed = req.key_alg.trim();
+        if alg_trimmed.is_empty()
+            || alg_trimmed.chars().count() > 32
+            || has_unsafe_opencode_field_char(&req.key_alg)
+        {
+            return Err(DaemonError::BadRequest("invalid key_alg".to_owned()));
+        }
         let did = parse_uuid16(&req.device_id, "device_id")?;
         let aid = parse_uuid16(&req.approval_id, "approval_id")?;
         let nonce_hash = sha256_bytes(req.nonce.as_bytes());
@@ -4876,6 +5034,253 @@ mod tests {
         ] {
             assert!(matches!(
                 rt.handle_push_clear(&bad_clear),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn wave27_daemon_validates_prompt_compact_pins_diff_list_pair_exchange_and_signed_approval_fail_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = std::env::temp_dir().join(format!("srxd-w27-val-{}", uuid::Uuid::now_v7()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let sess = rt.handle_chat_session_create(&ChatSessionCreateReq {
+            repo_id: Some("repo-core".to_owned()),
+            title: Some("Wave 27".to_owned()),
+            agent_mode: Some("Build".to_owned()),
+            parent_session_id: None,
+        })?;
+
+        // Valid /btw prompt passes; unsafe agent_mode, model_id, and attachment fields fail closed.
+        let ok_btw = rt.handle_chat_prompt(&ChatPromptReq {
+            session_id: sess.session_id.clone(),
+            prompt: "quick check".to_owned(),
+            delivery: InboxDeliveryMode::Steer,
+            agent_mode: "plan".to_owned(),
+            model_id: Some("local-qwen-1".to_owned()),
+            attachments: vec![srx_proto::ChatAttachmentDto {
+                name: "notes.md".to_owned(),
+                media_type: "text/markdown".to_owned(),
+                digest_hex: Some("ab".repeat(32)),
+                size_bytes: 12,
+            }],
+            btw: true,
+        })?;
+        assert!(ok_btw.btw);
+        assert_eq!(ok_btw.model_id, "local-qwen-1");
+
+        let too_many_att: Vec<_> = (0..=MAX_CHAT_ATTACHMENTS)
+            .map(|i| srx_proto::ChatAttachmentDto {
+                name: format!("f-{i}.txt"),
+                media_type: "text/plain".to_owned(),
+                digest_hex: None,
+                size_bytes: 1,
+            })
+            .collect();
+        for bad_prompt in [
+            ChatPromptReq {
+                session_id: sess.session_id.clone(),
+                prompt: "hi".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Root".to_owned(),
+                model_id: None,
+                attachments: Vec::new(),
+                btw: true,
+            },
+            ChatPromptReq {
+                session_id: sess.session_id.clone(),
+                prompt: "hi".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Build".to_owned(),
+                model_id: Some("bad model".to_owned()),
+                attachments: Vec::new(),
+                btw: true,
+            },
+            ChatPromptReq {
+                session_id: sess.session_id.clone(),
+                prompt: "hi".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Build".to_owned(),
+                model_id: None,
+                attachments: too_many_att,
+                btw: true,
+            },
+            ChatPromptReq {
+                session_id: sess.session_id.clone(),
+                prompt: "hi".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Build".to_owned(),
+                model_id: None,
+                attachments: vec![srx_proto::ChatAttachmentDto {
+                    name: "ok.txt".to_owned(),
+                    media_type: "text/plain".to_owned(),
+                    digest_hex: Some("not-hex!".to_owned()),
+                    size_bytes: 1,
+                }],
+                btw: true,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_chat_prompt(&bad_prompt),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        // Compact rejects 0% and >100%; valid ratio succeeds on empty session.
+        assert!(
+            rt.handle_chat_compact(&ChatCompactReq {
+                session_id: sess.session_id.clone(),
+                target_ratio_pct: Some(50),
+            })
+            .is_ok()
+        );
+        for bad_ratio in [Some(0), Some(101)] {
+            assert!(matches!(
+                rt.handle_chat_compact(&ChatCompactReq {
+                    session_id: sess.session_id.clone(),
+                    target_ratio_pct: bad_ratio,
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        // Pin toggle requires exactly one session_id.
+        assert!(matches!(
+            rt.handle_pin_sync(&PinSyncReq {
+                action: PinSyncAction::Toggle,
+                session_ids: vec![sess.session_id.clone(), uuid::Uuid::now_v7().to_string()],
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            rt.handle_pin_sync(&PinSyncReq {
+                action: PinSyncAction::Toggle,
+                session_ids: Vec::new(),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        // Diff comment list rejects traversal, invalid session_id, and unsafe worktree_id.
+        for bad_list in [
+            DiffCommentListReq {
+                file_path: Some("../secret".to_owned()),
+                session_id: None,
+                worktree_id: None,
+            },
+            DiffCommentListReq {
+                file_path: None,
+                session_id: Some("not-a-uuid".to_owned()),
+                worktree_id: None,
+            },
+            DiffCommentListReq {
+                file_path: None,
+                session_id: None,
+                worktree_id: Some("wt\u{202E}1".to_owned()),
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_diff_comment_list(&bad_list),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        // Pair exchange normalizes platform and rejects unsafe fields/platforms.
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[0x51; 32]);
+        let pk_hex = hex_encode(sk.verifying_key().as_bytes());
+        let pair = rt.orch.pair_create(&PairCreateReq {
+            surface: "ios".to_owned(),
+            ttl_secs: Some(60),
+        })?;
+        let ex = rt.handle_pair_exchange(&PairExchangeReq {
+            ticket_code: pair.ticket_code.clone(),
+            device_name: "Phone".to_owned(),
+            device_pubkey_hex: pk_hex.clone(),
+            push_token: Some("apns-tok".to_owned()),
+            platform: "iOS".to_owned(),
+        })?;
+        assert!(ex.qr_uri.ends_with("platform=ios"));
+        for bad_pair in [
+            PairExchangeReq {
+                ticket_code: "bad code".to_owned(),
+                device_name: "Phone".to_owned(),
+                device_pubkey_hex: pk_hex.clone(),
+                push_token: None,
+                platform: "ios".to_owned(),
+            },
+            PairExchangeReq {
+                ticket_code: pair.ticket_code.clone(),
+                device_name: "Bad\u{202E}Name".to_owned(),
+                device_pubkey_hex: pk_hex.clone(),
+                push_token: None,
+                platform: "ios".to_owned(),
+            },
+            PairExchangeReq {
+                ticket_code: pair.ticket_code.clone(),
+                device_name: "Phone".to_owned(),
+                device_pubkey_hex: pk_hex.clone(),
+                push_token: None,
+                platform: "ios&admin=1".to_owned(),
+            },
+            PairExchangeReq {
+                ticket_code: pair.ticket_code,
+                device_name: "Phone".to_owned(),
+                device_pubkey_hex: pk_hex.clone(),
+                push_token: Some("tok\nline2".to_owned()),
+                platform: "ios".to_owned(),
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_pair_exchange(&bad_pair),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        // Signed approval rejects empty/unsafe nonce, actor, and key_alg before DB lookup.
+        let appr = rt.orch.approval_create(None, "Wave 27 test", "git:push")?;
+        for bad_sig in [
+            ApprovalDecideSignedReq {
+                approval_id: appr.id.clone(),
+                allow: true,
+                actor: "ios".to_owned(),
+                device_id: ex.device_id.clone(),
+                nonce: "bad nonce".to_owned(),
+                key_alg: "ed25519".to_owned(),
+                pubkey_hex: pk_hex.clone(),
+                signature_hex: "00".repeat(64),
+                biometric_verified: true,
+            },
+            ApprovalDecideSignedReq {
+                approval_id: appr.id.clone(),
+                allow: true,
+                actor: "   ".to_owned(),
+                device_id: ex.device_id.clone(),
+                nonce: "nonce-ok".to_owned(),
+                key_alg: "ed25519".to_owned(),
+                pubkey_hex: pk_hex.clone(),
+                signature_hex: "00".repeat(64),
+                biometric_verified: true,
+            },
+            ApprovalDecideSignedReq {
+                approval_id: appr.id,
+                allow: true,
+                actor: "ios".to_owned(),
+                device_id: ex.device_id,
+                nonce: "nonce-ok".to_owned(),
+                key_alg: "   ".to_owned(),
+                pubkey_hex: pk_hex,
+                signature_hex: "00".repeat(64),
+                biometric_verified: true,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_approval_decide_signed(&bad_sig),
                 Err(DaemonError::BadRequest(_))
             ));
         }

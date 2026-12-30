@@ -597,6 +597,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let dir = default_state_dir(state_dir);
             let mut detail: ChatSessionDetailResp = client::rpc_call(
                 &dir,
@@ -649,6 +650,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             session_id,
             state_dir,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let dir = default_state_dir(state_dir);
             let _: serde_json::Value = client::rpc_call(
                 &dir,
@@ -682,6 +684,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             out,
             state_dir,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let dir = default_state_dir(state_dir);
             let exported: ChatSessionExportResp = client::rpc_call(
                 &dir,
@@ -723,13 +726,12 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             target_node,
             state_dir,
         } => {
-            let phase_dto = match phase.to_ascii_lowercase().as_str() {
-                "stage" => RevertPhaseDto::Stage,
-                "clear" => RevertPhaseDto::Clear,
-                "commit" => RevertPhaseDto::Commit,
-                "redo" => RevertPhaseDto::Redo,
-                _ => RevertPhaseDto::Undo,
-            };
+            let session_id = validate_cli_session_id(&session_id)?;
+            let phase_dto = validate_cli_revert_phase(&phase)?;
+            let target_node_id = target_node
+                .as_deref()
+                .map(validate_cli_session_id)
+                .transpose()?;
             let dir = default_state_dir(state_dir);
             let resp: ChatRevertResp = client::rpc_call(
                 &dir,
@@ -738,7 +740,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 &ChatRevertReq {
                     session_id,
                     phase: phase_dto,
-                    target_node_id: target_node,
+                    target_node_id,
                     expected_worktree_digest: None,
                 },
             )?;
@@ -752,6 +754,8 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             ratio_pct,
             state_dir,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
+            let target_ratio_pct = validate_cli_compact_ratio(ratio_pct)?;
             let dir = default_state_dir(state_dir);
             let resp: ChatCompactResp = client::rpc_call(
                 &dir,
@@ -759,7 +763,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 CMD_CHAT_COMPACT,
                 &ChatCompactReq {
                     session_id,
-                    target_ratio_pct: ratio_pct,
+                    target_ratio_pct,
                 },
             )?;
             println!("{}", resp.summary);
@@ -770,6 +774,11 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let id = validate_cli_session_id(&id)?;
+            let agent_mode = agent_mode
+                .as_deref()
+                .map(validate_cli_agent_mode)
+                .transpose()?;
             let dir = default_state_dir(state_dir);
             let forked: ChatSessionRecord = client::rpc_call(
                 &dir,
@@ -794,6 +803,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let id = validate_cli_session_id(&id)?;
             let dir = default_state_dir(state_dir);
             let resp: serde_json::Value = client::rpc_call(
                 &dir,
@@ -816,6 +826,10 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let id = validate_cli_session_id(&id)?;
+            if inbox_id <= 0 {
+                return Err("inbox_id must be positive.".to_owned());
+            }
             let dir = default_state_dir(state_dir);
             let resp: serde_json::Value = client::rpc_call(
                 &dir,
@@ -870,6 +884,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let dir = default_state_dir(state_dir);
             let updated: ChatSessionRecord = client::rpc_call(
                 &dir,
@@ -897,6 +912,8 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
+            let agent_mode = validate_cli_agent_mode(&agent_mode)?;
             let dir = default_state_dir(state_dir);
             let updated: ChatSessionRecord = client::rpc_call(
                 &dir,
@@ -2049,31 +2066,42 @@ pub fn run_pins(action: PinsAction) -> Result<(), String> {
             session_id,
             state_dir,
             json,
-        } => (
-            state_dir,
-            PinSyncReq {
-                action: PinSyncAction::Toggle,
-                session_ids: vec![session_id],
-            },
-            json,
-        ),
+        } => {
+            let session_id = validate_cli_session_id(&session_id)?;
+            (
+                state_dir,
+                PinSyncReq {
+                    action: PinSyncAction::Toggle,
+                    session_ids: vec![session_id],
+                },
+                json,
+            )
+        }
         PinsAction::Replace {
             session_ids,
             state_dir,
             json,
-        } => (
-            state_dir,
-            PinSyncReq {
-                action: PinSyncAction::Replace,
-                session_ids,
-            },
-            json,
-        ),
+        } => {
+            validate_cli_pin_ids(PinSyncAction::Replace, &session_ids)?;
+            let clean_ids = session_ids
+                .into_iter()
+                .map(|s| s.trim().to_owned())
+                .collect();
+            (
+                state_dir,
+                PinSyncReq {
+                    action: PinSyncAction::Replace,
+                    session_ids: clean_ids,
+                },
+                json,
+            )
+        }
         PinsAction::Up {
             session_id,
             state_dir,
             json,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let dir = default_state_dir(state_dir.clone());
             let mut ids = client::rpc_call::<_, PinSyncResp>(
                 &dir,
@@ -2101,6 +2129,7 @@ pub fn run_pins(action: PinsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let dir = default_state_dir(state_dir.clone());
             let mut ids = client::rpc_call::<_, PinSyncResp>(
                 &dir,
@@ -2148,13 +2177,14 @@ pub fn run_diff_comments(action: DiffCommentsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let file_path = validate_cli_diff_list_file(file.as_deref())?;
             let dir = default_state_dir(state_dir);
             let rows: Vec<DiffCommentRecord> = client::rpc_call(
                 &dir,
                 SocketPlane::Client,
                 CMD_DIFF_COMMENT_LIST,
                 &DiffCommentListReq {
-                    file_path: file,
+                    file_path,
                     session_id: None,
                     worktree_id: None,
                 },
@@ -3076,6 +3106,90 @@ fn validate_cli_voice_check(
     Ok(clean.to_owned())
 }
 
+fn validate_cli_session_id(id: &str) -> Result<String, String> {
+    let trimmed = id.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 128
+        || trimmed.chars().any(char::is_whitespace)
+        || has_unsafe_cli_char(id)
+    {
+        return Err("session_id is invalid.".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_cli_revert_phase(phase: &str) -> Result<RevertPhaseDto, String> {
+    if has_unsafe_cli_char(phase) {
+        return Err("Revert phase contains invalid characters.".to_owned());
+    }
+    match phase.trim().to_ascii_lowercase().as_str() {
+        "stage" => Ok(RevertPhaseDto::Stage),
+        "clear" => Ok(RevertPhaseDto::Clear),
+        "commit" => Ok(RevertPhaseDto::Commit),
+        "undo" => Ok(RevertPhaseDto::Undo),
+        "redo" => Ok(RevertPhaseDto::Redo),
+        _ => Err("Invalid revert phase; expected stage, clear, commit, undo, or redo.".to_owned()),
+    }
+}
+
+fn validate_cli_compact_ratio(ratio_pct: Option<u8>) -> Result<Option<u8>, String> {
+    if matches!(ratio_pct, Some(0) | Some(101..)) {
+        return Err("Compact ratio_pct must be within 1..=100.".to_owned());
+    }
+    Ok(ratio_pct)
+}
+
+fn validate_cli_agent_mode(mode: &str) -> Result<String, String> {
+    if has_unsafe_cli_char(mode) {
+        return Err("agent_mode contains invalid characters.".to_owned());
+    }
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "build" => Ok("Build".to_owned()),
+        "plan" => Ok("Plan".to_owned()),
+        "general" => Ok("General".to_owned()),
+        "explore" => Ok("Explore".to_owned()),
+        _ => Err("Invalid agent_mode; expected Build, Plan, General, or Explore.".to_owned()),
+    }
+}
+
+fn validate_cli_pin_ids(action: PinSyncAction, session_ids: &[String]) -> Result<(), String> {
+    match action {
+        PinSyncAction::Get => {}
+        PinSyncAction::Replace => {
+            if session_ids.len() > 128 {
+                return Err("Too many pinned sessions (max 128).".to_owned());
+            }
+        }
+        PinSyncAction::Toggle => {
+            if session_ids.len() != 1 {
+                return Err("Toggle requires exactly one session_id.".to_owned());
+            }
+        }
+    }
+    for raw in session_ids {
+        validate_cli_session_id(raw)?;
+    }
+    Ok(())
+}
+
+fn validate_cli_diff_list_file(file: Option<&str>) -> Result<Option<String>, String> {
+    match file {
+        Some(raw) if !raw.trim().is_empty() => {
+            let trimmed = raw.trim();
+            if trimmed.chars().count() > 512
+                || trimmed.starts_with('/')
+                || raw.contains('\\')
+                || raw.contains("..")
+                || has_unsafe_cli_char(raw)
+            {
+                return Err("Diff comment file filter is invalid.".to_owned());
+            }
+            Ok(Some(trimmed.to_owned()))
+        }
+        _ => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -3452,5 +3566,62 @@ mod tests {
         assert!(super::validate_cli_voice_check("   ", None, 9_500).is_err());
         assert!(super::validate_cli_voice_check("ok", None, 10_001).is_err());
         assert!(super::validate_cli_voice_check("ok", Some("s\u{202E}1"), 9_000).is_err());
+    }
+
+    #[test]
+    fn wave27_cli_revert_compact_mode_pins_and_diff_list_validators_fail_closed() {
+        assert_eq!(
+            super::validate_cli_session_id(" sess-1 ").ok().as_deref(),
+            Some("sess-1")
+        );
+        assert!(super::validate_cli_session_id("   ").is_err());
+        assert!(super::validate_cli_session_id("bad id").is_err());
+        assert!(super::validate_cli_session_id("s\u{202E}1").is_err());
+
+        assert!(matches!(
+            super::validate_cli_revert_phase("commit"),
+            Ok(srx_proto::RevertPhaseDto::Commit)
+        ));
+        assert!(super::validate_cli_revert_phase("bogus").is_err());
+
+        assert_eq!(
+            super::validate_cli_compact_ratio(Some(50)).ok(),
+            Some(Some(50))
+        );
+        assert!(super::validate_cli_compact_ratio(Some(0)).is_err());
+        assert!(super::validate_cli_compact_ratio(Some(101)).is_err());
+
+        assert_eq!(
+            super::validate_cli_agent_mode("plan").ok().as_deref(),
+            Some("Plan")
+        );
+        assert!(super::validate_cli_agent_mode("Root").is_err());
+
+        assert!(
+            super::validate_cli_pin_ids(srx_proto::PinSyncAction::Toggle, &["s1".to_owned()])
+                .is_ok()
+        );
+        assert!(
+            super::validate_cli_pin_ids(
+                srx_proto::PinSyncAction::Toggle,
+                &["s1".to_owned(), "s2".to_owned()]
+            )
+            .is_err()
+        );
+        assert!(
+            super::validate_cli_pin_ids(srx_proto::PinSyncAction::Replace, &["bad id".to_owned()])
+                .is_err()
+        );
+
+        assert_eq!(
+            super::validate_cli_diff_list_file(Some("src/lib.rs"))
+                .ok()
+                .flatten()
+                .as_deref(),
+            Some("src/lib.rs")
+        );
+        assert!(super::validate_cli_diff_list_file(Some("../etc/passwd")).is_err());
+        assert!(super::validate_cli_diff_list_file(Some("/abs/path")).is_err());
+        assert!(super::validate_cli_diff_list_file(Some("src\\lib.rs")).is_err());
     }
 }

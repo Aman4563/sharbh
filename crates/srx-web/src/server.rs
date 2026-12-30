@@ -23079,6 +23079,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_session_id_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match get_daemon_chat_session(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -23135,6 +23138,9 @@ fn dispatch(
                     "No --state-dir configured.".to_owned(),
                 ));
             };
+            if let Err(msg) = validate_web_chat_prompt_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match send_daemon_chat_prompt(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -23195,6 +23201,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_chat_revert_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match revert_daemon_chat(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -23251,6 +23260,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_chat_compact_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match compact_daemon_chat(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -23342,6 +23354,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_pin_sync_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match sync_daemon_pins(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -29294,6 +29309,99 @@ mod editor_web_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn wave27_web_validates_prompt_revert_compact_and_pins_fail_closed() {
+        assert!(
+            validate_web_chat_prompt_request(&ChatPromptReq {
+                session_id: "s1".to_owned(),
+                prompt: "hello".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "plan".to_owned(),
+                model_id: Some("local-1".to_owned()),
+                attachments: Vec::new(),
+                btw: true,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_chat_prompt_request(&ChatPromptReq {
+                session_id: "s1".to_owned(),
+                prompt: "hello".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Root".to_owned(),
+                model_id: None,
+                attachments: Vec::new(),
+                btw: false,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_chat_prompt_request(&ChatPromptReq {
+                session_id: "s1".to_owned(),
+                prompt: "hello".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Build".to_owned(),
+                model_id: Some("bad model".to_owned()),
+                attachments: Vec::new(),
+                btw: false,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_chat_revert_request(&ChatRevertReq {
+                session_id: "s1".to_owned(),
+                phase: RevertPhaseDto::Undo,
+                target_node_id: Some("n1".to_owned()),
+                expected_worktree_digest: Some("abcd".to_owned()),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_chat_revert_request(&ChatRevertReq {
+                session_id: "s1".to_owned(),
+                phase: RevertPhaseDto::Commit,
+                target_node_id: None,
+                expected_worktree_digest: Some("not-hex!".to_owned()),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_chat_compact_request(&ChatCompactReq {
+                session_id: "s1".to_owned(),
+                target_ratio_pct: Some(50),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_chat_compact_request(&ChatCompactReq {
+                session_id: "s1".to_owned(),
+                target_ratio_pct: Some(0),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_chat_compact_request(&ChatCompactReq {
+                session_id: "s1".to_owned(),
+                target_ratio_pct: Some(101),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_pin_sync_request(&PinSyncReq {
+                action: PinSyncAction::Toggle,
+                session_ids: vec!["s1".to_owned()],
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_pin_sync_request(&PinSyncReq {
+                action: PinSyncAction::Toggle,
+                session_ids: vec!["s1".to_owned(), "s2".to_owned()],
+            })
+            .is_err()
+        );
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -29693,6 +29801,140 @@ fn validate_web_chat_inbox_cancel_request(req: &ChatInboxCancelReq) -> Result<()
     }
     if req.inbox_id <= 0 {
         return Err("inbox_id must be positive.");
+    }
+    Ok(())
+}
+
+fn validate_web_chat_prompt_request(req: &ChatPromptReq) -> Result<(), &'static str> {
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.session_id)
+    {
+        return Err("session_id is invalid.");
+    }
+    if req.prompt.trim().is_empty() || req.prompt.len() > 256 * 1024 {
+        return Err("prompt must be 1..=262144 bytes.");
+    }
+    if has_unsafe_web_form_char(&req.agent_mode)
+        || !matches!(
+            req.agent_mode.trim().to_ascii_lowercase().as_str(),
+            "" | "build" | "plan" | "general" | "explore"
+        )
+    {
+        return Err("agent_mode is invalid.");
+    }
+    if let Some(model) = req.model_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        let m = model.trim();
+        if m.chars().count() > 128
+            || m.chars().any(char::is_whitespace)
+            || has_unsafe_web_form_char(model)
+        {
+            return Err("model_id is invalid.");
+        }
+    }
+    if req.attachments.len() > 32 {
+        return Err("too many chat attachments.");
+    }
+    for att in &req.attachments {
+        let name = att.name.trim();
+        if name.is_empty() || name.chars().count() > 256 || has_unsafe_web_form_char(&att.name) {
+            return Err("attachment name is invalid.");
+        }
+        if att.media_type.trim().chars().count() > 128 || has_unsafe_web_form_char(&att.media_type)
+        {
+            return Err("attachment media_type is invalid.");
+        }
+        if let Some(digest) = att.digest_hex.as_deref().filter(|s| !s.trim().is_empty()) {
+            let d = digest.trim();
+            if d.len() > 128
+                || has_unsafe_web_form_char(digest)
+                || !d.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err("attachment digest_hex is invalid.");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_web_chat_revert_request(req: &ChatRevertReq) -> Result<(), &'static str> {
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.session_id)
+    {
+        return Err("session_id is invalid.");
+    }
+    if let Some(nid) = req
+        .target_node_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        let t = nid.trim();
+        if t.chars().count() > 128
+            || t.chars().any(char::is_whitespace)
+            || has_unsafe_web_form_char(nid)
+        {
+            return Err("target_node_id is invalid.");
+        }
+    }
+    if let Some(digest) = req
+        .expected_worktree_digest
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        let d = digest.trim();
+        if d.len() > 128
+            || has_unsafe_web_form_char(digest)
+            || !d.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("expected_worktree_digest is invalid.");
+        }
+    }
+    Ok(())
+}
+
+fn validate_web_chat_compact_request(req: &ChatCompactReq) -> Result<(), &'static str> {
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.session_id)
+    {
+        return Err("session_id is invalid.");
+    }
+    if matches!(req.target_ratio_pct, Some(0) | Some(101..)) {
+        return Err("target_ratio_pct must be within 1..=100.");
+    }
+    Ok(())
+}
+
+fn validate_web_pin_sync_request(req: &PinSyncReq) -> Result<(), &'static str> {
+    match req.action {
+        PinSyncAction::Get => {}
+        PinSyncAction::Replace => {
+            if req.session_ids.len() > 128 {
+                return Err("too many pinned sessions.");
+            }
+        }
+        PinSyncAction::Toggle => {
+            if req.session_ids.len() != 1 {
+                return Err("toggle requires exactly one session_id.");
+            }
+        }
+    }
+    for raw in &req.session_ids {
+        let id = raw.trim();
+        if id.is_empty()
+            || id.chars().count() > 128
+            || id.chars().any(char::is_whitespace)
+            || has_unsafe_web_form_char(raw)
+        {
+            return Err("session_id is invalid.");
+        }
     }
     Ok(())
 }

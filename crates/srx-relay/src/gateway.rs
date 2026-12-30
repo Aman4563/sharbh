@@ -1453,7 +1453,8 @@ async fn handle_client(
     if req.method == "POST"
         && matches!(
             req.path.as_str(),
-            "/api/v1/chat/sessions/delete"
+            "/api/v1/chat/sessions/get"
+                | "/api/v1/chat/sessions/delete"
                 | "/api/v1/chat/sessions/export"
                 | "/api/v1/chat/interrupt"
         )
@@ -1482,6 +1483,54 @@ async fn handle_client(
     if req.method == "POST"
         && req.path == "/api/v1/push/clear"
         && let Err(msg) = validate_gateway_push_clear_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/chat/prompt"
+        && let Err(msg) = validate_gateway_chat_prompt_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/chat/revert"
+        && let Err(msg) = validate_gateway_chat_revert_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/chat/compact"
+        && let Err(msg) = validate_gateway_chat_compact_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/pins"
+        && let Err(msg) = validate_gateway_pin_sync_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/pairs/exchange"
+        && let Err(msg) = validate_gateway_pair_exchange_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/pairs/revoke"
+        && let Err(msg) = validate_gateway_pair_revoke_body(&req.body)
     {
         let err = serde_json::json!({ "error": msg });
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
@@ -1904,13 +1953,8 @@ async fn handle_client(
                 return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
             }
         };
-        if signed_req.key_alg.trim().is_empty()
-            || signed_req
-                .key_alg
-                .chars()
-                .any(|c| c.is_control() || crate::is_invisible_format(c))
-        {
-            let err = serde_json::json!({ "error": "invalid key_alg" });
+        if let Err(msg) = validate_gateway_approval_decide_signed_req(&signed_req) {
+            let err = serde_json::json!({ "error": msg });
             return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
         }
         if signed_req.key_alg.eq_ignore_ascii_case("p256") {
@@ -6069,6 +6113,247 @@ fn validate_gateway_push_clear_body(body: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn validate_gateway_chat_prompt_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatPromptReq =
+        serde_json::from_slice(body).map_err(|_| "invalid chat prompt payload")?;
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.session_id)
+    {
+        return Err("session_id is invalid");
+    }
+    if req.prompt.trim().is_empty() || req.prompt.len() > 256 * 1024 {
+        return Err("prompt must be 1..=262144 bytes");
+    }
+    if has_unsafe_gateway_field_char(&req.agent_mode)
+        || !matches!(
+            req.agent_mode.trim().to_ascii_lowercase().as_str(),
+            "" | "build" | "plan" | "general" | "explore"
+        )
+    {
+        return Err("agent_mode is invalid");
+    }
+    if let Some(model) = req.model_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        let m = model.trim();
+        if m.chars().count() > 128
+            || m.chars().any(char::is_whitespace)
+            || has_unsafe_gateway_field_char(model)
+        {
+            return Err("model_id is invalid");
+        }
+    }
+    if req.attachments.len() > 32 {
+        return Err("too many chat attachments");
+    }
+    for att in &req.attachments {
+        let name = att.name.trim();
+        if name.is_empty() || name.chars().count() > 256 || has_unsafe_gateway_field_char(&att.name)
+        {
+            return Err("attachment name is invalid");
+        }
+        if att.media_type.trim().chars().count() > 128
+            || has_unsafe_gateway_field_char(&att.media_type)
+        {
+            return Err("attachment media_type is invalid");
+        }
+        if let Some(digest) = att.digest_hex.as_deref().filter(|s| !s.trim().is_empty()) {
+            let d = digest.trim();
+            if d.len() > 128
+                || has_unsafe_gateway_field_char(digest)
+                || !d.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err("attachment digest_hex is invalid");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_gateway_chat_revert_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatRevertReq =
+        serde_json::from_slice(body).map_err(|_| "invalid chat revert payload")?;
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.session_id)
+    {
+        return Err("session_id is invalid");
+    }
+    if let Some(nid) = req
+        .target_node_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        let t = nid.trim();
+        if t.chars().count() > 128
+            || t.chars().any(char::is_whitespace)
+            || has_unsafe_gateway_field_char(nid)
+        {
+            return Err("target_node_id is invalid");
+        }
+    }
+    if let Some(digest) = req
+        .expected_worktree_digest
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        let d = digest.trim();
+        if d.len() > 128
+            || has_unsafe_gateway_field_char(digest)
+            || !d.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("expected_worktree_digest is invalid");
+        }
+    }
+    Ok(())
+}
+
+fn validate_gateway_chat_compact_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatCompactReq =
+        serde_json::from_slice(body).map_err(|_| "invalid chat compact payload")?;
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.session_id)
+    {
+        return Err("session_id is invalid");
+    }
+    if matches!(req.target_ratio_pct, Some(0) | Some(101..)) {
+        return Err("target_ratio_pct must be within 1..=100");
+    }
+    Ok(())
+}
+
+fn validate_gateway_pin_sync_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PinSyncReq =
+        serde_json::from_slice(body).map_err(|_| "invalid pin sync payload")?;
+    match req.action {
+        srx_proto::PinSyncAction::Get => {}
+        srx_proto::PinSyncAction::Replace => {
+            if req.session_ids.len() > 128 {
+                return Err("too many pinned sessions");
+            }
+        }
+        srx_proto::PinSyncAction::Toggle => {
+            if req.session_ids.len() != 1 {
+                return Err("toggle requires exactly one session_id");
+            }
+        }
+    }
+    for raw in &req.session_ids {
+        let id = raw.trim();
+        if id.is_empty()
+            || id.chars().count() > 128
+            || id.chars().any(char::is_whitespace)
+            || has_unsafe_gateway_field_char(raw)
+        {
+            return Err("session_id is invalid");
+        }
+    }
+    Ok(())
+}
+
+fn validate_gateway_pair_exchange_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PairExchangeReq =
+        serde_json::from_slice(body).map_err(|_| "invalid pair exchange payload")?;
+    let ticket = req.ticket_code.trim();
+    if ticket.is_empty()
+        || ticket.chars().count() > 128
+        || ticket.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.ticket_code)
+    {
+        return Err("ticket_code is invalid");
+    }
+    let name = req.device_name.trim();
+    if name.is_empty()
+        || name.chars().count() > 128
+        || has_unsafe_gateway_field_char(&req.device_name)
+    {
+        return Err("device_name is invalid");
+    }
+    let platform = req.platform.trim().to_ascii_lowercase();
+    if has_unsafe_gateway_field_char(&req.platform)
+        || !matches!(
+            platform.as_str(),
+            "ios" | "ipados" | "android" | "macos" | "linux" | "windows" | "web" | "tv" | "desktop"
+        )
+    {
+        return Err("pair platform is invalid");
+    }
+    let pk = req.device_pubkey_hex.trim();
+    if (pk.len() != 64 && pk.len() != 130)
+        || has_unsafe_gateway_field_char(&req.device_pubkey_hex)
+        || !pk.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("device_pubkey_hex is invalid");
+    }
+    if let Some(tok) = req.push_token.as_deref().filter(|s| !s.trim().is_empty())
+        && (tok.trim().len() > 4_096 || has_unsafe_gateway_field_char(tok))
+    {
+        return Err("push_token is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_pair_revoke_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PairRevokeReq =
+        serde_json::from_slice(body).map_err(|_| "invalid pair revoke payload")?;
+    let did = req.device_id.trim();
+    if did.is_empty()
+        || did.chars().count() > 128
+        || did.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.device_id)
+    {
+        return Err("device_id is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_approval_decide_signed_req(
+    req: &ApprovalDecideSignedReq,
+) -> Result<(), &'static str> {
+    for raw in [&req.approval_id, &req.device_id, &req.nonce] {
+        let t = raw.trim();
+        if t.is_empty()
+            || t.chars().count() > 128
+            || t.chars().any(char::is_whitespace)
+            || has_unsafe_gateway_field_char(raw)
+        {
+            return Err("signed approval identifier or nonce is invalid");
+        }
+    }
+    let actor = req.actor.trim();
+    if actor.is_empty() || actor.chars().count() > 128 || has_unsafe_gateway_field_char(&req.actor)
+    {
+        return Err("approval actor is invalid");
+    }
+    let alg = req.key_alg.trim().to_ascii_lowercase();
+    if has_unsafe_gateway_field_char(&req.key_alg) || !matches!(alg.as_str(), "ed25519" | "p256") {
+        return Err("invalid key_alg");
+    }
+    let pk = req.pubkey_hex.trim();
+    if pk.is_empty()
+        || pk.len() > 256
+        || has_unsafe_gateway_field_char(&req.pubkey_hex)
+        || !pk.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("pubkey_hex is invalid");
+    }
+    let sig = req.signature_hex.trim();
+    if sig.is_empty()
+        || sig.len() > 512
+        || has_unsafe_gateway_field_char(&req.signature_hex)
+        || !sig.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("signature_hex is invalid");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod opencode_tests {
     use super::*;
@@ -8588,5 +8873,82 @@ mod opencode_tests {
             validate_gateway_push_clear_body(br#"{"actor_device_id":" ","event_ids":["e1"]}"#)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn wave27_gateway_validates_prompt_revert_compact_pins_pair_and_signed_approval_fail_closed() {
+        assert!(
+            validate_gateway_chat_prompt_body(
+                br#"{"session_id":"s1","prompt":"hello","agent_mode":"plan","model_id":"local-1","btw":true}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_chat_prompt_body(
+                br#"{"session_id":"s1","prompt":"hello","agent_mode":"Root"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_chat_prompt_body(
+                br#"{"session_id":"s1","prompt":"hello","model_id":"bad model"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_chat_revert_body(
+                br#"{"session_id":"s1","target_node_id":"n1","expected_worktree_digest":"abcd"}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_chat_revert_body(
+                br#"{"session_id":"s1","expected_worktree_digest":"not-hex"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_chat_compact_body(br#"{"session_id":"s1","target_ratio_pct":50}"#)
+                .is_ok()
+        );
+        assert!(
+            validate_gateway_chat_compact_body(br#"{"session_id":"s1","target_ratio_pct":0}"#)
+                .is_err()
+        );
+        assert!(
+            validate_gateway_chat_compact_body(br#"{"session_id":"s1","target_ratio_pct":101}"#)
+                .is_err()
+        );
+        assert!(validate_gateway_pin_sync_body(br#"{"action":2,"session_ids":["s1"]}"#).is_ok());
+        assert!(
+            validate_gateway_pin_sync_body(br#"{"action":2,"session_ids":["s1","s2"]}"#).is_err()
+        );
+        let pk = "ab".repeat(32);
+        let ok_pair = format!(
+            r#"{{"ticket_code":"t1","device_name":"Phone","device_pubkey_hex":"{pk}","platform":"iOS"}}"#
+        );
+        assert!(validate_gateway_pair_exchange_body(ok_pair.as_bytes()).is_ok());
+        let bad_pair = ok_pair.replace("iOS", "ios&admin=1");
+        assert!(validate_gateway_pair_exchange_body(bad_pair.as_bytes()).is_err());
+        assert!(validate_gateway_pair_revoke_body(br#"{"device_id":"d1"}"#).is_ok());
+        assert!(validate_gateway_pair_revoke_body(br#"{"device_id":"   "}"#).is_err());
+        let ok_sig = ApprovalDecideSignedReq {
+            approval_id: "a1".to_owned(),
+            allow: true,
+            actor: "ios".to_owned(),
+            device_id: "d1".to_owned(),
+            nonce: "n1".to_owned(),
+            key_alg: "ed25519".to_owned(),
+            pubkey_hex: pk.clone(),
+            signature_hex: "00".repeat(64),
+            biometric_verified: true,
+        };
+        assert!(validate_gateway_approval_decide_signed_req(&ok_sig).is_ok());
+        let mut bad_alg = ok_sig.clone();
+        bad_alg.key_alg = "rsa".to_owned();
+        assert!(validate_gateway_approval_decide_signed_req(&bad_alg).is_err());
+        let mut bad_nonce = ok_sig;
+        bad_nonce.nonce = "bad nonce".to_owned();
+        assert!(validate_gateway_approval_decide_signed_req(&bad_nonce).is_err());
     }
 }
