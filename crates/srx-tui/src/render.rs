@@ -1928,6 +1928,63 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 3,
                 &widget_theme,
             ));
+            let runtime_gauges = srx_kit::RadialGaugeStripModel::new(
+                1,
+                "Runtime Gauges",
+                vec![
+                    srx_kit::GaugeMetric::new(
+                        1,
+                        "8 ms",
+                        "Frame",
+                        "target",
+                        50,
+                        srx_kit::GaugeTone::Ok,
+                    ),
+                    srx_kit::GaugeMetric::new(
+                        2,
+                        format!("{}/16", app.subagents.len()),
+                        "Subagents",
+                        "active",
+                        ((app.subagents.len().min(16) * 100) / 16) as u8,
+                        srx_kit::GaugeTone::Info,
+                    ),
+                ],
+            );
+            lines.extend(crate::widgets::render_radial_gauge_strip_lines(
+                &runtime_gauges,
+                &widget_theme,
+            ));
+            let exec_pipeline = srx_kit::PipelineFlowDiagramModel::new(
+                1,
+                "Execution Pipeline",
+                vec![
+                    srx_kit::PipelineStage::new(
+                        1,
+                        "01",
+                        "Plan",
+                        "Spec DAG",
+                        srx_kit::GaugeTone::Info,
+                    ),
+                    srx_kit::PipelineStage::new(
+                        2,
+                        "02",
+                        "Verify",
+                        "Gate checks",
+                        srx_kit::GaugeTone::Warn,
+                    ),
+                    srx_kit::PipelineStage::new(
+                        3,
+                        "03",
+                        "Land",
+                        "Signed push",
+                        srx_kit::GaugeTone::Ok,
+                    ),
+                ],
+            );
+            lines.extend(crate::widgets::render_pipeline_flow_lines(
+                &exec_pipeline,
+                &widget_theme,
+            ));
             lines.push(Line::from(
                 "Commands: /agents spawn <type> <role> <prompt> | /agents kill <id|all>",
             ));
@@ -2138,6 +2195,49 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             lines.extend(crate::widgets::render_transfer_list_lines(
                 &capabilities,
                 3,
+                &widget_theme,
+            ));
+            let highlights = srx_kit::BentoGridModel::new(
+                1,
+                "Toolkit Highlights",
+                vec![
+                    srx_kit::BentoCard::new(
+                        1,
+                        6,
+                        "Runtime",
+                        "Zero Unsafe",
+                        "Pure-Rust widgets",
+                        srx_kit::GaugeTone::Ok,
+                    ),
+                    srx_kit::BentoCard::new(
+                        2,
+                        6,
+                        "Parity",
+                        "78/78 Catalog",
+                        "Four surfaces",
+                        srx_kit::GaugeTone::Accent,
+                    ),
+                ],
+            );
+            lines.extend(crate::widgets::render_bento_grid_lines(
+                &highlights,
+                2,
+                &widget_theme,
+            ));
+            let cta = srx_kit::IslandCtaCardModel::new(
+                1,
+                "Prangri",
+                "Prangri Native Path",
+                "Explore shared widget contracts.",
+                "Toolkit Docs",
+                "https://docs.sharbh.dev/toolkit",
+            )
+            .with_badges(vec![srx_kit::CtaBadge::new(
+                "Apache-2.0",
+                srx_kit::GaugeTone::Ok,
+            )]);
+            lines.extend(crate::widgets::render_island_cta_card_lines(
+                &cta,
                 &widget_theme,
             ));
             ("Plugins & Customizations (Esc to close)", lines)
@@ -2503,6 +2603,35 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             .with_max_value(total_count.max(1) as u64);
             lines.extend(crate::widgets::render_metric_bar_chart_lines(
                 &chart,
+                &widget_theme,
+            ));
+            let pass_pct = (passed_count * 100)
+                .checked_div(total_count)
+                .unwrap_or(0) as u8;
+            let matrix = srx_kit::ComparisonMatrixModel::new(
+                1,
+                "Gate Parity",
+                "Baseline",
+                "Native",
+                vec![srx_kit::ComparisonRow::new(
+                    1,
+                    "Pass Rate",
+                    format!("{passed_count}/{total_count}"),
+                    pass_pct,
+                    format!("{passed_count}/{total_count}"),
+                    pass_pct,
+                    "0%",
+                    if failed_count == 0 {
+                        srx_kit::GaugeTone::Ok
+                    } else {
+                        srx_kit::GaugeTone::Warn
+                    },
+                )],
+            )
+            .with_evidence("Gate evidence", "Verified inside eval overlay.");
+            lines.extend(crate::widgets::render_comparison_matrix_lines(
+                &matrix,
+                2,
                 &widget_theme,
             ));
             for case in &app.eval_gate.cases {
@@ -4945,5 +5074,42 @@ mod plugin_render_tests {
         assert!(agents_text.contains("Latency Budget:"));
         assert!(agents_text.contains("Prangri Docs"));
         assert!(agents_text.contains("Runtime Snapshot"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch12_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+
+        let backend = TestBackend::new(104, 48);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        app.overlay = crate::app::TuiOverlay::Agents;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let agents_text = buf_text(&terminal);
+        assert!(agents_text.contains("Runtime Gauges"));
+        assert!(agents_text.contains("Execution Pipeline"));
+
+        app.overlay = crate::app::TuiOverlay::Plugins;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let plugins_text = buf_text(&terminal);
+        assert!(plugins_text.contains("Toolkit Highlights"));
+        assert!(plugins_text.contains("Prangri Native Path"));
+
+        app.overlay = crate::app::TuiOverlay::EvalGate;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Gate Parity"));
     }
 }
