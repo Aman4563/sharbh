@@ -359,7 +359,66 @@ fn load_state(state_dir: &Path) -> Result<PersistedProximityState, String> {
     if raw.len() as u64 > MAX_PROXIMITY_STATE_BYTES {
         return Err("proximity state file exceeds 256 KiB limit".to_owned());
     }
-    serde_json::from_slice(&raw).map_err(|e| format!("parse proximity state: {e}"))
+    let parsed: PersistedProximityState =
+        serde_json::from_slice(&raw).map_err(|e| format!("parse proximity state: {e}"))?;
+    validate_persisted_state(&parsed)?;
+    Ok(parsed)
+}
+
+fn is_nonzero_hex_64(raw: &str) -> bool {
+    raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit()) && raw.bytes().any(|b| b != b'0')
+}
+
+fn sanitize_single_line_text(raw: &str) -> String {
+    srx_kit::sanitize_lane_b_display(raw)
+        .chars()
+        .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
+        .collect()
+}
+
+fn validate_persisted_state(state: &PersistedProximityState) -> Result<(), String> {
+    if state.ttl_secs > PROXIMITY_MAX_TTL_SECS {
+        return Err(format!(
+            "persisted proximity ttl_secs {} exceeds {PROXIMITY_MAX_TTL_SECS}",
+            state.ttl_secs
+        ));
+    }
+    if state.paired_peers.len() > MAX_PAIRED_PEERS {
+        return Err(format!(
+            "persisted proximity paired_peers {} exceeds {MAX_PAIRED_PEERS}",
+            state.paired_peers.len()
+        ));
+    }
+    if state.queued_items.len() > MAX_QUEUED_ITEMS {
+        return Err(format!(
+            "persisted proximity queued_items {} exceeds {MAX_QUEUED_ITEMS}",
+            state.queued_items.len()
+        ));
+    }
+    for peer in &state.paired_peers {
+        if !is_nonzero_hex_64(&peer.node_id_hex) {
+            return Err("persisted paired peer has invalid node_id_hex".to_owned());
+        }
+        if peer.label.is_empty()
+            || peer.label.len() > 128
+            || peer.label.chars().any(crate::audit::is_unsafe_path_char)
+        {
+            return Err("persisted paired peer has invalid label".to_owned());
+        }
+    }
+    for item in &state.queued_items {
+        validate_change_id(&item.change_id)?;
+        if item.byte_len == 0 || item.byte_len > PROXIMITY_HARD_MAX_BYTES {
+            return Err(format!(
+                "persisted queued item byte_len {} outside 1..={PROXIMITY_HARD_MAX_BYTES}",
+                item.byte_len
+            ));
+        }
+        if !is_nonzero_hex_64(&item.blake3_hex) {
+            return Err("persisted queued item has invalid blake3_hex".to_owned());
+        }
+    }
+    Ok(())
 }
 
 fn save_state(state_dir: &Path, state: &PersistedProximityState) -> Result<(), String> {
@@ -407,6 +466,7 @@ fn remaining_ttl(state: &PersistedProximityState, now: i64) -> u64 {
     if !state.active
         || now <= 0
         || state.started_unix_ns <= 0
+        || now < state.started_unix_ns
         || state.ttl_secs == 0
         || state.ttl_secs > PROXIMITY_MAX_TTL_SECS
     {
@@ -527,9 +587,16 @@ struct DaemonPairRespDto {
 
 impl From<DaemonStatusDto> for StatusView {
     fn from(dto: DaemonStatusDto) -> Self {
+        let cleaned_disclosure = sanitize_single_line_text(&dto.disclosure);
+        let disclosure = if cleaned_disclosure.is_empty() {
+            PROXIMITY_DISCLOSURE.to_owned()
+        } else {
+            cleaned_disclosure
+        };
         let valid_active = dto.active
             && dto.posture == ProximityPosture::PairedTeamDtn
-            && dto.remaining_ttl_secs > 0;
+            && dto.remaining_ttl_secs > 0
+            && dto.remaining_ttl_secs <= PROXIMITY_MAX_TTL_SECS;
         if !valid_active {
             return Self {
                 active: false,
@@ -537,8 +604,8 @@ impl From<DaemonStatusDto> for StatusView {
                 session_id: None,
                 remaining_ttl_secs: 0,
                 paired_peers: 0,
-                queued_payloads: dto.queued_payloads,
-                queued_bytes: dto.queued_bytes,
+                queued_payloads: 0,
+                queued_bytes: 0,
                 transport_mode: None,
                 spool_queued: 0,
                 spool_control: 0,
@@ -546,7 +613,7 @@ impl From<DaemonStatusDto> for StatusView {
                 spool_tombstones: 0,
                 dtn_telemetry_wire_hex: "00".repeat(srx_kit::DTN_TELEMETRY_WIRE_BYTES),
                 badge: None,
-                disclosure: dto.disclosure,
+                disclosure,
             };
         }
         let dtn_telemetry_wire_hex = encode_status_dtn_telemetry_hex(
@@ -557,17 +624,18 @@ impl From<DaemonStatusDto> for StatusView {
             dto.spool_bulk,
             dto.spool_tombstones,
         );
+        let session_id = dto.session_id.and_then(|raw| {
+            let cleaned = sanitize_single_line_text(&raw);
+            (!cleaned.is_empty()).then_some(cleaned)
+        });
         let badge = dto.badge.and_then(|raw| {
-            let cleaned: String = srx_kit::sanitize_lane_b_display(&raw)
-                .chars()
-                .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
-                .collect();
+            let cleaned = sanitize_single_line_text(&raw);
             (!cleaned.is_empty()).then_some(cleaned)
         });
         Self {
             active: true,
             posture: ProximityPosture::PairedTeamDtn,
-            session_id: dto.session_id,
+            session_id,
             remaining_ttl_secs: dto.remaining_ttl_secs,
             paired_peers: 0,
             queued_payloads: dto.queued_payloads,
@@ -579,7 +647,7 @@ impl From<DaemonStatusDto> for StatusView {
             spool_tombstones: dto.spool_tombstones,
             dtn_telemetry_wire_hex,
             badge,
-            disclosure: dto.disclosure,
+            disclosure,
         }
     }
 }
@@ -1636,5 +1704,97 @@ mod daemon_rpc_tests {
             });
             assert_eq!(code, ExitCode::FAILURE);
         }
+    }
+
+    #[test]
+    fn hardens_clock_regression_persisted_state_and_daemon_dto_sanitization() -> Result<(), String>
+    {
+        let state = PersistedProximityState {
+            active: true,
+            session_id: Some("sess-49".to_owned()),
+            started_unix_ns: 5_000_000_000,
+            ttl_secs: 300,
+            paired_peers: Vec::new(),
+            queued_items: Vec::new(),
+        };
+        assert_eq!(remaining_ttl(&state, 4_999_999_999), 0);
+
+        let over_ttl_dto = DaemonStatusDto {
+            active: true,
+            posture: ProximityPosture::PairedTeamDtn,
+            session_id: Some("\x1b[31msess\u{202E}\n".to_owned()),
+            remaining_ttl_secs: PROXIMITY_MAX_TTL_SECS + 1,
+            queued_payloads: 3,
+            queued_bytes: 128,
+            transport_mode: Some("gatt".to_owned()),
+            spool_queued: 3,
+            spool_control: 1,
+            spool_bulk: 2,
+            spool_tombstones: 0,
+            badge: Some("BLE:ACTIVE".to_owned()),
+            disclosure: "\x1b[31m\u{202E}\n".to_owned(),
+        };
+        let over_view = StatusView::from(over_ttl_dto.clone());
+        assert!(!over_view.active);
+        assert_eq!(over_view.queued_payloads, 0);
+        assert_eq!(over_view.queued_bytes, 0);
+        assert_eq!(over_view.disclosure, PROXIMITY_DISCLOSURE);
+
+        let clean_active = StatusView::from(DaemonStatusDto {
+            remaining_ttl_secs: 120,
+            disclosure: "\x1b[32mCustom\n notice\u{202E}".to_owned(),
+            ..over_ttl_dto
+        });
+        assert!(clean_active.active);
+        assert_eq!(clean_active.session_id.as_deref(), Some("sess"));
+        assert_eq!(clean_active.disclosure, "Custom notice");
+
+        let dir = std::env::temp_dir().join(format!(
+            "srx-prox-wave49-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let good_hex = "ab".repeat(32);
+        let zero_hex = "00".repeat(32);
+        let bad_states = [
+            PersistedProximityState {
+                ttl_secs: PROXIMITY_MAX_TTL_SECS + 1,
+                ..PersistedProximityState::default()
+            },
+            PersistedProximityState {
+                paired_peers: vec![PairedPeerRecord {
+                    node_id_hex: zero_hex.clone(),
+                    label: "peer".to_owned(),
+                }],
+                ..PersistedProximityState::default()
+            },
+            PersistedProximityState {
+                queued_items: vec![QueuedPayloadRecord {
+                    change_id: "../evil".to_owned(),
+                    blake3_hex: good_hex.clone(),
+                    byte_len: 16,
+                }],
+                ..PersistedProximityState::default()
+            },
+            PersistedProximityState {
+                queued_items: vec![QueuedPayloadRecord {
+                    change_id: "chg-ok".to_owned(),
+                    blake3_hex: zero_hex,
+                    byte_len: 16,
+                }],
+                ..PersistedProximityState::default()
+            },
+        ];
+        for bad in bad_states {
+            let text = serde_json::to_string(&bad).map_err(|e| e.to_string())?;
+            fs::write(dir.join(SESSION_FILE), text).map_err(|e| e.to_string())?;
+            assert!(load_state(&dir).is_err(), "expected load_state rejection");
+        }
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
