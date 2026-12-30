@@ -127,6 +127,11 @@ impl RelayConfig {
                     detail: "relay config changed during open".to_owned(),
                 });
             }
+            if meta.nlink() != 1 {
+                return Err(RelayError::ConfigInvalid {
+                    detail: "relay config must not have multiple hardlinks".to_owned(),
+                });
+            }
         }
         let mut buf = Vec::new();
         file.take(MAX_CONFIG_BYTES + 1)
@@ -267,6 +272,29 @@ mod tests {
         let link_sub = dir.join("link");
         let _ = std::os::unix::fs::symlink(&real_sub, &link_sub);
         assert!(RelayConfig::load_file(&link_sub.join("relay.toml")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_file_rejects_hardlinked_config_file() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "srx-relay-cfg-hardlink-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let cfg_path = dir.join("relay.toml");
+        let body = "config_version = 1\nlisten_addr = \"127.0.0.1:8443\"\nmax_client_hello_bytes = 4096\nhandshake_timeout_ms = 2000\nmax_streams_per_tenant = 32\nmax_bandwidth_mbps = 50\nmailbox_ttl_days = 14\n";
+        let _ = std::fs::write(&cfg_path, body);
+        assert!(RelayConfig::load_file(&cfg_path).is_ok());
+        let extra_link = dir.join("relay-alias.toml");
+        let _ = std::fs::hard_link(&cfg_path, &extra_link);
+        assert!(RelayConfig::load_file(&cfg_path).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -101,6 +101,14 @@ impl PinStore {
 
     /// Accepts `pubkey` for `device_id`. The first key is durable before this returns.
     pub(crate) fn pin_or_verify(&self, device_id: &str, pubkey: &[u8]) -> Result<(), PinRejection> {
+        if !is_valid_p256_field(device_id)
+            || pubkey.len().saturating_mul(2) != P256_KEY_HEX_LEN
+            || pubkey.first() != Some(&0x04)
+        {
+            return Err(PinRejection::Unavailable(unavailable(
+                "invalid device ID or uncompressed P-256 public key",
+            )));
+        }
         let mut presented = String::with_capacity(pubkey.len().saturating_mul(2));
         for byte in pubkey {
             let _ = write!(presented, "{byte:02x}");
@@ -130,6 +138,9 @@ impl PinStore {
         }
         let _lock = self.lock()?;
         let mut pins = self.load()?;
+        if pins.len() < self.max_devices {
+            return Ok(());
+        }
         let before = pins.len();
         for id in expired {
             pins.remove(*id);
@@ -169,12 +180,46 @@ impl PinStore {
     }
 
     fn load(&self) -> Result<BTreeMap<String, Pin>, RelayError> {
+        use std::io::Read;
         let path = self.dir.join(PIN_FILE);
-        if !exists_as(&self.dir, true)? || !exists_as(&path, false)? {
+        if !exists_as(&self.dir, true)? {
             return Ok(BTreeMap::new());
         }
-        let bytes = srx_sys::read_regular_file_capped(&path, MAX_PIN_FILE_BYTES, "p256-pins")
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+        }
+        let file = match options.open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(e) => return Err(unavailable(e)),
+        };
+        let meta = file.metadata().map_err(unavailable)?;
+        if !meta.file_type().is_file() {
+            return Err(unavailable("path is not a regular file"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1 || (meta.mode() & 0o077) != 0 {
+                return Err(unavailable(
+                    "pin file must be owner-only with a single link",
+                ));
+            }
+        }
+        if meta.len() > MAX_PIN_FILE_BYTES {
+            return Err(unavailable("pin file exceeds maximum size"));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_PIN_FILE_BYTES.saturating_add(1))
+            .read_to_end(&mut bytes)
             .map_err(unavailable)?;
+        if (bytes.len() as u64) > MAX_PIN_FILE_BYTES {
+            return Err(unavailable("pin file exceeds maximum size"));
+        }
         let file: PinFile = serde_json::from_slice(&bytes).map_err(unavailable)?;
         let well_formed = file.version == PIN_VERSION
             && file.pins.len() <= self.max_entries()
@@ -211,6 +256,19 @@ impl PinStore {
                 .mode(0o600);
         }
         let file = options.open(path).map_err(unavailable)?;
+        let meta = file.metadata().map_err(unavailable)?;
+        if !meta.file_type().is_file() {
+            return Err(unavailable("lock file is not a regular file"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1 || (meta.mode() & 0o077) != 0 {
+                return Err(unavailable(
+                    "lock file must be owner-only with a single link",
+                ));
+            }
+        }
         // A suspended lock holder must deny approvals, not stall them without limit.
         let deadline = Instant::now() + LOCK_WAIT;
         loop {
@@ -241,7 +299,11 @@ impl PinStore {
         // Make a newly created `pins` directory entry durable too.
         #[cfg(unix)]
         if let Some(parent) = self.dir.parent() {
-            std::fs::File::open(parent)
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(srx_sys::UNIX_O_NOFOLLOW)
+                .open(parent)
                 .and_then(|dir| dir.sync_all())
                 .map_err(unavailable)?;
         }
@@ -340,6 +402,53 @@ mod tests {
             store.pin_or_verify("dev-a", &KEY_A),
             Err(PinRejection::Unavailable(_))
         ));
+        std::fs::remove_dir_all(&dir)
+    }
+
+    #[test]
+    fn pin_or_verify_rejects_invalid_ids_and_pubkeys() {
+        let dir = scratch("bad-key");
+        let store = PinStore::new(&dir, 8);
+        assert!(matches!(
+            store.pin_or_verify("bad|id", &KEY_A),
+            Err(PinRejection::Unavailable(_))
+        ));
+        assert!(matches!(
+            store.pin_or_verify("dev-\u{202e}a", &KEY_A),
+            Err(PinRejection::Unavailable(_))
+        ));
+        assert!(matches!(
+            store.pin_or_verify("dev-a", &[0x04; 32]),
+            Err(PinRejection::Unavailable(_))
+        ));
+        assert!(matches!(
+            store.pin_or_verify("dev-a", &[0x02; 65]),
+            Err(PinRejection::Unavailable(_))
+        ));
+        assert!(!dir.join(PIN_DIR).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_rejects_permissive_or_hardlinked_pin_file() -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("perms");
+        let pin_dir = dir.join(PIN_DIR);
+        std::fs::create_dir_all(&pin_dir)?;
+        std::fs::set_permissions(&pin_dir, std::fs::Permissions::from_mode(0o700))?;
+        let pin_path = pin_dir.join(PIN_FILE);
+        std::fs::write(&pin_path, br#"{"version":1,"pins":{}}"#)?;
+        std::fs::set_permissions(&pin_path, std::fs::Permissions::from_mode(0o644))?;
+        let store = PinStore::new(&dir, 8);
+        assert!(store.verify_readable().is_err());
+
+        std::fs::set_permissions(&pin_path, std::fs::Permissions::from_mode(0o600))?;
+        assert!(store.verify_readable().is_ok());
+
+        let hardlink = dir.join("p256.hardlink");
+        std::fs::hard_link(&pin_path, &hardlink)?;
+        assert!(store.verify_readable().is_err());
         std::fs::remove_dir_all(&dir)
     }
 }

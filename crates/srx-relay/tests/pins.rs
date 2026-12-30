@@ -445,11 +445,17 @@ async fn an_expired_pairing_gives_up_its_slot_when_the_pin_store_is_full() {
         .map(|i| format!(r#""old-{i}":{{"key":"{key}"}}"#))
         .collect();
     std::fs::create_dir_all(daemon.state_dir.join("pins")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let pin_path = daemon.state_dir.join(PIN_FILE);
     std::fs::write(
-        daemon.state_dir.join(PIN_FILE),
+        &pin_path,
         format!(r#"{{"version":1,"pins":{{{}}}}}"#, pins.join(",")),
     )
     .unwrap_or_else(|e| panic!("write: {e}"));
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&pin_path, std::fs::Permissions::from_mode(0o600))
+            .unwrap_or_else(|e| panic!("chmod: {e}"));
+    }
 
     let gateway = Gateway::start(&daemon.state_dir).await;
     assert_status(&gateway.approve(&Device::new(), 0).await, "200");
