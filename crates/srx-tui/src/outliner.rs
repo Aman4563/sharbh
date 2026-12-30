@@ -3508,8 +3508,10 @@ favorites = ["Arch", "Roadmap"]
 
     #[test]
     fn build_delete_page_req_validates_non_journal_and_confirm() {
-        let mut st = TuiOutlinerState::default();
-        st.vault_root = Some(PathBuf::from("/tmp/tui-delete-vault"));
+        let mut st = TuiOutlinerState {
+            vault_root: Some(PathBuf::from("/tmp/tui-delete-vault")),
+            ..TuiOutlinerState::default()
+        };
         st.load_document_from_disk("journals/2026_12_29.md", "- Today\n");
         assert!(st.build_delete_page_req("2026_12_29").is_err());
 

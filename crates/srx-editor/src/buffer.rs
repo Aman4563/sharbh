@@ -6034,7 +6034,7 @@ fn decode_hex_utf8(input: &str) -> Option<String> {
     if filtered.is_empty() {
         return Some(String::new());
     }
-    if filtered.len() % 2 != 0 {
+    if !filtered.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(filtered.len() / 2);
