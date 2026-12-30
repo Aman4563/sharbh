@@ -10,6 +10,7 @@ use std::path::Path;
 pub const SITE_CSS: &str = include_str!("../assets/tokens.css");
 pub const STUDIO_CSS: &str = include_str!("../assets/studio.css");
 pub const NX_CSS: &str = include_str!("../assets/nx.css");
+pub const INTERACTIVE_CSS: &str = include_str!("../assets/interactive.css");
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const FLAGSHIP_CSS: &str = include_str!("../assets/flagship.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
@@ -430,6 +431,7 @@ pub fn write_theme_and_assets(
     let studio_compacted = strip_css_comments_and_blank_lines(&studio_css);
     write_hashed_css(&assets_dir, "site", compacted.as_bytes())?;
     write_hashed_css(&assets_dir, "nx", NX_CSS.as_bytes())?;
+    write_hashed_css(&assets_dir, "interactive", INTERACTIVE_CSS.as_bytes())?;
     write_hashed_css(&assets_dir, "studio", studio_compacted.as_bytes())?;
     if target == SiteTarget::Website {
         write_hashed_css(&assets_dir, "pitch", PITCH_CSS.as_bytes())?;

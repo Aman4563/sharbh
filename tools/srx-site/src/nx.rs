@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn stepper_and_css_are_clean() {
         assert!(crate::theme::NX_CSS.contains("--nx-accent"));
-        assert!(crate::theme::NX_CSS.contains("nx-step-enter"));
+        assert!(crate::theme::INTERACTIVE_CSS.contains("nx-step-enter"));
         let badges = [NxBadge {
             label: "Fail-Closed",
             tone: NxTone::Ok,

@@ -35,7 +35,7 @@
   --srx-spring: linear(0, 0.015, 0.06, 0.24, 0.56, 0.88, 1.04, 1.07, 1.04, 1.01, 0.996, 1);
   --srx-font-sans: "SF Pro Text", "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --srx-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  /* Editorial flat radius scale (4px/6px bridge overrides for nx.css v1) + 4px spacing rhythm */
+  /* Editorial flat radius scale (4px/6px) + 4px spacing rhythm */
   --srx-r-xs: 4px;
   --srx-r-sm: 4px;
   --srx-r-ctrl: 6px;

@@ -15,9 +15,9 @@ pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
 pub const LANDSCAPE_GZIP_HARD_CAP: usize = 204_800;
 pub const INDEX_RAW_HARD_CAP: usize = 131_072;
 pub const SITE_CSS_GZIP_HARD_CAP: usize = 20_480;
-pub const NX_CSS_GZIP_HARD_CAP: usize = 12_288;
+pub const NX_CSS_GZIP_HARD_CAP: usize = 8_192;
 pub const EXPECTED_NX_CSS_SHA256: &str =
-    "1104b91ba98b2af55f69ebdbb8181480f865d9683bcb1638866111870ca37b1f";
+    "01e8fb016309643f1474ee5edbbc2b3581e9dd186e852689f98799e5c84c0291";
 pub const ARCADE_WASM_GZIP_HARD_CAP: usize = 512_000;
 pub const ARCADE_BOOT_JS_GZIP_HARD_CAP: usize = 4_096;
 pub const ISLAND_WASM_GZIP_HARD_CAP: usize = 122_880;
@@ -446,7 +446,7 @@ pub fn verify_site_all(
             let stem = crate::theme::css_logical_stem(file_name);
             if stem == "themes" {
                 return Err(SiteError::SecurityViolation(format!(
-                    "assets/{file_name} is forbidden; community themes.<sha12>.css was removed in editorial canary."
+                    "assets/{file_name} is forbidden; community themes.<sha12>.css was removed in editorial-v2."
                 )));
             }
             if stem == "site" {
@@ -914,6 +914,7 @@ fn check_editorial_home_and_marks(out_dir: &Path) -> Result<(), SiteError> {
         "nx-gauges",
         "forge-beam",
         "themes.",
+        "assets/interactive.",
     ] {
         if html.contains(banned) {
             return Err(SiteError::SecurityViolation(format!(

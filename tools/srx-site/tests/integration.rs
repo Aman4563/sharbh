@@ -129,8 +129,21 @@ fn live_repo_dual_target_check_passes() {
             m.css_assets
         );
         assert!(
-            m.css_assets[0].path.starts_with("assets/nx."),
-            "nx.<sha12>.css must sort before site and themes: {:?}",
+            m.css_assets.windows(2).all(|w| w[0].path < w[1].path),
+            "css_assets must be sorted lexicographically: {:?}",
+            m.css_assets
+        );
+        let nx_idx = m
+            .css_assets
+            .iter()
+            .position(|e| e.path.starts_with("assets/nx."));
+        let site_idx = m
+            .css_assets
+            .iter()
+            .position(|e| e.path.starts_with("assets/site."));
+        assert!(
+            matches!((nx_idx, site_idx), (Some(n), Some(s)) if n < s),
+            "nx.<sha12>.css must sort before site: {:?}",
             m.css_assets
         );
         assert!(
@@ -4129,8 +4142,16 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
             "{name} nx.css missing --nx-accent"
         );
         assert!(
-            nx_css.contains("nx-step-enter"),
-            "{name} nx.css missing nx-step-enter"
+            !nx_css.contains("nx-step-enter"),
+            "{name} nx.css v2 must not inline interactive nx-step-enter"
+        );
+        assert!(
+            srx_site::theme::INTERACTIVE_CSS.contains("nx-step-enter"),
+            "{name} interactive.css missing nx-step-enter"
+        );
+        assert!(
+            !home.contains("assets/interactive."),
+            "{name} homepage must not link route-scoped interactive.css"
         );
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
