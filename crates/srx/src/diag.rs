@@ -528,12 +528,27 @@ pub fn collect_incident_bundle(
     let snap = kernel
         .get_effective_autoclear_state(&row.repo_id)
         .map_err(|e| e.to_string())?;
+    let repro_rows: Vec<serde_json::Value> = kernel
+        .list_incident_reproducers(Some(&row.repo_id), 20)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "repro_id": uuid::Uuid::from_bytes(r.repro_id).to_string(),
+                "trace_id": r.trace_id,
+                "outcome": r.outcome.as_str(),
+                "scrub_mode": r.scrub_mode.as_str(),
+                "proof_decayed": r.proof_decayed,
+                "divergence_span_key": r.divergence_span_key,
+            })
+        })
+        .collect();
     drop(kernel);
 
     let review_uuid = uuid::Uuid::from_bytes(row.review_id);
     let review_uuid_str = review_uuid.to_string();
     let audit_path = state_dir.join("srx-audit.db");
-    let (escape_faults, audit_chain_ok, audit_event) = match fs::symlink_metadata(&audit_path) {
+    let (escape_faults, audit_chain_ok, audit_event, twin_audit_events) = match fs::symlink_metadata(&audit_path) {
         Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
             let audit = AuditStore::open_read_only(&audit_path).map_err(|e| e.to_string())?;
             let faults = audit
@@ -541,14 +556,15 @@ pub fn collect_incident_bundle(
                 .map_err(|e| e.to_string())?;
             let chain_ok = audit.verify_all_chains().is_ok();
             let target_event_id = row.audit_event_id.map(uuid::Uuid::from_bytes);
-            let matched = audit
+            let recent = audit
                 .recent_events(srx_store::MAX_RECENT_AUDIT_EVENTS, None)
-                .ok()
-                .and_then(|events| {
-                    events.into_iter().rev().find(|ev| {
-                        target_event_id.is_some_and(|id| ev.event_id == id)
-                            || ev.payload_jcs.contains(&review_uuid_str)
-                    })
+                .unwrap_or_default();
+            let matched = recent
+                .iter()
+                .rev()
+                .find(|ev| {
+                    target_event_id.is_some_and(|id| ev.event_id == id)
+                        || ev.payload_jcs.contains(&review_uuid_str)
                 })
                 .map(|ev| {
                     let mut hash_hex = String::with_capacity(64);
@@ -566,9 +582,22 @@ pub fn collect_incident_bundle(
                         "payload_jcs": ev.payload_jcs,
                     })
                 });
-            (faults, chain_ok, matched.unwrap_or(serde_json::Value::Null))
+            let twin_events: Vec<serde_json::Value> = recent
+                .into_iter()
+                .filter(|ev| ev.payload_jcs.contains(srx_kernel::TWIN_EXT_JCS_KEY))
+                .take(20)
+                .map(|ev| {
+                    serde_json::json!({
+                        "seq": ev.seq,
+                        "event_id": ev.event_id.to_string(),
+                        "created_ns": ev.created_ns,
+                        "payload_jcs": ev.payload_jcs,
+                    })
+                })
+                .collect();
+            (faults, chain_ok, matched.unwrap_or(serde_json::Value::Null), twin_events)
         }
-        _ => (0, false, serde_json::Value::Null),
+        _ => (0, false, serde_json::Value::Null, Vec::new()),
     };
 
     let read_cas_or_evicted = |digest: &[u8; 32]| -> serde_json::Value {
@@ -631,6 +660,8 @@ pub fn collect_incident_bundle(
         "systemic_fault_streak_open": escape_faults,
         "audit_chain_ok": audit_chain_ok,
         "audit_event": audit_event,
+        "incident_reproducers": repro_rows,
+        "srx_twin_v1_events": twin_audit_events,
     });
     let redacted = LinearSecretMatcher::default()
         .redact(&serde_json::to_string(&raw).map_err(|e| e.to_string())?)

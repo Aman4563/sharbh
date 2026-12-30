@@ -11,6 +11,7 @@ pub mod opencode;
 pub mod outliner;
 pub mod render;
 pub mod report;
+pub mod repro;
 pub mod review;
 pub mod runtime;
 pub mod theme;

@@ -40,6 +40,7 @@ mod ref_export;
 mod replay;
 mod report;
 mod contract;
+mod repro;
 mod review;
 mod roam_cli;
 mod scan;
@@ -893,6 +894,16 @@ enum HostCommands {
     Contract {
         #[command(subcommand)]
         action: Box<contract::ContractAction>,
+    },
+    /// Slice, scrub, replay, and shadow-check causal incident reproducers (`RFC-C1`).
+    Reproduce {
+        #[command(subcommand)]
+        action: Box<repro::ReproduceAction>,
+    },
+    /// Inspect replay divergence details for offline incident twins (`RFC-C1`).
+    Twin {
+        #[command(subcommand)]
+        action: Box<repro::TwinAction>,
     },
     /// Run and compare deterministic replay evaluation suites.
     Eval {
@@ -2987,6 +2998,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::Contract { action } => {
                 let use_json = cli.output_format.eq_ignore_ascii_case("json");
                 contract::cmd_contract(*action, use_json, cli.verbose)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Reproduce { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                repro::cmd_reproduce(*action, use_json, cli.verbose)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Twin { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                repro::cmd_twin(*action, use_json, cli.verbose)?;
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Eval { action } => {

@@ -1836,6 +1836,28 @@ fn dispatch(
             }
         }
         ("GET", "/review") => handle_review_queue_get(req, cfg, auth, now_ns),
+        ("GET", "/repro") => handle_repro_list_get(req, cfg, auth, now_ns),
+        ("GET", path)
+            if path
+                .strip_prefix("/repro/")
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path.strip_prefix("/repro/").unwrap_or("");
+            handle_repro_detail_get(id_seg, req, cfg, auth, now_ns)
+        }
+        ("POST", path)
+            if path
+                .strip_prefix("/repro/")
+                .and_then(|s| s.strip_suffix("/run"))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path
+                .strip_prefix("/repro/")
+                .and_then(|s| s.strip_suffix("/run"))
+                .unwrap_or("");
+            handle_repro_run_post(id_seg, req, cfg, auth, now_ns)
+        }
+        ("POST", "/repro/shadow") => handle_repro_shadow_post(req, cfg, auth, now_ns),
         ("GET", "/contracts") => handle_contracts_list_get(req, cfg, auth, now_ns),
         ("GET", path)
             if path
@@ -27864,6 +27886,193 @@ fn handle_contracts_revert_post(
         }
     }
     HttpResponse::see_other(format!("/contracts/{id_seg}?notice=reverted"))
+}
+
+fn handle_repro_list_get(
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let items: Vec<srx_proto::ReproInspectResp> = match cfg.state_dir.as_deref() {
+        Some(state_dir) => crate::daemon::frontier_daemon_call_json(
+            state_dir,
+            srx_proto::rpc_kind::CMD_REPRO_INSPECT,
+            &serde_json::json!({ "repo_id": null, "limit": 50 }),
+        )
+        .ok()
+        .and_then(|v| v.get("items").cloned())
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let html = crate::repro::render_repro_list_page(&crate::repro::ReproListPageModel {
+        items,
+        notice: req.query.get("notice").cloned(),
+        read_only: session.role != "Operator",
+    });
+    let mut headers = document_headers();
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
+    {
+        headers.push(("Set-Cookie", set_cookie));
+    }
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers,
+        body: html.into_bytes(),
+    }
+}
+
+fn handle_repro_detail_get(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let repro_id = match parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let item: srx_proto::ReproInspectResp = match crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_REPRO_INSPECT,
+        &serde_json::json!({ "repro_id": repro_id }),
+    )
+    .and_then(|v| {
+        serde_json::from_value(v)
+            .map_err(|e| WebError::Forbidden(format!("Invalid replay response: {e}")))
+    }) {
+        Ok(d) => d,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let csrf_token = match auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.mint_review_csrf_token(&token, now_ns))
+    {
+        Ok(tok) => tok,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let html = crate::repro::render_repro_detail_page(&crate::repro::ReproDetailPageModel {
+        item,
+        csrf_token,
+        notice: req.query.get("notice").cloned(),
+        read_only: session.role != "Operator",
+    });
+    let mut headers = document_headers();
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
+    {
+        headers.push(("Set-Cookie", set_cookie));
+    }
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers,
+        body: html.into_bytes(),
+    }
+}
+
+fn handle_repro_run_post(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let repro_id = match parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let repeat_count = form
+        .get("repeat")
+        .and_then(|s| s.parse::<u8>().ok())
+        .unwrap_or(3)
+        .clamp(1, srx_proto::MAX_REPRO_REPEAT_COUNT);
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let payload = srx_proto::ReproRunOfflineReq {
+        repro_id,
+        repeat_count,
+    };
+    if let Ok(val) = serde_json::to_value(payload) {
+        let _ = crate::daemon::frontier_daemon_call_json(
+            state_dir,
+            srx_proto::rpc_kind::CMD_REPRO_RUN_OFFLINE,
+            &val,
+        );
+    }
+    HttpResponse::see_other(format!("/repro/{id_seg}?notice=replayed"))
+}
+
+fn handle_repro_shadow_post(
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let target = form
+        .get("repro_id")
+        .filter(|s| parse_frontier_hex_16(s).is_ok())
+        .map(|s| format!("/repro/{s}?notice=shadow_queued"))
+        .unwrap_or_else(|| "/repro?notice=shadow_queued".to_owned());
+    HttpResponse::see_other(target)
 }
 
 fn bearer_token(headers: &BTreeMap<String, String>) -> Option<&str> {

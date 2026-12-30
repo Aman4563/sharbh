@@ -686,6 +686,8 @@ impl SharbhDesktopView {
                 "Review",
                 "chevron-left",
             ),
+            ("Repro: Open Incident Replay", "Repro", "refresh"),
+            ("Repro: Run Offline Replay", "Repro", "play"),
         ];
         let mut out = Vec::new();
         for &(label, hint, glyph) in commands {
@@ -826,6 +828,14 @@ impl SharbhDesktopView {
             "Review: Previous Walkthrough Step" => {
                 let step = self.step_review_walkthrough(-1);
                 self.status_message = format!("Walkthrough step {}.", step + 1);
+            }
+            "Repro: Open Incident Replay" => {
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Tests));
+                self.inspector_open = true;
+                self.status_message = "Opened incident replay view.".to_owned();
+            }
+            "Repro: Run Offline Replay" => {
+                self.status_message = "Incident replay queued (offline airgap-only).".to_owned();
             }
             "Open Plan & Board" => {
                 self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Plan));

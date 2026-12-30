@@ -6,6 +6,7 @@
 
 pub mod contract;
 pub mod csp;
+pub mod repro;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod daemon;
 pub mod error;

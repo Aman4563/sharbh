@@ -9,6 +9,7 @@ pub mod bots;
 mod bundle;
 pub mod collab;
 pub mod contracts;
+pub mod repro;
 pub mod cuj1;
 pub mod dap;
 pub mod deep_link;
@@ -2487,6 +2488,7 @@ impl DaemonRuntime {
         "eval_wasm_v1",
         srx_proto::EXT_CAP_REVIEW_PROOF_V1,
         srx_proto::EXT_CAP_CONTRACTS_V1,
+        srx_proto::EXT_CAP_REPRO_V1,
     ];
 
     /// Capability bits currently implemented by `srxd`.
@@ -5384,6 +5386,26 @@ impl DaemonRuntime {
             rpc_kind::CMD_CONTRACT_BATCH_REVERT => {
                 let req: srx_proto::ContractBatchRevertReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_contract_batch_revert(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_REPRO_BUNDLE_INGEST => {
+                let req: srx_proto::ReproBundleIngestReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_repro_bundle_ingest(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_REPRO_RUN_OFFLINE => {
+                let req: srx_proto::ReproRunOfflineReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_repro_run_offline(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_REPRO_INSPECT => {
+                let req: crate::repro::ReproInspectReq = if env.body_bytes.is_empty() {
+                    crate::repro::ReproInspectReq::default()
+                } else {
+                    decode_json(&env.body_bytes)?
+                };
+                encode_json(&self.handle_repro_inspect(plane, &req)?)
+            }
+            rpc_kind::CMD_REPRO_SHADOW_REPLAY => {
+                let req: srx_proto::ReproShadowReplayReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_repro_shadow_replay(plane, "operator", &req)?)
             }
             rpc_kind::CMD_RECEIPT_FETCH => {
                 if plane == SocketPlane::Worker {
