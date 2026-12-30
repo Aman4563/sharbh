@@ -1132,6 +1132,8 @@ fn verify_website_headers(
     verify_website_headers_all(headers, allow_arcade, allow_replay, allow_island, false)
 }
 
+pub const MAX_CLOUDFLARE_HEADER_RULES: usize = 100;
+
 fn verify_website_headers_all(
     headers: &str,
     allow_arcade: bool,
@@ -1141,6 +1143,7 @@ fn verify_website_headers_all(
 ) -> Result<(), SiteError> {
     let mut sections: HashMap<String, String> = HashMap::new();
     let mut current_key = String::new();
+    let mut rule_count = 0usize;
     for raw in headers.lines() {
         if raw.trim().is_empty() {
             continue;
@@ -1151,9 +1154,15 @@ fn verify_website_headers_all(
         } else if !current_key.is_empty()
             && let Some(body) = sections.get_mut(&current_key)
         {
+            rule_count += 1;
             body.push_str(raw.trim());
             body.push('\n');
         }
+    }
+    if rule_count > MAX_CLOUDFLARE_HEADER_RULES {
+        return Err(SiteError::SecurityViolation(format!(
+            "_headers has {rule_count} rules, exceeding Cloudflare Pages {MAX_CLOUDFLARE_HEADER_RULES}-rule limit."
+        )));
     }
 
     let root = sections.get("/*").ok_or_else(|| {
@@ -1191,45 +1200,6 @@ fn verify_website_headers_all(
             )));
         }
     }
-    if allow_arcade {
-        for pat in [
-            "/learn/play/cedar/*",
-            "/learn/play/undo/*",
-            "/learn/play/tokens/*",
-            "/learn/play/lattice/*",
-            "/learn/play/swarm/*",
-            "/learn/play/voice/*",
-        ] {
-            let sec = sections.get(pat).ok_or_else(|| {
-                SiteError::SecurityViolation(format!("_headers missing '{pat}' arcade section."))
-            })?;
-            if !sec.contains("! Content-Security-Policy") {
-                return Err(SiteError::SecurityViolation(format!(
-                    "_headers '{pat}' missing '! Content-Security-Policy' detach."
-                )));
-            }
-            if !sec.contains("script-src 'self' 'wasm-unsafe-eval'")
-                || !sec.contains("font-src 'self'")
-            {
-                return Err(SiteError::SecurityViolation(format!(
-                    "_headers '{pat}' missing scoped wasm-unsafe-eval or font-src 'self' CSP."
-                )));
-            }
-            for forbidden in [
-                "X-Frame-Options:",
-                "X-Content-Type-Options:",
-                "Referrer-Policy:",
-                "blob:",
-                "data:",
-            ] {
-                if sec.contains(forbidden) {
-                    return Err(SiteError::SecurityViolation(format!(
-                        "_headers '{pat}' must not contain '{forbidden}'."
-                    )));
-                }
-            }
-        }
-    }
     let fonts_cache = sections.get("/assets/fonts/*").ok_or_else(|| {
         SiteError::SecurityViolation("_headers missing '/assets/fonts/*' section.".to_owned())
     })?;
@@ -1254,125 +1224,57 @@ fn verify_website_headers_all(
             "_headers '/assets/flagship/*' must detach Cache-Control and set immutable.".to_owned(),
         ));
     }
-    if allow_flagship {
-        for pat in [
-            "/learn/play/metro/*",
-            "/learn/play/vault/*",
-            "/learn/play/breaker/*",
-            "/learn/play/bastion/*",
-            "/learn/play/pinball/*",
-            "/learn/play/drift/*",
-            "/learn/play/vanguard/*",
-            "/learn/play/green/*",
-            "/learn/play/billiards/*",
-            "/learn/play/bowling/*",
-            "/learn/play/hockey/*",
-            "/learn/play/stack/*",
-            "/learn/play/maze/*",
-            "/learn/play/cycle/*",
-            "/learn/play/roll/*",
-            "/learn/play/cross/*",
-            "/learn/play/tank/*",
-            "/learn/play/hop/*",
-            "/learn/play/invade/*",
-            "/learn/play/bomber/*",
-            "/learn/play/meteor/*",
-            "/learn/play/missile/*",
-            "/learn/play/lander/*",
-            "/learn/play/viper/*",
-            "/learn/play/vortex/*",
-            "/learn/play/dig/*",
-            "/learn/play/defend/*",
-            "/learn/play/joust/*",
-            "/learn/play/climb/*",
-            "/learn/play/blitz/*",
-            "/learn/play/slice/*",
-            "/learn/play/burst/*",
-            "/learn/play/dash/*",
-            "/learn/play/slide/*",
-            "/learn/play/vial/*",
-            "/learn/play/raid/*",
-        ] {
-            let sec = sections.get(pat).ok_or_else(|| {
-                SiteError::SecurityViolation(format!("_headers missing '{pat}' section."))
-            })?;
-            for req in [
-                "! Content-Security-Policy",
-                "default-src 'none'",
-                "script-src 'self' 'wasm-unsafe-eval'",
-                "style-src 'self'",
-                "img-src 'self'",
-                "font-src 'self'",
-                "connect-src 'self'",
-                "worker-src 'none'",
-                "frame-ancestors 'none'",
-                "form-action 'none'",
-                "base-uri 'none'",
-                "object-src 'none'",
-            ] {
-                if !sec.contains(req) {
-                    return Err(SiteError::SecurityViolation(format!(
-                        "_headers '{pat}' missing '{req}'."
-                    )));
-                }
+    let play_game_pat = "/learn/play/:game/*";
+    if allow_arcade || allow_flagship {
+        for key in sections.keys() {
+            if key.starts_with("/learn/play") && key != play_game_pat {
+                return Err(SiteError::SecurityViolation(format!(
+                    "_headers must consolidate game CSP under '{play_game_pat}', found '{key}'."
+                )));
             }
-            for forbidden in [
-                "'unsafe-inline'",
-                "blob:",
-                "data:",
-                "X-Frame-Options:",
-                "X-Content-Type-Options:",
-                "Referrer-Policy:",
-            ] {
-                if sec.contains(forbidden) {
-                    return Err(SiteError::SecurityViolation(format!(
-                        "_headers '{pat}' must not contain '{forbidden}'."
-                    )));
-                }
+        }
+        let sec = sections.get(play_game_pat).ok_or_else(|| {
+            SiteError::SecurityViolation(format!("_headers missing '{play_game_pat}' section."))
+        })?;
+        for req in [
+            "! Content-Security-Policy",
+            "default-src 'none'",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "style-src 'self'",
+            "img-src 'self'",
+            "font-src 'self'",
+            "connect-src 'self'",
+            "worker-src 'none'",
+            "frame-ancestors 'none'",
+            "form-action 'none'",
+            "base-uri 'none'",
+            "object-src 'none'",
+        ] {
+            if !sec.contains(req) {
+                return Err(SiteError::SecurityViolation(format!(
+                    "_headers '{play_game_pat}' missing '{req}'."
+                )));
+            }
+        }
+        for forbidden in [
+            "'unsafe-inline'",
+            "blob:",
+            "data:",
+            "X-Frame-Options:",
+            "X-Content-Type-Options:",
+            "Referrer-Policy:",
+        ] {
+            if sec.contains(forbidden) {
+                return Err(SiteError::SecurityViolation(format!(
+                    "_headers '{play_game_pat}' must not contain '{forbidden}'."
+                )));
             }
         }
     } else {
-        for pat in [
-            "/learn/play/metro/*",
-            "/learn/play/vault/*",
-            "/learn/play/breaker/*",
-            "/learn/play/bastion/*",
-            "/learn/play/pinball/*",
-            "/learn/play/drift/*",
-            "/learn/play/vanguard/*",
-            "/learn/play/green/*",
-            "/learn/play/billiards/*",
-            "/learn/play/bowling/*",
-            "/learn/play/hockey/*",
-            "/learn/play/stack/*",
-            "/learn/play/maze/*",
-            "/learn/play/cycle/*",
-            "/learn/play/roll/*",
-            "/learn/play/cross/*",
-            "/learn/play/tank/*",
-            "/learn/play/hop/*",
-            "/learn/play/invade/*",
-            "/learn/play/bomber/*",
-            "/learn/play/meteor/*",
-            "/learn/play/missile/*",
-            "/learn/play/lander/*",
-            "/learn/play/viper/*",
-            "/learn/play/vortex/*",
-            "/learn/play/dig/*",
-            "/learn/play/defend/*",
-            "/learn/play/joust/*",
-            "/learn/play/climb/*",
-            "/learn/play/blitz/*",
-            "/learn/play/slice/*",
-            "/learn/play/burst/*",
-            "/learn/play/dash/*",
-            "/learn/play/slide/*",
-            "/learn/play/vial/*",
-            "/learn/play/raid/*",
-        ] {
-            if sections.contains_key(pat) {
+        for key in sections.keys() {
+            if key.starts_with("/learn/play") {
                 return Err(SiteError::SecurityViolation(format!(
-                    "_headers must not expose '{pat}' when flagship arcade is disabled."
+                    "_headers must not expose '{key}' when arcade and flagship are disabled."
                 )));
             }
         }
@@ -3145,15 +3047,41 @@ mod tests {
     fn website_headers_enforce_flagship_csp_isolation_and_forbid_leaks() {
         let base = "/*\n  script-src 'none'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
-        let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
-        let valid_flagship = format!(
-            "{metro_only}\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}\n/learn/play/vanguard/*\n{csp}\n/learn/play/green/*\n{csp}\n/learn/play/billiards/*\n{csp}\n/learn/play/bowling/*\n{csp}\n/learn/play/hockey/*\n{csp}\n/learn/play/stack/*\n{csp}\n/learn/play/maze/*\n{csp}\n/learn/play/cycle/*\n{csp}\n/learn/play/roll/*\n{csp}\n/learn/play/cross/*\n{csp}\n/learn/play/tank/*\n{csp}\n/learn/play/hop/*\n{csp}\n/learn/play/invade/*\n{csp}\n/learn/play/bomber/*\n{csp}\n/learn/play/meteor/*\n{csp}\n/learn/play/missile/*\n{csp}\n/learn/play/lander/*\n{csp}\n/learn/play/viper/*\n{csp}\n/learn/play/vortex/*\n{csp}\n/learn/play/dig/*\n{csp}\n/learn/play/defend/*\n{csp}\n/learn/play/joust/*\n{csp}\n/learn/play/climb/*\n{csp}\n/learn/play/blitz/*\n{csp}\n/learn/play/slice/*\n{csp}\n/learn/play/burst/*\n{csp}\n/learn/play/dash/*\n{csp}\n/learn/play/slide/*\n{csp}\n/learn/play/vial/*\n{csp}\n/learn/play/raid/*\n{csp}"
-        );
+        let valid_play = format!("{base}\n/learn/play/:game/*\n{csp}");
+        assert!(verify_website_headers_all(&valid_play, false, false, false, true).is_ok());
+        assert!(verify_website_headers_all(&valid_play, true, false, false, false).is_ok());
+        assert!(verify_website_headers_all(&valid_play, true, false, false, true).is_ok());
+        assert!(verify_website_headers_all(base, false, false, false, true).is_err());
+        assert!(verify_website_headers_all(base, true, false, false, false).is_err());
+        assert!(verify_website_headers_all(&valid_play, false, false, false, false).is_err());
 
-        assert!(verify_website_headers_all(&valid_flagship, false, false, false, true).is_ok());
-        assert!(verify_website_headers_all(&metro_only, false, false, false, true).is_err());
-        assert!(verify_website_headers_all(&valid_flagship, false, false, false, false).is_err());
-        assert!(verify_website_headers_all(&metro_only, false, false, false, false).is_err());
+        for bad_path in ["/learn/play/*", "/learn/play/", "/learn/play/metro/*"] {
+            let bad = format!("{valid_play}\n{bad_path}\n{csp}");
+            assert!(
+                verify_website_headers_all(&bad, false, false, false, true).is_err(),
+                "expected headers verifier to reject '{bad_path}'"
+            );
+            assert!(
+                verify_website_headers_all(
+                    &format!("{base}\n{bad_path}\n{csp}"),
+                    false,
+                    false,
+                    false,
+                    false
+                )
+                .is_err(),
+                "expected headers verifier to reject '{bad_path}' when disabled"
+            );
+        }
+
+        let mut over_100 = base.to_owned();
+        for i in 0..90 {
+            over_100.push_str(&format!("\n/extra/{i}/*\n  X-Test: {i}\n"));
+        }
+        assert!(
+            verify_website_headers_all(&over_100, false, false, false, false).is_err(),
+            "expected headers verifier to reject > 100 header rules"
+        );
 
         for bad_tok in [
             "'unsafe-inline'",
@@ -3163,9 +3091,7 @@ mod tests {
             "X-Content-Type-Options:",
             "Referrer-Policy:",
         ] {
-            let poisoned = format!(
-                "{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}\n/learn/play/vanguard/*\n{csp}\n/learn/play/green/*\n{csp}\n/learn/play/billiards/*\n{csp}\n/learn/play/bowling/*\n{csp}\n/learn/play/hockey/*\n{csp}\n/learn/play/stack/*\n{csp}\n/learn/play/maze/*\n{csp}\n/learn/play/cycle/*\n{csp}\n/learn/play/roll/*\n{csp}\n/learn/play/cross/*\n{csp}\n/learn/play/tank/*\n{csp}\n/learn/play/hop/*\n{csp}\n/learn/play/invade/*\n{csp}\n/learn/play/bomber/*\n{csp}\n/learn/play/meteor/*\n{csp}\n/learn/play/missile/*\n{csp}\n/learn/play/lander/*\n{csp}\n/learn/play/viper/*\n{csp}\n/learn/play/vortex/*\n{csp}\n/learn/play/dig/*\n{csp}\n/learn/play/defend/*\n{csp}\n/learn/play/joust/*\n{csp}\n/learn/play/climb/*\n{csp}\n/learn/play/blitz/*\n{csp}\n/learn/play/slice/*\n{csp}\n/learn/play/burst/*\n{csp}\n/learn/play/dash/*\n{csp}\n/learn/play/slide/*\n{csp}\n/learn/play/vial/*\n{csp}\n/learn/play/raid/*\n{csp}"
-            );
+            let poisoned = format!("{valid_play}  {bad_tok} bad\n");
             assert!(
                 verify_website_headers_all(&poisoned, false, false, false, true).is_err(),
                 "expected headers verifier to reject '{bad_tok}'"
