@@ -332,6 +332,12 @@ CREATE TABLE IF NOT EXISTS paired_devices (
     expires_ns  INTEGER NOT NULL
 ) STRICT;
 
+CREATE INDEX IF NOT EXISTS idx_paired_devices_order
+    ON paired_devices (created_ns DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_paired_devices_ticket
+    ON paired_devices (ticket_code);
+
 CREATE TABLE IF NOT EXISTS threads (
     id          TEXT PRIMARY KEY,
     title       TEXT NOT NULL,
@@ -2163,7 +2169,7 @@ impl OrchestrationStore {
         let mut stmt = conn
             .prepare(
                 "SELECT id, surface, ticket_code, revoked, approved, created_ns, expires_ns
-                 FROM paired_devices ORDER BY created_ns DESC",
+                 FROM paired_devices ORDER BY created_ns DESC, id DESC",
             )
             .map_err(store_err)?;
         let rows = stmt
@@ -2180,6 +2186,221 @@ impl OrchestrationStore {
             })
             .map_err(store_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(store_err)
+    }
+
+    pub fn pair_count(&self) -> Result<u64, DaemonError> {
+        let conn = self.conn.lock().map_err(|_| lock_err())?;
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM paired_devices", [], |r| r.get(0))
+            .map_err(store_err)?;
+        Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    pub fn pair_find_by_ticket(
+        &self,
+        ticket_code: &str,
+    ) -> Result<Option<PairedDeviceRecord>, DaemonError> {
+        let conn = self.conn.lock().map_err(|_| lock_err())?;
+        conn.query_row(
+            "SELECT id, surface, ticket_code, revoked, approved, created_ns, expires_ns
+             FROM paired_devices
+             WHERE ticket_code = ?1
+             ORDER BY created_ns DESC, id DESC
+             LIMIT 1",
+            params![ticket_code],
+            |r| {
+                Ok(PairedDeviceRecord {
+                    id: r.get(0)?,
+                    surface: r.get(1)?,
+                    ticket_code: r.get(2)?,
+                    revoked: r.get::<_, i64>(3)? == 1,
+                    approved: r.get::<_, i64>(4)? == 1,
+                    created_ns: r.get(5)?,
+                    expires_ns: r.get(6)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(store_err)
+    }
+
+    /// Returns a JSON-byte-bounded pair list prioritizing active, approved, unexpired devices.
+    ///
+    /// Used for legacy empty-body `CMD_PAIR_LIST` calls so replies stay below `INLINE_PAYLOAD_CAP`.
+    pub fn pair_list_bounded(
+        &self,
+        now_ns: i64,
+        max_bytes: usize,
+    ) -> Result<Vec<PairedDeviceRecord>, DaemonError> {
+        if max_bytes < 2 {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn.lock().map_err(|_| lock_err())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, surface, ticket_code, revoked, approved, created_ns, expires_ns
+                 FROM paired_devices
+                 ORDER BY
+                   CASE
+                     WHEN revoked = 0 AND approved = 1 AND expires_ns >= ?1 THEN 0
+                     WHEN revoked = 0 AND expires_ns >= ?1 THEN 1
+                     WHEN expires_ns >= ?1 THEN 2
+                     ELSE 3
+                   END ASC,
+                   created_ns DESC,
+                   id DESC",
+            )
+            .map_err(store_err)?;
+        let rows = stmt
+            .query_map(params![now_ns], |r| {
+                Ok(PairedDeviceRecord {
+                    id: r.get(0)?,
+                    surface: r.get(1)?,
+                    ticket_code: r.get(2)?,
+                    revoked: r.get::<_, i64>(3)? == 1,
+                    approved: r.get::<_, i64>(4)? == 1,
+                    created_ns: r.get(5)?,
+                    expires_ns: r.get(6)?,
+                })
+            })
+            .map_err(store_err)?;
+
+        let mut items = Vec::new();
+        let mut total_bytes = 2usize; // '[' + ']'
+        for row in rows {
+            let rec = row.map_err(store_err)?;
+            let item_len = serde_json::to_vec(&rec)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+                .len();
+            let sep = usize::from(!items.is_empty());
+            if total_bytes.saturating_add(sep).saturating_add(item_len) > max_bytes {
+                break;
+            }
+            total_bytes = total_bytes.saturating_add(sep).saturating_add(item_len);
+            items.push(rec);
+        }
+        Ok(items)
+    }
+
+    /// Returns one keyset-paginated slice of `paired_devices` strictly below `MAX_PAIR_LIST_INLINE_BYTES`.
+    pub fn pair_list_page(
+        &self,
+        req: &srx_proto::PairListPageReq,
+    ) -> Result<srx_proto::PairListPageResp, DaemonError> {
+        let cursor = match (req.after_created_ns, req.after_id.as_deref()) {
+            (None, None) => None,
+            (Some(ts), Some(id)) => {
+                validate_t3_text("after_id", id, 128)?;
+                Some((ts, id))
+            }
+            _ => {
+                return Err(DaemonError::BadRequest(
+                    "after_created_ns and after_id must both be set or both omitted".to_owned(),
+                ));
+            }
+        };
+        let limit = req
+            .limit
+            .unwrap_or(srx_proto::DEFAULT_PAIR_LIST_PAGE_LIMIT)
+            .clamp(1, srx_proto::MAX_PAIR_LIST_PAGE_LIMIT) as usize;
+        let fetch_limit = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
+
+        let conn = self.conn.lock().map_err(|_| lock_err())?;
+        let total_raw: i64 = conn
+            .query_row("SELECT COUNT(*) FROM paired_devices", [], |r| r.get(0))
+            .map_err(store_err)?;
+        let total_count = u64::try_from(total_raw).unwrap_or(0);
+
+        let fetched: Vec<PairedDeviceRecord> = match cursor {
+            None => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, surface, ticket_code, revoked, approved, created_ns, expires_ns
+                         FROM paired_devices
+                         ORDER BY created_ns DESC, id DESC
+                         LIMIT ?1",
+                    )
+                    .map_err(store_err)?;
+                let rows = stmt
+                    .query_map(params![fetch_limit], |r| {
+                        Ok(PairedDeviceRecord {
+                            id: r.get(0)?,
+                            surface: r.get(1)?,
+                            ticket_code: r.get(2)?,
+                            revoked: r.get::<_, i64>(3)? == 1,
+                            approved: r.get::<_, i64>(4)? == 1,
+                            created_ns: r.get(5)?,
+                            expires_ns: r.get(6)?,
+                        })
+                    })
+                    .map_err(store_err)?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(store_err)?
+            }
+            Some((after_ns, after_id)) => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, surface, ticket_code, revoked, approved, created_ns, expires_ns
+                         FROM paired_devices
+                         WHERE (created_ns < ?1) OR (created_ns = ?1 AND id < ?2)
+                         ORDER BY created_ns DESC, id DESC
+                         LIMIT ?3",
+                    )
+                    .map_err(store_err)?;
+                let rows = stmt
+                    .query_map(params![after_ns, after_id, fetch_limit], |r| {
+                        Ok(PairedDeviceRecord {
+                            id: r.get(0)?,
+                            surface: r.get(1)?,
+                            ticket_code: r.get(2)?,
+                            revoked: r.get::<_, i64>(3)? == 1,
+                            approved: r.get::<_, i64>(4)? == 1,
+                            created_ns: r.get(5)?,
+                            expires_ns: r.get(6)?,
+                        })
+                    })
+                    .map_err(store_err)?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(store_err)?
+            }
+        };
+
+        const ENVELOPE_OVERHEAD_BYTES: usize = 256;
+        let max_items_bytes = srx_proto::MAX_PAIR_LIST_INLINE_BYTES
+            .saturating_sub(ENVELOPE_OVERHEAD_BYTES)
+            .max(2);
+
+        let mut items = Vec::with_capacity(fetched.len().min(limit));
+        let mut items_bytes = 2usize; // '[' + ']'
+        for rec in fetched.iter().take(limit) {
+            let item_len = serde_json::to_vec(rec)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+                .len();
+            let sep = usize::from(!items.is_empty());
+            if !items.is_empty()
+                && items_bytes.saturating_add(sep).saturating_add(item_len) > max_items_bytes
+            {
+                break;
+            }
+            items_bytes = items_bytes.saturating_add(sep).saturating_add(item_len);
+            items.push(rec.clone());
+        }
+
+        let has_more = fetched.len() > items.len();
+        let (next_created_ns, next_id) = if has_more {
+            match items.last() {
+                Some(last) => (Some(last.created_ns), Some(last.id.clone())),
+                None => (None, None),
+            }
+        } else {
+            (None, None)
+        };
+
+        Ok(srx_proto::PairListPageResp {
+            items,
+            next_created_ns,
+            next_id,
+            has_more,
+            total_count,
+        })
     }
 
     pub fn pair_approve(&self, req: &PairApproveReq) -> Result<PairedDeviceRecord, DaemonError> {

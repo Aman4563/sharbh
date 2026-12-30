@@ -2043,10 +2043,10 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
             return Err(DaemonError::BadRequest("invalid push_token".to_owned()));
         }
         let now_ns = SystemClock.now_ns();
-        let pairs = self.orch.pair_list()?;
-        let ticket = pairs
-            .iter()
-            .find(|p| p.ticket_code == ticket_code && !p.revoked && p.expires_ns >= now_ns)
+        let ticket = self
+            .orch
+            .pair_find_by_ticket(ticket_code)?
+            .filter(|p| !p.revoked && p.expires_ns >= now_ns)
             .ok_or_else(|| {
                 DaemonError::BadRequest("invalid, expired, or revoked pairing ticket".to_owned())
             })?;

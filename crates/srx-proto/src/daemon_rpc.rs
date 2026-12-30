@@ -855,6 +855,38 @@ pub struct PairedDeviceRecord {
     pub expires_ns: i64,
 }
 
+/// Default page size for paginated `CMD_PAIR_LIST` requests.
+pub const DEFAULT_PAIR_LIST_PAGE_LIMIT: u32 = 128;
+/// Hard upper bound for a single `CMD_PAIR_LIST` page request.
+pub const MAX_PAIR_LIST_PAGE_LIMIT: u32 = 128;
+/// Serialized JSON byte ceiling for `CMD_PAIR_LIST` replies, leaving headroom below `INLINE_PAYLOAD_CAP` (64 KiB).
+pub const MAX_PAIR_LIST_INLINE_BYTES: usize = 56 * 1024;
+
+/// Optional paginated request payload for `CMD_PAIR_LIST` (`0x0053`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairListPageReq {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_created_ns: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// Paginated response payload for `CMD_PAIR_LIST` (`0x0053`) when queried with [`PairListPageReq`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairListPageResp {
+    pub items: Vec<PairedDeviceRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_created_ns: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_id: Option<String>,
+    pub has_more: bool,
+    pub total_count: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PairApproveReq {

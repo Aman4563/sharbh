@@ -466,3 +466,254 @@ async fn an_expired_pairing_gives_up_its_slot_when_the_pin_store_is_full() {
     assert!(!stored.contains(r#""old-0""#), "expired entry was kept");
     assert!(stored.contains(r#""old-1""#), "unlisted entry was dropped");
 }
+
+#[tokio::test]
+async fn signed_approvals_work_after_1000_pairings_via_paged_pair_list() {
+    use srx_proto::{
+        INLINE_PAYLOAD_CAP, PairListPageReq, PairListPageResp, ProtoError, encode_frame,
+    };
+
+    const TOTAL: usize = 1_050;
+    const TARGET_IDX: usize = 1_040;
+    const TARGET_TICKET: &str = "SRX-LASTPAGE";
+
+    let mut pairs = Vec::with_capacity(TOTAL);
+    for i in 0..TOTAL {
+        let is_target = i == TARGET_IDX;
+        pairs.push(PairedDeviceRecord {
+            id: if is_target {
+                DEVICE.to_owned()
+            } else {
+                format!("pair-{i:04}")
+            },
+            surface: "mobile".to_owned(),
+            ticket_code: if is_target {
+                TARGET_TICKET.to_owned()
+            } else {
+                format!("SRX-{i:08X}")
+            },
+            revoked: !is_target && i % 7 == 0,
+            approved: is_target || i % 3 == 0,
+            created_ns: 1_000_000 - i64::try_from(i).unwrap_or(0),
+            expires_ns: if is_target { i64::MAX / 2 } else { 1 },
+        });
+    }
+
+    // Reproduce the original failure: one unpaged reply exceeds INLINE_PAYLOAD_CAP (64 KiB).
+    let unpaged = serde_json::to_vec(&pairs).unwrap_or_else(|e| panic!("unpaged encode: {e}"));
+    assert!(
+        unpaged.len() > INLINE_PAYLOAD_CAP,
+        "expected unpaged 1,050-pairing list > 64 KiB, got {} bytes",
+        unpaged.len()
+    );
+    let oversized_env = RpcEnvelope {
+        proto_version: ProtoVersion::CURRENT,
+        kind: CMD_PAIR_LIST,
+        body_bytes: unpaged,
+        ext_bytes: Vec::new(),
+    };
+    assert!(matches!(
+        encode_frame(
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            1,
+            &oversized_env,
+            false
+        ),
+        Err(ProtoError::InlineCapExceeded { .. })
+    ));
+
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let state_dir = std::env::temp_dir().join(format!("srx-pp-{nanos}"));
+    let _ = std::fs::remove_dir_all(&state_dir);
+    std::fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let listener = std::os::unix::net::UnixListener::bind(state_dir.join("client.sock"))
+        .unwrap_or_else(|e| panic!("bind uds: {e}"));
+    let pairs_arc = Arc::new(Mutex::new(pairs));
+    let decisions = Arc::new(AtomicUsize::new(0));
+    let pairs_c = Arc::clone(&pairs_arc);
+    let decisions_c = Arc::clone(&decisions);
+    std::thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let pairs = Arc::clone(&pairs_c);
+            let decisions = Arc::clone(&decisions_c);
+            std::thread::spawn(move || {
+                let mut stream = conn;
+                let mut recv_seq = StreamSeqTracker::new();
+                let Ok((_h, hello)) = read_wire_frame(&mut stream, true, &mut recv_seq) else {
+                    return;
+                };
+                if hello.kind != KIND_CLIENT_HELLO {
+                    return;
+                }
+                let server_hello = ServerHello {
+                    negotiated: ProtoVersion::CURRENT,
+                    daemon_nonce: [0x55u8; 32],
+                    requires_reconnect_mac: false,
+                    session_caps: 0,
+                };
+                let env = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: KIND_SERVER_HELLO,
+                    body_bytes: postcard::to_allocvec(&server_hello).unwrap_or_default(),
+                    ext_bytes: Vec::new(),
+                };
+                if write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Client,
+                    FrameFlags::empty(),
+                    0,
+                    &env,
+                    true,
+                )
+                .is_err()
+                    || read_wire_frame(&mut stream, true, &mut recv_seq).is_err()
+                {
+                    return;
+                }
+                let mut send_seq = 1u64;
+                while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut recv_seq) {
+                    if env.kind == CMD_EVENTS_SUBSCRIBE {
+                        return;
+                    }
+                    let body = match env.kind {
+                        CMD_PAIR_LIST => {
+                            let req: PairListPageReq =
+                                serde_json::from_slice(&env.body_bytes).unwrap_or_default();
+                            let limit = usize::try_from(req.limit.unwrap_or(128).clamp(1, 128))
+                                .unwrap_or(128);
+                            let all = pairs.lock().unwrap_or_else(|e| e.into_inner());
+                            let start = match (req.after_created_ns, req.after_id.as_deref()) {
+                                (Some(ns), Some(id)) => all
+                                    .iter()
+                                    .position(|p| {
+                                        p.created_ns < ns
+                                            || (p.created_ns == ns && p.id.as_str() < id)
+                                    })
+                                    .unwrap_or(all.len()),
+                                _ => 0,
+                            };
+                            let end = (start + limit).min(all.len());
+                            let slice = all[start..end].to_vec();
+                            let has_more = end < all.len();
+                            let (next_created_ns, next_id) = if has_more {
+                                slice
+                                    .last()
+                                    .map(|p| (Some(p.created_ns), Some(p.id.clone())))
+                                    .unwrap_or((None, None))
+                            } else {
+                                (None, None)
+                            };
+                            let resp = PairListPageResp {
+                                items: slice,
+                                next_created_ns,
+                                next_id,
+                                has_more,
+                                total_count: all.len() as u64,
+                            };
+                            serde_json::to_vec(&resp).unwrap_or_default()
+                        }
+                        CMD_PAIR_REVOKE => {
+                            let mut all = pairs.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(p) = all.iter_mut().find(|p| p.id == DEVICE) {
+                                p.revoked = true;
+                            }
+                            b"{}".to_vec()
+                        }
+                        CMD_APPROVAL_LIST => {
+                            let list: Vec<PendingApprovalRecord> = (0..2)
+                                .map(|i| PendingApprovalRecord {
+                                    id: format!("appr-{i}"),
+                                    session_id: None,
+                                    title: "paged".to_owned(),
+                                    scope: "exec".to_owned(),
+                                    status: "pending".to_owned(),
+                                    created_ns: 0,
+                                    decided_ns: None,
+                                    thread_id: None,
+                                    action_digest: None,
+                                    action_risk: None,
+                                    payload_blake3: None,
+                                    assurance_ext: None,
+                                })
+                                .collect();
+                            serde_json::to_vec(&list).unwrap_or_default()
+                        }
+                        CMD_APPROVAL_DECIDE => {
+                            decisions.fetch_add(1, Ordering::SeqCst);
+                            b"{\"status\":\"allowed\"}".to_vec()
+                        }
+                        _ => b"{}".to_vec(),
+                    };
+                    let reply = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: env.kind,
+                        body_bytes: body,
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        send_seq,
+                        &reply,
+                        false,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    send_seq += 1;
+                }
+            });
+        }
+    });
+
+    let gateway = Gateway::start(&state_dir).await;
+    let device = Device::new();
+
+    // 1. P-256 signed approval from the device on the final page succeeds.
+    assert_status(&gateway.approve(&device, 0).await, "200");
+    assert_eq!(decisions.load(Ordering::SeqCst), 1);
+
+    // 2. Bearer auth via pairing ticket on the final page succeeds and redacts tickets.
+    let get_req = format!(
+        "GET /api/v1/pairs HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {TARGET_TICKET}\r\nConnection: close\r\n\r\n"
+    );
+    let mut stream = TcpStream::connect(("127.0.0.1", gateway.port))
+        .await
+        .unwrap_or_else(|e| panic!("connect: {e}"));
+    stream
+        .write_all(get_req.as_bytes())
+        .await
+        .unwrap_or_else(|e| panic!("write: {e}"));
+    let mut raw = Vec::new();
+    let _ = stream.read_to_end(&mut raw).await;
+    let resp_str = String::from_utf8_lossy(&raw);
+    assert_status(&resp_str, "200");
+    let body_idx = resp_str
+        .find("\r\n\r\n")
+        .unwrap_or_else(|| panic!("missing HTTP body separator"));
+    let list: Vec<PairedDeviceRecord> = serde_json::from_str(&resp_str[body_idx + 4..])
+        .unwrap_or_else(|e| panic!("invalid GET /api/v1/pairs JSON: {e}"));
+    assert_eq!(list.len(), TOTAL);
+    assert!(list.iter().any(|p| p.id == DEVICE));
+    assert!(list.iter().all(|p| p.ticket_code == "[redacted]"));
+
+    // 3. Revoking the device blocks subsequent signed approvals across 1,050 paged entries.
+    let revoke = gateway
+        .post(
+            "/api/v1/pairs/revoke",
+            &format!(r#"{{"device_id":"{DEVICE}"}}"#),
+        )
+        .await;
+    assert_status(&revoke, "200");
+    assert_status(&gateway.approve(&device, 1).await, "403");
+    assert_eq!(decisions.load(Ordering::SeqCst), 1);
+
+    gateway.stop().await;
+    let _ = std::fs::remove_dir_all(&state_dir);
+}

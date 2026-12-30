@@ -4778,4 +4778,153 @@ done\n",
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    #[tokio::test]
+    async fn pair_list_scales_past_1000_pairings_within_inline_payload_cap() {
+        use srx_proto::{
+            INLINE_PAYLOAD_CAP, MAX_PAIR_LIST_INLINE_BYTES, PairListPageReq, PairListPageResp,
+            ProtoError, encode_frame,
+        };
+        use std::collections::BTreeSet;
+
+        const TOTAL: usize = 1_050;
+        let state_dir = temp_dir("pp-s");
+        let work_dir = temp_dir("pp-w");
+        let rt = Arc::new(
+            DaemonRuntime::open(DaemonConfig::zero_config(
+                state_dir.clone(),
+                work_dir.clone(),
+            ))
+            .unwrap_or_else(|e| panic!("open runtime: {e}")),
+        );
+        let client_sock = rt.client_sock.clone();
+        let admin_sock = rt.admin_sock.clone();
+        let shutdown = Arc::new(Notify::new());
+        let task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !client_sock.exists() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(client_sock.exists(), "client.sock did not appear");
+
+        let client_sock_bg = client_sock.clone();
+        let admin_sock_bg = admin_sock.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut client = LocalRpcClient::connect(&client_sock_bg, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect client: {e}"));
+
+            let mut created_ids = BTreeSet::new();
+            let mut all_created = Vec::with_capacity(TOTAL);
+            for i in 0..TOTAL {
+                let raw = client
+                    .call_raw(
+                        CMD_PAIR_CREATE,
+                        serde_json::to_vec(&PairCreateReq {
+                            surface: if i % 2 == 0 {
+                                "mobile".to_owned()
+                            } else {
+                                "web".to_owned()
+                            },
+                            ttl_secs: Some(120),
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("pair_create {i}: {e}"));
+                let rec: PairedDeviceRecord =
+                    serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("decode {i}: {e}"));
+                assert!(created_ids.insert(rec.id.clone()));
+                all_created.push(rec);
+            }
+
+            // Prove reproduction: an unpaged 1,050-pairing reply exceeds INLINE_PAYLOAD_CAP (64 KiB).
+            let unpaged = serde_json::to_vec(&all_created).unwrap_or_default();
+            assert!(
+                unpaged.len() > INLINE_PAYLOAD_CAP,
+                "expected unpaged reply > 64 KiB, got {} bytes",
+                unpaged.len()
+            );
+            let oversized = RpcEnvelope {
+                proto_version: ProtoVersion::CURRENT,
+                kind: CMD_PAIR_LIST,
+                body_bytes: unpaged,
+                ext_bytes: Vec::new(),
+            };
+            assert!(matches!(
+                encode_frame(
+                    SocketPlane::Client,
+                    FrameFlags::empty(),
+                    1,
+                    &oversized,
+                    false
+                ),
+                Err(ProtoError::InlineCapExceeded { .. })
+            ));
+
+            // Paginate through all 1,050 pairings over the live UDS socket.
+            let mut seen_ids = BTreeSet::new();
+            let mut after_created_ns = None;
+            let mut after_id = None;
+            let mut pages = 0usize;
+            loop {
+                let req = PairListPageReq {
+                    after_created_ns,
+                    after_id: after_id.clone(),
+                    limit: Some(128),
+                };
+                let raw_page = client
+                    .call_raw(CMD_PAIR_LIST, serde_json::to_vec(&req).unwrap_or_default())
+                    .unwrap_or_else(|e| panic!("pair_list page {pages}: {e}"));
+                assert!(
+                    raw_page.len() <= MAX_PAIR_LIST_INLINE_BYTES
+                        && raw_page.len() < INLINE_PAYLOAD_CAP,
+                    "page {pages} exceeded inline cap: {} bytes",
+                    raw_page.len()
+                );
+                let page: PairListPageResp = serde_json::from_slice(&raw_page)
+                    .unwrap_or_else(|e| panic!("decode page: {e}"));
+                assert_eq!(page.total_count, TOTAL as u64);
+                assert!(!page.items.is_empty(), "page {pages} returned empty items");
+                for rec in &page.items {
+                    assert!(seen_ids.insert(rec.id.clone()), "duplicate id {}", rec.id);
+                }
+                pages += 1;
+                if !page.has_more {
+                    assert!(page.next_created_ns.is_none());
+                    assert!(page.next_id.is_none());
+                    break;
+                }
+                assert!(pages < 64, "pagination failed to terminate");
+                after_created_ns = page.next_created_ns;
+                after_id = page.next_id;
+            }
+            assert!(pages >= 9, "expected >= 9 pages for {TOTAL}, got {pages}");
+            assert_eq!(seen_ids, created_ids);
+
+            // Legacy empty-body CMD_PAIR_LIST stays bounded strictly below INLINE_PAYLOAD_CAP.
+            let legacy_raw = client
+                .call_raw(CMD_PAIR_LIST, Vec::new())
+                .unwrap_or_else(|e| panic!("legacy pair_list: {e}"));
+            assert!(
+                legacy_raw.len() <= MAX_PAIR_LIST_INLINE_BYTES
+                    && legacy_raw.len() < INLINE_PAYLOAD_CAP,
+                "legacy pair_list exceeded inline cap: {} bytes",
+                legacy_raw.len()
+            );
+            let legacy: Vec<PairedDeviceRecord> = serde_json::from_slice(&legacy_raw)
+                .unwrap_or_else(|e| panic!("decode legacy: {e}"));
+            assert!(!legacy.is_empty() && legacy.len() < TOTAL);
+
+            let mut admin = LocalRpcClient::connect(&admin_sock_bg, SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
+            let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+        })
+        .await
+        .unwrap_or_else(|e| panic!("join: {e}"));
+
+        shutdown.notify_waiters();
+        let _ = task.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }

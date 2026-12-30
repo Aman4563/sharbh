@@ -39,14 +39,15 @@ use srx_proto::{
     CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
     CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST,
     CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
-    CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, DaemonEventFrame, DiffCommentListReq,
-    EXT_TAG_TRACE_CTX, ExtTlvEntry, GateListReq, McpGrantsListReq, MediaStatRangeReq,
-    PairApproveReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PinSyncReq,
-    PlanGetRequest, PluginActionReq, PluginApproveReq, QuotaSummaryResp, SessionReadReq,
-    SessionReadResp, SessionReadV2Req, SessionReadV2Resp, SessionResizeReq, SessionWriteReq,
-    SpanId, SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq,
-    TraceContext, TraceId, WorkerListReq, WorkspaceFileListReq, WorkspaceFileReadReq,
-    WorktreeDiffFileReq, WorktreeDiffSummaryReq, WorktreeRecord, encode_ext_tlv, rpc_kind,
+    CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, DEFAULT_PAIR_LIST_PAGE_LIMIT, DaemonEventFrame,
+    DiffCommentListReq, EXT_TAG_TRACE_CTX, ExtTlvEntry, GateListReq, McpGrantsListReq,
+    MediaStatRangeReq, PairApproveReq, PairListPageReq, PairListPageResp, PairRevokeReq,
+    PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PlanGetRequest, PluginActionReq,
+    PluginApproveReq, QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionReadV2Req,
+    SessionReadV2Resp, SessionResizeReq, SessionWriteReq, SpanId, SurfaceKind, SwarmPushEvent,
+    TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq, TraceContext, TraceId, WorkerListReq,
+    WorkspaceFileListReq, WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq,
+    WorktreeRecord, encode_ext_tlv, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -1958,27 +1959,11 @@ async fn handle_client(
             return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
         }
         if signed_req.key_alg.eq_ignore_ascii_case("p256") {
-            let pair_bytes = match daemon_rpc(config.state_dir.clone(), CMD_PAIR_LIST, Vec::new())
-                .await
-            {
-                Ok(b) => b,
+            let pairs = match fetch_all_pairs(config.state_dir.clone(), Vec::new()).await {
+                Ok(v) => v,
                 Err(err) => {
                     let payload =
                         serde_json::json!({ "error": sanitize_gateway_error(&err.to_string()) });
-                    return write_json(
-                        &mut stream,
-                        502,
-                        "Bad Gateway",
-                        &payload,
-                        origin.as_deref(),
-                    )
-                    .await;
-                }
-            };
-            let pairs: Vec<PairedDeviceRecord> = match serde_json::from_slice(&pair_bytes) {
-                Ok(v) => v,
-                Err(_) => {
-                    let payload = serde_json::json!({ "error": "invalid pair list payload" });
                     return write_json(
                         &mut stream,
                         502,
@@ -2237,6 +2222,19 @@ async fn handle_client(
     };
 
     let trace_ext = parse_inbound_trace_ext(&req.headers);
+    if cmd == CMD_PAIR_LIST {
+        return match fetch_all_pairs(config.state_dir.clone(), trace_ext).await {
+            Ok(pairs) => {
+                let final_bytes = redact_pair_records(pairs);
+                write_raw_json(&mut stream, 200, "OK", &final_bytes, origin.as_deref()).await
+            }
+            Err(err) => {
+                let payload =
+                    serde_json::json!({ "error": sanitize_gateway_error(&err.to_string()) });
+                write_json(&mut stream, 502, "Bad Gateway", &payload, origin.as_deref()).await
+            }
+        };
+    }
     match daemon_rpc_with_ext(config.state_dir.clone(), cmd, payload, trace_ext).await {
         Ok(resp_bytes) => {
             if let Some(device_id) = revoked_by(cmd, &req.body) {
@@ -2247,9 +2245,7 @@ async fn handle_client(
                     return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
                 }
             }
-            let final_bytes = if cmd == CMD_PAIR_LIST {
-                redact_pair_list(&resp_bytes)
-            } else if principal == AuthPrincipal::ReadOnlyKiosk && cmd == CMD_ID_STATUS {
+            let final_bytes = if principal == AuthPrincipal::ReadOnlyKiosk && cmd == CMD_ID_STATUS {
                 match filter_kiosk_identity_status(&resp_bytes) {
                     Some(filtered) => filtered,
                     None => {
@@ -3149,10 +3145,64 @@ enum AuthPrincipal {
     ReadOnlyKiosk,
 }
 
-fn redact_pair_list(raw: &[u8]) -> Vec<u8> {
-    let Ok(mut pairs) = serde_json::from_slice::<Vec<PairedDeviceRecord>>(raw) else {
-        return b"[]".to_vec();
-    };
+const MAX_PAIR_LIST_PAGES: usize = 1_024;
+
+async fn fetch_all_pairs(
+    state_dir: PathBuf,
+    trace_ext: Vec<u8>,
+) -> Result<Vec<PairedDeviceRecord>, RelayError> {
+    let mut after_created_ns: Option<i64> = None;
+    let mut after_id: Option<String> = None;
+    let mut all = Vec::new();
+    for page_idx in 0..MAX_PAIR_LIST_PAGES {
+        let req = PairListPageReq {
+            after_created_ns,
+            after_id: after_id.clone(),
+            limit: Some(DEFAULT_PAIR_LIST_PAGE_LIMIT),
+        };
+        let req_bytes = serde_json::to_vec(&req)
+            .map_err(|e| RelayError::Io(format!("pair list request encode failed: {e}")))?;
+        let resp_bytes = daemon_rpc_with_ext(
+            state_dir.clone(),
+            CMD_PAIR_LIST,
+            req_bytes,
+            trace_ext.clone(),
+        )
+        .await?;
+        match serde_json::from_slice::<PairListPageResp>(&resp_bytes) {
+            Ok(page) => {
+                all.extend(page.items);
+                if !page.has_more {
+                    return Ok(all);
+                }
+                let (Some(next_ns), Some(next_id)) = (page.next_created_ns, page.next_id) else {
+                    return Err(RelayError::Io(
+                        "invalid pair list pagination cursor".to_owned(),
+                    ));
+                };
+                if let (Some(prev_ns), Some(prev_id)) = (after_created_ns, after_id.as_deref())
+                    && (next_ns > prev_ns || (next_ns == prev_ns && next_id.as_str() >= prev_id))
+                {
+                    return Err(RelayError::Io("non-advancing pair list cursor".to_owned()));
+                }
+                after_created_ns = Some(next_ns);
+                after_id = Some(next_id);
+            }
+            Err(_) if page_idx == 0 => {
+                return serde_json::from_slice::<Vec<PairedDeviceRecord>>(&resp_bytes)
+                    .map_err(|_| RelayError::Io("invalid pair list payload".to_owned()));
+            }
+            Err(_) => {
+                return Err(RelayError::Io("invalid pair list page payload".to_owned()));
+            }
+        }
+    }
+    Err(RelayError::Io(
+        "pair list exceeded maximum page limit".to_owned(),
+    ))
+}
+
+fn redact_pair_records(mut pairs: Vec<PairedDeviceRecord>) -> Vec<u8> {
     for p in &mut pairs {
         p.ticket_code = "[redacted]".to_owned();
     }
@@ -3167,11 +3217,7 @@ async fn authorize_token(config: &GatewayConfig, presented: &str) -> Option<Auth
         return Some(AuthPrincipal::Admin);
     }
     // Fall back to active, non-revoked, non-expired pairing tickets from `srxd`.
-    let Ok(pair_bytes) = daemon_rpc(config.state_dir.clone(), CMD_PAIR_LIST, Vec::new()).await
-    else {
-        return None;
-    };
-    let Ok(pairs) = serde_json::from_slice::<Vec<PairedDeviceRecord>>(&pair_bytes) else {
+    let Ok(pairs) = fetch_all_pairs(config.state_dir.clone(), Vec::new()).await else {
         return None;
     };
     let now_ns = SystemTime::now()

@@ -2963,7 +2963,17 @@ impl DaemonRuntime {
                 }
                 encode_json(&rec)
             }
-            CMD_PAIR_LIST => encode_json(&self.orch.pair_list()?),
+            CMD_PAIR_LIST => {
+                if env.body_bytes.is_empty() {
+                    encode_json(&self.orch.pair_list_bounded(
+                        SystemClock.now_ns(),
+                        srx_proto::MAX_PAIR_LIST_INLINE_BYTES,
+                    )?)
+                } else {
+                    let req: srx_proto::PairListPageReq = decode_json(&env.body_bytes)?;
+                    encode_json(&self.orch.pair_list_page(&req)?)
+                }
+            }
             CMD_PAIR_REVOKE => {
                 let req: PairRevokeReq = decode_json(&env.body_bytes)?;
                 self.orch.pair_revoke(&req)?;
@@ -9770,7 +9780,7 @@ impl DaemonRuntime {
     pub fn handle_relay_status(&self) -> Result<RelayStatusResp, DaemonError> {
         let egress_tier = self.axes.egress;
         let relay_allowed = egress_tier != EgressTier::AirgapLocal;
-        let paired_devices = u32::try_from(self.orch.pair_list()?.len()).unwrap_or(u32::MAX);
+        let paired_devices = u32::try_from(self.orch.pair_count()?).unwrap_or(u32::MAX);
         let (worker_found, worker_version) = match sup::locate_sibling_or_path("srx-relay") {
             Some(bin) => {
                 let ver = run_worker_json(
