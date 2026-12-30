@@ -372,8 +372,24 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Update Orca run status (active, stopped, completed)",
     },
     SlashCommandSpec {
+        command: "/run-stop",
+        summary: "Stop an active Orca orchestration run",
+    },
+    SlashCommandSpec {
+        command: "/run-resume",
+        summary: "Resume a stopped Orca orchestration run",
+    },
+    SlashCommandSpec {
+        command: "/run-complete",
+        summary: "Mark an Orca orchestration run completed",
+    },
+    SlashCommandSpec {
         command: "/wt-create",
         summary: "Create Git worktree (--cow for CoW seed)",
+    },
+    SlashCommandSpec {
+        command: "/wt-list",
+        summary: "List managed Git worktrees and card states",
     },
     SlashCommandSpec {
         command: "/task-create",
@@ -959,7 +975,11 @@ mod tests {
             "/run-create",
             "/runs",
             "/run-update",
+            "/run-stop",
+            "/run-resume",
+            "/run-complete",
             "/wt-create",
+            "/wt-list",
             "/task-create",
             "/task-update",
             "/tasks",

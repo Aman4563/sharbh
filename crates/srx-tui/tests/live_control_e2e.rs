@@ -1702,6 +1702,15 @@ done\n",
         assert!(PathBuf::from(&wt.path).join("local/ok.txt").is_file());
         assert!(!PathBuf::from(&wt.path).join(".env").exists());
 
+        dispatch_submitted_line(&mut app, "/wt-list", &ctx, Some(&work_dir), Some(&bridge));
+        let wtl_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            wtl_line.contains("worktrees count=")
+                && wtl_line.contains(&wt_id)
+                && wtl_line.contains("tui-orca"),
+            "wtl_line={wtl_line}"
+        );
+
         // 2. Create run via /run-create + inspect via /orca.
         dispatch_submitted_line(
             &mut app,
@@ -1887,6 +1896,36 @@ done\n",
             runs_line2.contains(&run_id) && runs_line2.contains("[completed]"),
             "runs_line2={runs_line2}"
         );
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/run-stop {run_id}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let rs_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(rs_line.contains("status=stopped"), "rs_line={rs_line}");
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/run-resume {run_id}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let rr_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(rr_line.contains("status=active"), "rr_line={rr_line}");
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/run-complete {run_id}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let rcm_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(rcm_line.contains("status=completed"), "rcm_line={rcm_line}");
 
         // 8. Passive orca.yaml preview.
         dispatch_submitted_line(

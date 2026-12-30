@@ -4514,9 +4514,53 @@ impl DaemonBridge {
                 app.push_chat_line(&summary);
                 Ok(summary)
             }
+            "/wt-list" => {
+                let wts = self.list_worktrees()?;
+                let preview = wts
+                    .iter()
+                    .take(10)
+                    .map(|w| {
+                        format!(
+                            "{} [{}] {} ({})",
+                            w.id,
+                            w.card_state.as_str(),
+                            w.slug,
+                            w.branch
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let body = if preview.is_empty() {
+                    "empty".to_owned()
+                } else {
+                    preview
+                };
+                let summary =
+                    app.scrub_text(&format!("[srxd] worktrees count={}: {body}", wts.len()));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
             "/run-update" => {
                 let req = parse_run_update_slash_args(rest)?;
                 let rec = self.update_run(&req)?;
+                let summary = app.scrub_text(&format!(
+                    "[srxd] run updated id={} name={} status={}",
+                    rec.id, rec.name, rec.status
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
+            "/run-stop" | "/run-resume" | "/run-complete" => {
+                let run_id = parse_run_id_only_slash_args(rest, cmd)?;
+                let status = match cmd {
+                    "/run-stop" => "stopped",
+                    "/run-resume" => "active",
+                    _ => "completed",
+                };
+                let rec = self.update_run(&RunUpdateReq {
+                    run_id,
+                    status: status.to_owned(),
+                })?;
                 let summary = app.scrub_text(&format!(
                     "[srxd] run updated id={} name={} status={}",
                     rec.id, rec.name, rec.status
@@ -4700,7 +4744,7 @@ impl DaemonBridge {
                 Ok(summary)
             }
             _ => Err(
-                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /run-create, /runs, /run-update, /task-create, /task-update, /tasks, /inbox, /inbox-send, /worker-start, /worker-done, or /worker-list"
+                "usage: /wt-create, /wt-list, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /run-create, /runs, /run-update, /run-stop, /run-resume, /run-complete, /task-create, /task-update, /tasks, /inbox, /inbox-send, /worker-start, /worker-done, or /worker-list"
                     .to_owned(),
             ),
         }
@@ -5588,6 +5632,21 @@ pub fn parse_run_create_slash_args(rest: &str) -> Result<RunCreateReq, String> {
     })
 }
 
+/// Parses `/run-stop <run_id>`, `/run-resume <run_id>`, or `/run-complete <run_id>`.
+pub fn parse_run_id_only_slash_args(rest: &str, cmd: &str) -> Result<String, String> {
+    let usage = format!("usage: {cmd} <run_id>");
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid run id — {usage}"));
+    }
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    if tokens.len() != 1 {
+        return Err(usage);
+    }
+    let run_id = tokens[0];
+    validate_orca_id_token(run_id, "run_id", false)?;
+    Ok(run_id.to_owned())
+}
+
 /// Parses `/run-update <run_id> <active|stopped|completed>`.
 pub fn parse_run_update_slash_args(rest: &str) -> Result<RunUpdateReq, String> {
     let usage = "usage: /run-update <run_id> <active|stopped|completed>";
@@ -6120,6 +6179,20 @@ mod approval_binding_tests {
         assert!(parse_run_update_slash_args("r-1 bogus").is_err());
         assert!(parse_run_update_slash_args("../r-1 active").is_err());
         assert!(parse_run_update_slash_args("-r-1 active").is_err());
+    }
+
+    #[test]
+    fn parse_run_id_only_validates_id_and_rejects_extra_args() {
+        assert_eq!(
+            parse_run_id_only_slash_args("run-1", "/run-stop"),
+            Ok("run-1".to_owned())
+        );
+        for bad in ["", "   ", "run-1 extra", "../run", "-run", "run\u{202e}"] {
+            assert!(
+                parse_run_id_only_slash_args(bad, "/run-resume").is_err(),
+                "expected reject for {bad:?}"
+            );
+        }
     }
 
     #[test]

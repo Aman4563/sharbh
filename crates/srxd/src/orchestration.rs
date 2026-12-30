@@ -1289,6 +1289,9 @@ impl OrchestrationStore {
     }
 
     pub fn task_list(&self, req: &TaskListReq) -> Result<Vec<TaskRecord>, DaemonError> {
+        if req.run_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+        }
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
@@ -1548,6 +1551,9 @@ impl OrchestrationStore {
     }
 
     pub fn worker_list(&self, req: &WorkerListReq) -> Result<Vec<DispatchRecord>, DaemonError> {
+        if req.run_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+        }
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
@@ -1839,6 +1845,9 @@ impl OrchestrationStore {
     }
 
     pub fn gate_list(&self, req: &GateListReq) -> Result<Vec<GateRecord>, DaemonError> {
+        if req.run_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+        }
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
@@ -5825,6 +5834,70 @@ mod tests {
             .unwrap_or_else(|e| panic!("mailbox_check valid: {e}"));
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].body, "ping");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orchestration_list_rpcs_reject_blank_run_id() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-w31-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = dir.join("state");
+        let ws = dir.join("ws");
+        std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+        let store =
+            OrchestrationStore::open(&state, ws).unwrap_or_else(|e| panic!("open store: {e}"));
+
+        for blank in ["", "   "] {
+            assert!(matches!(
+                store.task_list(&TaskListReq {
+                    run_id: blank.to_owned(),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+            assert!(matches!(
+                store.worker_list(&WorkerListReq {
+                    run_id: blank.to_owned(),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+            assert!(matches!(
+                store.gate_list(&GateListReq {
+                    run_id: blank.to_owned(),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "w31-list".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+        assert_eq!(
+            store
+                .task_list(&TaskListReq {
+                    run_id: run.id.clone(),
+                })
+                .unwrap_or_else(|e| panic!("task_list: {e}")),
+            Vec::new()
+        );
+        assert_eq!(
+            store
+                .worker_list(&WorkerListReq {
+                    run_id: run.id.clone(),
+                })
+                .unwrap_or_else(|e| panic!("worker_list: {e}")),
+            Vec::new()
+        );
+        assert_eq!(
+            store
+                .gate_list(&GateListReq { run_id: run.id })
+                .unwrap_or_else(|e| panic!("gate_list: {e}")),
+            Vec::new()
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

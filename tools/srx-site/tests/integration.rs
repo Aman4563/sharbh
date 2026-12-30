@@ -6495,6 +6495,11 @@ fn orca_migration_page_builds_cleanly_for_website() {
     assert!(html.contains("/run-create"));
     assert!(html.contains("/runs"));
     assert!(html.contains("/run-update"));
+    assert!(html.contains("/run-stop"));
+    assert!(html.contains("/run-resume"));
+    assert!(html.contains("/run-complete"));
+    assert!(html.contains("/wt-list"));
+    assert!(html.contains("srx run stop|resume|complete"));
     assert!(html.contains("/worker-list"));
     assert!(html.contains("srx worker list"));
     assert!(html.contains("/api/v1/daemon/workers"));

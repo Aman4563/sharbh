@@ -4406,11 +4406,11 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[srxd] Standalone mode (no --state-dir configured).");
             }
         }
-        "/wt-create" | "/wt-card" | "/wt-remove" | "/pty-spawn" | "/pty-write" | "/pty-read"
-        | "/pty-kill" | "/approve" | "/deny" | "/gates" | "/gate-create" | "/gate-resolve"
-        | "/orca" | "/run-create" | "/runs" | "/run-update" | "/task-create" | "/task-update"
-        | "/tasks" | "/inbox" | "/inbox-send" | "/worker-start" | "/worker-done"
-        | "/worker-list" => {
+        "/wt-create" | "/wt-list" | "/wt-card" | "/wt-remove" | "/pty-spawn" | "/pty-write"
+        | "/pty-read" | "/pty-kill" | "/approve" | "/deny" | "/gates" | "/gate-create"
+        | "/gate-resolve" | "/orca" | "/run-create" | "/runs" | "/run-update" | "/run-stop"
+        | "/run-resume" | "/run-complete" | "/task-create" | "/task-update" | "/tasks"
+        | "/inbox" | "/inbox-send" | "/worker-start" | "/worker-done" | "/worker-list" => {
             if let Some(b) = bridge {
                 if let Err(e) = b.dispatch_control_slash(app, trimmed) {
                     app.push_chat_line(&format!("[srxd] {e}"));
