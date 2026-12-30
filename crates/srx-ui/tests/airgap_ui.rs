@@ -634,3 +634,55 @@ fn desktop_shell_normalizes_inactive_proximity_and_single_line_sanitizes_disclos
     shell.set_proximity_view(emptied_disclosure);
     assert_eq!(shell.proximity_view, ProximitySurfaceView::disabled());
 }
+
+#[test]
+fn desktop_shell_disclosures_strip_multiline_hazards_and_fail_closed_on_direct_mutation() {
+    let mut shell = DesktopShell::new(
+        Box::new(HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+    shell.set_proximity_view(ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+        Some("l2cap_coc".to_owned()),
+        5,
+        2,
+        3,
+        1,
+    ));
+
+    // Direct mutation injecting multiline/BiDi hazards stays single-line clean.
+    shell.proximity_view.hostname_exposure_warning = "0x2A00\nwarn\r\t\u{202E}".to_owned();
+    shell.proximity_view.controller_power_disclosure = "ctrl\npower\r\t".to_owned();
+    shell.proximity_view.oversize_fallback_hint = "srx\nbundle\r\t".to_owned();
+    let lines = shell.proximity_disclosures();
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines[0], "0x2A00warn");
+    assert_eq!(lines[1], "ctrlpower");
+    assert_eq!(lines[3], "srxbundle");
+    assert!(lines.iter().all(|l| !l.contains(['\n', '\r', '\t'])));
+
+    // Emptied mandatory disclosure suppresses all disclosures fail-closed.
+    shell.proximity_view.controller_power_disclosure = "\x1b[31m\n\r\t\u{202E}".to_owned();
+    assert!(shell.proximity_disclosures().is_empty());
+
+    // Restore clean disclosures, then mutate DTN counts to inconsistent / overflowing.
+    shell.set_proximity_view(ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+        Some("l2cap_coc".to_owned()),
+        5,
+        2,
+        3,
+        1,
+    ));
+    shell.proximity_view.spool_queued = 1;
+    assert!(shell.posture_badges().is_empty());
+    assert_eq!(shell.dtn_spool_summary(), None);
+    assert!(shell.proximity_disclosures().is_empty());
+
+    shell.proximity_view.spool_control = u32::MAX;
+    shell.proximity_view.spool_bulk = 1;
+    shell.proximity_view.spool_queued = u32::MAX;
+    assert!(shell.posture_badges().is_empty());
+    assert_eq!(shell.dtn_spool_summary(), None);
+    assert!(shell.proximity_disclosures().is_empty());
+}
