@@ -1203,7 +1203,7 @@ class GatewayAndThemeTest {
         val nowNs = 1_000_000_000L
         val summary = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
             JSONObject(
-                """{"quota_revision":4,"active_provider":"openai","active_account_fp":"fp1","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"fp1","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":40,"remaining_requests":30,"limit_tokens":null,"remaining_tokens":null,"reset_at_ns":null,"staleness_ms":10,"updated_ns":1000000000}]}""",
+                """{"quota_revision":4,"active_provider":"openai","active_account_fp":"fp1","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"fp1","provider":"openai","handle_label":"work","window_kind":"burst","billing_class":"quota_pack","trust_ring":"org_zdr","source":"local_ledger","draining":false,"limit_requests":null,"remaining_requests":null,"limit_tokens":null,"remaining_tokens":null,"reset_at_ns":null,"staleness_ms":0,"updated_ns":9999999999},{"account_fp":"fp1","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":40,"remaining_requests":30,"limit_tokens":null,"remaining_tokens":null,"reset_at_ns":null,"staleness_ms":10,"updated_ns":1000000000}]}""",
             ),
         )
 

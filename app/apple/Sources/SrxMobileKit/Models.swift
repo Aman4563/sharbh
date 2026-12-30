@@ -3076,6 +3076,34 @@ public enum QuotaFormatting {
         }
     }
 
+    public static func selectActiveWindow(_ summary: QuotaSummaryDto) -> QuotaWindowDto? {
+        let activeFp = (summary.activeAccountFp?.isEmpty == false) ? summary.activeAccountFp : nil
+        let activeProv = (summary.activeProvider?.isEmpty == false) ? summary.activeProvider : nil
+        func rank(_ w: QuotaWindowDto) -> (Int, Int, Int, Int64) {
+            let acctRank: Int
+            if let fp = activeFp, let prov = activeProv, w.accountFp == fp && w.provider == prov {
+                acctRank = 2
+            } else if let fp = activeFp, w.accountFp == fp {
+                acctRank = 1
+            } else {
+                acctRank = 0
+            }
+            let hasCapacity = (w.remainingRequests != nil
+                || w.remainingTokens != nil
+                || (w.limitRequests ?? 0) > 0
+                || (w.limitTokens ?? 0) > 0) ? 1 : 0
+            let kindRank: Int
+            switch w.windowKind {
+            case "rolling_5h": kindRank = 3
+            case "rolling_7d": kindRank = 2
+            case "rolling_30d": kindRank = 1
+            default: kindRank = 0
+            }
+            return (acctRank, hasCapacity, kindRank, w.updatedNs)
+        }
+        return summary.windows.max { rank($0) < rank($1) }
+    }
+
     public static func tvWallboardQuotaLine(
         summary: QuotaSummaryDto?,
         pool: PoolStatusDto?,
@@ -3102,10 +3130,7 @@ public enum QuotaFormatting {
                 line: "Quota Alert: \(q.quarantinedAccounts) quarantined / \(q.drainingAccounts) draining"
             )
         }
-        let activeWin = q.windows.first { w in
-            q.activeAccountFp == w.accountFp && q.activeProvider == w.provider
-        } ?? q.windows.first
-        guard let w = activeWin else {
+        guard let w = selectActiveWindow(q) else {
             return TvWallboardQuotaStatus(alertBadge: nil, line: nil)
         }
         let pctPart: String

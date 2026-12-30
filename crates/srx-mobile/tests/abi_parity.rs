@@ -995,7 +995,7 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
     )
     .unwrap_or_else(|e| panic!("read Models.kt: {e}"));
 
-    for token in ["isWindowActivelyExhausted", "toProvider"] {
+    for token in ["isWindowActivelyExhausted", "toProvider", "selectActiveWindow"] {
         assert!(
             models_swift.contains(token),
             "Models.swift missing quota parity token {token}"

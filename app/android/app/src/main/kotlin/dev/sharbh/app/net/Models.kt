@@ -2753,6 +2753,42 @@ object QuotaFormatting {
         val line: String?,
     )
 
+    fun selectActiveWindow(summary: QuotaSummaryDto): QuotaWindowDto? {
+        val activeFp = summary.activeAccountFp?.takeIf { it.isNotEmpty() }
+        val activeProv = summary.activeProvider?.takeIf { it.isNotEmpty() }
+        return summary.windows.maxWithOrNull(
+            compareBy<QuotaWindowDto>(
+                { w ->
+                    when {
+                        activeFp != null && activeProv != null && w.accountFp == activeFp && w.provider == activeProv -> 2
+                        activeFp != null && w.accountFp == activeFp -> 1
+                        else -> 0
+                    }
+                },
+                { w ->
+                    if (w.remainingRequests != null ||
+                        w.remainingTokens != null ||
+                        (w.limitRequests ?: 0L) > 0L ||
+                        (w.limitTokens ?: 0L) > 0L
+                    ) {
+                        1
+                    } else {
+                        0
+                    }
+                },
+                { w ->
+                    when (w.windowKind) {
+                        "rolling_5h" -> 3
+                        "rolling_7d" -> 2
+                        "rolling_30d" -> 1
+                        else -> 0
+                    }
+                },
+                { w -> w.updatedNs },
+            ),
+        )
+    }
+
     fun tvWallboardQuotaLine(
         summary: QuotaSummaryDto?,
         pool: PoolStatusDto?,
@@ -2779,9 +2815,7 @@ object QuotaFormatting {
                 line = "Quota Alert: ${q.quarantinedAccounts} quarantined / ${q.drainingAccounts} draining",
             )
         }
-        val activeWin = q.windows.firstOrNull { w ->
-            q.activeAccountFp == w.accountFp && q.activeProvider == w.provider
-        } ?: q.windows.firstOrNull() ?: return TvWallboardQuotaStatus(alertBadge = null, line = null)
+        val activeWin = selectActiveWindow(q) ?: return TvWallboardQuotaStatus(alertBadge = null, line = null)
         val pctPart = when {
             activeWin.remainingRequests != null && activeWin.limitRequests != null && activeWin.limitRequests > 0L ->
                 "${(activeWin.remainingRequests * 100L) / activeWin.limitRequests}% left"
