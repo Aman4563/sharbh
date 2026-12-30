@@ -792,12 +792,10 @@ fn cmd_version_sync(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 println!("  - {rel}");
             }
         }
-        if repo_root
-            .join("shulni/crates/srx-sn/wave1/lint/runtime.c")
-            .is_file()
+        if repo_root.join("shulni/wave1/lint/runtime.c").is_file()
             && !repo_root.join("shulni/VERSION").is_file()
         {
-            println!("  - shulni/crates/srx-sn/wave1/lint/runtime.c (SRX_LINT_VERSION)");
+            println!("  - shulni/wave1/lint/runtime.c (SRX_LINT_VERSION)");
         }
         println!("  - Cargo.lock files via `cargo metadata`");
         println!("  - Governed docs via `srx-docgen sync`");
@@ -990,10 +988,10 @@ pub fn check_version_consistency(repo_root: &Path) -> Result<Vec<String>, String
         }
     }
 
-    let sn_lint_c = repo_root.join("shulni/crates/srx-sn/wave1/lint/runtime.c");
+    let sn_lint_c = repo_root.join("shulni/wave1/lint/runtime.c");
     if sn_lint_c.is_file() {
         let text = read_regular_utf8_nofollow_capped(&sn_lint_c, MAX_RELEASE_TEXT_BYTES)
-            .map_err(|e| format!("Cannot read shulni/crates/srx-sn/wave1/lint/runtime.c: {e}"))?;
+            .map_err(|e| format!("Cannot read shulni/wave1/lint/runtime.c: {e}"))?;
         let shulni_ver_path = repo_root.join("shulni/VERSION");
         let (ver_label, ver_expected) = if shulni_ver_path.is_file() {
             let shulni_raw =
@@ -1009,10 +1007,10 @@ pub fn check_version_consistency(repo_root: &Path) -> Result<Vec<String>, String
         match parse_c_version_macro(&text, "SRX_LINT_VERSION") {
             Some(found) if found == ver_expected => {}
             Some(found) => errors.push(format!(
-                "shulni/crates/srx-sn/wave1/lint/runtime.c SRX_LINT_VERSION '{found}' does not match {ver_label} '{ver_expected}'."
+                "shulni/wave1/lint/runtime.c SRX_LINT_VERSION '{found}' does not match {ver_label} '{ver_expected}'."
             )),
             None => errors.push(
-                "shulni/crates/srx-sn/wave1/lint/runtime.c missing #define SRX_LINT_VERSION."
+                "shulni/wave1/lint/runtime.c missing #define SRX_LINT_VERSION."
                     .to_owned(),
             ),
         }
@@ -1092,15 +1090,14 @@ fn sync_extra_version_files(repo_root: &Path, version: &str) -> Result<(), Strin
         }
     }
 
-    let sn_lint_c = repo_root.join("shulni/crates/srx-sn/wave1/lint/runtime.c");
+    let sn_lint_c = repo_root.join("shulni/wave1/lint/runtime.c");
     if sn_lint_c.is_file() && !repo_root.join("shulni/VERSION").is_file() {
         let old = read_regular_utf8_nofollow_capped(&sn_lint_c, MAX_RELEASE_TEXT_BYTES)
-            .map_err(|e| format!("Cannot read shulni/crates/srx-sn/wave1/lint/runtime.c: {e}"))?;
+            .map_err(|e| format!("Cannot read shulni/wave1/lint/runtime.c: {e}"))?;
         let new = update_c_version_macro(&old, "SRX_LINT_VERSION", version)?;
         if new != old {
-            write_atomic_nofollow(&sn_lint_c, new.as_bytes()).map_err(|e| {
-                format!("Cannot write shulni/crates/srx-sn/wave1/lint/runtime.c: {e}")
-            })?;
+            write_atomic_nofollow(&sn_lint_c, new.as_bytes())
+                .map_err(|e| format!("Cannot write shulni/wave1/lint/runtime.c: {e}"))?;
         }
     }
     Ok(())
@@ -3417,12 +3414,10 @@ fn cmd_prepare(repo_root: &Path, args: &[String]) -> Result<(), String> {
                 println!("  - {rel}");
             }
         }
-        if repo_root
-            .join("shulni/crates/srx-sn/wave1/lint/runtime.c")
-            .is_file()
+        if repo_root.join("shulni/wave1/lint/runtime.c").is_file()
             && !repo_root.join("shulni/VERSION").is_file()
         {
-            println!("  - shulni/crates/srx-sn/wave1/lint/runtime.c (SRX_LINT_VERSION)");
+            println!("  - shulni/wave1/lint/runtime.c (SRX_LINT_VERSION)");
         }
         if repo_root.join("CHANGELOG.md").is_file() {
             println!("  - CHANGELOG.md (heading: ## [{target_str}] - {release_date})");

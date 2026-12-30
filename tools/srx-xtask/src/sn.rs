@@ -288,7 +288,7 @@ fn run_sn_command_bounded(cmd: &mut Command, timeout: Duration) -> Result<Bounde
 const SHULNI_WORKSPACE_MANIFEST: &str = "shulni/Cargo.toml";
 const SN_MANIFEST: &str = "shulni/crates/srx-sn/Cargo.toml";
 const TOOLCHAIN_MANIFEST: &str = ".srx/c11-toolchains.yaml";
-const BENCH_MANIFEST: &str = "shulni/crates/srx-sn/bench/llm/tasks.yaml";
+const BENCH_MANIFEST: &str = "shulni/bench/llm/tasks.yaml";
 const MAX_SBC_PROBE_LINES: usize = 300;
 const MIN_BENCH_TASKS: usize = 30;
 const MAX_BENCH_TASKS: usize = 50;
@@ -297,18 +297,18 @@ const MAX_TURN_PROMPT_TOKENS: u64 = 4000;
 const MAX_LLGUIDANCE_P95_MS: u64 = 50;
 const REQUIRED_ARMS: [&str; 3] = ["raw_rust", "constrained_rust", "shulini_minimal"];
 const SN_CORPUS: [(&str, &str); 12] = [
-    ("shulni/crates/srx-sn/probes/blood/main.sn", "shulni"),
+    ("shulni/probes/blood/main.sn", "shulni"),
     ("prangri/probes/sbc/main.sn", "prangri"),
-    ("shulni/crates/srx-sn/probes/rp2350/main.sn", "shulni"),
-    ("shulni/crates/srx-sn/wave1/lint/rules.sn", "shulni"),
-    ("shulni/crates/srx-sn/wave1/proto/proto.sn", "shulni"),
+    ("shulni/probes/rp2350/main.sn", "shulni"),
+    ("shulni/wave1/lint/rules.sn", "shulni"),
+    ("shulni/wave1/proto/proto.sn", "shulni"),
     ("prangri/wave2/sbc/sbc.sn", "prangri"),
-    ("shulni/crates/srx-sn/wave3/runtime/runtime.sn", "shulni"),
-    ("shulni/crates/srx-sn/wave4/stage2/lexer.sn", "shulni"),
-    ("shulni/crates/srx-sn/wave4/stage2/parser.sn", "shulni"),
-    ("shulni/crates/srx-sn/wave4/stage2/checker.sn", "shulni"),
-    ("shulni/crates/srx-sn/wave4/stage2/emitter.sn", "shulni"),
-    ("shulni/crates/srx-sn/wave4/stage2/cas.sn", "shulni"),
+    ("shulni/wave3/runtime/runtime.sn", "shulni"),
+    ("shulni/wave4/stage2/lexer.sn", "shulni"),
+    ("shulni/wave4/stage2/parser.sn", "shulni"),
+    ("shulni/wave4/stage2/checker.sn", "shulni"),
+    ("shulni/wave4/stage2/emitter.sn", "shulni"),
+    ("shulni/wave4/stage2/cas.sn", "shulni"),
 ];
 
 const BRIDGE_SEAM_HEADERS: [&str; 5] = [
@@ -348,8 +348,8 @@ const PROBE_SPECS: [ProbeSpec<'static>; 3] = [
     ProbeSpec {
         name: "blood",
         submodule: "shulni",
-        sn_rel: "shulni/crates/srx-sn/probes/blood/main.sn",
-        c_rel: "shulni/crates/srx-sn/probes/blood/baseline.c",
+        sn_rel: "shulni/probes/blood/main.sn",
+        c_rel: "shulni/probes/blood/baseline.c",
         standalone_define: "SRX_BLOOD_STANDALONE",
     },
     ProbeSpec {
@@ -362,8 +362,8 @@ const PROBE_SPECS: [ProbeSpec<'static>; 3] = [
     ProbeSpec {
         name: "rp2350",
         submodule: "shulni",
-        sn_rel: "shulni/crates/srx-sn/probes/rp2350/main.sn",
-        c_rel: "shulni/crates/srx-sn/probes/rp2350/spsc_harness.c",
+        sn_rel: "shulni/probes/rp2350/main.sn",
+        c_rel: "shulni/probes/rp2350/spsc_harness.c",
         standalone_define: "SRX_RP2350_STANDALONE",
     },
 ];
@@ -959,11 +959,7 @@ fn run_probe_hardware_checks(repo_root: &Path) -> Result<(), String> {
             sn_bin.display()
         ));
     }
-    let rp2350_sn = require_submodule_file(
-        repo_root,
-        "shulni/crates/srx-sn/probes/rp2350/main.sn",
-        "shulni",
-    )?;
+    let rp2350_sn = require_submodule_file(repo_root, "shulni/probes/rp2350/main.sn", "shulni")?;
 
     let tmp_root = repo_root.join("target/sn-probe-hw-tmp");
     let _ = fs::remove_dir_all(&tmp_root);
@@ -1330,21 +1326,9 @@ fn run_parity_lint_inner(
     version: &str,
     tmp_root: &Path,
 ) -> Result<(), String> {
-    let rules_sn = require_submodule_file(
-        repo_root,
-        "shulni/crates/srx-sn/wave1/lint/rules.sn",
-        "shulni",
-    )?;
-    let tracked_h = require_submodule_file(
-        repo_root,
-        "shulni/crates/srx-sn/wave1/lint/abi/rules.h",
-        "shulni",
-    )?;
-    let runtime_c = require_submodule_file(
-        repo_root,
-        "shulni/crates/srx-sn/wave1/lint/runtime.c",
-        "shulni",
-    )?;
+    let rules_sn = require_submodule_file(repo_root, "shulni/wave1/lint/rules.sn", "shulni")?;
+    let tracked_h = require_submodule_file(repo_root, "shulni/wave1/lint/abi/rules.h", "shulni")?;
+    let runtime_c = require_submodule_file(repo_root, "shulni/wave1/lint/runtime.c", "shulni")?;
     let out_dir = tmp_root.join("out");
     let abi_dir = tmp_root.join("abi");
 
@@ -1373,7 +1357,7 @@ fn run_parity_lint_inner(
         .map_err(|e| format!("Failed reading tracked '{}': {e}", tracked_h.display()))?;
     if generated_h != committed_h {
         return Err(
-            "ABI drift (G16): generated rules.h differs from tracked shulni/crates/srx-sn/wave1/lint/abi/rules.h."
+            "ABI drift (G16): generated rules.h differs from tracked shulni/wave1/lint/abi/rules.h."
                 .to_owned(),
         );
     }
@@ -1546,21 +1530,11 @@ fn run_parity_proto(repo_root: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed creating '{}': {e}", tmp_root.display()))?;
 
     let result = (|| -> Result<(), String> {
-        let proto_sn = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave1/proto/proto.sn",
-            "shulni",
-        )?;
-        let tracked_h = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave1/proto/abi/proto.h",
-            "shulni",
-        )?;
-        let runner_c = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave1/proto/parity_runner.c",
-            "shulni",
-        )?;
+        let proto_sn = require_submodule_file(repo_root, "shulni/wave1/proto/proto.sn", "shulni")?;
+        let tracked_h =
+            require_submodule_file(repo_root, "shulni/wave1/proto/abi/proto.h", "shulni")?;
+        let runner_c =
+            require_submodule_file(repo_root, "shulni/wave1/proto/parity_runner.c", "shulni")?;
         let out_dir = tmp_root.join("out");
         let abi_dir = tmp_root.join("abi");
 
@@ -1591,7 +1565,7 @@ fn run_parity_proto(repo_root: &Path) -> Result<(), String> {
             .map_err(|e| format!("Failed reading tracked '{}': {e}", tracked_h.display()))?;
         if generated_h != committed_h {
             return Err(
-                "ABI drift (G16): generated proto.h differs from tracked shulni/crates/srx-sn/wave1/proto/abi/proto.h."
+                "ABI drift (G16): generated proto.h differs from tracked shulni/wave1/proto/abi/proto.h."
                     .to_owned(),
             );
         }
@@ -1987,19 +1961,12 @@ fn run_parity_runtime(repo_root: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed creating '{}': {e}", tmp_root.display()))?;
 
     let result = (|| -> Result<(), String> {
-        let rt_sn = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave3/runtime/runtime.sn",
-            "shulni",
-        )?;
-        let tracked_h = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave3/runtime/abi/runtime.h",
-            "shulni",
-        )?;
+        let rt_sn = require_submodule_file(repo_root, "shulni/wave3/runtime/runtime.sn", "shulni")?;
+        let tracked_h =
+            require_submodule_file(repo_root, "shulni/wave3/runtime/abi/runtime.h", "shulni")?;
         let harness_c = require_submodule_file(
             repo_root,
-            "shulni/crates/srx-sn/wave3/runtime/runtime_harness.c",
+            "shulni/wave3/runtime/runtime_harness.c",
             "shulni",
         )?;
         let out_dir = tmp_root.join("out");
@@ -2030,7 +1997,7 @@ fn run_parity_runtime(repo_root: &Path) -> Result<(), String> {
             .map_err(|e| format!("Failed reading tracked '{}': {e}", tracked_h.display()))?;
         if generated_h != committed_h {
             return Err(
-                "ABI drift (G16): generated runtime.h differs from tracked shulni/crates/srx-sn/wave3/runtime/abi/runtime.h."
+                "ABI drift (G16): generated runtime.h differs from tracked shulni/wave3/runtime/abi/runtime.h."
                     .to_owned(),
             );
         }
@@ -2091,21 +2058,11 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed creating '{}': {e}", s2c_dir.display()))?;
 
     let result = (|| -> Result<(), String> {
-        let lexer_sn = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/lexer.sn",
-            "shulni",
-        )?;
-        let tracked_h = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/abi/lexer.h",
-            "shulni",
-        )?;
-        let driver_c = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/stage2_driver.c",
-            "shulni",
-        )?;
+        let lexer_sn = require_submodule_file(repo_root, "shulni/wave4/stage2/lexer.sn", "shulni")?;
+        let tracked_h =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/abi/lexer.h", "shulni")?;
+        let driver_c =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/stage2_driver.c", "shulni")?;
 
         run_cmd(
             Command::new(&sn_bin)
@@ -2134,7 +2091,7 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             .map_err(|e| format!("Failed reading tracked '{}': {e}", tracked_h.display()))?;
         if generated_h != committed_h {
             return Err(
-                "ABI drift (G16): generated lexer.h differs from tracked shulni/crates/srx-sn/wave4/stage2/abi/lexer.h."
+                "ABI drift (G16): generated lexer.h differs from tracked shulni/wave4/stage2/abi/lexer.h."
                     .to_owned(),
             );
         }
@@ -2261,21 +2218,12 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             corpus_paths.push(full);
         }
 
-        let parser_sn = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/parser.sn",
-            "shulni",
-        )?;
-        let parser_tracked_h = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/abi/parser.h",
-            "shulni",
-        )?;
-        let parser_driver_c = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/parser_driver.c",
-            "shulni",
-        )?;
+        let parser_sn =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/parser.sn", "shulni")?;
+        let parser_tracked_h =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/abi/parser.h", "shulni")?;
+        let parser_driver_c =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/parser_driver.c", "shulni")?;
         let parser_out_dir = tmp_root.join("parser_out");
         let parser_abi_dir = tmp_root.join("parser_abi");
 
@@ -2310,7 +2258,7 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             })?;
         if parser_gen_h != parser_ref_h {
             return Err(
-                "ABI drift (G16): generated parser.h differs from tracked shulni/crates/srx-sn/wave4/stage2/abi/parser.h."
+                "ABI drift (G16): generated parser.h differs from tracked shulni/wave4/stage2/abi/parser.h."
                     .to_owned(),
             );
         }
@@ -2336,21 +2284,12 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             "run Wave 4 Stage 2 parser UBSan self-check",
         )?;
 
-        let checker_sn = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/checker.sn",
-            "shulni",
-        )?;
-        let checker_tracked_h = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/abi/checker.h",
-            "shulni",
-        )?;
-        let checker_driver_c = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/checker_driver.c",
-            "shulni",
-        )?;
+        let checker_sn =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/checker.sn", "shulni")?;
+        let checker_tracked_h =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/abi/checker.h", "shulni")?;
+        let checker_driver_c =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/checker_driver.c", "shulni")?;
         let checker_out_dir = tmp_root.join("checker_out");
         let checker_abi_dir = tmp_root.join("checker_abi");
 
@@ -2389,7 +2328,7 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             )?;
         if checker_gen_h != checker_ref_h {
             return Err(
-                "ABI drift (G16): generated checker.h differs from tracked shulni/crates/srx-sn/wave4/stage2/abi/checker.h."
+                "ABI drift (G16): generated checker.h differs from tracked shulni/wave4/stage2/abi/checker.h."
                     .to_owned(),
             );
         }
@@ -2415,21 +2354,12 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             "run Wave 4 Stage 2 checker UBSan self-check",
         )?;
 
-        let emitter_sn = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/emitter.sn",
-            "shulni",
-        )?;
-        let emitter_tracked_h = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/abi/emitter.h",
-            "shulni",
-        )?;
-        let emitter_driver_c = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/emitter_driver.c",
-            "shulni",
-        )?;
+        let emitter_sn =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/emitter.sn", "shulni")?;
+        let emitter_tracked_h =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/abi/emitter.h", "shulni")?;
+        let emitter_driver_c =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/emitter_driver.c", "shulni")?;
         let emitter_out_dir = tmp_root.join("emitter_out");
         let emitter_abi_dir = tmp_root.join("emitter_abi");
 
@@ -2468,7 +2398,7 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             )?;
         if emitter_gen_h != emitter_ref_h {
             return Err(
-                "ABI drift (G16): generated emitter.h differs from tracked shulni/crates/srx-sn/wave4/stage2/abi/emitter.h."
+                "ABI drift (G16): generated emitter.h differs from tracked shulni/wave4/stage2/abi/emitter.h."
                     .to_owned(),
             );
         }
@@ -2485,21 +2415,11 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             SanMode::Ubsan,
             &format!("{} compile Wave 4 Stage 2 emitter", tc.bin),
         )?;
-        let cas_sn = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/cas.sn",
-            "shulni",
-        )?;
-        let cas_tracked_h = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/abi/cas.h",
-            "shulni",
-        )?;
-        let stage2_driver_c = require_submodule_file(
-            repo_root,
-            "shulni/crates/srx-sn/wave4/stage2/srx_sn_stage2.c",
-            "shulni",
-        )?;
+        let cas_sn = require_submodule_file(repo_root, "shulni/wave4/stage2/cas.sn", "shulni")?;
+        let cas_tracked_h =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/abi/cas.h", "shulni")?;
+        let stage2_driver_c =
+            require_submodule_file(repo_root, "shulni/wave4/stage2/srx_sn_stage2.c", "shulni")?;
         let cas_out_dir = tmp_root.join("cas_out");
         let cas_abi_dir = tmp_root.join("cas_abi");
 
@@ -2527,7 +2447,7 @@ fn run_bootstrap_stage2(repo_root: &Path) -> Result<(), String> {
             .map_err(|e| format!("Failed reading tracked '{}': {e}", cas_tracked_h.display()))?;
         if cas_gen_h != cas_ref_h {
             return Err(
-                "ABI drift (G16): generated cas.h differs from tracked shulni/crates/srx-sn/wave4/stage2/abi/cas.h."
+                "ABI drift (G16): generated cas.h differs from tracked shulni/wave4/stage2/abi/cas.h."
                     .to_owned(),
             );
         }
@@ -3104,11 +3024,7 @@ fn run_bench_validation(repo_root: &Path) -> Result<(), String> {
         ));
     }
 
-    let checker_sn = require_submodule_file(
-        repo_root,
-        "shulni/crates/srx-sn/wave4/stage2/checker.sn",
-        "shulni",
-    )?;
+    let checker_sn = require_submodule_file(repo_root, "shulni/wave4/stage2/checker.sn", "shulni")?;
     let mut graph_cmd = Command::new(&sn_bin);
     graph_cmd.args(["graph", "--json"]).arg(&checker_sn);
     let graph_out = run_sn_command_bounded(&mut graph_cmd, SN_RUN_TIMEOUT)
@@ -3148,11 +3064,7 @@ fn run_bench_validation(repo_root: &Path) -> Result<(), String> {
         ));
     }
 
-    let lexer_sn = require_submodule_file(
-        repo_root,
-        "shulni/crates/srx-sn/wave4/stage2/lexer.sn",
-        "shulni",
-    )?;
+    let lexer_sn = require_submodule_file(repo_root, "shulni/wave4/stage2/lexer.sn", "shulni")?;
     let mut fix_cmd = Command::new(&sn_bin);
     fix_cmd.args(["fix-plan", "--json"]).arg(&lexer_sn);
     let fix_out = run_sn_command_bounded(&mut fix_cmd, SN_RUN_TIMEOUT)
@@ -3183,7 +3095,7 @@ fn run_bench_validation(repo_root: &Path) -> Result<(), String> {
                 "verify",
                 "--self-test",
                 "--check-tasks",
-                "crates/srx-sn/bench/llm/tasks.yaml",
+                "bench/llm/tasks.yaml",
             ]);
         let verify_out = run_sn_command_bounded(&mut verify_cmd, SN_RUN_TIMEOUT)
             .map_err(|e| format!("Failed running sn-xtask bench verify: {e}"))?;

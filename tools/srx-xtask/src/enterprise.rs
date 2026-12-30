@@ -371,12 +371,8 @@ fn audit_gates(repo_root: &Path) -> GateLedgerSummary {
         blockers.push("shulni:submodule_not_initialized".to_owned());
     }
 
-    let shulni_has_g0_receipt = repo_root
-        .join("shulni/crates/srx-sn/bench/blood/RESULTS.md")
-        .is_file();
-    let shulni_has_g2_receipt = repo_root
-        .join("shulni/crates/srx-sn/bench/blood/G2_RESULTS.md")
-        .is_file();
+    let shulni_has_g0_receipt = repo_root.join("shulni/bench/blood/RESULTS.md").is_file();
+    let shulni_has_g2_receipt = repo_root.join("shulni/bench/blood/G2_RESULTS.md").is_file();
 
     let mut prangri_live_total = 0usize;
     let mut prangri_live_pass = 0usize;
