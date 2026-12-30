@@ -1301,6 +1301,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Bounds JCS input size, output bytes, and node count against OOM DoS (76eb43b44), prunes skewed crash timestamps and sanitizes quarantine_reason (66bfd4b47), validates broker holder_id/expiry/pid/totals (485f92486), enforces leaf max_att_bytes and soak symlink guards (fab9f5af7, 042ef1f52), rejects non-canonical blame paths (7c71eabe9), recursively scrubs mesh diag JSON (7d7aee37a), caps LLM grammar/VRAM (f91055f96), and hardens proximity view/CLI validation (d73cc48a1, acb059123).",
         local_cmd: "cargo test -p srx-kernel --lib",
     },
+    Act1ProofAnchor {
+        title: "Wave 27 Cyber Dash (132-Game Quartet) & srx-flow Raw-Cargo Guardrail",
+        commit_ref: "a9302c083",
+        anchor_rel: "tools/srx-flagship/src/core/dash.rs",
+        boundary: "Ships Wave 27 Cyber Dash and Kata 33 completing 132-game and 132-kata quartet parity (a9302c083) and adds the raw-cargo guardrail and rust-analyzer targetDir in srx-flow (1bc3a7971).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "TUI Turn-0 Canvas Hint, Minimal Chrome Waves, & Editorial Spec",
+        commit_ref: "b5924e934",
+        anchor_rel: "crates/srx-tui/tests/minimal_chrome.rs",
+        boundary: "Adds a dismissible canvas turn-0 hint line in srx-tui (b5924e934), records post-phase-5 minimal chrome waves in design/minimal.md (5270e5ac7), and publishes the five-site Architectural Editorial redesign in design/editorial.md (a4ff32e6e).",
+        local_cmd: "cargo test -p srx-tui --test minimal_chrome",
+    },
+    Act1ProofAnchor {
+        title: "0A/0C Gate ID Verification & Gap #1473 Closure",
+        commit_ref: "df2bb9b80",
+        anchor_rel: "crates/srx-store/tests/store.rs",
+        boundary: "Adds 0A/0C gate ID tests across srx-agent, srx-kernel, srx-llm, srx-mcp, and srx-store with xtask gate-ID checks (df2bb9b80) and clears closed gap #1473 from 0A and 0C task evidence (6b3ca1d07).",
+        local_cmd: "cargo test -p srx-store --test store",
+    },
+    Act1ProofAnchor {
+        title: "srx-tui & srx-ui Proximity Disclosure Sanitization",
+        commit_ref: "62f3df607",
+        anchor_rel: "crates/srx-ui/tests/airgap_ui.rs",
+        boundary: "Normalizes inactive proximity views and sanitizes single-line disclosures across srx-tui (9733ebe36) and srx-ui (62f3df607).",
+        local_cmd: "cargo test -p srx-ui --test airgap_ui",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1347,7 +1375,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 184);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 188);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1592,6 +1620,10 @@ mod tests {
             "21/21 Metal",
             "tools-target",
             "JCS input size",
+            "Cyber Dash",
+            "editorial.md",
+            "#1473",
+            "9733ebe36",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
