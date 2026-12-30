@@ -1,11 +1,12 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BlitzMutator, BomberMutator, BowlMutator, BreakerMutator, ClimbMutator, CrossMutator,
-    CycleMutator, DefendMutator, DigMutator, DriftMutator, GolfMutator, HockeyMutator, HopMutator,
-    InvadeMutator, JoustMutator, LanderMutator, Match3Mutator, MazeMutator, MeteorMutator,
-    MissileMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator, SliceMutator,
-    StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator, VortexMutator, WorldPack,
+    BlitzMutator, BomberMutator, BowlMutator, BreakerMutator, BurstMutator, ClimbMutator,
+    CrossMutator, CycleMutator, DefendMutator, DigMutator, DriftMutator, GolfMutator,
+    HockeyMutator, HopMutator, InvadeMutator, JoustMutator, LanderMutator, Match3Mutator,
+    MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator, RollMutator,
+    RunnerMutator, SliceMutator, StackMutator, StarMutator, TankMutator, TowerMutator,
+    ViperMutator, VortexMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -137,6 +138,10 @@ impl WorldPack for SharbhWorld {
         "CYBER SLICE"
     }
 
+    fn burst_title(self) -> &'static str {
+        "CYBER BURST"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -259,6 +264,10 @@ impl WorldPack for SharbhWorld {
 
     fn slice_mutator(self) -> SliceMutator {
         SliceMutator::CedarFreeze
+    }
+
+    fn burst_mutator(self) -> BurstMutator {
+        BurstMutator::CedarPrism
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -454,6 +463,10 @@ impl WorldPack for SharbhWorld {
 
     fn slice_caption_start(self) -> &'static str {
         "WASD/Arrows carve territory, Space toggles 2x slow-draw, B triggers Cedar Freeze."
+    }
+
+    fn burst_caption_start(self) -> &'static str {
+        "A/D or Arrows aim cannon, Space fires orb, B arms Cedar Prism wild orb."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

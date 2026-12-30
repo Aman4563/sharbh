@@ -62,3 +62,5 @@ kata: 30-arena-rescue-chain|developer|beginner|rustc_test|main.rs|scores_arena_r
 hint: 30-arena-rescue-chain|Match rescued_count on 0, 1, 2, 3, and _ => 2_000.
 kata: 31-claim-coverage-pct|developer|beginner|rustc_test|main.rs|computes_claimed_coverage_percent|Compute Claimed Coverage Percentage|Return None if total == 0, else floor((min(claimed, total) * 100) / total) using u64.
 hint: 31-claim-coverage-pct|Guard total == 0, clamp claimed with claimed.min(total), and multiply by 100 in u64.
+kata: 32-hex-neighbor-coords|developer|beginner|rustc_test|main.rs|returns_bounded_odd_r_hex_neighbors|Compute Bounded Odd-R Hex Neighbors|Return up to six valid neighbor coordinates for an odd-r staggered hex grid, rejecting out-of-bounds origins.
+hint: 32-hex-neighbor-coords|Use cols for even rows and cols - 1 for odd rows, checking signed offsets before converting back to usize.

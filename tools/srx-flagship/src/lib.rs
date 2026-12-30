@@ -1503,4 +1503,34 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===31"));
     }
+
+    #[test]
+    fn cyber_burst_initializes_fires_mutates_and_renders() {
+        use crate::core::burst::BurstGame;
+        use crate::core::protocol::{GAME_ID_BURST, IN_BOARD, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_BURST, 20_816, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("burst init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = BurstGame::new(SharbhWorld, 20_816, 0, 0);
+        let mut aud = Vec::new();
+        assert!(g.orb_count() >= 15);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD | IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.shot_active());
+        assert!(g.mutator_active());
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===32"));
+    }
 }
