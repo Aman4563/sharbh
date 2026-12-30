@@ -1620,7 +1620,7 @@ done\n",
         );
         assert!(mcl_body.contains("buildbox"), "{mcl_body}");
 
-        // 4. Auth provider refuses raw sk-... key with 502 and accepts keychain:// ref.
+        // 4. The gateway refuses a raw sk-... key with 400 and accepts a keychain:// ref.
         let (au_bad_head, au_bad_body) = http_post(
             port,
             "/api/v1/auth/provider",
@@ -1635,8 +1635,16 @@ done\n",
         )
         .await;
         assert!(
-            au_bad_head.starts_with("HTTP/1.1 502 Bad Gateway"),
-            "expected raw key rejection 502, got={au_bad_head} body={au_bad_body}"
+            au_bad_head.starts_with("HTTP/1.1 400 Bad Request"),
+            "expected raw key rejection 400, got={au_bad_head} body={au_bad_body}"
+        );
+        assert!(
+            au_bad_body.contains("keyring_ref must not contain raw secrets"),
+            "{au_bad_body}"
+        );
+        assert!(
+            !au_bad_body.contains("sk-1234567890abcdefghijklmnop"),
+            "{au_bad_body}"
         );
         let (au_ok_head, au_ok_body) = http_post(
             port,
