@@ -12264,6 +12264,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: 2026-12-20
+  - slug: switchblade
+    name: Switchblade (anomalyco/switchblade)
+    track: "Track 1 — Native Terminals, Launchers & Command Palettes"
+    verdict: Supersede
+    license: "Open-source, MIT"
+    dossier_path: dossiers/switchblade/README.md
+    local_checkout: null
+    upstream_repo: anomalyco/switchblade
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: syft
     name: Syft
     track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
@@ -312301,6 +312313,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 0fda2ff93a6f1ed2
+  - id: FEAT-SWITCHBLADE-001
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Blood core plus native host glue
+    summary: Application logic lives in the Blood systems language. Thin platform adapters use 3.8 MB of C and 1.7 MB of Objective-C host bindings.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 56529c6e027d7c5a
+  - id: FEAT-SWITCHBLADE-002
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Fast summon path
+    summary: Switchblade targets instant keyboard wake with a reported 51 us summon p50 latency on native GPU backends.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: afd922195f4cb631
+  - id: FEAT-SWITCHBLADE-003
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Three-OS GPU rendering
+    summary: macOS renders through Metal. Linux renders through wgpu/Vulkan. Windows renders through D3D12.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3189b49ff3d6c25
+  - id: FEAT-SWITCHBLADE-004
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Zero-JIT extension interpreter
+    summary: A vendored pure-Blood WebAssembly interpreter (bwasm 0.4.0) runs extensions without runtime JIT compilation or writable-executable memory pages.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21f6f4fb742e3e7b
+  - id: FEAT-SWITCHBLADE-005
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Four-mode deep-link router
+    summary: "The switchblade:// handler splits external URIs into open, run, stage, and deny. stage prefills input without immediate execution. run executes a target action directly."
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a8ca6c1b53b9b023
+  - id: FEAT-SWITCHBLADE-006
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Explicit sync taxonomy
+    summary: overrides.tsv tracks which launcher preferences stay local to one host and which settings sync across machines.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d4c28b737093d6b
+  - id: FEAT-SWITCHBLADE-007
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Deterministic shrinking harness
+    summary: SB_SIM_REPLAY reproduces failing state sequences from minimized simulation traces.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 40b467e2b9d6be1e
+  - id: FEAT-SWITCHBLADE-008
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Native security test harness
+    summary: host_sec_*_tests.m exercises platform host calls directly on macOS.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79903295ea1adf04
+  - id: FEAT-SWITCHBLADE-009
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Structured agent docs
+    summary: Static llms.txt and llms-full.txt expose launcher architecture and API surface summaries without requiring browser rendering.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b098e5fe8247988e
+  - id: FEAT-SWITCHBLADE-010
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Small release packaging
+    summary: "The v0.1.0 macOS arm64 build packs into an 8.9 MiB (9,371,454 B) binary, a 7.9 MB DMG, and a 12 MB installed bundle."
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43c3cc0297062b06
+  - id: FEAT-SWITCHBLADE-011
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: "Tiny distribution (8.9 MiB / 9,371,454 B macOS arm64 binary, 7.9 MB DMG, 12 MB installe..."
+    summary: "Tiny distribution (8.9 MiB / 9,371,454 B macOS arm64 binary, 7.9 MB DMG, 12 MB installed) and fast reported summon (51 us p50)."
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L213
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 572e003b4f9b4126
+  - id: FEAT-SWITCHBLADE-012
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: "Clean separation of external links into open, stage, and deny alongside a zero-JIT bwas..."
+    summary: "Clean separation of external links into open, stage, and deny alongside a zero-JIT bwasm 0.4.0 interpreter."
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L214
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: df9e6926a31afc95
+  - id: FEAT-SWITCHBLADE-013
+    kind: feature
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Explicit overrides.tsv sync-scope taxonomy and deterministic SB_SIM_REPLAY shrinking si...
+    summary: Explicit overrides.tsv sync-scope taxonomy and deterministic SB_SIM_REPLAY shrinking simulation tests.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L215
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97e8109386920f62
   - id: FEAT-SYFT-001
     kind: feature
     source_slug: syft
@@ -514141,6 +514413,206 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f0940a500cb8efa3
+  - id: PAIN-SWITCHBLADE-001
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Early systems language risk
+    summary: "Depending on Blood limits third-party crate reuse, contributor onboarding, and static analysis tooling compared with stable Rust."
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L114
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2ce02a04a407cc0
+  - id: PAIN-SWITCHBLADE-002
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Large C and Objective-C binding layer
+    summary: 3.8 MB of C and 1.7 MB of Objective-C require manual memory audits and platform-specific tests.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L115
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b4c513d534e5ea45
+  - id: PAIN-SWITCHBLADE-003
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Desktop-only surface scope
+    summary: "Switchblade ships no TUI, IDE extension, web runtime, mobile client, tablet layout, or TV wallboard."
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L116
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b99c8013369a4cd1
+  - id: PAIN-SWITCHBLADE-004
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: No formal policy engine
+    summary: switchblade:// dispatch relies on hardcoded router modes instead of a formally verified Cedar policy model or hash-chained audit database.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L117
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 064f3a502ba43256
+  - id: PAIN-SWITCHBLADE-005
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Direct run mode hazard
+    summary: Supporting silent execution from external URIs widens the blast radius of browser-to-desktop phishing links.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L118
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 65d0abf967b202d1
+  - id: PAIN-SWITCHBLADE-006
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Native hotkey coupling
+    summary: In-process hotkey registration requires platform FFI and degrades across Wayland compositors and restricted macOS sessions.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L119
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e178a434647f602
+  - id: PAIN-SWITCHBLADE-007
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Auto-execute switchblade://run URI verb (blocked under P-03 human authority).
+    summary: Auto-execute switchblade://run URI verb (blocked under P-03 human authority).
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L226
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5563de4096220831
+  - id: PAIN-SWITCHBLADE-008
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: 3.8 MB C and 1.7 MB Objective-C native host bindings inside the core runtime.
+    summary: 3.8 MB C and 1.7 MB Objective-C native host bindings inside the core runtime.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L227
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 47f234337c58f530
+  - id: PAIN-SWITCHBLADE-009
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: "In-process native global hotkey FFI (RegisterEventHotKey, RegisterHotKey, Wayland D-Bus..."
+    summary: "In-process native global hotkey FFI (RegisterEventHotKey, RegisterHotKey, Wayland D-Bus) and key-capture permissions."
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L228
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 304ac579d36a5557
+  - id: PAIN-SWITCHBLADE-010
+    kind: pain-point
+    source_slug: switchblade
+    source_name: Switchblade (anomalyco/switchblade)
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Blood language toolchain lock-in and desktop-only product scope without Cedar policy or...
+    summary: Blood language toolchain lock-in and desktop-only product scope without Cedar policy or audit chains.
+    origin: dossier
+    origin_ref: dossiers/switchblade/README.md#L229
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-30
+    last_seen: 2026-12-30
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f8dabdf2458c1e7
   - id: PAIN-SYFT-001
     kind: pain-point
     source_slug: syft

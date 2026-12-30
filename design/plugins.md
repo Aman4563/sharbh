@@ -173,6 +173,12 @@ flowchart TD
 * **Transpiler 3-tuple (`v0.2.0`):** Foreign imports pin `(upstream_source_digest, transpiler_rule_version, resolved_capabilities_jcs_sha256)`.
 * **Portable `.wasm` only:** Lockfiles pin portable `.wasm` digests only (never machine-local `.cwasm`).
 
+### 2.1 Canonical Plugin ID Validator and WASM Host Lock Discipline
+
+* **Single `srx-proto` validator:** Converge duplicated `plugin_id` checks in `crates/srx-kernel/src/plugin/manifest.rs`, `crates/srx-mcp/src/plugin.rs`, `crates/srx-kit/src/mcp_host.rs`, `crates/srx-webview/src/plugin_frame.rs`, `crates/srx-wasm/src/runtime.rs`, and `crates/srx-wit/src/manifest.rs::verify_plugin_manifest` onto one shared `srx_proto::validate_canonical_plugin_id(id: &str, allow_builtin: bool)` helper. Placing it in `srx-proto` avoids any reverse `0C -> 0G` crate dependency.
+* **Validation invariants:** Preserve `[a-z0-9_-]` segment characters, an ASCII alphanumeric first character, `allow_builtin` for `srx/*`, and Windows reserved device-name rejection. Accept canonical `<ns>/<name>` identifiers inside `srx_wit::verify_plugin_manifest`.
+* **Lock release before callbacks:** Require every `WasmHostDispatcher` implementation (`crates/srx-wasm/src/module.rs`, `crates/srx-wasm/src/runtime.rs`) to drop internal mutex locks before it calls guest or host callbacks. This prevents re-entrant deadlocks across host dispatch paths.
+
 ### 3. Distribution, `ADR-0014` `DSSE`/`TUF`, Age-Gate, and 3-State `crlState`
 
 * **`v0.1.0`:** `UserGlobal` local directories/archives and pinned Git commits verified by `blake3:<hex>`. Zero taps, zero OCI, zero Sigstore.

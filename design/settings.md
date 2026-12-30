@@ -146,6 +146,19 @@ Untrusted repository files never relax sandbox boundaries, never execute hooks, 
 
 ---
 
+## Cross-Device Sync Scope Classification
+
+Classify each `.srx/config.toml` key into one explicit `sync_scope` before cross-device sync (adapted from the Switchblade `overrides.tsv` local-versus-synced taxonomy; see [switchblade.md](./switchblade.md)):
+
+| Sync Scope | Covered `.srx/config.toml` Keys | Allowed Devices | Policy Rule |
+| :--- | :--- | :--- | :--- |
+| **`LocalOnly`** | `[sandbox].*`, `[worktree].*`, `[llm.local].*`, `[remote].*`, daemon sockets, and host paths | Current host only | Never sync across devices. |
+| **`VaultId::AppearanceWallboard`** | `[surface].*` and `[ui].*` non-secret visual, theme, density, and wallboard keys | All paired surfaces, including `TvKiosk` | Governed by [identity.md](./identity.md) and [ADR-0025](../adr/0025-identity.md). |
+| **`VaultId::Workspace`** | `[agent].compact_buffer`, `[agent].followup_mode`, and `[pty].clipboard_read` | Non-`TvKiosk` user devices only | Reject writes and reads from `TvKiosk`. |
+| **`ADR-0027` Sensitive Vaults** | `VaultId::SecurityPolicy`, `VaultId::Secrets`, and `VaultId::HistoryMemory` | Non-`TvKiosk` user devices with step-up | Governed strictly by [ADR-0027](../adr/0027-vaults.md); never auto-sync from plain `.srx/config.toml`. |
+
+---
+
 ## Cross-Surface Keybindings and Ergonomic Shortcuts
 
 | Action | Observed Rival Bindings | Sharbh Target Binding (Desktop / TUI) | Parity Note |

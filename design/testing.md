@@ -14,7 +14,7 @@ This document defines a phased defect-prevention and test-driven development (TD
 Proposed `adr/0028-testing.md` amends accepted [ADR-0026](../adr/0026-tdd.md), which uses the legacy title `Trinity` (`adr/0027-vaults.md` is accepted as `ADR-0027`).
 Companion records live in the submodule repositories:
 
-* **Sharbh (`sharbh`):** Primary Agentic Development Environment (ADE) workspace (`44` workspace members and `14` excluded standalone first-party crates, `58` total). Owns Track A specs and cross-repository orchestration.
+* **Sharbh (`sharbh`):** Primary Agentic Development Environment (ADE) workspace (`44` workspace members and `17` excluded standalone first-party crates under `tools/`, `61` total). Owns Track A specs and cross-repository orchestration.
 * **Prangri (`https://github.com/Tantrh/prangri`):** Rust GUI toolkit submodule (`prangri/adr/0010-testing.md`; `0008` and `0009` are accepted). Owns toolkit designs and hit-test suites.
 * **Shulni (`https://github.com/Tantrh/shulni`):** Compiler submodule that emits strict ISO C11 (`shulni/adr/0008-testing.md`, preserving accepted `shulni/adr/0007-seam-contracts.md`). Owns language specs and `sn_diff.rs`.
 
@@ -226,7 +226,7 @@ flowchart LR
 * **Two `clippy.toml` profiles (no 17-file copy):**
   * Keep `crates/srx-lint` strictly as the ASD-STE100 Markdown prose linter (zero Rust AST parsing).
   * Maintain root `clippy.toml` for the `44` workspace members (`reason` strings cite `srx-sys` replacements).
-  * Maintain one standalone `std`-only profile at `.srx/clippy-std/clippy.toml` supplied through `CLIPPY_CONF_DIR=.srx/clippy-std` for the `14` excluded crates (Clippy loads only `clippy.toml` or `.clippy.toml` inside `CLIPPY_CONF_DIR`).
+  * Maintain one standalone `std`-only profile at `.srx/clippy-std/clippy.toml` supplied through `CLIPPY_CONF_DIR=.srx/clippy-std` for the `17` excluded crates (Clippy loads only `clippy.toml` or `.clippy.toml` inside `CLIPPY_CONF_DIR`).
   * Restrict `.srx/clippy-std/clippy.toml` to dangerous primitives with safe `std` alternatives (such as `Permissions::from_mode` and `symlink`); exempt `std`-only build/dev tools from blanket `std::fs::{read, write, OpenOptions::open, create_dir_all, rename}` bans because they cannot import `srx-sys`.
   * Define `prangri` and `shulni` parity by equivalent banned-API intent, not byte-identical files.
 * **Expanded workspace banned calls:** In root `clippy.toml` (for the `44` workspace members), ban raw `std::fs::{File::open, File::create, File::create_new, OpenOptions::open, read, write, create_dir_all, remove_file, remove_dir_all, rename, copy, hard_link, set_permissions}`, `std::fs::Permissions::from_mode`, `std::os::unix::fs::symlink`, and `tokio::fs` equivalents outside `srx-sys` and tests. Do not attempt to ban `==` / `!=` operators in Clippy.
@@ -254,6 +254,8 @@ flowchart LR
 
 * **Desktop (`srx-ui`):** Move `gpui-headless`, `journeys_desktop`, and `journeys verify --surface desktop --surface tv` onto `ubuntu-latest` PR and staging CI once Phase 0A passes. Do not duplicate the existing `gpui-headless` `cargo deny` job.
 * **Dependency walls and `deny.toml`:** Move the full `44`-crate bash `K-INV-15` wall (plus feature and env walls) from `.github/workflows/ci.yml` into `crates/srx-xtask/src/validate.rs` (keeping GUI surface walls in `gui.rs`). Add excluded crates `srx-arcade*` and `srx-island*` to `supply-chain` `cargo deny` checks. Set `persist-credentials: false` on touched `ci.yml` checkouts.
+* **Headless `srx-kit` `proptest` state-machine sweeps:** Run pure-Rust `proptest` enum state-machine tests for editor and workbench transitions inside `crates/srx-kit`. Gate them behind `#[cfg(feature = "editor")]` so editor-free `wasm32` builds stay clean. Drive time steps with deterministic `VirtualClock` values and shrinking replay seeds.
+* **Strict C ABI harness compiler flags:** Pass `-Wall -Wextra -Wconversion -Wshadow -Werror` on Clang and GCC (and `/W4 /WX` on MSVC) alongside `-std=c11 -pedantic-errors` when `tools/srx-xtask/src/pqc.rs::verify_linked_c_harness` compiles `tools/srx-pqc-sys/tests/c_abi_harness.c`.
 * **CI topology:** Keep existing job topology until Phase 0A timing data identifies lanes exceeding `4 min` p95; split only slow or path-scoped jobs afterward.
 * **Terminal (`srx-tui`):** Add `srx-pty` and `srx-pty-sys` to `crates/srx-tui/Cargo.toml` `[dev-dependencies]` (checked against `FORBIDDEN_TUI_CRATES`). Run `TestBackend` cell checks plus `2–3` Unix real-PTY `AlacrittyVtBackend` smoke tests with predicate waits and process-group cleanup.
 * **Web and Arcades:** Verify exact `srx-web` CSP headers in a `< 1 s` Rust integration test during Phase 1. Defer building `std`-only `crates/srx-xtask/src/cdp.rs` (`--remote-debugging-port=0` reading `DevToolsActivePort` from a `0700` temp profile dir, pinned Chromium, `--no-sandbox` CI note, `CDP_GATE_MODE=warn` until flake rate stays `< 2%` over `50` runs) until interactive DOM and WebGL2 tests land.
@@ -502,7 +504,7 @@ Out of scope: `crates/srx-xtask/src/hook.rs` (`std`-only; cannot import `srx-sys
     Export `capture_cargo_stdout` from `crates/srx-xtask/src/main.rs:599` into `crates/srx-xtask/src/lib.rs` so `validate.rs`, `gui.rs`, and `tdd.rs` share it.
     Move the full `44`-crate dependency wall rules (plus feature and environment checks) from `.github/workflows/ci.yml:155-348` into `validate.rs`.
     Reuse `gui::run_command_bounded` and `dispatch::read_regular_utf8_capped`; keep GUI walls inside `gui.rs`.
-    Check `.srx/clippy-std/clippy.toml` parity across the `14` excluded crates, and check banned-API intent when `prangri` and `shulni` are checked out (emit `AvailabilityHold` if absent).
+    Check `.srx/clippy-std/clippy.toml` parity across the `17` excluded crates, and check banned-API intent when `prangri` and `shulni` are checked out (emit `AvailabilityHold` if absent).
 12. **`crates/srx-tui/Cargo.toml` (Modify), `crates/srx-tui/tests/grid_and_pty.rs` (Create):**
     Add `srx-pty` and `srx-pty-sys` under `[dev-dependencies]` in `crates/srx-tui/Cargo.toml` (verified against `FORBIDDEN_TUI_CRATES` at `crates/srx-xtask/src/gui.rs:167`).
     Add `TestBackend` cell-grid assertions in `crates/srx-tui/tests/grid_and_pty.rs`.
@@ -602,7 +604,9 @@ Out of scope: `crates/srx-xtask/src/hook.rs` (`std`-only; cannot import `srx-sys
 * **Static, license, and policy checks:**
   * `cargo fmt --all -- --check`
   * `cargo clippy --workspace --all-targets --offline -- -D warnings`
-  * Run `CLIPPY_CONF_DIR=.srx/clippy-std cargo clippy --manifest-path <crate>/Cargo.toml --offline -- -D warnings` on all `14` excluded crates (`srx-docgen`, `srx-dossier`, `srx-flow`, `srx-font`, `srx-pitch`, `srx-research`, `srx-site`, `srx-track`, `srx-xtask`, `srx-pqc-sys`, `srx-arcade`, `srx-arcade-sys`, `srx-island`, `srx-island-sys`)
+  * Run `CLIPPY_CONF_DIR=.srx/clippy-std cargo clippy --manifest-path <crate>/Cargo.toml --offline -- -D warnings` on all `17` excluded crates (`srx-brand`, `srx-docgen`, `srx-dossier`, `srx-flow`, `srx-font`, `srx-pitch`, `srx-research`, `srx-site`, `srx-track`, `srx-xtask`, `srx-pqc-sys`, `srx-arcade`, `srx-arcade-sys`, `srx-flagship`, `srx-flagship-sys`, `srx-island`, `srx-island-sys`)
+  * Verify `tools/srx-xtask/src/pqc.rs::verify_linked_c_harness` builds `tools/srx-pqc-sys/tests/c_abi_harness.c` with `-std=c11 -pedantic-errors -Wall -Wextra -Wconversion -Wshadow -Werror` (MSVC `/W4 /WX`).
+  * Run `cargo test -p srx-kit --features editor --offline` to execute deterministic `VirtualClock` `proptest` state-machine sweeps.
   * `cargo deny check --config deny.toml --manifest-path crates/srx-ui/Cargo.toml --features gpui-headless`
   * `cargo deny check --config deny.toml --manifest-path crates/srx-arcade/Cargo.toml` (repeat for `srx-arcade-sys`, `srx-island`, `srx-island-sys`)
   * `cargo xtask gui wall && cargo xtask validate && cargo xtask docs check && cargo xtask research check --strict && cargo xtask backlog check && cargo xtask flow agents check`

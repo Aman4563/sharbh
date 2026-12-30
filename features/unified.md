@@ -30,14 +30,14 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Metric | Count |
 | :--- | ---: |
-| Total `dossiers/` entries | 1165 |
-| Sources with GitHub `owner/repo` | 1085 |
-| Verdict `Supersede` | 276 |
+| Total `dossiers/` entries | 1166 |
+| Sources with GitHub `owner/repo` | 1086 |
+| Verdict `Supersede` | 277 |
 | Verdict `Foundation` | 65 |
 | Verdict `Interop` | 703 |
 | Verdict `Disqualified` | 121 |
 | Poll tier `tier1-submodule` | 0 |
-| Poll tier `tier2-supersede` | 243 |
+| Poll tier `tier2-supersede` | 244 |
 | Poll tier `tier3-foundation` | 59 |
 | Poll tier `tier4-interop` | 663 |
 | Poll tier `none` | 200 |
@@ -46,17 +46,17 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `feature` | 11307 | 3602 | 0 | 0 | 1875 | 158 | 16942 |
-| `pain-point` | 4471 | 4821 | 0 | 0 | 1 | 39 | 9332 |
+| `feature` | 11320 | 3602 | 0 | 0 | 1875 | 158 | 16955 |
+| `pain-point` | 4481 | 4821 | 0 | 0 | 1 | 39 | 9342 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **15778** | **8583** | **0** | **0** | **1961** | **233** | **26555** |
+| **Total** | **15801** | **8583** | **0** | **0** | **1961** | **233** | **26578** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-15778 items wait for maintainer approval before implementation.
+15801 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -1928,6 +1928,19 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-SUPERSET-PARADEV-018` | `feature` | [superset-paradev](../dossiers/superset-paradev/README.md) | Local contributor isolation | `dossier` | `cargo xtask track approve FEAT-SUPERSET-PARADEV-018` |
 | `FEAT-SUPERSET-PARADEV-019` | `feature` | [superset-paradev](../dossiers/superset-paradev/README.md) | Legacy compatibility alias | `dossier` | `cargo xtask track approve FEAT-SUPERSET-PARADEV-019` |
 | `FEAT-SUPERSET-PARADEV-020` | `feature` | [superset-paradev](../dossiers/superset-paradev/README.md) | Companion mobile sync (desktop-v2.0.21) | `dossier` | `cargo xtask track approve FEAT-SUPERSET-PARADEV-020` |
+| `FEAT-SWITCHBLADE-001` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Blood core plus native host glue | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-001` |
+| `FEAT-SWITCHBLADE-002` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Fast summon path | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-002` |
+| `FEAT-SWITCHBLADE-003` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Three-OS GPU rendering | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-003` |
+| `FEAT-SWITCHBLADE-004` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Zero-JIT extension interpreter | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-004` |
+| `FEAT-SWITCHBLADE-005` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Four-mode deep-link router | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-005` |
+| `FEAT-SWITCHBLADE-006` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Explicit sync taxonomy | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-006` |
+| `FEAT-SWITCHBLADE-007` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Deterministic shrinking harness | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-007` |
+| `FEAT-SWITCHBLADE-008` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Native security test harness | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-008` |
+| `FEAT-SWITCHBLADE-009` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Structured agent docs | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-009` |
+| `FEAT-SWITCHBLADE-010` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Small release packaging | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-010` |
+| `FEAT-SWITCHBLADE-011` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Tiny distribution (8.9 MiB / 9,371,454 B macOS arm64 binary, 7.9 MB DMG, 12 MB installe... | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-011` |
+| `FEAT-SWITCHBLADE-012` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Clean separation of external links into open, stage, and deny alongside a zero-JIT bwas... | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-012` |
+| `FEAT-SWITCHBLADE-013` | `feature` | [switchblade](../dossiers/switchblade/README.md) | Explicit overrides.tsv sync-scope taxonomy and deterministic SB_SIM_REPLAY shrinking si... | `dossier` | `cargo xtask track approve FEAT-SWITCHBLADE-013` |
 | `FEAT-TASK-001` | `feature` | [task](../dossiers/task/README.md) | Declarative Taskfile.yml runner | `dossier` | `cargo xtask track approve FEAT-TASK-001` |
 | `FEAT-TASK-002` | `feature` | [task](../dossiers/task/README.md) | Cross-platform built-in coreutils (v3.55.0) | `dossier` | `cargo xtask track approve FEAT-TASK-002` |
 | `FEAT-TASK-003` | `feature` | [task](../dossiers/task/README.md) | Event-deduplicated --watch loop | `dossier` | `cargo xtask track approve FEAT-TASK-003` |
@@ -2690,6 +2703,16 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-SUPERPLANE-011` | `pain-point` | [superplane](../dossiers/superplane/README.md) | Limited surface reach | `dossier` | `cargo xtask track approve PAIN-SUPERPLANE-011` |
 | `PAIN-SUPERPLANE-012` | `pain-point` | [superplane](../dossiers/superplane/README.md) | No open-core /ee/ gating inside core governance, security, or approval paths. | `dossier` | `cargo xtask track approve PAIN-SUPERPLANE-012` |
 | `PAIN-SUPERPLANE-013` | `pain-point` | [superplane](../dossiers/superplane/README.md) | No web-only control plane detached from local terminal and diff UX. | `dossier` | `cargo xtask track approve PAIN-SUPERPLANE-013` |
+| `PAIN-SWITCHBLADE-001` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | Early systems language risk | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-001` |
+| `PAIN-SWITCHBLADE-002` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | Large C and Objective-C binding layer | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-002` |
+| `PAIN-SWITCHBLADE-003` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | Desktop-only surface scope | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-003` |
+| `PAIN-SWITCHBLADE-004` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | No formal policy engine | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-004` |
+| `PAIN-SWITCHBLADE-005` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | Direct run mode hazard | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-005` |
+| `PAIN-SWITCHBLADE-006` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | Native hotkey coupling | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-006` |
+| `PAIN-SWITCHBLADE-007` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | Auto-execute switchblade://run URI verb (blocked under P-03 human authority). | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-007` |
+| `PAIN-SWITCHBLADE-008` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | 3.8 MB C and 1.7 MB Objective-C native host bindings inside the core runtime. | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-008` |
+| `PAIN-SWITCHBLADE-009` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | In-process native global hotkey FFI (RegisterEventHotKey, RegisterHotKey, Wayland D-Bus... | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-009` |
+| `PAIN-SWITCHBLADE-010` | `pain-point` | [switchblade](../dossiers/switchblade/README.md) | Blood language toolchain lock-in and desktop-only product scope without Cedar policy or... | `dossier` | `cargo xtask track approve PAIN-SWITCHBLADE-010` |
 | `PAIN-TASK-001` | `pain-point` | [task](../dossiers/task/README.md) | Evaluating Go templates and embedded shell scripts inside high-privilege developer envi... | `dossier` | `cargo xtask track approve PAIN-TASK-001` |
 | `PAIN-TASK-002` | `pain-point` | [task](../dossiers/task/README.md) | Relying on third-party bundled coreutils emulation to hide cross-platform script fragil... | `dossier` | `cargo xtask track approve PAIN-TASK-002` |
 | `PAIN-TASK-003` | `pain-point` | [task](../dossiers/task/README.md) | Auto-loading remote task definitions over HTTP or mutable Git branches. | `dossier` | `cargo xtask track approve PAIN-TASK-003` |
@@ -15846,7 +15869,7 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 
 Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
-### 3.1 Terminal and Multiplexer (1513 features)
+### 3.1 Terminal and Multiplexer (1526 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -17121,6 +17144,19 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-SUBLIME-TEXT-019` | [sublime-text](../dossiers/sublime-text/README.md) | Desktop-only architecture | `Supersede` | `pending-approval` | `srx-editor` |
 | `FEAT-SUPERSET-PARADEV-002` | [superset-paradev](../dossiers/superset-paradev/README.md) | Decoupling PTY ownership from the Electron renderer ensures active long-running agent s... | `Supersede` | `approved` | `srx-sandbox` |
 | `FEAT-SUPERSET-PARADEV-005` | [superset-paradev](../dossiers/superset-paradev/README.md) | Newly permissive MIT license (Nov 2026) validates the decoupled Unix-socket PTY daemon ... | `Supersede` | `approved` | `srx-sandbox` |
+| `FEAT-SWITCHBLADE-001` | [switchblade](../dossiers/switchblade/README.md) | Blood core plus native host glue | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-002` | [switchblade](../dossiers/switchblade/README.md) | Fast summon path | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-003` | [switchblade](../dossiers/switchblade/README.md) | Three-OS GPU rendering | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-004` | [switchblade](../dossiers/switchblade/README.md) | Zero-JIT extension interpreter | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-005` | [switchblade](../dossiers/switchblade/README.md) | Four-mode deep-link router | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-006` | [switchblade](../dossiers/switchblade/README.md) | Explicit sync taxonomy | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-007` | [switchblade](../dossiers/switchblade/README.md) | Deterministic shrinking harness | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-008` | [switchblade](../dossiers/switchblade/README.md) | Native security test harness | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-009` | [switchblade](../dossiers/switchblade/README.md) | Structured agent docs | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-010` | [switchblade](../dossiers/switchblade/README.md) | Small release packaging | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-011` | [switchblade](../dossiers/switchblade/README.md) | Tiny distribution (8.9 MiB / 9,371,454 B macOS arm64 binary, 7.9 MB DMG, 12 MB installe... | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-012` | [switchblade](../dossiers/switchblade/README.md) | Clean separation of external links into open, stage, and deny alongside a zero-JIT bwas... | `Supersede` | `pending-approval` | `srx-policy` |
+| `FEAT-SWITCHBLADE-013` | [switchblade](../dossiers/switchblade/README.md) | Explicit overrides.tsv sync-scope taxonomy and deterministic SB_SIM_REPLAY shrinking si... | `Supersede` | `pending-approval` | `srx-policy` |
 | `FEAT-TABBY-001` | [tabby](../dossiers/tabby/README.md) | Multi-Protocol Connection Manager | `Disqualified` | `approved` | `srx-wasm` |
 | `FEAT-TABBY-002` | [tabby](../dossiers/tabby/README.md) | Web-Technology Plugin Architecture | `Disqualified` | `approved` | `srx-wasm` |
 | `FEAT-TABBY-003` | [tabby](../dossiers/tabby/README.md) | Combines everyday SSH, serial, and Telnet profile management with cross-platform tabs a... | `Disqualified` | `approved` | `srx-wasm` |
@@ -32867,7 +32903,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
 ## 4. Unified ADE Pain-Points Register
 
-This register lists 9332 pain points across analyzed ADEs, community reports, and upstream bug issues.
+This register lists 9342 pain points across analyzed ADEs, community reports, and upstream bug issues.
 
 | ID | Source | Pain Point | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- |
@@ -40937,6 +40973,16 @@ This register lists 9332 pain points across analyzed ADEs, community reports, an
 | `PAIN-SWE-SMITH-008` | [swe-smith](../dossiers/swe-smith/README.md) | Bundling Docker build farms or Python dataset generators inside desktop ADE installers. | `approved` | `srx-oracle` |
 | `PAIN-SWE-SMITH-009` | [swe-smith](../dossiers/swe-smith/README.md) | Treating synthetic bug mutations as a substitute for full blind holdout acceptance suit... | `approved` | `srx-oracle` |
 | `PAIN-SWE-SMITH-010` | [swe-smith](../dossiers/swe-smith/README.md) | Treating synthetic bug mutations as a replacement for blind holdout acceptance suites o... | `pending-approval` | `srx-oracle` |
+| `PAIN-SWITCHBLADE-001` | [switchblade](../dossiers/switchblade/README.md) | Early systems language risk | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-002` | [switchblade](../dossiers/switchblade/README.md) | Large C and Objective-C binding layer | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-003` | [switchblade](../dossiers/switchblade/README.md) | Desktop-only surface scope | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-004` | [switchblade](../dossiers/switchblade/README.md) | No formal policy engine | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-005` | [switchblade](../dossiers/switchblade/README.md) | Direct run mode hazard | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-006` | [switchblade](../dossiers/switchblade/README.md) | Native hotkey coupling | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-007` | [switchblade](../dossiers/switchblade/README.md) | Auto-execute switchblade://run URI verb (blocked under P-03 human authority). | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-008` | [switchblade](../dossiers/switchblade/README.md) | 3.8 MB C and 1.7 MB Objective-C native host bindings inside the core runtime. | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-009` | [switchblade](../dossiers/switchblade/README.md) | In-process native global hotkey FFI (RegisterEventHotKey, RegisterHotKey, Wayland D-Bus... | `pending-approval` | `srx-policy` |
+| `PAIN-SWITCHBLADE-010` | [switchblade](../dossiers/switchblade/README.md) | Blood language toolchain lock-in and desktop-only product scope without Cedar policy or... | `pending-approval` | `srx-policy` |
 | `PAIN-SYFT-001` | [syft](../dossiers/syft/README.md) | Running untrusted container-archive parsers outside strict non-root sandboxes. | `pending-approval` | `srx-sandbox` |
 | `PAIN-SYFT-002` | [syft](../dossiers/syft/README.md) | Bundling heavy Go multi-ecosystem parser trees into Sharbh core binaries. | `pending-approval` | `srx-sandbox` |
 | `PAIN-SYFT-003` | [syft](../dossiers/syft/README.md) | Relying on ambient Docker credentials during automated scans. | `pending-approval` | `srx-sandbox` |
@@ -42505,7 +42551,7 @@ Sharbh rejects these 18 patterns based on developer feedback and security rules.
 
 ---
 
-## 7. Complete 1165-Tool Design Coverage Matrix
+## 7. Complete 1166-Tool Design Coverage Matrix
 
 Every analyzed dossier in `dossiers/` has one row below with live counts from `features/ledger.yaml`.
 
@@ -43533,6 +43579,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [surrealdb](../dossiers/surrealdb/README.md) | `Disqualified` | [surrealdb/surrealdb](https://github.com/surrealdb/surrealdb) | `none` | 7 | 3 | 0 | 10 | 0 |
 | [swe-bench](../dossiers/swe-bench/README.md) | `Interop` | [SWE-bench/SWE-bench](https://github.com/SWE-bench/SWE-bench) | `tier4-interop` | 15 | 6 | 0 | 21 | 0 |
 | [swe-smith](../dossiers/swe-smith/README.md) | `Interop` | [SWE-bench/SWE-smith](https://github.com/SWE-bench/SWE-smith) | `tier4-interop` | 23 | 10 | 0 | 11 | 9 |
+| [switchblade](../dossiers/switchblade/README.md) | `Supersede` | [anomalyco/switchblade](https://github.com/anomalyco/switchblade) | `tier2-supersede` | 13 | 10 | 0 | 23 | 0 |
 | [syft](../dossiers/syft/README.md) | `Interop` | [anchore/syft](https://github.com/anchore/syft) | `tier4-interop` | 7 | 3 | 0 | 10 | 0 |
 | [syft-grype](../dossiers/syft-grype/README.md) | `Interop` | [anchore/syft](https://github.com/anchore/syft) | `tier4-interop` | 23 | 14 | 5 | 13 | 11 |
 | [systemd-exporter](../dossiers/systemd-exporter/README.md) | `Interop` | [prometheus-community/systemd_exporter](https://github.com/prometheus-community/systemd_exporter) | `tier4-interop` | 11 | 6 | 0 | 17 | 0 |
