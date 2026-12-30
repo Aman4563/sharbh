@@ -23,9 +23,9 @@ spec = "specs/sandbox.md"
 
 ## Status Evidence
 
-The [IPC](../../crates/srx-proto/src/ipc.rs), [CLI client](../../crates/srx/src/client.rs), and [PTY manager](../../crates/srxd/src/pty_mgr.rs) do not establish the three-OS checkpoint.
+The [IPC](../../crates/srx-proto/src/ipc.rs), [CLI client](../../crates/srx/src/client.rs), and [PTY manager](../../crates/srxd/src/pty_mgr.rs) do not establish the three-OS checkpoint. The [confinement gate](../../crates/srx/src/confinement_ack.rs) and `KERNEL_V18_DDL` enforce one-time `UserGlobal` acknowledgment for `BestEffort` confinement.
 
-Open gaps: [#1476](https://github.com/Tantrh/sharbh/issues/1476), [#1477](https://github.com/Tantrh/sharbh/issues/1477), [#1480](https://github.com/Tantrh/sharbh/issues/1480), [#1493](https://github.com/Tantrh/sharbh/issues/1493), [#1494](https://github.com/Tantrh/sharbh/issues/1494), [#1495](https://github.com/Tantrh/sharbh/issues/1495), [#1496](https://github.com/Tantrh/sharbh/issues/1496), [#1497](https://github.com/Tantrh/sharbh/issues/1497), [#1501](https://github.com/Tantrh/sharbh/issues/1501).
+Open gaps: [#1480](https://github.com/Tantrh/sharbh/issues/1480), [#1493](https://github.com/Tantrh/sharbh/issues/1493), [#1494](https://github.com/Tantrh/sharbh/issues/1494), [#1495](https://github.com/Tantrh/sharbh/issues/1495), [#1496](https://github.com/Tantrh/sharbh/issues/1496), [#1497](https://github.com/Tantrh/sharbh/issues/1497), [#1501](https://github.com/Tantrh/sharbh/issues/1501).
 
 ## Scope
 
