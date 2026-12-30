@@ -4,6 +4,7 @@
 #[cfg(feature = "grammars")]
 use srx_editor::syntax::{Grammar, outline};
 use srx_index::OfflineEmbedder;
+use srx_index::bench::{BenchCorpus, run_bench};
 use srx_index::{
     CodeGraphQueryKind, CodeGraphRequest, GitignoreMatcher, GraphCompleteness, SearchIndex,
     SqliteSearchIndex, detect_language,
@@ -146,6 +147,7 @@ fn print_help() {
     println!("  srx-index lsp-serve [--daemon-state-dir <path>]");
     println!("  srx-index lsp-check [--json]");
     println!("  srx-index scip-inspect --file <path> [--json]");
+    println!("  srx-index bench --tasks <path> [--json]");
     println!("  srx-index --version | --help");
 }
 
@@ -541,6 +543,25 @@ fn run_map(args: &[String]) -> Result<(), String> {
         for node in &resp.nodes {
             println!("  {}:{} ({})", node.file_path, node.line, node.kind);
         }
+    }
+    Ok(())
+}
+
+/// Scores retrieval on a task corpus. A low score is a result, not a failure.
+fn run_recall(args: &[String]) -> Result<(), String> {
+    validate_flag_list(args, &["--tasks"], &["--json"])?;
+    let path = parse_flag(args, "--tasks")?.ok_or("bench requires --tasks <path>")?;
+    let corpus = BenchCorpus::load(Path::new(path)).map_err(|e| e.to_string())?;
+    let report = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(run_bench(&corpus))
+        .map_err(|e| e.to_string())?;
+    if args.iter().any(|arg| arg == "--json") {
+        let json = serde_json::to_string(&report).map_err(|e| e.to_string())?;
+        println!("{json}");
+    } else {
+        println!("{}", report.summary());
     }
     Ok(())
 }
@@ -969,6 +990,7 @@ fn run() -> Result<(), String> {
         ["lsp-check"] => run_lsp_check(false),
         ["lsp-check", "--json"] => run_lsp_check(true),
         ["scip-inspect", ..] => run_scip_inspect(&args[1..]),
+        ["bench", ..] => run_recall(&args[1..]),
         ["status", "--db", db_path] => {
             let path = validate_cli_db_path(db_path)?;
             let idx = SqliteSearchIndex::open(&path, Arc::new(OfflineEmbedder::unavailable()))

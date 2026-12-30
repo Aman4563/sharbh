@@ -3,6 +3,7 @@
 
 //! Hybrid SQLite FTS5 + vector RRF search index, `Codemap`, `CodeGraph`, and LRU LSP pool.
 
+pub mod bench;
 pub mod datalog;
 pub mod embed;
 pub mod graph;
