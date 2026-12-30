@@ -138,18 +138,15 @@ fn unusable(path: &Path, reason: &str) -> DaemonError {
 fn read_state(path: &Path) -> Result<Vec<String>, String> {
     use std::io::Read as _;
 
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
-    }
-    let file = match opts.open(path) {
-        Ok(file) => file,
+    match std::fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err("the state path is not a regular file".to_owned());
+        }
         Err(err) => return Err(err.to_string()),
-    };
+        Ok(_) => {}
+    }
+    let file = srx_sys::open_regular_read_nofollow(path).map_err(|e| e.to_string())?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.file_type().is_file() {
         return Err("the state path is not a regular file".to_owned());
@@ -205,7 +202,6 @@ fn read_state(path: &Path) -> Result<Vec<String>, String> {
 
 /// Replaces the state file. The rename is atomic, and the directory sync makes it durable.
 fn write_state(path: &Path, applied: &[String]) -> Result<(), String> {
-    use std::io::Write;
 
     match std::fs::symlink_metadata(path) {
         Ok(meta) if !meta.file_type().is_file() => {
@@ -247,38 +243,14 @@ fn write_state(path: &Path, applied: &[String]) -> Result<(), String> {
         return Err(format!("the state exceeds {MAX_BUNDLE_FILE_BYTES} bytes"));
     }
 
-    let tmp = dir.join(format!(".{BUNDLE_FILE}.{}.tmp", uuid::Uuid::now_v7()));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    use srx_sys::OsFs;
+    let confined = srx_sys::ConfinedDir::open(dir).map_err(|e| e.to_string())?;
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, BUNDLE_FILE, &bytes)
+        .map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(srx_sys::UNIX_O_NOFOLLOW);
-    }
-    let written = options.open(&tmp).and_then(|mut file| {
-        file.write_all(&bytes)?;
-        // The umask can remove owner bits from the creation mode.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
-        file.sync_all()?;
-        std::fs::rename(&tmp, path)
-    });
-    if let Err(err) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.to_string());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(srx_sys::UNIX_O_NOFOLLOW)
-            .open(dir)
-            .and_then(|d| d.sync_all())
-            .map_err(|e| e.to_string())?;
+        srx_sys::sync_dir_nofollow(dir, "policy bundle dir").map_err(|e| e.to_string())?;
     }
     Ok(())
 }

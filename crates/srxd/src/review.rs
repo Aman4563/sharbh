@@ -19,8 +19,7 @@ use srx_proto::{
 use srx_store::ReviewUnitProofRow;
 use srx_sys::{OsClock, SystemClock};
 use std::collections::BTreeSet;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -122,13 +121,8 @@ fn ensure_safe_cas_dir(dir: &Path) -> Result<(), DaemonError> {
         }
         return Ok(());
     }
-    fs::create_dir_all(dir).map_err(|e| DaemonError::Io(format!("create CAS dir failed: {e}")))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-            .map_err(|e| DaemonError::Io(format!("chmod 0700 CAS dir failed: {e}")))?;
-    }
+    let _ = srx_sys::ensure_private_dir(dir, "review CAS dir")
+        .map_err(|e| DaemonError::Io(format!("create CAS dir failed: {e}")))?;
     Ok(())
 }
 
@@ -165,32 +159,17 @@ pub fn write_receipt_blob(
     let digest = *blake3::hash(&bytes).as_bytes();
     let dir = receipt_cas_dir(state_dir);
     ensure_safe_cas_dir(&dir)?;
-    let dst = dir.join(format!("{}.json", hex_lower_32(&digest)));
+    let file_name = format!("{}.json", hex_lower_32(&digest));
+    let dst = dir.join(&file_name);
     if fs::symlink_metadata(&dst).is_ok() {
         return Ok(digest);
     }
-    let tmp = dir.join(format!(".tmp-{}.json", Uuid::now_v7()));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| DaemonError::Io(format!("create temp receipt blob failed: {e}")))?;
-    file.write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            DaemonError::Io(format!("write temp receipt blob failed: {e}"))
-        })?;
-    drop(file);
-    fs::rename(&tmp, &dst).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        DaemonError::Io(format!("rename receipt blob failed: {e}"))
-    })?;
+    use srx_sys::OsFs;
+    let confined = srx_sys::ConfinedDir::open(&dir)
+        .map_err(|e| DaemonError::Io(format!("open CAS dir failed: {e}")))?;
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, &file_name, &bytes)
+        .map_err(|e| DaemonError::Io(format!("write receipt blob failed: {e}")))?;
     Ok(digest)
 }
 
@@ -249,32 +228,17 @@ fn write_cas_json_bytes(
     let digest = *blake3::hash(bytes).as_bytes();
     let dir = receipt_cas_dir(state_dir);
     ensure_safe_cas_dir(&dir)?;
-    let dst = dir.join(format!("{}.json", hex_lower_32(&digest)));
+    let file_name = format!("{}.json", hex_lower_32(&digest));
+    let dst = dir.join(&file_name);
     if fs::symlink_metadata(&dst).is_ok() {
         return Ok(digest);
     }
-    let tmp = dir.join(format!(".tmp-{}.json", Uuid::now_v7()));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| DaemonError::Io(format!("create temp {label} failed: {e}")))?;
-    file.write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            DaemonError::Io(format!("write temp {label} failed: {e}"))
-        })?;
-    drop(file);
-    fs::rename(&tmp, &dst).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        DaemonError::Io(format!("rename {label} failed: {e}"))
-    })?;
+    use srx_sys::OsFs;
+    let confined = srx_sys::ConfinedDir::open(&dir)
+        .map_err(|e| DaemonError::Io(format!("open CAS dir failed: {e}")))?;
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, &file_name, bytes)
+        .map_err(|e| DaemonError::Io(format!("write {label} failed: {e}")))?;
     Ok(digest)
 }
 
@@ -300,7 +264,13 @@ fn read_cas_json_bytes(
         )));
     }
     let bytes =
-        fs::read(&path).map_err(|e| DaemonError::Io(format!("read {label} failed: {e}")))?;
+        srx_sys::read_regular_file_capped(&path, max_bytes as u64, label).map_err(|e| match e {
+            srx_sys::SysError::PathTraversal(msg) => {
+                DaemonError::Policy(format!("{label} path rejected: {msg}"))
+            }
+            srx_sys::SysError::Io(msg) if msg.contains("exceeds") => DaemonError::BadRequest(msg),
+            other => DaemonError::Io(format!("read {label} failed: {other}")),
+        })?;
     let actual = *blake3::hash(&bytes).as_bytes();
     if actual != *digest {
         return Err(DaemonError::Policy(format!(
@@ -1210,7 +1180,7 @@ impl DaemonRuntime {
             if total_bytes <= max_bytes {
                 break;
             }
-            if fs::remove_file(&path).is_ok() {
+            if srx_sys::remove_regular_file_nofollow(&path, "review CAS blob").is_ok() {
                 total_bytes = total_bytes.saturating_sub(size);
                 bytes_evicted = bytes_evicted.saturating_add(size);
                 files_evicted += 1;

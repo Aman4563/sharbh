@@ -845,7 +845,8 @@ fn save_persisted_settings(
             ));
         }
     } else {
-        fs::create_dir_all(state_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let _ = srx_sys::ensure_clean_dir(state_dir, "antigravity state dir")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
     }
     let path = settings_file_path(state_dir);
     if let Ok(meta) = fs::symlink_metadata(&path)

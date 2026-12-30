@@ -70,7 +70,7 @@ impl CowClone for NativeCowClone {
                         "clone destination lies inside source: {dst}"
                     )));
                 }
-                fs::create_dir_all(dst_path)
+                let _ = crate::fs::ensure_clean_dir(dst_path, "clone dst")
                     .map_err(|e| SysError::Io(format!("create dst `{dst}` failed: {e}")))?;
             }
             Err(e) => {
@@ -176,7 +176,7 @@ fn copy_recursive(
                     dst_sub.display()
                 )));
             }
-            fs::create_dir_all(&dst_sub)
+            let _ = crate::fs::ensure_clean_dir(&dst_sub, "clone dst subdir")
                 .map_err(|e| SysError::Io(format!("mkdir {}: {e}", dst_sub.display())))?;
             copy_recursive(
                 src_root,

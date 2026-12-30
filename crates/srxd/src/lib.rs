@@ -8626,7 +8626,10 @@ impl DaemonRuntime {
         if let Ok(meta) = std::fs::symlink_metadata(&cfg_path)
             && meta.file_type().is_file()
             && meta.len() <= 64 * 1024
-            && let Ok(raw) = std::fs::read_to_string(&cfg_path)
+            && let Some(raw) =
+                srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "logseq.toml")
+                    .ok()
+                    .and_then(|b| String::from_utf8(b).ok())
         {
             let mut in_outliner = false;
             for line in raw.lines() {

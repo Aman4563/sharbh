@@ -161,18 +161,14 @@ impl FileApprovalGate {
                 }
             }
             Err(err) if err.kind() == ErrorKind::NotFound => {
-                std::fs::create_dir_all(&self.dir)
+                let _ = srx_sys::ensure_private_dir(&self.dir, "approval dir")
                     .map_err(|e| format!("create approval dir {}: {e}", self.dir.display()))?;
             }
             Err(err) => {
                 return Err(format!("stat approval dir {}: {err}", self.dir.display()));
             }
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
-        }
+        let _ = srx_sys::ensure_private_dir(&self.dir, "approval dir");
         Ok(())
     }
 
@@ -198,37 +194,18 @@ impl ApprovalGate for FileApprovalGate {
         req: &ApprovalGateRequest,
         cancel: &CancelToken,
     ) -> Result<ApprovalGateDecision, String> {
-        use std::io::Write;
         self.ensure_dir()?;
-        let req_path = self.dir.join(format!("req-{}.json", req.request_seq));
-        let tmp_path = self.dir.join(format!("req-{}.json.tmp", req.request_seq));
+        let req_name = format!("req-{}.json", req.request_seq);
+        let req_path = self.dir.join(&req_name);
         let res_path = self.dir.join(format!("res-{}.json", req.request_seq));
         let payload = serde_json::to_vec(&Self::redacted_request(req))
             .map_err(|e| format!("serialize approval request: {e}"))?;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.create_new(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut tmp_file = opts
-            .open(&tmp_path)
-            .map_err(|e| format!("create approval tmp {}: {e}", tmp_path.display()))?;
-        #[cfg(unix)]
-        let _ = srx_sys::harden_regular_file_mode_0600(&tmp_path, "approval-req");
-        let write_res = tmp_file
-            .write_all(&payload)
-            .and_then(|()| tmp_file.sync_all());
-        drop(tmp_file);
-        if let Err(e) = write_res {
-            let _ = srx_sys::remove_regular_file_nofollow(&tmp_path, "approval-req-tmp");
-            return Err(format!("write approval tmp {}: {e}", tmp_path.display()));
-        }
-        std::fs::rename(&tmp_path, &req_path).map_err(|e| {
-            let _ = srx_sys::remove_regular_file_nofollow(&tmp_path, "approval-req-tmp");
-            format!("publish approval request {}: {e}", req_path.display())
-        })?;
+        use srx_sys::OsFs;
+        let confined = srx_sys::ConfinedDir::open(&self.dir)
+            .map_err(|e| format!("open approval dir {}: {e}", self.dir.display()))?;
+        srx_sys::NativeFs
+            .write_atomic_under(&confined, &req_name, &payload)
+            .map_err(|e| format!("publish approval request {}: {e}", req_path.display()))?;
 
         let deadline = std::time::Instant::now() + self.timeout;
         loop {

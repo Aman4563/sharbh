@@ -119,11 +119,11 @@ impl FileLock for AdvisoryFileLock {
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or_else(|| std::path::Path::new("."));
+            let parent = crate::fs::resolve_parent_dir(parent)?;
             if parent != std::path::Path::new(".") {
-                std::fs::create_dir_all(parent)
+                let _ = crate::fs::ensure_clean_dir(&parent, "lock dir")
                     .map_err(|e| SysError::Io(format!("create lock dir failed: {e}")))?;
             }
-            let parent = crate::fs::resolve_parent_dir(parent)?;
             let name = key.file_name().ok_or_else(|| {
                 SysError::PathTraversal(format!("missing lock file name: {path}"))
             })?;

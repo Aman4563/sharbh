@@ -185,18 +185,10 @@ impl PinStore {
         if !exists_as(&self.dir, true)? {
             return Ok(BTreeMap::new());
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+        if !exists_as(&path, false)? {
+            return Ok(BTreeMap::new());
         }
-        let file = match options.open(&path) {
-            Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-            Err(e) => return Err(unavailable(e)),
-        };
+        let file = srx_sys::open_regular_read_nofollow(&path).map_err(unavailable)?;
         let meta = file.metadata().map_err(unavailable)?;
         if !meta.file_type().is_file() {
             return Err(unavailable("path is not a regular file"));

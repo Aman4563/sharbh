@@ -1,7 +1,7 @@
 //! Zero-dependency OS daemon bootstrap primitives, stale-socket reap, and `0o600` rotating log.
 
 use crate::{AdvisoryFileLock, FileLock, SysError};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -377,30 +377,7 @@ impl RotatingPrivateLog {
             Some(f) => sanitize_log_line(&f(line)),
             None => sanitize_log_line(line),
         };
-        let mut opts = OpenOptions::new();
-        opts.create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(crate::UNIX_O_NOFOLLOW | crate::UNIX_O_NONBLOCK)
-                .mode(0o600);
-        }
-        let mut file = opts
-            .open(&self.path)
-            .map_err(|e| SysError::Io(format!("open log {}: {e}", self.path.display())))?;
-        let fmeta = file
-            .metadata()
-            .map_err(|e| SysError::Io(format!("fstat log {}: {e}", self.path.display())))?;
-        if !fmeta.file_type().is_file() {
-            return Err(SysError::Io(format!(
-                "refusing non-regular log path {}",
-                self.path.display()
-            )));
-        }
-        #[cfg(unix)]
-        {
-            let _ = rustix::fs::fchmod(&file, rustix::fs::Mode::from_bits_truncate(0o600));
-        }
+        let mut file = crate::fs::open_private_lock_file(&self.path, "daemon log")?;
         writeln!(file, "{cleaned}")
             .map_err(|e| SysError::Io(format!("write log {}: {e}", self.path.display())))?;
         Ok(())

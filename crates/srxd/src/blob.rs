@@ -1016,7 +1016,7 @@ impl ActiveSeeder {
         if let Some(mut stdout) = self.stdout.take() {
             while let Ok(Some(_)) = recv_worker_frame(&mut stdout, &mut self.rx_tracker) {}
         }
-        let _ = fs::remove_dir_all(&self.staging_dir);
+        let _ = srx_sys::remove_dir_all_nofollow(&self.staging_dir, "blob staging dir");
         clean
     }
 }
