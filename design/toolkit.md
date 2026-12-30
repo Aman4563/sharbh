@@ -387,6 +387,8 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `1c3a1ce10` | Added and wired zero-JS M3b Batch 12 HTML presenters with safe links and closed evidence hiding in `srx-web`. |
 | `Tantrh/sharbh` | `1c72b1b50` | Added and wired M3b Batch 12 companion snapshots in `srx-mobile`, completing 78/78 full four-surface parity. |
 | `Tantrh/sharbh` | `f0227aa2c` | Bounded `srx-kit` UI text scans, blocked control-split secret leaks, and added M30 hostile-input tests (`b047ba1e`/`b1476aaa`). |
+| `Tantrh/sharbh` | `c5cd99e93` | Hardened `srx-mobile` Batch 12 snapshots against ANSI, BiDi, unsafe links, and unbounded items. |
+| `Tantrh/sharbh` | `85e29d65e` | Added M31 hostile-input fuzz-smoke tests for eleven remaining composites in `srx-kit` (`18c7a8d1`). |
 
 ---
 
