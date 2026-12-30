@@ -86,6 +86,15 @@ pub struct AgentToolPolicyInput {
 
 use srx_proto::is_invisible_or_control as is_unsafe_gate_char;
 
+fn is_valid_gate_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.contains([':', '/', '\\'])
+        && !value
+            .chars()
+            .any(|c| c.is_whitespace() || is_unsafe_gate_char(c))
+}
+
 fn forbid_decision(rule_id: &str, reason: &str) -> PolicyDecision {
     PolicyDecision {
         verdict: PolicyVerdict::Forbid {
@@ -116,33 +125,24 @@ impl<'a> AgentPolicyGate<'a> {
         input: &AgentToolPolicyInput,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
-        if input.principal_id.trim().is_empty()
-            || input.principal_id.len() > 128
-            || input.principal_id.chars().any(is_unsafe_gate_char)
-        {
+        if !is_valid_gate_identifier(&input.principal_id) {
             return Ok(forbid_decision(
                 "ptc-invalid-input",
-                "principal_id must be 1..=128 safe characters",
+                "principal_id must be 1..=128 safe characters without whitespace, ':', '/', or '\\'",
             ));
         }
-        if input.tool_name.trim().is_empty()
-            || input.tool_name.len() > 128
-            || input.tool_name.chars().any(is_unsafe_gate_char)
-        {
+        if !is_valid_gate_identifier(&input.tool_name) {
             return Ok(forbid_decision(
                 "ptc-invalid-input",
-                "tool_name must be 1..=128 safe characters",
+                "tool_name must be 1..=128 safe characters without whitespace, ':', '/', or '\\'",
             ));
         }
         if let Some(srv) = input.server_id.as_deref()
-            && (srv.trim().is_empty()
-                || srv.len() > 128
-                || srv.contains([':', '/', '\\'])
-                || srv.chars().any(is_unsafe_gate_char))
+            && !is_valid_gate_identifier(srv)
         {
             return Ok(forbid_decision(
                 "ptc-invalid-input",
-                "server_id must be 1..=128 safe characters without ':', '/', or '\\'",
+                "server_id must be 1..=128 safe characters without whitespace, ':', '/', or '\\'",
             ));
         }
         if input.resource_path.len() > 4_096 || input.resource_path.chars().any(is_unsafe_gate_char)
@@ -696,7 +696,40 @@ mod tests {
         let mut bidi_path = base_input("read_file");
         bidi_path.resource_path = "src/a\u{202E}b.rs".to_owned();
         let mut bad_inputs = vec![empty_tool, empty_srv, spoof_srv, bidi_path];
-        for ch in ['\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+        for ws_tool in [" read_file", "read_file ", "read file"] {
+            bad_inputs.push(base_input(ws_tool));
+        }
+        for ws_pr in [" srx-agent", "srx agent"] {
+            let mut pr = base_input("read_file");
+            pr.principal_id = ws_pr.to_owned();
+            bad_inputs.push(pr);
+        }
+        for ws_srv in [" github", "git hub"] {
+            let mut sr = base_input("list_issues");
+            sr.server_id = Some(ws_srv.to_owned());
+            bad_inputs.push(sr);
+        }
+        for delim_tool in ["srv:read_file", "dir/read_file", "dir\\read_file"] {
+            bad_inputs.push(base_input(delim_tool));
+        }
+        for delim_pr in ["agent:spoof", "org/agent", "org\\agent"] {
+            let mut pr = base_input("read_file");
+            pr.principal_id = delim_pr.to_owned();
+            bad_inputs.push(pr);
+        }
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{115F}',
+            '\u{17B4}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{2060}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
             let mut p = base_input("read_file");
             p.resource_path = format!("src/a{ch}b.rs");
             bad_inputs.push(p);

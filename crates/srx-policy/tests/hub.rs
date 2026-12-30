@@ -1346,3 +1346,102 @@ fn hub_rejects_non_positive_clocks_and_padded_revoked_key_ids() {
         Err(HubTrustError::InvalidEncoding { .. })
     ));
 }
+
+#[test]
+fn mirror_url_rejects_ssrf_and_encoded_traversal_and_validates_wasi_mirrors() {
+    use srx_policy::hub::validate_wasi_capability_proof;
+    use srx_proto::WasiCapabilityProof;
+
+    for bad_url in [
+        "https://127.0.0.1/model.gguf",
+        "https://[::1]/model.gguf",
+        "https://localhost/model.gguf",
+        "https://sub.localhost/model.gguf",
+        "https://10.0.0.1/model.gguf",
+        "https://172.16.0.5/model.gguf",
+        "https://192.168.1.10/model.gguf",
+        "https://[fc00::1]/model.gguf",
+        "https://[fd12::1]/model.gguf",
+        "https://169.254.169.254/latest/meta-data/model.gguf",
+        "https://[fe80::1]/model.gguf",
+        "https://metadata.google.internal/model.gguf",
+        "https://metadata.goog/model.gguf",
+        "https://100.64.0.1/model.gguf",
+        "https://[::ffff:127.0.0.1]/model.gguf",
+        "https://[::127.0.0.1]/model.gguf",
+        "https://0x7f000001/model.gguf",
+        "https://2130706433/model.gguf",
+        "https://0177.0.0.1/model.gguf",
+        "https://127.1/model.gguf",
+        "https://cdn.example.com/./model.gguf",
+        "https://cdn.example.com/a/%2e%2e/model.gguf",
+        "https://cdn.example.com/a/%2f/model.gguf",
+        "https://cdn.example.com/a/%5c/model.gguf",
+        "https://cdn.example.com/a%00.gguf",
+    ] {
+        let req = UserPinnedWeightRequest {
+            mirror_url: bad_url.to_owned(),
+            commit_oid: "b".repeat(40),
+            expected_sha256: "c".repeat(64),
+            expected_bytes: 1024,
+            license_spdx: "Apache-2.0".to_owned(),
+        };
+        assert!(
+            matches!(
+                authorize_user_pinned_weight(HubArtifactClass::ModelWeight, &req, false),
+                Err(HubTrustError::InvalidMirrorUrl { .. })
+            ),
+            "expected InvalidMirrorUrl for {bad_url}"
+        );
+    }
+
+    let make_wasi = |mirrors: Vec<_>| HubManifest {
+        schema_version: HUB_SNAPSHOT_SCHEMA_VERSION,
+        id: "plugins-wasi/ssrf-check".to_owned(),
+        class: HubArtifactClass::WasiPlugin,
+        version: "0.4.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: sha256_hex_lower(b"wasi-module"),
+        byte_size: 4096,
+        chunk_size: 0,
+        chunk_sha256s: vec![],
+        mirrors,
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(WasiCapabilityProof {
+            wit_world: "sharbh:core/tool-host@1.0.0".to_owned(),
+            declared_capabilities: vec!["blob_read".to_owned()],
+            cedar_policy_sha256: sha256_hex_lower(b"forbid(principal, action, resource);"),
+            max_fuel_budget: 250_000,
+            max_linear_memory_bytes: 32 * 1024 * 1024,
+            max_wall_timeout_ms: 10_000,
+            max_table_elements: 1_024,
+        }),
+    };
+
+    assert!(matches!(
+        validate_wasi_capability_proof(&make_wasi(vec![])),
+        Err(HubTrustError::InvalidWasiCapabilityProof { .. })
+    ));
+    let too_many_mirrors = (0..17)
+        .map(|i| mirror_locator(&format!("https://cdn.example.com/m-{i}.wasm"), None, "cdn"))
+        .collect();
+    assert!(matches!(
+        validate_wasi_capability_proof(&make_wasi(too_many_mirrors)),
+        Err(HubTrustError::InvalidWasiCapabilityProof { .. })
+    ));
+    for bad_wasi_url in [
+        "http://cdn.example.com/a.wasm",
+        "https://127.0.0.1/a.wasm",
+        "https://cdn.example.com/%2e%2e/a.wasm",
+    ] {
+        let m = make_wasi(vec![mirror_locator(bad_wasi_url, None, "cdn")]);
+        assert!(
+            matches!(
+                validate_wasi_capability_proof(&m),
+                Err(HubTrustError::InvalidMirrorUrl { .. })
+            ),
+            "expected InvalidMirrorUrl for {bad_wasi_url}"
+        );
+    }
+}

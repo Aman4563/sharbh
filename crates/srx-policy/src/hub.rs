@@ -862,6 +862,54 @@ fn validate_hostname_labels(url: &str, host: &str) -> Result<(), HubTrustError> 
     Ok(())
 }
 
+fn is_forbidden_ipv6_mirror(v6: std::net::Ipv6Addr) -> bool {
+    if crate::relay::is_forbidden_relay_ip(std::net::IpAddr::V6(v6)) {
+        return true;
+    }
+    let s = v6.segments();
+    // Reject deprecated IPv4-compatible IPv6 addresses (`::a.b.c.d`, `::`, `::1`).
+    if s[0..6] == [0, 0, 0, 0, 0, 0] {
+        return true;
+    }
+    // Reject NAT64 well-known prefix (`64:ff9b::/96`) wrapping a forbidden IPv4 address.
+    if s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+        let embedded =
+            std::net::Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
+        return crate::relay::is_forbidden_relay_ip(std::net::IpAddr::V4(embedded));
+    }
+    false
+}
+
+fn is_numeric_or_hex_ip_alias(host: &str) -> bool {
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && (label.bytes().all(|b| b.is_ascii_digit())
+                || label
+                    .strip_prefix("0x")
+                    .or_else(|| label.strip_prefix("0X"))
+                    .is_some_and(|hex| {
+                        !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                    }))
+    })
+}
+
+fn is_forbidden_mirror_hostname(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    if let Ok(v4) = lower.parse::<std::net::Ipv4Addr>() {
+        return crate::relay::is_forbidden_relay_ip(std::net::IpAddr::V4(v4));
+    }
+    if is_numeric_or_hex_ip_alias(&lower) {
+        return true;
+    }
+    lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower == "localhost.localdomain"
+        || lower == "metadata.google.internal"
+        || lower == "metadata.goog"
+        || lower.ends_with(".internal")
+        || lower.ends_with(".local")
+}
+
 fn validate_https_mirror_url(url: &str) -> Result<String, HubTrustError> {
     if url.is_empty()
         || url.len() > MAX_MIRROR_URL_BYTES
@@ -897,10 +945,18 @@ fn validate_https_mirror_url(url: &str) -> Result<String, HubTrustError> {
                 detail: "unclosed IPv6 bracket".to_owned(),
             });
         };
-        if inner.parse::<std::net::Ipv6Addr>().is_err() {
+        let v6 =
+            inner
+                .parse::<std::net::Ipv6Addr>()
+                .map_err(|_| HubTrustError::InvalidMirrorUrl {
+                    url: url.to_owned(),
+                    detail: "invalid IPv6 literal".to_owned(),
+                })?;
+        if is_forbidden_ipv6_mirror(v6) {
             return Err(HubTrustError::InvalidMirrorUrl {
                 url: url.to_owned(),
-                detail: "invalid IPv6 literal".to_owned(),
+                detail: "private, loopback, link-local, or non-public IPv6 mirror host rejected"
+                    .to_owned(),
             });
         }
         if !tail.is_empty() {
@@ -928,19 +984,27 @@ fn validate_https_mirror_url(url: &str) -> Result<String, HubTrustError> {
             None => authority,
         };
         validate_hostname_labels(url, h)?;
+        if is_forbidden_mirror_hostname(h) {
+            return Err(HubTrustError::InvalidMirrorUrl {
+                url: url.to_owned(),
+                detail: "private, loopback, link-local, or metadata mirror host rejected"
+                    .to_owned(),
+            });
+        }
         h
     };
+    let path_only = path_part.split(['?', '#']).next().unwrap_or("");
+    let lower_path = path_part.to_ascii_lowercase();
     if path_part.contains('\\')
-        || path_part
-            .split(['?', '#'])
-            .next()
-            .unwrap_or("")
-            .split('/')
-            .any(|s| s == "..")
+        || path_only.split('/').any(|s| s == "." || s == "..")
+        || lower_path.contains("%2e")
+        || lower_path.contains("%2f")
+        || lower_path.contains("%5c")
+        || lower_path.contains("%00")
     {
         return Err(HubTrustError::InvalidMirrorUrl {
             url: url.to_owned(),
-            detail: "path traversal rejected".to_owned(),
+            detail: "path traversal or encoded separator rejected".to_owned(),
         });
     }
     Ok(host.to_ascii_lowercase())
@@ -1311,7 +1375,14 @@ pub fn validate_wasi_capability_proof(manifest: &HubManifest) -> Result<(), HubT
             detail: "max_table_elements out of bounds".to_owned(),
         });
     }
+    if manifest.mirrors.is_empty() || manifest.mirrors.len() > MAX_MANIFEST_MIRRORS {
+        return Err(HubTrustError::InvalidWasiCapabilityProof {
+            id: manifest.id.clone(),
+            detail: format!("WASI plugin manifest must declare 1..={MAX_MANIFEST_MIRRORS} mirrors"),
+        });
+    }
     for mirror in &manifest.mirrors {
+        let _ = validate_https_mirror_url(&mirror.url)?;
         let path_only = mirror
             .url
             .strip_prefix("https://")
