@@ -98,6 +98,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [zed.md](./zed.md) | Zed Editor and Zed Delta parity (Implemented Waves 1–10, `FF-155`–`FF-166`, `FF-204`–`FF-207`, `0x00B8`–`0x00BF`), six security fixes, bounded PDF action scans, and Multiplayer Threads (`srx-collab-worker`, `0x00D0`–`0x00D4`, `COLLAB_LIVE_V1`); defers shell authority to [workbench.md](./workbench.md) Wave 3. |
 | [antigravity.md](./antigravity.md) | Superseded reconciled pointer to [workbench.md](./workbench.md) Wave 3 (records design review remediations for `DesktopShell` reuse, `DaemonWorker` lanes, approval TOCTOU binding, off-thread media bounds, and `v0.2.0` `srx-webview` role isolation). |
 | [shop.md](./shop.md) | Community merchandise design for `sharbh.shop` (off-`eTLD+1` `Interop` MoR isolation, staged `brand/shop/catalog.yaml`, Checkpoint `0C` gate, and `ADR-0020` compliance). |
+| [switchblade.md](./switchblade.md) | (Draft) Focused `v0.1.0` design for fail-closed deep-link ingress (`DeepLinkGuard`, `Cedar` `InvokeDeepLink`, `srx open-link --`), fast `srx palette` IPC summon (`CapFlags::SUMMON_DISPATCH_V1 = 1 << 50`, `0x00F4..=0x00F6`), and staged follow-up splits from Switchblade review. |
 
 ## Related Directories
 
