@@ -5397,3 +5397,115 @@ async fn wave6i_route_stream_cancelled_mid_stream_settles_partial_spend_honestly
     assert_eq!(snap_pre.settled_micro_usd, 0);
     assert_eq!(snap_pre.reserved_micro_usd, 0);
 }
+
+#[tokio::test]
+async fn v_llm_03_billing_402_quarantines_without_429_retry_loop() {
+    let refresher = Arc::new(CountingRefresher {
+        calls: AtomicU64::new(0),
+    });
+    let pool = StickyCredentialPool::new(refresher.clone());
+    let bill = AccountHandle("billing-cap".to_owned());
+    pool.add_account("openai", bill.clone(), 1).await;
+
+    let state = pool.report_status(&bill, 402, Some(60)).await;
+    assert_eq!(state, QuarantineState::Quarantined { reason_code: 402 });
+    assert_eq!(refresher.calls.load(Ordering::SeqCst), 0);
+
+    let err = pool
+        .select(
+            "openai",
+            RotationStrategy::StickyCache,
+            BlobDigest(ContentDigest([3u8; 32])),
+        )
+        .await;
+    assert!(matches!(err, Err(LlmError::PoolExhausted { .. })));
+
+    pool.reset_account(&bill).await;
+    let recovered = pool
+        .select(
+            "openai",
+            RotationStrategy::StickyCache,
+            BlobDigest(ContentDigest([3u8; 32])),
+        )
+        .await;
+    assert!(recovered.is_ok());
+}
+
+#[test]
+fn v_llm_06_zero_openssl_zero_from_env_and_zero_plaintext_keys() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cargo_toml = std::fs::read_to_string(manifest_dir.join("Cargo.toml"))
+        .unwrap_or_else(|e| panic!("read Cargo.toml: {e}"));
+    assert!(!cargo_toml.contains("openssl-sys"));
+    assert!(!cargo_toml.contains("native-tls"));
+
+    fn scan_dir(dir: &std::path::Path) {
+        let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read_dir: {e}"));
+        for entry in entries {
+            let entry = entry.unwrap_or_else(|e| panic!("entry: {e}"));
+            let path = entry.path();
+            let meta = std::fs::symlink_metadata(&path).unwrap_or_else(|e| panic!("stat: {e}"));
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                scan_dir(&path);
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read rs: {e}"));
+            for (idx, line) in text.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or("");
+                assert!(
+                    !code.contains(".from_env("),
+                    "forbidden .from_env( in {}:{}",
+                    path.display(),
+                    idx + 1
+                );
+                for key_env in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"] {
+                    if code.contains("env::var") {
+                        assert!(
+                            !code.contains(key_env),
+                            "ambient API key env read in {}:{}",
+                            path.display(),
+                            idx + 1
+                        );
+                    }
+                }
+            }
+        }
+    }
+    scan_dir(&manifest_dir.join("src"));
+
+    let handle = AccountHandle("sk-proj-canary-06".to_owned());
+    let dbg = format!("{handle:?}");
+    assert_eq!(dbg, "AccountHandle([REDACTED])");
+    assert!(!dbg.contains("sk-proj-canary-06"));
+}
+
+#[test]
+fn v_llm_08_airgap_blocks_remote_and_falls_back_to_local() {
+    let gate = AirgapLlmGate::new(EgressTier::AirgapLocal);
+    assert!(matches!(
+        gate.check_remote_allowed(
+            ModelIntent::Standard,
+            None,
+            srx_proto::MeshPrivateScope::LocalOnly,
+        ),
+        Err(LlmError::AirgapBlocked)
+    ));
+    assert_eq!(
+        gate.route_intent(ModelIntent::Deep),
+        ModelIntent::LocalPrivate
+    );
+    assert!(
+        gate.check_remote_allowed(
+            ModelIntent::Standard,
+            Some(RuntimeClass::SupervisedAirgap),
+            srx_proto::MeshPrivateScope::LocalOnly,
+        )
+        .is_ok()
+    );
+}

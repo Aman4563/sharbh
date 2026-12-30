@@ -670,3 +670,24 @@ fn tar_extract_rejects_duplicates_nondeterminism_and_decompression_bombs() {
     let _ = fs::remove_dir_all(&dst);
     let _ = fs::remove_dir_all(&stream_dst);
 }
+
+#[test]
+fn krn_ff_05_loopback_port_scan_and_tar_traversal_blocked() {
+    let ports = LoopbackPortScanner
+        .list_loopback_ports()
+        .unwrap_or_else(|e| panic!("list_loopback_ports: {e}"));
+    let mut sorted = ports.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(ports, sorted);
+
+    let parent = temp_dir("ff05-parent");
+    let dst = parent.join("extract");
+    fs::create_dir_all(&dst).unwrap_or_else(|e| panic!("mkdir dst: {e}"));
+    let tar = raw_tar_entry("../escape.txt", b'0', b"blocked");
+    let err = DeterministicTarArchive::extract_safe_bytes(&tar, &dst);
+    assert!(matches!(err, Err(SysError::PathTraversal(_))));
+    assert!(!parent.join("escape.txt").exists());
+
+    let _ = fs::remove_dir_all(&parent);
+}

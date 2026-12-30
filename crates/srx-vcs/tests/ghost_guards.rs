@@ -141,3 +141,65 @@ fn rollback_preserves_3mib_untracked_file_and_reports_restored_files() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn krn_ff_03_revert_to_checkpoint_rejects_stale_expected_tree_oid() {
+    let base = temp_dir("ff03");
+    let repo = base.join("repo");
+    let state = base.join("state");
+    assert!(fs::create_dir_all(&repo).is_ok());
+    init_repo(&repo);
+
+    let runner = HardenedGitRunner::new();
+    let mgr = GhostOdbManager::new(GhostOdbConfig::for_state_dir(&state, &repo), runner);
+    let change = ChangeId([0x03u8; 16]);
+    let ghost = mgr
+        .write_ghost_commit(
+            &repo,
+            RepoHashAlgo::Sha1,
+            RefBackend::Files,
+            &change,
+            "cp-ff03",
+        )
+        .unwrap_or_else(|e| panic!("write_ghost_commit: {e}"));
+    let cp1_tree = mgr
+        .snapshot_worktree_tree_oid(&repo, RepoHashAlgo::Sha1, RefBackend::Files)
+        .unwrap_or_else(|e| panic!("snapshot cp1: {e}"));
+    assert_eq!(cp1_tree, ghost.tree_oid);
+
+    // User modifies tracked file after checkpoint; stale expected_tree_oid must fail closed.
+    assert!(fs::write(repo.join("tracked.txt"), "user-edit\n").is_ok());
+    let stale_err = mgr.rollback_to_ghost(
+        &repo,
+        RepoHashAlgo::Sha1,
+        RefBackend::Files,
+        &ghost,
+        &cp1_tree,
+    );
+    assert!(matches!(stale_err, Err(VcsError::RefCasConflict { .. })));
+    assert_eq!(
+        fs::read_to_string(repo.join("tracked.txt")).unwrap_or_default(),
+        "user-edit\n"
+    );
+
+    // Supplying current tree OID succeeds and restores cp-ff03 state.
+    let current_tree = mgr
+        .snapshot_worktree_tree_oid(&repo, RepoHashAlgo::Sha1, RefBackend::Files)
+        .unwrap_or_else(|e| panic!("snapshot current: {e}"));
+    let report = mgr
+        .rollback_to_ghost(
+            &repo,
+            RepoHashAlgo::Sha1,
+            RefBackend::Files,
+            &ghost,
+            &current_tree,
+        )
+        .unwrap_or_else(|e| panic!("rollback current: {e}"));
+    assert_eq!(report.restored_tree_oid, ghost.tree_oid);
+    assert_eq!(
+        fs::read_to_string(repo.join("tracked.txt")).unwrap_or_default(),
+        "v1\n"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}

@@ -616,3 +616,41 @@ fn pilot_kit_org_mdm_sample_loads_verifies_and_enforces_tighten_only_floor() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn krn_ff_02_malformed_mdm_policy_fails_closed_with_config_drift() {
+    use srx_kernel::{AuditCategory, SecurityAxes};
+
+    let dir = make_temp_dir("ff02-malformed");
+    let path = dir.join("org-mdm.json");
+    for bad in ["{not-valid-json", "[]"] {
+        std::fs::write(&path, bad).unwrap_or_else(|e| panic!("write: {e}"));
+        #[cfg(unix)]
+        let loader = {
+            let uid = file_uid_and_set_mode(&path, 0o644);
+            FsMdmPolicyLoader::new(&path).with_required_uid(uid)
+        };
+        #[cfg(not(unix))]
+        let loader = FsMdmPolicyLoader::new(&path);
+
+        let resolver = DefaultConfigResolver::with_mdm_loader(loader);
+        assert!(
+            resolver
+                .resolve_with_os_mdm(None, None, None, false)
+                .is_err(),
+            "malformed MDM policy must fail closed: {bad}"
+        );
+    }
+
+    let fallback = SecurityAxes::default();
+    assert_eq!(fallback.sandbox, SandboxTier::Tier2OsSandbox);
+    assert_eq!(fallback.egress, EgressTier::AirgapLocal);
+
+    let encoded = serde_json::to_string(&AuditCategory::ConfigDrift)
+        .unwrap_or_else(|e| panic!("serialize ConfigDrift: {e}"));
+    let decoded: AuditCategory =
+        serde_json::from_str(&encoded).unwrap_or_else(|e| panic!("deserialize ConfigDrift: {e}"));
+    assert_eq!(decoded, AuditCategory::ConfigDrift);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

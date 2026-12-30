@@ -471,3 +471,76 @@ fn mcp_hardening_readonly_sql_and_remote_header_bounds() {
         Err(McpError::FrameInvalid { .. })
     ));
 }
+
+#[test]
+fn v_agt_08_unpinned_npx_launcher_blocked_before_spawn() {
+    let spec = McpServerSpec {
+        server_id: "unpinned-npx".to_owned(),
+        binary_path: "npx".to_owned(),
+        expected_sha256: None,
+        args: vec!["-y".to_owned(), "some-mcp-pkg".to_owned()],
+        env_allowlist: Vec::new(),
+    };
+    assert!(matches!(
+        validate_launcher(&spec),
+        Err(McpError::UnpinnedLauncher { .. })
+    ));
+}
+
+#[tokio::test]
+async fn v_agt_11_out_of_scope_mcp_server_blocked_and_single_hop_gate() {
+    let mut router = McpRouter::new(Box::new(PermitAllPolicy));
+    for (id, digest_byte) in [("alpha", 0x11u8), ("beta", 0x22u8)] {
+        router
+            .register_server(McpServerSpec {
+                server_id: id.to_owned(),
+                binary_path: format!("/opt/srx/bin/{id}"),
+                expected_sha256: Some(ContentDigest([digest_byte; 32])),
+                args: Vec::new(),
+                env_allowlist: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("register {id}: {e}"));
+    }
+
+    let schema = r#"{"type":"object","properties":{"q":{"type":"string"}}}"#;
+    let stub = router
+        .register_tool("alpha", "search", "Search.", schema, ActionRisk::ReadOnly)
+        .unwrap_or_else(|e| panic!("register alpha tool: {e}"));
+    router
+        .register_tool(
+            "beta",
+            "secret_tool",
+            "Secret.",
+            schema,
+            ActionRisk::ReadOnly,
+        )
+        .unwrap_or_else(|e| panic!("register beta tool: {e}"));
+
+    let s = scope(&["alpha"]);
+    let hits = router.mcp_search(&s, "", 10).unwrap_or_default();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].0, "alpha");
+    assert!(matches!(
+        router.list_prompts(&s, "beta"),
+        Err(McpError::ServerOutOfScope { .. })
+    ));
+    assert!(matches!(
+        router.read_resource(&s, "beta", "file:///secret"),
+        Err(McpError::ServerOutOfScope { .. })
+    ));
+    assert!(matches!(
+        router.authorize_tool_call(&s, "beta", "secret_tool", stub.schema_digest, false, 0),
+        Err(McpError::ServerOutOfScope { .. })
+    ));
+
+    let evals_before = router.policy_eval_count();
+    let permit = router
+        .authorize_tool_call(&s, "alpha", "search", stub.schema_digest, false, 0)
+        .unwrap_or_else(|e| panic!("authorize: {e}"));
+    assert_eq!(router.policy_eval_count(), evals_before + 1);
+    let _out = router
+        .call_tool(&EchoSecretTransport, &permit, r#"{"q":"ok"}"#)
+        .await
+        .unwrap_or_else(|e| panic!("call tool: {e}"));
+    assert_eq!(router.policy_eval_count(), evals_before + 1);
+}

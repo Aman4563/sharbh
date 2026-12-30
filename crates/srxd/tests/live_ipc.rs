@@ -4292,4 +4292,274 @@ done\n",
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    #[tokio::test]
+    async fn krn_ff_04_disconnect_reconnect_replays_session_events() {
+        use srx_proto::{SwarmEventSubscribeRequest, SwarmPushEvent, rpc_kind};
+
+        let state_dir = temp_dir("ff04-s");
+        let work_dir = temp_dir("ff04-w");
+        std::fs::create_dir_all(&work_dir).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+
+        let rt = Arc::new(
+            DaemonRuntime::open(DaemonConfig::zero_config(
+                state_dir.clone(),
+                work_dir.clone(),
+            ))
+            .unwrap_or_else(|e| panic!("open runtime: {e}")),
+        );
+        let client_sock = rt.client_sock.clone();
+        let admin_sock = rt.admin_sock.clone();
+        let shutdown = Arc::new(Notify::new());
+        let task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+        for _ in 0..40 {
+            if client_sock.exists() && admin_sock.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let runtime_pub = Arc::clone(&rt);
+        tokio::task::spawn_blocking(move || {
+            let run_id = [0x44u8; 16];
+            // Client 1 connects, subscribes, receives event 1, then disconnects mid-turn.
+            let mut client1 = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect client1: {e}"));
+            client1
+                .call_raw(
+                    rpc_kind::SWARM_EVENT_SUBSCRIBE,
+                    serde_json::to_vec(&SwarmEventSubscribeRequest {
+                        run_id: Some(run_id),
+                        max_events: 8,
+                    })
+                    .unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("client1 sub: {e}"));
+            runtime_pub.publish_swarm_event(SwarmPushEvent {
+                seq: 0,
+                run_id,
+                kind: "work_wave_started".to_owned(),
+                task_key: "t-ff04".to_owned(),
+                wave_index: 0,
+                generation: 1,
+                attempt: 1,
+                status: "running".to_owned(),
+                exit_code: None,
+                summary: "ev-1".to_owned(),
+                timestamp_ns: 100,
+            });
+            drop(client1);
+
+            // While disconnected, daemon stays active and emits events 2 and 3.
+            for (idx, kind, summary) in [
+                (2i64, "work_task_done", "ev-2"),
+                (3i64, "work_completed", "ev-3"),
+            ] {
+                runtime_pub.publish_swarm_event(SwarmPushEvent {
+                    seq: 0,
+                    run_id,
+                    kind: kind.to_owned(),
+                    task_key: "t-ff04".to_owned(),
+                    wave_index: 0,
+                    generation: 1,
+                    attempt: 1,
+                    status: "done".to_owned(),
+                    exit_code: Some(0),
+                    summary: summary.to_owned(),
+                    timestamp_ns: 100 + idx,
+                });
+            }
+
+            // Client 2 reconnects and replays all 3 events in monotonic seq order.
+            let mut client2 = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect client2: {e}"));
+            client2
+                .call_raw(
+                    rpc_kind::SWARM_EVENT_SUBSCRIBE,
+                    serde_json::to_vec(&SwarmEventSubscribeRequest {
+                        run_id: Some(run_id),
+                        max_events: 8,
+                    })
+                    .unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("client2 sub: {e}"));
+            client2
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .unwrap_or_else(|e| panic!("set timeout: {e}"));
+
+            let mut replayed = Vec::new();
+            while let Some((_hdr, env)) = client2
+                .try_recv_push()
+                .unwrap_or_else(|e| panic!("recv replay: {e}"))
+            {
+                assert_eq!(env.kind, rpc_kind::SWARM_EVENT_PUSH);
+                let ev: SwarmPushEvent =
+                    serde_json::from_slice(&env.body_bytes).unwrap_or_else(|e| panic!("ev: {e}"));
+                if ev.run_id == run_id {
+                    replayed.push(ev);
+                }
+                if replayed.len() >= 3 {
+                    break;
+                }
+            }
+            assert_eq!(replayed.len(), 3, "expected 3 replayed events");
+            assert!(replayed[0].seq < replayed[1].seq && replayed[1].seq < replayed[2].seq);
+            assert_eq!(replayed[0].summary, "ev-1");
+            assert_eq!(replayed[1].summary, "ev-2");
+            assert_eq!(replayed[2].summary, "ev-3");
+
+            let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
+            let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+        })
+        .await
+        .unwrap_or_else(|e| panic!("join: {e}"));
+
+        shutdown.notify_waiters();
+        let _ = task.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
+
+    #[tokio::test]
+    async fn krn_ff_11_ui_effects_batch_pressure_push_and_repo_surface_deny() {
+        use srx_kernel::{
+            ConfigResolver, DefaultConfigResolver, KernelError, ResourceLeaseBroker,
+            ResourcePriority, ResourceRequest, WORKER_ID_UI_EFFECTS,
+        };
+        use srx_proto::{PressureLevel, UiPressurePush, rpc_kind};
+        use srx_store::KernelStore;
+
+        // 1. Repo `[surface]` and `[ui]` keys fail closed with `ConfigWeakenDenied`.
+        let resolver = DefaultConfigResolver;
+        for payload in [
+            r#"{"surface":{"profile":"full"}}"#,
+            r#"{"ui":{"blur":true}}"#,
+        ] {
+            assert!(matches!(
+                resolver.resolve(None, None, Some(payload), None, true),
+                Err(KernelError::ConfigWeakenDenied(_))
+            ));
+        }
+
+        // 2. `UiEffects` local `Batch (1)` lease forces `single_gpu_cap = 0` alongside heavy LLM.
+        let store = KernelStore::open_in_memory().unwrap_or_else(|e| panic!("open store: {e}"));
+        store.set_host_budget_bytes(32 * 1024 * 1024 * 1024);
+        let llm_grant = store
+            .request_slot(
+                &ResourceRequest {
+                    holder_id: srx_kernel::WorkerId(uuid::Uuid::now_v7()),
+                    task_id: None,
+                    priority: ResourcePriority::Foreground,
+                    cpu_rss_bytes: 0,
+                    gpu_vram_bytes: 2 * 1024 * 1024 * 1024,
+                    codec_slots: 0,
+                    ttl_ns: 60_000_000_000,
+                    parent_grant_id: None,
+                    enqueued_ns: 100,
+                    pid: None,
+                    single_gpu_cap: true,
+                },
+                100,
+            )
+            .unwrap_or_else(|e| panic!("request llm: {e}"))
+            .unwrap_or_else(|| panic!("expected llm grant"));
+        let grant = store
+            .request_slot(
+                &ResourceRequest {
+                    holder_id: WORKER_ID_UI_EFFECTS,
+                    task_id: None,
+                    priority: ResourcePriority::Batch,
+                    cpu_rss_bytes: 32 * 1024 * 1024,
+                    gpu_vram_bytes: 1024 * 1024 * 1024,
+                    codec_slots: 0,
+                    ttl_ns: 60_000_000_000,
+                    parent_grant_id: None,
+                    enqueued_ns: 100,
+                    pid: None,
+                    single_gpu_cap: true,
+                },
+                100,
+            )
+            .unwrap_or_else(|e| panic!("request ui effects: {e}"))
+            .unwrap_or_else(|| panic!("expected ui effects grant alongside heavy llm"));
+        assert_eq!(llm_grant.effective_priority, ResourcePriority::Foreground);
+        assert_eq!(grant.holder_id, WORKER_ID_UI_EFFECTS);
+        assert_eq!(grant.effective_priority, ResourcePriority::Batch);
+
+        // 3. `client.sock` delivers live `CMD_UI_PRESSURE_PUSH` (`0x032A`) frames.
+        let state_dir = temp_dir("ff11-s");
+        let work_dir = temp_dir("ff11-w");
+        std::fs::create_dir_all(&work_dir).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+
+        let rt = Arc::new(
+            DaemonRuntime::open(DaemonConfig::zero_config(
+                state_dir.clone(),
+                work_dir.clone(),
+            ))
+            .unwrap_or_else(|e| panic!("open runtime: {e}")),
+        );
+        let client_sock = rt.client_sock.clone();
+        let admin_sock = rt.admin_sock.clone();
+        let shutdown = Arc::new(Notify::new());
+        let task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+        for _ in 0..40 {
+            if client_sock.exists() && admin_sock.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let runtime_pub = Arc::clone(&rt);
+        tokio::task::spawn_blocking(move || {
+            let mut sub_client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect sub: {e}"));
+            sub_client
+                .call_raw(rpc_kind::CMD_UI_PRESSURE_SUBSCRIBE, Vec::new())
+                .unwrap_or_else(|e| panic!("subscribe: {e}"));
+            sub_client
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .unwrap_or_else(|e| panic!("set timeout: {e}"));
+
+            runtime_pub.publish_ui_pressure(UiPressurePush {
+                seq: 0,
+                pressure: PressureLevel::Critical,
+                psi_some_avg10_bps: 900,
+                available_bytes: 512 * 1024 * 1024,
+                llm_active: true,
+                vram_budget_bytes: None,
+                vram_usage_bytes: None,
+            });
+
+            let mut received = None;
+            for _ in 0..10 {
+                if let Some((_hdr, env)) = sub_client
+                    .try_recv_push()
+                    .unwrap_or_else(|e| panic!("recv push: {e}"))
+                {
+                    assert_eq!(env.kind, rpc_kind::CMD_UI_PRESSURE_PUSH);
+                    let push: UiPressurePush = serde_json::from_slice(&env.body_bytes)
+                        .unwrap_or_else(|e| panic!("decode push: {e}"));
+                    received = Some(push);
+                    break;
+                }
+            }
+            let push = received.unwrap_or_else(|| panic!("expected CMD_UI_PRESSURE_PUSH"));
+            assert_eq!(push.pressure, PressureLevel::Critical);
+            assert_eq!(rpc_kind::CMD_UI_PRESSURE_PUSH, 0x032A);
+
+            let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
+            let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+        })
+        .await
+        .unwrap_or_else(|e| panic!("join: {e}"));
+
+        shutdown.notify_waiters();
+        let _ = task.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }

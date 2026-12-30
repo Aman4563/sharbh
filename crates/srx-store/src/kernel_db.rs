@@ -3217,6 +3217,81 @@ impl KernelStore {
         Ok(out)
     }
 
+    /// Evicts oldest unpinned 64-hex `BLAKE3` files under `cas_dir` until total bytes fit `max_bytes` (`KRN-FF-07`).
+    ///
+    /// Fails closed if `cas_dir` exists as a symlink or non-directory, and removes files via
+    /// [`srx_sys::remove_regular_file_nofollow`]. Returns evicted digests in eviction order.
+    pub fn evict_unpinned_blake3_artifacts(
+        &self,
+        cas_dir: &Path,
+        max_bytes: u64,
+    ) -> Result<Vec<ContentDigest>, KernelError> {
+        let dir_meta = match std::fs::symlink_metadata(cas_dir) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => {
+                return Err(KernelError::Storage(format!(
+                    "stat cas_dir `{}` failed: {e}",
+                    cas_dir.display()
+                )));
+            }
+        };
+        if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+            return Err(KernelError::Storage(format!(
+                "cas_dir `{}` must be a real non-symlink directory",
+                cas_dir.display()
+            )));
+        }
+
+        let pinned = self.list_active_cas_pin_digests()?;
+        let entries = std::fs::read_dir(cas_dir).map_err(|e| {
+            KernelError::Storage(format!("read cas_dir `{}` failed: {e}", cas_dir.display()))
+        })?;
+
+        let mut total_bytes: u64 = 0;
+        let mut unpinned: Vec<(std::time::SystemTime, String, u64, [u8; 32], PathBuf)> = Vec::new();
+        for entry in entries {
+            let entry = entry
+                .map_err(|e| KernelError::Storage(format!("read cas_dir entry failed: {e}")))?;
+            let name_os = entry.file_name();
+            let Some(name) = name_os.to_str() else {
+                continue;
+            };
+            if name.starts_with(".tmp-") {
+                continue;
+            }
+            let path = entry.path();
+            let meta = std::fs::symlink_metadata(&path).map_err(|e| {
+                KernelError::Storage(format!("stat cas entry `{name}` failed: {e}"))
+            })?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                continue;
+            }
+            let Some(digest) = parse_blake3_hex_digest(name) else {
+                continue;
+            };
+            let size = meta.len();
+            total_bytes = total_bytes.saturating_add(size);
+            if !pinned.contains(&digest) {
+                let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                unpinned.push((modified, name.to_owned(), size, digest, path));
+            }
+        }
+
+        unpinned.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let mut evicted = Vec::new();
+        for (_modified, _name, size, digest, path) in unpinned {
+            if total_bytes <= max_bytes {
+                break;
+            }
+            srx_sys::remove_regular_file_nofollow(&path, "cas artifact")
+                .map_err(|e| KernelError::Storage(format!("evict cas artifact failed: {e}")))?;
+            total_bytes = total_bytes.saturating_sub(size);
+            evicted.push(ContentDigest(digest));
+        }
+        Ok(evicted)
+    }
+
     /// Upserts one terminal outcome inside `rolling_clean_window`.
     pub fn record_rolling_clean_terminal(
         &self,
@@ -4328,6 +4403,26 @@ fn bytes_to_16(raw: &[u8]) -> Result<[u8; 16], KernelError> {
 fn bytes_to_32(raw: &[u8]) -> Result<[u8; 32], KernelError> {
     raw.try_into()
         .map_err(|_| KernelError::Storage("expected 32-byte blob".into()))
+}
+
+fn parse_blake3_hex_digest(name: &str) -> Option<[u8; 32]> {
+    let stem = name
+        .strip_suffix(".blob")
+        .or_else(|| name.strip_suffix(".json"))
+        .unwrap_or(name);
+    if stem.len() != 64
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (idx, chunk) in stem.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let s = std::str::from_utf8(chunk.as_slice()).ok()?;
+        out[idx] = u8::from_str_radix(s, 16).ok()?;
+    }
+    Some(out)
 }
 
 fn parse_node_kind(s: &str) -> Result<NodeKind, KernelError> {

@@ -1216,3 +1216,271 @@ fn list_active_resource_grants_excludes_released_rows() {
         Some(held.grant_id)
     );
 }
+
+#[test]
+fn krn_ff_01_workspace_env_refs_rejects_plaintext_canary() {
+    let kernel = KernelStore::open_in_memory().unwrap_or_else(|e| panic!("open: {e}"));
+    for (backend, value) in [
+        ("keychain", "sk-proj-canary"),
+        ("keychain", "ghp_1234567890abcdef1234567890abcdef1234"),
+        ("plaintext", "srx.openai"),
+    ] {
+        assert!(
+            kernel
+                .insert_workspace_env_ref([1u8; 16], "OPENAI_API_KEY", backend, value, 10)
+                .is_err(),
+            "expected rejection for backend={backend} value={value}"
+        );
+    }
+    assert!(
+        kernel
+            .insert_workspace_env_ref([1u8; 16], "OPENAI_API_KEY", "keychain", "srx.openai", 10)
+            .is_ok()
+    );
+}
+
+#[test]
+fn krn_ff_07_artifact_quota_evicts_oldest_unpinned_blake3_entries() {
+    let kernel = KernelStore::open_in_memory().unwrap_or_else(|e| panic!("open: {e}"));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("srx-store-ff07-{}-{nanos}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+    let hex_of = |d: ContentDigest| {
+        let mut s = String::with_capacity(64);
+        for b in d.0 {
+            s.push_str(&format!("{b:02x}"));
+        }
+        s
+    };
+
+    let d_pinned = ContentDigest([0x01; 32]);
+    let d_middle = ContentDigest([0x02; 32]);
+    let d_newest = ContentDigest([0x03; 32]);
+    let p_pinned = dir.join(hex_of(d_pinned));
+    let p_middle = dir.join(hex_of(d_middle));
+    let p_newest = dir.join(hex_of(d_newest));
+
+    std::fs::write(&p_pinned, vec![b'a'; 100]).unwrap_or_else(|e| panic!("write pinned: {e}"));
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    std::fs::write(&p_middle, vec![b'b'; 100]).unwrap_or_else(|e| panic!("write middle: {e}"));
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    std::fs::write(&p_newest, vec![b'c'; 100]).unwrap_or_else(|e| panic!("write newest: {e}"));
+
+    kernel
+        .pin_cas_owner(d_pinned, "test_pin", Uuid::now_v7(), 10)
+        .unwrap_or_else(|e| panic!("pin: {e}"));
+
+    let evicted = kernel
+        .evict_unpinned_blake3_artifacts(&dir, 200)
+        .unwrap_or_else(|e| panic!("evict: {e}"));
+    assert_eq!(evicted, vec![d_middle]);
+    assert!(p_pinned.exists(), "pinned oldest artifact must stay");
+    assert!(!p_middle.exists(), "oldest unpinned artifact must evict");
+    assert!(p_newest.exists(), "newest unpinned artifact must stay");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn krn_ff_08_holistic_checkpoint_revert_preserves_non_rewindable_and_reverts_campaign_links() {
+    let kernel = KernelStore::open_in_memory().unwrap_or_else(|e| panic!("open: {e}"));
+    let camp_a = CampaignId(Uuid::now_v7());
+    let camp_b = CampaignId(Uuid::now_v7());
+    let task_a = TaskId(Uuid::now_v7());
+    let task_b = TaskId(Uuid::now_v7());
+    let run_a = Uuid::now_v7();
+    let run_b = Uuid::now_v7();
+
+    for (task_id, camp, key) in [(task_a, camp_a, 0xA1), (task_b, camp_b, 0xB2)] {
+        let _ = kernel
+            .submit_task(
+                &TaskSubmission {
+                    idempotency_key: IdempotencyKey([key; 16]),
+                    request_sha256: Sha256Digest([key; 32]),
+                    ttl_ns: 60_000_000_000,
+                    node: make_node(task_id.0, camp.0, NodeState::Ready),
+                    edges: Vec::new(),
+                },
+                10,
+            )
+            .unwrap_or_else(|e| panic!("submit: {e}"));
+    }
+    kernel
+        .insert_session_and_run([0xA1; 16], run_a, camp_a, 10)
+        .unwrap_or_else(|e| panic!("run a: {e}"));
+    kernel
+        .insert_session_and_run([0xB2; 16], run_b, camp_b, 10)
+        .unwrap_or_else(|e| panic!("run b: {e}"));
+
+    let plan_a = PlanItemId([0xA7; 16]);
+    let plan_b = PlanItemId([0xB7; 16]);
+    for (plan_item_id, campaign_id, task_id, run_id) in [
+        (plan_a, camp_a, task_a, run_a),
+        (plan_b, camp_b, task_b, run_b),
+    ] {
+        kernel
+            .upsert_plan_exec_link(&PlanExecLinkRecord {
+                plan_item_id,
+                workspace_id: [1u8; 16],
+                campaign_id,
+                task_id,
+                run_id,
+                frontmatter_sha256: Sha256Digest([3u8; 32]),
+                content_blake3: ContentDigest([4u8; 32]),
+                link_state: "Active".into(),
+                linked_ns: 15,
+            })
+            .unwrap_or_else(|e| panic!("link: {e}"));
+    }
+
+    let _ = kernel
+        .insert_activity_event(None, [1u8; 32], 1, "info", "survives revert", 20)
+        .unwrap_or_else(|e| panic!("activity: {e}"));
+    kernel
+        .insert_workspace_env_ref([1u8; 16], "KEEP_REF", "keychain", "srx.keep", 20)
+        .unwrap_or_else(|e| panic!("env ref: {e}"));
+
+    let cp_id = CheckpointId(Uuid::now_v7());
+    let draft = HolisticCheckpoint {
+        checkpoint_id: cp_id,
+        parent_checkpoint_id: None,
+        campaign_id: camp_a,
+        change_id: ChangeId([1u8; 16]),
+        worktree_oid: Oid::from_slice(RepoHashAlgo::Sha256, &[0xAA; 32])
+            .unwrap_or_else(|| panic!("oid")),
+        session_log_offset: ByteOffset(0),
+        sqlite_snapshot_id: "snap-ff08".into(),
+        db_branch: None,
+        effect_class: EffectClass::Reversible,
+        phase: CheckpointPhase::Preparing,
+        created_ns: 20,
+        updated_ns: 20,
+    };
+    let _ = kernel
+        .begin_checkpoint(&draft, 20)
+        .unwrap_or_else(|e| panic!("begin: {e}"));
+    assert!(matches!(
+        kernel.revert_to_checkpoint(cp_id, "sarvex", 25),
+        Err(KernelError::CheckpointNotCommitted(_))
+    ));
+    let _ = kernel
+        .commit_checkpoint(cp_id, 30)
+        .unwrap_or_else(|e| panic!("commit: {e}"));
+    let reverted = kernel
+        .revert_to_checkpoint(cp_id, "sarvex", 40)
+        .unwrap_or_else(|e| panic!("revert: {e}"));
+    assert_eq!(reverted.phase, CheckpointPhase::Reverted);
+    assert_eq!(kernel.activity_event_count(), Ok(1));
+    assert_eq!(
+        kernel.plan_exec_link_state(plan_a, task_a),
+        Ok(Some("Reverted".into()))
+    );
+    assert_eq!(
+        kernel.plan_exec_link_state(plan_b, task_b),
+        Ok(Some("Active".into()))
+    );
+}
+
+#[test]
+fn krn_ff_10_refinery_readme_determinism_overlay_mismatch_and_stale_blake3() {
+    use srx_proto::{PlanKind, PlanOp, PlanPriority, PlanScalarField, PlanStatus};
+
+    let make_item = |b: u8, key: &str, title: &str, deps: Vec<String>| srx_proto::PlanItemSummary {
+        schema_version: 1,
+        id: PlanItemId([b; 16]),
+        key: key.to_owned(),
+        kind: PlanKind::Task,
+        title: title.to_owned(),
+        git_status: PlanStatus::Todo,
+        priority: PlanPriority::P1,
+        epic: Some("e-ff10".to_owned()),
+        depends_on: deps,
+        labels: Vec::new(),
+        frontmatter_sha256: Sha256Digest([b; 32]),
+        content_blake3: ContentDigest([b; 32]),
+    };
+
+    let branch_a = make_item(1, "t-alpha", "Alpha", Vec::new());
+    let branch_b = make_item(2, "t-beta", "Beta", vec!["t-alpha".to_owned()]);
+    let mut order_ab = vec![branch_a.clone(), branch_b.clone()];
+    let mut order_ba = vec![branch_b, branch_a];
+    order_ab.sort_by(|x, y| x.key.cmp(&y.key));
+    order_ba.sort_by(|x, y| x.key.cmp(&y.key));
+    let edges_ab = build_plan_edges(&order_ab);
+    let edges_ba = build_plan_edges(&order_ba);
+    let md_ab = sync_readme_guarded_blocks(None, &order_ab, &edges_ab)
+        .unwrap_or_else(|e| panic!("sync ab: {e}"));
+    let md_ba = sync_readme_guarded_blocks(None, &order_ba, &edges_ba)
+        .unwrap_or_else(|e| panic!("sync ba: {e}"));
+    assert_eq!(md_ab.as_bytes(), md_ba.as_bytes());
+
+    let kernel = KernelStore::open_in_memory().unwrap_or_else(|e| panic!("open: {e}"));
+    let camp = CampaignId(Uuid::now_v7());
+    let task_id = TaskId(Uuid::now_v7());
+    let run_id = Uuid::now_v7();
+    let _ = kernel
+        .submit_task(
+            &TaskSubmission {
+                idempotency_key: IdempotencyKey([0x10; 16]),
+                request_sha256: Sha256Digest([0x10; 32]),
+                ttl_ns: 60_000_000_000,
+                node: make_node(task_id.0, camp.0, NodeState::Ready),
+                edges: Vec::new(),
+            },
+            10,
+        )
+        .unwrap_or_else(|e| panic!("submit: {e}"));
+    kernel
+        .insert_session_and_run([0x10; 16], run_id, camp, 10)
+        .unwrap_or_else(|e| panic!("run: {e}"));
+    let plan_id = PlanItemId([0x11; 16]);
+    let fm = Sha256Digest([0x22; 32]);
+    let b3 = ContentDigest([0x33; 32]);
+    kernel
+        .upsert_plan_exec_link(&PlanExecLinkRecord {
+            plan_item_id: plan_id,
+            workspace_id: [1u8; 16],
+            campaign_id: camp,
+            task_id,
+            run_id,
+            frontmatter_sha256: fm,
+            content_blake3: b3,
+            link_state: "Active".into(),
+            linked_ns: 15,
+        })
+        .unwrap_or_else(|e| panic!("link: {e}"));
+
+    assert_eq!(
+        kernel
+            .check_plan_overlay_mismatch(plan_id, fm, b3)
+            .unwrap_or_else(|e| panic!("match check: {e}")),
+        None
+    );
+    assert!(
+        kernel
+            .check_plan_overlay_mismatch(plan_id, Sha256Digest([0x99; 32]), b3)
+            .unwrap_or_else(|e| panic!("fm drift: {e}"))
+            .is_some()
+    );
+    assert!(
+        kernel
+            .check_plan_overlay_mismatch(plan_id, fm, ContentDigest([0x88; 32]))
+            .unwrap_or_else(|e| panic!("body drift: {e}"))
+            .is_some()
+    );
+
+    let raw = b"<!-- srx:plan:meta -->\n```toml\nschema_version = 1\nid = \"01948b2a-7c3d-7e80-9a1b-2c3d4e5f6a7b\"\nkey = \"t-alpha\"\nkind = \"task\"\ntitle = \"Alpha\"\nstatus = \"todo\"\npriority = \"p1\"\nepic = \"e-ff10\"\ndepends_on = []\nlabels = []\n```\n\nbody\n";
+    let engine = DefaultPlanEngine;
+    let op = PlanOp::SetScalarField {
+        id: PlanItemId([0x11; 16]),
+        field: PlanScalarField::Status,
+        value_json: "\"done\"".to_owned(),
+    };
+    let stale = ContentDigest([0xFF; 32]);
+    assert!(engine.apply_plan_op(raw, stale, &op).is_err());
+}

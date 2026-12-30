@@ -540,3 +540,40 @@ fn handle_rpc_dispatches_cmd_session_read_v2() -> Result<(), Box<dyn std::error:
     let _ = std::fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn krn_ff_06_concurrent_profile_roots_isolate_and_reject_traversal()
+-> Result<(), Box<dyn std::error::Error>> {
+    for bad in ["../escape", "a/b", "..", "default", ""] {
+        assert!(
+            srx_store::validate_profile_slug(bad).is_err(),
+            "expected profile slug rejection for `{bad}`"
+        );
+    }
+
+    let base = temp_dir("ff06-base");
+    let workspace = temp_dir("ff06-ws");
+    std::fs::create_dir_all(&base)?;
+    std::fs::create_dir_all(&workspace)?;
+
+    assert!(srx_store::resolve_profile_state_dir(&base, "../escape").is_err());
+
+    let alpha_dir = srx_store::resolve_profile_state_dir(&base, "alpha")?;
+    let beta_dir = srx_store::resolve_profile_state_dir(&base, "beta")?;
+    assert_ne!(alpha_dir, beta_dir);
+    assert_ne!(
+        srx_sys::windows_named_pipe_path_stub(&alpha_dir, "client"),
+        srx_sys::windows_named_pipe_path_stub(&beta_dir, "client")
+    );
+
+    let rt_alpha = DaemonRuntime::open(DaemonConfig::zero_config(alpha_dir, workspace.clone()))?;
+    let rt_beta = DaemonRuntime::open(DaemonConfig::zero_config(beta_dir, workspace.clone()))?;
+    assert_ne!(rt_alpha.client_sock, rt_beta.client_sock);
+    assert_ne!(rt_alpha.admin_sock, rt_beta.admin_sock);
+
+    drop(rt_alpha);
+    drop(rt_beta);
+    let _ = std::fs::remove_dir_all(&base);
+    let _ = std::fs::remove_dir_all(&workspace);
+    Ok(())
+}

@@ -29,6 +29,7 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
     check_clippy_profiles(repo_root, &mut errors);
     check_k_inv_15_source_walls(repo_root, &mut errors);
     check_assurance_liveness_wiring(repo_root, &mut errors);
+    check_roadmap_gate_test_ids(repo_root, &mut errors);
     check_rings_arch_strict(repo_root, &mut errors);
     match crate::release::check_version_consistency(repo_root) {
         Ok(ver_errors) => errors.extend(ver_errors),
@@ -102,6 +103,379 @@ fn check_assurance_liveness_wiring(repo_root: &Path, errors: &mut Vec<String>) {
         return;
     }
     check_assurance_liveness_wiring_strict(repo_root, errors);
+}
+
+pub(crate) struct GateTestSpec {
+    pub id: &'static str,
+    pub prefix: &'static str,
+    pub crate_dir: &'static str,
+}
+
+const ROADMAP_0A_0C_GATE_SPECS: &[GateTestSpec] = &[
+    GateTestSpec {
+        id: "KRN-FF-01",
+        prefix: "krn_ff_01_",
+        crate_dir: "crates/srx-store",
+    },
+    GateTestSpec {
+        id: "KRN-FF-02",
+        prefix: "krn_ff_02_",
+        crate_dir: "crates/srx-kernel",
+    },
+    GateTestSpec {
+        id: "KRN-FF-03",
+        prefix: "krn_ff_03_",
+        crate_dir: "crates/srx-vcs",
+    },
+    GateTestSpec {
+        id: "KRN-FF-04",
+        prefix: "krn_ff_04_",
+        crate_dir: "crates/srxd",
+    },
+    GateTestSpec {
+        id: "KRN-FF-05",
+        prefix: "krn_ff_05_",
+        crate_dir: "crates/srx-sys",
+    },
+    GateTestSpec {
+        id: "KRN-FF-06",
+        prefix: "krn_ff_06_",
+        crate_dir: "crates/srxd",
+    },
+    GateTestSpec {
+        id: "KRN-FF-07",
+        prefix: "krn_ff_07_",
+        crate_dir: "crates/srx-store",
+    },
+    GateTestSpec {
+        id: "KRN-FF-08",
+        prefix: "krn_ff_08_",
+        crate_dir: "crates/srx-store",
+    },
+    GateTestSpec {
+        id: "KRN-FF-09",
+        prefix: "krn_ff_09_",
+        crate_dir: "crates/srx-kernel",
+    },
+    GateTestSpec {
+        id: "KRN-FF-10",
+        prefix: "krn_ff_10_",
+        crate_dir: "crates/srx-store",
+    },
+    GateTestSpec {
+        id: "KRN-FF-11",
+        prefix: "krn_ff_11_",
+        crate_dir: "crates/srxd",
+    },
+    GateTestSpec {
+        id: "V-LLM-01",
+        prefix: "v_llm_01_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-LLM-02",
+        prefix: "v_llm_02_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-LLM-03",
+        prefix: "v_llm_03_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-LLM-04",
+        prefix: "v_llm_04_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-LLM-05",
+        prefix: "v_llm_05_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-LLM-06",
+        prefix: "v_llm_06_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-LLM-07",
+        prefix: "v_llm_07_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-LLM-08",
+        prefix: "v_llm_08_",
+        crate_dir: "crates/srx-llm",
+    },
+    GateTestSpec {
+        id: "V-AGT-01",
+        prefix: "v_agt_01_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-02",
+        prefix: "v_agt_02_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-03",
+        prefix: "v_agt_03_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-04",
+        prefix: "v_agt_04_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-05",
+        prefix: "v_agt_05_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-06",
+        prefix: "v_agt_06_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-07",
+        prefix: "v_agt_07_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-08",
+        prefix: "v_agt_08_",
+        crate_dir: "crates/srx-mcp",
+    },
+    GateTestSpec {
+        id: "V-AGT-09",
+        prefix: "v_agt_09_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-10",
+        prefix: "v_agt_10_",
+        crate_dir: "crates/srx-agent",
+    },
+    GateTestSpec {
+        id: "V-AGT-11",
+        prefix: "v_agt_11_",
+        crate_dir: "crates/srx-mcp",
+    },
+    GateTestSpec {
+        id: "V-AGT-12",
+        prefix: "v_agt_12_",
+        crate_dir: "crates/srx-agent",
+    },
+];
+
+fn check_roadmap_gate_test_ids(repo_root: &Path, errors: &mut Vec<String>) {
+    if !repo_root.join("crates/srx-kernel/Cargo.toml").is_file() {
+        return;
+    }
+    check_gate_test_ids_for(repo_root, ROADMAP_0A_0C_GATE_SPECS, errors);
+}
+
+pub(crate) fn check_gate_test_ids_for(
+    repo_root: &Path,
+    specs: &[GateTestSpec],
+    errors: &mut Vec<String>,
+) {
+    let mut cache: std::collections::BTreeMap<&str, std::collections::BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    for spec in specs {
+        let names = cache
+            .entry(spec.crate_dir)
+            .or_insert_with(|| collect_real_test_fn_names(repo_root, spec.crate_dir, errors));
+        if !names.iter().any(|n| n.starts_with(spec.prefix)) {
+            errors.push(format!(
+                "GATE-ID: missing non-ignored test symbol matching '{}*' for {} in '{}'.",
+                spec.prefix, spec.id, spec.crate_dir
+            ));
+        }
+    }
+}
+
+fn collect_real_test_fn_names(
+    repo_root: &Path,
+    crate_dir: &str,
+    errors: &mut Vec<String>,
+) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for sub in ["tests", "src"] {
+        let dir = repo_root.join(crate_dir).join(sub);
+        if dir.is_dir() {
+            walk_test_rs_files(repo_root, &dir, 0, &mut out, errors);
+        }
+    }
+    out
+}
+
+fn walk_test_rs_files(
+    repo_root: &Path,
+    dir: &Path,
+    depth: usize,
+    out: &mut std::collections::BTreeSet<String>,
+    errors: &mut Vec<String>,
+) {
+    if depth > MAX_WALK_DEPTH {
+        errors.push(format!(
+            "GATE-ID: directory nesting exceeded {MAX_WALK_DEPTH} under {}.",
+            dir.display()
+        ));
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        errors.push(format!("GATE-ID: cannot read {}.", dir.display()));
+        return;
+    };
+    let mut paths = Vec::new();
+    for entry in entries.flatten() {
+        paths.push(entry.path());
+    }
+    paths.sort();
+    for path in paths {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            let rel = path
+                .strip_prefix(repo_root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            errors.push(format!("GATE-ID: symlinked path '{rel}' is forbidden."));
+            continue;
+        }
+        if meta.is_dir() {
+            walk_test_rs_files(repo_root, &path, depth + 1, out, errors);
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = match crate::dispatch::read_regular_utf8_capped(&path, MAX_SOURCE_SCAN_BYTES) {
+            Ok(t) => t,
+            Err(e) => {
+                errors.push(format!("GATE-ID: cannot read '{rel}': {e}"));
+                continue;
+            }
+        };
+        extract_non_ignored_test_fns(&text, out);
+    }
+}
+
+fn is_test_attribute_body(raw: &str) -> bool {
+    let compact: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact == "test" || compact.starts_with("test(") {
+        return true;
+    }
+    compact == "tokio::test" || compact.starts_with("tokio::test(")
+}
+
+fn is_ignore_attribute_body(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed == "ignore"
+        || trimmed.starts_with("ignore(")
+        || trimmed.starts_with("ignore=")
+        || trimmed.starts_with("ignore ")
+    {
+        return true;
+    }
+    if let Some(rest) = trimmed.strip_prefix("cfg_attr")
+        && let Some(inner) = rest.trim_start().strip_prefix('(')
+        && let Some(inner) = inner.strip_suffix(')')
+    {
+        return inner.split(',').skip(1).any(|part| {
+            let p = part.trim();
+            p == "ignore" || p.starts_with("ignore=") || p.starts_with("ignore(")
+        });
+    }
+    false
+}
+
+fn extract_non_ignored_test_fns(src: &str, out: &mut std::collections::BTreeSet<String>) {
+    let stripped = strip_rust_comments_and_strings(src);
+    let bytes = stripped.as_bytes();
+    let mut i = 0usize;
+    let mut saw_test_attr = false;
+    let mut saw_ignore_attr = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'#' && bytes.get(i + 1) == Some(&b'[') {
+            let start = i + 2;
+            let mut j = start;
+            let mut depth = 1usize;
+            while j < bytes.len() && depth > 0 {
+                match bytes[j] {
+                    b'[' => depth += 1,
+                    b']' => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            let body = &stripped[start..j.saturating_sub(1)];
+            if is_test_attribute_body(body) {
+                saw_test_attr = true;
+            }
+            if is_ignore_attribute_body(body) {
+                saw_ignore_attr = true;
+            }
+            i = j;
+            continue;
+        }
+        if b == b';' || b == b'{' || b == b'}' {
+            saw_test_attr = false;
+            saw_ignore_attr = false;
+            i += 1;
+            continue;
+        }
+        if is_rust_ident_byte(b) && (i == 0 || !is_rust_ident_byte(bytes[i - 1])) {
+            let start = i;
+            let mut j = i + 1;
+            while j < bytes.len() && is_rust_ident_byte(bytes[j]) {
+                j += 1;
+            }
+            let word = &stripped[start..j];
+            if word == "fn" {
+                let mut k = j;
+                while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if let Some(&nb) = bytes.get(k)
+                    && (nb.is_ascii_alphabetic() || nb == b'_')
+                {
+                    let nstart = k;
+                    k += 1;
+                    while k < bytes.len() && is_rust_ident_byte(bytes[k]) {
+                        k += 1;
+                    }
+                    let ident = &stripped[nstart..k];
+                    let mut m = k;
+                    while m < bytes.len() && bytes[m].is_ascii_whitespace() {
+                        m += 1;
+                    }
+                    if matches!(bytes.get(m), Some(b'(' | b'<'))
+                        && saw_test_attr
+                        && !saw_ignore_attr
+                    {
+                        out.insert(ident.to_owned());
+                    }
+                }
+                saw_test_attr = false;
+                saw_ignore_attr = false;
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
 }
 
 pub(crate) fn check_assurance_liveness_wiring_strict(repo_root: &Path, errors: &mut Vec<String>) {
@@ -6512,6 +6886,131 @@ mod validate_hardening_tests {
             "expected missing symbol error, got: {inert_errs:?}"
         );
 
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn gate_test_id_check_passes_for_real_sync_async_and_proptest_symbols()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-gate-ids-ok")?;
+        let test_dir = dir.join("crates/demo/tests");
+        fs::create_dir_all(&test_dir)?;
+        fs::write(
+            test_dir.join("demo.rs"),
+            r#"
+#[test]
+fn krn_ff_01_sync_check() {}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn v_llm_01_async_check() {}
+
+proptest! {
+    #[test]
+    fn v_agt_02_prop_check(x in 0u8..10u8) {
+        let _ = x;
+    }
+}
+"#,
+        )?;
+        let specs = [
+            super::GateTestSpec {
+                id: "KRN-FF-01",
+                prefix: "krn_ff_01_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-LLM-01",
+                prefix: "v_llm_01_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-AGT-02",
+                prefix: "v_agt_02_",
+                crate_dir: "crates/demo",
+            },
+        ];
+        let mut errs = Vec::new();
+        super::check_gate_test_ids_for(&dir, &specs, &mut errs);
+        assert!(errs.is_empty(), "expected pass, got: {errs:?}");
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn gate_test_id_check_fails_on_missing_id_comment_only_or_ignored_test()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-gate-ids-fail")?;
+        let test_dir = dir.join("crates/demo/tests");
+        fs::create_dir_all(&test_dir)?;
+        fs::write(
+            test_dir.join("demo.rs"),
+            r##"
+// #[test]
+// fn krn_ff_02_commented_out() {}
+
+fn v_llm_06_not_a_test_helper() {}
+
+#[test]
+#[ignore = "skipped"]
+fn v_agt_01_ignored_after() {}
+
+#[ignore]
+#[tokio::test]
+async fn v_agt_04_ignored_before() {}
+
+const FAKE: &str = "#[test] fn v_agt_05_in_string() {}";
+
+#[cfg(test)]
+mod nested {
+    fn v_agt_06_cfg_test_is_not_test_attr() {}
+}
+"##,
+        )?;
+        let specs = [
+            super::GateTestSpec {
+                id: "KRN-FF-02",
+                prefix: "krn_ff_02_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-LLM-06",
+                prefix: "v_llm_06_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-AGT-01",
+                prefix: "v_agt_01_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-AGT-04",
+                prefix: "v_agt_04_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-AGT-05",
+                prefix: "v_agt_05_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-AGT-06",
+                prefix: "v_agt_06_",
+                crate_dir: "crates/demo",
+            },
+            super::GateTestSpec {
+                id: "V-AGT-10",
+                prefix: "v_agt_10_",
+                crate_dir: "crates/demo",
+            },
+        ];
+        let mut errs = Vec::new();
+        super::check_gate_test_ids_for(&dir, &specs, &mut errs);
+        assert_eq!(
+            errs.len(),
+            specs.len(),
+            "expected all specs to fail: {errs:?}"
+        );
         let _ = fs::remove_dir_all(&dir);
         Ok(())
     }

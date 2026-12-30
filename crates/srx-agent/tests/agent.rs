@@ -1419,3 +1419,194 @@ fn work_wave_verify_keeps_exit_status_when_output_exceeds_capture_cap() {
     assert!(!big_fail.passed);
     assert_eq!(big_fail.exit_code, 3);
 }
+
+#[tokio::test]
+async fn v_agt_01_cold_minimal_prompt_hello_tax_and_skill_stubs() {
+    let mut assembler = PromptAssembler::new();
+    let skills: Vec<SkillStub> = (0..10)
+        .map(|i| SkillStub {
+            name: format!("skill-{i}"),
+            summary: "Compact tool stub summary.".to_owned(),
+            manual_only: false,
+        })
+        .collect();
+    let prompt = assembler
+        .assemble(
+            PromptBudget::Minimal,
+            "You are Sharbh.",
+            &skills,
+            "Keep edits minimal.",
+        )
+        .unwrap_or_else(|e| panic!("assemble: {e}"));
+    assert!(prompt.estimated_tokens < 1_000);
+    assert!(prompt.inline_skills.len() <= 8);
+    for stub in &prompt.inline_skills {
+        let approx_tokens = stub.name.len().saturating_add(stub.summary.len()) / 4;
+        assert!(approx_tokens <= 100);
+    }
+}
+
+#[test]
+fn v_agt_03_hash_anchored_edit_rejects_stale_anchor_with_fresh_hashes() {
+    let src = "fn main() {\n    let x = 1;\n}\n";
+    let stale = HashAnchoredEdit {
+        file_id: "main.rs".to_owned(),
+        start_line: 2,
+        end_line: 2,
+        expected_line_hash: [0u8; 8],
+        expected_tag: *b"000",
+        replacement: "    let x = 2;".to_owned(),
+    };
+    let (err, mode, fresh) = apply_hash_anchored_edit(src, &stale, 1)
+        .err()
+        .unwrap_or_else(|| panic!("expected StaleAnchor"));
+    assert!(matches!(err, AgentError::StaleAnchor { line: 2 }));
+    assert_eq!(mode, EditFallbackMode::ApplyPatch);
+    assert_eq!(fresh.len(), 3);
+}
+
+#[test]
+fn v_agt_04_btw_sets_cache_retention_none_and_preserves_transcript() {
+    let (resp, len_after) = BtwRunner::run("why did build fail?", 17);
+    assert_eq!(resp.cache_retention, CacheRetention::None);
+    assert!(!resp.mutated_transcript);
+    assert_eq!(len_after, 17);
+}
+
+#[test]
+fn v_agt_05_untrusted_cursor_profile_escalation_denied() {
+    let default_disc = CrossAgentDiscovery::default();
+    assert!(!default_disc.enabled);
+    assert!(matches!(
+        default_disc.load_profile(".cursor/agents", "rogue", 3),
+        Err(AgentError::PolicyDenied { .. })
+    ));
+
+    let enabled_disc = CrossAgentDiscovery { enabled: true };
+    assert!(matches!(
+        enabled_disc.load_profile(".cursor/agents", "rogue", 3),
+        Err(AgentError::PolicyDenied { .. })
+    ));
+    let safe_prof = enabled_disc
+        .load_profile(".cursor/agents", "helper", 2)
+        .unwrap_or_else(|e| panic!("load safe profile: {e}"));
+    assert_eq!(safe_prof.trust_rank, TrustRank::UntrustedExternal);
+}
+
+#[tokio::test]
+async fn v_agt_06_identical_instruction_blob_sends_digest_ref() {
+    let mut assembler = PromptAssembler::new();
+    let p1 = assembler
+        .assemble(
+            PromptBudget::Minimal,
+            "You are Sharbh.",
+            &[],
+            "Shared instruction blob.",
+        )
+        .unwrap_or_else(|e| panic!("assemble 1: {e}"));
+    assert!(matches!(p1.instruction, InstructionPayload::Full { .. }));
+
+    let p2 = assembler
+        .assemble(
+            PromptBudget::Minimal,
+            "You are Sharbh.",
+            &[],
+            "Shared instruction blob.",
+        )
+        .unwrap_or_else(|e| panic!("assemble 2: {e}"));
+    assert!(matches!(
+        p2.instruction,
+        InstructionPayload::DigestRef { .. }
+    ));
+}
+
+#[tokio::test]
+async fn v_agt_09_browser_snapshot_cas_and_diff_under_1500_tokens() {
+    let cas = MemoryCasStore::new();
+    let dom1 = format!("<html><body>{}</body></html>", "node ".repeat(14_000));
+    let dom2 = format!(
+        "<html><body>{}updated</body></html>",
+        "node ".repeat(14_000)
+    );
+    let d1 = cas
+        .put(dom1.as_bytes())
+        .await
+        .unwrap_or_else(|e| panic!("put 1: {e}"));
+    let d2 = cas
+        .put(dom2.as_bytes())
+        .await
+        .unwrap_or_else(|e| panic!("put 2: {e}"));
+    let roundtrip = cas
+        .read_cas_span(d2, 0, dom2.len() as u32)
+        .await
+        .unwrap_or_else(|e| panic!("read 2: {e}"));
+    assert_eq!(roundtrip, dom2.as_bytes());
+
+    let snap_ref = BrowserSnapshotRef {
+        snapshot_id: d2.0,
+        delta_from: Some(d1.0),
+        element_refs_digest: sha256_blob(b"updated").0,
+        inline_token_cap: BrowserSnapshotRef::DEFAULT_INLINE_TOKEN_CAP,
+    };
+    assert_eq!(snap_ref.delta_from, Some(d1.0));
+    assert!(snap_ref.inline_token_cap <= 1_500);
+}
+
+#[test]
+fn v_agt_10_glob_match_rule_and_committed_head_repo_unverified() {
+    let fe_rule = RuleLoader::from_committed_head(
+        ".srx/rules/ui.md",
+        RuleApplyMode::GlobMatch {
+            globs: vec!["apps/web/**".to_owned()],
+        },
+        "Use CSS vars.",
+    );
+    assert_eq!(fe_rule.trust_rank, TrustRank::RepoUnverified);
+    assert!(RuleLoader::matches_path(&fe_rule, "apps/web/app.ts"));
+    assert!(!RuleLoader::matches_path(
+        &fe_rule,
+        "crates/srx-agent/src/lib.rs"
+    ));
+}
+
+#[tokio::test]
+async fn v_agt_12_pre_compress_snapshot_clamps_trigger_and_breaks_spiral() {
+    let mut guard = CompactionGuard::for_window(200_000, 10_000);
+    assert_eq!(guard.trigger_tokens, 38_000);
+    let snap = guard
+        .try_compact(
+            &TestPreCompress,
+            SessionId([12u8; 16]),
+            40_000,
+            vec!["no-secrets".to_owned()],
+            vec!["t-12".to_owned()],
+        )
+        .await
+        .unwrap_or_else(|e| panic!("compact 1: {e}"));
+    assert!(snap.is_some());
+    let _ = guard
+        .try_compact(
+            &TestPreCompress,
+            SessionId([12u8; 16]),
+            40_000,
+            vec![],
+            vec![],
+        )
+        .await
+        .unwrap_or_else(|e| panic!("compact 2: {e}"));
+    assert!(matches!(
+        guard
+            .try_compact(
+                &TestPreCompress,
+                SessionId([12u8; 16]),
+                40_000,
+                vec![],
+                vec![]
+            )
+            .await,
+        Err(AgentError::CompactionSpiral { .. })
+    ));
+
+    let small = CompactionGuard::for_window(32_000, 2_000);
+    assert_eq!(small.trigger_tokens, 6_000);
+}

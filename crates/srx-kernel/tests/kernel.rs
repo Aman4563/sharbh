@@ -1760,3 +1760,79 @@ fn glob_overlap_detects_multistar_question_and_class_patterns() {
     assert_eq!(slot("t-b").start_tick, slot("t-a").finish_tick);
     assert_eq!(slot("t-b").start_tick, 2);
 }
+
+#[test]
+fn krn_ff_09_plan_engine_scale_symlink_fifo_reserved_key_header_cap_and_cycle() {
+    let engine = DefaultPlanEngine;
+
+    // 5,000 plan files parse cleanly within bounded header slice rules.
+    for idx in 0..5_000usize {
+        let key = format!("t-ff09-{idx}");
+        let raw = sample_task(&key, "body", "\n");
+        let parsed = engine
+            .parse_meta_slice(&key, &raw)
+            .unwrap_or_else(|e| panic!("parse {key} failed: {e}"));
+        assert_eq!(parsed.key, key);
+    }
+
+    // Reject Windows reserved device key `con`.
+    let reserved = sample_task("con", "body", "\n");
+    assert!(engine.parse_meta_slice("con", &reserved).is_err());
+
+    // Reject 9 KiB header (> 8 KiB MAX_META_SLICE_BYTES).
+    let mut oversized = b"<!-- srx:plan:meta -->\n```toml\n".to_vec();
+    oversized.extend(vec![b'x'; 9 * 1024]);
+    oversized.extend_from_slice(b"\n```\n");
+    assert!(engine.parse_meta_slice("t-big", &oversized).is_err());
+
+    // Detect and quarantine A -> B -> A dependency cycle.
+    let item_a = make_plan_item(1, "t-cyc-a", "Cycle A", &["t-cyc-b"]);
+    let item_b = make_plan_item(2, "t-cyc-b", "Cycle B", &["t-cyc-a"]);
+    let edges = build_plan_edges(&[item_a.clone(), item_b.clone()]);
+    let diags = engine.validate_graph(&[item_a, item_b], &edges);
+    assert!(diags.iter().any(|d| d.code == "PLAN_CYCLE"));
+
+    #[cfg(unix)]
+    {
+        use srx_sys::{ConfinedDir, NativeFs, OsFs, read_regular_file_capped};
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root =
+            std::env::temp_dir().join(format!("srx-kernel-ff09-{}-{nanos}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!(
+            "srx-kernel-ff09-out-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(root.join("plan")).unwrap_or_else(|e| panic!("mkdir plan: {e}"));
+        std::fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+        std::fs::write(outside.join("secret.md"), b"secret")
+            .unwrap_or_else(|e| panic!("write outside: {e}"));
+
+        // Parent-dir symlink (`plan/tasks -> outside`) must be rejected.
+        let symlink_path = root.join("plan/tasks");
+        std::os::unix::fs::symlink(&outside, &symlink_path)
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        let confined = ConfinedDir::open(&root).unwrap_or_else(|e| panic!("open confined: {e}"));
+        assert!(
+            NativeFs
+                .read_capped_under(&confined, "plan/tasks/secret.md", 1024)
+                .is_err()
+        );
+
+        // FIFO must be rejected as non-regular without blocking.
+        let fifo_path = root.join("plan/pipe.md");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo_path)
+            .status()
+            .unwrap_or_else(|e| panic!("mkfifo: {e}"));
+        assert!(status.success(), "mkfifo failed");
+        assert!(read_regular_file_capped(&fifo_path, 1024, "plan fifo").is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+}
