@@ -3856,7 +3856,6 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <select class=\"input\" name=\"status\">\
 <option value=\"pending\">pending</option>\
 <option value=\"ready\">ready</option>\
-<option value=\"dispatched\">dispatched</option>\
 <option value=\"completed\">completed</option>\
 <option value=\"failed\">failed</option>\
 <option value=\"blocked\">blocked</option>\

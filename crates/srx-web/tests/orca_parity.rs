@@ -102,9 +102,33 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
         + op_start;
     let op_tok = &claim_html[op_start..op_end];
 
-    // Missing run_id query parameter fails closed with 400.
+    // Missing or empty run_id query parameter fails closed with 400.
     let (st, body) = call_once(&server, "GET", "/api/v1/daemon/tasks", "", Some(op_tok));
     assert_eq!(st, 400, "tasks missing run_id: {body}");
+    let (st, body) = call_once(
+        &server,
+        "GET",
+        "/api/v1/daemon/tasks?run_id=",
+        "",
+        Some(op_tok),
+    );
+    assert_eq!(st, 400, "tasks blank run_id: {body}");
+    let (st, body) = call_once(
+        &server,
+        "GET",
+        "/api/v1/daemon/workers?run_id=%20%20",
+        "",
+        Some(op_tok),
+    );
+    assert_eq!(st, 400, "workers whitespace run_id: {body}");
+    let (st, body) = call_once(
+        &server,
+        "GET",
+        "/api/v1/daemon/gates?run_id=",
+        "",
+        Some(op_tok),
+    );
+    assert_eq!(st, 400, "gates blank run_id: {body}");
 
     // Mint + claim KioskViewer token via single-use invite handoff.
     let (inv_st, inv_body) = call_once(
@@ -308,6 +332,8 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("srx import orca"));
     assert!(html.contains("name=\"cow_seed\""));
     assert!(html.contains("action=\"/workspace/daemon/task/create\""));
+    assert!(!html.contains("<option value=\"dispatched\">"));
+    assert!(html.contains("<option value=\"blocked\">"));
     assert!(html.contains("action=\"/workspace/daemon/worker/start\""));
     assert!(html.contains("action=\"/workspace/daemon/worker/done\""));
     assert!(html.contains("Workers:"));

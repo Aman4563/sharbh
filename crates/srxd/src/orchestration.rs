@@ -1640,6 +1640,17 @@ impl OrchestrationStore {
     }
 
     pub fn mailbox_check(&self, req: &MailboxCheckReq) -> Result<Vec<MailboxMessage>, DaemonError> {
+        if req.run_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+        }
+        if req.recipient.trim().is_empty()
+            || req.recipient.len() > MAX_MAILBOX_ADDR_BYTES
+            || has_control_or_bidi(&req.recipient)
+        {
+            return Err(DaemonError::BadRequest(format!(
+                "mailbox recipient must be 1..={MAX_MAILBOX_ADDR_BYTES} bytes without control or invisible characters"
+            )));
+        }
         let mut conn = self.conn.lock().map_err(|_| lock_err())?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -5754,6 +5765,66 @@ mod tests {
             .unwrap_or_else(|e| panic!("gate_resolve valid: {e}"));
         assert_eq!(resolved.gate.status, GateStatus::Resolved);
         assert!(!resolved.conflict);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mailbox_check_rejects_blank_oversized_and_bidi_inputs() {
+        let dir =
+            std::env::temp_dir().join(format!("srxd-orch-w30-mailbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = dir.join("state");
+        let ws = dir.join("ws");
+        std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+        let store =
+            OrchestrationStore::open(&state, ws).unwrap_or_else(|e| panic!("open store: {e}"));
+
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "w30-mail".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+
+        let too_long = "r".repeat(MAX_MAILBOX_ADDR_BYTES + 1);
+        for (run_id, recipient) in [
+            ("   ", "@all"),
+            (run.id.as_str(), "   "),
+            (run.id.as_str(), too_long.as_str()),
+            (run.id.as_str(), "@all\u{202e}"),
+        ] {
+            assert!(
+                matches!(
+                    store.mailbox_check(&MailboxCheckReq {
+                        run_id: run_id.to_owned(),
+                        recipient: recipient.to_owned(),
+                        mark_read: false,
+                    }),
+                    Err(DaemonError::BadRequest(_))
+                ),
+                "expected BadRequest for run_id={run_id:?} recipient={recipient:?}"
+            );
+        }
+
+        store
+            .mailbox_send(&MailboxSendReq {
+                run_id: run.id.clone(),
+                sender: "coord".to_owned(),
+                recipient: "@all".to_owned(),
+                body: "ping".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("mailbox_send: {e}"));
+        let msgs = store
+            .mailbox_check(&MailboxCheckReq {
+                run_id: run.id,
+                recipient: "@all".to_owned(),
+                mark_read: false,
+            })
+            .unwrap_or_else(|e| panic!("mailbox_check valid: {e}"));
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].body, "ping");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

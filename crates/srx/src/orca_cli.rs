@@ -890,7 +890,7 @@ pub fn cmd_task(action: TaskAction) -> Result<(), String> {
                 CMD_TASK_UPDATE,
                 &TaskUpdateReq {
                     task_id: id,
-                    status: parse_task_status(&status)?,
+                    status: parse_task_update_status(&status)?,
                     note,
                 },
             )?;
@@ -985,7 +985,7 @@ pub fn cmd_worker(action: WorkerAction) -> Result<(), String> {
                 &WorkerDoneReq {
                     task_id: task,
                     dispatch_id: dispatch,
-                    outcome: parse_task_status(&outcome)?,
+                    outcome: parse_worker_outcome(&outcome)?,
                     summary,
                 },
             )?;
@@ -1584,15 +1584,28 @@ fn parse_card_state(raw: &str) -> Result<WorktreeCardState, String> {
     }
 }
 
-fn parse_task_status(raw: &str) -> Result<OrchTaskStatus, String> {
-    match raw {
+fn parse_task_update_status(raw: &str) -> Result<OrchTaskStatus, String> {
+    match raw.to_ascii_lowercase().as_str() {
         "pending" => Ok(OrchTaskStatus::Pending),
         "ready" => Ok(OrchTaskStatus::Ready),
-        "dispatched" => Ok(OrchTaskStatus::Dispatched),
+        "dispatched" => {
+            Err("cannot set task status directly to dispatched; use 'srx worker start'".to_owned())
+        }
         "completed" => Ok(OrchTaskStatus::Completed),
         "failed" => Ok(OrchTaskStatus::Failed),
         "blocked" => Ok(OrchTaskStatus::Blocked),
-        other => Err(format!("invalid task status '{other}'")),
+        _ => Err(format!("invalid task status '{raw}'")),
+    }
+}
+
+fn parse_worker_outcome(raw: &str) -> Result<OrchTaskStatus, String> {
+    match raw.to_ascii_lowercase().as_str() {
+        "completed" => Ok(OrchTaskStatus::Completed),
+        "failed" => Ok(OrchTaskStatus::Failed),
+        "blocked" => Ok(OrchTaskStatus::Blocked),
+        _ => Err(format!(
+            "worker outcome must be completed, failed, or blocked (got '{raw}')"
+        )),
     }
 }
 
@@ -1885,5 +1898,39 @@ mod approval_binding_tests {
         stop_v1.store(true, Ordering::Release);
         let _ = h_v1.join();
         let _ = std::fs::remove_dir_all(&dir_v1);
+    }
+
+    #[test]
+    fn parse_task_update_status_and_worker_outcome_enforce_invariants() {
+        for (raw, expected) in [
+            ("pending", OrchTaskStatus::Pending),
+            ("ready", OrchTaskStatus::Ready),
+            ("completed", OrchTaskStatus::Completed),
+            ("failed", OrchTaskStatus::Failed),
+            ("blocked", OrchTaskStatus::Blocked),
+            ("BLOCKED", OrchTaskStatus::Blocked),
+        ] {
+            assert_eq!(parse_task_update_status(raw), Ok(expected));
+        }
+        let disp_err = parse_task_update_status("dispatched")
+            .err()
+            .unwrap_or_else(|| panic!("expected reject for dispatched"));
+        assert!(disp_err.contains("srx worker start"), "{disp_err}");
+        assert!(parse_task_update_status("bogus").is_err());
+
+        for (raw, expected) in [
+            ("completed", OrchTaskStatus::Completed),
+            ("failed", OrchTaskStatus::Failed),
+            ("blocked", OrchTaskStatus::Blocked),
+            ("FAILED", OrchTaskStatus::Failed),
+        ] {
+            assert_eq!(parse_worker_outcome(raw), Ok(expected));
+        }
+        for bad in ["pending", "ready", "dispatched", "unknown"] {
+            let err = parse_worker_outcome(bad)
+                .err()
+                .unwrap_or_else(|| panic!("expected reject for worker outcome {bad}"));
+            assert!(err.contains("completed, failed, or blocked"), "{err}");
+        }
     }
 }

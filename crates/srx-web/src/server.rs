@@ -17799,9 +17799,14 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             }
-            let Some(run_id) = req.query.get("run_id").map(String::as_str) else {
+            let Some(run_id) = req
+                .query
+                .get("run_id")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            else {
                 return HttpResponse::err_json(&WebError::BadRequest(
-                    "Missing required query parameter 'run_id'.".to_owned(),
+                    "Missing or empty required query parameter 'run_id'.".to_owned(),
                 ));
             };
             match &cfg.state_dir {
@@ -17952,9 +17957,14 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             }
-            let Some(run_id) = req.query.get("run_id").map(String::as_str) else {
+            let Some(run_id) = req
+                .query
+                .get("run_id")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            else {
                 return HttpResponse::err_json(&WebError::BadRequest(
-                    "Missing required query parameter 'run_id'.".to_owned(),
+                    "Missing or empty required query parameter 'run_id'.".to_owned(),
                 ));
             };
             match &cfg.state_dir {
@@ -17983,9 +17993,14 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             }
-            let Some(run_id) = req.query.get("run_id").map(String::as_str) else {
+            let Some(run_id) = req
+                .query
+                .get("run_id")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            else {
                 return HttpResponse::err_json(&WebError::BadRequest(
-                    "Missing required query parameter 'run_id'.".to_owned(),
+                    "Missing or empty required query parameter 'run_id'.".to_owned(),
                 ));
             };
             match &cfg.state_dir {

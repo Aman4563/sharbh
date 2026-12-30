@@ -5478,9 +5478,9 @@ fn validate_orca_free_text(raw: &str, label: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Parses `/task-update <task_id> <pending|ready|dispatched|completed|failed|blocked> [note...]`.
+/// Parses `/task-update <task_id> <pending|ready|completed|failed|blocked> [note...]`.
 pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String> {
-    let usage = "usage: /task-update <task_id> <pending|ready|dispatched|completed|failed|blocked> [note...]";
+    let usage = "usage: /task-update <task_id> <pending|ready|completed|failed|blocked> [note...]";
     let trimmed = rest.trim();
     let (task_id, after_task) = trimmed
         .split_once(char::is_whitespace)
@@ -5497,7 +5497,11 @@ pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String>
     let status = match status_raw.to_ascii_lowercase().as_str() {
         "pending" => OrchTaskStatus::Pending,
         "ready" => OrchTaskStatus::Ready,
-        "dispatched" => OrchTaskStatus::Dispatched,
+        "dispatched" => {
+            return Err(
+                "cannot set task status directly to dispatched; use /worker-start".to_owned(),
+            );
+        }
         "completed" => OrchTaskStatus::Completed,
         "failed" => OrchTaskStatus::Failed,
         "blocked" => OrchTaskStatus::Blocked,
@@ -6009,7 +6013,6 @@ mod approval_binding_tests {
         for (raw, expected) in [
             ("pending", OrchTaskStatus::Pending),
             ("ready", OrchTaskStatus::Ready),
-            ("dispatched", OrchTaskStatus::Dispatched),
             ("completed", OrchTaskStatus::Completed),
             ("failed", OrchTaskStatus::Failed),
             ("blocked", OrchTaskStatus::Blocked),
@@ -6021,6 +6024,10 @@ mod approval_binding_tests {
             assert_eq!(req.status, expected);
             assert!(req.note.is_none());
         }
+        let disp_err = parse_task_update_slash_args("t-1 dispatched")
+            .err()
+            .unwrap_or_else(|| panic!("expected reject for dispatched"));
+        assert!(disp_err.contains("/worker-start"), "{disp_err}");
 
         let with_note = parse_task_update_slash_args("t-42 blocked waiting on gate review")
             .unwrap_or_else(|e| panic!("with note: {e}"));
