@@ -10379,10 +10379,22 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         let healthy_daemon = DaemonSnapshot {
             connected: true,
             quota_summary: Some(srx_proto::QuotaSummaryResp {
-                windows: vec![srx_proto::QuotaWindowStatusDto {
-                    handle_label: "ghp_123456789012345678901234567890123456".to_owned(),
-                    ..base_quota.windows[0].clone()
-                }],
+                windows: vec![
+                    srx_proto::QuotaWindowStatusDto {
+                        window_kind: "burst".to_owned(),
+                        source: "local_ledger".to_owned(),
+                        limit_requests: None,
+                        remaining_requests: None,
+                        limit_tokens: None,
+                        remaining_tokens: None,
+                        updated_ns: 9_999,
+                        ..base_quota.windows[0].clone()
+                    },
+                    srx_proto::QuotaWindowStatusDto {
+                        handle_label: "ghp_123456789012345678901234567890123456".to_owned(),
+                        ..base_quota.windows[0].clone()
+                    },
+                ],
                 ..base_quota
             }),
             ..DaemonSnapshot::default()
@@ -10548,14 +10560,7 @@ fn render_quota_pill_html(daemon: &DaemonSnapshot, tv_kiosk: bool) -> String {
         .pool_status
         .as_ref()
         .and_then(|pool| pool_exhaustion_summary(pool, Some(q), now_ns));
-    let active_win = q
-        .windows
-        .iter()
-        .find(|w| {
-            q.active_account_fp.as_deref() == Some(w.account_fp.as_str())
-                && q.active_provider.as_deref() == Some(w.provider.as_str())
-        })
-        .or_else(|| q.windows.first());
+    let active_win = srx_proto::select_active_quota_window(q);
     let active_win_detail = active_win.map(|w| {
         let pct_part = match (w.remaining_requests, w.limit_requests) {
             (Some(rem), Some(lim)) if lim > 0 => {

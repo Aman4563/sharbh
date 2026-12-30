@@ -693,15 +693,7 @@ impl DesktopShell {
     /// Formats the single ambient quota pill label and alert flag for desktop chrome.
     pub fn format_quota_pill_label(summary: &srx_proto::QuotaSummaryResp) -> (String, bool) {
         let alert = summary.quarantined_accounts > 0 || summary.draining_accounts > 0;
-        let Some(win) = summary
-            .windows
-            .iter()
-            .find(|w| {
-                summary.active_account_fp.as_deref() == Some(w.account_fp.as_str())
-                    && summary.active_provider.as_deref() == Some(w.provider.as_str())
-            })
-            .or_else(|| summary.windows.first())
-        else {
+        let Some(win) = srx_proto::select_active_quota_window(summary) else {
             if summary.quarantined_accounts > 0 {
                 return (
                     format!("Quota: {} quarantined", summary.quarantined_accounts),
@@ -3111,6 +3103,23 @@ mod sublime_shell_tests {
                     reset_at_ns: None,
                     staleness_ms: 100,
                     updated_ns: 1,
+                },
+                srx_proto::QuotaWindowStatusDto {
+                    account_fp: "fp-second".to_owned(),
+                    provider: "anthropic".to_owned(),
+                    handle_label: "second".to_owned(),
+                    window_kind: "burst".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "local_ledger".to_owned(),
+                    draining: false,
+                    limit_requests: None,
+                    remaining_requests: None,
+                    limit_tokens: None,
+                    remaining_tokens: None,
+                    reset_at_ns: None,
+                    staleness_ms: 0,
+                    updated_ns: 99,
                 },
                 srx_proto::QuotaWindowStatusDto {
                     account_fp: "fp-second".to_owned(),

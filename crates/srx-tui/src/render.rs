@@ -3275,21 +3275,7 @@ pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, boo
     }
     let fp = q.active_account_fp.as_deref().filter(|s| !s.is_empty())?;
     let prov = q.active_provider.as_deref().unwrap_or("llm");
-    let matching = q
-        .windows
-        .iter()
-        .find(|w| w.account_fp == fp && w.provider == prov && w.window_kind == "rolling_5h")
-        .or_else(|| {
-            q.windows
-                .iter()
-                .find(|w| w.account_fp == fp && w.provider == prov)
-        })
-        .or_else(|| {
-            q.windows
-                .iter()
-                .find(|w| w.account_fp == fp && w.window_kind == "rolling_5h")
-        })
-        .or_else(|| q.windows.iter().find(|w| w.account_fp == fp));
+    let matching = srx_proto::select_active_quota_window(q).filter(|w| w.account_fp == fp);
     let label = matching.map_or(fp, |w| w.handle_label.as_str());
     let draining = matching.is_some_and(|w| w.draining) || q.draining_accounts > 0;
     if draining {
@@ -4231,6 +4217,23 @@ mod plugin_render_tests {
         // Adding a second healthy account with remaining capacity clears exhaustion.
         if let Some(q) = app.quota_summary.as_mut() {
             q.active_account_fp = Some("bbbbbbbbbbbb".to_owned());
+            q.windows.push(srx_proto::QuotaWindowStatusDto {
+                account_fp: "bbbbbbbbbbbb".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "backup".to_owned(),
+                window_kind: "burst".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "local_ledger".to_owned(),
+                draining: false,
+                limit_requests: None,
+                remaining_requests: None,
+                limit_tokens: None,
+                remaining_tokens: None,
+                reset_at_ns: None,
+                staleness_ms: 0,
+                updated_ns: 9_999,
+            });
             q.windows.push(srx_proto::QuotaWindowStatusDto {
                 account_fp: "bbbbbbbbbbbb".to_owned(),
                 provider: "openai".to_owned(),

@@ -163,15 +163,7 @@ pub fn build_tv_wallboard_model(
                                     q.quarantined_accounts, q.draining_accounts
                                 ),
                             )
-                        } else if let Some(w) = q
-                            .windows
-                            .iter()
-                            .find(|w| {
-                                q.active_account_fp.as_deref() == Some(w.account_fp.as_str())
-                                    && q.active_provider.as_deref() == Some(w.provider.as_str())
-                            })
-                            .or_else(|| q.windows.first())
-                        {
+                        } else if let Some(w) = srx_proto::select_active_quota_window(q) {
                             let pct_part = match (w.remaining_requests, w.limit_requests) {
                                 (Some(rem), Some(lim)) if lim > 0 => {
                                     let pct = (rem.saturating_mul(100)) / lim;
