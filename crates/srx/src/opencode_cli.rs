@@ -698,6 +698,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 .map_err(|e| format!("session export is not valid UTF-8: {e}"))?;
             let payload: ChatSessionExportResp =
                 serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            validate_cli_session_import(&payload)?;
             let dir = default_state_dir(state_dir);
             let imported: ChatSessionRecord =
                 client::rpc_call(&dir, SocketPlane::Client, CMD_CHAT_SESSION_IMPORT, &payload)?;
@@ -2205,6 +2206,7 @@ pub fn run_diff_comments(action: DiffCommentsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let annotation_id = validate_cli_diff_comment_resolve(&annotation_id)?;
             let dir = default_state_dir(state_dir);
             let resp: DiffCommentResolveResp = client::rpc_call(
                 &dir,
@@ -2731,6 +2733,8 @@ pub fn run_voice(action: VoiceAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let joined = transcript.join(" ");
+            let clean_tx = validate_cli_voice_check(&joined, session.as_deref(), confidence_bps)?;
             let dir = default_state_dir(state_dir);
             let resp: VoiceSessionResp = client::rpc_call(
                 &dir,
@@ -2739,7 +2743,7 @@ pub fn run_voice(action: VoiceAction) -> Result<(), String> {
                 &VoiceSessionReq {
                     session_id: session,
                     action: "dictate".to_owned(),
-                    transcript_utf8: Some(transcript.join(" ")),
+                    transcript_utf8: Some(clean_tx),
                     audio_digest_hex: None,
                     confidence_bps,
                 },
@@ -2988,6 +2992,78 @@ fn validate_cli_diff_comment_add(
         body: clean_body,
         session_id: None,
     })
+}
+
+fn validate_cli_session_import(req: &ChatSessionExportResp) -> Result<(), String> {
+    if req.schema_version != 1 {
+        return Err("Unsupported snapshot schema_version.".to_owned());
+    }
+    if req.nodes.len() > 1_024 {
+        return Err("Snapshot exceeds 1024 node cap.".to_owned());
+    }
+    let repo = req.session.repo_id.trim();
+    if repo.is_empty()
+        || repo.chars().count() > 96
+        || repo.starts_with('-')
+        || repo.contains("..")
+        || repo.contains('/')
+        || repo.contains('\\')
+        || repo.chars().any(char::is_whitespace)
+        || has_unsafe_cli_char(&req.session.repo_id)
+    {
+        return Err("Snapshot repo_id is invalid.".to_owned());
+    }
+    if !matches!(
+        req.session.agent_mode.trim().to_ascii_lowercase().as_str(),
+        "build" | "plan" | "general" | "explore"
+    ) {
+        return Err("Snapshot agent_mode is invalid.".to_owned());
+    }
+    let digest = req.sha256_hex.trim();
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Snapshot sha256_hex is invalid.".to_owned());
+    }
+    for node in &req.nodes {
+        if !matches!(
+            node.role.trim().to_ascii_lowercase().as_str(),
+            "user" | "assistant" | "system" | "tool"
+        ) {
+            return Err("Snapshot node role is invalid.".to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn validate_cli_diff_comment_resolve(annotation_id: &str) -> Result<String, String> {
+    let id = annotation_id.trim();
+    if id.is_empty()
+        || id.chars().count() > 64
+        || id.chars().any(char::is_whitespace)
+        || has_unsafe_cli_char(annotation_id)
+    {
+        return Err("annotation_id is invalid.".to_owned());
+    }
+    Ok(id.to_owned())
+}
+
+fn validate_cli_voice_check(
+    transcript: &str,
+    session: Option<&str>,
+    confidence_bps: u16,
+) -> Result<String, String> {
+    let clean = transcript.trim();
+    if clean.is_empty() || clean.len() > 4_096 {
+        return Err("Voice transcript must be 1..=4096 bytes.".to_owned());
+    }
+    if confidence_bps > 10_000 {
+        return Err("Voice confidence_bps must be 0..=10000.".to_owned());
+    }
+    if let Some(sid) = session
+        && (sid.trim().chars().count() > 64 || has_unsafe_cli_char(sid))
+    {
+        return Err("Voice session_id is invalid.".to_owned());
+    }
+    Ok(clean.to_owned())
 }
 
 #[cfg(test)]
@@ -3325,5 +3401,46 @@ mod tests {
         assert!(super::validate_cli_diff_comment_add("src/lib.rs", "", 1, 1, "r", &big).is_err());
         // Valid bracketed IPv6 and safe username remain accepted.
         assert!(super::validate_cli_machine_add("v6", "ssh", "[::1]", Some("dev_01")).is_ok());
+    }
+
+    #[test]
+    fn wave26_cli_import_resolve_and_voice_validators_fail_closed() {
+        let ok_snap = srx_proto::ChatSessionExportResp {
+            schema_version: 1,
+            sanitized: true,
+            session: srx_proto::ChatSessionRecord {
+                session_id: "s1".to_owned(),
+                parent_session_id: None,
+                repo_id: "repo-core".to_owned(),
+                title: "Wave 26".to_owned(),
+                agent_mode: "Build".to_owned(),
+                autonomy_mode: "Manual".to_owned(),
+                sandbox_tier: "Standard".to_owned(),
+                egress_tier: "AirgapLocal".to_owned(),
+                tainted: false,
+                archived: false,
+                created_ns: 0,
+                updated_ns: 0,
+                worktree_id: None,
+                terminal_session_id: None,
+                browser_profile_id: None,
+            },
+            nodes: Vec::new(),
+            sha256_hex: "a".repeat(64),
+        };
+        assert!(super::validate_cli_session_import(&ok_snap).is_ok());
+        let mut bad_snap = ok_snap.clone();
+        bad_snap.session.repo_id = "../escape".to_owned();
+        assert!(super::validate_cli_session_import(&bad_snap).is_err());
+        let mut bad_hash = ok_snap;
+        bad_hash.sha256_hex = "bad".to_owned();
+        assert!(super::validate_cli_session_import(&bad_hash).is_err());
+        assert!(super::validate_cli_diff_comment_resolve("ann-1").is_ok());
+        assert!(super::validate_cli_diff_comment_resolve("   ").is_err());
+        assert!(super::validate_cli_diff_comment_resolve("ann\u{202E}1").is_err());
+        assert!(super::validate_cli_voice_check("status check", None, 9_500).is_ok());
+        assert!(super::validate_cli_voice_check("   ", None, 9_500).is_err());
+        assert!(super::validate_cli_voice_check("ok", None, 10_001).is_err());
+        assert!(super::validate_cli_voice_check("ok", Some("s\u{202E}1"), 9_000).is_err());
     }
 }

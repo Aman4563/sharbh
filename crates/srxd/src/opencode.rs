@@ -49,6 +49,10 @@ const VOICE_CONFIDENCE_THRESHOLD_BPS: u16 = 8_500;
 const MAX_IMPORT_NODES: usize = 1_024;
 /// Maximum UTF-8 byte length permitted in a voice transcript payload.
 const MAX_VOICE_TRANSCRIPT_BYTES: usize = 4_096;
+/// Maximum registered push devices stored per daemon state directory.
+const MAX_PUSH_DEVICES: usize = 256;
+/// Maximum event ids accepted in one push-clear request.
+const MAX_PUSH_CLEAR_EVENTS: usize = 256;
 /// Allowed OS-keychain backend prefixes for `CMD_AUTH_PROVIDER`.
 const ALLOWED_KEYRING_PREFIXES: &[&str] = &[
     "keychain://",
@@ -546,26 +550,44 @@ impl DaemonRuntime {
         } else {
             None
         };
-        let repo_id = req
-            .repo_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| parent_row.as_ref().map(|p| p.repo_id.clone()))
-            .unwrap_or_else(|| self.config.workspace_root.to_string_lossy().into_owned());
-        let mode = req
-            .agent_mode
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| parent_row.as_ref().map(|p| p.agent_mode.clone()))
-            .unwrap_or_else(|| {
-                self.handle_settings_get()
-                    .map(|s| s.default_agent_mode)
-                    .unwrap_or_else(|_| "Build".to_owned())
-            });
+        let repo_id = match req.repo_id.as_deref().filter(|s| !s.trim().is_empty()) {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.chars().count() > 256
+                    || raw.contains("..")
+                    || has_unsafe_opencode_field_char(raw)
+                {
+                    return Err(DaemonError::BadRequest("invalid repo_id".to_owned()));
+                }
+                trimmed.to_owned()
+            }
+            None => parent_row
+                .as_ref()
+                .map(|p| p.repo_id.clone())
+                .unwrap_or_else(|| self.config.workspace_root.to_string_lossy().into_owned()),
+        };
+        let mode = match req.agent_mode.as_deref().filter(|s| !s.trim().is_empty()) {
+            Some(raw) => {
+                if has_unsafe_opencode_field_char(raw) {
+                    return Err(DaemonError::BadRequest("invalid agent_mode".to_owned()));
+                }
+                match raw.trim().to_ascii_lowercase().as_str() {
+                    "build" => "Build".to_owned(),
+                    "plan" => "Plan".to_owned(),
+                    "general" => "General".to_owned(),
+                    "explore" => "Explore".to_owned(),
+                    _ => return Err(DaemonError::BadRequest("invalid agent_mode".to_owned())),
+                }
+            }
+            None => parent_row
+                .as_ref()
+                .map(|p| p.agent_mode.clone())
+                .unwrap_or_else(|| {
+                    self.handle_settings_get()
+                        .map(|s| s.default_agent_mode)
+                        .unwrap_or_else(|_| "Build".to_owned())
+                }),
+        };
         let title = req
             .title
             .as_deref()
@@ -2118,6 +2140,30 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
 
     /// Registers a device push endpoint and X25519 key (`CMD_PUSH_REGISTER`).
     pub fn handle_push_register(&self, req: &PushRegisterReq) -> Result<bool, DaemonError> {
+        let device_id = req.device_id.trim();
+        if device_id.is_empty()
+            || device_id.chars().count() > 128
+            || device_id.chars().any(char::is_whitespace)
+            || has_unsafe_opencode_field_char(&req.device_id)
+        {
+            return Err(DaemonError::BadRequest("invalid device_id".to_owned()));
+        }
+        let platform = req.platform.trim().to_ascii_lowercase();
+        if has_unsafe_opencode_field_char(&req.platform)
+            || !matches!(
+                platform.as_str(),
+                "ios" | "android" | "macos" | "linux" | "windows" | "web"
+            )
+        {
+            return Err(DaemonError::BadRequest("invalid push platform".to_owned()));
+        }
+        let push_token = req.push_token.trim();
+        if push_token.is_empty()
+            || push_token.len() > 4_096
+            || has_unsafe_opencode_field_char(&req.push_token)
+        {
+            return Err(DaemonError::BadRequest("invalid push_token".to_owned()));
+        }
         let pk = hex_decode(&req.x25519_pubkey_hex)?;
         if pk.len() != 32 {
             return Err(DaemonError::BadRequest(
@@ -2126,12 +2172,17 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         }
         let path = self.config.state_dir.join("push-devices.json");
         let mut map: BTreeMap<String, PushDeviceEntry> = read_state_json(&path)?;
+        if !map.contains_key(device_id) && map.len() >= MAX_PUSH_DEVICES {
+            return Err(DaemonError::BadRequest(
+                "push device registry limit reached".to_owned(),
+            ));
+        }
         map.insert(
-            req.device_id.clone(),
+            device_id.to_owned(),
             PushDeviceEntry {
-                device_id: req.device_id.clone(),
-                platform: req.platform.trim().to_owned(),
-                push_token_sha256: hex_encode(&sha256_bytes(req.push_token.as_bytes())),
+                device_id: device_id.to_owned(),
+                platform,
+                push_token_sha256: hex_encode(&sha256_bytes(push_token.as_bytes())),
                 x25519_pubkey_hex: hex_encode(&pk),
                 muted: req.muted,
                 updated_ns: SystemClock.now_ns(),
@@ -2143,11 +2194,31 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
 
     /// Records a signed notification clear event across devices (`CMD_PUSH_CLEAR`).
     pub fn handle_push_clear(&self, req: &PushClearReq) -> Result<bool, DaemonError> {
+        let actor = req.actor_device_id.trim();
+        if actor.is_empty()
+            || actor.chars().count() > 128
+            || actor.chars().any(char::is_whitespace)
+            || has_unsafe_opencode_field_char(&req.actor_device_id)
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid actor_device_id".to_owned(),
+            ));
+        }
+        if req.event_ids.len() > MAX_PUSH_CLEAR_EVENTS
+            || req.event_ids.iter().any(|id| {
+                let t = id.trim();
+                t.is_empty() || t.chars().count() > 128 || has_unsafe_opencode_field_char(id)
+            })
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid push clear event_ids".to_owned(),
+            ));
+        }
         self.append_oc_audit(
             "srxd:push",
             "push_clear",
             &serde_json::json!({
-                "actor_device_id": req.actor_device_id,
+                "actor_device_id": actor,
                 "event_count": req.event_ids.len(),
             })
             .to_string(),
@@ -4699,6 +4770,112 @@ mod tests {
         ] {
             assert!(matches!(
                 rt.handle_voice_session(&bad_req),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn wave26_daemon_validates_session_create_and_push_register_clear_fail_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = std::env::temp_dir().join(format!("srxd-w26-val-{}", uuid::Uuid::now_v7()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let sess = rt.handle_chat_session_create(&ChatSessionCreateReq {
+            repo_id: Some("repo/sub-ok".to_owned()),
+            title: Some("Wave 26".to_owned()),
+            agent_mode: Some("plan".to_owned()),
+            parent_session_id: None,
+        })?;
+        assert_eq!(sess.agent_mode, "Plan");
+        for bad_create in [
+            ChatSessionCreateReq {
+                repo_id: Some("../escape".to_owned()),
+                title: None,
+                agent_mode: None,
+                parent_session_id: None,
+            },
+            ChatSessionCreateReq {
+                repo_id: Some("repo\u{202E}bad".to_owned()),
+                title: None,
+                agent_mode: None,
+                parent_session_id: None,
+            },
+            ChatSessionCreateReq {
+                repo_id: None,
+                title: None,
+                agent_mode: Some("Root".to_owned()),
+                parent_session_id: None,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_chat_session_create(&bad_create),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        let pk = "ab".repeat(32);
+        assert!(rt.handle_push_register(&PushRegisterReq {
+            device_id: "ios-1".to_owned(),
+            platform: "iOS".to_owned(),
+            push_token: "apns-tok-ok".to_owned(),
+            x25519_pubkey_hex: pk.clone(),
+            muted: false,
+        })?);
+        for bad_reg in [
+            PushRegisterReq {
+                device_id: "bad device".to_owned(),
+                platform: "ios".to_owned(),
+                push_token: "tok".to_owned(),
+                x25519_pubkey_hex: pk.clone(),
+                muted: false,
+            },
+            PushRegisterReq {
+                device_id: "ios-2".to_owned(),
+                platform: "fridge".to_owned(),
+                push_token: "tok".to_owned(),
+                x25519_pubkey_hex: pk.clone(),
+                muted: false,
+            },
+            PushRegisterReq {
+                device_id: "ios-2".to_owned(),
+                platform: "ios".to_owned(),
+                push_token: "   ".to_owned(),
+                x25519_pubkey_hex: pk,
+                muted: false,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_push_register(&bad_reg),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        assert!(rt.handle_push_clear(&PushClearReq {
+            actor_device_id: "ios-1".to_owned(),
+            event_ids: vec!["evt-1".to_owned()],
+        })?);
+        let too_many = (0..=MAX_PUSH_CLEAR_EVENTS)
+            .map(|i| format!("evt-{i}"))
+            .collect();
+        for bad_clear in [
+            PushClearReq {
+                actor_device_id: "   ".to_owned(),
+                event_ids: vec!["evt-1".to_owned()],
+            },
+            PushClearReq {
+                actor_device_id: "ios-1".to_owned(),
+                event_ids: too_many,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_push_clear(&bad_clear),
                 Err(DaemonError::BadRequest(_))
             ));
         }

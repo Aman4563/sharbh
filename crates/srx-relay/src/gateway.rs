@@ -1425,6 +1425,51 @@ async fn handle_client(
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
     }
 
+    if req.method == "POST"
+        && req.path == "/api/v1/chat/sessions"
+        && let Err(msg) = validate_gateway_chat_session_create_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && matches!(
+            req.path.as_str(),
+            "/api/v1/chat/sessions/delete"
+                | "/api/v1/chat/sessions/export"
+                | "/api/v1/chat/interrupt"
+        )
+        && let Err(msg) = validate_gateway_session_id_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/chat/inbox/cancel"
+        && let Err(msg) = validate_gateway_chat_inbox_cancel_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/push/register"
+        && let Err(msg) = validate_gateway_push_register_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/push/clear"
+        && let Err(msg) = validate_gateway_push_clear_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
     if req.method == "POST" && req.path == "/api/v1/worktrees/apply-patch" {
         return handle_apply_patch_request(&mut stream, &config, &req.body, origin.as_deref())
             .await;
@@ -5738,6 +5783,130 @@ fn validate_gateway_diff_comment_resolve_body(body: &[u8]) -> Result<(), &'stati
     Ok(())
 }
 
+fn validate_gateway_chat_session_create_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatSessionCreateReq = if body.is_empty() {
+        srx_proto::ChatSessionCreateReq::default()
+    } else {
+        serde_json::from_slice(body).map_err(|_| "invalid session create payload")?
+    };
+    if let Some(raw) = req.repo_id.as_deref().filter(|s| !s.trim().is_empty())
+        && (raw.trim().chars().count() > 256
+            || raw.contains("..")
+            || has_unsafe_gateway_field_char(raw))
+    {
+        return Err("repo_id is invalid");
+    }
+    if let Some(title) = req.title.as_deref()
+        && (title.trim().chars().count() > 200 || has_unsafe_gateway_field_char(title))
+    {
+        return Err("title is invalid");
+    }
+    if let Some(mode) = req.agent_mode.as_deref().filter(|s| !s.trim().is_empty())
+        && (has_unsafe_gateway_field_char(mode)
+            || !matches!(
+                mode.trim().to_ascii_lowercase().as_str(),
+                "build" | "plan" | "general" | "explore"
+            ))
+    {
+        return Err("agent_mode is invalid");
+    }
+    if let Some(pid) = req
+        .parent_session_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        && (pid.trim().chars().count() > 128
+            || pid.trim().chars().any(char::is_whitespace)
+            || has_unsafe_gateway_field_char(pid))
+    {
+        return Err("parent_session_id is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_session_id_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatSessionIdReq =
+        serde_json::from_slice(body).map_err(|_| "invalid session id payload")?;
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.session_id)
+    {
+        return Err("session_id is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_chat_inbox_cancel_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ChatInboxCancelReq =
+        serde_json::from_slice(body).map_err(|_| "invalid inbox cancel payload")?;
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.session_id)
+    {
+        return Err("session_id is invalid");
+    }
+    if req.inbox_id <= 0 {
+        return Err("inbox_id must be positive");
+    }
+    Ok(())
+}
+
+fn validate_gateway_push_register_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PushRegisterReq =
+        serde_json::from_slice(body).map_err(|_| "invalid push register payload")?;
+    let device_id = req.device_id.trim();
+    if device_id.is_empty()
+        || device_id.chars().count() > 128
+        || device_id.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.device_id)
+    {
+        return Err("device_id is invalid");
+    }
+    let platform = req.platform.trim().to_ascii_lowercase();
+    if has_unsafe_gateway_field_char(&req.platform)
+        || !matches!(
+            platform.as_str(),
+            "ios" | "android" | "macos" | "linux" | "windows" | "web"
+        )
+    {
+        return Err("push platform is invalid");
+    }
+    let token = req.push_token.trim();
+    if token.is_empty() || token.len() > 4_096 || has_unsafe_gateway_field_char(&req.push_token) {
+        return Err("push_token is invalid");
+    }
+    let pk = req.x25519_pubkey_hex.trim();
+    if pk.len() != 64 || !pk.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("x25519_pubkey_hex is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_push_clear_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PushClearReq =
+        serde_json::from_slice(body).map_err(|_| "invalid push clear payload")?;
+    let actor = req.actor_device_id.trim();
+    if actor.is_empty()
+        || actor.chars().count() > 128
+        || actor.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.actor_device_id)
+    {
+        return Err("actor_device_id is invalid");
+    }
+    if req.event_ids.len() > 256
+        || req.event_ids.iter().any(|id| {
+            let t = id.trim();
+            t.is_empty() || t.chars().count() > 128 || has_unsafe_gateway_field_char(id)
+        })
+    {
+        return Err("event_ids is invalid");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod opencode_tests {
     use super::*;
@@ -8113,6 +8282,43 @@ mod opencode_tests {
                 br#"{"annotation_id":"   ","resolved":true}"#
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn wave26_gateway_validates_session_create_id_inbox_cancel_and_push_fail_closed() {
+        assert!(validate_gateway_chat_session_create_body(b"").is_ok());
+        assert!(
+            validate_gateway_chat_session_create_body(
+                br#"{"repo_id":"repo/sub","title":"Ok","agent_mode":"plan"}"#
+            )
+            .is_ok()
+        );
+        assert!(validate_gateway_chat_session_create_body(br#"{"repo_id":"../escape"}"#).is_err());
+        assert!(validate_gateway_chat_session_create_body(br#"{"agent_mode":"Root"}"#).is_err());
+        assert!(validate_gateway_session_id_body(br#"{"session_id":"s1"}"#).is_ok());
+        assert!(validate_gateway_session_id_body(br#"{"session_id":"   "}"#).is_err());
+        assert!(
+            validate_gateway_chat_inbox_cancel_body(br#"{"session_id":"s1","inbox_id":1}"#).is_ok()
+        );
+        assert!(
+            validate_gateway_chat_inbox_cancel_body(br#"{"session_id":"s1","inbox_id":0}"#)
+                .is_err()
+        );
+        let pk = "ab".repeat(32);
+        let ok_push = format!(
+            r#"{{"device_id":"ios-1","platform":"ios","push_token":"tok","x25519_pubkey_hex":"{pk}","muted":false}}"#
+        );
+        assert!(validate_gateway_push_register_body(ok_push.as_bytes()).is_ok());
+        let bad_push = ok_push.replace("\"ios\"", "\"fridge\"");
+        assert!(validate_gateway_push_register_body(bad_push.as_bytes()).is_err());
+        assert!(
+            validate_gateway_push_clear_body(br#"{"actor_device_id":"ios-1","event_ids":["e1"]}"#)
+                .is_ok()
+        );
+        assert!(
+            validate_gateway_push_clear_body(br#"{"actor_device_id":" ","event_ids":["e1"]}"#)
+                .is_err()
         );
     }
 }

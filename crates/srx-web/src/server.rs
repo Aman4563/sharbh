@@ -22514,6 +22514,242 @@ fn dispatch(
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
+        ("POST", "/api/v1/daemon/chat/sessions/export") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "chat_session_export",
+                    &session.role,
+                    "/api/v1/daemon/chat/sessions/export",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: ChatSessionIdReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid chat session export JSON: {e}"
+                    )));
+                }
+            };
+            if let Err(msg) = validate_web_session_id_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
+            match export_daemon_chat(sd, &payload) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "chat_session_export",
+                        &session.role,
+                        "/api/v1/daemon/chat/sessions/export",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/chat/sessions/delete") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "chat_session_delete",
+                    &session.role,
+                    "/api/v1/daemon/chat/sessions/delete",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: ChatSessionIdReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid chat session delete JSON: {e}"
+                    )));
+                }
+            };
+            if let Err(msg) = validate_web_session_id_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
+            match delete_daemon_chat(sd, &payload) {
+                Ok(()) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "chat_session_delete",
+                        &session.role,
+                        "/api/v1/daemon/chat/sessions/delete",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!({ "deleted": true }))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/chat/interrupt") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "chat_interrupt",
+                    &session.role,
+                    "/api/v1/daemon/chat/interrupt",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: ChatSessionIdReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid chat interrupt JSON: {e}"
+                    )));
+                }
+            };
+            if let Err(msg) = validate_web_session_id_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
+            match interrupt_daemon_chat(sd, &payload) {
+                Ok(()) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "chat_interrupt",
+                        &session.role,
+                        "/api/v1/daemon/chat/interrupt",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!({ "interrupted": true }))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/chat/inbox/cancel") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "chat_inbox_cancel",
+                    &session.role,
+                    "/api/v1/daemon/chat/inbox/cancel",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: ChatInboxCancelReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid chat inbox cancel JSON: {e}"
+                    )));
+                }
+            };
+            if let Err(msg) = validate_web_chat_inbox_cancel_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
+            match cancel_daemon_chat_inbox(sd, &payload) {
+                Ok(cancelled) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "chat_inbox_cancel",
+                        &session.role,
+                        "/api/v1/daemon/chat/inbox/cancel",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!({ "cancelled": cancelled }))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
         ("POST", "/api/v1/daemon/chat/sessions") => {
             let Some(token) = bearer_token(&req.headers) else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
@@ -22559,6 +22795,9 @@ fn dispatch(
                     }
                 }
             };
+            if let Err(msg) = validate_web_chat_session_create_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match create_daemon_chat_session(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -28483,6 +28722,55 @@ mod editor_web_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn wave26_web_validates_session_create_id_and_inbox_cancel_fail_closed() {
+        assert!(validate_web_chat_session_create_request(&ChatSessionCreateReq::default()).is_ok());
+        assert!(
+            validate_web_chat_session_create_request(&ChatSessionCreateReq {
+                repo_id: Some("../escape".to_owned()),
+                title: None,
+                agent_mode: None,
+                parent_session_id: None,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_chat_session_create_request(&ChatSessionCreateReq {
+                repo_id: None,
+                title: None,
+                agent_mode: Some("Root".to_owned()),
+                parent_session_id: None,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_session_id_request(&ChatSessionIdReq {
+                session_id: "s1".to_owned(),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_session_id_request(&ChatSessionIdReq {
+                session_id: "  ".to_owned(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_chat_inbox_cancel_request(&ChatInboxCancelReq {
+                session_id: "s1".to_owned(),
+                inbox_id: 1,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_chat_inbox_cancel_request(&ChatInboxCancelReq {
+                session_id: "s1".to_owned(),
+                inbox_id: 0,
+            })
+            .is_err()
+        );
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -28820,6 +29108,68 @@ fn validate_web_diff_comment_resolve_request(
         || has_unsafe_web_form_char(&req.annotation_id)
     {
         return Err("annotation_id is invalid.");
+    }
+    Ok(())
+}
+
+fn validate_web_chat_session_create_request(
+    req: &ChatSessionCreateReq,
+) -> Result<(), &'static str> {
+    if let Some(raw) = req.repo_id.as_deref().filter(|s| !s.trim().is_empty())
+        && (raw.trim().chars().count() > 256 || raw.contains("..") || has_unsafe_web_form_char(raw))
+    {
+        return Err("repo_id is invalid.");
+    }
+    if let Some(title) = req.title.as_deref()
+        && (title.trim().chars().count() > 200 || has_unsafe_web_form_char(title))
+    {
+        return Err("title is invalid.");
+    }
+    if let Some(mode) = req.agent_mode.as_deref().filter(|s| !s.trim().is_empty())
+        && (has_unsafe_web_form_char(mode)
+            || !matches!(
+                mode.trim().to_ascii_lowercase().as_str(),
+                "build" | "plan" | "general" | "explore"
+            ))
+    {
+        return Err("agent_mode is invalid.");
+    }
+    if let Some(pid) = req
+        .parent_session_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        && (pid.trim().chars().count() > 128
+            || pid.trim().chars().any(char::is_whitespace)
+            || has_unsafe_web_form_char(pid))
+    {
+        return Err("parent_session_id is invalid.");
+    }
+    Ok(())
+}
+
+fn validate_web_session_id_request(req: &ChatSessionIdReq) -> Result<(), &'static str> {
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.session_id)
+    {
+        return Err("session_id is invalid.");
+    }
+    Ok(())
+}
+
+fn validate_web_chat_inbox_cancel_request(req: &ChatInboxCancelReq) -> Result<(), &'static str> {
+    let sid = req.session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.session_id)
+    {
+        return Err("session_id is invalid.");
+    }
+    if req.inbox_id <= 0 {
+        return Err("inbox_id must be positive.");
     }
     Ok(())
 }
