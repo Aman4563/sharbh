@@ -1019,6 +1019,41 @@ pub fn format_pool_exhaustion_summary(
     ))
 }
 
+/// Selects the highest-priority quota window for display across surfaces.
+///
+/// Ranks windows by active `(account_fp, provider)` match, measurable capacity presence
+/// (preventing empty `'burst'` placeholder rows from shadowing real measured windows),
+/// window kind preference (`rolling_5h` > `rolling_7d` > `rolling_30d` > `burst`), and newest `updated_ns`.
+#[must_use]
+pub fn select_active_quota_window(summary: &QuotaSummaryResp) -> Option<&QuotaWindowStatusDto> {
+    let active_fp = summary
+        .active_account_fp
+        .as_deref()
+        .filter(|s| !s.is_empty());
+    let active_prov = summary
+        .active_provider
+        .as_deref()
+        .filter(|s| !s.is_empty());
+    summary.windows.iter().max_by_key(|w| {
+        let acct_rank: u8 = match (active_fp, active_prov) {
+            (Some(fp), Some(prov)) if w.account_fp == fp && w.provider == prov => 2,
+            (Some(fp), _) if w.account_fp == fp => 1,
+            _ => 0,
+        };
+        let has_capacity = w.remaining_requests.is_some()
+            || w.remaining_tokens.is_some()
+            || w.limit_requests.is_some_and(|l| l > 0)
+            || w.limit_tokens.is_some_and(|l| l > 0);
+        let kind_rank: u8 = match w.window_kind.as_str() {
+            "rolling_5h" => 3,
+            "rolling_7d" => 2,
+            "rolling_30d" => 1,
+            _ => 0,
+        };
+        (acct_rank, has_capacity, kind_rank, w.updated_ns)
+    })
+}
+
 #[cfg(test)]
 mod quota_pool_tests {
     use super::*;
@@ -1335,5 +1370,66 @@ mod pool_exhaustion_tests {
             format_pool_exhaustion_summary(&healthy_pool, Some(&cross_sum), now_ns),
             None
         );
+    }
+
+    #[test]
+    fn select_active_quota_window_prefers_active_account_measured_and_rolling_5h() {
+        let mk = |fp: &str,
+                  provider: &str,
+                  kind: &str,
+                  rem_req: Option<u64>,
+                  lim_req: Option<u64>,
+                  updated_ns: i64| QuotaWindowStatusDto {
+            account_fp: fp.into(),
+            provider: provider.into(),
+            handle_label: "work".into(),
+            window_kind: kind.into(),
+            billing_class: "quota_pack".into(),
+            trust_ring: "org_zdr".into(),
+            source: "official_header".into(),
+            draining: false,
+            limit_requests: lim_req,
+            remaining_requests: rem_req,
+            limit_tokens: None,
+            remaining_tokens: None,
+            reset_at_ns: None,
+            staleness_ms: 0,
+            updated_ns,
+        };
+
+        // Empty 'burst' placeholder must not shadow measured rolling_7d or rolling_5h windows.
+        let sum = QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: Some("openai".into()),
+            active_account_fp: Some("fp1".into()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: alloc::vec![
+                mk("fp1", "openai", "burst", None, None, 9_999),
+                mk("fp1", "openai", "rolling_7d", Some(40), Some(100), 2_000),
+                mk("fp2", "anthropic", "rolling_5h", Some(90), Some(100), 5_000),
+            ],
+        };
+        let picked = select_active_quota_window(&sum)
+            .unwrap_or_else(|| panic!("expected active rolling_7d window"));
+        assert_eq!(picked.account_fp, "fp1");
+        assert_eq!(picked.window_kind, "rolling_7d");
+
+        // rolling_5h beats rolling_7d on the active account.
+        let mut with_5h = sum.clone();
+        with_5h
+            .windows
+            .push(mk("fp1", "openai", "rolling_5h", Some(50), Some(100), 1_000));
+        let picked_5h = select_active_quota_window(&with_5h)
+            .unwrap_or_else(|| panic!("expected rolling_5h window"));
+        assert_eq!(picked_5h.window_kind, "rolling_5h");
+
+        // Without active_account_fp, still selects the best measured window.
+        let mut no_active = with_5h;
+        no_active.active_account_fp = None;
+        let picked_fallback = select_active_quota_window(&no_active)
+            .unwrap_or_else(|| panic!("expected fallback window"));
+        assert_eq!(picked_fallback.account_fp, "fp2");
+        assert_eq!(picked_fallback.window_kind, "rolling_5h");
     }
 }
