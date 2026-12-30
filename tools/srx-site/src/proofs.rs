@@ -1329,6 +1329,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Normalizes inactive proximity views and sanitizes single-line disclosures across srx-tui (9733ebe36) and srx-ui (62f3df607).",
         local_cmd: "cargo test -p srx-ui --test airgap_ui",
     },
+    Act1ProofAnchor {
+        title: "Architectural Editorial Canary (Phase 1), Wave 28 Cyber Slide, & Wave 29 Cyber Vial",
+        commit_ref: "a428b1a9a",
+        anchor_rel: "tools/srx-site/assets/tokens.css",
+        boundary: "Ships Architectural Editorial canary on sharbh.dev Phase 1 (a428b1a9a), Wave 28 Cyber Slide and Kata 34 completing 136-game and 136-kata quartet parity (45b8c7db2), Wave 29 Cyber Vial and Kata 35 (292349a55), and two-cap srx-flow disk reaper with tools-target cache pruning (65c1943e0, 47a84f336).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "Mandatory SpendReservationSink & Tighten-Only Runtime Policy Bundles",
+        commit_ref: "95090edfc",
+        anchor_rel: "crates/srx-llm/src/lease.rs",
+        boundary: "Requires mandatory SpendReservationSink in LlmRouter (95090edfc), charges dropped streams with unique spend leg IDs (911f9b1ea), reserves spend through srxd (08f4a2292), clears gaps #1479 and #1483 (6a4357e3a), and applies persistent tighten-only runtime policy bundles in srxd (7a4850f26).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri M3b Batch 12 Cross-Surface Presenters & Signed Updater Rollback RFC",
+        commit_ref: "f3d7e93aa",
+        anchor_rel: "crates/srx-tui/src/widgets_batch12.rs",
+        boundary: "Wires Prangri M3b Batch 12 widget presenters across srx-tui (f3d7e93aa), zero-JS srx-web (1c3a1ce10), and srx-mobile (1c72b1b50, 46bfbd9c2), restores canonical airgap badges across srx-mobile and srx-web (aded360fe, 248630eb7), and publishes the v0.2.0+ signed updater rollback RFC (c5e635495).",
+        local_cmd: "cargo test -p srx-tui --lib",
+    },
+    Act1ProofAnchor {
+        title: "OAuth Refresh, Policy Bundle Digest, Loopback MCP, & Agent Hardening",
+        commit_ref: "3e40abf68",
+        anchor_rel: "crates/srx-sandbox/tests/oauth_refresh.rs",
+        boundary: "Hardens OAuth refresh locking and token zeroization (3e40abf68), retains policy bundle digests past audit eviction (7e2c637d1), guards MCP loopback HTTP auth and token file TOCTOU/hardlinks (14c763da9), and hardens srx-agent HTTPS route checks and seed scrubbing (3f7bc4e36).",
+        local_cmd: "cargo test -p srx-sandbox --test oauth_refresh",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1375,7 +1403,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 188);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 192);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1624,6 +1652,10 @@ mod tests {
             "editorial.md",
             "#1473",
             "9733ebe36",
+            "Cyber Slide",
+            "SpendReservationSink",
+            "M3b Batch 12",
+            "OAuth refresh locking",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
