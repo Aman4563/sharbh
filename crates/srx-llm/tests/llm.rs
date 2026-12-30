@@ -985,6 +985,7 @@ async fn ff_038_router_happy_path_cost_and_stream_monotonicity() {
         quota,
         FallbackLadder::default_ladder(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
 
     // claude-sonnet-4: $3/MTok in, $15/MTok out -> 1000 in ($0.003) + 200 out ($0.003) = 6000 micros
@@ -1086,6 +1087,7 @@ async fn ff_038_router_401_single_refresh_402_403_quarantine_and_429_failover() 
         quota.clone(),
         FallbackLadder::default_ladder(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
 
     let req = make_req(
@@ -1151,6 +1153,7 @@ async fn ff_038_router_401_single_refresh_402_403_quarantine_and_429_failover() 
             )],
         ),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
     let res = router2
         .route_complete(
@@ -1202,6 +1205,7 @@ async fn ff_038_router_proactive_quota_airgap_verify_and_fast_fail() {
         quota,
         FallbackLadder::default_ladder(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
     let out = router
         .route_complete(
@@ -1262,6 +1266,7 @@ async fn ff_038_router_proactive_quota_airgap_verify_and_fast_fail() {
         Arc::new(QuotaTracker::default()),
         FallbackLadder::default_ladder(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
     assert!(matches!(
         r_grammar
@@ -1358,6 +1363,7 @@ async fn ff_038_router_all_five_cache_miss_reasons_and_v_agt_25_switch_math() {
         Arc::new(QuotaTracker::default()),
         FallbackLadder::default_ladder(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_clock(Arc::new(move || c_ref.load(Ordering::SeqCst) as i64))
     .with_cache_ttl_ms(10_000);
@@ -1803,6 +1809,7 @@ async fn wave2_security_and_correctness_regressions() {
         Arc::new(QuotaTracker::default()),
         FallbackLadder::default_ladder(),
         EgressTier::AirgapLocal,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
     assert!(matches!(
         airgap_router
@@ -1860,6 +1867,7 @@ async fn wave2_security_and_correctness_regressions() {
         Arc::new(QuotaTracker::default()),
         FallbackLadder::default_ladder(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
     let _ = r_aff
         .route_complete(
@@ -2196,6 +2204,7 @@ async fn anthropic_exclusive_cache_hit_and_provider_cost_accounting() {
         quota,
         FallbackLadder::default_ladder(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
     let out = router
         .route_complete(
@@ -2517,6 +2526,7 @@ async fn adr_0014_platforms_family_normalization_quota_window_and_spillover_guar
         Arc::new(QuotaTracker::default()),
         ladder_spill.clone(),
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_clock(Arc::new(move || cr_clone.load(Ordering::SeqCst)))
     .with_local_transport(transport_default as Arc<dyn LlmTransport>);
@@ -2588,6 +2598,7 @@ async fn adr_0014_platforms_family_normalization_quota_window_and_spillover_guar
         Arc::new(QuotaTracker::default()),
         ladder_paid,
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_clock(Arc::new(|| 10_000_000_000))
     .with_allow_paid_spillover(true);
@@ -3370,6 +3381,7 @@ async fn router_offloads_quick_and_edit_predict_to_local_under_gateway_amber_bac
         quota,
         ladder,
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_local_transport(Arc::new(MockTransport { provider: "local" }))
     .with_backpressure(Arc::clone(&bp));
@@ -3474,6 +3486,7 @@ async fn router_demotes_red_gateway_candidate_behind_healthy_fallback() {
         Arc::new(QuotaTracker::default()),
         ladder,
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_backpressure(bp);
 
@@ -3612,6 +3625,7 @@ async fn router_bulk_wave_skips_quota_pack_to_local_or_metered_and_denies_pack_o
         Arc::new(QuotaTracker::default()),
         ladder_fallback,
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_local_transport(Arc::new(MockTransport { provider: "local" }));
     let out = router_fallback
@@ -3652,6 +3666,7 @@ async fn router_bulk_wave_skips_quota_pack_to_local_or_metered_and_denies_pack_o
         Arc::new(QuotaTracker::default()),
         ladder_pack_only,
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     );
     let err = match router_pack_only
         .route_complete_bulk(
@@ -4115,6 +4130,7 @@ async fn router_fails_closed_immediately_on_invalid_route_attestation() {
         Arc::new(QuotaTracker::default()),
         ladder,
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_local_transport(Arc::new(MockTransport { provider: "local" }));
 
@@ -5244,6 +5260,7 @@ async fn wave6i_router(
         Arc::new(srx_llm::QuotaTracker::default()),
         ladder,
         EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_spend_lease(Arc::clone(&ledger))
     .with_clock(Arc::new(|| 5_000_000_000));

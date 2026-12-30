@@ -88,8 +88,10 @@ pub use ipc::{
 #[cfg(feature = "local-infer")]
 pub use kv::KvQuant;
 pub use lease::{
-    SHADOW_EVAL_MAX_BUDGET_PCT, SpendLeaseLedger, SpendLeaseSnapshot, SpendReservationGuard,
-    SpendReservationSink, estimate_max_request_cost_micros, shadow_eval_cap_micro_usd,
+    DEFAULT_SPEND_RESERVATION_TTL_NS, MemorySpendReservationSink, SHADOW_EVAL_MAX_BUDGET_PCT,
+    SpendLeaseLedger, SpendLeaseSnapshot, SpendReservationGuard, SpendReservationRecord,
+    SpendReservationSink, SpendReservationState, estimate_max_request_cost_micros,
+    shadow_eval_cap_micro_usd,
 };
 pub use pipeline::{
     ACTIVATION_WIRE_HEADER_LEN, FINAL_LOGITS_HEADER_LEN, FleetNodeSpec, FleetPipelineOptions,

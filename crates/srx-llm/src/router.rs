@@ -4,11 +4,11 @@ use crate::lease::hex_lower_bytes;
 use crate::quota::system_now_ns;
 use crate::{
     AccountHandle, AirgapLlmGate, BillingClass, BlobDigest, CacheMissReason, CacheRetention,
-    CancelToken, CredentialPool, EngineKind, GrammarValidator, LlmError, LlmRequest, LlmTransport,
-    LlmUsage, MAX_RETRY_WALL_MS, ModelCatalog, ModelIntent, QuotaDecision, QuotaTracker,
-    RotationStrategy, RuntimeClass, SpendLeaseLedger, SpendReservationGuard, StreamChunk,
-    StreamCommitTracker, estimate_max_request_cost_micros, has_dynamic_aggregator_suffix,
-    quota_key,
+    CancelToken, CredentialPool, DEFAULT_SPEND_RESERVATION_TTL_NS, EngineKind, GrammarValidator,
+    LlmError, LlmRequest, LlmTransport, LlmUsage, MAX_RETRY_WALL_MS, ModelCatalog, ModelIntent,
+    QuotaDecision, QuotaTracker, RotationStrategy, RuntimeClass, SpendLeaseLedger,
+    SpendReservationGuard, SpendReservationSink, StreamChunk, StreamCommitTracker,
+    estimate_max_request_cost_micros, has_dynamic_aggregator_suffix, quota_key,
 };
 use serde::{Deserialize, Serialize};
 use srx_proto::{EgressTier, HoldReason, MeshPrivateScope, StandardProfile};
@@ -397,6 +397,7 @@ pub struct LlmRouter {
     egress_tier: EgressTier,
     allow_paid_spillover: bool,
     spend_lease: Option<Arc<SpendLeaseLedger>>,
+    spend_sink: Arc<dyn SpendReservationSink>,
     cache_ttl_ns: i64,
     now_ns_fn: Arc<dyn Fn() -> i64 + Send + Sync>,
     affinity: Mutex<BTreeMap<[u8; 16], SessionAffinity>>,
@@ -419,7 +420,7 @@ impl fmt::Debug for LlmRouter {
 }
 
 impl LlmRouter {
-    /// Creates a new router bound to `egress_tier` and the given runtime dependencies.
+    /// Creates a new router bound to `egress_tier`, a mandatory `spend_sink`, and runtime dependencies.
     pub fn new(
         catalog: Arc<dyn ModelCatalog>,
         pool: Arc<dyn CredentialPool>,
@@ -427,6 +428,7 @@ impl LlmRouter {
         quota: Arc<QuotaTracker>,
         ladder: FallbackLadder,
         egress_tier: EgressTier,
+        spend_sink: Arc<dyn SpendReservationSink>,
     ) -> Self {
         Self {
             catalog,
@@ -439,10 +441,16 @@ impl LlmRouter {
             egress_tier,
             allow_paid_spillover: false,
             spend_lease: None,
+            spend_sink,
             cache_ttl_ns: DEFAULT_TTL_EXPIRY_NS,
             now_ns_fn: Arc::new(system_now_ns),
             affinity: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Returns the mandatory [`SpendReservationSink`] used for every pre-flight call.
+    pub fn spend_sink(&self) -> &Arc<dyn SpendReservationSink> {
+        &self.spend_sink
     }
 
     /// Injects a deterministic clock for TTL expiry and affinity tests.
@@ -860,8 +868,7 @@ impl LlmRouter {
                         attempts,
                         &mut last_root_error,
                     ) {
-                        Ok(Some(g)) => Some(g),
-                        Ok(None) => None,
+                        Ok(g) => g,
                         Err(ReserveAction::BreakRotations) => {
                             spend_cap_tripped = true;
                             break 'rotations;
@@ -972,7 +979,8 @@ impl LlmRouter {
                         let acct_quota_key_owned = acct_quota_key.clone();
                         let account_owned = account.clone();
                         let messages_json_len = candidate_req.messages_json.len();
-                        let mut task_spend_guard = spend_guard;
+                        let is_free_local_owned = is_free_local;
+                        let mut task_spend_guard = Some(spend_guard);
 
                         tokio::spawn(async move {
                             let _hold_account = account_guard;
@@ -1034,24 +1042,26 @@ impl LlmRouter {
 
                             let now_ns = (now_ns_fn)();
                             if stream_err.is_none() && saw_done && !downstream_closed {
-                                let was_estimated = usage.estimated_usd_micros == 0;
-                                if was_estimated {
-                                    usage.estimated_usd_micros = estimate_cost_micros_for_provider(
-                                        catalog.as_ref(),
-                                        &provider_owned,
-                                        &model_id_owned,
-                                        usage.input_tokens,
-                                        usage.cached_input_tokens,
-                                        usage.cache_creation_input_tokens,
-                                        usage.output_tokens,
-                                    );
-                                }
+                                let (settled_micros, was_estimated) = if is_free_local_owned {
+                                    (0, false)
+                                } else {
+                                    let est = usage.estimated_usd_micros == 0;
+                                    if est {
+                                        usage.estimated_usd_micros =
+                                            estimate_cost_micros_for_provider(
+                                                catalog.as_ref(),
+                                                &provider_owned,
+                                                &model_id_owned,
+                                                usage.input_tokens,
+                                                usage.cached_input_tokens,
+                                                usage.cache_creation_input_tokens,
+                                                usage.output_tokens,
+                                            );
+                                    }
+                                    (usage.estimated_usd_micros, est)
+                                };
                                 if let Some(guard) = task_spend_guard.take() {
-                                    let _ = guard.settle(
-                                        usage.estimated_usd_micros,
-                                        was_estimated,
-                                        now_ns,
-                                    );
+                                    let _ = guard.settle(settled_micros, was_estimated, now_ns);
                                 }
                                 let total_tokens = u64::from(usage.input_tokens)
                                     .saturating_add(u64::from(usage.output_tokens));
@@ -1070,6 +1080,7 @@ impl LlmRouter {
                                     &acct_quota_key_owned,
                                     &model_id_owned,
                                     messages_json_len,
+                                    is_free_local_owned,
                                     &tracker,
                                     &mut usage,
                                     &mut task_spend_guard,
@@ -1174,52 +1185,99 @@ impl LlmRouter {
         is_free_local: bool,
         attempts: u8,
         last_root_error: &mut Option<LlmError>,
-    ) -> Result<Option<SpendReservationGuard>, ReserveAction> {
-        let Some(ledger) = self.spend_lease.as_ref().filter(|_| !is_free_local) else {
-            return Ok(None);
-        };
-        let est_micros = match estimate_max_request_cost_micros(
+    ) -> Result<SpendReservationGuard, ReserveAction> {
+        let req_id_hex = hex_lower_bytes(&req.idempotency_key.0);
+        let safe_model = sanitize_leg_model_id(&candidate.model_id);
+        let leg_id = format!("{req_id_hex}:{}:{safe_model}", attempts.saturating_add(1));
+        let now_ns = (self.now_ns_fn)();
+
+        if is_free_local {
+            let (lease_id, target_id) = match self.spend_lease.as_ref() {
+                Some(ledger) => (
+                    ledger.lease().lease_id.as_str(),
+                    format!("spend-lease:{}", ledger.lease().lease_id),
+                ),
+                None => (
+                    "unleased-local",
+                    format!("local:{}:{}", candidate.provider, candidate.model_id),
+                ),
+            };
+            let expires_ns = now_ns.saturating_add(DEFAULT_SPEND_RESERVATION_TTL_NS);
+            return SpendReservationGuard::reserve_direct(
+                Arc::clone(&self.spend_sink),
+                &leg_id,
+                lease_id,
+                &req_id_hex,
+                &target_id,
+                0,
+                expires_ns,
+                now_ns,
+            )
+            .map_err(ReserveAction::Fatal);
+        }
+
+        if let Some(ledger) = self.spend_lease.as_ref() {
+            let est_micros = match estimate_max_request_cost_micros(
+                self.catalog.as_ref(),
+                &candidate.provider,
+                &candidate.model_id,
+                candidate_req.messages_json.len(),
+                candidate_req.max_output_tokens,
+            ) {
+                Ok(v) => v,
+                Err(err) => {
+                    if req.intent == ModelIntent::Verify || !ledger.allow_local_fallback() {
+                        return Err(ReserveAction::Fatal(err));
+                    }
+                    set_root_error(last_root_error, err);
+                    return Err(ReserveAction::BreakRotations);
+                }
+            };
+            let target_id = format!("spend-lease:{}", ledger.lease().lease_id);
+            return match ledger.reserve_with_fallback_sink(
+                &leg_id,
+                &req_id_hex,
+                &target_id,
+                est_micros,
+                now_ns,
+                &self.spend_sink,
+            ) {
+                Ok(guard) => Ok(guard),
+                Err(
+                    err
+                    @ (LlmError::SpendLeaseExceeded { .. } | LlmError::SpendLeaseExpired { .. }),
+                ) => {
+                    if req.intent == ModelIntent::Verify || !ledger.allow_local_fallback() {
+                        return Err(ReserveAction::Fatal(err));
+                    }
+                    set_root_error(last_root_error, err);
+                    Err(ReserveAction::BreakRotations)
+                }
+                Err(other) => Err(ReserveAction::Fatal(other)),
+            };
+        }
+
+        let est_micros = estimate_max_request_cost_micros(
             self.catalog.as_ref(),
             &candidate.provider,
             &candidate.model_id,
             candidate_req.messages_json.len(),
             candidate_req.max_output_tokens,
-        ) {
-            Ok(v) => v,
-            Err(err) => {
-                if req.intent == ModelIntent::Verify || !ledger.allow_local_fallback() {
-                    return Err(ReserveAction::Fatal(err));
-                }
-                set_root_error(last_root_error, err);
-                return Err(ReserveAction::BreakRotations);
-            }
-        };
-        let req_id_hex = hex_lower_bytes(&req.idempotency_key.0);
-        let leg_id = format!(
-            "{req_id_hex}:{}:{}",
-            attempts.saturating_add(1),
-            candidate.model_id
-        );
-        let target_id = format!("spend-lease:{}", ledger.lease().lease_id);
-        match ledger.reserve(
+        )
+        .unwrap_or(0);
+        let target_id = format!("provider:{}:{}", candidate.provider, candidate.model_id);
+        let expires_ns = now_ns.saturating_add(DEFAULT_SPEND_RESERVATION_TTL_NS);
+        SpendReservationGuard::reserve_direct(
+            Arc::clone(&self.spend_sink),
             &leg_id,
+            "unleased",
             &req_id_hex,
             &target_id,
             est_micros,
-            (self.now_ns_fn)(),
-        ) {
-            Ok(guard) => Ok(Some(guard)),
-            Err(
-                err @ (LlmError::SpendLeaseExceeded { .. } | LlmError::SpendLeaseExpired { .. }),
-            ) => {
-                if req.intent == ModelIntent::Verify || !ledger.allow_local_fallback() {
-                    return Err(ReserveAction::Fatal(err));
-                }
-                set_root_error(last_root_error, err);
-                Err(ReserveAction::BreakRotations)
-            }
-            Err(other) => Err(ReserveAction::Fatal(other)),
-        }
+            expires_ns,
+            now_ns,
+        )
+        .map_err(ReserveAction::Fatal)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1475,60 +1533,20 @@ impl LlmRouter {
 
                     let mut candidate_req = req.clone();
                     candidate_req.model_id = candidate.model_id.clone();
-                    let mut spend_guard = if let Some(ledger) = self.spend_lease.as_ref()
-                        && !is_free_local
-                    {
-                        let est_micros = match estimate_max_request_cost_micros(
-                            self.catalog.as_ref(),
-                            &candidate.provider,
-                            &candidate.model_id,
-                            candidate_req.messages_json.len(),
-                            candidate_req.max_output_tokens,
-                        ) {
-                            Ok(v) => v,
-                            Err(err) => {
-                                if req.intent == ModelIntent::Verify
-                                    || !ledger.allow_local_fallback()
-                                {
-                                    return Err(err);
-                                }
-                                set_root_error(&mut last_root_error, err);
-                                spend_cap_tripped = true;
-                                break 'rotations;
-                            }
-                        };
-                        let req_id_hex = hex_lower_bytes(&req.idempotency_key.0);
-                        let leg_id = format!(
-                            "{req_id_hex}:{}:{}",
-                            attempts.saturating_add(1),
-                            candidate.model_id
-                        );
-                        let target_id = format!("spend-lease:{}", ledger.lease().lease_id);
-                        match ledger.reserve(
-                            &leg_id,
-                            &req_id_hex,
-                            &target_id,
-                            est_micros,
-                            (self.now_ns_fn)(),
-                        ) {
-                            Ok(guard) => Some(guard),
-                            Err(
-                                err @ (LlmError::SpendLeaseExceeded { .. }
-                                | LlmError::SpendLeaseExpired { .. }),
-                            ) => {
-                                if req.intent == ModelIntent::Verify
-                                    || !ledger.allow_local_fallback()
-                                {
-                                    return Err(err);
-                                }
-                                set_root_error(&mut last_root_error, err);
-                                spend_cap_tripped = true;
-                                break 'rotations;
-                            }
-                            Err(other) => return Err(other),
+                    let mut spend_guard = match self.reserve_spend_leg(
+                        &req,
+                        candidate,
+                        &candidate_req,
+                        is_free_local,
+                        attempts,
+                        &mut last_root_error,
+                    ) {
+                        Ok(guard) => Some(guard),
+                        Err(ReserveAction::BreakRotations) => {
+                            spend_cap_tripped = true;
+                            break 'rotations;
                         }
-                    } else {
-                        None
+                        Err(ReserveAction::Fatal(err)) => return Err(err),
                     };
                     attempts = attempts.saturating_add(1);
 
@@ -1573,6 +1591,7 @@ impl LlmRouter {
                                             &acct_quota_key,
                                             &candidate.model_id,
                                             candidate_req.messages_json.len(),
+                                            is_free_local,
                                             &tracker,
                                             &mut usage,
                                             &mut spend_guard,
@@ -1599,24 +1618,25 @@ impl LlmRouter {
                                 RouteResult::Complete(_, u) => u.clone(),
                                 RouteResult::Stream(_, u) => u.clone(),
                             };
-                            let was_estimated = usage.estimated_usd_micros == 0;
-                            if was_estimated {
-                                usage.estimated_usd_micros = estimate_cost_micros_for_provider(
-                                    self.catalog.as_ref(),
-                                    &candidate.provider,
-                                    &candidate.model_id,
-                                    usage.input_tokens,
-                                    usage.cached_input_tokens,
-                                    usage.cache_creation_input_tokens,
-                                    usage.output_tokens,
-                                );
-                            }
+                            let (settled_micros, was_estimated) = if is_free_local {
+                                (0, false)
+                            } else {
+                                let est = usage.estimated_usd_micros == 0;
+                                if est {
+                                    usage.estimated_usd_micros = estimate_cost_micros_for_provider(
+                                        self.catalog.as_ref(),
+                                        &candidate.provider,
+                                        &candidate.model_id,
+                                        usage.input_tokens,
+                                        usage.cached_input_tokens,
+                                        usage.cache_creation_input_tokens,
+                                        usage.output_tokens,
+                                    );
+                                }
+                                (usage.estimated_usd_micros, est)
+                            };
                             if let Some(guard) = spend_guard.take() {
-                                guard.settle(
-                                    usage.estimated_usd_micros,
-                                    was_estimated,
-                                    (self.now_ns_fn)(),
-                                )?;
+                                guard.settle(settled_micros, was_estimated, (self.now_ns_fn)())?;
                             }
                             let now_ns = (self.now_ns_fn)();
                             let total_tokens = u64::from(usage.input_tokens)
@@ -2102,6 +2122,27 @@ const fn estimate_tokens_from_bytes(bytes: usize) -> u32 {
     }
 }
 
+fn sanitize_leg_model_id(raw: &str) -> String {
+    const MAX_LEG_MODEL_BYTES: usize = 80;
+    let mut out = String::with_capacity(raw.len().min(MAX_LEG_MODEL_BYTES));
+    for ch in raw.chars() {
+        let safe = if ch.is_whitespace() || ch.is_control() || srx_proto::is_invisible_format(ch) {
+            '_'
+        } else {
+            ch
+        };
+        if out.len().saturating_add(safe.len_utf8()) > MAX_LEG_MODEL_BYTES {
+            break;
+        }
+        out.push(safe);
+    }
+    if out.is_empty() {
+        "model".to_owned()
+    } else {
+        out
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn settle_partial_stream_usage_and_spend(
     catalog: &dyn ModelCatalog,
@@ -2110,6 +2151,7 @@ fn settle_partial_stream_usage_and_spend(
     acct_quota_key: &str,
     model_id: &str,
     messages_json_len: usize,
+    is_free_local: bool,
     tracker: &StreamCommitTracker,
     usage: &mut LlmUsage,
     spend_guard: &mut Option<SpendReservationGuard>,
@@ -2124,19 +2166,24 @@ fn settle_partial_stream_usage_and_spend(
     if usage.input_tokens == 0 {
         usage.input_tokens = estimate_tokens_from_bytes(messages_json_len);
     }
-    if usage.estimated_usd_micros == 0 {
-        usage.estimated_usd_micros = estimate_cost_micros_for_provider(
-            catalog,
-            provider,
-            model_id,
-            usage.input_tokens,
-            usage.cached_input_tokens,
-            usage.cache_creation_input_tokens,
-            usage.output_tokens,
-        );
-    }
+    let (settled_micros, settled_est) = if is_free_local {
+        (0, false)
+    } else {
+        if usage.estimated_usd_micros == 0 {
+            usage.estimated_usd_micros = estimate_cost_micros_for_provider(
+                catalog,
+                provider,
+                model_id,
+                usage.input_tokens,
+                usage.cached_input_tokens,
+                usage.cache_creation_input_tokens,
+                usage.output_tokens,
+            );
+        }
+        (usage.estimated_usd_micros, true)
+    };
     if let Some(guard) = spend_guard.take() {
-        let _ = guard.settle(usage.estimated_usd_micros, true, now_ns);
+        let _ = guard.settle(settled_micros, settled_est, now_ns);
     }
     let total_tokens = u64::from(usage.input_tokens).saturating_add(u64::from(usage.output_tokens));
     quota.charge_local_tokens_at(provider, total_tokens, now_ns);

@@ -1407,6 +1407,7 @@ async fn wave6i_router_local_gcra_rpm_and_tpm_fallback_across_providers() {
         Arc::clone(&quota),
         ladder,
         srx_proto::EgressTier::InternetRelay,
+        Arc::new(srx_llm::MemorySpendReservationSink::new()),
     )
     .with_clock(Arc::new(move || c_router.load(Ordering::Relaxed)));
 
