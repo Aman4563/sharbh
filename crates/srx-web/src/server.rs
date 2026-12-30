@@ -1836,6 +1836,51 @@ fn dispatch(
             }
         }
         ("GET", "/review") => handle_review_queue_get(req, cfg, auth, now_ns),
+        ("GET", "/contracts") => handle_contracts_list_get(req, cfg, auth, now_ns),
+        ("GET", path)
+            if path
+                .strip_prefix("/contracts/")
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path.strip_prefix("/contracts/").unwrap_or("");
+            handle_contracts_detail_get(id_seg, req, cfg, auth, now_ns)
+        }
+        ("POST", path)
+            if path
+                .strip_prefix("/contracts/")
+                .and_then(|s| s.strip_suffix("/verify"))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path
+                .strip_prefix("/contracts/")
+                .and_then(|s| s.strip_suffix("/verify"))
+                .unwrap_or("");
+            handle_contracts_verify_post(id_seg, req, cfg, auth, now_ns)
+        }
+        ("POST", path)
+            if path
+                .strip_prefix("/contracts/")
+                .and_then(|s| s.strip_suffix("/advance"))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path
+                .strip_prefix("/contracts/")
+                .and_then(|s| s.strip_suffix("/advance"))
+                .unwrap_or("");
+            handle_contracts_advance_post(id_seg, req, cfg, auth, now_ns)
+        }
+        ("POST", path)
+            if path
+                .strip_prefix("/contracts/")
+                .and_then(|s| s.strip_suffix("/revert"))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path
+                .strip_prefix("/contracts/")
+                .and_then(|s| s.strip_suffix("/revert"))
+                .unwrap_or("");
+            handle_contracts_revert_post(id_seg, req, cfg, auth, now_ns)
+        }
         ("GET", path)
             if path
                 .strip_prefix("/review/")
@@ -27409,6 +27454,290 @@ fn handle_review_decide_post(
         return HttpResponse::err_html(cfg.egress, &err);
     }
     HttpResponse::see_other(format!("/review/{id_seg}?notice=decided"))
+}
+
+fn handle_contracts_list_get(
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let batches = match cfg.state_dir.as_deref() {
+        Some(state_dir) => crate::daemon::frontier_daemon_call_json(
+            state_dir,
+            srx_proto::rpc_kind::CMD_CONTRACT_BATCH_LIST,
+            &serde_json::json!({ "project_id": null, "stage": null, "limit": 50 }),
+        )
+        .ok()
+        .and_then(|v| serde_json::from_value::<srx_proto::ContractBatchListResp>(v).ok())
+        .map(|r| r.batches)
+        .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let html = crate::contract::render_contract_list_page(&crate::contract::ContractListPageModel {
+        batches,
+        notice: req.query.get("notice").cloned(),
+        read_only: session.role != "Operator",
+    });
+    let mut headers = document_headers();
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
+    {
+        headers.push(("Set-Cookie", set_cookie));
+    }
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers,
+        body: html.into_bytes(),
+    }
+}
+
+fn handle_contracts_detail_get(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let batch_id = match parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let detail: srx_proto::ContractBatchGetResp = match crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_CONTRACT_BATCH_GET,
+        &serde_json::json!({ "batch_id": batch_id }),
+    )
+    .and_then(|v| {
+        serde_json::from_value(v)
+            .map_err(|e| WebError::Forbidden(format!("Invalid contract response: {e}")))
+    }) {
+        Ok(d) => d,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let csrf_token = match auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.mint_review_csrf_token(&token, now_ns))
+    {
+        Ok(tok) => tok,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let html =
+        crate::contract::render_contract_detail_page(&crate::contract::ContractDetailPageModel {
+            detail,
+            csrf_token,
+            notice: req.query.get("notice").cloned(),
+            read_only: session.role != "Operator",
+        });
+    let mut headers = document_headers();
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
+    {
+        headers.push(("Set-Cookie", set_cookie));
+    }
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers,
+        body: html.into_bytes(),
+    }
+}
+
+fn handle_contracts_verify_post(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let batch_id = match parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    if let Ok(cur_val) = crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_CONTRACT_BATCH_GET,
+        &serde_json::json!({ "batch_id": batch_id }),
+    ) && let Ok(cur) = serde_json::from_value::<srx_proto::ContractBatchGetResp>(cur_val)
+    {
+        let payload = srx_proto::ContractBatchVerifyReq {
+            batch_id,
+            dry_run: true,
+            expected_manifest_blake3: cur.summary.manifest_cas_blake3,
+        };
+        if let Ok(val) = serde_json::to_value(payload) {
+            let _ = crate::daemon::frontier_daemon_call_json(
+                state_dir,
+                srx_proto::rpc_kind::CMD_CONTRACT_BATCH_VERIFY,
+                &val,
+            );
+        }
+    }
+    HttpResponse::see_other(format!("/contracts/{id_seg}?notice=verified"))
+}
+
+fn handle_contracts_advance_post(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let batch_id = match parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let stage = form
+        .get("stage")
+        .and_then(|s| srx_proto::ContractStage::parse_str(s))
+        .unwrap_or(srx_proto::ContractStage::Expand);
+    let confirmed = form.get("confirm").is_some_and(|v| v == "true");
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    if let Ok(cur_val) = crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_CONTRACT_BATCH_GET,
+        &serde_json::json!({ "batch_id": batch_id }),
+    ) && let Ok(cur) = serde_json::from_value::<srx_proto::ContractBatchGetResp>(cur_val)
+    {
+        let payload = srx_proto::ContractBatchAdvanceReq {
+            batch_id,
+            target_stage: stage,
+            expected_state: cur.summary.state,
+            expected_manifest_blake3: cur.summary.manifest_cas_blake3,
+            human_confirmed: confirmed,
+        };
+        if let Ok(val) = serde_json::to_value(payload) {
+            let _ = crate::daemon::frontier_daemon_call_json(
+                state_dir,
+                srx_proto::rpc_kind::CMD_CONTRACT_BATCH_ADVANCE,
+                &val,
+            );
+        }
+    }
+    HttpResponse::see_other(format!("/contracts/{id_seg}?notice=advanced"))
+}
+
+fn handle_contracts_revert_post(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let batch_id = match parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let reason = form
+        .get("reason")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    if let Ok(cur_val) = crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_CONTRACT_BATCH_GET,
+        &serde_json::json!({ "batch_id": batch_id }),
+    ) && let Ok(cur) = serde_json::from_value::<srx_proto::ContractBatchGetResp>(cur_val)
+    {
+        let payload = srx_proto::ContractBatchRevertReq {
+            batch_id,
+            plan_only: false,
+            reason,
+            expected_state: cur.summary.state,
+        };
+        if let Ok(val) = serde_json::to_value(payload) {
+            let _ = crate::daemon::frontier_daemon_call_json(
+                state_dir,
+                srx_proto::rpc_kind::CMD_CONTRACT_BATCH_REVERT,
+                &val,
+            );
+        }
+    }
+    HttpResponse::see_other(format!("/contracts/{id_seg}?notice=reverted"))
 }
 
 fn bearer_token(headers: &BTreeMap<String, String>) -> Option<&str> {

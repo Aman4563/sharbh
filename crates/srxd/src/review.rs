@@ -875,6 +875,10 @@ impl DaemonRuntime {
             return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_REVIEW_DECIDE));
         }
         let is_break_glass = matches!(req.disposition, ReviewDisposition::BreakGlass { .. });
+        let is_narrow = matches!(
+            req.disposition,
+            ReviewDisposition::NarrowPrecondition { .. }
+        );
         if is_break_glass && plane != SocketPlane::Admin {
             return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_REVIEW_DECIDE));
         }
@@ -919,6 +923,24 @@ impl DaemonRuntime {
             return Err(DaemonError::Policy(format!(
                 "Cedar policy denied {action} for {actor_id}"
             )));
+        }
+        if is_narrow {
+            let narrow_ok = self.evaluate_contract_cedar(
+                "User",
+                actor_id,
+                SurfaceKind::Cli,
+                "",
+                EgressTier::AirgapLocal,
+                "NarrowContractPrecondition",
+                &repo_id,
+                &srx_policy::ContractPolicyContext::default(),
+                now_ns,
+            )?;
+            if !narrow_ok {
+                return Err(DaemonError::Policy(format!(
+                    "Cedar policy denied NarrowContractPrecondition for {actor_id}"
+                )));
+            }
         }
 
         let since_ns = now_ns.saturating_sub(REVIEW_CONE_WINDOW_NS);

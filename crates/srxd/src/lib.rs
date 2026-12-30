@@ -8,6 +8,7 @@ pub mod blob;
 pub mod bots;
 mod bundle;
 pub mod collab;
+pub mod contracts;
 pub mod cuj1;
 pub mod dap;
 pub mod deep_link;
@@ -2458,6 +2459,7 @@ impl DaemonRuntime {
         "sdlc_v1",
         "eval_wasm_v1",
         srx_proto::EXT_CAP_REVIEW_PROOF_V1,
+        srx_proto::EXT_CAP_CONTRACTS_V1,
     ];
 
     /// Capability bits currently implemented by `srxd`.
@@ -5304,6 +5306,35 @@ impl DaemonRuntime {
                     decode_json(&env.body_bytes)?
                 };
                 encode_json(&self.handle_review_queue_status(plane, &req)?)
+            }
+            rpc_kind::CMD_CONTRACT_BATCH_CREATE => {
+                let req: srx_proto::ContractBatchCreateReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_contract_batch_create(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_CONTRACT_BATCH_GET => {
+                let req: srx_proto::ContractBatchGetReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_contract_batch_get(plane, &req)?)
+            }
+            rpc_kind::CMD_CONTRACT_BATCH_LIST => {
+                let req: srx_proto::ContractBatchListReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_contract_batch_list(plane, &req)?)
+            }
+            rpc_kind::CMD_CONTRACT_BATCH_VERIFY => {
+                let req: srx_proto::ContractBatchVerifyReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_contract_batch_verify(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_CONTRACT_BATCH_ADVANCE => {
+                let req: srx_proto::ContractBatchAdvanceReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_contract_batch_advance(
+                    plane,
+                    "operator",
+                    srx_proto::EgressTier::AirgapLocal,
+                    &req,
+                )?)
+            }
+            rpc_kind::CMD_CONTRACT_BATCH_REVERT => {
+                let req: srx_proto::ContractBatchRevertReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_contract_batch_revert(plane, "operator", &req)?)
             }
             rpc_kind::CMD_RECEIPT_FETCH => {
                 if plane == SocketPlane::Worker {

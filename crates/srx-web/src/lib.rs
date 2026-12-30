@@ -4,6 +4,7 @@
 
 //! Origin-isolated pure-Rust web workspace shell and loopback HTTP server (`app.sharbh.dev`).
 
+pub mod contract;
 pub mod csp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod daemon;
@@ -45,6 +46,10 @@ pub mod widgets_batch9;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workspace;
 
+pub use contract::{
+    ContractDetailPageModel, ContractListPageModel, render_contract_detail_page,
+    render_contract_list_page,
+};
 pub use csp::{
     DOCUMENT_CSP, EDITOR_DOCUMENT_CSP, FORBIDDEN_WASM_RUNTIME_TOKENS, MAX_RELAY_URL_BYTES,
     STATIC_NO_JS_CSP, build_worker_csp, validate_bundle_hygiene, validate_relay_url,

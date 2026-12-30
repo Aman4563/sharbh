@@ -38,6 +38,7 @@ mod ptc;
 mod ref_export;
 mod replay;
 mod report;
+mod contract;
 mod review;
 mod roam_cli;
 mod scan;
@@ -883,6 +884,11 @@ enum HostCommands {
     Test {
         #[command(subcommand)]
         action: Box<review::TestAction>,
+    },
+    /// Manage cross-repo contract rollouts and compatibility checks (`RFC-B`).
+    Contract {
+        #[command(subcommand)]
+        action: Box<contract::ContractAction>,
     },
     /// Run and compare deterministic replay evaluation suites.
     Eval {
@@ -2937,6 +2943,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::Test { action } => {
                 let use_json = cli.output_format.eq_ignore_ascii_case("json");
                 review::cmd_test(*action, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Contract { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                contract::cmd_contract(*action, use_json, cli.verbose)?;
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Eval { action } => {

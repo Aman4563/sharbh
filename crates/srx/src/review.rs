@@ -313,6 +313,12 @@ pub enum ReviewAction {
         reason: Option<String>,
         #[arg(long)]
         expires_ns: Option<i64>,
+        /// Cross-repo contract batch ID (required for narrow-precondition).
+        #[arg(long)]
+        contract_batch: Option<String>,
+        /// Lowercase 64-hex precondition digest (required for narrow-precondition).
+        #[arg(long)]
+        precondition_digest: Option<String>,
         /// Use Admin socket plane (required for break-glass).
         #[arg(long)]
         admin: bool,
@@ -448,7 +454,7 @@ pub fn parse_disposition_cli(
             Ok(disp)
         }
         other => Err(format!(
-            "unknown disposition '{other}'; expected fix-code, accept-risk, batch-approve, or break-glass"
+            "unknown disposition '{other}'; expected fix-code, accept-risk, batch-approve, break-glass, or narrow-precondition"
         )),
     }
 }
@@ -832,13 +838,48 @@ pub fn cmd_review(action: ReviewAction, global_json: bool, verbose: bool) -> Res
             disposition,
             reason,
             expires_ns,
+            contract_batch,
+            precondition_digest,
             admin,
             state_dir,
             json,
         } => {
             let use_json = json || global_json;
             let id = parse_hex_or_uuid_16(&review_id, "review_id")?;
-            let parsed_disp = parse_disposition_cli(&disposition, reason, expires_ns)?;
+            let parsed_disp = if matches!(
+                disposition.trim().to_ascii_lowercase().as_str(),
+                "narrow-precondition" | "narrow_precondition"
+            ) {
+                let batch_raw = contract_batch.ok_or_else(|| {
+                    "narrow-precondition requires --contract-batch".to_owned()
+                })?;
+                let dig_raw = precondition_digest.ok_or_else(|| {
+                    "narrow-precondition requires --precondition-digest".to_owned()
+                })?;
+                let reason_text =
+                    reason.ok_or_else(|| "narrow-precondition requires --reason".to_owned())?;
+                let batch_id = parse_hex_or_uuid_16(&batch_raw, "contract_batch")?;
+                let clean_dig = dig_raw.trim();
+                if clean_dig.len() != 64 || !clean_dig.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err("precondition_digest must be 64 hex chars".to_owned());
+                }
+                let mut dig = [0u8; 32];
+                for (i, pair) in clean_dig.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+                    let s = std::str::from_utf8(pair)
+                        .map_err(|_| "invalid precondition_digest".to_owned())?;
+                    dig[i] = u8::from_str_radix(s, 16)
+                        .map_err(|_| "invalid precondition_digest".to_owned())?;
+                }
+                let d = ReviewDisposition::NarrowPrecondition {
+                    contract_batch_id: batch_id,
+                    reason: validate_clean_text(&reason_text, "reason", 1024)?,
+                    precondition_digest: dig,
+                };
+                d.validate(None).map_err(str::to_owned)?;
+                d
+            } else {
+                parse_disposition_cli(&disposition, reason, expires_ns)?
+            };
             let dir = state_dir.unwrap_or_else(default_state_dir);
             let proof: ReviewProofGetResp = rpc_call_structured(
                 &dir,
