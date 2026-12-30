@@ -23,15 +23,21 @@ pub fn pick_app<'a>(
     path_opens_with: &[Option<&str>],
     default_home_app: Option<&str>,
 ) -> Option<&'a RoamAppSpecDto> {
-    if explicit_view.is_some_and(|v| !v.is_empty()) {
+    if explicit_view.is_some_and(|v| !v.trim().is_empty()) {
         return None;
     }
     let valid = |a: &&RoamAppSpecDto| !(a.custom_chrome && a.extend_into_title_bar);
-    if let Some(id) = explicit_app.filter(|s| !s.is_empty()) {
+    if let Some(id) = explicit_app.map(str::trim).filter(|s| !s.is_empty()) {
         return apps.iter().filter(valid).find(|a| a.app_id == id);
     }
-    for app_id in path_opens_with.iter().rev().flatten() {
-        if let Some(found) = apps.iter().filter(valid).find(|a| a.app_id == *app_id) {
+    for app_id in path_opens_with
+        .iter()
+        .rev()
+        .flatten()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(found) = apps.iter().filter(valid).find(|a| a.app_id == app_id) {
             return Some(found);
         }
     }
@@ -44,7 +50,7 @@ pub fn pick_home_app<'a>(
     default_home_app: Option<&str>,
 ) -> Option<&'a RoamAppSpecDto> {
     let valid = |a: &&RoamAppSpecDto| !(a.custom_chrome && a.extend_into_title_bar);
-    if let Some(id) = default_home_app.filter(|s| !s.is_empty())
+    if let Some(id) = default_home_app.map(str::trim).filter(|s| !s.is_empty())
         && let Some(found) = apps.iter().filter(valid).find(|a| a.app_id == id)
     {
         return Some(found);
@@ -358,6 +364,15 @@ mod roam_kit_tests {
             },
         ];
         assert!(pick_app(&apps, Some("settings"), Some("srx.coding.app"), &[], None).is_none());
+        assert_eq!(
+            pick_app(&apps, Some("   "), Some(" srx.coding.app "), &[], None)
+                .map(|a| a.app_id.as_str()),
+            Some("srx.coding.app")
+        );
+        assert_eq!(
+            pick_home_app(&apps, Some(" acme.hidden ")).map(|a| a.app_id.as_str()),
+            Some("acme.hidden")
+        );
         assert_eq!(
             pick_app(&apps, None, Some("acme.hidden"), &[], None)
                 .unwrap_or_else(|| panic!("expected acme.hidden"))

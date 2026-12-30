@@ -272,7 +272,7 @@ impl DaemonRuntime {
         let ts = now_ns();
         let inv = RoamInviteDto {
             invite_id: format!("inv-{}", Uuid::now_v7().simple()),
-            slug: format!("r-{}", &Uuid::now_v7().simple().to_string()[..12]),
+            slug: format!("r-{}", &Uuid::now_v7().simple().to_string()[20..]),
             scope_place_id: scope_place_id.to_owned(),
             scope_thing_id: req.scope_thing_id.clone(),
             role: req.role,
@@ -524,7 +524,8 @@ impl DaemonRuntime {
                 && status == "submitted"
                 && target_role != RoamRole::None
             {
-                let _ = k.set_roam_place_role(&item.place_id, "agent", "agent", target_role, ts);
+                k.set_roam_place_role(&item.place_id, "agent", "agent", target_role, ts)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
             }
             item
         };
@@ -560,8 +561,15 @@ impl DaemonRuntime {
         let active_places = places.iter().filter(|p| !p.archived).count();
         let archived_places = places.len().saturating_sub(active_places);
         let pending_inbox = inbox.iter().filter(|i| i.status == "pending").count();
-        let active_invites = invites.iter().filter(|i| i.revoked_ns.is_none()).count();
         let ts = now_ns();
+        let active_invites = invites
+            .iter()
+            .filter(|i| {
+                i.revoked_ns.is_none()
+                    && (i.expires_ns <= 0 || ts < i.expires_ns)
+                    && (i.max_uses == 0 || i.used_count < i.max_uses)
+            })
+            .count();
         let presence_count = presence_registry()
             .lock()
             .ok()
@@ -1415,7 +1423,7 @@ Roles progress from Viewer to Participant, Editor, and Admin. Invite links never
             });
         }
         let list = self.handle_roam_plugin_list()?;
-        if let Some(doc_id) = req.doc.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(doc_id) = req.doc.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             let mut parts = doc_id.splitn(2, ':');
             let plugin_name = parts.next().unwrap_or(doc_id);
             let subdoc = parts.next();
@@ -1478,6 +1486,11 @@ Roles progress from Viewer to Participant, Editor, and Admin. Invite links never
                         srx_proto::MAX_ROAM_INLINE_BYTES,
                     ) {
                         Ok(Some(bytes)) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                        Ok(None) if subdoc.is_some() => {
+                            return Err(DaemonError::BadRequest(format!(
+                                "Unknown Roam doc '{doc_id}'"
+                            )));
+                        }
                         Ok(None) => None,
                         Err(err) => {
                             return Err(DaemonError::BadRequest(format!(
@@ -1485,6 +1498,10 @@ Roles progress from Viewer to Participant, Editor, and Admin. Invite links never
                             )));
                         }
                     }
+                } else if subdoc.is_some() {
+                    return Err(DaemonError::BadRequest(format!(
+                        "Unknown Roam doc '{doc_id}'"
+                    )));
                 } else {
                     None
                 };
@@ -2860,6 +2877,105 @@ mod roam_daemon_tests {
                 is_tv_kiosk: false,
             })
             .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn docs_subdoc_missing_rejected_and_steps_counts_only_live_invites()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("roam-wave32-docs-steps")?;
+
+        let trimmed_doc = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some(" srx.auth ".to_owned()),
+            outline: false,
+            section: None,
+        })?;
+        assert!(!trimmed_doc.body.is_empty());
+
+        assert!(
+            rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+                doc: Some("srx.auth:nonexistent".to_owned()),
+                outline: false,
+                section: None,
+            })
+            .is_err()
+        );
+
+        let plugin_dir = rt.config.state_dir.join("plugins").join("acme.local");
+        let docs_dir = plugin_dir.join("docs");
+        std::fs::create_dir_all(&docs_dir)?;
+        std::fs::write(
+            plugin_dir.join("plugin.json"),
+            r#"{"name":"acme.local","version":"1.0.0","title":"Acme Local","description":"Local test plugin","default":"on"}"#,
+        )?;
+        std::fs::write(docs_dir.join("guide.md"), "# Acme Guide\n\nHello subdoc.\n")?;
+
+        let subdoc = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("acme.local:guide".to_owned()),
+            outline: false,
+            section: None,
+        })?;
+        assert!(subdoc.body.contains("Hello subdoc."));
+
+        assert!(
+            rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+                doc: Some("acme.local:missing".to_owned()),
+                outline: false,
+                section: None,
+            })
+            .is_err()
+        );
+
+        let _active = rt.handle_roam_invite_create(&RoamInviteCreateReq {
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Participant,
+            max_uses: 2,
+            ttl_secs: 3600,
+            is_tv_kiosk: false,
+        })?;
+        let single_use = rt.handle_roam_invite_create(&RoamInviteCreateReq {
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Viewer,
+            max_uses: 1,
+            ttl_secs: 3600,
+            is_tv_kiosk: false,
+        })?;
+        rt.handle_roam_role_set(&RoamRoleSetReq {
+            place_id: "global".to_owned(),
+            principal_id: "bob".to_owned(),
+            principal_kind: "person".to_owned(),
+            role: RoamRole::Viewer,
+            invite_slug: Some(single_use.slug),
+            approval_receipt_id: None,
+            is_tv_kiosk: false,
+        })?;
+        rt.lock_roam_kernel()?.create_roam_invite(
+            &srx_proto::RoamInviteDto {
+                invite_id: "inv-expired".to_owned(),
+                slug: "expired-slug".to_owned(),
+                scope_place_id: "global".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::Viewer,
+                max_uses: 0,
+                used_count: 0,
+                expires_ns: 1,
+                revoked_ns: None,
+            },
+            1,
+        )?;
+
+        let info = rt.handle_roam_steps_info(&RoamStepsInfoReq {
+            session_id: "default".to_owned(),
+        })?;
+        assert!(
+            info.overview.contains("1 active invites"),
+            "unexpected overview: {}",
+            info.overview
         );
 
         let _ = std::fs::remove_dir_all(base);

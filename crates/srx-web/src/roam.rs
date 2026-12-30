@@ -614,6 +614,15 @@ pub fn render_roam_invites_live(
     invites: &[srx_proto::RoamInviteDto],
     places: &[srx_proto::RoamPlaceDto],
 ) -> String {
+    render_roam_invites_live_at(invites, places, 0)
+}
+
+/// Renders `GET /invites` using `now_ns` to badge expired invites (`0` disables expiry check).
+pub fn render_roam_invites_live_at(
+    invites: &[srx_proto::RoamInviteDto],
+    places: &[srx_proto::RoamPlaceDto],
+    now_ns: i64,
+) -> String {
     let mut place_opts = String::new();
     for p in places {
         if !p.archived {
@@ -629,9 +638,21 @@ pub fn render_roam_invites_live(
     }
     let mut html = String::new();
     for inv in invites {
-        let exhausted =
-            inv.revoked_ns.is_none() && inv.max_uses > 0 && inv.used_count >= inv.max_uses;
-        let exhausted_lbl = if exhausted { " [exhausted]" } else { "" };
+        let expired = inv.revoked_ns.is_none()
+            && now_ns > 0
+            && inv.expires_ns > 0
+            && now_ns >= inv.expires_ns;
+        let exhausted = inv.revoked_ns.is_none()
+            && !expired
+            && inv.max_uses > 0
+            && inv.used_count >= inv.max_uses;
+        let status_lbl = if expired {
+            " [expired]"
+        } else if exhausted {
+            " [exhausted]"
+        } else {
+            ""
+        };
         let revoke = if inv.revoked_ns.is_none() {
             format!(
                 " <form method=\"post\" action=\"/invites/revoke\">\
@@ -643,7 +664,7 @@ pub fn render_roam_invites_live(
             " [revoked]".to_owned()
         };
         html.push_str(&format!(
-            "<li><code><a href=\"/r/{slug_q}\">/r/{slug}</a></code> — place={} role={:?} uses={}/{}{exhausted_lbl}{revoke}</li>",
+            "<li><code><a href=\"/r/{slug_q}\">/r/{slug}</a></code> — place={} role={:?} uses={}/{}{status_lbl}{revoke}</li>",
             esc(&inv.scope_place_id),
             inv.role,
             inv.used_count,
@@ -784,7 +805,27 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
 
 /// Renders `GET /r/<slug>` invite landing page without JavaScript.
 pub fn render_roam_invite_landing(slug: &str, invite: Option<&srx_proto::RoamInviteDto>) -> String {
+    render_roam_invite_landing_at(slug, invite, 0)
+}
+
+/// Renders `GET /r/<slug>` using `now_ns` to distinguish expired invites (`0` disables expiry check).
+pub fn render_roam_invite_landing_at(
+    slug: &str,
+    invite: Option<&srx_proto::RoamInviteDto>,
+    now_ns: i64,
+) -> String {
     let body = match invite {
+        Some(inv)
+            if inv.revoked_ns.is_none()
+                && now_ns > 0
+                && inv.expires_ns > 0
+                && now_ns >= inv.expires_ns =>
+        {
+            format!(
+                "<h1>Invite Expired</h1><p>Link <code>/r/{}</code> has expired.</p>",
+                esc(slug)
+            )
+        }
         Some(inv)
             if inv.revoked_ns.is_none() && inv.max_uses > 0 && inv.used_count >= inv.max_uses =>
         {
@@ -1153,5 +1194,31 @@ mod roam_web_tests {
         assert!(list.contains("[exhausted]"));
         assert!(list.contains("<option value=\"none\">none (revoke)</option>"));
         assert!(render_roam_places(true).contains("href=\"/places?all=0\""));
+    }
+
+    #[test]
+    fn invites_and_landing_at_mark_expired_without_redeem_form() {
+        let expired_inv = srx_proto::RoamInviteDto {
+            invite_id: "inv-exp".to_owned(),
+            slug: "exp-slug".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: srx_proto::RoamRole::Participant,
+            max_uses: 2,
+            used_count: 2,
+            expires_ns: 500,
+            revoked_ns: None,
+        };
+        let list = render_roam_invites_live_at(&[expired_inv.clone()], &[], 500);
+        assert!(list.contains("[expired]"));
+        assert!(!list.contains("[exhausted]"));
+        assert!(!list.contains("<script"));
+        assert!(!list.contains("style="));
+
+        let landing = render_roam_invite_landing_at("exp-slug", Some(&expired_inv), 500);
+        assert!(landing.contains("Invite Expired"));
+        assert!(!landing.contains("/redeem"));
+        assert!(!landing.contains("<script"));
+        assert!(!landing.contains("style="));
     }
 }

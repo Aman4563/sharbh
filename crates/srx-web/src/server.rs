@@ -8302,7 +8302,7 @@ fn dispatch(
                     )
                     .map(|r| r.places)
                     .unwrap_or_default();
-                crate::roam::render_roam_invites_live(&resp.invites, &places)
+                crate::roam::render_roam_invites_live_at(&resp.invites, &places, now_ns)
             } else {
                 crate::roam::render_roam_invites()
             };
@@ -8436,7 +8436,8 @@ fn dispatch(
                 reason: if found.is_some() { "OK" } else { "Not Found" },
                 content_type: "text/html; charset=utf-8",
                 headers: document_headers(),
-                body: crate::roam::render_roam_invite_landing(slug, found.as_ref()).into_bytes(),
+                body: crate::roam::render_roam_invite_landing_at(slug, found.as_ref(), now_ns)
+                    .into_bytes(),
             }
         }
         ("GET", "/canvas") => {
