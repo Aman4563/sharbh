@@ -170,6 +170,8 @@ fn every_checkpoint_needs_named_tests_and_ga_needs_reports_and_receipts() {
     }
     assert!(ga.iter().any(|i| i.checkpoint == "0F" && is_test(i)));
     assert!(!alpha.iter().any(|i| i.checkpoint == "0F"));
+    assert!(ga.iter().any(|i| i.checkpoint == "0J" && is_test(i)));
+    assert!(!alpha.iter().any(|i| i.checkpoint == "0J"));
     assert!(alpha.iter().any(|i| i.source == EvidenceSource::BenchProof));
     for source in [
         EvidenceSource::BenchCuj1,

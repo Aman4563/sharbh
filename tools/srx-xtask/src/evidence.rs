@@ -168,7 +168,7 @@ const ALPHA_EVIDENCE: &[EvidenceItem] = &[
     report("0C", EvidenceSource::BenchProof),
 ];
 
-/// Checkpoint `0F`: required on top of [`ALPHA_EVIDENCE`] for the stable `v0.1.0` cut.
+/// Checkpoints `0F` and `0J`: required on top of [`ALPHA_EVIDENCE`] for the stable `v0.1.0` cut.
 const GA_EVIDENCE: &[EvidenceItem] = &[
     test(
         "0F",
@@ -191,6 +191,18 @@ const GA_EVIDENCE: &[EvidenceItem] = &[
     report("0F", EvidenceSource::Drive("def005")),
     report("0F", EvidenceSource::Drive("ver-plug-01")),
     report("0F", EvidenceSource::BenchCuj1),
+    test(
+        "0J",
+        "srxd",
+        "t3code_parity",
+        "thread_hub_queue_handoff_checkpoints_git_and_pair_approval",
+    ),
+    test(
+        "0J",
+        "srx-tui",
+        "tui",
+        "t3code_slash_commands_and_settings_overlay_render_cleanly",
+    ),
 ];
 
 pub fn required(ga: bool) -> Vec<EvidenceItem> {
