@@ -1209,7 +1209,7 @@ mod roam_web_tests {
             expires_ns: 500,
             revoked_ns: None,
         };
-        let list = render_roam_invites_live_at(&[expired_inv.clone()], &[], 500);
+        let list = render_roam_invites_live_at(std::slice::from_ref(&expired_inv), &[], 500);
         assert!(list.contains("[expired]"));
         assert!(!list.contains("[exhausted]"));
         assert!(!list.contains("<script"));
