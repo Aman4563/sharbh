@@ -6577,8 +6577,21 @@ pub fn dispatch_submitted_line(
                             }
                             None | Some("list") => match b.roam_invite_list() {
                                 Ok(resp) => {
+                                    let now_ns = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_nanos() as i64)
+                                        .unwrap_or(0);
+                                    let active_count = resp
+                                        .invites
+                                        .iter()
+                                        .filter(|i| {
+                                            i.revoked_ns.is_none()
+                                                && (i.expires_ns <= 0 || now_ns < i.expires_ns)
+                                                && (i.max_uses == 0 || i.used_count < i.max_uses)
+                                        })
+                                        .count();
                                     app.push_chat_line(&format!(
-                                        "[roam] invites={}",
+                                        "[roam] invites={} (active={active_count})",
                                         resp.invites.len()
                                     ));
                                     for inv in resp
@@ -6587,13 +6600,8 @@ pub fn dispatch_submitted_line(
                                         .filter(|i| i.revoked_ns.is_none())
                                         .take(8)
                                     {
-                                        app.push_chat_line(&format!(
-                                            "  {} /r/{} {:?} ({}/{})",
-                                            inv.invite_id,
-                                            inv.slug,
-                                            inv.role,
-                                            inv.used_count,
-                                            inv.max_uses
+                                        app.push_chat_line(&format_tui_roam_invite_line(
+                                            inv, now_ns,
                                         ));
                                     }
                                 }
@@ -8789,6 +8797,22 @@ fn sync_thread_checkpoint_local(app: &mut TuiApp, cp: &srx_proto::ThreadCheckpoi
     }
 }
 
+fn format_tui_roam_invite_line(inv: &srx_proto::RoamInviteDto, now_ns: i64) -> String {
+    let badge = if inv.revoked_ns.is_some() {
+        " [revoked]"
+    } else if now_ns > 0 && inv.expires_ns > 0 && now_ns >= inv.expires_ns {
+        " [expired]"
+    } else if inv.max_uses > 0 && inv.used_count >= inv.max_uses {
+        " [exhausted]"
+    } else {
+        ""
+    };
+    format!(
+        "  {} /r/{} {:?} ({}/{}){badge}",
+        inv.invite_id, inv.slug, inv.role, inv.used_count, inv.max_uses
+    )
+}
+
 fn parse_roam_docs_args(rest: &str) -> (Option<String>, bool, Option<String>) {
     let mut parts = rest.split_whitespace();
     let doc = parts.next().map(str::to_owned);
@@ -10761,6 +10785,40 @@ mod sublime_runtime_tests {
         assert!(!sanitized_pqc.contains('\u{202E}'));
         assert!(!sanitized_pqc.to_ascii_lowercase().contains("srx-pqc-sk1:"));
         assert!(sanitized_pqc.contains("[REDACTED:SRX]"));
+    }
+
+    #[test]
+    fn tui_roam_invite_line_badges_active_exhausted_expired_and_revoked() {
+        let base = srx_proto::RoamInviteDto {
+            invite_id: "inv-1".to_owned(),
+            slug: "slug-a".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: srx_proto::RoamRole::Participant,
+            max_uses: 2,
+            used_count: 1,
+            expires_ns: 200,
+            revoked_ns: None,
+        };
+        assert_eq!(
+            format_tui_roam_invite_line(&base, 100),
+            "  inv-1 /r/slug-a Participant (1/2)"
+        );
+        let exhausted = srx_proto::RoamInviteDto {
+            used_count: 2,
+            ..base.clone()
+        };
+        assert!(format_tui_roam_invite_line(&exhausted, 100).ends_with("[exhausted]"));
+        let expired = srx_proto::RoamInviteDto {
+            expires_ns: 100,
+            ..base.clone()
+        };
+        assert!(format_tui_roam_invite_line(&expired, 100).ends_with("[expired]"));
+        let revoked = srx_proto::RoamInviteDto {
+            revoked_ns: Some(50),
+            ..base
+        };
+        assert!(format_tui_roam_invite_line(&revoked, 100).ends_with("[revoked]"));
     }
 
     #[test]

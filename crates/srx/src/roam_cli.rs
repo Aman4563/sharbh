@@ -647,6 +647,26 @@ fn format_roam_docs_human(resp: &RoamDocsResp) -> String {
     lines.join("\n")
 }
 
+fn format_roam_invites_human(invites: &[RoamInviteDto], now_ns: i64) -> String {
+    let mut lines = vec![format!("{} invite(s)", invites.len())];
+    for inv in invites {
+        let badge = if inv.revoked_ns.is_some() {
+            " [revoked]"
+        } else if now_ns > 0 && inv.expires_ns > 0 && now_ns >= inv.expires_ns {
+            " [expired]"
+        } else if inv.max_uses > 0 && inv.used_count >= inv.max_uses {
+            " [exhausted]"
+        } else {
+            ""
+        };
+        lines.push(format!(
+            "  {} /r/{} place={} role={:?} uses={}/{}{badge}",
+            inv.invite_id, inv.slug, inv.scope_place_id, inv.role, inv.used_count, inv.max_uses
+        ));
+    }
+    lines.join("\n")
+}
+
 fn format_roam_search_human(resp: &RoamSearchMessagesResp) -> String {
     let mut lines = vec![format!("{} message hit(s)", resp.hits.len())];
     for h in &resp.hits {
@@ -1025,6 +1045,14 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             match op.as_str() {
                 "create" => {
                     let r = parse_role(role.as_deref().unwrap_or("participant"))?;
+                    if r == RoamRole::Admin {
+                        return Err("Invite links cannot grant Admin directly.".to_owned());
+                    }
+                    if r == RoamRole::None {
+                        return Err(
+                            "Invite links must grant viewer, participant, or editor.".to_owned()
+                        );
+                    }
                     let inv: RoamInviteDto = rpc_call(
                         &sd,
                         SocketPlane::Client,
@@ -1090,11 +1118,12 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                 "list" => {
                     let resp: RoamInviteListResp =
                         rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_INVITE_LIST)?;
-                    emit_roam(
-                        json || global_json,
-                        &resp,
-                        &format!("{} invites", resp.invites.len()),
-                    )?;
+                    let now_ns = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos() as i64)
+                        .unwrap_or(0);
+                    let human = format_roam_invites_human(&resp.invites, now_ns);
+                    emit_roam(json || global_json, &resp, &human)?;
                 }
                 other => {
                     return Err(format!(
@@ -1255,6 +1284,26 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             if join.is_some() && leave.is_some() {
                 return Err("Pass either --join or --leave, not both.".to_owned());
             }
+            let join = match join {
+                Some(raw) => {
+                    let trimmed = raw.trim().to_owned();
+                    if trimmed.is_empty() {
+                        return Err("--join must be non-empty.".to_owned());
+                    }
+                    Some(trimmed)
+                }
+                None => None,
+            };
+            let leave = match leave {
+                Some(raw) => {
+                    let trimmed = raw.trim().to_owned();
+                    if trimmed.is_empty() {
+                        return Err("--leave must be non-empty.".to_owned());
+                    }
+                    Some(trimmed)
+                }
+                None => None,
+            };
             let member = if let Some(principal_id) = leave {
                 Some(srx_proto::RoamPresenceDto {
                     principal_id,
@@ -2088,5 +2137,93 @@ mod roam_cli_tests {
             let _ = std::fs::remove_dir_all(&dir);
         }
         Ok(())
+    }
+
+    #[test]
+    fn invite_formatting_badges_states_and_cli_rejects_bad_roles_and_blank_presence() {
+        let base = RoamInviteDto {
+            invite_id: "inv-1".to_owned(),
+            slug: "slug-1".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Participant,
+            max_uses: 2,
+            used_count: 1,
+            expires_ns: 200,
+            revoked_ns: None,
+        };
+        let out = format_roam_invites_human(
+            &[
+                base.clone(),
+                RoamInviteDto {
+                    invite_id: "inv-2".to_owned(),
+                    used_count: 2,
+                    ..base.clone()
+                },
+                RoamInviteDto {
+                    invite_id: "inv-3".to_owned(),
+                    expires_ns: 100,
+                    ..base.clone()
+                },
+                RoamInviteDto {
+                    invite_id: "inv-4".to_owned(),
+                    revoked_ns: Some(50),
+                    ..base
+                },
+            ],
+            100,
+        );
+        assert!(out.starts_with("4 invite(s)"));
+        assert!(out.contains("inv-1 /r/slug-1 place=global role=Participant uses=1/2\n"));
+        assert!(out.contains("inv-2 /r/slug-1 place=global role=Participant uses=2/2 [exhausted]"));
+        assert!(out.contains("inv-3 /r/slug-1 place=global role=Participant uses=1/2 [expired]"));
+        assert!(out.contains("inv-4 /r/slug-1 place=global role=Participant uses=1/2 [revoked]"));
+
+        for bad_role in ["admin", "none"] {
+            assert!(
+                cmd_roam(
+                    RoamAction::Invite {
+                        op: "create".to_owned(),
+                        place: None,
+                        role: Some(bad_role.to_owned()),
+                        id: None,
+                        slug: None,
+                        principal: None,
+                        ttl_secs: None,
+                        max_uses: None,
+                        state_dir: None,
+                        json: true,
+                    },
+                    true,
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            cmd_roam(
+                RoamAction::Presence {
+                    session: "default".to_owned(),
+                    join: Some("   ".to_owned()),
+                    leave: None,
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            cmd_roam(
+                RoamAction::Presence {
+                    session: "default".to_owned(),
+                    join: None,
+                    leave: Some("  ".to_owned()),
+                    state_dir: None,
+                    json: true,
+                },
+                true,
+            )
+            .is_err()
+        );
     }
 }

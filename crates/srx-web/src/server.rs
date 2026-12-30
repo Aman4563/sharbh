@@ -8830,17 +8830,33 @@ fn dispatch(
                 }
                 "/places/archive" => match form.get("place_id") {
                     Some(pid) if !pid.trim().is_empty() => {
-                        let restore = form.get("restore").is_some_and(|v| v == "true" || v == "1");
-                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceArchiveResp>(
-                            sd,
-                            srx_proto::CMD_ROAM_PLACE_ARCHIVE,
-                            Some(&srx_proto::RoamPlaceArchiveReq {
-                                place_id: pid.trim().to_owned(),
-                                restore,
-                                is_tv_kiosk: false,
-                            }),
-                        )
-                        .map(|_| "/places".to_owned())
+                        let restore_res = match form
+                            .get("restore")
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            None | Some("") | Some("false") | Some("0") => Ok(false),
+                            Some("true") | Some("1") => Ok(true),
+                            Some(other) => Err(WebError::BadRequest(format!(
+                                "Invalid restore flag '{other}'; expected true or false."
+                            ))),
+                        };
+                        match restore_res {
+                            Ok(restore) => crate::daemon::call_daemon_roam_json::<
+                                _,
+                                srx_proto::RoamPlaceArchiveResp,
+                            >(
+                                sd,
+                                srx_proto::CMD_ROAM_PLACE_ARCHIVE,
+                                Some(&srx_proto::RoamPlaceArchiveReq {
+                                    place_id: pid.trim().to_owned(),
+                                    restore,
+                                    is_tv_kiosk: false,
+                                }),
+                            )
+                            .map(|_| "/places".to_owned()),
+                            Err(e) => Err(e),
+                        }
                     }
                     _ => Err(WebError::BadRequest("place_id is required.".to_owned())),
                 },
@@ -8939,17 +8955,33 @@ fn dispatch(
                 }
                 "/roam/plugins/toggle" => match form.get("name") {
                     Some(name) if !name.trim().is_empty() => {
-                        let enabled = form.get("enabled").is_some_and(|v| v == "true" || v == "1");
-                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPluginToggleResp>(
-                            sd,
-                            srx_proto::CMD_ROAM_PLUGIN_TOGGLE,
-                            Some(&srx_proto::RoamPluginToggleReq {
-                                name: name.trim().to_owned(),
-                                enabled,
-                                is_tv_kiosk: false,
-                            }),
-                        )
-                        .map(|_| "/roam/plugins".to_owned())
+                        let enabled_res = match form
+                            .get("enabled")
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            Some("true") | Some("1") => Ok(true),
+                            Some("false") | Some("0") => Ok(false),
+                            _ => Err(WebError::BadRequest(
+                                "enabled must be true or false.".to_owned(),
+                            )),
+                        };
+                        match enabled_res {
+                            Ok(enabled) => crate::daemon::call_daemon_roam_json::<
+                                _,
+                                srx_proto::RoamPluginToggleResp,
+                            >(
+                                sd,
+                                srx_proto::CMD_ROAM_PLUGIN_TOGGLE,
+                                Some(&srx_proto::RoamPluginToggleReq {
+                                    name: name.trim().to_owned(),
+                                    enabled,
+                                    is_tv_kiosk: false,
+                                }),
+                            )
+                            .map(|_| "/roam/plugins".to_owned()),
+                            Err(e) => Err(e),
+                        }
                     }
                     _ => Err(WebError::BadRequest("Plugin name is required.".to_owned())),
                 },
@@ -9282,16 +9314,25 @@ fn dispatch(
                             "Invalid canvas tool '{other}'."
                         ))),
                     };
-                    let raw_place = form
-                        .get("place_id")
-                        .map(|s| s.trim())
-                        .filter(|s| {
-                            !s.is_empty()
+                    let raw_place_res = match form.get("place_id").map(|s| s.trim()) {
+                        None | Some("") => Ok("global"),
+                        Some(s)
+                            if s.len() <= 128
+                                && s != "."
+                                && s != ".."
+                                && !s.contains("..")
                                 && s.bytes().all(|b| {
                                     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')
-                                })
-                        })
-                        .unwrap_or("global");
+                                }) =>
+                        {
+                            Ok(s)
+                        }
+                        Some(_) => Err(WebError::BadRequest("Invalid canvas place_id.".to_owned())),
+                    };
+                    let raw_place = match raw_place_res {
+                        Ok(p) => p,
+                        Err(e) => return HttpResponse::err_html(cfg.egress, &e),
+                    };
                     let redir = if raw_place == "global" {
                         "/canvas".to_owned()
                     } else {

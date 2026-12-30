@@ -810,5 +810,35 @@ mod unix_roam_web_e2e {
         assert_zero_js(&info_sw, "/session-info?session=s-web");
         assert!(info_sw.body.contains("action=\"/session-info\""));
         assert!(info_sw.body.contains("value=\"s-web\""));
+
+        let bad_toggle = call(
+            &server,
+            addr,
+            "POST",
+            "/roam/plugins/toggle",
+            &form_hdr,
+            "name=srx.canvas&enabled=bogus",
+        );
+        assert_eq!(bad_toggle.status, 400);
+
+        let bad_archive = call(
+            &server,
+            addr,
+            "POST",
+            "/places/archive",
+            &form_hdr,
+            "place_id=p-web-1&restore=bogus",
+        );
+        assert_eq!(bad_archive.status, 400);
+
+        let bad_canvas_place = call(
+            &server,
+            addr,
+            "POST",
+            "/canvas/op",
+            &form_hdr,
+            "place_id=../etc&action=append&tool=text&text=hi",
+        );
+        assert_eq!(bad_canvas_place.status, 400);
     }
 }

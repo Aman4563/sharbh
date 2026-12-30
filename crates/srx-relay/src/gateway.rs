@@ -2272,7 +2272,7 @@ fn is_kiosk_readonly_post(req: &HttpRequest) -> bool {
                 .is_ok_and(|p| p.member.is_none())
         }
         "/api/v1/roam/canvas" => serde_json::from_slice::<srx_proto::RoamCanvasOpReq>(&req.body)
-            .is_ok_and(|p| p.action.trim().eq_ignore_ascii_case("list")),
+            .is_ok_and(|p| p.action.trim() == "list"),
         _ => false,
     }
 }
@@ -2799,16 +2799,21 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
                     .map(String::as_str),
                 Some("1" | "true")
             );
-            if include_archived || include_config_things {
+            let limit = req
+                .query
+                .get("limit")
+                .and_then(|s| s.parse::<u16>().ok())
+                .map(|n| n.clamp(1, 200));
+            if include_archived || include_config_things || limit.is_some() {
                 let bytes = serde_json::to_vec(&srx_proto::RoamPlaceListReq {
                     include_archived,
                     include_config_things,
-                    limit: 100,
+                    limit: limit.unwrap_or(100),
                 })
                 .ok()?;
                 Some((rpc_kind::CMD_ROAM_PLACE_LIST, bytes))
             } else {
-                Some((rpc_kind::CMD_ROAM_PLACE_LIST, req.body.clone()))
+                Some((rpc_kind::CMD_ROAM_PLACE_LIST, Vec::new()))
             }
         }
         ("POST", "/api/v1/roam/places/list") => {
@@ -6029,6 +6034,28 @@ mod opencode_tests {
             headers: BTreeMap::new(),
             body,
         }
+    }
+
+    #[test]
+    fn route_rest_roam_places_get_honors_limit_and_drops_smuggled_body() {
+        let mut req_q = make_req("GET", "/api/v1/roam/places", br#"{"limit":999}"#.to_vec());
+        req_q
+            .query
+            .insert("include_archived".to_owned(), "1".to_owned());
+        req_q.query.insert("all".to_owned(), "1".to_owned());
+        req_q.query.insert("limit".to_owned(), "25".to_owned());
+        let (cmd, payload) = route_rest(&req_q).expect("places GET with query");
+        assert_eq!(cmd, rpc_kind::CMD_ROAM_PLACE_LIST);
+        let parsed: srx_proto::RoamPlaceListReq =
+            serde_json::from_slice(&payload).expect("decode RoamPlaceListReq");
+        assert!(parsed.include_archived);
+        assert!(parsed.include_config_things);
+        assert_eq!(parsed.limit, 25);
+
+        let req_smuggle = make_req("GET", "/api/v1/roam/places", br#"{"limit":200}"#.to_vec());
+        let (cmd2, payload2) = route_rest(&req_smuggle).expect("places GET without query");
+        assert_eq!(cmd2, rpc_kind::CMD_ROAM_PLACE_LIST);
+        assert!(payload2.is_empty());
     }
 
     #[test]
