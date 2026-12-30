@@ -142,6 +142,7 @@ fn print_help() {
     );
     println!("  srx-index serve --db <path> [--idle-secs <n>]");
     println!("  srx-index lsp-serve [--daemon-state-dir <path>]");
+    println!("  srx-index lsp-check [--json]");
     println!("  srx-index scip-inspect --file <path> [--json]");
     println!("  srx-index --version | --help");
 }
@@ -777,6 +778,147 @@ fn run_lsp_serve(args: &[&str]) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+fn execute_lsp_self_check() -> Result<serde_json::Value, String> {
+    let uri = "file:///self-check/lib.rs";
+    let requests = [
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "capabilities": { "general": { "positionEncodings": ["utf-8", "utf-16"] } } }
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": uri,
+                    "text": "pub fn alpha_calc() {}\n// \u{202E}bidi\nlet _ = alp"
+                }
+            }
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "textDocument/diagnostic",
+            "params": { "textDocument": { "uri": uri } }
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": uri },
+                "range": {
+                    "start": { "line": 1, "character": 0 },
+                    "end": { "line": 1, "character": 12 }
+                },
+                "context": { "diagnostics": [] }
+            }
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": uri },
+                "position": { "line": 2, "character": 11 }
+            }
+        }),
+        serde_json::json!({ "jsonrpc": "2.0", "id": 5, "method": "shutdown", "params": null }),
+        serde_json::json!({ "jsonrpc": "2.0", "method": "exit", "params": null }),
+    ];
+    let mut input = Vec::new();
+    for req in &requests {
+        input.extend_from_slice(&srx_index::encode_lsp_frame(req).map_err(|e| e.to_string())?);
+    }
+    let mut output = Vec::new();
+    let mut server = srx_index::SharbhLspServer::new();
+    server
+        .serve_stdio(&mut std::io::Cursor::new(input), &mut output)
+        .map_err(|e| e.to_string())?;
+    let mut cursor = std::io::Cursor::new(output);
+    let mut replies = Vec::new();
+    while let Some(frame) = srx_index::decode_lsp_frame(&mut cursor).map_err(|e| e.to_string())? {
+        replies.push(frame);
+    }
+    let diag_count = replies
+        .iter()
+        .find(|f| f["id"] == 2)
+        .and_then(|f| f["result"]["items"].as_array())
+        .map(Vec::len)
+        .unwrap_or(0);
+    if diag_count != 1 {
+        return Err(format!("expected 1 BiDi diagnostic, got {diag_count}"));
+    }
+    let quickfix_edits = replies
+        .iter()
+        .find(|f| f["id"] == 3)
+        .and_then(|f| f["result"].as_array())
+        .and_then(|arr| arr.first())
+        .filter(|a| a["kind"] == "quickfix")
+        .and_then(|a| a["edit"]["changes"][uri].as_array())
+        .filter(|edits| edits.iter().all(|e| e["newText"] == ""))
+        .map(Vec::len)
+        .unwrap_or(0);
+    if quickfix_edits != 1 {
+        return Err(format!(
+            "expected 1 BiDi quickfix edit, got {quickfix_edits}"
+        ));
+    }
+    let completions = replies
+        .iter()
+        .find(|f| f["id"] == 4)
+        .and_then(|f| f["result"]["items"].as_array())
+        .ok_or_else(|| "missing completion items".to_owned())?;
+    if !completions.iter().any(|item| item["label"] == "alpha_calc") {
+        return Err("completion did not include alpha_calc".to_owned());
+    }
+
+    let tool_name = b"sharbh-self-check";
+    let mut tool_info = Vec::with_capacity(2 + tool_name.len());
+    tool_info.push((1 << 3) | 2);
+    tool_info.push(tool_name.len() as u8);
+    tool_info.extend_from_slice(tool_name);
+    let mut meta = Vec::with_capacity(2 + tool_info.len());
+    meta.push((2 << 3) | 2);
+    meta.push(tool_info.len() as u8);
+    meta.extend_from_slice(&tool_info);
+    let mut scip_bytes = Vec::with_capacity(2 + meta.len());
+    scip_bytes.push((1 << 3) | 2);
+    scip_bytes.push(meta.len() as u8);
+    scip_bytes.extend_from_slice(&meta);
+
+    let decoded = srx_index::decode_binary_scip_index(&scip_bytes).map_err(|e| e.to_string())?;
+    if decoded.tool_name.as_deref() != Some("sharbh-self-check") {
+        return Err("decoded SCIP tool_name mismatch".to_owned());
+    }
+    Ok(serde_json::json!({
+        "status": "ok",
+        "protocol": "lsp-3.18+scip",
+        "bidi_diagnostics": diag_count,
+        "quickfix_edits": quickfix_edits,
+        "completions": completions.len(),
+        "scip_decoded": true
+    }))
+}
+
+fn run_lsp_check(as_json: bool) -> Result<(), String> {
+    let report = execute_lsp_self_check()?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!(
+            "srx-index lsp-check: ok (bidi_diagnostics={} quickfix_edits={} completions={} scip=ok)",
+            report["bidi_diagnostics"], report["quickfix_edits"], report["completions"]
+        );
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -795,6 +937,8 @@ fn run() -> Result<(), String> {
         ["vault-search", ..] => run_vault_search(&args[1..]),
         ["serve", ..] => run_serve(&args[1..]),
         ["lsp-serve", rest @ ..] => run_lsp_serve(rest),
+        ["lsp-check"] => run_lsp_check(false),
+        ["lsp-check", "--json"] => run_lsp_check(true),
         ["scip-inspect", ..] => run_scip_inspect(&args[1..]),
         ["status", "--db", db_path] => {
             let path = validate_cli_db_path(db_path)?;
@@ -1539,6 +1683,18 @@ mod tests {
         assert_eq!(summary["tool_name"], "rust-analyzer");
         assert_eq!(summary["documents"], 0);
         assert!(inspect_scip_file(Path::new("../escape.scip")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn lsp_check_verifies_lsp318_bidi_quickfix_completion_and_scip() -> Result<(), String> {
+        let report = execute_lsp_self_check()?;
+        assert_eq!(report["status"], "ok");
+        assert_eq!(report["protocol"], "lsp-3.18+scip");
+        assert_eq!(report["bidi_diagnostics"], 1);
+        assert_eq!(report["quickfix_edits"], 1);
+        assert_eq!(report["completions"], 1);
+        assert_eq!(report["scip_decoded"], true);
         Ok(())
     }
 }

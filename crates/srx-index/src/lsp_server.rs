@@ -7,7 +7,7 @@ use crate::scip::{
 use crate::types::IndexError;
 use serde_json::{Value, json};
 use srx_proto::{PositionEncoding, is_bidi_override, is_invisible_or_control};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 
 /// Maximum open documents retained in memory by [`SharbhLspServer`].
@@ -15,6 +15,8 @@ pub const MAX_LSP_SERVER_DOCS: usize = 256;
 const MAX_WORKSPACE_SYMBOL_QUERY_BYTES: usize = 256;
 const MAX_WORKSPACE_SYMBOL_RESULTS: usize = 256;
 const MAX_REFERENCE_LOCATIONS: usize = 256;
+const MAX_CODE_ACTION_EDITS: usize = 256;
+const MAX_COMPLETION_ITEMS: usize = 64;
 
 /// Live diagnostic projection event emitted by [`SharbhLspServer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +88,12 @@ impl SharbhLspServer {
                             "hoverProvider": true,
                             "definitionProvider": true,
                             "referencesProvider": true,
+                            "codeActionProvider": {
+                                "codeActionKinds": ["quickfix"]
+                            },
+                            "completionProvider": {
+                                "resolveProvider": false
+                            },
                             "diagnosticProvider": {
                                 "interFileDependencies": false,
                                 "workspaceDiagnostics": false
@@ -260,6 +268,18 @@ impl SharbhLspServer {
                     let items = self.handle_references(params);
                     if let Some(req_id) = id {
                         write_lsp_reply(writer, req_id, Ok(Value::Array(items)))?;
+                    }
+                }
+                "textDocument/codeAction" => {
+                    let items = self.handle_code_action(params);
+                    if let Some(req_id) = id {
+                        write_lsp_reply(writer, req_id, Ok(Value::Array(items)))?;
+                    }
+                }
+                "textDocument/completion" => {
+                    let list = self.handle_completion(params);
+                    if let Some(req_id) = id {
+                        write_lsp_reply(writer, req_id, Ok(list))?;
                     }
                 }
                 "shutdown" => {
@@ -486,6 +506,141 @@ impl SharbhLspServer {
         }
         locations
     }
+
+    fn handle_code_action(&self, params: &Value) -> Vec<Value> {
+        let Some(uri) = doc_uri(params) else {
+            return Vec::new();
+        };
+        let Some(doc) = self.docs.get(uri) else {
+            return Vec::new();
+        };
+        let req_range = params.get("range").and_then(|r| {
+            let start = r.get("start")?;
+            let end = r.get("end")?;
+            Some((
+                usize::try_from(start.get("line")?.as_u64()?).ok()?,
+                usize::try_from(start.get("character")?.as_u64()?).ok()?,
+                usize::try_from(end.get("line")?.as_u64()?).ok()?,
+                usize::try_from(end.get("character")?.as_u64()?).ok()?,
+            ))
+        });
+        let encoding = self.position_encoding;
+        let mut edits = Vec::new();
+        'lines: for (line_idx, line) in doc.text.lines().enumerate() {
+            if let Some((start_line, _, end_line, _)) = req_range
+                && (line_idx < start_line || line_idx > end_line)
+            {
+                continue;
+            }
+            let mut col = 0usize;
+            for ch in line.chars() {
+                let end_col = col + char_units(ch, encoding);
+                if is_bidi_override(ch) {
+                    let in_range = match req_range {
+                        Some((start_line, start_char, end_line, end_char))
+                            if start_line == end_line && start_char < end_char =>
+                        {
+                            end_col > start_char && col < end_char
+                        }
+                        _ => true,
+                    };
+                    if in_range {
+                        edits.push(json!({
+                            "range": {
+                                "start": { "line": line_idx, "character": col },
+                                "end": { "line": line_idx, "character": end_col }
+                            },
+                            "newText": ""
+                        }));
+                        if edits.len() >= MAX_CODE_ACTION_EDITS {
+                            break 'lines;
+                        }
+                    }
+                }
+                col = end_col;
+            }
+        }
+        if edits.is_empty() {
+            return Vec::new();
+        }
+        vec![json!({
+            "title": "Strip Trojan-Source BiDi overrides",
+            "kind": "quickfix",
+            "isPreferred": true,
+            "edit": {
+                "changes": {
+                    uri: edits
+                }
+            }
+        })]
+    }
+
+    fn handle_completion(&self, params: &Value) -> Value {
+        let empty = || json!({ "isIncomplete": false, "items": [] });
+        let Some(uri) = doc_uri(params) else {
+            return empty();
+        };
+        let Some(pos) = params.get("position") else {
+            return empty();
+        };
+        let (Some(line_u64), Some(char_u64)) = (
+            pos.get("line").and_then(Value::as_u64),
+            pos.get("character").and_then(Value::as_u64),
+        ) else {
+            return empty();
+        };
+        let (Ok(line_idx), Ok(character)) = (usize::try_from(line_u64), usize::try_from(char_u64))
+        else {
+            return empty();
+        };
+        let Some(doc) = self.docs.get(uri) else {
+            return empty();
+        };
+        let Some(line_text) = doc.text.lines().nth(line_idx) else {
+            return empty();
+        };
+        let byte_col = character_to_byte(line_text, character, self.position_encoding);
+        let raw_prefix = extract_prefix_before(line_text, byte_col);
+        let mut clean_prefix = String::with_capacity(raw_prefix.len());
+        for ch in raw_prefix.chars().filter(|c| !is_invisible_or_control(*c)) {
+            if clean_prefix.len() + ch.len_utf8() > MAX_WORKSPACE_SYMBOL_QUERY_BYTES {
+                break;
+            }
+            clean_prefix.push(ch);
+        }
+        let prefix_lower = clean_prefix.to_ascii_lowercase();
+        let mut seen = BTreeSet::new();
+        let mut items = Vec::new();
+        let mut is_incomplete = false;
+        for open in self.docs.values() {
+            for sym in &open.scip.symbols {
+                let name = short_symbol_name(&sym.symbol_id);
+                if !prefix_lower.is_empty() && !name.to_ascii_lowercase().starts_with(&prefix_lower)
+                {
+                    continue;
+                }
+                if !seen.insert(name) {
+                    continue;
+                }
+                if items.len() >= MAX_COMPLETION_ITEMS {
+                    is_incomplete = true;
+                    break;
+                }
+                items.push(json!({
+                    "label": name,
+                    "kind": lsp_completion_kind(sym.kind),
+                    "detail": sym.signature
+                }));
+            }
+            if is_incomplete {
+                break;
+            }
+        }
+        json!({
+            "isIncomplete": is_incomplete,
+            "items": items
+        })
+    }
 }
 
 fn negotiate_encoding(params: &Value) -> PositionEncoding {
@@ -556,6 +711,32 @@ const fn lsp_symbol_kind(kind: ScipSymbolKind) -> u32 {
         ScipSymbolKind::Type => 26,
         ScipSymbolKind::Constant => 14,
     }
+}
+
+const fn lsp_completion_kind(kind: ScipSymbolKind) -> u32 {
+    match kind {
+        ScipSymbolKind::Function => 3,
+        ScipSymbolKind::Method => 2,
+        ScipSymbolKind::Struct => 22,
+        ScipSymbolKind::Trait => 8,
+        ScipSymbolKind::Module => 9,
+        ScipSymbolKind::Type => 25,
+        ScipSymbolKind::Constant => 21,
+    }
+}
+
+fn extract_prefix_before(line: &str, byte_col: usize) -> &str {
+    let clamped = byte_col.min(line.len());
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut start = clamped;
+    for (idx, ch) in line[..clamped].char_indices().rev() {
+        if is_ident(ch) {
+            start = idx;
+        } else {
+            break;
+        }
+    }
+    &line[start..clamped]
 }
 
 /// Extracts the Unicode identifier that contains the UTF-8 `byte_col` inside `line`.
@@ -1204,6 +1385,119 @@ mod tests {
             extract_ident_at("let _ = café;", 9).as_deref(),
             Some("café")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn code_action_strips_trojan_source_bidi_with_utf16_offsets_and_ignores_clean_lines()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let uri = "file:///bidi.rs";
+        let replies = run_session(&[
+            init_request(json!(["utf-16"])),
+            did_open(uri, "fn clean() {}\nlet s = \"\u{1F600}\u{202E}ok\";\n"),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": { "uri": uri },
+                    "range": {
+                        "start": { "line": 1, "character": 0 },
+                        "end": { "line": 1, "character": 15 }
+                    },
+                    "context": { "diagnostics": [] }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/codeAction",
+                "params": {
+                    "textDocument": { "uri": uri },
+                    "range": {
+                        "start": { "line": 0, "character": 0 },
+                        "end": { "line": 0, "character": 12 }
+                    },
+                    "context": { "diagnostics": [] }
+                }
+            }),
+            json!({ "jsonrpc": "2.0", "method": "exit", "params": null }),
+        ])?;
+        assert_eq!(
+            replies[0]["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"],
+            json!(["quickfix"])
+        );
+        assert_eq!(
+            replies[0]["result"]["capabilities"]["completionProvider"]["resolveProvider"],
+            false
+        );
+        let actions = replies[1]["result"]
+            .as_array()
+            .ok_or("codeAction result not array")?;
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["kind"], "quickfix");
+        assert_eq!(actions[0]["isPreferred"], true);
+        let edits = actions[0]["edit"]["changes"][uri]
+            .as_array()
+            .ok_or("missing quickfix edits")?;
+        assert_eq!(edits.len(), 1);
+        // `let s = "` (9) + `😀` (2 UTF-16 units) = 11.
+        assert_eq!(edits[0]["range"]["start"]["line"], 1);
+        assert_eq!(edits[0]["range"]["start"]["character"], 11);
+        assert_eq!(edits[0]["range"]["end"]["character"], 12);
+        assert_eq!(edits[0]["newText"], "");
+
+        let clean_actions = replies[2]["result"]
+            .as_array()
+            .ok_or("clean codeAction result not array")?;
+        assert!(clean_actions.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn completion_filters_workspace_symbols_by_prefix_and_deduplicates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let replies = run_session(&[
+            init_request(json!(["utf-16"])),
+            did_open(
+                "file:///a.rs",
+                "pub fn alpha_one() {}\npub struct Beta {}\n",
+            ),
+            did_open(
+                "file:///b.rs",
+                "pub fn alpha_one() {}\npub fn alpha_two() {}\nlet _ = alp\nlet _ = zzz\n",
+            ),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/completion",
+                "params": {
+                    "textDocument": { "uri": "file:///b.rs" },
+                    "position": { "line": 2, "character": 11 }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/completion",
+                "params": {
+                    "textDocument": { "uri": "file:///b.rs" },
+                    "position": { "line": 3, "character": 11 }
+                }
+            }),
+            json!({ "jsonrpc": "2.0", "method": "exit", "params": null }),
+        ])?;
+        let items = replies[1]["result"]["items"]
+            .as_array()
+            .ok_or("completion items not array")?;
+        let labels: Vec<&str> = items.iter().filter_map(|i| i["label"].as_str()).collect();
+        assert_eq!(labels, vec!["alpha_one", "alpha_two"]);
+        assert_eq!(replies[1]["result"]["isIncomplete"], false);
+
+        let none = replies[2]["result"]["items"]
+            .as_array()
+            .ok_or("empty completion items not array")?;
+        assert!(none.is_empty());
         Ok(())
     }
 }

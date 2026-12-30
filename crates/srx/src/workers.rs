@@ -313,6 +313,16 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify LSP 3.18 BiDi quick-fix, completion, and binary SCIP decoding via srx-index.
+    LspCheck {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify MCP 2025-11-25 negotiation, app-control, and fail-closed guards via srx-mcp.
+    McpCheck {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -1043,6 +1053,8 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
         ("mcp_ui", "srx-webview", &["--self-test"]),
         ("wasi_03", "srx-wasm", &["wasi-check", "--json"]),
         ("otlp", "srx-telemetry", &["otlp-check", "--json"]),
+        ("lsp_scip", "srx-index", &["lsp-check", "--json"]),
+        ("mcp_2025", "srx-mcp", &["mcp-check", "--json"]),
     ];
     let mut checks = serde_json::Map::new();
     let mut passed = 0usize;
@@ -1401,6 +1413,20 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
                 args.push("--json".to_owned());
             }
             exec_sibling_helper("srx-telemetry", &args)
+        }
+        ProtocolsAction::LspCheck { json } => {
+            let mut args = vec!["lsp-check".to_owned()];
+            if json {
+                args.push("--json".to_owned());
+            }
+            exec_sibling_helper("srx-index", &args)
+        }
+        ProtocolsAction::McpCheck { json } => {
+            let mut args = vec!["mcp-check".to_owned()];
+            if json {
+                args.push("--json".to_owned());
+            }
+            exec_sibling_helper("srx-mcp", &args)
         }
     }
 }

@@ -290,7 +290,7 @@ fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
                     "uri": caller_uri,
                     "languageId": "rust",
                     "version": 1,
-                    "text": "pub fn run() { greet(); }\n"
+                    "text": "pub fn run() { greet(); }\nlet _ = gr\n"
                 }
             }
         }),
@@ -320,6 +320,28 @@ fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
                 "textDocument": { "uri": caller_uri },
                 "position": { "line": 0, "character": 16 },
                 "context": { "includeDeclaration": true }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": uri },
+                "range": {
+                    "start": { "line": 1, "character": 0 },
+                    "end": { "line": 1, "character": 20 }
+                },
+                "context": { "diagnostics": [] }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "textDocument/completion",
+            "params": {
+                "textDocument": { "uri": caller_uri },
+                "position": { "line": 1, "character": 10 }
             }
         }),
         json!({ "jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": null }),
@@ -376,6 +398,26 @@ fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
                 .is_some_and(|locs| locs.iter().any(|l| l["uri"] == uri)
                     && locs.iter().any(|l| l["uri"] == caller_uri))),
         "expected cross-file textDocument/references in {frames:?}"
+    );
+    assert!(
+        frames.iter().any(|f| f["id"] == 7
+            && f["result"]
+                .as_array()
+                .is_some_and(|actions| actions.iter().any(|a| {
+                    a["kind"] == "quickfix"
+                        && a["isPreferred"] == true
+                        && a["edit"]["changes"][uri].as_array().is_some_and(|edits| {
+                            !edits.is_empty() && edits.iter().all(|e| e["newText"] == "")
+                        })
+                }))),
+        "expected BiDi quickfix textDocument/codeAction in {frames:?}"
+    );
+    assert!(
+        frames.iter().any(|f| f["id"] == 8
+            && f["result"]["items"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|i| i["label"] == "greet"))),
+        "expected greet textDocument/completion in {frames:?}"
     );
 
     let scip_path = dir.join("index.scip");
@@ -491,6 +533,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
         "srx-debug-worker",
         "srx-relay",
         "srx-webview",
+        "srx-mcp",
         "srx-wasm",
         "srx-telemetry",
     ] {
@@ -508,7 +551,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     let available = status["available"]
         .as_u64()
         .ok_or_else(|| "missing available count".to_owned())?;
-    assert!(available >= 5, "expected >=5 helpers, got {status}");
+    assert!(available >= 8, "expected >=8 helpers, got {status}");
 
     let check_out = Command::new(srx_bin())
         .args(["protocols", "check", "--json", "--require-all"])
@@ -522,7 +565,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     );
     let report: Value = serde_json::from_slice(&check_out.stdout).map_err(|e| e.to_string())?;
     assert_eq!(report["ok"], true);
-    assert_eq!(report["passed"], 9);
+    assert_eq!(report["passed"], 11);
     assert_eq!(report["failed"], 0);
     assert_eq!(report["missing"], 0);
     assert_eq!(report["checks"]["git3_reftable"]["status"], "pass");
@@ -530,6 +573,38 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     assert_eq!(report["checks"]["acp_bidir"]["status"], "pass");
     assert_eq!(report["checks"]["sarif_21"]["status"], "pass");
     assert_eq!(report["checks"]["otlp"]["status"], "pass");
+    assert_eq!(report["checks"]["lsp_scip"]["status"], "pass");
+    assert_eq!(report["checks"]["mcp_2025"]["status"], "pass");
+
+    let lsp_out = Command::new(srx_bin())
+        .args(["protocols", "lsp-check", "--json"])
+        .output()
+        .map_err(|e| format!("run lsp-check: {e}"))?;
+    assert!(
+        lsp_out.status.success(),
+        "lsp-check failed: stderr={}",
+        String::from_utf8_lossy(&lsp_out.stderr)
+    );
+    let lsp_json: Value = serde_json::from_slice(&lsp_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(lsp_json["status"], "ok");
+    assert_eq!(lsp_json["quickfix_edits"], 1);
+    assert_eq!(lsp_json["scip_decoded"], true);
+
+    let mcp_out = Command::new(srx_bin())
+        .args(["protocols", "mcp-check", "--json"])
+        .output()
+        .map_err(|e| format!("run mcp-check: {e}"))?;
+    assert!(
+        mcp_out.status.success(),
+        "mcp-check failed: stderr={}",
+        String::from_utf8_lossy(&mcp_out.stderr)
+    );
+    let mcp_json: Value = serde_json::from_slice(&mcp_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(mcp_json["status"], "ok");
+    assert!(mcp_json["tools"].as_u64().is_some_and(|n| n >= 10));
+    assert_eq!(mcp_json["airgap_fail_closed"], true);
+    assert_eq!(mcp_json["plan_surface_ok"], true);
+    assert_eq!(mcp_json["reverse_rpc_fail_closed"], true);
 
     let otlp_out = Command::new(srx_bin())
         .args(["protocols", "otlp-check", "--json"])

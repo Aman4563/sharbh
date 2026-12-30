@@ -74,7 +74,7 @@ fn scrub_bounded_stderr(raw: &str, max_bytes: usize) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        eprintln!("USAGE: srx-mcp <probe|call|app-control|listen>");
+        eprintln!("USAGE: srx-mcp <probe|call|app-control|listen|mcp-check>");
         return ExitCode::FAILURE;
     };
     let res = match cmd {
@@ -90,6 +90,7 @@ fn main() -> ExitCode {
                  \x20 srx-mcp call\n\
                  \x20 srx-mcp app-control [--mode plan|explore|build] [--egress airgap|lan|internet] [--human-approved] [--state-dir <path>] [--repo-root <path>]\n\
                  \x20 srx-mcp listen --state-dir <path> [--repo-root <path>] [--egress airgap|lan|internet] [--allow-tool <name>]... [--allow-mutations] [--http <loopback:port> --token-file <path>]\n\
+                 \x20 srx-mcp mcp-check [--json]\n\
                  Reads bounded JSON/NDJSON from stdin and writes JSON/NDJSON to stdout."
             );
             Ok(())
@@ -98,11 +99,12 @@ fn main() -> ExitCode {
         "call" if args.len() == 1 => run_call(),
         "app-control" => run_app_control(&args[1..]),
         "listen" => listen::run_listen(&args[1..]),
+        "mcp-check" => run_mcp_check(&args[1..]),
         "probe" | "call" | "--version" | "-V" | "--help" | "-h" => {
             Err("srx-mcp accepts exactly one argument for this subcommand".to_owned())
         }
         other => Err(format!(
-            "unknown subcommand '{other}'; expected probe, call, app-control, or listen"
+            "unknown subcommand '{other}'; expected probe, call, app-control, listen, or mcp-check"
         )),
     };
     match res {
@@ -338,6 +340,117 @@ fn serve_app_control_stdio<B: AppControlBackend>(
                 }
             },
         }
+    }
+    Ok(())
+}
+
+fn execute_mcp_self_check() -> Result<Value, String> {
+    let latest = srx_mcp::negotiate_mcp_protocol_version("2025-11-25")?;
+    let fallback = srx_mcp::negotiate_mcp_protocol_version("2025-03-26")?;
+    if latest != "2025-11-25" || fallback != "2025-03-26" {
+        return Err("MCP protocol version negotiation mismatch".to_owned());
+    }
+    if srx_mcp::negotiate_mcp_protocol_version("1999-01-01").is_ok() {
+        return Err("MCP version negotiation accepted unsupported version".to_owned());
+    }
+    let depth = MAX_JSON_NESTING_DEPTH + 2;
+    let mut nested = Vec::with_capacity(depth * 2);
+    nested.resize(depth, b'[');
+    nested.resize(depth * 2, b']');
+    if srx_mcp::wire::precheck_json_depth(&nested, MAX_JSON_NESTING_DEPTH).is_ok() {
+        return Err("MCP JSON depth guard accepted over-nested input".to_owned());
+    }
+    let policy = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
+    let server = AppControlServer::new(policy, InMemoryAppControlBackend::new());
+    let base_ctx = AppControlCallContext {
+        session_id: SessionId([2u8; 16]),
+        autonomy_mode: AutonomyMode::SupervisedWave,
+        sandbox_tier: SandboxTier::Tier2OsSandbox,
+        egress_tier: EgressTier::AirgapLocal,
+        agent_mode: AgentMode::Plan,
+        source_trust_rank: TrustRank::VerifiedArtifact,
+        tainted_by_untrusted_read: false,
+        human_approved: false,
+        surface_kind: SurfaceKind::Cli,
+        now_ns: current_unix_ns(),
+    };
+    let list_resp = server.handle_jsonrpc(
+        &JsonRpcRequest::new(1, srx_mcp::McpMethod::ToolsList, json!({})),
+        &base_ctx,
+    );
+    let tools = list_resp
+        .result
+        .as_ref()
+        .and_then(|r| r.get("tools"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| "missing tools array from app-control tools/list".to_owned())?;
+    let tool_count = tools.len();
+    if tool_count < 10 {
+        return Err(format!("expected >=10 app-control tools, got {tool_count}"));
+    }
+    if !tools.iter().any(|t| t["name"] == "srx.protocols.surface") {
+        return Err("app-control tools/list missing srx.protocols.surface".to_owned());
+    }
+    let surface_req = JsonRpcRequest::new(
+        2,
+        srx_mcp::McpMethod::ToolsCall,
+        json!({ "name": "srx.protocols.surface", "arguments": {} }),
+    );
+    let airgap_resp = server.handle_jsonrpc(&surface_req, &base_ctx);
+    if airgap_resp.error.is_none() {
+        return Err("expected fail-closed error for srx.protocols.surface in airgap".to_owned());
+    }
+    let mut lan_ctx = base_ctx;
+    lan_ctx.egress_tier = EgressTier::LanVpnMesh;
+    let lan_resp = server.handle_jsonrpc(&surface_req, &lan_ctx);
+    if lan_resp.error.is_some() || lan_resp.result.is_none() {
+        return Err(format!(
+            "expected read-only srx.protocols.surface ok under lan plan mode, got {:?}",
+            lan_resp.error
+        ));
+    }
+    if srx_mcp::evaluate_server_reverse_rpc(
+        srx_mcp::McpServerReverseMethod::SamplingCreateMessage,
+        srx_mcp::McpReverseRpcPolicy::default(),
+    )
+    .is_ok()
+    {
+        return Err("expected fail-closed reverse-RPC denial for sampling".to_owned());
+    }
+    Ok(json!({
+        "status": "ok",
+        "protocol": latest,
+        "tools": tool_count,
+        "airgap_fail_closed": true,
+        "plan_surface_ok": true,
+        "reverse_rpc_fail_closed": true
+    }))
+}
+
+fn run_mcp_check(args: &[String]) -> Result<(), String> {
+    let as_json = match args {
+        [] => false,
+        [flag] if flag == "--json" => true,
+        other => {
+            return Err(format!(
+                "invalid mcp-check arguments '{other:?}'; expected [--json]"
+            ));
+        }
+    };
+    let report = execute_mcp_self_check()?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string(&report).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!(
+            "srx-mcp mcp-check: ok (protocol={} tools={} airgap_fail_closed={} reverse_rpc_fail_closed={})",
+            report["protocol"].as_str().unwrap_or("unknown"),
+            report["tools"].as_u64().unwrap_or(0),
+            report["airgap_fail_closed"].as_bool().unwrap_or(false),
+            report["reverse_rpc_fail_closed"].as_bool().unwrap_or(false)
+        );
     }
     Ok(())
 }
@@ -799,5 +912,17 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn mcp_check_verifies_negotiation_app_control_and_fail_closed_guards() -> Result<(), String> {
+        let report = execute_mcp_self_check()?;
+        assert_eq!(report["status"], "ok");
+        assert_eq!(report["protocol"], "2025-11-25");
+        assert!(report["tools"].as_u64().is_some_and(|n| n >= 10));
+        assert_eq!(report["airgap_fail_closed"], true);
+        assert_eq!(report["plan_surface_ok"], true);
+        assert_eq!(report["reverse_rpc_fail_closed"], true);
+        Ok(())
     }
 }
