@@ -58,36 +58,11 @@ fn ensure_source_dir_nofollow(dir: &Path, label: &str) -> Result<(), SiteError> 
 }
 
 fn ensure_non_symlink_dir(dir: &Path, label: &str) -> Result<(), SiteError> {
-    if let Ok(meta) = fs::symlink_metadata(dir)
-        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
-    {
-        return Err(SiteError::SecurityViolation(format!(
-            "{label} '{}' must be a regular non-symlink directory.",
-            dir.display()
-        )));
-    }
-    fs::create_dir_all(dir)?;
-    let meta = fs::symlink_metadata(dir)?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-        return Err(SiteError::SecurityViolation(format!(
-            "{label} '{}' must be a regular non-symlink directory.",
-            dir.display()
-        )));
-    }
-    Ok(())
+    crate::ensure_non_symlink_dir(dir, label)
 }
 
 fn write_site_file_nofollow(path: &Path, bytes: &[u8]) -> Result<(), SiteError> {
-    if let Ok(meta) = fs::symlink_metadata(path)
-        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
-    {
-        return Err(SiteError::SecurityViolation(format!(
-            "destination '{}' must not be a symlink or non-regular file.",
-            path.display()
-        )));
-    }
-    fs::write(path, bytes)?;
-    Ok(())
+    crate::write_atomic_no_follow(path, bytes)
 }
 
 fn validate_staged_wasm_and_boot(
@@ -404,8 +379,9 @@ pub fn write_theme_and_assets(
     pitch_media_dir: Option<&Path>,
     fonts_dir: Option<&Path>,
 ) -> Result<Option<ArcadeIntegrity>, SiteError> {
+    ensure_non_symlink_dir(out_dir, "output directory")?;
     let assets_dir = out_dir.join("assets");
-    fs::create_dir_all(&assets_dir)?;
+    ensure_non_symlink_dir(&assets_dir, "assets")?;
     let mut core_css = String::new();
     core_css.push_str(SITE_CSS);
     let mut studio_css =
@@ -438,7 +414,7 @@ pub fn write_theme_and_assets(
         let pitch_src = repo_root.join("pitch/assets");
         if pitch_src.is_dir() {
             let pitch_dst = assets_dir.join("pitch");
-            fs::create_dir_all(&pitch_dst)?;
+            ensure_non_symlink_dir(&pitch_dst, "assets/pitch")?;
             let mut entries: Vec<_> = fs::read_dir(&pitch_src)?.filter_map(Result::ok).collect();
             entries.sort_by_key(|e| e.file_name());
             for entry in entries {
@@ -455,7 +431,7 @@ pub fn write_theme_and_assets(
                     .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
                 if is_svg {
                     let bytes = read_regular_bytes_capped(&path, MAX_SITE_BINARY_FILE_BYTES)?;
-                    fs::write(pitch_dst.join(entry.file_name()), bytes)?;
+                    write_site_file_nofollow(&pitch_dst.join(entry.file_name()), &bytes)?;
                 }
             }
         }
@@ -479,9 +455,9 @@ pub fn write_theme_and_assets(
         let wasm_bytes = read_regular_bytes_capped(&wasm_src, MAX_SITE_BINARY_FILE_BYTES)?;
         let boot_bytes = read_regular_bytes_capped(&boot_src, MAX_SITE_BINARY_FILE_BYTES)?;
         let arcade_dst = assets_dir.join("arcade");
-        fs::create_dir_all(&arcade_dst)?;
-        fs::write(arcade_dst.join("srx_arcade.wasm"), &wasm_bytes)?;
-        fs::write(arcade_dst.join("boot.js"), &boot_bytes)?;
+        ensure_non_symlink_dir(&arcade_dst, "assets/arcade")?;
+        write_site_file_nofollow(&arcade_dst.join("srx_arcade.wasm"), &wasm_bytes)?;
+        write_site_file_nofollow(&arcade_dst.join("boot.js"), &boot_bytes)?;
         write_hashed_css(&assets_dir, "arcade", ARCADE_CSS.as_bytes())?;
         arcade_integrity = Some(ArcadeIntegrity {
             boot_js_sri: sha256_sri(&boot_bytes),
@@ -491,7 +467,7 @@ pub fn write_theme_and_assets(
 
     let brand_src = repo_root.join("brand/assets");
     let brand_dst = assets_dir.join("brand");
-    fs::create_dir_all(&brand_dst)?;
+    ensure_non_symlink_dir(&brand_dst, "assets/brand")?;
     if brand_src.is_dir() {
         let mut entries: Vec<_> = fs::read_dir(&brand_src)?.filter_map(Result::ok).collect();
         entries.sort_by_key(|e| e.file_name());
@@ -512,7 +488,7 @@ pub fn write_theme_and_assets(
             });
             if ext_ok {
                 let bytes = read_regular_bytes_capped(&path, MAX_SITE_BINARY_FILE_BYTES)?;
-                fs::write(brand_dst.join(name), bytes)?;
+                write_site_file_nofollow(&brand_dst.join(name), &bytes)?;
             }
         }
     }
@@ -520,7 +496,7 @@ pub fn write_theme_and_assets(
     let print_src = repo_root.join("brand/print");
     if print_src.is_dir() {
         let print_dst = assets_dir.join("print");
-        fs::create_dir_all(&print_dst)?;
+        ensure_non_symlink_dir(&print_dst, "assets/print")?;
         let mut entries: Vec<_> = fs::read_dir(&print_src)?.filter_map(Result::ok).collect();
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
@@ -537,7 +513,7 @@ pub fn write_theme_and_assets(
                 .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
             if is_svg {
                 let bytes = read_regular_bytes_capped(&path, MAX_SITE_BINARY_FILE_BYTES)?;
-                fs::write(print_dst.join(entry.file_name()), bytes)?;
+                write_site_file_nofollow(&print_dst.join(entry.file_name()), &bytes)?;
             }
         }
     }
@@ -545,7 +521,7 @@ pub fn write_theme_and_assets(
     let journeys_src = repo_root.join("journeys/generated/svg");
     if journeys_src.is_dir() {
         let journeys_dst = assets_dir.join("journeys");
-        fs::create_dir_all(&journeys_dst)?;
+        ensure_non_symlink_dir(&journeys_dst, "assets/journeys")?;
         let mut entries: Vec<_> = fs::read_dir(&journeys_src)?
             .filter_map(Result::ok)
             .collect();
@@ -564,7 +540,7 @@ pub fn write_theme_and_assets(
                 .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
             if is_svg {
                 let bytes = read_regular_bytes_capped(&path, MAX_SITE_BINARY_FILE_BYTES)?;
-                fs::write(journeys_dst.join(entry.file_name()), bytes)?;
+                write_site_file_nofollow(&journeys_dst.join(entry.file_name()), &bytes)?;
             }
         }
     }
@@ -573,7 +549,7 @@ pub fn write_theme_and_assets(
         let wall_src = repo_root.join("brand/wallpapers");
         if wall_src.is_dir() {
             let wall_dst = assets_dir.join("wallpapers");
-            fs::create_dir_all(&wall_dst)?;
+            ensure_non_symlink_dir(&wall_dst, "assets/wallpapers")?;
             let mut entries: Vec<_> = fs::read_dir(&wall_src)?.filter_map(Result::ok).collect();
             entries.sort_by_key(|e| e.file_name());
             for entry in entries {
@@ -593,7 +569,7 @@ pub fn write_theme_and_assets(
                 });
                 if ext_ok {
                     let bytes = read_regular_bytes_capped(&path, MAX_SITE_BINARY_FILE_BYTES)?;
-                    fs::write(wall_dst.join(name), bytes)?;
+                    write_site_file_nofollow(&wall_dst.join(name), &bytes)?;
                 }
             }
         }
@@ -626,7 +602,7 @@ pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> 
 
     let mut scan_files: Vec<(std::path::PathBuf, bool)> = Vec::new();
     let mut html_files = Vec::new();
-    collect_html_files(out_dir, &mut html_files)?;
+    collect_html_files(out_dir, 0, &mut html_files)?;
     for p in html_files {
         scan_files.push((p, false));
     }
@@ -664,7 +640,8 @@ pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> 
         if remaining.is_empty() {
             break;
         }
-        let Ok(content) = fs::read_to_string(&path) else {
+        let Ok(content) = crate::read_regular_utf8_capped(&path, crate::MAX_SITE_TEXT_FILE_BYTES)
+        else {
             continue;
         };
         remaining.retain(|(name, html_needle, css_needle)| {
@@ -687,7 +664,18 @@ pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> 
     Ok(())
 }
 
-fn collect_html_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), SiteError> {
+const MAX_WALK_DEPTH: usize = 64;
+
+fn collect_html_files(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<std::path::PathBuf>,
+) -> Result<(), SiteError> {
+    if depth > MAX_WALK_DEPTH {
+        return Err(SiteError::BudgetExceeded(format!(
+            "HTML walk depth {depth} exceeds limit {MAX_WALK_DEPTH}."
+        )));
+    }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let ft = entry.file_type()?;
@@ -696,7 +684,7 @@ fn collect_html_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(
         }
         let path = entry.path();
         if ft.is_dir() {
-            collect_html_files(&path, out)?;
+            collect_html_files(&path, depth + 1, out)?;
         } else if ft.is_file() && path.extension().and_then(|e| e.to_str()) == Some("html") {
             out.push(path);
         }
@@ -1094,7 +1082,10 @@ fn stage_pitch_media(src_dir: &Path, dst_dir: &Path) -> Result<(), SiteError> {
             src_dir.display()
         )));
     }
-    fs::create_dir_all(dst_dir)?;
+    if let Some(parent) = dst_dir.parent() {
+        ensure_non_symlink_dir(parent, "assets/pitch")?;
+    }
+    ensure_non_symlink_dir(dst_dir, "assets/pitch/media")?;
     let mut entries: Vec<_> = fs::read_dir(src_dir)?.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -1125,7 +1116,7 @@ fn stage_pitch_media(src_dir: &Path, dst_dir: &Path) -> Result<(), SiteError> {
             )));
         }
         let bytes = read_regular_bytes_capped(&path, MAX_PITCH_MEDIA_FILE_BYTES)?;
-        fs::write(dst_dir.join(&name), bytes)?;
+        write_site_file_nofollow(&dst_dir.join(&name), &bytes)?;
     }
     Ok(())
 }
@@ -1539,6 +1530,46 @@ mod tests {
             assert!(super::stage_flagship_assets(&src, &out_sym).is_err());
         }
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn theme_atomic_write_and_html_depth_guard() {
+        let base = std::env::temp_dir().join(format!("srx-theme-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap_or_else(|e| panic!("mkdir base: {e}"));
+
+        let dst = base.join("style.css");
+        super::write_site_file_nofollow(&dst, b"first")
+            .unwrap_or_else(|e| panic!("first write: {e}"));
+        super::write_site_file_nofollow(&dst, b"second")
+            .unwrap_or_else(|e| panic!("second write: {e}"));
+        assert_eq!(std::fs::read(&dst).unwrap_or_default(), b"second");
+        let leftovers: Vec<_> = std::fs::read_dir(&base)
+            .unwrap_or_else(|e| panic!("read_dir: {e}"))
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(leftovers.is_empty(), "temp file leaked");
+
+        let mut htmls = Vec::new();
+        assert!(matches!(
+            super::collect_html_files(&base, super::MAX_WALK_DEPTH + 1, &mut htmls),
+            Err(crate::error::SiteError::BudgetExceeded(_))
+        ));
+
+        #[cfg(unix)]
+        {
+            let victim = base.join("victim.css");
+            std::fs::write(&victim, b"keep").unwrap_or_else(|e| panic!("write victim: {e}"));
+            let sym = base.join("sym.css");
+            std::os::unix::fs::symlink(&victim, &sym).unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(matches!(
+                super::write_site_file_nofollow(&sym, b"overwrite"),
+                Err(crate::error::SiteError::SecurityViolation(_))
+            ));
+            assert_eq!(std::fs::read(&victim).unwrap_or_default(), b"keep");
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }

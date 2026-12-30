@@ -5348,10 +5348,20 @@ fn emit_audit_dossiers(
     let index_label = if prefix == "/tools" { "Tools" } else { "Audit" };
     for tool in &data.tools {
         let path = data.repo_root.join(&tool.dossier_path);
-        if !path.is_file() {
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() {
+            return Err(SiteError::SecurityViolation(format!(
+                "Refusing to read symlinked dossier '{}'.",
+                path.display()
+            )));
+        }
+        if !meta.file_type().is_file() {
             continue;
         }
-        let md = fs::read_to_string(&path)?;
+        let md = crate::read_regular_utf8_capped(&path, crate::MAX_SITE_TEXT_FILE_BYTES)?;
         let src_dir = Path::new(&tool.dossier_path)
             .parent()
             .and_then(Path::to_str)

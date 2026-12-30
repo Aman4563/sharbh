@@ -209,13 +209,21 @@ fn validate_repo_ref(repo_root: &Path, raw_ref: &str, ctx: &str) -> Result<(), S
         None => (raw_ref, None),
     };
     let path = repo_root.join(file_part);
-    if !path.is_file() {
+    let meta = fs::symlink_metadata(&path).map_err(|_| {
+        SiteError::BrokenLink(format!("{ctx}: missing repository file '{file_part}'."))
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(SiteError::SecurityViolation(format!(
+            "{ctx}: symlink not permitted for repository file '{file_part}'."
+        )));
+    }
+    if !meta.file_type().is_file() {
         return Err(SiteError::BrokenLink(format!(
             "{ctx}: missing repository file '{file_part}'."
         )));
     }
     if let Some(anchor) = anchor_opt {
-        let text = fs::read_to_string(&path)?;
+        let text = crate::read_regular_utf8_capped(&path, crate::MAX_SITE_TEXT_FILE_BYTES)?;
         let headings = collect_heading_slugs(&text);
         if !headings.contains(anchor) {
             return Err(SiteError::BrokenLink(format!(
@@ -2513,4 +2521,36 @@ pub fn render_drill(
     }
     html.push_str("</div>\n");
     html
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_repo_ref_reads_regular_files_and_rejects_symlinks() {
+        let base = std::env::temp_dir().join(format!("srx-learn-ref-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap_or_else(|e| panic!("mkdir base: {e}"));
+        let doc = base.join("guide.md");
+        fs::write(&doc, "# Intro\n\nBody text.\n").unwrap_or_else(|e| panic!("write guide: {e}"));
+
+        assert!(validate_repo_ref(&base, "guide.md#intro", "test").is_ok());
+        assert!(matches!(
+            validate_repo_ref(&base, "guide.md#missing", "test"),
+            Err(SiteError::BrokenLink(_))
+        ));
+
+        #[cfg(unix)]
+        {
+            let link = base.join("link.md");
+            std::os::unix::fs::symlink(&doc, &link)
+                .unwrap_or_else(|e| panic!("symlink guide: {e}"));
+            assert!(matches!(
+                validate_repo_ref(&base, "link.md#intro", "test"),
+                Err(SiteError::SecurityViolation(_))
+            ));
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
 }

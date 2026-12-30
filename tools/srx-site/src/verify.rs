@@ -142,7 +142,7 @@ pub fn verify_site_all(
     }
 
     let mut acc = WalkAcc::default();
-    walk_out(out_dir, out_dir, &mut acc)?;
+    walk_out(out_dir, out_dir, 0, &mut acc)?;
     let WalkAcc {
         non_arcade_js,
         non_arcade_wasm,
@@ -214,8 +214,14 @@ pub fn verify_site_all(
         }
         let boot_rel = &island_js_rels[0];
         let wasm_rel = &island_wasm_rels[0];
-        let boot_bytes = fs::read(out_dir.join(boot_rel))?;
-        let wasm_bytes = fs::read(out_dir.join(wasm_rel))?;
+        let boot_bytes = crate::read_regular_bytes_capped(
+            &out_dir.join(boot_rel),
+            crate::MAX_SITE_BINARY_FILE_BYTES,
+        )?;
+        let wasm_bytes = crate::read_regular_bytes_capped(
+            &out_dir.join(wasm_rel),
+            crate::MAX_SITE_BINARY_FILE_BYTES,
+        )?;
         let boot_name = boot_rel.strip_prefix("assets/islands/").unwrap_or("");
         let wasm_name = wasm_rel.strip_prefix("assets/islands/").unwrap_or("");
         let boot_h = crate::theme::sha256_hex12(&boot_bytes);
@@ -271,8 +277,14 @@ pub fn verify_site_all(
         }
         let boot_rel = &flagship_js_rels[0];
         let wasm_rel = &flagship_wasm_rels[0];
-        let boot_bytes = fs::read(out_dir.join(boot_rel))?;
-        let wasm_bytes = fs::read(out_dir.join(wasm_rel))?;
+        let boot_bytes = crate::read_regular_bytes_capped(
+            &out_dir.join(boot_rel),
+            crate::MAX_SITE_BINARY_FILE_BYTES,
+        )?;
+        let wasm_bytes = crate::read_regular_bytes_capped(
+            &out_dir.join(wasm_rel),
+            crate::MAX_SITE_BINARY_FILE_BYTES,
+        )?;
         let boot_name = boot_rel.strip_prefix("assets/flagship/").unwrap_or("");
         let wasm_name = wasm_rel.strip_prefix("assets/flagship/").unwrap_or("");
         let boot_h = crate::theme::sha256_hex12(&boot_bytes);
@@ -338,7 +350,8 @@ pub fn verify_site_all(
                 "Replay enabled but assets/replay/verify.js is missing.".to_owned(),
             ));
         }
-        let bytes = fs::read(&replay_path)?;
+        let bytes =
+            crate::read_regular_bytes_capped(&replay_path, crate::MAX_SITE_BINARY_FILE_BYTES)?;
         let gz = deterministic_gzip_len(&bytes)?;
         if gz > REPLAY_JS_GZIP_HARD_CAP {
             return Err(SiteError::BudgetExceeded(format!(
@@ -356,7 +369,8 @@ pub fn verify_site_all(
         let boot_path = out_dir.join("assets/arcade/boot.js");
         let wasm_path = out_dir.join("assets/arcade/srx_arcade.wasm");
         if boot_path.is_file() {
-            let bytes = fs::read(&boot_path)?;
+            let bytes =
+                crate::read_regular_bytes_capped(&boot_path, crate::MAX_SITE_BINARY_FILE_BYTES)?;
             arcade_boot_gzip = deterministic_gzip_len(&bytes)?;
             if arcade_boot_gzip > ARCADE_BOOT_JS_GZIP_HARD_CAP {
                 return Err(SiteError::BudgetExceeded(format!(
@@ -366,7 +380,8 @@ pub fn verify_site_all(
             expected_boot_sri = Some(sha256_sri(&bytes));
         }
         if wasm_path.is_file() {
-            let bytes = fs::read(&wasm_path)?;
+            let bytes =
+                crate::read_regular_bytes_capped(&wasm_path, crate::MAX_SITE_BINARY_FILE_BYTES)?;
             arcade_wasm_gzip = deterministic_gzip_len(&bytes)?;
             if arcade_wasm_gzip > ARCADE_WASM_GZIP_HARD_CAP {
                 return Err(SiteError::BudgetExceeded(format!(
@@ -401,7 +416,8 @@ pub fn verify_site_all(
                     "website output missing Cloudflare _headers file.".to_owned(),
                 ));
             }
-            let headers = fs::read_to_string(&headers_path)?;
+            let headers =
+                crate::read_regular_utf8_capped(&headers_path, crate::MAX_SITE_TEXT_FILE_BYTES)?;
             verify_website_headers_all(
                 &headers,
                 allow_arcade,
@@ -440,7 +456,7 @@ pub fn verify_site_all(
                         .to_owned(),
                 ));
             }
-            let css = fs::read_to_string(&css_path)?;
+            let css = crate::read_regular_utf8_capped(&css_path, crate::MAX_SITE_TEXT_FILE_BYTES)?;
             check_duplicate_keyframes_into(&css_path, &css, &mut seen_keyframes)?;
             check_css_urls(out_dir, &css_path, &css)?;
             let stem = crate::theme::css_logical_stem(file_name);
@@ -502,7 +518,8 @@ pub fn verify_site_all(
             .unwrap_or(svg_path)
             .to_string_lossy()
             .replace('\\', "/");
-        let svg_text = fs::read_to_string(svg_path).map_err(|e| {
+        let svg_text = crate::read_regular_utf8_capped(svg_path, crate::MAX_SITE_TEXT_FILE_BYTES)
+            .map_err(|e| {
             SiteError::SecurityViolation(format!(
                 "{rel_out}: cannot read emitted SVG as UTF-8: {e}"
             ))
@@ -518,7 +535,7 @@ pub fn verify_site_all(
     let redirect_sources = load_redirect_sources(out_dir)?;
     let mut seen_titles: HashMap<String, String> = HashMap::new();
     for path in &html_files {
-        let bytes = fs::read(path)?;
+        let bytes = crate::read_regular_bytes_capped(path, crate::MAX_SITE_BINARY_FILE_BYTES)?;
         let html = String::from_utf8_lossy(&bytes).into_owned();
         let lower = html.to_ascii_lowercase();
         for banned in [
@@ -741,12 +758,16 @@ pub fn verify_site_all(
     if target == SiteTarget::Website {
         let narrative_path = repo_root.join("brand/narrative.yaml");
         if narrative_path.is_file() {
-            let raw = fs::read_to_string(&narrative_path)?;
+            let raw =
+                crate::read_regular_utf8_capped(&narrative_path, crate::MAX_SITE_TEXT_FILE_BYTES)?;
             let nar = srx_docgen::narrative::parse_narrative_yaml(&raw).map_err(|e| {
                 SiteError::InvalidManifest(format!("Invalid brand/narrative.yaml: {e:?}"))
             })?;
             {
-                let index_html = fs::read_to_string(out_dir.join("index.html"))?;
+                let index_html = crate::read_regular_utf8_capped(
+                    &out_dir.join("index.html"),
+                    crate::MAX_SITE_TEXT_FILE_BYTES,
+                )?;
                 if !index_html.contains(&nar.positioning.headline) {
                     return Err(SiteError::InvalidManifest(
                         "index.html is missing canonical brand/narrative.yaml headline.".to_owned(),
@@ -770,7 +791,10 @@ pub fn verify_site_all(
                 }
                 let llms_path = out_dir.join("llms.txt");
                 if llms_path.is_file() {
-                    let llms = fs::read_to_string(&llms_path)?;
+                    let llms = crate::read_regular_utf8_capped(
+                        &llms_path,
+                        crate::MAX_SITE_TEXT_FILE_BYTES,
+                    )?;
                     if !llms.contains(&nar.positioning.tagline) {
                         return Err(SiteError::InvalidManifest(
                             "llms.txt is missing canonical brand/narrative.yaml tagline."
@@ -803,7 +827,8 @@ pub fn verify_site_all(
 
     let tools_path = out_dir.join("tools/index.html");
     let tools_gzip = if tools_path.is_file() {
-        let bytes = fs::read(&tools_path)?;
+        let bytes =
+            crate::read_regular_bytes_capped(&tools_path, crate::MAX_SITE_BINARY_FILE_BYTES)?;
         let gz = deterministic_gzip_len(&bytes)?;
         if gz > TOOLS_GZIP_HARD_CAP {
             return Err(SiteError::BudgetExceeded(format!(
@@ -890,7 +915,7 @@ fn check_editorial_home_and_marks(out_dir: &Path) -> Result<(), SiteError> {
     if !index_path.is_file() {
         return Ok(());
     }
-    let html = fs::read_to_string(&index_path)?;
+    let html = crate::read_regular_utf8_capped(&index_path, crate::MAX_SITE_TEXT_FILE_BYTES)?;
     if !html.contains("class=\"site-header\"") {
         return Ok(());
     }
@@ -958,8 +983,10 @@ fn check_editorial_home_and_marks(out_dir: &Path) -> Result<(), SiteError> {
     let dark_mark = out_dir.join("assets/print/mark-dark.svg");
     let light_mark = out_dir.join("assets/print/mark-light.svg");
     if dark_mark.is_file() && light_mark.is_file() {
-        let dark_svg = fs::read_to_string(&dark_mark)?;
-        let light_svg = fs::read_to_string(&light_mark)?;
+        let dark_svg =
+            crate::read_regular_utf8_capped(&dark_mark, crate::MAX_SITE_TEXT_FILE_BYTES)?;
+        let light_svg =
+            crate::read_regular_utf8_capped(&light_mark, crate::MAX_SITE_TEXT_FILE_BYTES)?;
         let dark_vb = extract_svg_attr(&dark_svg, "viewBox");
         let light_vb = extract_svg_attr(&light_svg, "viewBox");
         if dark_vb.is_none() || dark_vb != light_vb {
@@ -984,8 +1011,29 @@ fn verify_route_og_cards(out_dir: &Path, target: SiteTarget) -> Result<(), SiteE
             }
         }
     }
-    if !og_dir.is_dir() {
-        return Ok(());
+    match fs::symlink_metadata(&og_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if target == SiteTarget::Website {
+                return Err(SiteError::InvalidManifest(
+                    "Missing required route OG directory 'assets/og'.".to_owned(),
+                ));
+            }
+            return Ok(());
+        }
+        Err(e) => return Err(SiteError::Io(e)),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(SiteError::SecurityViolation(format!(
+                "OG card directory '{}' must not be a symlink.",
+                og_dir.display()
+            )));
+        }
+        Ok(meta) if !meta.file_type().is_dir() => {
+            return Err(SiteError::SecurityViolation(format!(
+                "OG card directory '{}' must be a regular directory.",
+                og_dir.display()
+            )));
+        }
+        Ok(_) => {}
     }
     for entry in fs::read_dir(&og_dir)? {
         let entry = entry?;
@@ -993,7 +1041,17 @@ fn verify_route_og_cards(out_dir: &Path, target: SiteTarget) -> Result<(), SiteE
         if path.extension().and_then(|s| s.to_str()) != Some("png") {
             continue;
         }
-        let bytes = fs::read(&path)?;
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            return Err(SiteError::SecurityViolation(format!(
+                "OG card '{}' must not be a symlink.",
+                path.display()
+            )));
+        }
+        if !ft.is_file() {
+            continue;
+        }
+        let bytes = crate::read_regular_bytes_capped(&path, OG_CARD_HARD_CAP as u64)?;
         if bytes.is_empty() || bytes.len() > OG_CARD_HARD_CAP {
             return Err(SiteError::BudgetExceeded(format!(
                 "OG card '{}' size {} B is out of range (1..={OG_CARD_HARD_CAP} B).",
@@ -1019,12 +1077,15 @@ fn verify_favicons(out_dir: &Path) -> Result<(), SiteError> {
         "assets/apple-touch-icon.png",
     ] {
         let path = out_dir.join(rel);
-        if !path.is_file() {
-            return Err(SiteError::InvalidManifest(format!(
-                "Missing required favicon artifact '{rel}'."
+        let meta = fs::symlink_metadata(&path).map_err(|_| {
+            SiteError::InvalidManifest(format!("Missing required favicon artifact '{rel}'."))
+        })?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(SiteError::SecurityViolation(format!(
+                "Favicon '{rel}' must be a regular non-symlink file."
             )));
         }
-        let bytes = fs::read(&path)?;
+        let bytes = crate::read_regular_bytes_capped(&path, cap as u64)?;
         if bytes.is_empty() || bytes.len() > cap {
             return Err(SiteError::BudgetExceeded(format!(
                 "Favicon '{rel}' size {} B out of range (1..={cap} B).",
@@ -1882,7 +1943,14 @@ fn check_css_urls(out_dir: &Path, css_path: &Path, css: &str) -> Result<(), Site
     Ok(())
 }
 
-fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError> {
+const MAX_WALK_DEPTH: usize = 64;
+
+fn walk_out(root: &Path, dir: &Path, depth: usize, acc: &mut WalkAcc) -> Result<(), SiteError> {
+    if depth > MAX_WALK_DEPTH {
+        return Err(SiteError::BudgetExceeded(format!(
+            "Output walk depth {depth} exceeds limit {MAX_WALK_DEPTH}."
+        )));
+    }
     let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -1895,7 +1963,7 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
             )));
         }
         if ft.is_dir() {
-            walk_out(root, &path, acc)?;
+            walk_out(root, &path, depth + 1, acc)?;
         } else if ft.is_file() {
             let meta = entry.metadata()?;
             acc.total_bytes += meta.len();
@@ -1915,7 +1983,8 @@ fn walk_out(root: &Path, dir: &Path, acc: &mut WalkAcc) -> Result<(), SiteError>
                         "{rel}: only .woff files are allowed under assets/fonts/."
                     )));
                 }
-                let head = fs::read(&path)?;
+                let head =
+                    crate::read_regular_bytes_capped(&path, crate::MAX_SITE_BINARY_FILE_BYTES)?;
                 if head.len() < 4 || &head[0..4] != b"wOFF" {
                     return Err(SiteError::SecurityViolation(format!(
                         "{rel}: invalid WOFF 1.0 signature under assets/fonts/."
@@ -2315,7 +2384,7 @@ fn load_redirect_sources(out_dir: &Path) -> Result<Vec<(String, bool)>, SiteErro
     if !path.is_file() {
         return Ok(Vec::new());
     }
-    let body = fs::read_to_string(path)?;
+    let body = crate::read_regular_utf8_capped(&path, crate::MAX_SITE_TEXT_FILE_BYTES)?;
     let mut out = Vec::new();
     for line in body.lines() {
         let trimmed = line.trim();
@@ -2880,7 +2949,9 @@ fn check_legacy_org_in_text_files(root: &Path, dir: &Path) -> Result<(), SiteErr
                 if rel_out == "llms-full.txt" {
                     continue;
                 }
-                if let Ok(content) = fs::read_to_string(&path) {
+                if let Ok(content) =
+                    crate::read_regular_utf8_capped(&path, crate::MAX_SITE_TEXT_FILE_BYTES)
+                {
                     check_no_legacy_org_urls(&rel_out, &content)?;
                 }
             }
@@ -3807,5 +3878,44 @@ mod tests {
                 "expected legacy HTML selector rejection for: {bad_html}"
             );
         }
+    }
+
+    #[test]
+    fn walk_out_bounds_depth_and_og_cards_reject_symlinks_and_oversize() {
+        let base =
+            std::env::temp_dir().join(format!("srx-verify-hardening-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap_or_else(|e| panic!("mkdir base: {e}"));
+
+        let mut acc = super::WalkAcc::default();
+        assert!(matches!(
+            super::walk_out(&base, &base, super::MAX_WALK_DEPTH + 1, &mut acc),
+            Err(crate::error::SiteError::BudgetExceeded(_))
+        ));
+
+        let og_dir = base.join("assets/og");
+        std::fs::create_dir_all(&og_dir).unwrap_or_else(|e| panic!("mkdir og: {e}"));
+        let big = vec![0u8; super::OG_CARD_HARD_CAP + 1];
+        std::fs::write(og_dir.join("big.png"), big)
+            .unwrap_or_else(|e| panic!("write big.png: {e}"));
+        assert!(matches!(
+            super::verify_route_og_cards(&base, crate::cli::SiteTarget::GhPages),
+            Err(crate::error::SiteError::BudgetExceeded(_))
+        ));
+        let _ = std::fs::remove_file(og_dir.join("big.png"));
+
+        #[cfg(unix)]
+        {
+            let target = base.join("real.png");
+            std::fs::write(&target, super::PNG_MAGIC)
+                .unwrap_or_else(|e| panic!("write real.png: {e}"));
+            std::os::unix::fs::symlink(&target, og_dir.join("link.png"))
+                .unwrap_or_else(|e| panic!("symlink link.png: {e}"));
+            assert!(matches!(
+                super::verify_route_og_cards(&base, crate::cli::SiteTarget::GhPages),
+                Err(crate::error::SiteError::SecurityViolation(_))
+            ));
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

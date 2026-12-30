@@ -610,12 +610,13 @@ pub fn ingest_repo(
             let (subtrack_id, subtrack_label) = normalize_subtrack(&s.track);
             let summary = summary_map.get(&s.slug).cloned().unwrap_or_default();
             let dossier_full = root.join(&s.dossier_path);
-            let framework_count = if dossier_full.is_file() {
-                fs::read_to_string(&dossier_full)
-                    .map(|md| count_dossier_frameworks(&md))
-                    .unwrap_or(0)
-            } else {
-                0
+            let framework_count = match fs::symlink_metadata(&dossier_full) {
+                Ok(meta) if meta.file_type().is_file() && !meta.file_type().is_symlink() => {
+                    crate::read_regular_utf8_capped(&dossier_full, crate::MAX_SITE_TEXT_FILE_BYTES)
+                        .map(|md| count_dossier_frameworks(&md))
+                        .unwrap_or(0)
+                }
+                _ => 0,
             };
             ToolRow {
                 slug: s.slug.clone(),
