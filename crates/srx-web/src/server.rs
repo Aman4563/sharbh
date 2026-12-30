@@ -22331,6 +22331,129 @@ fn dispatch(
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
+        ("POST", "/api/v1/daemon/chat/sessions/import") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "chat_session_import",
+                    &session.role,
+                    "/api/v1/daemon/chat/sessions/import",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            if req.body.len() > 256 * 1024 {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Snapshot exceeds 256 KiB import limit.".to_owned(),
+                ));
+            }
+            let payload: ChatSessionExportResp = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid chat session import JSON: {e}"
+                    )));
+                }
+            };
+            if let Err(msg) = validate_web_session_import_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
+            match import_daemon_chat(sd, &payload) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "chat_session_import",
+                        &session.role,
+                        "/api/v1/daemon/chat/sessions/import",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/daemon/voice/session") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "voice_session",
+                    &session.role,
+                    "/api/v1/daemon/voice/session",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "Operator role required.".to_owned(),
+                ));
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                ));
+            };
+            let payload: srx_proto::VoiceSessionReq = match serde_json::from_slice(&req.body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(format!(
+                        "Invalid voice session JSON: {e}"
+                    )));
+                }
+            };
+            if let Err(msg) = validate_web_voice_session_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
+            match voice_daemon_session(sd, &payload) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "voice_session",
+                        &session.role,
+                        "/api/v1/daemon/voice/session",
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
         ("POST", "/api/v1/daemon/chat/sessions") => {
             let Some(token) = bearer_token(&req.headers) else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
@@ -22832,6 +22955,9 @@ fn dispatch(
                     )));
                 }
             };
+            if let Err(msg) = validate_web_diff_comment_resolve_request(&payload) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
             match resolve_daemon_diff_comment(sd, &payload) {
                 Ok(resp) => {
                     record_audit(
@@ -23479,16 +23605,23 @@ fn dispatch(
                             )
                         } else {
                             match serde_json::from_str::<ChatSessionExportResp>(&raw_json) {
-                                Ok(snapshot) => match import_daemon_chat(sd, &snapshot) {
-                                    Ok(rec) => (
-                                        "alert-ok",
-                                        format!(
-                                            "Imported session {} (repo={}).",
-                                            rec.session_id, rec.repo_id
-                                        ),
-                                    ),
-                                    Err(e) => ("alert-bad", e.to_string()),
-                                },
+                                Ok(snapshot) => {
+                                    if let Err(msg) = validate_web_session_import_request(&snapshot)
+                                    {
+                                        ("alert-bad", msg.to_owned())
+                                    } else {
+                                        match import_daemon_chat(sd, &snapshot) {
+                                            Ok(rec) => (
+                                                "alert-ok",
+                                                format!(
+                                                    "Imported session {} (repo={}).",
+                                                    rec.session_id, rec.repo_id
+                                                ),
+                                            ),
+                                            Err(e) => ("alert-bad", e.to_string()),
+                                        }
+                                    }
+                                }
                                 Err(e) => ("alert-bad", format!("Invalid snapshot JSON: {e}")),
                             }
                         }
@@ -24630,35 +24763,40 @@ fn dispatch(
                     "/workspace/daemon/voice/session" => {
                         let session_id = form.get("session_id").cloned().filter(|s| !s.is_empty());
                         let transcript = form.get("transcript").cloned().unwrap_or_default();
-                        match voice_daemon_session(
-                            sd,
-                            &srx_proto::VoiceSessionReq {
-                                session_id,
-                                action: "dictate".to_owned(),
-                                transcript_utf8: Some(transcript),
-                                audio_digest_hex: None,
-                                confidence_bps: 9_500,
-                            },
-                        ) {
-                            Ok(v) => {
-                                if let Some(reason) = v.blocked_reason {
-                                    ("alert-bad", format!("Voice blocked: {reason}"))
-                                } else if v.requires_confirmation {
-                                    (
-                                        "alert-warn",
-                                        format!(
-                                            "Voice confirm required: {}",
-                                            v.sanitized_transcript
-                                        ),
-                                    )
-                                } else {
-                                    (
-                                        "alert-ok",
-                                        format!("Voice {}: {}", v.status, v.sanitized_transcript),
-                                    )
+                        let voice_req = srx_proto::VoiceSessionReq {
+                            session_id,
+                            action: "dictate".to_owned(),
+                            transcript_utf8: Some(transcript),
+                            audio_digest_hex: None,
+                            confidence_bps: 9_500,
+                        };
+                        if let Err(msg) = validate_web_voice_session_request(&voice_req) {
+                            ("alert-bad", msg.to_owned())
+                        } else {
+                            match voice_daemon_session(sd, &voice_req) {
+                                Ok(v) => {
+                                    if let Some(reason) = v.blocked_reason {
+                                        ("alert-bad", format!("Voice blocked: {reason}"))
+                                    } else if v.requires_confirmation {
+                                        (
+                                            "alert-warn",
+                                            format!(
+                                                "Voice confirm required: {}",
+                                                v.sanitized_transcript
+                                            ),
+                                        )
+                                    } else {
+                                        (
+                                            "alert-ok",
+                                            format!(
+                                                "Voice {}: {}",
+                                                v.status, v.sanitized_transcript
+                                            ),
+                                        )
+                                    }
                                 }
+                                Err(e) => ("alert-bad", e.to_string()),
                             }
-                            Err(e) => ("alert-bad", e.to_string()),
                         }
                     }
                     "/workspace/daemon/auth/provider" => {
@@ -28207,6 +28345,84 @@ mod editor_web_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn wave25_web_validates_voice_import_and_diff_resolve_fail_closed() {
+        assert!(
+            validate_web_voice_session_request(&srx_proto::VoiceSessionReq {
+                session_id: None,
+                action: "dictate".to_owned(),
+                transcript_utf8: Some("status check".to_owned()),
+                audio_digest_hex: None,
+                confidence_bps: 9_500,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_voice_session_request(&srx_proto::VoiceSessionReq {
+                session_id: None,
+                action: "exec".to_owned(),
+                transcript_utf8: Some("status check".to_owned()),
+                audio_digest_hex: None,
+                confidence_bps: 9_500,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_voice_session_request(&srx_proto::VoiceSessionReq {
+                session_id: None,
+                action: "dictate".to_owned(),
+                transcript_utf8: Some("ok".to_owned()),
+                audio_digest_hex: Some("zz".to_owned()),
+                confidence_bps: 9_500,
+            })
+            .is_err()
+        );
+        let ok_snap = ChatSessionExportResp {
+            schema_version: 1,
+            sanitized: true,
+            session: srx_proto::ChatSessionRecord {
+                session_id: "s1".to_owned(),
+                parent_session_id: None,
+                repo_id: "repo-core".to_owned(),
+                title: "Title".to_owned(),
+                agent_mode: "Build".to_owned(),
+                autonomy_mode: "Manual".to_owned(),
+                sandbox_tier: "Standard".to_owned(),
+                egress_tier: "AirgapLocal".to_owned(),
+                tainted: false,
+                archived: false,
+                created_ns: 0,
+                updated_ns: 0,
+                worktree_id: None,
+                terminal_session_id: None,
+                browser_profile_id: None,
+            },
+            nodes: Vec::new(),
+            sha256_hex: "a".repeat(64),
+        };
+        assert!(validate_web_session_import_request(&ok_snap).is_ok());
+        let mut bad_snap = ok_snap.clone();
+        bad_snap.session.repo_id = "../escape".to_owned();
+        assert!(validate_web_session_import_request(&bad_snap).is_err());
+        let mut bad_hash = ok_snap;
+        bad_hash.sha256_hex = "short".to_owned();
+        assert!(validate_web_session_import_request(&bad_hash).is_err());
+        assert!(
+            validate_web_diff_comment_resolve_request(&DiffCommentResolveReq {
+                annotation_id: "ann-1".to_owned(),
+                resolved: true,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_diff_comment_resolve_request(&DiffCommentResolveReq {
+                annotation_id: "   ".to_owned(),
+                resolved: true,
+            })
+            .is_err()
+        );
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -28455,6 +28671,95 @@ fn validate_web_session_update_request(req: &ChatSessionUpdateReq) -> Result<(),
         && has_unsafe_web_form_char(mode)
     {
         return Err("agent_mode contains invalid characters.");
+    }
+    Ok(())
+}
+
+fn validate_web_voice_session_request(
+    req: &srx_proto::VoiceSessionReq,
+) -> Result<(), &'static str> {
+    let action = req.action.trim().to_ascii_lowercase();
+    if has_unsafe_web_form_char(&req.action)
+        || !matches!(
+            action.as_str(),
+            "dictate" | "start" | "stop" | "preview" | "confirm"
+        )
+    {
+        return Err("Voice action is invalid.");
+    }
+    if req.confidence_bps > 10_000 {
+        return Err("Voice confidence_bps must be 0..=10000.");
+    }
+    if req
+        .transcript_utf8
+        .as_deref()
+        .is_some_and(|t| t.len() > 4_096)
+    {
+        return Err("Voice transcript exceeds 4096 byte limit.");
+    }
+    if let Some(hex) = req.audio_digest_hex.as_deref()
+        && (hex.is_empty() || hex.len() > 128 || !hex.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("Voice audio_digest_hex is invalid.");
+    }
+    if let Some(sid) = req.session_id.as_deref()
+        && (sid.trim().chars().count() > 64 || has_unsafe_web_form_char(sid))
+    {
+        return Err("Voice session_id is invalid.");
+    }
+    Ok(())
+}
+
+fn validate_web_session_import_request(req: &ChatSessionExportResp) -> Result<(), &'static str> {
+    if req.schema_version != 1 {
+        return Err("Unsupported snapshot schema_version.");
+    }
+    if req.nodes.len() > 1_024 {
+        return Err("Snapshot exceeds 1024 node cap.");
+    }
+    let repo = req.session.repo_id.trim();
+    if repo.is_empty()
+        || repo.chars().count() > 96
+        || repo.starts_with('-')
+        || repo.contains("..")
+        || repo.contains('/')
+        || repo.contains('\\')
+        || repo.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.session.repo_id)
+    {
+        return Err("Snapshot repo_id is invalid.");
+    }
+    if !matches!(
+        req.session.agent_mode.trim().to_ascii_lowercase().as_str(),
+        "build" | "plan" | "general" | "explore"
+    ) {
+        return Err("Snapshot agent_mode is invalid.");
+    }
+    let digest = req.sha256_hex.trim();
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Snapshot sha256_hex is invalid.");
+    }
+    for node in &req.nodes {
+        if !matches!(
+            node.role.trim().to_ascii_lowercase().as_str(),
+            "user" | "assistant" | "system" | "tool"
+        ) {
+            return Err("Snapshot node role is invalid.");
+        }
+    }
+    Ok(())
+}
+
+fn validate_web_diff_comment_resolve_request(
+    req: &DiffCommentResolveReq,
+) -> Result<(), &'static str> {
+    let id = req.annotation_id.trim();
+    if id.is_empty()
+        || id.chars().count() > 64
+        || id.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.annotation_id)
+    {
+        return Err("annotation_id is invalid.");
     }
     Ok(())
 }

@@ -45,6 +45,10 @@ const MAX_REVERT_TRACKED_SESSIONS: usize = 128;
 const MAX_REVERT_UNDO_FRAMES: usize = 16;
 /// Minimum voice confidence (`85.00%`) before preview warning is suppressed.
 const VOICE_CONFIDENCE_THRESHOLD_BPS: u16 = 8_500;
+/// Maximum number of nodes permitted in an imported chat snapshot.
+const MAX_IMPORT_NODES: usize = 1_024;
+/// Maximum UTF-8 byte length permitted in a voice transcript payload.
+const MAX_VOICE_TRANSCRIPT_BYTES: usize = 4_096;
 /// Allowed OS-keychain backend prefixes for `CMD_AUTH_PROVIDER`.
 const ALLOWED_KEYRING_PREFIXES: &[&str] = &[
     "keychain://",
@@ -162,8 +166,30 @@ fn is_non_reversible_scope(scope: &str, title: &str) -> bool {
     .any(|kw| lower.contains(kw))
 }
 
+fn normalize_voice_command_for_safety(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev_space = false;
+    for ch in text.chars() {
+        if srx_proto::is_invisible_or_control(ch) {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !out.is_empty() && !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        }
+    }
+    out.trim().to_owned()
+}
+
 fn is_destructive_voice_command(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
+    let lower = normalize_voice_command_for_safety(text);
     [
         "confirm delete",
         "force push",
@@ -783,6 +809,86 @@ impl DaemonRuntime {
         &self,
         req: &ChatSessionExportResp,
     ) -> Result<ChatSessionRecord, DaemonError> {
+        if req.schema_version != 1 {
+            return Err(DaemonError::BadRequest(
+                "unsupported snapshot schema_version".to_owned(),
+            ));
+        }
+        if req.nodes.len() > MAX_IMPORT_NODES {
+            return Err(DaemonError::BadRequest(
+                "snapshot exceeds 1024 node cap".to_owned(),
+            ));
+        }
+        let repo = req.session.repo_id.trim();
+        if repo.is_empty()
+            || repo.chars().count() > 96
+            || repo.starts_with('-')
+            || repo.contains("..")
+            || repo.contains('/')
+            || repo.contains('\\')
+            || repo.chars().any(char::is_whitespace)
+            || has_unsafe_opencode_field_char(&req.session.repo_id)
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid snapshot repo_id".to_owned(),
+            ));
+        }
+        let agent_mode = match req.session.agent_mode.trim().to_ascii_lowercase().as_str() {
+            "build" => "Build",
+            "plan" => "Plan",
+            "general" => "General",
+            "explore" => "Explore",
+            _ => {
+                return Err(DaemonError::BadRequest(
+                    "invalid snapshot agent_mode".to_owned(),
+                ));
+            }
+        };
+        let expected_body = serde_json::json!({
+            "session": req.session,
+            "nodes": req.nodes,
+        });
+        let expected_raw =
+            serde_json::to_vec(&expected_body).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let expected_hex = hex_encode(&sha256_bytes(&expected_raw));
+        if req.sha256_hex.trim().to_ascii_lowercase() != expected_hex {
+            return Err(DaemonError::BadRequest(
+                "snapshot sha256_hex integrity mismatch".to_owned(),
+            ));
+        }
+        let mut normalized_roles = Vec::with_capacity(req.nodes.len());
+        for node in &req.nodes {
+            let role = match node.role.trim().to_ascii_lowercase().as_str() {
+                "user" => "user",
+                "assistant" => "assistant",
+                "system" => "system",
+                "tool" => "tool",
+                _ => {
+                    return Err(DaemonError::BadRequest(
+                        "invalid snapshot node role".to_owned(),
+                    ));
+                }
+            };
+            if node.content.len() > MAX_CHAT_PROMPT_BYTES
+                || node
+                    .reasoning
+                    .as_deref()
+                    .is_some_and(|r| r.len() > MAX_CHAT_PROMPT_BYTES)
+            {
+                return Err(DaemonError::BadRequest(
+                    "snapshot node exceeds 256 KiB cap".to_owned(),
+                ));
+            }
+            if node.model_id.as_deref().is_some_and(|m| {
+                m.trim().chars().count() > 128 || has_unsafe_opencode_field_char(m)
+            }) {
+                return Err(DaemonError::BadRequest(
+                    "snapshot node model_id is invalid".to_owned(),
+                ));
+            }
+            normalized_roles.push(role);
+        }
+        let clean_repo = scrub_text(repo);
         let new_sid = *uuid::Uuid::now_v7().as_bytes();
         let now_ns = SystemClock.now_ns();
         let sess_row = {
@@ -793,9 +899,9 @@ impl DaemonRuntime {
             db.create_chat_session(
                 new_sid,
                 None,
-                &scrub_text(&req.session.repo_id),
+                &clean_repo,
                 &sanitize_session_title(&req.session.title, 120),
-                &req.session.agent_mode,
+                agent_mode,
                 &format!("{:?}", self.axes.autonomy),
                 &format!("{:?}", self.axes.sandbox),
                 &format!("{:?}", self.axes.egress),
@@ -804,9 +910,9 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))?
         };
         let mut parent_nid = None;
-        for (idx, node) in req.nodes.iter().enumerate() {
+        for (idx, (node, role)) in req.nodes.iter().zip(normalized_roles).enumerate() {
             let payload = StoredNodePayload {
-                role: node.role.clone(),
+                role: role.to_owned(),
                 content: scrub_text(&node.content),
                 model_id: node.model_id.clone(),
                 reasoning: node.reasoning.as_deref().map(scrub_text),
@@ -2054,6 +2160,45 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         &self,
         req: &VoiceSessionReq,
     ) -> Result<VoiceSessionResp, DaemonError> {
+        let action = req.action.trim().to_ascii_lowercase();
+        if has_unsafe_opencode_field_char(&req.action)
+            || !matches!(
+                action.as_str(),
+                "dictate" | "start" | "stop" | "preview" | "confirm"
+            )
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid voice session action".to_owned(),
+            ));
+        }
+        if req.confidence_bps > 10_000 {
+            return Err(DaemonError::BadRequest(
+                "voice confidence_bps must be 0..=10000".to_owned(),
+            ));
+        }
+        if req
+            .transcript_utf8
+            .as_deref()
+            .is_some_and(|t| t.len() > MAX_VOICE_TRANSCRIPT_BYTES)
+        {
+            return Err(DaemonError::BadRequest(
+                "voice transcript exceeds 4096 byte limit".to_owned(),
+            ));
+        }
+        if let Some(hex) = req.audio_digest_hex.as_deref()
+            && (hex.is_empty() || hex.len() > 128 || !hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid voice audio_digest_hex".to_owned(),
+            ));
+        }
+        if let Some(sid) = req.session_id.as_deref()
+            && (sid.trim().chars().count() > 64 || has_unsafe_opencode_field_char(sid))
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid voice session_id".to_owned(),
+            ));
+        }
         let raw = req.transcript_utf8.as_deref().unwrap_or("");
         let sanitized = scrub_text(raw);
         if is_destructive_voice_command(&sanitized) {
@@ -2072,7 +2217,7 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
             "srxd:voice",
             "voice_session",
             &serde_json::json!({
-                "action": req.action,
+                "action": action,
                 "confidence_bps": req.confidence_bps,
                 "requires_confirmation": needs_confirm,
             })
@@ -4418,6 +4563,144 @@ mod tests {
                 matches!(err, Err(DaemonError::BadRequest(_))),
                 "expected BadRequest for auth {bad_auth:?}, got {err:?}"
             );
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn wave25_daemon_validates_import_integrity_and_voice_anti_evasion_fail_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = std::env::temp_dir().join(format!("srxd-w25-val-{}", uuid::Uuid::now_v7()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let sess = rt.handle_chat_session_create(&ChatSessionCreateReq {
+            repo_id: Some("repo-core".to_owned()),
+            title: Some("Wave 25".to_owned()),
+            agent_mode: Some("Build".to_owned()),
+            parent_session_id: None,
+        })?;
+        let exported = rt.handle_chat_session_export(&ChatSessionIdReq {
+            session_id: sess.session_id,
+        })?;
+        let imported = rt.handle_chat_session_import(&exported)?;
+        assert_eq!(imported.repo_id, "repo-core");
+
+        let mut bad_hash = exported.clone();
+        bad_hash.sha256_hex = "0".repeat(64);
+        assert!(matches!(
+            rt.handle_chat_session_import(&bad_hash),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        let mut bad_ver = exported.clone();
+        bad_ver.schema_version = 2;
+        assert!(matches!(
+            rt.handle_chat_session_import(&bad_ver),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        let mut bad_repo = exported.clone();
+        bad_repo.session.repo_id = "../escape".to_owned();
+        let bad_repo_raw = serde_json::to_vec(&serde_json::json!({
+            "session": bad_repo.session,
+            "nodes": bad_repo.nodes,
+        }))?;
+        bad_repo.sha256_hex = hex_encode(&sha256_bytes(&bad_repo_raw));
+        assert!(matches!(
+            rt.handle_chat_session_import(&bad_repo),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        let mut bad_mode = exported.clone();
+        bad_mode.session.agent_mode = "Root".to_owned();
+        let bad_mode_raw = serde_json::to_vec(&serde_json::json!({
+            "session": bad_mode.session,
+            "nodes": bad_mode.nodes,
+        }))?;
+        bad_mode.sha256_hex = hex_encode(&sha256_bytes(&bad_mode_raw));
+        assert!(matches!(
+            rt.handle_chat_session_import(&bad_mode),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        let mut bad_role = exported.clone();
+        bad_role.nodes.push(ChatNodeRecord {
+            node_id: "n1".to_owned(),
+            session_id: bad_role.session.session_id.clone(),
+            turn_index: 0,
+            role: "eval".to_owned(),
+            content: "x".to_owned(),
+            model_id: None,
+            reasoning: None,
+            trust_rank: 0,
+            tainted: true,
+            payload_cas_hex: "0".repeat(64),
+            created_ns: 0,
+        });
+        let bad_role_raw = serde_json::to_vec(&serde_json::json!({
+            "session": bad_role.session,
+            "nodes": bad_role.nodes,
+        }))?;
+        bad_role.sha256_hex = hex_encode(&sha256_bytes(&bad_role_raw));
+        assert!(matches!(
+            rt.handle_chat_session_import(&bad_role),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        // Obfuscated destructive voice commands must stay blocked.
+        for sneaky in ["rm\u{200B} -rf /", "force\u{202E}   push main"] {
+            let v = rt.handle_voice_session(&VoiceSessionReq {
+                session_id: None,
+                action: "dictate".to_owned(),
+                transcript_utf8: Some(sneaky.to_owned()),
+                audio_digest_hex: None,
+                confidence_bps: 9_800,
+            })?;
+            assert_eq!(v.status, "blocked");
+            assert!(v.blocked_reason.is_some());
+        }
+
+        // Malformed voice metadata fails closed.
+        let long_tx = "a".repeat(MAX_VOICE_TRANSCRIPT_BYTES + 1);
+        for bad_req in [
+            VoiceSessionReq {
+                session_id: None,
+                action: "exec".to_owned(),
+                transcript_utf8: Some("ok".to_owned()),
+                audio_digest_hex: None,
+                confidence_bps: 9_000,
+            },
+            VoiceSessionReq {
+                session_id: None,
+                action: "dictate".to_owned(),
+                transcript_utf8: Some("ok".to_owned()),
+                audio_digest_hex: None,
+                confidence_bps: 10_001,
+            },
+            VoiceSessionReq {
+                session_id: None,
+                action: "dictate".to_owned(),
+                transcript_utf8: Some(long_tx),
+                audio_digest_hex: None,
+                confidence_bps: 9_000,
+            },
+            VoiceSessionReq {
+                session_id: None,
+                action: "dictate".to_owned(),
+                transcript_utf8: Some("ok".to_owned()),
+                audio_digest_hex: Some("zz-not-hex".to_owned()),
+                confidence_bps: 9_000,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_voice_session(&bad_req),
+                Err(DaemonError::BadRequest(_))
+            ));
         }
 
         let _ = fs::remove_dir_all(&tmp);

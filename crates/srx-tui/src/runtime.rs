@@ -1684,6 +1684,43 @@ fn validate_tui_machine_add(
     Some((label.to_owned(), transport, host.to_owned()))
 }
 
+fn has_unsafe_tui_field_char(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+}
+
+fn validate_tui_session_move_target(raw: &str) -> Result<String, &'static str> {
+    let repo = raw.trim();
+    if repo.is_empty()
+        || repo.chars().count() > 96
+        || repo.starts_with('-')
+        || repo.contains("..")
+        || repo.contains('/')
+        || repo.contains('\\')
+        || repo.chars().any(char::is_whitespace)
+        || has_unsafe_tui_field_char(raw)
+    {
+        return Err("invalid target_repo_id");
+    }
+    Ok(repo.to_owned())
+}
+
+fn validate_tui_session_title(raw: &str) -> Result<String, &'static str> {
+    let title = raw.trim();
+    if title.is_empty() || title.chars().count() > 200 || has_unsafe_tui_field_char(raw) {
+        return Err("session title must be 1 to 200 safe characters");
+    }
+    Ok(title.to_owned())
+}
+
+fn validate_tui_voice_transcript(raw: &str) -> Result<String, &'static str> {
+    let tx = raw.trim();
+    if tx.is_empty() || tx.len() > 4_096 {
+        return Err("voice transcript must be 1 to 4096 bytes");
+    }
+    Ok(tx.to_owned())
+}
+
 pub fn sanitize_tui_diff_comment_path(raw: &str) -> Option<String> {
     let mut trimmed = raw.trim();
     while let Some(rest) = trimmed.strip_prefix("./") {
@@ -3065,11 +3102,13 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[rename] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            let new_title = rest.trim();
-            if new_title.is_empty() {
-                app.push_chat_line("[rename] Usage: /rename <title>");
-                return TuiLoopAction::Continue;
-            }
+            let new_title = match validate_tui_session_title(rest) {
+                Ok(t) => t,
+                Err(msg) => {
+                    app.push_chat_line(&format!("[rename] {msg}"));
+                    return TuiLoopAction::Continue;
+                }
+            };
             match b.list_chat_sessions() {
                 Ok(rows) => {
                     let Some(active) = resolve_active_chat_session(app, &rows) else {
@@ -3078,7 +3117,7 @@ pub fn dispatch_submitted_line(
                     };
                     match b.update_chat_session(&srx_proto::ChatSessionUpdateReq {
                         session_id: active.session_id.clone(),
-                        title: Some(new_title.to_owned()),
+                        title: Some(new_title),
                         archived: None,
                         agent_mode: None,
                     }) {
@@ -3213,9 +3252,16 @@ pub fn dispatch_submitted_line(
                 return TuiLoopAction::Continue;
             };
             let mut parts = rest.split_whitespace();
-            let Some(target_repo_id) = parts.next() else {
+            let Some(raw_target_repo_id) = parts.next() else {
                 app.push_chat_line("[move] Usage: /move <target_repo_id> [<session_id>]");
                 return TuiLoopAction::Continue;
+            };
+            let target_repo_id = match validate_tui_session_move_target(raw_target_repo_id) {
+                Ok(t) => t,
+                Err(msg) => {
+                    app.push_chat_line(&format!("[move] {msg}"));
+                    return TuiLoopAction::Continue;
+                }
             };
             let session_id = if let Some(explicit) = parts.next() {
                 explicit.to_owned()
@@ -3236,12 +3282,12 @@ pub fn dispatch_submitted_line(
             };
             match b.move_chat_session(&srx_proto::ChatSessionMoveReq {
                 session_id: session_id.clone(),
-                target_repo_id: target_repo_id.to_owned(),
+                target_repo_id: target_repo_id.clone(),
             }) {
                 Ok(moved) => app.push_chat_line(&format!(
                     "[move] {} -> {} (moved={moved})",
                     app.scrub_text(&session_id),
-                    app.scrub_text(target_repo_id)
+                    app.scrub_text(&target_repo_id)
                 )),
                 Err(e) => app.push_chat_line(&format!("[move] {e}")),
             }
@@ -3948,15 +3994,22 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[voice] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            let transcript = if rest.is_empty() {
+            let raw_transcript = if rest.is_empty() {
                 "status check"
             } else {
                 rest
             };
+            let transcript = match validate_tui_voice_transcript(raw_transcript) {
+                Ok(t) => t,
+                Err(msg) => {
+                    app.push_chat_line(&format!("[voice] {msg}"));
+                    return TuiLoopAction::Continue;
+                }
+            };
             match b.voice_session(&srx_proto::VoiceSessionReq {
                 session_id: None,
                 action: "dictate".to_owned(),
-                transcript_utf8: Some(transcript.to_owned()),
+                transcript_utf8: Some(transcript),
                 audio_digest_hex: None,
                 confidence_bps: 9_500,
             }) {
@@ -10782,5 +10835,28 @@ mod sublime_runtime_tests {
         assert_eq!(app.outliner.persisted_blake3, empty_hash);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wave25_tui_move_rename_and_voice_validators_fail_closed() {
+        assert!(validate_tui_session_move_target("repo-mobile").is_ok());
+        for bad_repo in [
+            "",
+            "   ",
+            "../escape",
+            "-flag",
+            "a/b",
+            "a b",
+            "repo\u{202E}x",
+        ] {
+            assert!(validate_tui_session_move_target(bad_repo).is_err());
+        }
+        assert!(validate_tui_session_title("Clean Title").is_ok());
+        for bad_title in ["", "   ", "Bad\u{202E}Title", "Line1\nLine2"] {
+            assert!(validate_tui_session_title(bad_title).is_err());
+        }
+        assert!(validate_tui_voice_transcript("status check").is_ok());
+        assert!(validate_tui_voice_transcript("   ").is_err());
+        assert!(validate_tui_voice_transcript(&"a".repeat(4_097)).is_err());
     }
 }

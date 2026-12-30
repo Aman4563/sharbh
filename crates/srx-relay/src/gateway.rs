@@ -1401,6 +1401,30 @@ async fn handle_client(
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
     }
 
+    if req.method == "POST"
+        && req.path == "/api/v1/voice/session"
+        && let Err(msg) = validate_gateway_voice_session_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/chat/sessions/import"
+        && let Err(msg) = validate_gateway_session_import_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/diffs/comments/resolve"
+        && let Err(msg) = validate_gateway_diff_comment_resolve_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
     if req.method == "POST" && req.path == "/api/v1/worktrees/apply-patch" {
         return handle_apply_patch_request(&mut stream, &config, &req.body, origin.as_deref())
             .await;
@@ -5620,6 +5644,100 @@ fn validate_gateway_session_update_body(body: &[u8]) -> Result<(), &'static str>
     Ok(())
 }
 
+fn validate_gateway_voice_session_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::VoiceSessionReq =
+        serde_json::from_slice(body).map_err(|_| "invalid voice session payload")?;
+    let action = req.action.trim().to_ascii_lowercase();
+    if has_unsafe_gateway_field_char(&req.action)
+        || !matches!(
+            action.as_str(),
+            "dictate" | "start" | "stop" | "preview" | "confirm"
+        )
+    {
+        return Err("voice action is invalid");
+    }
+    if req.confidence_bps > 10_000 {
+        return Err("voice confidence_bps must be 0..=10000");
+    }
+    if req
+        .transcript_utf8
+        .as_deref()
+        .is_some_and(|t| t.len() > 4_096)
+    {
+        return Err("voice transcript exceeds 4096 byte limit");
+    }
+    if let Some(hex) = req.audio_digest_hex.as_deref()
+        && (hex.is_empty() || hex.len() > 128 || !hex.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("voice audio_digest_hex is invalid");
+    }
+    if let Some(sid) = req.session_id.as_deref()
+        && (sid.trim().chars().count() > 64 || has_unsafe_gateway_field_char(sid))
+    {
+        return Err("voice session_id is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_session_import_body(body: &[u8]) -> Result<(), &'static str> {
+    if body.len() > 256 * 1024 {
+        return Err("snapshot exceeds 256 KiB import limit");
+    }
+    let req: srx_proto::ChatSessionExportResp =
+        serde_json::from_slice(body).map_err(|_| "invalid session import payload")?;
+    if req.schema_version != 1 {
+        return Err("unsupported snapshot schema_version");
+    }
+    if req.nodes.len() > 1_024 {
+        return Err("snapshot exceeds 1024 node cap");
+    }
+    let repo = req.session.repo_id.trim();
+    if repo.is_empty()
+        || repo.chars().count() > 96
+        || repo.starts_with('-')
+        || repo.contains("..")
+        || repo.contains('/')
+        || repo.contains('\\')
+        || repo.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.session.repo_id)
+    {
+        return Err("snapshot repo_id is invalid");
+    }
+    if !matches!(
+        req.session.agent_mode.trim().to_ascii_lowercase().as_str(),
+        "build" | "plan" | "general" | "explore"
+    ) {
+        return Err("snapshot agent_mode is invalid");
+    }
+    let digest = req.sha256_hex.trim();
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("snapshot sha256_hex is invalid");
+    }
+    for node in &req.nodes {
+        if !matches!(
+            node.role.trim().to_ascii_lowercase().as_str(),
+            "user" | "assistant" | "system" | "tool"
+        ) {
+            return Err("snapshot node role is invalid");
+        }
+    }
+    Ok(())
+}
+
+fn validate_gateway_diff_comment_resolve_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::DiffCommentResolveReq =
+        serde_json::from_slice(body).map_err(|_| "invalid diff comment resolve payload")?;
+    let id = req.annotation_id.trim();
+    if id.is_empty()
+        || id.chars().count() > 64
+        || id.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.annotation_id)
+    {
+        return Err("annotation_id is invalid");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod opencode_tests {
     use super::*;
@@ -7946,6 +8064,55 @@ mod opencode_tests {
         assert!(
             validate_gateway_session_move_body(br#"{"session_id":"s1","target_repo_id":"."}"#)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn wave25_gateway_validates_voice_import_and_diff_resolve_fail_closed() {
+        assert!(
+            validate_gateway_voice_session_body(
+                br#"{"action":"dictate","transcript_utf8":"status check","confidence_bps":9500}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_voice_session_body(
+                br#"{"action":"exec","transcript_utf8":"status check","confidence_bps":9500}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_voice_session_body(
+                br#"{"action":"dictate","transcript_utf8":"ok","confidence_bps":10001}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_voice_session_body(
+                br#"{"action":"dictate","transcript_utf8":"ok","audio_digest_hex":"zz","confidence_bps":9000}"#
+            )
+            .is_err()
+        );
+        let ok_hex = "a".repeat(64);
+        let ok_import = format!(
+            r#"{{"schema_version":1,"sanitized":true,"session":{{"session_id":"s1","repo_id":"repo-core","title":"T","agent_mode":"Build","autonomy_mode":"Manual","sandbox_tier":"Standard","egress_tier":"AirgapLocal","tainted":false,"archived":false,"created_ns":0,"updated_ns":0}},"nodes":[],"sha256_hex":"{ok_hex}"}}"#
+        );
+        assert!(validate_gateway_session_import_body(ok_import.as_bytes()).is_ok());
+        let bad_import = ok_import.replace("repo-core", "../escape");
+        assert!(validate_gateway_session_import_body(bad_import.as_bytes()).is_err());
+        let bad_hash = ok_import.replace(&ok_hex, "short");
+        assert!(validate_gateway_session_import_body(bad_hash.as_bytes()).is_err());
+        assert!(
+            validate_gateway_diff_comment_resolve_body(
+                br#"{"annotation_id":"ann-1","resolved":true}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_diff_comment_resolve_body(
+                br#"{"annotation_id":"   ","resolved":true}"#
+            )
+            .is_err()
         );
     }
 }
