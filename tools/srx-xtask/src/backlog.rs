@@ -1408,10 +1408,7 @@ fn item_milestone(item: &PlanItem) -> Option<&str> {
 fn milestone_order_key(milestone: &str) -> ([u64; 3], (u8, u64)) {
     let raw = milestone.trim().trim_start_matches('v');
     if let Ok(v) = crate::release::parse_semver(raw) {
-        return (
-            [v.major, v.minor, v.patch],
-            crate::release::pre_rank(v.pre),
-        );
+        return ([v.major, v.minor, v.patch], crate::release::pre_rank(v.pre));
     }
     let core = raw.split('-').next().unwrap_or(raw);
     let mut nums = [0u64; 3];
