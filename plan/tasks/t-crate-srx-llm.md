@@ -23,9 +23,9 @@ spec = "specs/agent.md"
 
 ## Status Evidence
 
-The [quota and pool tests](../../crates/srx-llm/tests/quota_pool.rs) cover local accounting. The [pool](../../crates/srx-llm/src/pool.rs) and [router](../../crates/srx-llm/src/router.rs) do not establish production refresh and spend gates. Closed gap: [#1473](https://github.com/Tantrh/sharbh/issues/1473).
+The [quota and pool tests](../../crates/srx-llm/tests/quota_pool.rs) cover local accounting. The [router](../../crates/srx-llm/src/router.rs) requires a mandatory `SpendReservationSink` before every call. Closed gaps: [#1473](https://github.com/Tantrh/sharbh/issues/1473), [#1479](https://github.com/Tantrh/sharbh/issues/1479), [#1483](https://github.com/Tantrh/sharbh/issues/1483).
 
-Open gaps: [#1479](https://github.com/Tantrh/sharbh/issues/1479), [#1482](https://github.com/Tantrh/sharbh/issues/1482), [#1483](https://github.com/Tantrh/sharbh/issues/1483), [#1555](https://github.com/Tantrh/sharbh/issues/1555), [#1561](https://github.com/Tantrh/sharbh/issues/1561).
+Open gaps: [#1482](https://github.com/Tantrh/sharbh/issues/1482), [#1555](https://github.com/Tantrh/sharbh/issues/1555), [#1561](https://github.com/Tantrh/sharbh/issues/1561).
 
 ## Scope
 
