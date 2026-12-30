@@ -33,6 +33,47 @@ pub struct Cuj1TurnOutput {
     pub ttft_ms: u64,
 }
 
+fn validate_session_workspace_dir(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 4_096
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if !path.is_absolute() || !path.is_dir() {
+        return None;
+    }
+    let canon = fs::canonicalize(path).ok()?;
+    canon.parent()?;
+    for env_key in ["HOME", "USERPROFILE"] {
+        if let Some(home_val) = std::env::var_os(env_key)
+            && !home_val.is_empty()
+            && let Ok(home_canon) = fs::canonicalize(Path::new(&home_val))
+            && canon == home_canon
+        {
+            return None;
+        }
+    }
+    Some(canon)
+}
+
+struct SecondaryWorktreeGuard {
+    repo_root: PathBuf,
+    worktree_path: PathBuf,
+}
+
+impl Drop for SecondaryWorktreeGuard {
+    fn drop(&mut self) {
+        let wt_str = self.worktree_path.to_string_lossy().into_owned();
+        let _ = git_output(&self.repo_root, &["worktree", "remove", "--force", &wt_str]);
+        let _ = fs::remove_dir_all(&self.worktree_path);
+    }
+}
+
 fn is_read_only_agent_mode(mode: &str) -> bool {
     matches!(
         mode.trim().to_ascii_lowercase().as_str(),
@@ -944,36 +985,59 @@ impl DaemonRuntime {
             });
         };
 
-        let workspace = &self.config.workspace_root;
+        let workspace = self.resolve_session_workspace(session_id);
+        let same_primary =
+            fs::canonicalize(&workspace).ok() == fs::canonicalize(&self.config.workspace_root).ok();
         let mut run_root = workspace.clone();
         let mut isolated = false;
+        let mut _secondary_guard: Option<SecondaryWorktreeGuard> = None;
         if workspace.join(".git").exists() {
             let nonce = uuid::Uuid::now_v7().simple().to_string();
             let nonce = &nonce[..TURN_WORKTREE_NONCE_LEN.min(nonce.len())];
             let slug = format!("{TURN_WORKTREE_PREFIX}{nonce}");
-            if self
-                .orch
-                .worktree_create(&WorktreeCreateReq {
-                    slug: slug.clone(),
-                    branch: Some(format!("task/{slug}")),
-                    base_ref: Some("HEAD".to_owned()),
-                    cow_seed: true,
-                })
-                .is_ok()
-            {
-                let wt = self.orch.worktrees_dir.join(&slug);
-                acquire_lease(self, &wt.to_string_lossy());
-                if let Ok(rec) = self
+            if same_primary {
+                if self
                     .orch
-                    .worktree_list()
-                    .map(|rows| rows.into_iter().find(|row| row.slug == slug))
-                    && let Some(rec) = rec
+                    .worktree_create(&WorktreeCreateReq {
+                        slug: slug.clone(),
+                        branch: Some(format!("task/{slug}")),
+                        base_ref: Some("HEAD".to_owned()),
+                        cow_seed: true,
+                    })
+                    .is_ok()
                 {
-                    let _ = self.orch.set_worktree_owner(&rec.id, session_id);
-                    bind_worktree_isolation(self, &rec.id);
+                    let wt = self.orch.worktrees_dir.join(&slug);
+                    acquire_lease(self, &wt.to_string_lossy());
+                    if let Ok(rec) = self
+                        .orch
+                        .worktree_list()
+                        .map(|rows| rows.into_iter().find(|row| row.slug == slug))
+                        && let Some(rec) = rec
+                    {
+                        let _ = self.orch.set_worktree_owner(&rec.id, session_id);
+                        bind_worktree_isolation(self, &rec.id);
+                    }
+                    run_root = wt;
+                    isolated = true;
                 }
-                run_root = wt;
-                isolated = true;
+            } else {
+                let wt = self.orch.worktrees_dir.join(&slug);
+                if let Ok(()) = fs::create_dir_all(&self.orch.worktrees_dir) {
+                    let wt_str = wt.to_string_lossy().into_owned();
+                    if git_output(
+                        &workspace,
+                        &["worktree", "add", "--detach", &wt_str, "HEAD"],
+                    )
+                    .is_some()
+                    {
+                        _secondary_guard = Some(SecondaryWorktreeGuard {
+                            repo_root: workspace.clone(),
+                            worktree_path: wt.clone(),
+                        });
+                        run_root = wt;
+                        isolated = true;
+                    }
+                }
             }
         }
 
@@ -1186,14 +1250,14 @@ impl DaemonRuntime {
                         emit_cuj1_text_delta(self, session_id, turn_id, note);
                     }
                 }
-                self.cuj1_save_restore_point(session_id, workspace, &diff)?;
-                let apply_note = if let Err(reason) = apply_diff(workspace, &diff) {
+                self.cuj1_save_restore_point(session_id, &workspace, &diff)?;
+                let apply_note = if let Err(reason) = apply_diff(&workspace, &diff) {
                     format!("\nRestore Point saved. Apply failed: {reason}")
                 } else {
                     // Record the post-turn state so an undo can tell this output
                     // apart from a later user edit. A failed record must not fail
                     // the turn, so an undo later falls back to the pre-image check.
-                    let _ = record_post_state(&self.config.state_dir, workspace, session_id);
+                    let _ = record_post_state(&self.config.state_dir, &workspace, session_id);
                     "\nRestore Point saved. Patch applied.".to_owned()
                 };
                 assistant.push_str(&apply_note);
@@ -1293,6 +1357,17 @@ impl DaemonRuntime {
         }
     }
 
+    fn resolve_session_workspace(&self, session_id: &str) -> PathBuf {
+        if let Some(uuid) = parse_session_uuid(session_id)
+            && let Ok(db) = self.kernel_db.lock()
+            && let Ok(Some(row)) = db.get_chat_session(*uuid.as_bytes())
+            && let Some(valid) = validate_session_workspace_dir(&row.repo_id)
+        {
+            return valid;
+        }
+        self.config.workspace_root.clone()
+    }
+
     fn cuj1_save_restore_point(
         &self,
         session_id: &str,
@@ -1302,8 +1377,8 @@ impl DaemonRuntime {
         let dir = self.config.state_dir.join("restore-points");
         srx_sys::ensure_clean_dir(&dir, "restore points dir")
             .map_err(|e| DaemonError::Io(e.to_string()))?;
-        let head = git_output(&self.config.workspace_root, &["rev-parse", "HEAD"])
-            .unwrap_or_else(|| "unknown".to_owned());
+        let head =
+            git_output(workspace, &["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".to_owned());
         let now_ns = SystemClock.now_ns();
         let stem = format!("{session_id}-{now_ns}");
         let pre_dir = dir.join(format!("{stem}.pre"));
@@ -1352,33 +1427,22 @@ impl DaemonRuntime {
 
     /// Restores workspace files from the latest Restore Point for `session_id`.
     pub fn cuj1_undo_restore_point(&self, session_id: &str) -> Result<bool, DaemonError> {
-        apply_restore_point(
-            &self.config.state_dir,
-            &self.config.workspace_root,
-            session_id,
-            true,
-        )
+        let workspace = self.resolve_session_workspace(session_id);
+        apply_restore_point(&self.config.state_dir, &workspace, session_id, true)
     }
 
     /// Re-applies the latest Restore Point patch for `session_id`.
     pub fn cuj1_redo_restore_point(&self, session_id: &str) -> Result<bool, DaemonError> {
-        apply_restore_point(
-            &self.config.state_dir,
-            &self.config.workspace_root,
-            session_id,
-            false,
-        )
+        let workspace = self.resolve_session_workspace(session_id);
+        apply_restore_point(&self.config.state_dir, &workspace, session_id, false)
     }
 
     /// Lists the files an undo would overwrite or delete for the latest Restore
     /// Point of `session_id`. An empty list means an undo keeps the workspace
     /// byte-exact.
     pub fn cuj1_undo_changed_files(&self, session_id: &str) -> Result<Vec<String>, DaemonError> {
-        undo_changed_files(
-            &self.config.state_dir,
-            &self.config.workspace_root,
-            session_id,
-        )
+        let workspace = self.resolve_session_workspace(session_id);
+        undo_changed_files(&self.config.state_dir, &workspace, session_id)
     }
 }
 
@@ -2705,5 +2769,75 @@ mod tests {
         }
         assert_eq!(texts, vec!["Hel".to_owned(), "lo world".to_owned()]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_session_workspace_dir_rejects_root_home_relative_and_bidi() {
+        let dir = std::env::temp_dir().join(format!("srxd-cuj1-wsval-{}", uuid::Uuid::now_v7()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).ok();
+        assert!(super::validate_session_workspace_dir("").is_none());
+        assert!(super::validate_session_workspace_dir("relative/dir").is_none());
+        assert!(super::validate_session_workspace_dir("/").is_none());
+        assert!(super::validate_session_workspace_dir("/tmp/bad\u{202E}").is_none());
+        if let Some(home) = std::env::var_os("HOME") {
+            assert!(
+                super::validate_session_workspace_dir(&home.to_string_lossy()).is_none(),
+                "$HOME must be refused as session workspace"
+            );
+        }
+        let expected = fs::canonicalize(&dir).ok();
+        assert_eq!(
+            super::validate_session_workspace_dir(&dir.to_string_lossy()),
+            expected
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_session_workspace_uses_session_repo_id_and_restores_secondary_repo() {
+        let base = std::env::temp_dir().join(format!("srxd-cuj1-multi-{}", uuid::Uuid::now_v7()));
+        let state = base.join("state");
+        let ws_a = base.join("ws-a");
+        let ws_b = base.join("ws-b");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&state).ok();
+        fs::create_dir_all(&ws_a).ok();
+        fs::create_dir_all(&ws_b).ok();
+        fs::write(ws_a.join("file.txt"), "primary\n").ok();
+        fs::write(ws_b.join("file.txt"), "v1\n").ok();
+
+        let rt = crate::DaemonRuntime::open(crate::DaemonConfig::zero_config(
+            state.clone(),
+            ws_a.clone(),
+        ))
+        .unwrap_or_else(|e| panic!("runtime: {e}"));
+        let ws_b_canon = fs::canonicalize(&ws_b).unwrap_or_else(|e| panic!("canon ws_b: {e}"));
+        let sess = rt
+            .handle_chat_session_create(&srx_proto::ChatSessionCreateReq {
+                repo_id: Some(ws_b_canon.to_string_lossy().into_owned()),
+                ..Default::default()
+            })
+            .unwrap_or_else(|e| panic!("create session: {e}"));
+
+        assert_eq!(rt.resolve_session_workspace(&sess.session_id), ws_b_canon);
+
+        let diff = "--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-v1\n+v2\n";
+        rt.cuj1_save_restore_point(&sess.session_id, &ws_b_canon, diff)
+            .unwrap_or_else(|e| panic!("save restore point: {e}"));
+        fs::write(ws_b.join("file.txt"), "v2\n").ok();
+        let undone = rt
+            .cuj1_undo_restore_point(&sess.session_id)
+            .unwrap_or_else(|e| panic!("undo secondary: {e}"));
+        assert!(undone);
+        assert_eq!(
+            fs::read_to_string(ws_b.join("file.txt")).unwrap_or_default(),
+            "v1\n"
+        );
+        assert_eq!(
+            fs::read_to_string(ws_a.join("file.txt")).unwrap_or_default(),
+            "primary\n"
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }
