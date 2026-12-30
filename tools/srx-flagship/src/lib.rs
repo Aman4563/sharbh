@@ -1533,4 +1533,34 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===32"));
     }
+
+    #[test]
+    fn cyber_dash_initializes_digs_mutates_and_renders() {
+        use crate::core::dash::DashGame;
+        use crate::core::protocol::{GAME_ID_DASH, IN_BOARD, IN_LEFT};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_DASH, 20_816, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("dash init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = DashGame::new(SharbhWorld, 20_816, 0, 0);
+        let mut aud = Vec::new();
+        assert!(g.boulder_count() >= 6);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD | IN_LEFT,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.gem_count() >= 1);
+        assert!(g.mutator_active());
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===33"));
+    }
 }

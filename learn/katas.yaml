@@ -64,3 +64,5 @@ kata: 31-claim-coverage-pct|developer|beginner|rustc_test|main.rs|computes_claim
 hint: 31-claim-coverage-pct|Guard total == 0, clamp claimed with claimed.min(total), and multiply by 100 in u64.
 kata: 32-hex-neighbor-coords|developer|beginner|rustc_test|main.rs|returns_bounded_odd_r_hex_neighbors|Compute Bounded Odd-R Hex Neighbors|Return up to six valid neighbor coordinates for an odd-r staggered hex grid, rejecting out-of-bounds origins.
 hint: 32-hex-neighbor-coords|Use cols for even rows and cols - 1 for odd rows, checking signed offsets before converting back to usize.
+kata: 33-boulder-fall-step|developer|beginner|rustc_test|main.rs|steps_gravity_and_diagonal_roll|Step Boulder Gravity and Roll|Return the next coordinate when a boulder falls straight into empty space or rolls diagonally off rounded tiles.
+hint: 33-boulder-fall-step|Validate cols * rows == grid.len(), check grid[by + 1][bx] for empty first, then left-down and right-down off Boulder or Gem.
