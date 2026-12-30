@@ -26,19 +26,34 @@ pub const PROXIMITY_MAX_QUEUED_PAYLOADS: usize = 1_024;
 /// Maximum cumulative queued bytes tracked on one active proximity session (`16 MiB`).
 pub const PROXIMITY_MAX_QUEUED_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Maximum byte length allowed for proximity worker and state paths.
+const MAX_PROXIMITY_PATH_BYTES: usize = 4_096;
+
 fn is_invisible_format(c: char) -> bool {
     srx_proto::is_invisible_or_control(c)
+        || matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 fn validate_clean_path(path: &Path, label: &str) -> Result<(), String> {
     if path.as_os_str().is_empty() {
         return Err(format!("{label} must not be empty"));
     }
-    if path.to_string_lossy().chars().any(is_invisible_format) {
+    let lossy = path.to_string_lossy();
+    if lossy.len() > MAX_PROXIMITY_PATH_BYTES {
+        return Err(format!(
+            "{label} exceeds maximum path length ({MAX_PROXIMITY_PATH_BYTES} bytes)"
+        ));
+    }
+    if lossy.chars().any(is_invisible_format) {
         return Err(format!("{label} contains control or invisible characters"));
     }
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(format!("{label} must not contain parent traversal"));
+    }
+    if let Some(name) = path.file_name().and_then(|n| n.to_str())
+        && is_windows_reserved_stem(name)
+    {
+        return Err(format!("{label} uses a Windows reserved device name"));
     }
     Ok(())
 }
@@ -51,13 +66,20 @@ fn is_valid_session_id(s: &str) -> bool {
 }
 
 fn is_windows_reserved_stem(raw: &str) -> bool {
-    let stem = raw.split('.').next().unwrap_or(raw);
+    let stem = raw
+        .split('.')
+        .next()
+        .unwrap_or(raw)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
     matches!(
-        stem.to_ascii_uppercase().as_str(),
+        stem.as_str(),
         "CON"
             | "PRN"
             | "AUX"
             | "NUL"
+            | "CONIN$"
+            | "CONOUT$"
             | "COM1"
             | "COM2"
             | "COM3"
@@ -1195,5 +1217,36 @@ mod tests {
         assert_eq!(expired.queued_bytes, 0);
         assert_eq!(expired.badge, None);
         Ok(())
+    }
+
+    #[test]
+    fn proximity_path_and_change_id_enforce_length_cap_variation_selectors_and_reserved_stems() {
+        let oversized = format!("/tmp/{}", "a".repeat(MAX_PROXIMITY_PATH_BYTES));
+        assert!(validate_clean_path(Path::new(&oversized), "state_dir").is_err());
+
+        for bad in [
+            "/tmp/vs\u{FE0F}dir",
+            "/tmp/vs\u{E0100}dir",
+            "/tmp/CON",
+            "/tmp/CONIN$",
+            "/tmp/CONOUT$.sock",
+            "/tmp/CON .sock",
+        ] {
+            assert!(
+                validate_clean_path(Path::new(bad), "worker_sock").is_err(),
+                "expected rejection for path {bad:?}"
+            );
+        }
+
+        for reserved in ["CON", "CONIN$", "CONOUT$", "conout$.sock", "CON .sock"] {
+            assert!(
+                is_windows_reserved_stem(reserved),
+                "expected reserved stem match for {reserved:?}"
+            );
+            assert!(!is_safe_change_id(reserved));
+        }
+
+        assert!(validate_clean_path(Path::new("/tmp/srx-proximity.sock"), "worker_sock").is_ok());
+        assert!(is_safe_change_id("chg-wave52"));
     }
 }
