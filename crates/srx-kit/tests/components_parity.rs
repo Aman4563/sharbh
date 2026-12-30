@@ -1947,3 +1947,258 @@ fn m31_remaining_composites_bound_raw_scan_and_block_split_secret_smuggling() {
         assert_clean("wiz.step.detail", &step.detail, MAX_WIZARD_TEXT_BYTES);
     }
 }
+
+#[test]
+fn m32_migrated_controls_and_split_tab_strip_bound_raw_scan_and_block_split_secret_smuggling() {
+    use srx_kit::{
+        AvatarBadgeModel, CalendarDate, CalendarGridModel, ChipGroupModel, ChipItem,
+        CollapsibleSectionModel, ColorSwatch, ColorSwatchPickerModel, ComboboxModel,
+        DualRangeSliderModel, GaugeMetric, GaugeTone, HotkeyRecorderModel, LinkButtonModel,
+        LinkTargetKind, MAX_ACTION_LABEL_BYTES, MAX_AVATAR_NAME_BYTES, MAX_AVATAR_ROLE_BYTES,
+        MAX_CALENDAR_LABEL_BYTES, MAX_CHIP_LABEL_BYTES, MAX_COLLAPSIBLE_TEXT_BYTES,
+        MAX_COMBOBOX_QUERY_BYTES, MAX_CRUMB_LABEL_BYTES, MAX_DUAL_SLIDER_LABEL_BYTES,
+        MAX_DUAL_SLIDER_UNIT_BYTES, MAX_GAUGE_TEXT_BYTES, MAX_HOTKEY_LABEL_BYTES,
+        MAX_LINK_LABEL_BYTES, MAX_METER_LABEL_BYTES, MAX_METER_UNIT_BYTES,
+        MAX_PAGINATION_LABEL_BYTES, MAX_PIN_LABEL_BYTES, MAX_PROGRESS_LABEL_BYTES,
+        MAX_RADIO_LABEL_BYTES, MAX_RATING_LABEL_BYTES, MAX_SEGMENT_LABEL_BYTES,
+        MAX_SELECT_LABEL_BYTES, MAX_SKELETON_LABEL_BYTES, MAX_SLIDER_LABEL_BYTES,
+        MAX_SLIDER_UNIT_BYTES, MAX_SPLITTER_LABEL_BYTES, MAX_STEPPER_LABEL_BYTES,
+        MAX_STEPPER_UNIT_BYTES, MAX_SWATCH_LABEL_BYTES, MAX_TAB_LABEL_BYTES, MAX_TAG_BYTES,
+        MAX_TAG_LABEL_BYTES, MAX_TEXT_FIELD_BYTES, MAX_TEXT_FIELD_META_BYTES, MAX_TIME_LABEL_BYTES,
+        MAX_TOGGLE_LABEL_BYTES, MeterGaugeModel, NumericStepperModel, PaginationBarModel,
+        PinCodeInputModel, PresenceStatus, RadialGaugeStripModel, RadioGroupModel, RadioOption,
+        RadioOrientation, RangeSliderModel, RatingControlModel, SegmentItem, SegmentedControlModel,
+        SkeletonPlaceholderModel, SkeletonVariant, SplitDividerModel, TagInputModel,
+        TimeInputModel, TimeValue, is_unsafe_ui_char,
+    };
+
+    let mut huge = concat!(
+        "sk-\u{200B}m32leak1234567890 ",
+        "ghp_\u{200C}1234567890abcdefghij1234 ",
+        "Bea\u{202E}rer m32tok9876543210 ",
+        "sk-\nm32nlsecret123456 ",
+        "ghp_\r1234567890crlfsecret1234 ",
+        "sk-ant-\tm32tabsecret123456 ",
+        "\x1b[31m\u{0600}\u{1BCA0}\u{1D173}\u{E0041}"
+    )
+    .to_owned();
+    huge.push_str(&"x".repeat(128 * 1024));
+
+    let leaks = [
+        "m32leak1234567890",
+        "abcdefghij1234",
+        "m32tok9876543210",
+        "m32nlsecret123456",
+        "crlfsecret1234",
+        "m32tabsecret123456",
+    ];
+    let assert_clean = |name: &str, value: &str, max_bytes: usize| {
+        assert!(
+            value.len() <= max_bytes,
+            "{name} exceeded {max_bytes}: {}",
+            value.len()
+        );
+        assert!(
+            !value.chars().any(is_unsafe_ui_char),
+            "{name} leaked unsafe char"
+        );
+        for leak in leaks {
+            assert!(!value.contains(leak), "{name} leaked {leak}: {value:?}");
+        }
+    };
+
+    // Core M32 set (Prangri f3521815 parity).
+    let strip = SplitTabStripModel::new(
+        960,
+        &huge,
+        vec![SplitTabItem::new(1, &huge)],
+        SplitTabOrientation::Row,
+        5_000,
+    );
+    assert_clean("strip.label", strip.label(), MAX_TAB_LABEL_BYTES);
+    for tab in strip.tabs() {
+        assert_clean("strip.tab", &tab.label, MAX_TAB_LABEL_BYTES);
+    }
+
+    let list = ActionListModel::new(
+        961,
+        &huge,
+        vec![ActionItemModel::new(1, &huge, &huge)],
+        ActionListOrientation::Vertical,
+    );
+    assert_clean("list.label", list.label(), MAX_ACTION_LABEL_BYTES);
+    for item in list.items() {
+        assert_clean("list.item.label", &item.label, MAX_ACTION_LABEL_BYTES);
+        assert_clean("list.item.detail", &item.detail, MAX_ACTION_LABEL_BYTES);
+    }
+
+    let avatar = AvatarBadgeModel::new(962, &huge, PresenceStatus::Online).with_subtitle(&huge);
+    assert_clean("avatar.name", avatar.display_name(), MAX_AVATAR_NAME_BYTES);
+    assert_clean("avatar.subtitle", avatar.subtitle(), MAX_AVATAR_ROLE_BYTES);
+
+    let crumbs = CrumbTrailModel::new(963, &huge, vec![CrumbSegment::new(1, &huge)]);
+    assert_clean("crumbs.label", crumbs.label(), MAX_CRUMB_LABEL_BYTES);
+    for seg in crumbs.segments() {
+        assert_clean("crumbs.seg", &seg.label, MAX_CRUMB_LABEL_BYTES);
+    }
+
+    let mut combo = ComboboxModel::new(
+        964,
+        &huge,
+        &huge,
+        vec![ActionItemModel::new(1, &huge, &huge)],
+    );
+    combo.set_query(&huge);
+    assert_clean("combo.label", combo.label(), MAX_COMBOBOX_QUERY_BYTES);
+    assert_clean(
+        "combo.placeholder",
+        combo.placeholder(),
+        MAX_COMBOBOX_QUERY_BYTES,
+    );
+    assert_clean("combo.query", combo.query(), MAX_COMBOBOX_QUERY_BYTES);
+    for opt in combo.options() {
+        assert_clean("combo.opt", &opt.label, MAX_COMBOBOX_QUERY_BYTES);
+    }
+
+    let link = LinkButtonModel::new(965, &huge, "https://example.com", LinkTargetKind::External);
+    assert_clean("link.label", link.label(), MAX_LINK_LABEL_BYTES);
+
+    let select = SelectModel::new(
+        966,
+        &huge,
+        &huge,
+        vec![ActionItemModel::new(1, &huge, &huge)],
+    );
+    assert_clean("select.label", select.label(), MAX_SELECT_LABEL_BYTES);
+    for opt in select.options() {
+        assert_clean("select.opt.label", &opt.label, MAX_SELECT_LABEL_BYTES);
+        assert_clean("select.opt.detail", &opt.detail, MAX_SELECT_LABEL_BYTES);
+    }
+
+    let tags = TagInputModel::new(967, &huge, vec![huge.clone()]);
+    assert_clean("tags.label", tags.label(), MAX_TAG_LABEL_BYTES);
+    for tag in tags.tags() {
+        assert_clean("tags.item", tag, MAX_TAG_BYTES);
+    }
+
+    let toggle = ToggleModel::new(968, ToggleKind::Switch, &huge, true);
+    assert_clean("toggle.label", toggle.label(), MAX_TOGGLE_LABEL_BYTES);
+
+    let mut field = TextFieldModel::new(969, &huge, &huge, 1_024);
+    field.set_focused(true);
+    let _ = field.insert_str(&huge);
+    let _ = field.validate_with(|_| TextFieldValidation::Invalid {
+        message: huge.clone(),
+    });
+    assert_clean("field.label", field.label(), MAX_TEXT_FIELD_META_BYTES);
+    assert_clean(
+        "field.placeholder",
+        field.placeholder(),
+        MAX_TEXT_FIELD_META_BYTES,
+    );
+    assert_clean(
+        "field.display_text",
+        &field.display_text(),
+        MAX_TEXT_FIELD_BYTES,
+    );
+    assert_clean(
+        "field.display_preedit",
+        &field.display_preedit(),
+        MAX_TEXT_FIELD_BYTES,
+    );
+    if let TextFieldValidation::Invalid { message } = field.validation() {
+        assert_clean("field.validation", message, MAX_TEXT_FIELD_META_BYTES);
+    }
+
+    // Remaining migrated controls (Prangri af069596 / 687e5b42 parity).
+    let stepper = NumericStepperModel::new(970, &huge, 0, 100, 1, 10).with_unit(&huge);
+    assert_clean("stepper.label", stepper.label(), MAX_STEPPER_LABEL_BYTES);
+    assert_clean("stepper.unit", stepper.unit(), MAX_STEPPER_UNIT_BYTES);
+
+    let chips = ChipGroupModel::new(971, &huge, vec![ChipItem::new(1, &huge)], true);
+    assert_clean("chips.label", chips.label(), MAX_CHIP_LABEL_BYTES);
+    for chip in chips.chips() {
+        assert_clean("chips.item", &chip.label, MAX_CHIP_LABEL_BYTES);
+    }
+
+    let slider = RangeSliderModel::single(972, &huge, 0, 100, 1, 50).with_unit(&huge);
+    assert_clean("slider.label", slider.label(), MAX_SLIDER_LABEL_BYTES);
+    assert_clean("slider.unit", slider.unit(), MAX_SLIDER_UNIT_BYTES);
+
+    let radio = RadioGroupModel::new(
+        973,
+        &huge,
+        vec![RadioOption::new(1, &huge)],
+        RadioOrientation::Vertical,
+    );
+    assert_clean("radio.label", radio.label(), MAX_RADIO_LABEL_BYTES);
+    for opt in radio.options() {
+        assert_clean("radio.opt", &opt.label, MAX_RADIO_LABEL_BYTES);
+    }
+
+    let pager = PaginationBarModel::new(974, &huge, 1, 10);
+    assert_clean("pager.label", pager.label(), MAX_PAGINATION_LABEL_BYTES);
+
+    let seg = SegmentedControlModel::new(975, &huge, vec![SegmentItem::new(1, &huge)]);
+    assert_clean("seg.label", seg.label(), MAX_SEGMENT_LABEL_BYTES);
+    for item in seg.items() {
+        assert_clean("seg.item", &item.label, MAX_SEGMENT_LABEL_BYTES);
+    }
+
+    let splitter = SplitDividerModel::new(976, &huge, SplitTabOrientation::Row, 5_000, 4);
+    assert_clean("splitter.label", splitter.label(), MAX_SPLITTER_LABEL_BYTES);
+
+    let swatches =
+        ColorSwatchPickerModel::new(977, &huge, vec![ColorSwatch::new(1, &huge, 0xFF00_FF00)], 4);
+    assert_clean("swatches.label", swatches.label(), MAX_SWATCH_LABEL_BYTES);
+    for sw in swatches.swatches() {
+        assert_clean("swatches.item", &sw.label, MAX_SWATCH_LABEL_BYTES);
+    }
+
+    let calendar = CalendarGridModel::new(978, &huge, CalendarDate::new(2026, 12, 31));
+    assert_clean("calendar.label", calendar.label(), MAX_CALENDAR_LABEL_BYTES);
+
+    let hotkey = HotkeyRecorderModel::new(979, &huge, None);
+    assert_clean("hotkey.label", hotkey.label(), MAX_HOTKEY_LABEL_BYTES);
+
+    let rating = RatingControlModel::new(980, &huge, 5, 3);
+    assert_clean("rating.label", rating.label(), MAX_RATING_LABEL_BYTES);
+
+    let time = TimeInputModel::new(981, &huge, TimeValue::new(12, 30, 0));
+    assert_clean("time.label", time.label(), MAX_TIME_LABEL_BYTES);
+
+    let pin = PinCodeInputModel::new(982, &huge, 6);
+    assert_clean("pin.label", pin.label(), MAX_PIN_LABEL_BYTES);
+
+    let skel = SkeletonPlaceholderModel::new(983, &huge, SkeletonVariant::Lines, 3);
+    assert_clean("skel.label", skel.label(), MAX_SKELETON_LABEL_BYTES);
+
+    let coll = CollapsibleSectionModel::new(984, &huge, vec![huge.clone()], true);
+    assert_clean("coll.summary", coll.summary(), MAX_COLLAPSIBLE_TEXT_BYTES);
+    for line in coll.lines() {
+        assert_clean("coll.line", line, MAX_COLLAPSIBLE_TEXT_BYTES);
+    }
+
+    let meter = MeterGaugeModel::new(985, &huge, 0, 100, 42).with_unit(&huge);
+    assert_clean("meter.label", meter.label(), MAX_METER_LABEL_BYTES);
+    assert_clean("meter.unit", meter.unit(), MAX_METER_UNIT_BYTES);
+
+    let dual = DualRangeSliderModel::new(986, &huge, 0, 100, 20, 80, 5).with_unit(&huge);
+    assert_clean("dual.label", dual.label(), MAX_DUAL_SLIDER_LABEL_BYTES);
+    assert_clean("dual.unit", dual.unit(), MAX_DUAL_SLIDER_UNIT_BYTES);
+
+    let gauges = RadialGaugeStripModel::new(
+        987,
+        &huge,
+        vec![GaugeMetric::new(1, &huge, &huge, &huge, 65, GaugeTone::Ok)],
+    );
+    assert_clean("gauges.label", gauges.label(), MAX_GAUGE_TEXT_BYTES);
+    for m in gauges.metrics() {
+        assert_clean("gauges.value", &m.value, MAX_GAUGE_TEXT_BYTES);
+        assert_clean("gauges.item_label", &m.label, MAX_GAUGE_TEXT_BYTES);
+        assert_clean("gauges.status", &m.status, MAX_GAUGE_TEXT_BYTES);
+    }
+
+    let progress = ProgressMeterModel::new(988, &huge, 5_000);
+    assert_clean("progress.label", progress.label(), MAX_PROGRESS_LABEL_BYTES);
+}
