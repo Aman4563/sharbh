@@ -584,6 +584,7 @@ impl SharbhDesktopView {
             ("Zed: Cycle Base Keymap", "Keymap", "code"),
             ("Zed: Cycle Theme Mode", "Theme", "refresh"),
             ("Zed: Import Workspace Config (.zed)", "Config", "settings"),
+            ("Zed: Revoke Workspace Trust", "Trust", "shield"),
             ("Task: Spawn", "Task", "play"),
             ("Task: Rerun Last", "Task", "refresh"),
             ("Debugger: Start (F4)", "Debug", "alert"),
@@ -2369,6 +2370,10 @@ impl SharbhDesktopView {
             }
             "Zed: Import Workspace Config (.zed)" => {
                 let res = self.execute_palette_action("zed: import workspace config");
+                self.apply_action_status(res);
+            }
+            "Zed: Revoke Workspace Trust" => {
+                let res = self.execute_palette_action("zed: revoke trust");
                 self.apply_action_status(res);
             }
             "Task: Spawn" => {
@@ -4871,27 +4876,7 @@ impl SharbhDesktopView {
                 }
             }
             "delta: fork worktree" => {
-                let id = self.zed_delta.fork_virtual_worktree("branch-alt", kiosk)?;
-                #[cfg(unix)]
-                if let Some(sd) = self.shell.daemon_state_dir() {
-                    let from_op_id = self
-                        .zed_delta
-                        .worktrees()
-                        .get(&id)
-                        .map_or(0, |wt| wt.base_op_id);
-                    let thread_id = self.zed_delta.active_thread_id.clone();
-                    let _ = self.dispatch_bg_ipc(move || {
-                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_fork_worktree(
-                            &srx_proto::DeltaForkReq {
-                                name: "branch-alt".to_owned(),
-                                from_op_id,
-                                thread_id,
-                            },
-                        );
-                        Box::new(|_| {})
-                    });
-                }
-                self.status_message = format!("Forked virtual worktree {id}.");
+                let _ = self.fork_delta_worktree_named("branch-alt")?;
             }
             "delta: switch worktree" => {
                 if kiosk {
@@ -4926,24 +4911,7 @@ impl SharbhDesktopView {
                     .rev()
                     .find(|op| op.op_id < cur_head)
                     .map_or(0, |op| op.op_id);
-                self.zed_delta.rewind_active_worktree(target_op_id, kiosk)?;
-                #[cfg(unix)]
-                if let Some(sd) = self.shell.daemon_state_dir() {
-                    let worktree_id = self.zed_delta.active_worktree_id.clone();
-                    let _ = self.dispatch_bg_ipc(move || {
-                        let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_rewind(
-                            &srx_proto::DeltaRewindReq {
-                                worktree_id,
-                                target_op_id,
-                            },
-                        );
-                        Box::new(|_| {})
-                    });
-                }
-                self.status_message = format!(
-                    "Rewound virtual worktree {} to op #{target_op_id}.",
-                    self.zed_delta.active_worktree_id
-                );
+                self.rewind_delta_worktree_to_op(target_op_id)?;
             }
             "delta: inspect blame" => {
                 let Some((rel, ln)) = self
@@ -5101,6 +5069,9 @@ impl SharbhDesktopView {
                 } else {
                     "Closed embedded Delta preview.".to_owned()
                 };
+            }
+            "zed: revoke trust" => {
+                self.revoke_zed_workspace_trust()?;
             }
             "settings: import vscode" => {
                 let summary = self.run_passive_vscode_import()?;
@@ -6469,6 +6440,36 @@ impl SharbhDesktopView {
                     self.remove_collab_peer_by_id(id.trim())?;
                 } else if let Some(id) = action_id.strip_prefix("collab: follow:") {
                     self.follow_and_jump_to_peer(id.trim())?;
+                } else if let Some(name) = action_id.strip_prefix("delta: fork:") {
+                    let _ = self.fork_delta_worktree_named(name.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("delta: switch:") {
+                    self.switch_delta_worktree_by_id(id.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("delta: delete worktree:") {
+                    self.delete_delta_worktree_by_id(id.trim())?;
+                } else if let Some(raw_op) = action_id.strip_prefix("delta: rewind:") {
+                    let op_id = raw_op.trim().parse::<u64>().map_err(|_| {
+                        SurfaceError::Platform(format!(
+                            "invalid delta rewind op id: {}",
+                            raw_op.trim()
+                        ))
+                    })?;
+                    self.rewind_delta_worktree_to_op(op_id)?;
+                } else if let Some(raw_cid) = action_id.strip_prefix("delta: resolve:") {
+                    let cid = raw_cid.trim().parse::<u64>().map_err(|_| {
+                        SurfaceError::Platform(format!(
+                            "invalid delta comment id: {}",
+                            raw_cid.trim()
+                        ))
+                    })?;
+                    self.resolve_delta_comment_by_id(cid)?;
+                } else if let Some(raw_cid) = action_id.strip_prefix("delta: reopen:") {
+                    let cid = raw_cid.trim().parse::<u64>().map_err(|_| {
+                        SurfaceError::Platform(format!(
+                            "invalid delta comment id: {}",
+                            raw_cid.trim()
+                        ))
+                    })?;
+                    self.reopen_delta_comment_by_id(cid)?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -8385,6 +8386,123 @@ impl SharbhDesktopView {
             });
         }
         self.status_message = format!("Resolved review comment #{comment_id}.");
+        Ok(())
+    }
+
+    /// Reopens a resolved Delta review comment by ID and syncs with `srxd`.
+    pub fn reopen_delta_comment_by_id(&mut self, comment_id: u64) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let meta = self
+            .zed_delta
+            .comments()
+            .iter()
+            .find(|c| c.id == comment_id)
+            .map(|c| {
+                (
+                    c.thread_id.clone(),
+                    c.file_path.clone(),
+                    c.line_1based,
+                    c.author.clone(),
+                    c.body.clone(),
+                )
+            });
+        self.zed_delta.reopen_comment(comment_id, false)?;
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir()
+            && let Some((thread_id, file_path, line_1based, author, body)) = meta
+        {
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
+                    &srx_proto::DeltaCommentReq {
+                        action: "reopen".to_owned(),
+                        comment_id: Some(comment_id),
+                        thread_id,
+                        file_path,
+                        line_1based,
+                        op_id: 0,
+                        author,
+                        body,
+                        resolved: false,
+                    },
+                );
+                Box::new(|_| {})
+            });
+        }
+        self.status_message = format!("Reopened review comment #{comment_id}.");
+        Ok(())
+    }
+
+    /// Revokes explicit workspace trust in both the Delta workbench and desktop shell.
+    pub fn revoke_zed_workspace_trust(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        self.zed_delta.revoke_workspace_trust(kiosk)?;
+        self.shell.set_workspace_trusted(false);
+        self.status_message = "Revoked workspace trust.".to_owned();
+        Ok(())
+    }
+
+    /// Forks a named virtual worktree from the active worktree head and syncs with `srxd`.
+    pub fn fork_delta_worktree_named(&mut self, name: &str) -> Result<String, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let id = self.zed_delta.fork_virtual_worktree(name, kiosk)?;
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let from_op_id = self
+                .zed_delta
+                .worktrees()
+                .get(&id)
+                .map_or(0, |wt| wt.base_op_id);
+            let thread_id = self.zed_delta.active_thread_id.clone();
+            let owned_name = name.to_owned();
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_fork_worktree(
+                    &srx_proto::DeltaForkReq {
+                        name: owned_name,
+                        from_op_id,
+                        thread_id,
+                    },
+                );
+                Box::new(|_| {})
+            });
+        }
+        self.status_message = format!("Forked virtual worktree {id}.");
+        Ok(id)
+    }
+
+    /// Deletes a non-main virtual worktree by ID.
+    pub fn delete_delta_worktree_by_id(&mut self, worktree_id: &str) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        self.zed_delta.delete_virtual_worktree(worktree_id, kiosk)?;
+        self.status_message = format!(
+            "Deleted virtual worktree {worktree_id} (active: {}).",
+            self.zed_delta.active_worktree_id
+        );
+        Ok(())
+    }
+
+    /// Rewinds the active virtual worktree to `target_op_id` and syncs with `srxd`.
+    pub fn rewind_delta_worktree_to_op(&mut self, target_op_id: u64) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        self.zed_delta.rewind_active_worktree(target_op_id, kiosk)?;
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let worktree_id = self.zed_delta.active_worktree_id.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_rewind(
+                    &srx_proto::DeltaRewindReq {
+                        worktree_id,
+                        target_op_id,
+                    },
+                );
+                Box::new(|_| {})
+            });
+        }
+        self.status_message = format!(
+            "Rewound virtual worktree {} to op #{target_op_id}.",
+            self.zed_delta.active_worktree_id
+        );
         Ok(())
     }
 

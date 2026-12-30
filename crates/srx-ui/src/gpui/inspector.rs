@@ -3408,15 +3408,24 @@ fn render_agents_body(
                                         .text_color(rgba8(chrome.accent_primary))
                                         .cursor_pointer()
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            let k = this.shell.is_kiosk_tv();
-                                            let res = this.zed_delta.grant_workspace_trust(k);
-                                            if res.is_ok() {
-                                                this.shell.set_workspace_trusted(true);
-                                            }
+                                            let res = if this.zed_delta.workspace_trusted {
+                                                this.revoke_zed_workspace_trust()
+                                            } else {
+                                                let k = this.shell.is_kiosk_tv();
+                                                let r = this.zed_delta.grant_workspace_trust(k);
+                                                if r.is_ok() {
+                                                    this.shell.set_workspace_trusted(true);
+                                                }
+                                                r
+                                            };
                                             this.apply_action_status(res);
                                             cx.notify();
                                         }))
-                                        .child("Trust"),
+                                        .child(if view.zed_delta.workspace_trusted {
+                                            "Revoke"
+                                        } else {
+                                            "Trust"
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -3906,30 +3915,59 @@ fn render_agents_body(
                     .enumerate()
                     .map(|(idx, wt)| {
                         let wt_id = wt.id.clone();
+                        let wt_del_id = wt.id.clone();
+                        let can_delete = !kiosk && wt.id != "vwt-main";
                         let is_active = wt.id == view.zed_delta.active_worktree_id;
                         let active_mark = if is_active { "*" } else { " " };
                         div()
-                            .id(SharedString::from(format!("insp-delta-wt-{idx}")))
-                            .px_1()
-                            .rounded(px(chip_r))
-                            .text_color(rgba8(if is_active {
-                                chrome.accent_primary
-                            } else {
-                                chrome.fg_muted
-                            }))
-                            .when(!kiosk, |el| {
-                                el.hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let res = this.switch_delta_worktree_by_id(&wt_id);
-                                        this.apply_action_status(res);
-                                        cx.notify();
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("insp-delta-wt-{idx}")))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .text_color(rgba8(if is_active {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.fg_muted
                                     }))
+                                    .when(!kiosk, |el| {
+                                        el.hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let res = this.switch_delta_worktree_by_id(&wt_id);
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                    })
+                                    .child(format!(
+                                        "{active_mark} {} ({}) head={}",
+                                        wt.id, wt.name, wt.head_op_id
+                                    )),
+                            )
+                            .when(can_delete, |el| {
+                                el.child(
+                                    div()
+                                        .id(SharedString::from(format!("insp-delta-vwt-del-{idx}")))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.delete_delta_worktree_by_id(&wt_del_id);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("×"),
+                                )
                             })
-                            .child(format!(
-                                "{active_mark} {} ({}) head={}",
-                                wt.id, wt.name, wt.head_op_id
-                            ))
                     }),
             )
             .children(

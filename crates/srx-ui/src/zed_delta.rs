@@ -644,6 +644,45 @@ impl ZedDeltaWorkbench {
         Ok(())
     }
 
+    /// Deletes a non-main virtual worktree, switching back to `vwt-main` if it was active.
+    pub fn delete_virtual_worktree(
+        &mut self,
+        id: &str,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if id == "vwt-main" {
+            return Err(SurfaceError::Platform(
+                "cannot delete the primary virtual worktree (vwt-main)".to_owned(),
+            ));
+        }
+        if !self.worktrees.contains_key(id) {
+            return Err(SurfaceError::Platform(format!(
+                "unknown virtual worktree: {id}"
+            )));
+        }
+        let fallback_thread = if self.active_worktree_id == id {
+            Some(
+                self.worktrees
+                    .get("vwt-main")
+                    .map(|wt| wt.thread_id.clone())
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("primary virtual worktree missing".to_owned())
+                    })?,
+            )
+        } else {
+            None
+        };
+        self.worktrees.remove(id);
+        if let Some(thread_id) = fallback_thread {
+            self.active_worktree_id = "vwt-main".to_owned();
+            self.active_thread_id = thread_id;
+        }
+        Ok(())
+    }
+
     /// Adds a line-anchored review comment on `file_path:line_1based`.
     pub fn add_comment(
         &mut self,
@@ -696,6 +735,15 @@ impl ZedDeltaWorkbench {
             .ok_or_else(|| SurfaceError::Platform(format!("comment #{comment_id} not found")))?;
         c.resolved = resolved;
         Ok(())
+    }
+
+    /// Reopens a resolved anchored review comment.
+    pub fn reopen_comment(
+        &mut self,
+        comment_id: u64,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        self.resolve_comment(comment_id, false, kiosk_tv)
     }
 
     /// Returns all anchored comments for `file_path`.
@@ -758,6 +806,15 @@ impl ZedDeltaWorkbench {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         self.workspace_trusted = true;
+        Ok(())
+    }
+
+    /// Revokes explicit workspace trust so repo tasks and debug configs are blocked.
+    pub fn revoke_workspace_trust(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.workspace_trusted = false;
         Ok(())
     }
 

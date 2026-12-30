@@ -13018,3 +13018,75 @@ fn zed_phase38_collab_channel_peer_screenshare_and_relay_lifecycle() {
         Err(SurfaceError::TvKioskReadOnly)
     );
 }
+
+#[test]
+fn zed_phase38_delta_worktree_delete_comment_reopen_rewind_and_trust_revoke() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // Trust grant and revoke stay synchronized between ZedDeltaWorkbench and shell.
+    assert!(view.zed_delta.grant_workspace_trust(false).is_ok());
+    view.shell.set_workspace_trusted(true);
+    assert!(view.zed_delta.workspace_trusted);
+    assert!(view.shell.workspace_trusted());
+    assert!(view.execute_palette_action("zed: revoke trust").is_ok());
+    assert!(!view.zed_delta.workspace_trusted);
+    assert!(!view.shell.workspace_trusted());
+
+    // Fork named worktree, rewind to op #0, refuse deleting vwt-main, delete active fork.
+    assert!(view.execute_palette_action("delta: fork:exp-branch").is_ok());
+    let forked_id = view.zed_delta.active_worktree_id.clone();
+    assert_ne!(forked_id, "vwt-main");
+    assert!(view.execute_palette_action("delta: rewind:0").is_ok());
+    assert!(view.execute_palette_action("delta: rewind:999999").is_err());
+    assert!(view.execute_palette_action("delta: rewind:not-a-num").is_err());
+    assert!(
+        view.execute_palette_action("delta: delete worktree:vwt-main")
+            .is_err()
+    );
+    assert!(
+        view.execute_palette_action(&format!("delta: delete worktree:{forked_id}"))
+            .is_ok()
+    );
+    assert_eq!(view.zed_delta.active_worktree_id, "vwt-main");
+
+    // Review comment resolve and reopen cycle via dynamic palette actions.
+    let cid = view
+        .zed_delta
+        .add_comment("src/main.rs", 1, "alice", "check error path", false)
+        .unwrap_or(0);
+    assert!(cid > 0);
+    assert_eq!(view.zed_delta.open_comments_for_active_thread().len(), 1);
+    assert!(
+        view.execute_palette_action(&format!("delta: resolve:{cid}"))
+            .is_ok()
+    );
+    assert_eq!(view.zed_delta.open_comments_for_active_thread().len(), 0);
+    assert!(
+        view.execute_palette_action(&format!("delta: reopen:{cid}"))
+            .is_ok()
+    );
+    assert_eq!(view.zed_delta.open_comments_for_active_thread().len(), 1);
+
+    // TV kiosk rejects all mutating Slice 38B actions.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.execute_palette_action("zed: revoke trust"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("delta: fork:exp"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("delta: delete worktree:vwt-2"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("delta: rewind:0"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("delta: reopen:1"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+}
