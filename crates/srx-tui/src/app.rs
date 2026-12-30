@@ -605,12 +605,35 @@ impl ApprovalDecisionOption {
 #[derive(Clone, Debug)]
 pub struct ApprovalModal {
     pub card: ApprovalCard,
+    pub daemon_approval_id: Option<String>,
+    pub payload_blake3: Option<[u8; 32]>,
     pub selected_index: usize,
     pub chosen: Option<ApprovalDecisionOption>,
     pub minimized: bool,
     pub esc_hint_visible: bool,
     pub dwell_hint_visible: bool,
     opened_at: std::time::Instant,
+}
+
+fn parse_uuid_bytes_or_zero(raw: &str) -> [u8; 16] {
+    let hex: Vec<u8> = raw.bytes().filter(|b| b.is_ascii_hexdigit()).collect();
+    if hex.len() != 32 {
+        return [0u8; 16];
+    }
+    let hex_val = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    };
+    let mut out = [0u8; 16];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let (Some(hi), Some(lo)) = (hex_val(hex[i * 2]), hex_val(hex[i * 2 + 1])) else {
+            return [0u8; 16];
+        };
+        *slot = (hi << 4) | lo;
+    }
+    out
 }
 
 impl ApprovalModal {
@@ -621,6 +644,8 @@ impl ApprovalModal {
     pub fn new(card: ApprovalCard) -> Self {
         Self {
             card,
+            daemon_approval_id: None,
+            payload_blake3: None,
             selected_index: 2, // Fail-closed default highlight on Deny.
             chosen: None,
             minimized: false,
@@ -628,6 +653,61 @@ impl ApprovalModal {
             dwell_hint_visible: false,
             opened_at: std::time::Instant::now(),
         }
+    }
+
+    /// Builds a modal bound to a durable daemon [`srx_proto::PendingApprovalRecord`].
+    pub fn from_pending_record(rec: &srx_proto::PendingApprovalRecord) -> Self {
+        let (action_risk, reversible, arming_deadzone_ms) = match rec
+            .action_risk
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "destructive" | "high" | "critical" => (3, false, 500),
+            "network" | "network_read" | "external_mutation" | "medium" => (2, true, 0),
+            _ => (1, true, 0),
+        };
+        let tainted = rec.scope.to_ascii_lowercase().contains("tainted")
+            || rec.title.to_ascii_lowercase().contains("tainted");
+        let card = ApprovalCard {
+            request_id: parse_uuid_bytes_or_zero(&rec.id),
+            session_id: srx_proto::SessionId(
+                rec.session_id
+                    .as_deref()
+                    .map(parse_uuid_bytes_or_zero)
+                    .unwrap_or([0u8; 16]),
+            ),
+            worktree_label: rec
+                .session_id
+                .clone()
+                .unwrap_or_else(|| "workspace".to_owned()),
+            agent_label: "srx-agent".to_owned(),
+            action_digest: ContentDigest(rec.payload_blake3.unwrap_or([0u8; 32])),
+            challenge_nonce: [0u8; 32],
+            card_display_digest: srx_proto::Sha256Digest(rec.payload_blake3.unwrap_or([0u8; 32])),
+            determining_policy_ids: Vec::new(),
+            scope_summary: rec.scope.clone(),
+            command_preview: rec.title.clone(),
+            diff_hunks: Vec::new(),
+            impacted_file_count: 1,
+            impacted_symbol_count: 0,
+            top_impacted_paths: Vec::new(),
+            action_risk,
+            reversible,
+            tainted,
+            session_scope_eligible: !tainted,
+            prompt_options: ApprovalDecisionOption::ALL
+                .iter()
+                .map(|o| o.label().to_owned())
+                .collect(),
+            arming_deadzone_ms,
+            expires_ns: i64::MAX,
+        };
+        let mut modal = Self::new(card);
+        modal.daemon_approval_id = Some(rec.id.clone());
+        modal.payload_blake3 = rec.payload_blake3;
+        modal
     }
 
     /// Returns `true` when the approval drawer is expanded and captures input.
@@ -1120,6 +1200,7 @@ pub struct TuiApp {
     pub active_viewport: Option<srx_proto::ViewportSessionDto>,
     pub active_viewport_tiles: usize,
     pub active_viewport_bytes: u64,
+    pub last_live_approval_poll: Option<std::time::Instant>,
     secrets: LinearSecretMatcher,
 }
 
@@ -1409,6 +1490,7 @@ impl TuiApp {
             active_viewport: None,
             active_viewport_tiles: 0,
             active_viewport_bytes: 0,
+            last_live_approval_poll: None,
             secrets: LinearSecretMatcher::new(),
         }
     }
@@ -3134,6 +3216,36 @@ mod ide_dx_tests {
             Ok(ApprovalDecisionOption::AllowOnce)
         );
         assert!(!rev.dwell_hint_visible);
+    }
+
+    #[test]
+    fn approval_modal_from_pending_record_preserves_exact_id_digest_and_non_reversible_dwell() {
+        let digest = [0xABu8; 32];
+        let rec = srx_proto::PendingApprovalRecord {
+            id: "01948b5f-1111-7222-8333-444455556666".to_owned(),
+            session_id: Some("sess-42".to_owned()),
+            title: "run_command: rm -rf build (tainted)".to_owned(),
+            scope: "ExecCommand:Tool:rm".to_owned(),
+            status: "pending".to_owned(),
+            created_ns: 1,
+            decided_ns: None,
+            thread_id: Some("turn-1".to_owned()),
+            action_digest: None,
+            action_risk: Some("destructive".to_owned()),
+            payload_blake3: Some(digest),
+            assurance_ext: None,
+        };
+        let modal = ApprovalModal::from_pending_record(&rec);
+        assert_eq!(
+            modal.daemon_approval_id.as_deref(),
+            Some("01948b5f-1111-7222-8333-444455556666")
+        );
+        assert_eq!(modal.payload_blake3, Some(digest));
+        assert!(!modal.card.reversible);
+        assert!(modal.card.tainted);
+        assert_eq!(modal.card.action_risk, 3);
+        assert_eq!(modal.required_dwell_ms(), 500);
+        assert_eq!(modal.selected_index, 2);
     }
 
     #[test]

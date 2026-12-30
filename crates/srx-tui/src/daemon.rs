@@ -1492,6 +1492,7 @@ impl DaemonBridge {
         if let Ok(bytes) = client.call_raw(CMD_APPROVAL_LIST, Vec::new())
             && let Ok(approvals) = serde_json::from_slice::<Vec<PendingApprovalRecord>>(&bytes)
         {
+            let _ = sync_pending_approval_modal(app, &approvals);
             let pending = approvals.iter().filter(|a| a.status == "pending").count();
             if self.last_pending_approvals != Some(pending) {
                 self.last_pending_approvals = Some(pending);
@@ -1888,6 +1889,22 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn kill_session(&self, _req: &SessionKillReq) -> Result<(), String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_APPROVAL_LIST` (`0x0050`) to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn list_approvals(&self) -> Result<Vec<PendingApprovalRecord>, String> {
+        self.with_client(|client| {
+            let raw = client
+                .call_raw(CMD_APPROVAL_LIST, Vec::new())
+                .map_err(|e| format!("approval list failed: {e}"))?;
+            serde_json::from_slice(&raw).map_err(|e| format!("decode approval list: {e}"))
+        })
+    }
+
+    #[cfg(not(unix))]
+    pub fn list_approvals(&self) -> Result<Vec<PendingApprovalRecord>, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
@@ -5438,6 +5455,54 @@ fn scrub_mcp_status(mcp: &mut McpStatusResp, app: &TuiApp) {
 }
 
 /// Formats a pending approval summary including `(id, thread, digest, risk)` when available.
+/// Synchronizes `app.approval_modal` with the highest-priority pending daemon approval.
+///
+/// Prefers a pending approval tied to `app.active_chat_session_id`, preserves selection/dwell/minimized
+/// state for the same approval ID, leaves non-daemon local modals untouched, and clears daemon-backed
+/// modals once settled.
+pub fn sync_pending_approval_modal(app: &mut TuiApp, approvals: &[PendingApprovalRecord]) -> bool {
+    let active_sid = app.active_chat_session_id.as_deref();
+    let top = approvals
+        .iter()
+        .find(|a| {
+            a.status == "pending" && active_sid.is_some() && a.session_id.as_deref() == active_sid
+        })
+        .or_else(|| approvals.iter().find(|a| a.status == "pending"));
+    match top {
+        Some(rec) => {
+            if app
+                .approval_modal
+                .as_ref()
+                .and_then(|m| m.daemon_approval_id.as_deref())
+                == Some(rec.id.as_str())
+            {
+                return false;
+            }
+            if app.approval_modal.is_none()
+                || app
+                    .approval_modal
+                    .as_ref()
+                    .is_some_and(|m| m.daemon_approval_id.is_some())
+            {
+                app.approval_modal = Some(crate::ApprovalModal::from_pending_record(rec));
+                return true;
+            }
+            false
+        }
+        None => {
+            if app
+                .approval_modal
+                .as_ref()
+                .is_some_and(|m| m.daemon_approval_id.is_some())
+            {
+                app.approval_modal = None;
+                return true;
+            }
+            false
+        }
+    }
+}
+
 pub fn format_pending_approval_summary(
     pending_count: usize,
     top: Option<&PendingApprovalRecord>,
@@ -7224,5 +7289,53 @@ mod approval_binding_tests {
             DaemonBridge::normalize_tui_model_id(Some(" qwen3:8b ")),
             Some("qwen3:8b".to_owned())
         );
+    }
+
+    #[test]
+    fn sync_pending_approval_modal_opens_prefers_active_session_preserves_state_and_clears_when_settled()
+     {
+        let mut app = TuiApp::new();
+        app.active_chat_session_id = Some("sess-active".to_owned());
+        let mk = |id: &str, sid: &str, status: &str| PendingApprovalRecord {
+            id: id.to_owned(),
+            session_id: Some(sid.to_owned()),
+            title: format!("cmd-{id}"),
+            scope: "ExecCommand:Tool:echo".to_owned(),
+            status: status.to_owned(),
+            created_ns: 1,
+            decided_ns: None,
+            thread_id: Some("turn-1".to_owned()),
+            action_digest: None,
+            action_risk: Some("local_state_write".to_owned()),
+            payload_blake3: Some([7u8; 32]),
+            assurance_ext: None,
+        };
+
+        let records = vec![
+            mk("other-1", "sess-other", "pending"),
+            mk("active-1", "sess-active", "pending"),
+        ];
+        assert!(sync_pending_approval_modal(&mut app, &records));
+        assert_eq!(
+            app.approval_modal
+                .as_ref()
+                .and_then(|m| m.daemon_approval_id.as_deref()),
+            Some("active-1")
+        );
+
+        // Preserve selection/minimized state when the same pending approval stays on top.
+        if let Some(m) = app.approval_modal.as_mut() {
+            m.selected_index = 0;
+            m.minimized = true;
+        }
+        assert!(!sync_pending_approval_modal(&mut app, &records));
+        let kept = app.approval_modal.as_ref();
+        assert_eq!(kept.map(|m| m.selected_index), Some(0));
+        assert_eq!(kept.map(|m| m.minimized), Some(true));
+
+        // Clear daemon-backed modal when no pending approvals remain.
+        let settled = vec![mk("active-1", "sess-active", "allowed")];
+        assert!(sync_pending_approval_modal(&mut app, &settled));
+        assert!(app.approval_modal.is_none());
     }
 }

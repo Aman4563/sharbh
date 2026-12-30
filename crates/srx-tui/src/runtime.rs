@@ -142,6 +142,17 @@ fn poll_live_chat(app: &mut TuiApp, bridge: Option<&DaemonBridge>) -> bool {
                 }
             }
         }
+        let should_poll_approvals = app
+            .last_live_approval_poll
+            .is_none_or(|prev| prev.elapsed() >= Duration::from_millis(200));
+        if should_poll_approvals {
+            app.last_live_approval_poll = Some(Instant::now());
+            if let Ok(approvals) = b.list_approvals()
+                && crate::daemon::sync_pending_approval_modal(app, &approvals)
+            {
+                dirty = true;
+            }
+        }
     }
     match app.live_chat.as_ref().map(|live| live.rx.try_recv()) {
         Some(Ok(Ok(resp))) => {
@@ -302,7 +313,11 @@ fn handle_approval_modal_key(app: &mut TuiApp, key: KeyEvent, bridge: Option<&Da
                 return;
             };
             let scope = modal.card.scope_summary.clone();
-            let approval_id = format_request_id(modal.card.request_id);
+            let approval_id = modal
+                .daemon_approval_id
+                .clone()
+                .unwrap_or_else(|| format_request_id(modal.card.request_id));
+            let payload_blake3 = modal.payload_blake3;
             let allow = matches!(
                 decision,
                 ApprovalDecisionOption::AllowOnce | ApprovalDecisionOption::AllowScopedSession
@@ -314,7 +329,7 @@ fn handle_approval_modal_key(app: &mut TuiApp, key: KeyEvent, bridge: Option<&Da
                     allow,
                     actor: "srx-tui".to_owned(),
                     note: None,
-                    payload_blake3: None,
+                    payload_blake3,
                 };
                 match b.decide_approval(&req) {
                     Ok(_) => app.push_chat_line(&format!(
