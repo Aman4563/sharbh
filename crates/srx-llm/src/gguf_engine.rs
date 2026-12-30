@@ -95,6 +95,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "minimax-m2"
             | "pangu-embedded"
             | "orion"
+            | "qwen"
+            | "plamo"
+            | "xverse"
     )
 }
 
@@ -1634,6 +1637,9 @@ fn load_weights_on_device(
         "minimax-m2" => Some("minimax-m2"),
         "pangu-embedded" => Some("pangu-embedded"),
         "orion" => Some("orion"),
+        "qwen" => Some("qwen"),
+        "plamo" => Some("plamo"),
+        "xverse" => Some("xverse"),
         _ => None,
     };
     let n_expert = prefix
@@ -1684,6 +1690,9 @@ fn load_weights_on_device(
                     | "minimax-m2"
                     | "pangu-embedded"
                     | "orion"
+                    | "qwen"
+                    | "plamo"
+                    | "xverse"
             )
             || n_expert > 1)
     {

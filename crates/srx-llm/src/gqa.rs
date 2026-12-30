@@ -148,12 +148,15 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "minimax-m2" => Some("minimax-m2"),
         "pangu-embedded" => Some("pangu-embedded"),
         "orion" => Some("orion"),
+        "qwen" => Some("qwen"),
+        "plamo" => Some("plamo"),
+        "xverse" => Some("xverse"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -276,9 +279,9 @@ impl ArchSpec {
             arch,
             "starcoder2" | "command-r" | "cohere2" | "nemotron" | "phi2" | "stablelm" | "orion"
         );
-        let rms_norm_eps = if arch == "exaone" {
-            meta_f32(ct, "exaone.attention.layer_norm_rms_epsilon")
-                .or_else(|| meta_f32(ct, "exaone.attention.layer_norm_epsilon"))
+        let rms_norm_eps = if matches!(arch, "exaone" | "qwen") {
+            meta_f32(ct, &format!("{prefix}.attention.layer_norm_rms_epsilon"))
+                .or_else(|| meta_f32(ct, &format!("{prefix}.attention.layer_norm_epsilon")))
                 .map(f64::from)
                 .unwrap_or(1e-5)
         } else {
@@ -406,6 +409,8 @@ impl ArchSpec {
                 | "minimax-m2"
                 | "pangu-embedded"
                 | "orion"
+                | "qwen"
+                | "plamo"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -614,7 +619,7 @@ impl ArchSpec {
             1.0
         };
         let logit_scale_is_mult = matches!(arch, "command-r" | "cohere2");
-        let parallel_residual = matches!(arch, "command-r" | "cohere2" | "phi2");
+        let parallel_residual = matches!(arch, "command-r" | "cohere2" | "phi2" | "plamo");
 
         Ok(Self {
             arch: arch.to_owned(),
@@ -1354,7 +1359,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, and StableLM.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, and XVERSE (47 architectures total).
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -2935,6 +2940,9 @@ fn load_gqa_layers<R: Read + Seek>(
             }
             let wqkv = QMatMul::from_qtensor(ct.tensor(reader, &fused_qkv_name, device)?)?;
             let bqkv = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_qkv.bias"), device)?;
+            if spec.arch == "qwen" && bqkv.is_none() {
+                candle_core::bail!("qwen requires {pfx}.attn_qkv.bias");
+            }
             if let Some(ref b) = bqkv
                 && b.dims() != [1, 1, expected_qkv_rows]
             {
@@ -2950,6 +2958,9 @@ fn load_gqa_layers<R: Read + Seek>(
                 kv_dim: expected_kv_dim,
             }
         } else {
+            if spec.arch == "qwen" {
+                candle_core::bail!("qwen requires {fused_qkv_name}");
+            }
             let bq = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_q.bias"), device)?;
             let bk = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_k.bias"), device)?;
             let bv = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_v.bias"), device)?;
@@ -3196,6 +3207,14 @@ fn load_gqa_layers<R: Read + Seek>(
                     ct.tensor(reader, &format!("{pfx}.post_attention_norm.weight"), device)?,
                     spec.rms_norm_eps,
                 )?)),
+            )
+        } else if spec.arch == "plamo" {
+            (
+                Some(NormLayer::Rms(RmsNorm::from_qtensor(
+                    ct.tensor(reader, &format!("{pfx}.attn_norm.weight"), device)?,
+                    spec.rms_norm_eps,
+                )?)),
+                None,
             )
         } else {
             (
