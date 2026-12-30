@@ -77,38 +77,9 @@ fn is_windows_reserved_device_segment(seg: &str) -> bool {
     )
 }
 
-fn validate_plugin_id_segment(seg: &str) -> bool {
-    !seg.is_empty()
-        && seg
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-}
-
 fn validate_plugin_id(plugin_id: &str) -> Result<(), WebviewError> {
-    if plugin_id.is_empty() || plugin_id.len() > 128 {
-        return Err(WebviewError::PluginFrameDenied(
-            "plugin_id must be 1..=128 bytes".to_owned(),
-        ));
-    }
-    if plugin_id
-        .chars()
-        .any(|c| c.is_control() || crate::is_invisible_format(c))
-    {
-        return Err(WebviewError::PluginFrameDenied(
-            "plugin_id contains control or invisible characters".to_owned(),
-        ));
-    }
-    let Some((ns, name)) = plugin_id.split_once('/') else {
-        return Err(WebviewError::PluginFrameDenied(
-            "plugin_id must use <namespace>/<name> format".to_owned(),
-        ));
-    };
-    if name.contains('/') || !validate_plugin_id_segment(ns) || !validate_plugin_id_segment(name) {
-        return Err(WebviewError::PluginFrameDenied(
-            "plugin_id segments must contain only lowercase [a-z0-9_-]".to_owned(),
-        ));
-    }
-    Ok(())
+    srx_proto::validate_canonical_plugin_id(plugin_id, true)
+        .map_err(|msg| WebviewError::PluginFrameDenied(msg.to_owned()))
 }
 
 fn validate_plugin_ui_uri(plugin_id: &str, uri: &str) -> Result<(), WebviewError> {

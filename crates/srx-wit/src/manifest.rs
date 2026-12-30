@@ -144,35 +144,6 @@ fn has_valid_percent_encoding(url: &str) -> bool {
     true
 }
 
-fn is_windows_reserved_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name);
-    matches!(
-        stem.to_ascii_uppercase().as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
-}
-
 fn is_valid_https_host(host: &str) -> bool {
     if host.is_empty()
         || host.len() > 253
@@ -375,26 +346,8 @@ pub fn verify_plugin_manifest(
     wasm_bytes: &[u8],
     trusted_signers: &[[u8; 32]],
 ) -> Result<WitCapabilitySet, WitError> {
-    if manifest.plugin_id.is_empty()
-        || manifest.plugin_id.len() > 64
-        || manifest.plugin_id == "."
-        || manifest.plugin_id.starts_with('-')
-        || manifest.plugin_id.starts_with('.')
-        || manifest.plugin_id.ends_with('.')
-        || manifest.plugin_id.contains(':')
-        || manifest.plugin_id.contains('/')
-        || manifest.plugin_id.contains('\\')
-        || manifest.plugin_id.contains("..")
-        || is_windows_reserved_name(&manifest.plugin_id)
-        || manifest
-            .plugin_id
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || is_invisible_format(c))
-    {
-        return Err(WitError::InvalidManifest(
-            "plugin_id must be 1..=64 printable non-whitespace bytes without traversal".to_owned(),
-        ));
-    }
+    srx_proto::validate_canonical_plugin_id(&manifest.plugin_id, true)
+        .map_err(|msg| WitError::InvalidManifest(msg.to_owned()))?;
     if manifest.version.is_empty()
         || manifest.version.len() > 64
         || manifest.version.starts_with('-')
@@ -489,7 +442,7 @@ mod tests {
     fn sample_manifest(wasm: &[u8]) -> PluginManifest {
         let sha: [u8; 32] = Sha256::digest(wasm).into();
         PluginManifest {
-            plugin_id: "demo-plugin".to_owned(),
+            plugin_id: "acme/demo-plugin".to_owned(),
             version: "1.0.0".to_owned(),
             wit_world: "sharbh:core/plugin@1.0.0".to_owned(),
             wasm_sha256: sha,
@@ -594,7 +547,9 @@ mod tests {
             );
         }
 
-        for bad_id in ["-flag", ".hidden", "CON", "nul.wasm"] {
+        for bad_id in [
+            "-flag", ".hidden", "CON", "con/demo", "acme/nul", "nul.wasm", "single", "a/b/c",
+        ] {
             let mut m = sample_manifest(wasm);
             m.plugin_id = bad_id.to_owned();
             sign_plugin_manifest(&mut m, &sk)?;

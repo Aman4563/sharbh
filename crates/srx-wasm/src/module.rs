@@ -114,6 +114,9 @@ pub struct WasmExecResult {
 }
 
 /// Host import dispatcher called when a guest executes a capability-gated import.
+///
+/// Implementors and callers must drop internal host or registry mutex locks before
+/// calling `execute_export` or entering `call_import` to prevent re-entrant deadlocks.
 pub trait WasmHostDispatcher {
     fn call_import(
         &mut self,

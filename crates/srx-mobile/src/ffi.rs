@@ -2333,7 +2333,7 @@ mod tests {
         }
 
         let plugins = vec![PluginSummaryDto {
-            plugin_id: "acme.status".to_owned(),
+            plugin_id: "acme/status".to_owned(),
             bundle_cas_digest: "ab".repeat(32),
             scope: "workspace".to_owned(),
             state: PluginLifecycleState::Active,
@@ -2345,7 +2345,7 @@ mod tests {
         }];
         let valid_slot = UiSlotTree {
             schema_version: 1,
-            plugin_id: "acme.status".to_owned(),
+            plugin_id: "acme/status".to_owned(),
             slot_id: "panel.main".to_owned(),
             title: "Status Panel".to_owned(),
             nodes: vec![
@@ -2355,7 +2355,7 @@ mod tests {
         };
         let bad_slot = UiSlotTree {
             schema_version: 99,
-            plugin_id: "acme.bad".to_owned(),
+            plugin_id: "acme/bad".to_owned(),
             slot_id: "panel.bad".to_owned(),
             title: "Invalid Schema".to_owned(),
             nodes: vec![UiSlotNode::Text("Drop me".to_owned())],
@@ -2396,7 +2396,7 @@ mod tests {
         );
 
         let prompt = crate::PluginApprovalPrompt {
-            plugin_id: "acme.status".to_owned(),
+            plugin_id: "acme/status".to_owned(),
             bundle_cas_digest: "ab".repeat(32),
             license_spdx: "Apache-2.0".to_owned(),
             trust_rank: TrustRank::VerifiedArtifact,

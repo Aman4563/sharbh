@@ -54,16 +54,16 @@ fn signed_plugin_loads_invokes_and_unloads() -> Result<(), Box<dyn std::error::E
     let sk = SigningKey::from_bytes(&[0x11u8; 32]);
     let pk = sk.verifying_key().to_bytes();
     let wasm = asm_fixture::add_module();
-    let mut manifest = build_manifest("adder", &wasm, vec![], ExtensionLimits::default());
+    let mut manifest = build_manifest("acme/adder", &wasm, vec![], ExtensionLimits::default());
     sign_plugin_manifest(&mut manifest, &sk)?;
 
     let host = SandboxedWasmHost::new(vec![pk]);
     let loaded_id = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
-    assert_eq!(loaded_id, "adder");
-    assert!(host.is_loaded("adder"));
+    assert_eq!(loaded_id, "acme/adder");
+    assert!(host.is_loaded("acme/adder"));
 
     let resp = host.invoke(&ExtensionCall {
-        extension_id: "adder".to_owned(),
+        extension_id: "acme/adder".to_owned(),
         cas_digest: manifest.wasm_sha256,
         export_name: "add".to_owned(),
         payload: serde_json::to_vec(&vec![19i32, 23i32])?,
@@ -74,10 +74,10 @@ fn signed_plugin_loads_invokes_and_unloads() -> Result<(), Box<dyn std::error::E
     assert_eq!(val["values"], json!([42]));
     assert!(val["fuel_used"].as_u64().unwrap_or(0) > 0);
 
-    host.unload("adder")?;
-    assert!(!host.is_loaded("adder"));
+    host.unload("acme/adder")?;
+    assert!(!host.is_loaded("acme/adder"));
     assert!(matches!(
-        host.unload("adder"),
+        host.unload("acme/adder"),
         Err(WasmError::PluginNotFound(_))
     ));
     Ok(())
@@ -91,7 +91,7 @@ fn verify_and_load_cas_reads_immutable_fd_and_checks_digest()
     let sk = SigningKey::from_bytes(&[0x22u8; 32]);
     let pk = sk.verifying_key().to_bytes();
     let wasm = asm_fixture::add_module();
-    let mut manifest = build_manifest("cas-adder", &wasm, vec![], ExtensionLimits::default());
+    let mut manifest = build_manifest("acme/cas-adder", &wasm, vec![], ExtensionLimits::default());
     sign_plugin_manifest(&mut manifest, &sk)?;
 
     let dir = std::env::temp_dir().join(format!("srx-wasm-cas-{}", std::process::id()));
@@ -117,7 +117,7 @@ fn verify_and_load_cas_reads_immutable_fd_and_checks_digest()
     // Valid CAS FD loads cleanly.
     let fd_ok = std::fs::File::open(&path)?.into();
     let id = host.verify_and_load_cas(fd_ok, &manifest.sigstore_pin)?;
-    assert_eq!(id, "cas-adder");
+    assert_eq!(id, "acme/cas-adder");
 
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
@@ -132,7 +132,7 @@ fn rejects_unsigned_untrusted_tampered_and_undeclared_imports()
     let host = SandboxedWasmHost::new(vec![pk]);
 
     // Unsigned manifest.
-    let unsigned = build_manifest("u", &add_wasm, vec![], ExtensionLimits::default());
+    let unsigned = build_manifest("acme/u", &add_wasm, vec![], ExtensionLimits::default());
     assert!(matches!(
         host.verify_and_load_manifest_and_wasm(&unsigned, &add_wasm),
         Err(WasmError::SignatureVerificationFailed(_))
@@ -140,7 +140,7 @@ fn rejects_unsigned_untrusted_tampered_and_undeclared_imports()
 
     // Untrusted signer.
     let rogue_sk = SigningKey::from_bytes(&[0x44u8; 32]);
-    let mut rogue = build_manifest("r", &add_wasm, vec![], ExtensionLimits::default());
+    let mut rogue = build_manifest("acme/r", &add_wasm, vec![], ExtensionLimits::default());
     sign_plugin_manifest(&mut rogue, &rogue_sk)?;
     assert!(matches!(
         host.verify_and_load_manifest_and_wasm(&rogue, &add_wasm),
@@ -150,7 +150,7 @@ fn rejects_unsigned_untrusted_tampered_and_undeclared_imports()
     // Undeclared host capability (`put-blob` imported without `BlobWrite`).
     let imp_wasm = asm_fixture::import_blob_write_module();
     let mut missing_cap = build_manifest(
-        "needs-write",
+        "acme/needs-write",
         &imp_wasm,
         vec![WitCapability::BlobRead],
         ExtensionLimits::default(),
@@ -160,12 +160,12 @@ fn rejects_unsigned_untrusted_tampered_and_undeclared_imports()
         host.verify_and_load_manifest_and_wasm(&missing_cap, &imp_wasm),
         Err(WasmError::UndeclaredCapability(_))
     ));
-    assert!(!host.is_loaded("needs-write"));
+    assert!(!host.is_loaded("acme/needs-write"));
 
     // Oversized table rejected before instantiation.
     let tbl_wasm = asm_fixture::oversized_table_module(2_048);
     let mut tbl_manifest = build_manifest(
-        "big-table",
+        "acme/big-table",
         &tbl_wasm,
         vec![],
         ExtensionLimits {
@@ -516,7 +516,7 @@ fn wasm_host_rejects_mismatched_invoke_pin_bad_export_and_caps_args()
     let sk = SigningKey::from_bytes(&[0x55u8; 32]);
     let pk = sk.verifying_key().to_bytes();
     let wasm = asm_fixture::add_module();
-    let mut manifest = build_manifest("pin-check", &wasm, vec![], ExtensionLimits::default());
+    let mut manifest = build_manifest("acme/pin-check", &wasm, vec![], ExtensionLimits::default());
     sign_plugin_manifest(&mut manifest, &sk)?;
 
     let host = SandboxedWasmHost::new(vec![pk]);
@@ -527,7 +527,7 @@ fn wasm_host_rejects_mismatched_invoke_pin_bad_export_and_caps_args()
     forged_pin.subject = "repo:evil/spoof".to_owned();
     assert!(matches!(
         host.invoke(&ExtensionCall {
-            extension_id: "pin-check".to_owned(),
+            extension_id: "acme/pin-check".to_owned(),
             cas_digest: manifest.wasm_sha256,
             export_name: "add".to_owned(),
             payload: serde_json::to_vec(&vec![1i32, 2i32])?,
@@ -541,7 +541,7 @@ fn wasm_host_rejects_mismatched_invoke_pin_bad_export_and_caps_args()
     for bad_export in ["", "add\n"] {
         assert!(matches!(
             host.invoke(&ExtensionCall {
-                extension_id: "pin-check".to_owned(),
+                extension_id: "acme/pin-check".to_owned(),
                 cas_digest: manifest.wasm_sha256,
                 export_name: bad_export.to_owned(),
                 payload: Vec::new(),
@@ -583,25 +583,26 @@ fn hardening_blocks_unbounded_limits_zero_sigstore_pin_and_untrusted_register()
     assert!(bad_table.validate().is_err());
 
     // All-zero SigstorePin digest and whitespace pin fields fail closed.
-    let mut zero_manifest = build_manifest("zero-pin", &wasm, vec![], ExtensionLimits::default());
+    let mut zero_manifest =
+        build_manifest("acme/zero-pin", &wasm, vec![], ExtensionLimits::default());
     zero_manifest.sigstore_pin.expected_sha256 = [0u8; 32];
     sign_plugin_manifest(&mut zero_manifest, &trusted_sk)?;
     assert!(host.register_manifest(zero_manifest).is_err());
 
-    let mut ws_manifest = build_manifest("ws-pin", &wasm, vec![], ExtensionLimits::default());
+    let mut ws_manifest = build_manifest("acme/ws-pin", &wasm, vec![], ExtensionLimits::default());
     ws_manifest.sigstore_pin.subject = "repo:bad subject".to_owned();
     sign_plugin_manifest(&mut ws_manifest, &trusted_sk)?;
     assert!(host.register_manifest(ws_manifest).is_err());
 
     // Untrusted and unsigned manifests cannot consume pending_manifests slots.
-    let mut untrusted = build_manifest("untrusted", &wasm, vec![], ExtensionLimits::default());
+    let mut untrusted = build_manifest("acme/untrusted", &wasm, vec![], ExtensionLimits::default());
     sign_plugin_manifest(&mut untrusted, &untrusted_sk)?;
     assert!(matches!(
         host.register_manifest(untrusted),
         Err(WasmError::SignatureVerificationFailed(_))
     ));
 
-    let unsigned = build_manifest("unsigned", &wasm, vec![], ExtensionLimits::default());
+    let unsigned = build_manifest("acme/unsigned", &wasm, vec![], ExtensionLimits::default());
     assert!(matches!(
         host.register_manifest(unsigned),
         Err(WasmError::SignatureVerificationFailed(_))
@@ -697,7 +698,7 @@ fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
     let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
 
     let mut plugin_manifest = PluginManifest {
-        plugin_id: "cli-hub-add".to_owned(),
+        plugin_id: "acme/cli-hub-add".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: wasm_digest,
@@ -716,7 +717,7 @@ fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-add".to_owned(),
+        id: "acme/cli-hub-add".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -817,7 +818,7 @@ fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
     );
     let parsed: Value = serde_json::from_slice(&ok_out.stdout)?;
     assert_eq!(parsed["verified"], true);
-    assert_eq!(parsed["plugin_id"], "cli-hub-add");
+    assert_eq!(parsed["plugin_id"], "acme/cli-hub-add");
     assert_eq!(parsed["world"], world);
     assert_eq!(parsed["sha256"], wasm_hex);
     assert_eq!(parsed["aot_enabled"], cfg!(feature = "aot-wasmtime"));
@@ -857,7 +858,7 @@ fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
     let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
 
     let mut plugin_manifest = PluginManifest {
-        plugin_id: "cli-hub-invoke".to_owned(),
+        plugin_id: "acme/cli-hub-invoke".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: wasm_digest,
@@ -876,7 +877,7 @@ fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-invoke".to_owned(),
+        id: "acme/cli-hub-invoke".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -998,7 +999,7 @@ fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
     );
     let parsed: Value = serde_json::from_slice(&ok_out.stdout)?;
     assert_eq!(parsed["ok"], true);
-    assert_eq!(parsed["plugin_id"], "cli-hub-invoke");
+    assert_eq!(parsed["plugin_id"], "acme/cli-hub-invoke");
     assert_eq!(parsed["world"], world);
     assert_eq!(parsed["export"], "add");
     assert_eq!(parsed["sha256"], wasm_hex);
@@ -1128,7 +1129,7 @@ fn srx_wasm_cli_invoke_hub_plugin_seeds_cas_emits_scrubbed_event_and_rejects_bad
     ];
 
     let mut plugin_manifest = PluginManifest {
-        plugin_id: "cli-hub-v2-io".to_owned(),
+        plugin_id: "acme/cli-hub-v2-io".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: wasm_digest,
@@ -1151,7 +1152,7 @@ fn srx_wasm_cli_invoke_hub_plugin_seeds_cas_emits_scrubbed_event_and_rejects_bad
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-v2-io".to_owned(),
+        id: "acme/cli-hub-v2-io".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -1450,7 +1451,7 @@ fn srx_wasm_cli_invoke_hub_plugin_roundtrips_outliner_proposals_and_enforces_ced
     ];
 
     let mut plugin_manifest = PluginManifest {
-        plugin_id: "cli-hub-outliner".to_owned(),
+        plugin_id: "acme/cli-hub-outliner".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: wasm_digest,
@@ -1472,7 +1473,7 @@ fn srx_wasm_cli_invoke_hub_plugin_roundtrips_outliner_proposals_and_enforces_ced
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-outliner".to_owned(),
+        id: "acme/cli-hub-outliner".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -1678,7 +1679,7 @@ fn srx_wasm_cli_invoke_hub_plugin_roundtrips_ui_slot_patches_and_enforces_cedar_
     ];
 
     let mut plugin_manifest = PluginManifest {
-        plugin_id: "cli-hub-uislot".to_owned(),
+        plugin_id: "acme/cli-hub-uislot".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: wasm_digest,
@@ -1697,7 +1698,7 @@ fn srx_wasm_cli_invoke_hub_plugin_roundtrips_ui_slot_patches_and_enforces_cedar_
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-uislot".to_owned(),
+        id: "acme/cli-hub-uislot".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -2035,7 +2036,7 @@ fn srx_wasm_cli_invoke_hub_plugin_tool_host_fails_closed_and_blocks_cross_world_
 
     // 1. Cross-world capability/import wall rejects cas-store & tool-host on hook-observer@2.0.0.
     write_bundle(
-        "cli-hub-cross-world",
+        "acme/cli-hub-cross-world",
         "sharbh:core/hook-observer@2.0.0",
         &bad_hub_path,
         &bad_plugin_path,
@@ -2050,7 +2051,7 @@ fn srx_wasm_cli_invoke_hub_plugin_tool_host_fails_closed_and_blocks_cross_world_
     // 2. Valid sharbh:core/tool-provider@2.0.0 verifies cleanly.
     let world = "sharbh:core/tool-provider@2.0.0";
     write_bundle(
-        "cli-hub-toolhost",
+        "acme/cli-hub-toolhost",
         world,
         &hub_path,
         &plugin_path,
@@ -2216,7 +2217,7 @@ fn srx_wasm_cli_invoke_hub_plugin_outliner_read_and_query_enforces_cedar_and_rej
     ];
 
     let mut plugin_manifest = PluginManifest {
-        plugin_id: "cli-hub-outliner-rq".to_owned(),
+        plugin_id: "acme/cli-hub-outliner-rq".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: wasm_digest,
@@ -2238,7 +2239,7 @@ fn srx_wasm_cli_invoke_hub_plugin_outliner_read_and_query_enforces_cedar_and_rej
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-outliner-rq".to_owned(),
+        id: "acme/cli-hub-outliner-rq".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -2461,7 +2462,7 @@ fn srx_wasm_cli_verify_and_invoke_hub_plugin_enforces_offline_sigstore_bundle()
     let make_plugin_manifest =
         |subject: &str| -> Result<PluginManifest, Box<dyn std::error::Error>> {
             let mut pm = PluginManifest {
-                plugin_id: "cli-hub-sigstore".to_owned(),
+                plugin_id: "acme/cli-hub-sigstore".to_owned(),
                 version: "2.0.0".to_owned(),
                 wit_world: world.to_owned(),
                 wasm_sha256: wasm_digest,
@@ -2482,7 +2483,7 @@ fn srx_wasm_cli_verify_and_invoke_hub_plugin_enforces_offline_sigstore_bundle()
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-sigstore".to_owned(),
+        id: "acme/cli-hub-sigstore".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -2906,7 +2907,7 @@ fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and
     ];
 
     let mut plugin_manifest = PluginManifest {
-        plugin_id: "cli-hub-codemode".to_owned(),
+        plugin_id: "acme/cli-hub-codemode".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: wasm_digest,
@@ -2928,7 +2929,7 @@ fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-codemode".to_owned(),
+        id: "acme/cli-hub-codemode".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -3105,7 +3106,7 @@ fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and
     let bad_hub_path = dir.join("bad-hub.json");
     let bad_plugin_path = dir.join("bad-plugin.json");
     let mut bad_pm = PluginManifest {
-        plugin_id: "cli-hub-bad-codemode".to_owned(),
+        plugin_id: "acme/cli-hub-bad-codemode".to_owned(),
         version: "2.0.0".to_owned(),
         wit_world: world.to_owned(),
         wasm_sha256: bad_digest,
@@ -3126,7 +3127,7 @@ fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and
     sign_plugin_manifest(&mut bad_pm, &sk)?;
     let bad_hub = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-bad-codemode".to_owned(),
+        id: "acme/cli-hub-bad-codemode".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -3175,5 +3176,68 @@ fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and
     assert!(!bad_out.status.success());
 
     let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn invoke_with_dispatcher_drops_registry_lock_before_host_callback()
+-> Result<(), Box<dyn std::error::Error>> {
+    struct ReentrantRevokeDispatcher {
+        host: Arc<SandboxedWasmHost>,
+        target_id: String,
+        revoked: bool,
+        callback_count: usize,
+    }
+
+    impl srx_wasm::WasmHostDispatcher for ReentrantRevokeDispatcher {
+        fn call_import(
+            &mut self,
+            _import: &srx_wasm::WasmImport,
+            _args: &[i32],
+            _memory: &mut [u8],
+        ) -> Result<Option<i32>, WasmError> {
+            self.callback_count += 1;
+            // Re-entering `SandboxedWasmHost` from inside `call_import` must not deadlock.
+            self.revoked = self.host.revoke_plugin(&self.target_id)?;
+            Ok(None)
+        }
+    }
+
+    let sk = SigningKey::from_bytes(&[0x71u8; 32]);
+    let pk = sk.verifying_key().to_bytes();
+    let wasm = asm_fixture::import_blob_write_module();
+    let mut manifest = build_manifest(
+        "acme/reentrant",
+        &wasm,
+        vec![WitCapability::BlobWrite],
+        ExtensionLimits::default(),
+    );
+    sign_plugin_manifest(&mut manifest, &sk)?;
+
+    let host = Arc::new(SandboxedWasmHost::new(vec![pk]));
+    host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
+    assert!(host.is_loaded("acme/reentrant"));
+
+    let mut dispatcher = ReentrantRevokeDispatcher {
+        host: Arc::clone(&host),
+        target_id: "acme/reentrant".to_owned(),
+        revoked: false,
+        callback_count: 0,
+    };
+    let _out = host.invoke_with_dispatcher(
+        &ExtensionCall {
+            extension_id: "acme/reentrant".to_owned(),
+            cas_digest: manifest.wasm_sha256,
+            export_name: "run".to_owned(),
+            payload: Vec::new(),
+            limits: ExtensionLimits::default(),
+            pin: manifest.sigstore_pin,
+        },
+        &mut dispatcher,
+    )?;
+
+    assert_eq!(dispatcher.callback_count, 1);
+    assert!(dispatcher.revoked);
+    assert!(!host.is_loaded("acme/reentrant"));
     Ok(())
 }

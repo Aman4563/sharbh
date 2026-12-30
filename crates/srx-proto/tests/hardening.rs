@@ -703,3 +703,46 @@ fn pty_cursor_v1_and_session_read_v2_roundtrip_and_compat() {
         v1_resp
     );
 }
+
+#[test]
+fn canonical_plugin_id_enforces_namespace_bounds_and_reserved_names() {
+    assert_eq!(validate_canonical_plugin_id("acme/plugin-1", false), Ok(()));
+    assert_eq!(validate_canonical_plugin_id("a/b", false), Ok(()));
+    assert!(validate_canonical_plugin_id("srx/core", false).is_err());
+    assert_eq!(validate_canonical_plugin_id("srx/core", true), Ok(()));
+
+    let seg64 = "a".repeat(MAX_PLUGIN_ID_SEGMENT_BYTES);
+    let seg63 = "b".repeat(MAX_PLUGIN_ID_SEGMENT_BYTES - 1);
+    assert_eq!(
+        validate_canonical_plugin_id(&format!("{seg64}/{seg63}"), false),
+        Ok(())
+    );
+    assert!(validate_canonical_plugin_id(&format!("{seg64}/{seg64}"), false).is_err());
+    assert!(validate_canonical_plugin_id(&format!("{seg64}x/b"), false).is_err());
+
+    for bad in [
+        "",
+        "no-slash",
+        "a/b/c",
+        "-ns/name",
+        "ns/-name",
+        "_ns/name",
+        "ns/_name",
+        "NS/name",
+        "ns/name.ext",
+        "ns:name/x",
+        "ns\\name",
+        "ns/na me",
+        "ns/na\u{202E}me",
+        "ns/na\u{200B}me",
+        "con/lint",
+        "acme/nul",
+        "acme/com1",
+        "lpt9/app",
+    ] {
+        assert!(
+            validate_canonical_plugin_id(bad, true).is_err(),
+            "expected invalid plugin id '{bad}'"
+        );
+    }
+}

@@ -16,7 +16,7 @@ use srx_wit::{
 fn base_manifest(wasm: &[u8]) -> PluginManifest {
     let sha: [u8; 32] = Sha256::digest(wasm).into();
     PluginManifest {
-        plugin_id: "hardened-plugin".to_owned(),
+        plugin_id: "acme/hardened-plugin".to_owned(),
         version: "1.0.0".to_owned(),
         wit_world: "sharbh:core/plugin@1.0.0".to_owned(),
         wasm_sha256: sha,
@@ -252,10 +252,22 @@ fn sigstore_pin_and_manifest_enforce_https_traversal_world_and_nonzero_key()
         Err(WitError::InvalidManifest(_))
     ));
 
-    // Path traversal in plugin_id rejected.
+    // Canonical <ns>/<name> and built-in srx/* plugin_ids accepted.
+    for ok_id in ["acme/plugin", "srx/builtin"] {
+        let mut m = base_manifest(wasm);
+        m.plugin_id = ok_id.to_owned();
+        sign_plugin_manifest(&mut m, &sk)?;
+        verify_plugin_manifest(&m, wasm, &[pk])?;
+    }
+
+    // Path traversal, non-canonical, and reserved plugin_ids rejected.
     for bad_id in [
         "../evil",
-        "a/b",
+        "single-seg",
+        "a/b/c",
+        "con/demo",
+        "acme/nul",
+        "-acme/demo",
         "a\\b",
         "id\u{2066}",
         "id\u{3164}",
@@ -343,7 +355,7 @@ fn manifest_rejects_weak_key_zero_sig_invisible_urls_and_codemode_depth()
         ));
     }
 
-    for bad_id in ["demo:stream", "demo.", "."] {
+    for bad_id in ["demo:stream", "acme/demo.", "."] {
         let mut m = base_manifest(wasm);
         m.plugin_id = bad_id.to_owned();
         sign_plugin_manifest(&mut m, &sk)?;

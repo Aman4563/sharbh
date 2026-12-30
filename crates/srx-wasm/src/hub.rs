@@ -626,7 +626,7 @@ mod tests {
                 .map_err(|e| WasmError::PolicyDenied(e.to_string()))?,
         );
         let attrs = PluginEntityAttrs {
-            plugin_id: "hub-plug".to_owned(),
+            plugin_id: "acme/hub-plug".to_owned(),
             cas_digest: "aa".repeat(32),
             signed: true,
             revoked: false,
@@ -698,7 +698,7 @@ mod tests {
                 .map_err(|e| WasmError::PolicyDenied(e.to_string()))?,
         );
         let attrs = PluginEntityAttrs {
-            plugin_id: "hub-outliner".to_owned(),
+            plugin_id: "acme/hub-outliner".to_owned(),
             cas_digest: "ab".repeat(32),
             signed: true,
             revoked: false,
@@ -738,10 +738,11 @@ mod tests {
         let world = "sharbh:core/tool-provider@2.0.0";
         let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
         let allow_caps: BTreeSet<String> = proof_caps.iter().cloned().collect();
-        let hub_manifest = sample_hub_manifest("hub-add", &wasm, world, proof_caps, FORBID_OVERLAY);
+        let hub_manifest =
+            sample_hub_manifest("acme/hub-add", &wasm, world, proof_caps, FORBID_OVERLAY);
         let plugin_manifest = sign_manifest(
             &sk,
-            "hub-add",
+            "acme/hub-add",
             world,
             &wasm,
             vec![WitCapability::BlobRead],
@@ -799,7 +800,7 @@ mod tests {
         high_limits.fuel_budget += 1;
         let over_limit_pm = sign_manifest(
             &sk,
-            "hub-add",
+            "acme/hub-add",
             world,
             &wasm,
             vec![WitCapability::BlobRead],
@@ -827,7 +828,7 @@ mod tests {
 
         let over_cap_pm = sign_manifest(
             &sk,
-            "hub-add",
+            "acme/hub-add",
             world,
             &wasm,
             vec![WitCapability::EventEmit],
@@ -894,9 +895,9 @@ mod tests {
             sigstore: None,
         };
         let act = activate_hub_wasi_plugin(&host, &ok_req)?;
-        assert_eq!(act.plugin_id, "hub-add");
+        assert_eq!(act.plugin_id, "acme/hub-add");
         assert_eq!(act.world, WasiPluginWorldKind::ToolProvider);
-        assert!(host.is_loaded("hub-add"));
+        assert!(host.is_loaded("acme/hub-add"));
         Ok(())
     }
 
@@ -1011,10 +1012,10 @@ mod tests {
         let tool_iface = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
             .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
         let hub_manifest =
-            sample_hub_manifest("hub-tool", &wasm, world, proof_caps, FORBID_OVERLAY);
+            sample_hub_manifest("acme/hub-tool", &wasm, world, proof_caps, FORBID_OVERLAY);
         let plugin_manifest = sign_manifest(
             &sk,
-            "hub-tool",
+            "acme/hub-tool",
             world,
             &wasm,
             vec![
@@ -1116,7 +1117,7 @@ mod tests {
             revoked_manifest_sha256s: vec![sha256_hex_lower(&wasm)],
         };
         assert_eq!(host.apply_tuf_revocations(&rev)?, vec![act.plugin_id]);
-        assert!(!host.is_loaded("hub-tool"));
+        assert!(!host.is_loaded("acme/hub-tool"));
         Ok(())
     }
 
@@ -1131,10 +1132,10 @@ mod tests {
         let world = "sharbh:core/tool-provider@2.0.0";
         let caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
         let allow: BTreeSet<String> = caps.iter().cloned().collect();
-        let hub = sample_hub_manifest("hub-key-rev", &wasm, world, caps, FORBID_OVERLAY);
+        let hub = sample_hub_manifest("acme/hub-key-rev", &wasm, world, caps, FORBID_OVERLAY);
         let pm = sign_manifest(
             &sk,
-            "hub-key-rev",
+            "acme/hub-key-rev",
             world,
             &wasm,
             vec![WitCapability::BlobRead],
@@ -1303,10 +1304,10 @@ mod tests {
         let world = "sharbh:core/tool-provider@2.0.0";
         let caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
         let allow: BTreeSet<String> = caps.iter().cloned().collect();
-        let hub = sample_hub_manifest("hub-pin-hard", &wasm, world, caps, FORBID_OVERLAY);
+        let hub = sample_hub_manifest("acme/hub-pin-hard", &wasm, world, caps, FORBID_OVERLAY);
         let pm = sign_manifest(
             &sk,
-            "hub-pin-hard",
+            "acme/hub-pin-hard",
             world,
             &wasm,
             vec![WitCapability::BlobRead],

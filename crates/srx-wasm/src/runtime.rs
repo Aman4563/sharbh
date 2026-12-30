@@ -2,7 +2,7 @@
 //! capability imports, and fuel/memory limits (`specs/sandbox.md` §2.5, `FF-116`).
 
 use crate::error::WasmError;
-use crate::module::{NullHostDispatcher, ParsedWasmModule};
+use crate::module::{NullHostDispatcher, ParsedWasmModule, WasmHostDispatcher};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_proto::OwnedIpcHandle;
@@ -1113,57 +1113,9 @@ fn ct_eq_slice(a: &[u8], b: &[u8]) -> bool {
     core::hint::black_box(diff) == 0
 }
 
-fn is_windows_reserved_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or(name);
-    matches!(
-        stem.to_ascii_uppercase().as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
-}
-
 fn validate_plugin_id(id: &str) -> Result<(), WasmError> {
-    if id.is_empty()
-        || id.len() > 64
-        || id.trim() != id
-        || id == "."
-        || id.starts_with('-')
-        || id.starts_with('.')
-        || id.ends_with('.')
-        || id.contains(':')
-        || id.contains('/')
-        || id.contains('\\')
-        || id.contains("..")
-        || is_windows_reserved_name(id)
-        || id
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
-    {
-        return Err(WasmError::InvalidModule(format!(
-            "invalid plugin id '{id}'"
-        )));
-    }
-    Ok(())
+    srx_proto::validate_canonical_plugin_id(id, true)
+        .map_err(|msg| WasmError::InvalidModule(format!("invalid plugin id '{id}': {msg}")))
 }
 
 /// Invocation envelope for a verified plugin (`specs/sandbox.md` §2.5).
@@ -1192,7 +1144,7 @@ pub trait ExtensionRuntime: Send + Sync {
 struct LoadedPlugin {
     manifest: PluginManifest,
     caps: WitCapabilitySet,
-    module: ParsedWasmModule,
+    module: Arc<ParsedWasmModule>,
     wasm_bytes: Arc<[u8]>,
 }
 
@@ -1467,7 +1419,7 @@ impl SandboxedWasmHost {
             LoadedPlugin {
                 manifest: manifest.clone(),
                 caps,
-                module,
+                module: Arc::new(module),
                 wasm_bytes: Arc::from(wasm_bytes),
             },
         );
@@ -1528,6 +1480,70 @@ impl SandboxedWasmHost {
         res
     }
 
+    /// Invokes a loaded plugin through the pure-Rust interpreter with a custom
+    /// [`WasmHostDispatcher`], releasing all registry locks before guest execution.
+    pub fn invoke_with_dispatcher(
+        &self,
+        call: &ExtensionCall,
+        dispatcher: &mut dyn WasmHostDispatcher,
+    ) -> Result<Vec<u8>, WasmError> {
+        validate_plugin_id(&call.extension_id)?;
+        call.limits
+            .validate()
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        call.pin
+            .validate()
+            .map_err(|e| WasmError::SignatureVerificationFailed(e.to_string()))?;
+        if call.export_name.is_empty()
+            || call.export_name.len() > 128
+            || call.export_name.trim() != call.export_name
+            || call
+                .export_name
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
+        {
+            return Err(WasmError::InvalidModule(
+                "export_name must be 1..=128 non-control, non-invisible bytes".to_owned(),
+            ));
+        }
+        if call.payload.len() > MAX_PUT_BLOB_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if ct_eq_32(&call.cas_digest, &[0u8; 32])
+            || !ct_eq_32(&call.cas_digest, &call.pin.expected_sha256)
+        {
+            return Err(WasmError::CasDigestMismatch);
+        }
+        let (effective_limits, module, args) = {
+            let loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            let plugin = loaded
+                .get(&call.extension_id)
+                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
+            if !ct_eq_32(&plugin.manifest.wasm_sha256, &call.cas_digest) {
+                return Err(WasmError::CasDigestMismatch);
+            }
+            if call.pin != plugin.manifest.sigstore_pin {
+                return Err(WasmError::SignatureVerificationFailed(
+                    "sigstore pin mismatch on invoke".to_owned(),
+                ));
+            }
+            let effective_limits = plugin.manifest.limits.clamp(&call.limits);
+            let args = decode_i32_args(&call.payload)?;
+            (effective_limits, Arc::clone(&plugin.module), args)
+        };
+        let exec =
+            module.execute_export(&call.export_name, &args, &effective_limits, dispatcher)?;
+        serde_json::to_vec(&serde_json::json!({
+            "values": exec.values,
+            "fuel_used": exec.fuel_used,
+            "memory_pages": exec.memory_pages,
+        }))
+        .map_err(|e| WasmError::GuestTrap(format!("encode exec output failed: {e}")))
+    }
+
     /// Invokes a loaded `sharbh:core@2.0.0` plugin against a unified [`V2InvocationContext`]
     /// (lock-free during guest execution).
     pub fn invoke_v2_ctx(
@@ -1562,7 +1578,7 @@ impl SandboxedWasmHost {
         {
             return Err(WasmError::CasDigestMismatch);
         }
-        let (effective_limits, wasm_bytes, caps, has_imports, args) = {
+        let (effective_limits, wasm_bytes, caps, module, has_imports, args) = {
             let loaded = self
                 .loaded
                 .lock()
@@ -1585,6 +1601,7 @@ impl SandboxedWasmHost {
                 effective_limits,
                 Arc::clone(&plugin.wasm_bytes),
                 plugin.caps.clone(),
+                Arc::clone(&plugin.module),
                 has_imports,
                 args,
             )
@@ -1604,20 +1621,8 @@ impl SandboxedWasmHost {
                 "v2 host imports require aot-wasmtime backend".to_owned(),
             ));
         } else {
-            let loaded = self
-                .loaded
-                .lock()
-                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
-            let plugin = loaded
-                .get(&call.extension_id)
-                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
             let mut dispatcher = NullHostDispatcher;
-            plugin.module.execute_export(
-                &call.export_name,
-                &args,
-                &effective_limits,
-                &mut dispatcher,
-            )?
+            module.execute_export(&call.export_name, &args, &effective_limits, &mut dispatcher)?
         };
         #[cfg(not(feature = "aot-wasmtime"))]
         let exec = {
@@ -1627,20 +1632,8 @@ impl SandboxedWasmHost {
                     "v2 host imports require aot-wasmtime feature".to_owned(),
                 ));
             }
-            let loaded = self
-                .loaded
-                .lock()
-                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
-            let plugin = loaded
-                .get(&call.extension_id)
-                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
             let mut dispatcher = NullHostDispatcher;
-            plugin.module.execute_export(
-                &call.export_name,
-                &args,
-                &effective_limits,
-                &mut dispatcher,
-            )?
+            module.execute_export(&call.export_name, &args, &effective_limits, &mut dispatcher)?
         };
         serde_json::to_vec(&serde_json::json!({
             "values": exec.values,
@@ -1772,7 +1765,7 @@ impl ExtensionRuntime for SandboxedWasmHost {
         {
             return Err(WasmError::CasDigestMismatch);
         }
-        let (effective_limits, wasm_bytes, has_imports, args) = {
+        let (effective_limits, wasm_bytes, module, has_imports, args) = {
             let loaded = self
                 .loaded
                 .lock()
@@ -1794,6 +1787,7 @@ impl ExtensionRuntime for SandboxedWasmHost {
             (
                 effective_limits,
                 Arc::clone(&plugin.wasm_bytes),
+                Arc::clone(&plugin.module),
                 has_imports,
                 args,
             )
@@ -1802,38 +1796,14 @@ impl ExtensionRuntime for SandboxedWasmHost {
         let exec = if !has_imports && let Some(ref host) = self.aot_host {
             host.execute_i32_export(&wasm_bytes, &call.export_name, &args, &effective_limits)?
         } else {
-            let loaded = self
-                .loaded
-                .lock()
-                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
-            let plugin = loaded
-                .get(&call.extension_id)
-                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
             let mut dispatcher = NullHostDispatcher;
-            plugin.module.execute_export(
-                &call.export_name,
-                &args,
-                &effective_limits,
-                &mut dispatcher,
-            )?
+            module.execute_export(&call.export_name, &args, &effective_limits, &mut dispatcher)?
         };
         #[cfg(not(feature = "aot-wasmtime"))]
         let exec = {
             let _ = (wasm_bytes, has_imports);
-            let loaded = self
-                .loaded
-                .lock()
-                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
-            let plugin = loaded
-                .get(&call.extension_id)
-                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
             let mut dispatcher = NullHostDispatcher;
-            plugin.module.execute_export(
-                &call.export_name,
-                &args,
-                &effective_limits,
-                &mut dispatcher,
-            )?
+            module.execute_export(&call.export_name, &args, &effective_limits, &mut dispatcher)?
         };
         serde_json::to_vec(&serde_json::json!({
             "values": exec.values,
@@ -1913,7 +1883,7 @@ mod tests {
             ));
         }
 
-        let mut bad_world = sample_manifest("ok-plug", &sk);
+        let mut bad_world = sample_manifest("acme/ok-plug", &sk);
         bad_world.wit_world = "not-a-valid-world".to_owned();
         sign_plugin_manifest(&mut bad_world, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
         assert!(matches!(
@@ -1921,7 +1891,7 @@ mod tests {
             Err(WasmError::InvalidModule(_))
         ));
 
-        let mut bad_ver = sample_manifest("ok-plug", &sk);
+        let mut bad_ver = sample_manifest("acme/ok-plug", &sk);
         bad_ver.version = "-1.0.0".to_owned();
         sign_plugin_manifest(&mut bad_ver, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
         assert!(matches!(
@@ -2013,7 +1983,7 @@ mod tests {
         #[cfg(feature = "aot-wasmtime")]
         let host = host.with_cwasm_cache_dir(cache_dir.clone());
 
-        let mut bad_v2 = sample_manifest("bad-v2", &sk);
+        let mut bad_v2 = sample_manifest("acme/bad-v2", &sk);
         bad_v2.wit_world = "sharbh:core/unknown@2.0.0".to_owned();
         sign_plugin_manifest(&mut bad_v2, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
         assert!(matches!(
@@ -2021,14 +1991,14 @@ mod tests {
             Err(WasmError::InvalidModule(_))
         ));
 
-        let mut m = sample_manifest("v2-add", &sk);
+        let mut m = sample_manifest("acme/v2-add", &sk);
         m.wit_world = "sharbh:core/tool-provider@2.0.0".to_owned();
         sign_plugin_manifest(&mut m, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
         let id = host.verify_and_load_manifest_and_wasm(&m, &wasm)?;
-        assert_eq!(id, "v2-add");
-        assert!(host.is_loaded("v2-add"));
+        assert_eq!(id, "acme/v2-add");
+        assert!(host.is_loaded("acme/v2-add"));
         let out = host.invoke(&ExtensionCall {
-            extension_id: "v2-add".to_owned(),
+            extension_id: "acme/v2-add".to_owned(),
             cas_digest: digest,
             export_name: "add".to_owned(),
             payload: b"[19,23]".to_vec(),
@@ -2039,9 +2009,9 @@ mod tests {
             serde_json::from_slice(&out).map_err(|e| WasmError::InvalidModule(e.to_string()))?;
         assert_eq!(val["values"], serde_json::json!([42]));
 
-        assert!(host.revoke_plugin("v2-add")?);
-        assert!(!host.is_loaded("v2-add"));
-        assert!(!host.revoke_plugin("v2-add")?);
+        assert!(host.revoke_plugin("acme/v2-add")?);
+        assert!(!host.is_loaded("acme/v2-add"));
+        assert!(!host.revoke_plugin("acme/v2-add")?);
 
         #[cfg(feature = "aot-wasmtime")]
         {
@@ -2066,7 +2036,7 @@ mod tests {
         let digest: [u8; 32] = Sha256::digest(&wasm).into();
 
         let mut manifest = PluginManifest {
-            plugin_id: "v2-cas-copy".to_owned(),
+            plugin_id: "acme/v2-cas-copy".to_owned(),
             version: "2.0.0".to_owned(),
             wit_world: "sharbh:core/tool-provider@2.0.0".to_owned(),
             wasm_sha256: digest,
@@ -2094,7 +2064,7 @@ mod tests {
         let gate = Arc::new(FailClosedPolicyGate);
         let out = host.invoke_v2(
             &ExtensionCall {
-                extension_id: "v2-cas-copy".to_owned(),
+                extension_id: "acme/v2-cas-copy".to_owned(),
                 cas_digest: digest,
                 export_name: "copy".to_owned(),
                 payload: serde_json::to_vec(&vec![src.handle_id as i32])
@@ -2112,8 +2082,8 @@ mod tests {
             .ok_or_else(|| WasmError::InvalidModule("missing returned handle id".to_owned()))?;
         assert_eq!(table.len(), 2);
         assert_eq!(table.read_chunk(new_id, 0, 128)?, b"signed-v2-cas-bytes");
-        assert!(host.revoke_plugin("v2-cas-copy")?);
-        assert!(!host.is_loaded("v2-cas-copy"));
+        assert!(host.revoke_plugin("acme/v2-cas-copy")?);
+        assert!(!host.is_loaded("acme/v2-cas-copy"));
         Ok(())
     }
 
@@ -2399,7 +2369,7 @@ mod tests {
         let wasm = crate::asm_fixture::import_blob_write_module();
         let digest: [u8; 32] = Sha256::digest(&wasm).into();
         let mut manifest = PluginManifest {
-            plugin_id: "cross-world".to_owned(),
+            plugin_id: "acme/cross-world".to_owned(),
             version: "2.0.0".to_owned(),
             wit_world: "sharbh:core/hook-observer@2.0.0".to_owned(),
             wasm_sha256: digest,
@@ -2434,7 +2404,7 @@ mod tests {
         let tool_iface = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
             .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
         let mut manifest = PluginManifest {
-            plugin_id: "v2-tool-prov".to_owned(),
+            plugin_id: "acme/v2-tool-prov".to_owned(),
             version: "2.0.0".to_owned(),
             wit_world: "sharbh:core/tool-provider@2.0.0".to_owned(),
             wasm_sha256: digest,
@@ -2472,7 +2442,7 @@ mod tests {
         let handle = ctx.cas_table.create_handle(blob)?;
         let out = host.invoke_v2_ctx(
             &ExtensionCall {
-                extension_id: "v2-tool-prov".to_owned(),
+                extension_id: "acme/v2-tool-prov".to_owned(),
                 cas_digest: digest,
                 export_name: "call_tool".to_owned(),
                 payload: serde_json::to_vec(&vec![
@@ -2507,10 +2477,10 @@ mod tests {
         let pk = sk.verifying_key().to_bytes();
         let wasm = crate::asm_fixture::add_module();
         let digest_hex = srx_policy::sha256_hex_lower(&wasm);
-        let manifest = sample_manifest("tuf-rev-target", &sk);
+        let manifest = sample_manifest("acme/tuf-rev-target", &sk);
         let host = SandboxedWasmHost::new(vec![pk]);
         let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
-        assert!(host.is_loaded("tuf-rev-target"));
+        assert!(host.is_loaded("acme/tuf-rev-target"));
 
         let unrelated = srx_proto::TufRevocationMetadata {
             epoch: 1,
@@ -2519,7 +2489,7 @@ mod tests {
             revoked_manifest_sha256s: vec!["ab".repeat(32)],
         };
         assert!(host.apply_tuf_revocations(&unrelated)?.is_empty());
-        assert!(host.is_loaded("tuf-rev-target"));
+        assert!(host.is_loaded("acme/tuf-rev-target"));
 
         let matching = srx_proto::TufRevocationMetadata {
             epoch: 2,
@@ -2529,9 +2499,9 @@ mod tests {
         };
         assert_eq!(
             host.apply_tuf_revocations(&matching)?,
-            vec!["tuf-rev-target".to_owned()]
+            vec!["acme/tuf-rev-target".to_owned()]
         );
-        assert!(!host.is_loaded("tuf-rev-target"));
+        assert!(!host.is_loaded("acme/tuf-rev-target"));
         Ok(())
     }
 
@@ -2543,7 +2513,7 @@ mod tests {
         let pk_hex = hex_encode_32(&pk);
         let pk_sha256 = srx_policy::sha256_hex_lower(&pk);
         let wasm = crate::asm_fixture::add_module();
-        let manifest = sample_manifest("tuf-key-rev-target", &sk);
+        let manifest = sample_manifest("acme/tuf-key-rev-target", &sk);
         let subject = manifest.sigstore_pin.subject.clone();
 
         for (epoch, revoked_id) in [
@@ -2567,9 +2537,9 @@ mod tests {
             };
             assert_eq!(
                 host.apply_tuf_revocations(&rev)?,
-                vec!["tuf-key-rev-target".to_owned()]
+                vec!["acme/tuf-key-rev-target".to_owned()]
             );
-            assert!(!host.is_loaded("tuf-key-rev-target"));
+            assert!(!host.is_loaded("acme/tuf-key-rev-target"));
         }
 
         let manifest_digest_hex = srx_wit::manifest_signing_digest(&manifest)
@@ -2588,9 +2558,9 @@ mod tests {
         };
         assert_eq!(
             host.apply_tuf_revocations(&rev_md)?,
-            vec!["tuf-key-rev-target".to_owned()]
+            vec!["acme/tuf-key-rev-target".to_owned()]
         );
-        assert!(!host.is_loaded("tuf-key-rev-target"));
+        assert!(!host.is_loaded("acme/tuf-key-rev-target"));
 
         let host = SandboxedWasmHost::new(vec![pk]);
         let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
@@ -2602,9 +2572,9 @@ mod tests {
         };
         assert_eq!(
             host.apply_tuf_revocations(&rev_repo)?,
-            vec!["tuf-key-rev-target".to_owned()]
+            vec!["acme/tuf-key-rev-target".to_owned()]
         );
-        assert!(!host.is_loaded("tuf-key-rev-target"));
+        assert!(!host.is_loaded("acme/tuf-key-rev-target"));
         Ok(())
     }
 }

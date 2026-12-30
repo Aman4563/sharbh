@@ -1192,6 +1192,30 @@ fn verify_archive(repo_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns strict ISO C11 warning-as-error compiler flags for compiling `c_abi_harness.c`.
+#[cfg(any(unix, test))]
+fn c_abi_harness_compiler_flags(compiler: &str) -> &'static [&'static str] {
+    let base = Path::new(compiler)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(compiler);
+    if base.eq_ignore_ascii_case("cl") || base.eq_ignore_ascii_case("cl.exe") {
+        &["/nologo", "/O2", "/std:c11", "/W4", "/WX"]
+    } else {
+        &[
+            "-O2",
+            "-std=c11",
+            "-pedantic-errors",
+            "-Wall",
+            "-Wextra",
+            "-Wconversion",
+            "-Wshadow",
+            "-Werror",
+            "-ffp-contract=off",
+        ]
+    }
+}
+
 #[cfg(unix)]
 fn verify_linked_c_harness(repo_root: &Path, archive_path: &Path) -> Result<(), String> {
     use std::fs;
@@ -1221,14 +1245,8 @@ fn verify_linked_c_harness(repo_root: &Path, archive_path: &Path) -> Result<(), 
         let harness_c = repo_root.join("tools/srx-pqc-sys/tests/c_abi_harness.c");
         let mut link_cmd = Command::new(cc);
         link_cmd
-            .args([
-                "-O2",
-                "-std=c11",
-                "-pedantic-errors",
-                "-Werror",
-                "-ffp-contract=off",
-                "-I",
-            ])
+            .args(c_abi_harness_compiler_flags(cc))
+            .arg("-I")
             .arg(&abi_dir)
             .arg(&harness_c)
             .arg(archive_path)
@@ -2423,5 +2441,36 @@ Contents of section .rodata:
         assert!(tamper_mldsa65_sig_b64(r#"{"other":true}"#).is_err());
         assert!(tamper_mldsa65_sig_b64(r#"{"mldsa65_sig_b64":""}"#).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn c_abi_harness_compiler_flags_enforce_strict_warnings_for_posix_and_msvc() {
+        for cc in ["clang", "gcc", "cc", "/usr/bin/clang"] {
+            let flags = c_abi_harness_compiler_flags(cc);
+            for required in [
+                "-std=c11",
+                "-pedantic-errors",
+                "-Wall",
+                "-Wextra",
+                "-Wconversion",
+                "-Wshadow",
+                "-Werror",
+                "-ffp-contract=off",
+            ] {
+                assert!(
+                    flags.contains(&required),
+                    "missing flag '{required}' for compiler '{cc}'"
+                );
+            }
+        }
+        for cl in ["cl", "cl.exe", "CL.EXE"] {
+            let flags = c_abi_harness_compiler_flags(cl);
+            for required in ["/std:c11", "/W4", "/WX"] {
+                assert!(
+                    flags.contains(&required),
+                    "missing MSVC flag '{required}' for compiler '{cl}'"
+                );
+            }
+        }
     }
 }

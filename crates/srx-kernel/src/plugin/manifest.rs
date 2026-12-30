@@ -464,35 +464,7 @@ fn sha256_prefixed(bytes: &[u8]) -> String {
 
 /// Validates a namespaced `<ns>/<name>` plugin ID (`srx/*` reserved unless `allow_builtin`).
 pub fn validate_plugin_id(id: &str, allow_builtin: bool) -> Result<(), KernelError> {
-    if id.is_empty() || id.len() > 128 || has_unsafe_str(id) {
-        return Err(deny(
-            "plugin id is empty, oversized, or contains unsafe characters",
-        ));
-    }
-    let Some((ns, name)) = id.split_once('/') else {
-        return Err(deny("plugin id must use <namespace>/<name> format"));
-    };
-    if ns.is_empty() || name.is_empty() || name.contains('/') {
-        return Err(deny("plugin id must contain exactly one '/' separator"));
-    }
-    let valid_part = |part: &str| {
-        let Some(&first) = part.as_bytes().first() else {
-            return false;
-        };
-        (first.is_ascii_lowercase() || first.is_ascii_digit())
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-    };
-    if !valid_part(ns) || !valid_part(name) {
-        return Err(deny(
-            "plugin id segments must use lowercase ASCII [a-z0-9_-]",
-        ));
-    }
-    if ns == "srx" && !allow_builtin {
-        return Err(deny("namespace 'srx/*' is reserved for built-in plugins"));
-    }
-    Ok(())
+    srx_proto::validate_canonical_plugin_id(id, allow_builtin).map_err(deny)
 }
 
 fn toml_to_json_no_floats_or_dates(val: &toml::Value, depth: usize) -> Result<Value, KernelError> {

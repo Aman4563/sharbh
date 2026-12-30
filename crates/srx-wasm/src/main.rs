@@ -128,7 +128,7 @@ fn run_self_test() -> Result<(), String> {
     if srx_wasm::ParsedWasmModule::parse(&bad_sec8).is_ok() {
         return Err("expected SRX-ASSURE-07 to reject wasm section 8".to_owned());
     }
-    let unsigned = make_manifest("unsigned-plugin", &add_wasm, vec![]);
+    let unsigned = make_manifest("acme/unsigned-plugin", &add_wasm, vec![]);
     let host = SandboxedWasmHost::new(Vec::new());
     if host
         .verify_and_load_manifest_and_wasm(&unsigned, &add_wasm)
@@ -288,7 +288,7 @@ return { tool: res.tool, len: res.tool.length };
     let v2_engine =
         Arc::new(srx_policy::CedarPolicyEngine::new([0x21u8; 32]).map_err(|e| e.to_string())?);
     let v2_attrs = srx_policy::PluginEntityAttrs {
-        plugin_id: "selftest-v2".to_owned(),
+        plugin_id: "srx/selftest-v2".to_owned(),
         cas_digest: "aa".repeat(32),
         signed: true,
         revoked: false,

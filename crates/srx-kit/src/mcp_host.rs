@@ -1008,25 +1008,8 @@ fn sanitize_approval_token(raw: &str) -> String {
 }
 
 fn validate_plugin_id(plugin_id: &str) -> Result<(), SurfaceError> {
-    let bytes = plugin_id.as_bytes();
-    if plugin_id.is_empty()
-        || plugin_id.len() > 128
-        || plugin_id != plugin_id.trim()
-        || plugin_id.contains("..")
-        || plugin_id.contains("//")
-        || plugin_id.contains('\\')
-        || plugin_id.chars().any(srx_proto::is_invisible_or_control)
-        || matches!(bytes.first(), Some(b'/' | b'.' | b'-'))
-        || matches!(bytes.last(), Some(b'/' | b'.' | b'-'))
-        || !bytes.iter().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(*b, b'.' | b'_' | b'/' | b'@' | b':' | b'-')
-        })
-    {
-        return Err(SurfaceError::Platform(
-            "UiSlotTree plugin_id is invalid".to_owned(),
-        ));
-    }
-    Ok(())
+    srx_proto::validate_canonical_plugin_id(plugin_id, true)
+        .map_err(|msg| SurfaceError::Platform(msg.to_owned()))
 }
 
 /// Computes the canonical six-surface approval UX plan enforcing `TvKiosk` and voice invariants.

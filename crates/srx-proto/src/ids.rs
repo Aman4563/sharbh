@@ -322,6 +322,85 @@ impl ChildExitStatus {
     }
 }
 
+/// Maximum UTF-8 byte length permitted for a canonical `<namespace>/<name>` plugin ID.
+pub const MAX_PLUGIN_ID_BYTES: usize = 128;
+
+/// Maximum UTF-8 byte length permitted for a single plugin ID segment.
+pub const MAX_PLUGIN_ID_SEGMENT_BYTES: usize = 64;
+
+fn is_windows_reserved_device_name(seg: &str) -> bool {
+    let stem = seg.split('.').next().unwrap_or(seg);
+    stem.eq_ignore_ascii_case("CON")
+        || stem.eq_ignore_ascii_case("PRN")
+        || stem.eq_ignore_ascii_case("AUX")
+        || stem.eq_ignore_ascii_case("NUL")
+        || stem.eq_ignore_ascii_case("COM1")
+        || stem.eq_ignore_ascii_case("COM2")
+        || stem.eq_ignore_ascii_case("COM3")
+        || stem.eq_ignore_ascii_case("COM4")
+        || stem.eq_ignore_ascii_case("COM5")
+        || stem.eq_ignore_ascii_case("COM6")
+        || stem.eq_ignore_ascii_case("COM7")
+        || stem.eq_ignore_ascii_case("COM8")
+        || stem.eq_ignore_ascii_case("COM9")
+        || stem.eq_ignore_ascii_case("LPT1")
+        || stem.eq_ignore_ascii_case("LPT2")
+        || stem.eq_ignore_ascii_case("LPT3")
+        || stem.eq_ignore_ascii_case("LPT4")
+        || stem.eq_ignore_ascii_case("LPT5")
+        || stem.eq_ignore_ascii_case("LPT6")
+        || stem.eq_ignore_ascii_case("LPT7")
+        || stem.eq_ignore_ascii_case("LPT8")
+        || stem.eq_ignore_ascii_case("LPT9")
+}
+
+/// Returns `true` when `seg` is a valid canonical plugin ID segment.
+///
+/// Segments must be `1..=64` bytes, start with lowercase ASCII alphanumeric `[a-z0-9]`,
+/// contain only `[a-z0-9_-]`, and avoid Windows reserved device names.
+pub fn is_valid_plugin_id_segment(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    !bytes.is_empty()
+        && bytes.len() <= MAX_PLUGIN_ID_SEGMENT_BYTES
+        && (first.is_ascii_lowercase() || first.is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+        && !is_windows_reserved_device_name(seg)
+}
+
+/// Validates a canonical `<namespace>/<name>` plugin identifier across all Sharbh crates.
+///
+/// Built-in `srx/*` identifiers are rejected unless `allow_builtin` is `true`.
+pub fn validate_canonical_plugin_id(id: &str, allow_builtin: bool) -> Result<(), &'static str> {
+    if id.is_empty()
+        || id.len() > MAX_PLUGIN_ID_BYTES
+        || id
+            .chars()
+            .any(|c| c.is_whitespace() || crate::unicode::is_invisible_or_control(c))
+    {
+        return Err("plugin id is empty, oversized, or contains unsafe characters");
+    }
+    let Some((ns, name)) = id.split_once('/') else {
+        return Err("plugin id must use <namespace>/<name> format");
+    };
+    if name.contains('/') {
+        return Err("plugin id must contain exactly one '/' separator");
+    }
+    if !is_valid_plugin_id_segment(ns) || !is_valid_plugin_id_segment(name) {
+        return Err(
+            "plugin id segments must start with [a-z0-9], use lowercase [a-z0-9_-], and avoid reserved names",
+        );
+    }
+    if ns == "srx" && !allow_builtin {
+        return Err("namespace 'srx/*' is reserved for built-in plugins");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,5 +492,54 @@ mod tests {
             .is_err()
         );
         assert!(TraceContext::parse_traceparent("00-short").is_err());
+    }
+
+    #[test]
+    fn canonical_plugin_id_validates_namespace_bounds_and_reserved_names() {
+        assert_eq!(validate_canonical_plugin_id("acme/lint", false), Ok(()));
+        assert_eq!(validate_canonical_plugin_id("0team/mod_1-2", false), Ok(()));
+        assert!(validate_canonical_plugin_id("srx/builtin", false).is_err());
+        assert_eq!(validate_canonical_plugin_id("srx/builtin", true), Ok(()));
+
+        let max_seg = "a".repeat(MAX_PLUGIN_ID_SEGMENT_BYTES);
+        let ok_128 = alloc::format!("{max_seg}/{}", "b".repeat(MAX_PLUGIN_ID_SEGMENT_BYTES - 1));
+        assert_eq!(ok_128.len(), MAX_PLUGIN_ID_BYTES);
+        assert_eq!(validate_canonical_plugin_id(&ok_128, false), Ok(()));
+
+        let too_long_seg = alloc::format!("{}a/b", max_seg);
+        assert!(validate_canonical_plugin_id(&too_long_seg, false).is_err());
+        let too_long_total = alloc::format!("{max_seg}/{max_seg}");
+        assert_eq!(too_long_total.len(), MAX_PLUGIN_ID_BYTES + 1);
+        assert!(validate_canonical_plugin_id(&too_long_total, false).is_err());
+
+        for bad in [
+            "",
+            "single",
+            "a/b/c",
+            "/name",
+            "ns/",
+            "-acme/lint",
+            "acme/-lint",
+            "_acme/lint",
+            "acme/_lint",
+            "Acme/lint",
+            "acme/Lint",
+            "acme.lint",
+            "acme/lint.wasm",
+            "acme/lint:1",
+            "acme\\lint",
+            "acme/li nt",
+            "acme/li\u{202E}nt",
+            "acme/li\u{200B}nt",
+            "con/lint",
+            "acme/nul",
+            "acme/com1",
+            "lpt9/app",
+        ] {
+            assert!(
+                validate_canonical_plugin_id(bad, true).is_err(),
+                "expected rejection for '{bad}'"
+            );
+        }
     }
 }

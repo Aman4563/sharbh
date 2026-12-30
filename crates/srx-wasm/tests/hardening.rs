@@ -377,7 +377,7 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
     ));
 
     // 1-byte signature and all-zero 64-byte signature rejected.
-    let mut short_sig = build_manifest("short-sig", &wasm);
+    let mut short_sig = build_manifest("acme/short-sig", &wasm);
     short_sig.signer_public_key = pk;
     short_sig.signature = vec![1u8];
     assert!(matches!(
@@ -385,7 +385,7 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
         Err(WasmError::SignatureVerificationFailed(_))
     ));
 
-    let mut zero_sig = build_manifest("zero-sig", &wasm);
+    let mut zero_sig = build_manifest("acme/zero-sig", &wasm);
     zero_sig.signer_public_key = pk;
     zero_sig.signature = vec![0u8; 64];
     assert!(matches!(
@@ -394,7 +394,7 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
     ));
 
     // All-zero signer_public_key rejected.
-    let mut zero_key = build_manifest("zero-key", &wasm);
+    let mut zero_key = build_manifest("acme/zero-key", &wasm);
     zero_key.signer_public_key = [0u8; 32];
     zero_key.signature = vec![1u8; 64];
     assert!(matches!(
@@ -403,14 +403,14 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
     ));
 
     // Valid load, then hostile invoke checks.
-    let mut ok_manifest = build_manifest("ok-plugin", &wasm);
+    let mut ok_manifest = build_manifest("acme/ok-plugin", &wasm);
     sign_plugin_manifest(&mut ok_manifest, &sk)?;
     host.verify_and_load_manifest_and_wasm(&ok_manifest, &wasm)?;
 
     // Bidi export_name rejected.
     assert!(matches!(
         host.invoke(&ExtensionCall {
-            extension_id: "ok-plugin".to_owned(),
+            extension_id: "acme/ok-plugin".to_owned(),
             cas_digest: ok_manifest.wasm_sha256,
             export_name: "add\u{202E}".to_owned(),
             payload: Vec::new(),
@@ -425,7 +425,7 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
     zero_pin.expected_sha256 = [0u8; 32];
     assert!(
         host.invoke(&ExtensionCall {
-            extension_id: "ok-plugin".to_owned(),
+            extension_id: "acme/ok-plugin".to_owned(),
             cas_digest: [0u8; 32],
             export_name: "add".to_owned(),
             payload: Vec::new(),
@@ -438,7 +438,7 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
     // Malformed non-JSON/non-4-byte payload rejected.
     assert!(matches!(
         host.invoke(&ExtensionCall {
-            extension_id: "ok-plugin".to_owned(),
+            extension_id: "acme/ok-plugin".to_owned(),
             cas_digest: ok_manifest.wasm_sha256,
             export_name: "add".to_owned(),
             payload: b"abc".to_vec(),
@@ -452,7 +452,7 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
     let too_many_json = serde_json::to_vec(&vec![1i32; MAX_I32_ARGS + 1])?;
     assert!(matches!(
         host.invoke(&ExtensionCall {
-            extension_id: "ok-plugin".to_owned(),
+            extension_id: "acme/ok-plugin".to_owned(),
             cas_digest: ok_manifest.wasm_sha256,
             export_name: "add".to_owned(),
             payload: too_many_json,
@@ -465,7 +465,7 @@ fn runtime_host_rejects_bad_signatures_ids_exports_and_payloads()
     let too_many_raw = vec![0u8; (MAX_I32_ARGS + 1) * 4];
     assert!(matches!(
         host.invoke(&ExtensionCall {
-            extension_id: "ok-plugin".to_owned(),
+            extension_id: "acme/ok-plugin".to_owned(),
             cas_digest: ok_manifest.wasm_sha256,
             export_name: "add".to_owned(),
             payload: too_many_raw,
@@ -555,12 +555,12 @@ fn deep_wasm_section_smuggling_billion_laughs_and_cli_hardening()
             Err(WasmError::InvalidModule(_))
         ));
     }
-    let mut ok = build_manifest("clean-plugin", &wasm);
+    let mut ok = build_manifest("acme/clean-plugin", &wasm);
     sign_plugin_manifest(&mut ok, &sk)?;
     host.verify_and_load_manifest_and_wasm(&ok, &wasm)?;
     assert!(matches!(
         host.invoke(&ExtensionCall {
-            extension_id: "clean-plugin".to_owned(),
+            extension_id: "acme/clean-plugin".to_owned(),
             cas_digest: ok.wasm_sha256,
             export_name: "a\u{200B}dd".to_owned(),
             payload: Vec::new(),
