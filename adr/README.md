@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 40 (37 Accepted, 3 Proposed) | **Version:** `0.0.1`
+* **Records:** 41 (38 Accepted, 3 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -53,6 +53,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0038](./0038-frontier.md) | Verified Execution, Hybrid Context Engine, and Local Zero-Gradient Rules | **Proposed** | `v0.2.0` Track A RFC for `B1 + B4 + Lean B2`, `CapFlags` `1 << 41..=44`, `FRONTIER_RANGE` (`0x0DB0..=0x0DBF`), `KERNEL_V14_DDL` (`replay_turns_v2`, `shadow_outbox`), `srx-proto` DTOs, `srxd/src/rpc_lanes.rs` lanes, `PtcVmCheckpoint` v2, and `Tier 1` `tests/*.rs` contracts. |
 | [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files for Sharbh development, Core 7 `srx-flow` agent projection, and `hook-guard --runtime grok`. |
 | [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence (`21 + 8 + 5 + 10 = 44`) over lazy `L2`–`L4` workers, zero-dependency `StateSyncAdapter` seam in `L4` `srx-cluster`, opt-in post-`v0.1.0` Windows `nvx` with accurate `probe_capabilities()`, `LocalCrdtStore` reconciliation, negotiated `Mandrh` `0x0D90..=0x0D98` RPC, pure-Rust plus linear-memory MVP `.wasm` evals, `KERNEL_V15_DDL` `ReviewUnit`, `6` SDLC providers, and `features/ledger.yaml` receipts. |
+| [ADR-0041](./0041-schema.md) | Kernel Schema Ladder | **Accepted** | `PRAGMA user_version` history of `srx-kernel.db` (`crates/srx-store`) |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -67,8 +68,8 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 
 | ADR | Gate | Status | Chosen Stack | License | Unlocked Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| [ADR-0001](./0001-ui.md) | GPU UI Framework | **Accepted** | `gpui` (`0.3.x`, patched) behind semantic `srx-kit` seam | `Apache-2.0` | Desktop client and `AccessKit` |
-| [ADR-0002](./0002-crdt.md) | CRDT Engine | **Accepted** | `loro 1.20.0` (Eg-walker) | `MIT` | `ChangeId` provenance and `srx-collab` |
+| [ADR-0001](./0001-ui.md) | GPU UI Framework | **Accepted** | `gpui` (`=0.3.0`, patched Apple platform crate) behind semantic `srx-kit` seam | `Apache-2.0` | Desktop client and `AccessKit` |
+| [ADR-0002](./0002-crdt.md) | CRDT Engine | **Accepted** | `LocalCrdtStore` per ADR-0040 (first choice `loro 1.20.0`) | `MIT` | `ChangeId` provenance and `srx-collab` |
 | [ADR-0003](./0003-search.md) | Local Search Backend | **Accepted** | Bundled SQLite FTS5 (`srx-index.db`, `srx-index-sys`) | `MIT` / Public Domain | `srx-index` (`ort = "=2.0.0-rc.15"`) |
 | [ADR-0004](./0004-buffer.md) | Text Buffer Line | **Accepted** | `ropey 1.6.x` with typed offsets | `MIT` | `srx-editor` |
 | [ADR-0005](./0005-vt.md) | VT Parser Backend | **Accepted** | `alacritty_terminal 0.26.x` + `srx-pty-sys` | `Apache-2.0` / `MIT` | `srx-pty` `VtBackendFactory` |
@@ -107,6 +108,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0038](./0038-frontier.md) | Verified Execution, Hybrid Context Engine, and Local Zero-Gradient Rules | **Proposed** | `B1+B4+Lean B2`, `CapFlags 1 << 41..=44`, `FRONTIER_RANGE` (`0x0DB0..=0x0DBF`), `KERNEL_V14_DDL`, `PtcVmCheckpoint` v2, `kv_prefix_leases`, `ContextIR` | `Apache-2.0` | [design/frontier.md](../design/frontier.md) |
 | [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files, Core 7 `srx-flow` agent projection, `hook-guard --runtime grok` | `Apache-2.0` | [AGENTS.md](../AGENTS.md) |
 | [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence via lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `Apache-2.0` | [design/convergence.md](../design/convergence.md) |
+| [ADR-0041](./0041-schema.md) | Kernel Schema Ladder | **Accepted** | Forward-only `user_version` `1..16`, `85` tables, no squash | `Apache-2.0` | [kernel.md](../specs/kernel.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -152,6 +154,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0038](./0038-frontier.md) | `PtcVmCheckpoint` v2 rejects v1 checkpoints; marginal cache writes denied | `KERNEL_V14_DDL` `.pre-v14.bak`, `SpendReservationGuard` cap, `Degraded` LIFO gate | `srx-store`, `srx-kernel`, `srx-oracle`, `srx-verify`, `srx-wasm`, `srx-llm`, `srx-agent`, `srx-policy` | `v0.3.0` `B3` coordination and live apps RFC |
 | [ADR-0039](./0039-grok.md) | Seventh rendered runtime adds one projection surface to check in CI | Canonical `.agents/` sources, `srx-flow agents check`, `hook-guard --runtime grok` | `tools/srx-flow`, `.agents/hooks.yaml` | Grok CLI parity as upstream hook schemas evolve |
 | [ADR-0040](./0040-convergence.md) | `L2`–`L4` bugs now affect `v0.1.0` GA; Windows `nvx` deferred post-`v0.1.0` | Lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `srx-proto`, `srx-store`, `srx-sandbox`, `srxd`, `srx-bots`, `srx-cluster`, `srx-collab`, `srx-dream`, `srx-wasm` | `v0.1.0` converged `44`-crate workspace and `features/ledger.yaml` receipts |
+| [ADR-0041](./0041-schema.md) | A new database carries later-release tables; `16` migration steps stay in the code | Forward-only ladder with one backup and one transaction for each step | `srx-store` | A squash before the first release tag needs a new ADR |
 
 ## Dependency Map to Normative Specs
 
@@ -197,6 +200,7 @@ flowchart LR
     ADR38["ADR-0038: Verified Exec & Context (Proposed)"] --> S38["KERNEL_V14 + Outbox + ContextIR + 0x0DB0..0x0DBF"]
     ADR39["ADR-0039: Grok Build Runtime"] --> S39["Core 7 srx-flow + hook-guard --runtime grok"]
     ADR40["ADR-0040: Vyuha v0.1.0 Convergence"] --> S40["44 Crates + Lazy Workers + KERNEL_V15 + StateSyncAdapter"]
+    ADR41["ADR-0041: Kernel Schema Ladder"] --> S41["srx-store user_version 1..16"]
 ```
 
 ## Cross-References

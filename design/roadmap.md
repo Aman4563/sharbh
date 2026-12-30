@@ -5,7 +5,8 @@
 * **Version:** `0.0.1`
 * **Status:** Approved (`ADR-0034` amended by [ADR-0040](../adr/0040-convergence.md))
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **Cross-References:** [architecture.md](./architecture.md) | [sharbh.md](./sharbh.md) | [rings.md](./rings.md) | [convergence.md](./convergence.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0040](../adr/0040-convergence.md) | [INDEX.md](../dossiers/README.md) | [features/freeze.md](../features/freeze.md) | [features/plan.md](../features/plan.md) | [specs/README.md](../specs/README.md) | [adr/README.md](../adr/README.md) | [AGENTS.md](../AGENTS.md)
+* **Cross-References:** [architecture.md](./architecture.md) | [sharbh.md](./sharbh.md) | [rings.md](./rings.md) | [convergence.md](./convergence.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0040](../adr/0040-convergence.md) | [INDEX.md](../dossiers/README.md) | [features/freeze.md](../features/freeze.md) | [features/plan.md](../features/plan.md) | [specs/README.md](../specs/README.md) | [adr/README.md](../adr/README.md) | [AGENTS.md](../AGENTS.md) | [ADR-0041](../adr/0041-schema.md)
+* **Excluded, not in `Cargo.lock`:** `loro`, `rmcp`.
 
 > **Amendment Notice (`2026-12-29`):** [ADR-0040](../adr/0040-convergence.md) promotes all `44` crates (`21 + 8 + 5 + 10 = 44`) into `v0.1.0` through lazy `L2`–`L4` workers (`srxd <50 MiB` idle RSS). The four architectural layer groups in Section 3 (`L0+L1 = 21`, `L2 = 8`, `L3 = 5`, `L4 = 10`) stay intact.
 
@@ -17,7 +18,7 @@
 * **Lean `v0.1.0` cut:** [ADR-0034](../adr/0034-rings.md) and [rings.md](./rings.md) set `v0.1.0` to the `21`-crate `L0+L1` core. That cut covers `CUJ 1`: first-run solo engineer, CLI, TUI, CoW worktrees, secret proxy, and deterministic checks.
 * **Deferred parity:** Desktop (`srx-ui`), mobile, web, TV, hidden holdouts (`srx-oracle`), MCP, index, and IDE parity wait until `v0.1.0` publishes signed receipts. Those crates stay in the `44`-crate workspace.
 * **Self-hosting gate:** Checkpoint `0C` ships a 3-OS TUI + `srx-agent` + `srx-vcs` loop from the `L0+L1` set. Sharbh builds later layers inside Sharbh after `v0.1.0` receipts publish.
-* **Accepted ADRs through [ADR-0035](../adr/0035-protocols.md):** Keep the `srxd`/`srx-pty` split, `gpui`, `loro`, SQLite FTS5, `ropey`, and `alacritty_terminal`. Keep pure-Rust `srx-llm` and clean-room `srx-mcp`. Ship `srx-mcp` in `v0.2.0`. Ship `srx-wasm`, `srx-wit`, and `srx-ptc` `Code Mode` in `v0.4.0`.
+* **Accepted ADRs through [ADR-0035](../adr/0035-protocols.md):** Keep the `srxd`/`srx-pty` split, `gpui`, SQLite FTS5, `ropey`, and `alacritty_terminal`. [ADR-0040](../adr/0040-convergence.md) replaces `loro` with `LocalCrdtStore`. Keep pure-Rust `srx-llm` and clean-room `srx-mcp`. Ship `srx-mcp` in `v0.2.0`. Ship `srx-wasm`, `srx-wit`, and `srx-ptc` `Code Mode` in `v0.4.0`.
 * **No premature runtime scaffolding:** `17` excluded packages (`tools/srx-brand`, `tools/srx-docgen`, `tools/srx-dossier`, `tools/srx-flow`, `tools/srx-font`, `tools/srx-pitch`, `tools/srx-research`, `tools/srx-site`, `tools/srx-track`, `tools/srx-xtask`, `tools/srx-pqc-sys`, `tools/srx-arcade`, `tools/srx-arcade-sys`, `tools/srx-flagship`, `tools/srx-flagship-sys`, `tools/srx-island`, `tools/srx-island-sys`) run outside the runtime Cargo workspace (`--manifest-path tools/<name>/Cargo.toml`). Runtime `v0.1.0` crates start at Checkpoint `0A`.
 * **Exact crate conservation:** All `44` workspace crates map across four minor releases (`21 + 8 + 5 + 10 = 44`). Layer `L2` ships in `v0.2.0`, layer `L3` ships in `v0.3.0`, and layer `L4` ships in `v0.4.0`.
 * **ADE capability plan:** Section 6 places each ADE capability on the earliest release that already owns the crate. `v0.1.0` takes only `L0+L1` slices. Later slices wait for the matching `L2`–`L4` crates.
@@ -136,6 +137,10 @@ Each count is cumulative from `0A` to the column. `srx-proxy` and `srx-jail` com
 
 * Ships `srx-mobile`, `srx-relay`, `srx-web`, `srx-remote`, and `srx-telemetry`.
 * Public `app.sharbh.dev` blind-relay access stays Access-Gated.
+* `cargo xtask package --target relay` builds `srx-relay` and writes the relay archive and `Containerfile.relay`.
+* `cargo xtask package --target mobile` builds `srx-mobile`. macOS with Xcode builds the Apple `XCFramework`. `cargo-ndk` builds Android `jniLibs`.
+* A mobile pass on one host does not prove the other platform. CI runs both targets with `--dry-run` only, which builds nothing.
+* These two commands replace the Checkpoint `0E` shell-script gate. [ADR-0040](../adr/0040-convergence.md) moves both crates into `v0.1.0`.
 
 ### `v0.4.0` (`L4` — +10 = 44 Crates)
 
@@ -174,18 +179,20 @@ Complete these items in the kickoff PR (`0.0.x` Pre-ADE Foundation):
 * Derive `serde_repr` on every unit `#[repr(u8)]` enum in `srx-proto`.
 * Use `srx_proto::OwnedIpcHandle` and `SocketOwnershipProbe` for cross-platform IPC.
 * Freeze `srx-audit.db` JCS golden vectors. Do not run `ALTER TABLE` on `srx-audit.db`.
+* Keep the `srx-kernel.db` ladder forward-only. The schema is at `user_version = 16` with `85` tables ([ADR-0041](../adr/0041-schema.md)).
 * Keep `gix` `default-features = false` inside `srx-vcs`.
 
 ### 5.2 License and `cargo-deny` Freeze
 
 * **`Q5` (`Unicode-3.0`) closed:** Add crate-scoped `[[licenses.exceptions]]` in `deny.toml` for transitive data-table crates and keep notice text in `NOTICE`. Never add `Unicode-3.0` to global `allow`.
-* **`ring` clarification:** Add `[[licenses.clarify]]` plus a scoped exception for `ring` (`ISC AND MIT AND OpenSSL`). Ban `openssl-sys`, `onig`, `mupdf`, `espeak-ng`, and `OFL-1.1` bundled fonts.
-* **`webpki-roots` floor:** Ban `webpki-roots < 0.26` (`MPL-2.0`). Set `default-features = false` on `tokio-tungstenite`. Keep zero `reqwest` and zero `rmcp` dependencies per [ADR-0035](../adr/0035-protocols.md).
+* **`ring` clarification:** Add `[[licenses.clarify]]` plus a scoped exception for `ring` (`ISC AND MIT AND OpenSSL`). Ban `openssl-sys`, `onig`, `mupdf`, `espeak-ng-sys`, `espeak-rs`, and `OFL-1.1` bundled fonts.
+* **`webpki-roots` floor:** Ban `webpki-roots < 0.26.11` (`MPL-2.0`).
+* **HTTP and MCP walls:** Declare no direct `reqwest` or `rmcp` dependency per [ADR-0035](../adr/0035-protocols.md). `deny.toml` allows `reqwest` only below `iroh`, `iroh-relay`, and `n0-dns-resolver`.
 * Keep `librqbit`, `biscuit-auth`, `difftastic`, and `aya-ebpf` on the deny list.
 
 ### 5.3 Open Question Triggers
 
-* Pin `gpui` only when `v0.2.0` desktop work starts ([adr/0001-ui.md](../adr/0001-ui.md)).
+* **`Q2` (`gpui` pin) closed:** `srx-ui` pins `gpui = "=0.3.0"`. [ADR-0001](../adr/0001-ui.md) records the checksums and the patch provenance.
 * Record `BestEffort` for macOS Seatbelt and Windows Job Objects.
 * Limit `srx-mobile` C ABI work to `v0.3.0`.
 
