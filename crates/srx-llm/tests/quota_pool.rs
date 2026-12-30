@@ -136,7 +136,10 @@ fn local_usage_token_quota_recovers_after_its_window() {
         thirty_days_ms,
         start,
     );
-    assert!(matches!(tracker.evaluate(key), QuotaDecision::Fallback { .. }));
+    assert!(matches!(
+        tracker.evaluate(key),
+        QuotaDecision::Fallback { .. }
+    ));
 
     // After the window ends, the stale local count clears and the key is allowed again.
     clock.store(
