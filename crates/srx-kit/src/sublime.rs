@@ -244,6 +244,20 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "delete_unbookmarked_lines" => Some("editor.delete_unbookmarked_lines"),
         "delete_to_bol" => Some("editor.delete_to_bol"),
         "delete_to_eol" => Some("editor.delete_to_eol"),
+        "json_pretty" => Some("editor.json_pretty"),
+        "json_minify" => Some("editor.json_minify"),
+        "json_sort_keys" => Some("editor.json_sort_keys"),
+        "unicode_escape" => Some("editor.unicode_escape"),
+        "unicode_unescape" => Some("editor.unicode_unescape"),
+        "strip_ansi" => Some("editor.strip_ansi"),
+        "trim_lines" => Some("editor.trim_lines"),
+        "number_lines" => Some("editor.number_lines"),
+        "strip_line_numbers" => Some("editor.strip_line_numbers"),
+        "toggle_trailing_comma" => Some("editor.toggle_trailing_comma"),
+        "toggle_trailing_semicolon" => Some("editor.toggle_trailing_semicolon"),
+        "align_on_equals" => Some("editor.align_on_equals"),
+        "align_on_colon" => Some("editor.align_on_colon"),
+        "copy_bookmarked_lines" => Some("editor.copy_bookmarked_lines"),
         _ => None,
     }
 }
@@ -461,6 +475,20 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.delete_unbookmarked_lines"
             | "editor.delete_to_bol"
             | "editor.delete_to_eol"
+            | "editor.json_pretty"
+            | "editor.json_minify"
+            | "editor.json_sort_keys"
+            | "editor.unicode_escape"
+            | "editor.unicode_unescape"
+            | "editor.strip_ansi"
+            | "editor.trim_lines"
+            | "editor.number_lines"
+            | "editor.strip_line_numbers"
+            | "editor.toggle_trailing_comma"
+            | "editor.toggle_trailing_semicolon"
+            | "editor.align_on_equals"
+            | "editor.align_on_colon"
+            | "editor.copy_bookmarked_lines"
     )
 }
 
@@ -2975,6 +3003,43 @@ command = "editor.add_next_match"
             import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.toggle_word");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
+    }
+
+    #[test]
+    fn wave5y_json_unicode_ansi_lines_suffix_align_and_bookmark_copy_mappings() {
+        let cases = [
+            ("json_pretty", "editor.json_pretty"),
+            ("json_minify", "editor.json_minify"),
+            ("json_sort_keys", "editor.json_sort_keys"),
+            ("unicode_escape", "editor.unicode_escape"),
+            ("unicode_unescape", "editor.unicode_unescape"),
+            ("strip_ansi", "editor.strip_ansi"),
+            ("trim_lines", "editor.trim_lines"),
+            ("number_lines", "editor.number_lines"),
+            ("strip_line_numbers", "editor.strip_line_numbers"),
+            ("toggle_trailing_comma", "editor.toggle_trailing_comma"),
+            (
+                "toggle_trailing_semicolon",
+                "editor.toggle_trailing_semicolon",
+            ),
+            ("align_on_equals", "editor.align_on_equals"),
+            ("align_on_colon", "editor.align_on_colon"),
+            ("copy_bookmarked_lines", "editor.copy_bookmarked_lines"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "json_pretty" },
+            { "keys": ["escape"], "command": "strip_ansi" },
+            { "keys": ["super+alt+j"], "command": "json_pretty" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.json_pretty");
         assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }

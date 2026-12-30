@@ -2707,7 +2707,9 @@ impl MultiCursorState {
 
     /// Applies a pure-Rust text codec across every selection (or word under caret when empty).
     ///
-    /// Invalid decode targets are skipped without error or mutation.
+    /// For full-document formatting codecs (`JsonPretty`, `JsonMinify`, `JsonSortKeys`,
+    /// `StripAnsi`), empty carets fall back to the entire buffer. Invalid decode targets are
+    /// skipped without error or mutation.
     pub fn build_text_codec_edits(
         &self,
         buf: &RopeBuffer,
@@ -2715,31 +2717,45 @@ impl MultiCursorState {
     ) -> Result<(Vec<TextEdit>, Self), BufferError> {
         let mut ranges: Vec<(u64, u64)> = Vec::with_capacity(self.selections.len());
         let total = buf.len_chars().0 as usize;
-        for sel in &self.selections {
-            let (sc, ec) = sel.ordered();
-            let (s, e) = if sc != ec {
-                let s = sc.0.min(total as u64);
-                let e = ec.0.min(total as u64);
-                if s == e {
-                    continue;
-                }
-                (s, e)
-            } else {
-                let idx = (sc.0 as usize).min(total);
-                let mut ws = idx;
-                while ws > 0 && is_word_char(buf.rope.char(ws - 1)) {
-                    ws -= 1;
-                }
-                let mut we = idx;
-                while we < total && is_word_char(buf.rope.char(we)) {
-                    we += 1;
-                }
-                if ws == we {
-                    continue;
-                }
-                (ws as u64, we as u64)
-            };
-            ranges.push((s, e));
+        let full_buf_fallback = self.selections.iter().all(CursorSelection::is_empty)
+            && matches!(
+                op,
+                TextCodecOp::JsonPretty
+                    | TextCodecOp::JsonMinify
+                    | TextCodecOp::JsonSortKeys
+                    | TextCodecOp::StripAnsi
+            );
+        if full_buf_fallback {
+            if total > 0 {
+                ranges.push((0, total as u64));
+            }
+        } else {
+            for sel in &self.selections {
+                let (sc, ec) = sel.ordered();
+                let (s, e) = if sc != ec {
+                    let s = sc.0.min(total as u64);
+                    let e = ec.0.min(total as u64);
+                    if s == e {
+                        continue;
+                    }
+                    (s, e)
+                } else {
+                    let idx = (sc.0 as usize).min(total);
+                    let mut ws = idx;
+                    while ws > 0 && is_word_char(buf.rope.char(ws - 1)) {
+                        ws -= 1;
+                    }
+                    let mut we = idx;
+                    while we < total && is_word_char(buf.rope.char(we)) {
+                        we += 1;
+                    }
+                    if ws == we {
+                        continue;
+                    }
+                    (ws as u64, we as u64)
+                };
+                ranges.push((s, e));
+            }
         }
         ranges.sort_unstable();
         let mut deduped: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
@@ -3134,6 +3150,135 @@ impl MultiCursorState {
             selections: after_sels,
         };
         after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Toggles a trailing `suffix` character (for example `,` or `;`) on every non-blank
+    /// touched line, preserving trailing horizontal whitespace.
+    pub fn build_toggle_line_suffix_edits(
+        &self,
+        buf: &RopeBuffer,
+        suffix: char,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let lines = self.touched_lines(buf)?;
+        let mut edits = Vec::new();
+        let mut shifts = Vec::new();
+        for ln in lines {
+            let line_idx = ln as usize;
+            let line_start_ch = buf.rope.line_to_char(line_idx);
+            let mut trimmed_len = line_content_chars_at(buf, line_idx);
+            while trimmed_len > 0 {
+                let ch = buf.rope.char(line_start_ch + trimmed_len - 1);
+                if ch == ' ' || ch == '\t' {
+                    trimmed_len -= 1;
+                } else {
+                    break;
+                }
+            }
+            if trimmed_len == 0 {
+                continue;
+            }
+            let last_ch_idx = line_start_ch + trimmed_len - 1;
+            if buf.rope.char(last_ch_idx) == suffix {
+                let sb = buf.char_to_byte(CharOffset(last_ch_idx as u64))?;
+                let eb = buf.char_to_byte(CharOffset((last_ch_idx + 1) as u64))?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: String::new(),
+                });
+                shifts.push((last_ch_idx as u64, (last_ch_idx + 1) as u64, -1i128));
+            } else {
+                let ins_ch = (last_ch_idx + 1) as u64;
+                let ins_b = buf.char_to_byte(CharOffset(ins_ch))?;
+                edits.push(TextEdit {
+                    range: ins_b..ins_b,
+                    replacement: suffix.to_string(),
+                });
+                shifts.push((ins_ch, ins_ch, 1i128));
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Aligns the first standalone occurrence of `delim` (e.g. `=` skipping `==`/`!=`/`<=`/`>=`/`=>`,
+    /// or `:` skipping `::`) across touched lines, or the contiguous matching block around a single
+    /// empty caret (capped at `4_096` lines).
+    pub fn build_align_on_delimiter_edits(
+        &self,
+        buf: &RopeBuffer,
+        delim: char,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        const MAX_ALIGN_LINES: usize = 4_096;
+        let total_lines = buf.len_lines() as usize;
+        if total_lines == 0 {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let target_lines: Vec<u64> = if self.selections.len() == 1 && self.selections[0].is_empty()
+        {
+            let cur_ch = (self.selections[0].head.0 as usize).min(buf.len_chars().0 as usize);
+            let cur_ln = buf.rope.char_to_line(cur_ch);
+            let Some(cur_line_str) = buf.line_utf8(cur_ln as u64) else {
+                return Ok((Vec::new(), self.clone()));
+            };
+            if find_align_delim_char_col(&cur_line_str, delim).is_none() {
+                return Ok((Vec::new(), self.clone()));
+            }
+            let mut start_ln = cur_ln;
+            let mut end_ln = cur_ln;
+            while start_ln > 0 && end_ln - start_ln + 1 < MAX_ALIGN_LINES {
+                let prev = start_ln - 1;
+                let Some(s) = buf.line_utf8(prev as u64) else {
+                    break;
+                };
+                if s.trim().is_empty() || find_align_delim_char_col(&s, delim).is_none() {
+                    break;
+                }
+                start_ln = prev;
+            }
+            while end_ln + 1 < total_lines && end_ln - start_ln + 1 < MAX_ALIGN_LINES {
+                let next = end_ln + 1;
+                let Some(s) = buf.line_utf8(next as u64) else {
+                    break;
+                };
+                if s.trim().is_empty() || find_align_delim_char_col(&s, delim).is_none() {
+                    break;
+                }
+                end_ln = next;
+            }
+            (start_ln..=end_ln).map(|ln| ln as u64).collect()
+        } else {
+            self.touched_lines(buf)?
+        };
+        let mut matches: Vec<(u64, usize, usize)> = Vec::new();
+        for ln in target_lines {
+            let Some(line_str) = buf.line_utf8(ln) else {
+                continue;
+            };
+            if let Some(col) = find_align_delim_char_col(&line_str, delim) {
+                let line_start_ch = buf.rope.line_to_char(ln as usize);
+                matches.push((ln, line_start_ch, col));
+            }
+        }
+        if matches.len() < 2 {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let max_col = matches.iter().map(|&(_, _, c)| c).max().unwrap_or(0);
+        let mut edits = Vec::new();
+        let mut shifts = Vec::new();
+        for &(_, line_start_ch, col) in &matches {
+            if col < max_col {
+                let pad = max_col - col;
+                let ins_ch = (line_start_ch + col) as u64;
+                let ins_byte = buf.char_to_byte(CharOffset(ins_ch))?;
+                edits.push(TextEdit {
+                    range: ins_byte..ins_byte,
+                    replacement: " ".repeat(pad),
+                });
+                shifts.push((ins_ch, ins_ch, pad as i128));
+            }
+        }
+        let after = self.shift_selections(&shifts);
         Ok((edits, after))
     }
 
@@ -5580,6 +5725,9 @@ pub enum LinePermuteOp {
     SortLengthDesc,
     SortNumeric,
     UniqueAdjacent,
+    TrimLines,
+    NumberLines,
+    StripLineNumbers,
 }
 
 /// Pure-Rust text encoding/decoding operations supported by [`apply_text_codec`].
@@ -5597,6 +5745,12 @@ pub enum TextCodecOp {
     HexEncode,
     HexDecode,
     ReverseChars,
+    JsonPretty,
+    JsonMinify,
+    JsonSortKeys,
+    UnicodeEscape,
+    UnicodeUnescape,
+    StripAnsi,
 }
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -6214,7 +6368,259 @@ pub fn invert_bookmarks_in_buffer(
     bookmarks.list().len()
 }
 
-/// Applies a pure-Rust Base64, URL, HTML, JSON, ROT13, Hex, or character-reverse transformation.
+/// Extracts every line containing at least one bookmark, joined with `'\n'`.
+///
+/// Returns `(joined_text, unique_line_count)`.
+pub fn build_extract_bookmarked_lines_text(
+    buf: &RopeBuffer,
+    bookmarks: &crate::macros::BookmarkSet,
+) -> Result<(String, usize), BufferError> {
+    let anchors = bookmarks.list();
+    if anchors.is_empty() {
+        return Ok((String::new(), 0));
+    }
+    let max_bytes = buf.len_bytes().0;
+    let total_lines = buf.len_lines();
+    let mut lines = std::collections::BTreeSet::new();
+    for anchor in anchors {
+        let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
+        if let Ok(ln) = buf.byte_to_line(clamped)
+            && ln < total_lines
+        {
+            lines.insert(ln);
+        }
+    }
+    if lines.is_empty() {
+        return Ok((String::new(), 0));
+    }
+    let mut out = Vec::with_capacity(lines.len());
+    for ln in &lines {
+        if let Some(range) = buf.line_byte_range(*ln) {
+            let raw = buf.slice_utf8(range)?;
+            let stripped = raw.strip_suffix('\n').unwrap_or(&raw);
+            let stripped = stripped.strip_suffix('\r').unwrap_or(stripped);
+            out.push(stripped.to_owned());
+        }
+    }
+    Ok((out.join("\n"), out.len()))
+}
+
+fn find_align_delim_char_col(line: &str, delim: char) -> Option<usize> {
+    let chars: Vec<char> = line.chars().collect();
+    for (i, &ch) in chars.iter().enumerate() {
+        if ch != delim {
+            continue;
+        }
+        let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+        let next = chars.get(i + 1).copied();
+        let valid = match delim {
+            '=' => !matches!(prev, Some('=' | '!' | '<' | '>')) && !matches!(next, Some('=' | '>')),
+            ':' => prev != Some(':') && next != Some(':'),
+            _ => true,
+        };
+        if valid {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn sort_json_value_keys(val: serde_json::Value) -> serde_json::Value {
+    match val {
+        serde_json::Value::Object(map) => {
+            let mut sorted: std::collections::BTreeMap<String, serde_json::Value> =
+                std::collections::BTreeMap::new();
+            for (k, v) in map {
+                sorted.insert(k, sort_json_value_keys(v));
+            }
+            let mut out = serde_json::Map::with_capacity(sorted.len());
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(sort_json_value_keys).collect())
+        }
+        other => other,
+    }
+}
+
+fn format_json_codec(input: &str, op: TextCodecOp) -> Option<String> {
+    let val = crate::json_edit::JsoncDocument::parse(input)
+        .ok()?
+        .to_value()
+        .ok()?;
+    let mut out = match op {
+        TextCodecOp::JsonPretty => serde_json::to_string_pretty(&val).ok()?,
+        TextCodecOp::JsonMinify => serde_json::to_string(&val).ok()?,
+        TextCodecOp::JsonSortKeys => {
+            serde_json::to_string_pretty(&sort_json_value_keys(val)).ok()?
+        }
+        _ => return None,
+    };
+    if input.ends_with('\n') {
+        out.push('\n');
+    }
+    Some(out)
+}
+
+fn encode_unicode_escapes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+        } else if (ch as u32) <= 0xFFFF {
+            use std::fmt::Write;
+            let _ = write!(out, "\\u{:04X}", ch as u32);
+        } else {
+            use std::fmt::Write;
+            let mut buf = [0u16; 2];
+            let units = ch.encode_utf16(&mut buf);
+            for unit in units {
+                let _ = write!(out, "\\u{unit:04X}");
+            }
+        }
+    }
+    out
+}
+
+fn parse_u16_hex4(bytes: &[u8]) -> Option<u16> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    let mut val = 0u16;
+    for &b in &bytes[..4] {
+        val = (val << 4) | u16::from(hex_nibble(b)?);
+    }
+    Some(val)
+}
+
+fn decode_unicode_escapes(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'u' {
+            if i + 2 < bytes.len() && bytes[i + 2] == b'{' {
+                let start = i + 3;
+                let mut end = start;
+                while end < bytes.len() && end - start < 6 && bytes[end].is_ascii_hexdigit() {
+                    end += 1;
+                }
+                if end > start
+                    && end < bytes.len()
+                    && bytes[end] == b'}'
+                    && let Ok(code) = u32::from_str_radix(&input[start..end], 16)
+                    && let Some(ch) = char::from_u32(code)
+                {
+                    out.push(ch);
+                    i = end + 1;
+                    continue;
+                }
+            } else if i + 6 <= bytes.len()
+                && let Some(hi) = parse_u16_hex4(&bytes[i + 2..i + 6])
+            {
+                if (0xD800..=0xDBFF).contains(&hi)
+                    && i + 12 <= bytes.len()
+                    && bytes[i + 6] == b'\\'
+                    && bytes[i + 7] == b'u'
+                    && let Some(lo) = parse_u16_hex4(&bytes[i + 8..i + 12])
+                    && (0xDC00..=0xDFFF).contains(&lo)
+                {
+                    let scalar = 0x10000 + (u32::from(hi - 0xD800) << 10) + u32::from(lo - 0xDC00);
+                    if let Some(ch) = char::from_u32(scalar) {
+                        out.push(ch);
+                        i += 12;
+                        continue;
+                    }
+                } else if let Some(ch) = char::from_u32(u32::from(hi)) {
+                    out.push(ch);
+                    i += 6;
+                    continue;
+                }
+            }
+        }
+        if let Some(ch) = input[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn strip_ansi_escapes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for nc in chars.by_ref() {
+                        if ('@'..='~').contains(&nc) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    let mut prev_esc = false;
+                    for nc in chars.by_ref() {
+                        if nc == '\x07' || (prev_esc && nc == '\\') {
+                            break;
+                        }
+                        prev_esc = nc == '\x1b';
+                    }
+                }
+                Some(' '..='~') => {
+                    let _ = chars.next();
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if c == '\u{009B}' {
+            for nc in chars.by_ref() {
+                if ('@'..='~').contains(&nc) {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn strip_line_number_prefix(line: &str) -> &str {
+    let lead_len = line
+        .bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .count();
+    let rest = &line[lead_len..];
+    let d_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if d_len == 0 {
+        return line;
+    }
+    let after = &rest[d_len..];
+    if let Some(rem) = after.strip_prefix(['.', ':', ')']) {
+        let ws = rem
+            .bytes()
+            .take_while(|b| *b == b' ' || *b == b'\t')
+            .count();
+        &rem[ws..]
+    } else if let Some(rem) = after.strip_prefix('\t') {
+        rem
+    } else {
+        line
+    }
+}
+
+/// Applies a pure-Rust Base64, URL, HTML, JSON, Unicode, ANSI, ROT13, Hex, or character-reverse
+/// transformation.
 ///
 /// Returns `None` for invalid Base64, URL, JSON, or Hex decode inputs (or non-UTF-8 output).
 pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
@@ -6231,6 +6637,12 @@ pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
         TextCodecOp::HexEncode => Some(encode_hex_utf8(input)),
         TextCodecOp::HexDecode => decode_hex_utf8(input),
         TextCodecOp::ReverseChars => Some(input.chars().rev().collect()),
+        TextCodecOp::JsonPretty | TextCodecOp::JsonMinify | TextCodecOp::JsonSortKeys => {
+            format_json_codec(input, op)
+        }
+        TextCodecOp::UnicodeEscape => Some(encode_unicode_escapes(input)),
+        TextCodecOp::UnicodeUnescape => Some(decode_unicode_escapes(input)),
+        TextCodecOp::StripAnsi => Some(strip_ansi_escapes(input)),
     }
 }
 
@@ -6664,6 +7076,58 @@ pub fn permute_lines_edits(
     let raw = buf.slice_utf8(range.clone())?;
     let trailing_nl = raw.ends_with('\n');
     let body = raw.strip_suffix('\n').unwrap_or(&raw);
+    match op {
+        LinePermuteOp::TrimLines => {
+            let trimmed: Vec<String> = body
+                .split('\n')
+                .map(|line| {
+                    let has_cr = line.ends_with('\r');
+                    let core = line.strip_suffix('\r').unwrap_or(line);
+                    let t = core.trim_matches(|c| c == ' ' || c == '\t');
+                    if has_cr {
+                        format!("{t}\r")
+                    } else {
+                        t.to_owned()
+                    }
+                })
+                .collect();
+            let mut out = trimmed.join("\n");
+            if trailing_nl && !trimmed.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
+        LinePermuteOp::NumberLines => {
+            let numbered: Vec<String> = body
+                .split('\n')
+                .enumerate()
+                .map(|(idx, line)| format!("{}. {line}", idx + 1))
+                .collect();
+            let mut out = numbered.join("\n");
+            if trailing_nl && !numbered.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
+        LinePermuteOp::StripLineNumbers => {
+            let stripped: Vec<&str> = body.split('\n').map(strip_line_number_prefix).collect();
+            let mut out = stripped.join("\n");
+            if trailing_nl && !stripped.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
+        _ => {}
+    }
     let mut lines: Vec<&str> = body.split('\n').collect();
     match op {
         LinePermuteOp::Reverse => lines.reverse(),
@@ -6769,6 +7233,8 @@ pub fn permute_lines_edits(
         }
         LinePermuteOp::UniqueAdjacent => {
             lines.dedup();
+        }
+        LinePermuteOp::TrimLines | LinePermuteOp::NumberLines | LinePermuteOp::StripLineNumbers => {
         }
     }
     let mut out = lines.join("\n");
@@ -9071,5 +9537,150 @@ mod wave5h_tests {
             state.try_add_cursor(CursorSelection::caret(CharOffset(30)), 3),
             Err(BufferError::CursorLimitExceeded { limit: 3 })
         ));
+    }
+
+    #[test]
+    fn wave5y_json_unicode_ansi_line_ops_suffix_align_and_copy_bookmarks() -> Result<(), BufferError>
+    {
+        // 1. JSON pretty / minify / sort keys (empty-caret full-buffer fallback + JSONC comment).
+        let mut jbuf = RopeBuffer::from_str("{\"b\":1, /* c */ \"a\":{\"d\":2,\"c\":3},}\n");
+        let jcur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (je1, _) = jcur.build_text_codec_edits(&jbuf, TextCodecOp::JsonSortKeys)?;
+        jbuf.apply_batch(jbuf.rev(), &je1)?;
+        assert_eq!(
+            jbuf.slice_utf8(ByteOffset(0)..jbuf.len_bytes())?,
+            "{\n  \"a\": {\n    \"c\": 3,\n    \"d\": 2\n  },\n  \"b\": 1\n}\n"
+        );
+        let (je2, _) = jcur.build_text_codec_edits(&jbuf, TextCodecOp::JsonMinify)?;
+        jbuf.apply_batch(jbuf.rev(), &je2)?;
+        assert_eq!(
+            jbuf.slice_utf8(ByteOffset(0)..jbuf.len_bytes())?,
+            "{\"a\":{\"c\":3,\"d\":2},\"b\":1}\n"
+        );
+        let (je3, _) = jcur.build_text_codec_edits(&jbuf, TextCodecOp::JsonPretty)?;
+        jbuf.apply_batch(jbuf.rev(), &je3)?;
+        assert!(
+            jbuf.slice_utf8(ByteOffset(0)..jbuf.len_bytes())?
+                .contains("\n  \"a\"")
+        );
+        assert_eq!(apply_text_codec("not-json", TextCodecOp::JsonPretty), None);
+
+        // 2. Unicode escape / unescape (BMP + surrogate pair + Rust brace form).
+        assert_eq!(
+            apply_text_codec("caf\u{00E9} \u{1F600}", TextCodecOp::UnicodeEscape),
+            Some("caf\\u00E9 \\uD83D\\uDE00".to_owned())
+        );
+        assert_eq!(
+            apply_text_codec(
+                "caf\\u00E9 \\uD83D\\uDE00 \\u{1F600}",
+                TextCodecOp::UnicodeUnescape
+            ),
+            Some("caf\u{00E9} \u{1F600} \u{1F600}".to_owned())
+        );
+
+        // 3. Strip ANSI (CSI + OSC + full-buffer fallback).
+        let mut abuf = RopeBuffer::from_str("\x1b[31mred\x1b[0m \x1b]0;title\x07ok");
+        let acur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (ae, _) = acur.build_text_codec_edits(&abuf, TextCodecOp::StripAnsi)?;
+        abuf.apply_batch(abuf.rev(), &ae)?;
+        assert_eq!(abuf.slice_utf8(ByteOffset(0)..abuf.len_bytes())?, "red ok");
+
+        // 4. TrimLines, NumberLines, StripLineNumbers (preserves "100px").
+        let mut lbuf = RopeBuffer::from_str("  alpha  \n\t100px\t\n");
+        let te = permute_lines_edits(
+            &lbuf,
+            ByteOffset(0)..lbuf.len_bytes(),
+            LinePermuteOp::TrimLines,
+        )?;
+        lbuf.apply_batch(lbuf.rev(), &te)?;
+        assert_eq!(
+            lbuf.slice_utf8(ByteOffset(0)..lbuf.len_bytes())?,
+            "alpha\n100px\n"
+        );
+        let ne = permute_lines_edits(
+            &lbuf,
+            ByteOffset(0)..lbuf.len_bytes(),
+            LinePermuteOp::NumberLines,
+        )?;
+        lbuf.apply_batch(lbuf.rev(), &ne)?;
+        assert_eq!(
+            lbuf.slice_utf8(ByteOffset(0)..lbuf.len_bytes())?,
+            "1. alpha\n2. 100px\n"
+        );
+        let se = permute_lines_edits(
+            &lbuf,
+            ByteOffset(0)..lbuf.len_bytes(),
+            LinePermuteOp::StripLineNumbers,
+        )?;
+        lbuf.apply_batch(lbuf.rev(), &se)?;
+        assert_eq!(
+            lbuf.slice_utf8(ByteOffset(0)..lbuf.len_bytes())?,
+            "alpha\n100px\n"
+        );
+
+        // 5. Toggle trailing comma / semicolon (add & remove, skips blank lines).
+        let mut sbuf = RopeBuffer::from_str("a = 1  \n\nb = 2,\n");
+        let scur = MultiCursorState::select_all(&sbuf);
+        let (ce1, scur1) = scur.build_toggle_line_suffix_edits(&sbuf, ',')?;
+        sbuf.apply_batch(sbuf.rev(), &ce1)?;
+        assert_eq!(
+            sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?,
+            "a = 1,  \n\nb = 2\n"
+        );
+        let (ce2, _) = scur1.build_toggle_line_suffix_edits(&sbuf, ';')?;
+        sbuf.apply_batch(sbuf.rev(), &ce2)?;
+        assert_eq!(
+            sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?,
+            "a = 1,;  \n\nb = 2;\n"
+        );
+
+        // 6. Align on '=' (auto-expands contiguous block, skips '=='/'=>') and ':'.
+        let mut eqbuf = RopeBuffer::from_str("a = 1\nlong_key = 2\n\nlet eq = x == y;");
+        let eqcur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (eqe, _) = eqcur.build_align_on_delimiter_edits(&eqbuf, '=')?;
+        eqbuf.apply_batch(eqbuf.rev(), &eqe)?;
+        assert_eq!(
+            eqbuf.slice_utf8(ByteOffset(0)..eqbuf.len_bytes())?,
+            "a        = 1\nlong_key = 2\n\nlet eq = x == y;"
+        );
+
+        let mut colbuf = RopeBuffer::from_str("x: i32\nlong_name: std::fmt::Result");
+        let colcur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (cole, _) = colcur.build_align_on_delimiter_edits(&colbuf, ':')?;
+        colbuf.apply_batch(colbuf.rev(), &cole)?;
+        assert_eq!(
+            colbuf.slice_utf8(ByteOffset(0)..colbuf.len_bytes())?,
+            "x        : i32\nlong_name: std::fmt::Result"
+        );
+
+        // 7. Extract bookmarked lines text.
+        let bbuf = RopeBuffer::from_str("l0\nl1\nl2\nl3");
+        let mut bm = crate::macros::BookmarkSet::new();
+        assert_eq!(
+            build_extract_bookmarked_lines_text(&bbuf, &bm)?,
+            (String::new(), 0)
+        );
+        let total = bbuf.len_lines();
+        let _ = bm.toggle(
+            bbuf.line_byte_range(1)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: 1,
+                    len: total,
+                })?
+                .start,
+        );
+        let _ = bm.toggle(
+            bbuf.line_byte_range(3)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: 3,
+                    len: total,
+                })?
+                .start,
+        );
+        assert_eq!(
+            build_extract_bookmarked_lines_text(&bbuf, &bm)?,
+            ("l1\nl3".to_owned(), 2)
+        );
+        Ok(())
     }
 }
