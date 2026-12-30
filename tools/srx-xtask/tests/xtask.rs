@@ -2888,3 +2888,32 @@ fn usable_ade_gate_matches_adr0034_l0_l1_21_crate_cut() {
         }
     }
 }
+
+#[test]
+fn package_binaries_follow_cargo_target_dir() {
+    use srx_xtask::package::target_bin_dir_in;
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+
+    let root = Path::new("/repo");
+    let dir = |env: Option<&str>| {
+        target_bin_dir_in(
+            root,
+            env.map(OsString::from),
+            "x86_64-unknown-linux-gnu.2.35",
+            "release",
+        )
+    };
+
+    let default = PathBuf::from("/repo/target/x86_64-unknown-linux-gnu/release");
+    assert_eq!(dir(None), default);
+    assert_eq!(dir(Some("")), default);
+    assert_eq!(
+        dir(Some("/cache/build")),
+        PathBuf::from("/cache/build/x86_64-unknown-linux-gnu/release")
+    );
+    assert_eq!(
+        dir(Some("out")),
+        PathBuf::from("/repo/out/x86_64-unknown-linux-gnu/release")
+    );
+}

@@ -1076,8 +1076,22 @@ pub fn run_cargo_build_profile(
 }
 
 pub fn target_bin_dir(repo_root: &Path, triple: &str, profile: &str) -> PathBuf {
+    target_bin_dir_in(repo_root, env::var_os("CARGO_TARGET_DIR"), triple, profile)
+}
+
+/// Binary directory for `triple` below `cargo_target_dir`. A relative value joins `repo_root`,
+/// which is the working directory of the packaging build.
+pub fn target_bin_dir_in(
+    repo_root: &Path,
+    cargo_target_dir: Option<std::ffi::OsString>,
+    triple: &str,
+    profile: &str,
+) -> PathBuf {
     let clean_triple = triple.strip_suffix(".2.35").unwrap_or(triple);
-    repo_root.join("target").join(clean_triple).join(profile)
+    let target = cargo_target_dir
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| PathBuf::from("target"), PathBuf::from);
+    repo_root.join(target).join(clean_triple).join(profile)
 }
 
 /// Returns `true` when packaging should compile `srx-ui` with `--features gpui-native`.
