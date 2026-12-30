@@ -527,7 +527,7 @@ Run these workspace gates after implementation:
 
 * Run `cargo xtask docs check` to verify headers, links, Mermaid syntax, and the `44`-crate cap.
 * Run `cargo xtask gui wall` to verify `gpui-headless` and `gpui-native` dependency isolation.
-* Run the CI `K-INV-15` `cargo tree` check. Confirm zero `srx-verify -> srx-store`, `srx-verify -> srx-vcs`, or `srx -> wasmtime` edges.
+* Run `cargo xtask validate --k-inv-15` and `cargo tree`. Confirm zero `srx-verify -> srx-vcs`, `srx-verify -> srx-oracle`, or `srx -> wasmtime` edges.
 * Run `cargo xtask validate` to verify workspace invariants.
 * Run `cargo xtask flow agents check` to verify zero rule drift after `.agents/rules/sharbh.md` edits.
 * Run `cargo deny check` to verify `Apache-2.0` license allowlist compliance.
