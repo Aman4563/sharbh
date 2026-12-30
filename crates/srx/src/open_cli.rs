@@ -340,17 +340,19 @@ impl PathCheckFs for OsPathCheckFs {
 
 fn rel_for_policy(path: &Path) -> String {
     let raw = path.to_string_lossy();
-    let trimmed = raw.trim();
-    if let Some(idx) = trimmed.find("/.git/") {
-        return trimmed[idx + 1..].to_owned();
+    let norm = raw.trim().replace('\\', "/");
+    let lower = norm.to_ascii_lowercase();
+    if let Some(idx) = lower.find("/.git/") {
+        return norm[idx + 1..].to_owned();
     }
-    if let Some(idx) = trimmed.find("/.ssh/") {
-        return trimmed[idx + 1..].to_owned();
+    if let Some(idx) = lower.find("/.ssh/") {
+        return norm[idx + 1..].to_owned();
     }
-    if let Some(rest) = trimmed.strip_prefix("./") {
-        return rest.to_owned();
+    let mut cur = norm.as_str();
+    while let Some(rest) = cur.strip_prefix("./") {
+        cur = rest;
     }
-    trimmed.to_owned()
+    cur.to_owned()
 }
 
 fn is_protected_local_open_path(path: &Path) -> bool {
@@ -503,6 +505,27 @@ pub fn validate_local_open_target(path: &Path) -> Result<(), String> {
     }
 }
 
+fn format_ssh_remote_uri(user: Option<&str>, host: &str, port: Option<u16>, path: &str) -> String {
+    let mut out = String::from("ssh://");
+    if let Some(u) = user {
+        out.push_str(u);
+        out.push('@');
+    }
+    if host.contains(':') && !host.starts_with('[') {
+        out.push('[');
+        out.push_str(host);
+        out.push(']');
+    } else {
+        out.push_str(host);
+    }
+    if let Some(p) = port {
+        use std::fmt::Write;
+        let _ = write!(&mut out, ":{p}");
+    }
+    out.push_str(path);
+    out
+}
+
 fn collect_open_request_paths(plan: &OpenDispatchPlan) -> (Vec<String>, Option<u32>, Option<u32>) {
     let mut paths = Vec::new();
     let mut first_line = None;
@@ -519,7 +542,13 @@ fn collect_open_request_paths(plan: &OpenDispatchPlan) -> (Vec<String>, Option<u
                 paths.push(path.clone());
             }
             OpenTarget::Stdin => paths.push("-".to_owned()),
-            OpenTarget::SshRemote { host, path, .. } => paths.push(format!("ssh://{host}{path}")),
+            OpenTarget::SshRemote {
+                user,
+                host,
+                port,
+                path,
+                ..
+            } => paths.push(format_ssh_remote_uri(user.as_deref(), host, *port, path)),
             OpenTarget::SrxRef { uri, .. } => paths.push(uri.clone()),
         }
     }
@@ -897,15 +926,15 @@ fn parse_ssh_uri(raw: &str) -> Result<OpenTarget, String> {
         (h.to_owned(), p_opt)
     };
 
-    if raw_path.contains('?') || raw_path.contains('#') {
+    if raw_path.contains('?') || raw_path.contains('#') || raw_path.contains('%') {
         return Err(format!(
-            "remote SSH path cannot contain `?` or `#`: `{raw}`"
+            "remote SSH path cannot contain `?`, `#`, or `%`: `{raw}`"
         ));
     }
     let (clean_path, line, col) = split_optional_line_col(&raw_path)?;
-    if clean_path.split('/').any(|seg| seg == "..") {
+    if clean_path.split('/').any(|seg| seg == ".." || seg == ".") {
         return Err(format!(
-            "remote SSH path cannot contain `..` traversal segments: `{raw}`"
+            "remote SSH path cannot contain `.` or `..` traversal segments: `{raw}`"
         ));
     }
     let ssh_argv = build_ssh_argv(user.as_deref(), &host, port);
@@ -1082,7 +1111,7 @@ fn first_workspace_hint(plan: &OpenDispatchPlan, add_dirs: &[PathBuf]) -> Option
     for target in &plan.targets {
         if let OpenTarget::LocalFile { path, .. } = target {
             let p = Path::new(path);
-            if p.is_dir() {
+            if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_dir()) {
                 return Some(p.to_path_buf());
             }
             if let Some(parent) = p.parent()
@@ -1404,5 +1433,44 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn hardens_ssh_canonical_uris_traversal_and_protected_paths() -> Result<(), String> {
+        let plan = build_open_dispatch_plan(
+            &[
+                "ssh://alice@[2001:db8::1]:2222/workspace/lib.rs".to_owned(),
+                "ssh://bob@dev.example.com/srv/app.rs".to_owned(),
+            ],
+            OpenPlanFlags::default(),
+            &[],
+        )?;
+        let (paths, _, _) = collect_open_request_paths(&plan);
+        assert_eq!(
+            paths,
+            vec![
+                "ssh://alice@[2001:db8::1]:2222/workspace/lib.rs",
+                "ssh://bob@dev.example.com/srv/app.rs",
+            ]
+        );
+
+        for bad in [
+            "ssh://dev.example.com/repo/%2e%2e/etc/passwd",
+            "ssh://dev.example.com/repo/./main.rs",
+        ] {
+            assert!(OpenTarget::parse(bad).is_err(), "must reject `{bad}`");
+        }
+
+        for protected in [
+            "/tmp/repo/.GIT/config",
+            "/tmp/repo/.SSH/id_rsa",
+            r"repo\.git\hooks\pre-commit",
+        ] {
+            assert!(
+                is_protected_local_open_path(Path::new(protected)),
+                "must protect `{protected}`"
+            );
+        }
+        Ok(())
     }
 }
