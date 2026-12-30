@@ -105,11 +105,14 @@ pub const CMD_EDITOR_OPEN: u16 = 0x00B0;
 pub const CMD_EDITOR_WAIT_EVENT: u16 = 0x00B1;
 pub const CMD_EDITOR_AUDIT_SAVE: u16 = 0x00B2;
 
-// Enterprise OrgMdm quorum overlay, freeze, and rotation opcodes (0x00B3..=0x00B6; 0x00B7 free).
+// Enterprise OrgMdm quorum overlay, freeze, and rotation opcodes (0x00B3..=0x00B6).
 pub const CMD_ORG_MDM_RELOAD: u16 = 0x00B3;
 pub const CMD_ORG_FREEZE: u16 = 0x00B4;
 pub const CMD_ORG_FREEZE_CLEAR: u16 = 0x00B5;
 pub const CMD_ORG_QUORUM_ROTATE: u16 = 0x00B6;
+
+/// Admin-plane tighten-only policy bundle reload (`0x00B7`).
+pub const CMD_POLICY_BUNDLE_RELOAD: u16 = 0x00B7;
 
 // Clean-room Zed Delta provenance, virtual worktrees, Agent Blame, comments, and sharing (0x00B8..=0x00BF).
 pub const CMD_DELTA_SNAPSHOT: u16 = 0x00B8;
@@ -125,7 +128,7 @@ pub const CMD_DELTA_SHARE: u16 = 0x00BF;
 pub const CMD_IDE_STATE: u16 = 0x00C0;
 pub const CMD_IDE_IMPORT_VSCODE: u16 = 0x00C1;
 
-// Wave 3 default shell drawer, confined file, diff, media, task, and webview opcodes (0x00C2..=0x00CD; 0x00B7 free).
+// Wave 3 default shell drawer, confined file, diff, media, task, and webview opcodes (0x00C2..=0x00CD).
 pub const CMD_WORKSPACE_FILE_LIST: u16 = 0x00C2;
 pub const CMD_WORKSPACE_FILE_READ: u16 = 0x00C3;
 pub const CMD_WORKTREE_DIFF_SUMMARY: u16 = 0x00C4;
@@ -4105,6 +4108,30 @@ pub struct OrgQuorumRotateReq {
     pub add_verifying_key_hex: String,
     pub effective_after_ns: i64,
     pub signatures: Vec<OrgKeySig>,
+}
+
+/// Admin-only request to apply one tighten-only policy bundle (`CMD_POLICY_BUNDLE_RELOAD`, `0x00B7`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyBundleReloadReq {
+    /// `Cedar` policy text that holds `forbid` statements only.
+    pub bundle: String,
+    /// SHA-256 digest of `bundle` as 64 hexadecimal characters.
+    pub bundle_sha256: String,
+}
+
+/// Result of an accepted [`PolicyBundleReloadReq`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyBundleReloadResp {
+    /// SHA-256 digest of the accepted bundle as lowercase hexadecimal.
+    pub bundle_sha256: String,
+    /// `applied` or `already_loaded`.
+    pub outcome: String,
+    /// Count of `forbid` statements added by this request.
+    pub forbid_statements: u32,
+    /// Combined byte size of all active overlays.
+    pub combined_overlay_bytes: u64,
 }
 
 /// Schema version for [`SpendLeaseV1`].

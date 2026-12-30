@@ -1731,7 +1731,7 @@ Partitioned `RpcEnvelope::kind: u16` ranges:
 
 | Range | Domain / Owner | Reserved Notable IDs |
 | :--- | :--- | :--- |
-| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00C2..=0x00CA` workspace/browser/media; `0x00CE` `CMD_EVENTS_SUBSCRIBE`; `0x00D8` `CMD_MEDIA_RENDER_PREVIEW`; `0x00EF..=0x00F0` `CMD_DESIGN_*`; `0x00F3` `CMD_CHAT_BACKEND_LIST`; `0x00F4..=0x00F6` `CMD_PALETTE_*` / `CMD_DEEP_LINK_DISPATCH` |
+| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00B7` `CMD_POLICY_BUNDLE_RELOAD` (§3.3.2); `0x00C2..=0x00CA` workspace/browser/media; `0x00CE` `CMD_EVENTS_SUBSCRIBE`; `0x00D8` `CMD_MEDIA_RENDER_PREVIEW`; `0x00EF..=0x00F0` `CMD_DESIGN_*`; `0x00F3` `CMD_CHAT_BACKEND_LIST`; `0x00F4..=0x00F6` `CMD_PALETTE_*` / `CMD_DEEP_LINK_DISPATCH` |
 | `0x0100..=0x01FF` | Kernel, Task DAG, leases, inbox, plan | `0x0110..=0x0113` `PROJECT_*` / `ACTIVITY_*`; `0x0120` `TAB_REF_RESOLVE`; `0x0130..=0x013F` `PLAN_*` (`LIST`, `GET`, `MUTATE`, `PROPOSE`, `DISPATCH`, `SYNC`, `DELTA`) |
 | `0x0200..=0x02FF` | Policy, receipts, sandbox, proxy | `0x0210..=0x0217` `PreviewProxy` and `SessionGrant`; `0x0220..=0x022F` reserved `H2` planned (`SEAM-03` receipt types); `ApprovalReceipt`, `DeclassificationReceipt`, `SessionTierOverride` |
 | `0x0300..=0x03FF` | Agent loop, turns, `CAS`, LLM, MCP, PTC | `/context` and `read_cas_span`; `0x0310..=0x0313` `CMD_LEASE_*` / `CMD_PRESSURE_UPDATE`; `0x0314..=0x031E` `CMD_LLM_POOL_SYNC` / `CMD_AUDIT_ENVELOPE` / `CMD_BUILD_STATE` / `CMD_LLM_*`; `0x031F..=0x0323` `CMD_WORKER_*`; `0x0324..=0x0328` `CMD_SUP_*` / `CMD_LLM_CANCEL`; `0x0330..=0x0339` `CMD_PTC_*` / `CMD_MCP_SEARCH` |
@@ -1781,7 +1781,7 @@ This subsection defines the wire contracts from [design/enterprise.md](../design
 
 #### `SEAM-03` Opcodes (`0x00B3..=0x00B6` — Stage 1, Stage 2, and Stage 3 Landed)
 
-All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` and re-export from `rpc_kind` (`0x00B7..=0x00CF` stays free). `srxd` requires `SocketPlane::Admin` on all four opcodes (rejects `SocketPlane::Worker` and `SocketPlane::Client`), persists verified state in `srx-kernel.db` `v8` (`org_policy_state`), persists immediate `3-of-3` trust-root rotations atomically to `state_dir/org-quorum-roots.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`), persists pending `2-of-3` cooldown rotations to `state_dir/org-quorum-pending.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`) with automatic promotion when due, and enforces active freezes and lease-grace tightening across `CMD_POLICY_EVAL`, `CallMcp`, `ApproveRepoPlugin`, `PluginExplain`, `CMD_BLOB_FETCH`, and `CMD_BLOB_SEED`. Operator CLI commands live under `srx org` (`reload`, `freeze`, `thaw`, `rotate`, `status`, `advisory-import`, `sign-reload`, `sign-freeze`, `sign-thaw`, `sign-rotate`, `sign-lease`, `sign-pricing`, and `verify`).
+All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` and re-export from `rpc_kind`. `srxd` requires `SocketPlane::Admin` on all four opcodes (rejects `SocketPlane::Worker` and `SocketPlane::Client`), persists verified state in `srx-kernel.db` `v8` (`org_policy_state`), persists immediate `3-of-3` trust-root rotations atomically to `state_dir/org-quorum-roots.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`), persists pending `2-of-3` cooldown rotations to `state_dir/org-quorum-pending.json` (`0600`, `O_NOFOLLOW`, `<= 64 KiB`) with automatic promotion when due, and enforces active freezes and lease-grace tightening across `CMD_POLICY_EVAL`, `CallMcp`, `ApproveRepoPlugin`, `PluginExplain`, `CMD_BLOB_FETCH`, and `CMD_BLOB_SEED`. Operator CLI commands live under `srx org` (`reload`, `freeze`, `thaw`, `rotate`, `status`, `advisory-import`, `sign-reload`, `sign-freeze`, `sign-thaw`, `sign-rotate`, `sign-lease`, `sign-pricing`, and `verify`).
 
 | Opcode | Name | Quorum | Purpose |
 | :--- | :--- | :---: | :--- |
@@ -1800,6 +1800,20 @@ All four opcodes and strict DTOs live in `crates/srx-proto/src/daemon_rpc.rs` an
 * For `H1` `srx-control` CI mode, `srx org verify --kind reload --check-smt [--cvc5-bin <path> --cvc5-sha256 <hex> --cvc5-timeout-ms <ms>]` runs composed baseline and overlay SMT-LIB2 emission, live `Cedar` witness checks, and optional pinned `cvc5` proofs via `srx-verify`.
 * Keep `ProtoVersion { major: 1, minor: 0 }`. `srxd` stays `rustls`-free and verifies Ed25519 quorum signatures directly without license checks.
 * Freeze frames never carry prompt content, source code, or credential material. Reject unknown fields and duplicate signer key IDs fail-closed.
+
+#### Policy Bundle Reload Opcode (`0x00B7`)
+
+| Opcode | Name | Plane | Purpose |
+| :--- | :--- | :---: | :--- |
+| `0x00B7` | `CMD_POLICY_BUNDLE_RELOAD` | Admin | Apply one `forbid`-only `Cedar` bundle to the live policy engine. |
+
+* **`PolicyBundleReloadReq` (`#[serde(deny_unknown_fields)]`):** Carries `bundle: String` and `bundle_sha256: String` (`64` hexadecimal characters).
+* **`PolicyBundleReloadResp`:** Returns `bundle_sha256`, `outcome` (`applied` or `already_loaded`), `forbid_statements`, and `combined_overlay_bytes`.
+* `srxd` rejects the Client and Worker planes. It rejects a wrong digest and each statement that is not `forbid`.
+* Each attempt that reaches the engine adds one `PolicyDecision` row with event `policy_bundle_reload` to `srx-audit.db`.
+* An `OrgMdm` reload keeps applied bundles.
+* `srxd` saves each applied bundle before it reports success. A bundle stays active after a restart ([sandbox.md](./sandbox.md) §3.3.1).
+* If the save fails, `srxd` returns an error and the bundle stays active. Send the bundle again to save it.
 
 #### `SEAM-04` W3C Trace Context and Route-Attestation Mapping (Implemented)
 

@@ -387,9 +387,10 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00A0..=0x00AF` for T3-parity Thread Hub, prompt queue, handoff, and turn checkpoint RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00B0..=0x00B2` for stateless editor open broker and protected-save audit RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00B3..=0x00B6` for OrgMdm quorum overlay, freeze, and rotation RPCs.
-    // Note: `daemon_rpc.rs` reserves `0x00B8..=0x00BF` for Zed Delta provenance RPCs (`0x00B7` free).
+    // Note: `daemon_rpc.rs` reserves `0x00B7` for `CMD_POLICY_BUNDLE_RELOAD`.
+    // Note: `daemon_rpc.rs` reserves `0x00B8..=0x00BF` for Zed Delta provenance RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00C0..=0x00C1` for IDE state and passive VS Code import preview.
-    // Note: `daemon_rpc.rs` reserves `0x00C2..=0x00CD` for Wave 3 shell drawer, file, diff, media, task, and webview RPCs (`0x00B7` free).
+    // Note: `daemon_rpc.rs` reserves `0x00C2..=0x00CD` for Wave 3 shell drawer, file, diff, media, task, and webview RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00CE..=0x00CF` for OpenCode push subscription and P-256 device-approval checks.
     // Note: `daemon_rpc.rs` reserves `0x00D0..=0x00D4` for live collaboration worker RPCs (`CapFlags::COLLAB_LIVE_V1 = 1 << 31`).
     // Note: `daemon_rpc.rs` reserves `0x00D5..=0x00D7` for Cedar-gated inline edit RPCs (`CapFlags::INLINE_EDIT_V1 = 1 << 34`).
@@ -431,6 +432,7 @@ pub mod rpc_kind {
     pub const CMD_ORG_FREEZE: u16 = crate::daemon_rpc::CMD_ORG_FREEZE;
     pub const CMD_ORG_FREEZE_CLEAR: u16 = crate::daemon_rpc::CMD_ORG_FREEZE_CLEAR;
     pub const CMD_ORG_QUORUM_ROTATE: u16 = crate::daemon_rpc::CMD_ORG_QUORUM_ROTATE;
+    pub const CMD_POLICY_BUNDLE_RELOAD: u16 = crate::daemon_rpc::CMD_POLICY_BUNDLE_RELOAD;
     pub const CMD_IDE_STATE: u16 = crate::daemon_rpc::CMD_IDE_STATE;
     pub const CMD_IDE_IMPORT_VSCODE: u16 = crate::daemon_rpc::CMD_IDE_IMPORT_VSCODE;
     pub const CMD_WORKSPACE_FILE_LIST: u16 = crate::daemon_rpc::CMD_WORKSPACE_FILE_LIST;

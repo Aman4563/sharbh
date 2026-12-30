@@ -1396,6 +1396,21 @@ enum PolicyAction {
         #[arg(long)]
         json: bool,
     },
+    /// Apply a tighten-only Cedar bundle to the running srxd over admin.sock.
+    Reload {
+        /// Path to a Cedar policy file that holds forbid statements only.
+        #[arg(long)]
+        bundle: PathBuf,
+        /// Expected SHA-256 digest of --bundle (64 hex characters).
+        #[arg(long)]
+        sha256: String,
+        /// Optional srxd state directory.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Import a verified signed org policy bundle (OrgMdm v2 quorum or OrgMdm v1 signed policy).
     Import {
         /// Path to a signed OrgMdmEnvelopeV2 JSON bundle (requires --roots).
@@ -5217,6 +5232,12 @@ fn cmd_policy(action: PolicyAction, theme_ctx: &CliThemeContext) -> Result<(), S
             force,
             json,
         } => cmd_policy_keygen(out, verifying_key_out, force, json),
+        PolicyAction::Reload {
+            bundle,
+            sha256,
+            state_dir,
+            json,
+        } => cmd_policy_reload(&bundle, sha256, state_dir, json),
         PolicyAction::Import {
             bundle,
             roots,
@@ -5350,6 +5371,56 @@ fn encode_hex_lower_bytes(bytes: &[u8]) -> String {
         out.push(HEX[(b & 0x0f) as usize] as char);
     }
     out
+}
+
+/// Sends one tighten-only bundle to srxd. The daemon checks the digest and the statements.
+#[cfg(unix)]
+fn cmd_policy_reload(
+    bundle: &std::path::Path,
+    sha256: String,
+    state_dir: Option<PathBuf>,
+    json: bool,
+) -> Result<(), String> {
+    let raw = audit::read_bounded_nofollow(
+        bundle,
+        srx_policy::MAX_COMBINED_OVERLAY_BYTES as u64,
+        false,
+        "--bundle",
+    )?;
+    let req = srx_proto::PolicyBundleReloadReq {
+        bundle: String::from_utf8(raw).map_err(|_| "--bundle is not UTF-8".to_owned())?,
+        bundle_sha256: sha256,
+    };
+    let resp: srx_proto::PolicyBundleReloadResp = client::rpc_call_structured(
+        &state_dir.unwrap_or_else(default_state_dir),
+        srx_proto::SocketPlane::Admin,
+        srx_proto::CMD_POLICY_BUNDLE_RELOAD,
+        &req,
+    )
+    .map_err(|e| format!("policy bundle reload failed: {e}"))?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+        );
+    } else {
+        println!(
+            "OK: policy bundle {} (sha256 {})",
+            resp.outcome, resp.bundle_sha256
+        );
+        println!("  Saved. It stays active after a srxd restart.");
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn cmd_policy_reload(
+    _bundle: &std::path::Path,
+    _sha256: String,
+    _state_dir: Option<PathBuf>,
+    _json: bool,
+) -> Result<(), String> {
+    Err("srx policy reload requires Unix domain sockets (admin.sock)".to_owned())
 }
 
 fn cmd_policy_sign(

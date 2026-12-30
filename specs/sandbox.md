@@ -906,6 +906,18 @@ This subsection defines `srx-policy::quorum` verification and runtime enforcemen
 * **`1-of-3` emergency freeze selector cap:** Allow a single pinned key to issue `CMD_ORG_FREEZE` (`0x00B4`) for `"global"`, `"enclave"`, `"team"`, `"principal"`, or `"repo"` scopes. Reject any freeze frame that widens egress or grants exemptions. Freeze state stays sticky until a valid `2-of-3` `CMD_ORG_FREEZE_CLEAR` (`0x00B5`) meets or exceeds `freeze_epoch`.
 * **`2-of-3` lost-key break-glass rotation:** Allow `2-of-3` quorum to replace at most one signer key per `signer_set_epoch` increment with a `48 h` cool-down audit marker. Require `3-of-3` quorum for immediate or multi-key replacement.
 * **Signed org policy bundle import (`srx policy import`):** Accepts either a `2-of-3` `OrgMdmEnvelopeV2` bundle (`--bundle --roots`, optional `--min-epoch`, `--check-smt`, and `--via-daemon`) or a signed `OrgMdm` v1 policy (`--org-mdm --org-mdm-sig --verifying-key-hex`). Offline v2 staging rejects expired or rollback epochs, compiles forbid-only overlays into `org-overlays.json` (`0600`, `O_NOFOLLOW`), and preserves sticky freeze state in `srx-kernel.db`.
+* **Runtime tighten-only reload (`srx policy reload --bundle --sha256`):** Sends one `forbid`-only bundle to `srxd` on the Admin plane ([proto.md](./proto.md) §3.3.2).
+* **Durable bundle state:** `srxd` keeps each applied bundle and its SHA-256 digest in `state_dir/policy-bundles.json` (mode `0600`). `srxd` applies the bundles again before it serves a request.
+* **Fail-closed startup:** `srxd` does not start if it cannot read or verify the state file. Causes are a wrong digest, an unknown field or version, a symlink, access for other users, or a statement that the engine rejects.
+* **Recovery from a failed startup:**
+  1. Read the reason in `state_dir/srxd.log`.
+  2. If other users have access, set the file mode to `0600`.
+  3. If the file is damaged, restore it from a backup.
+  4. Without a backup, move the file away. This step removes each runtime bundle.
+  5. Start `srxd`.
+  6. Apply the bundles again. `srx-audit.db` holds the digest of each bundle that `srxd` applied.
+* **Bundle removal:** Stop `srxd`, move the state file away, start `srxd`, and apply the bundles that you keep.
+* **Limit of the digest check:** The check finds damage and partial edits. A process with write access to `state_dir` can replace the file and its digests.
 * **Zero-entitlement boundary:** Keep `srx-policy` free of license checks, seat counters, and telemetry gates (`check_zero_entitlement_boundary`).
 
 ### 3.4 Anti-Spoof Boundary Headers

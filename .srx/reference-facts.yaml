@@ -404,6 +404,7 @@ cmd: srx|policy|srx-policy|shipped||Evaluate Cedar policy rules and show remedia
 cmd: srx|policy explain|srx-policy-explain|shipped|--json|Emit a three-line BlockExplainCard for one action
 cmd: srx|policy import|srx-policy-import|shipped|--bundle,--check-smt,--cvc5-bin,--cvc5-sha256,--cvc5-timeout-ms,--json,--min-epoch,--org-mdm,--org-mdm-sig,--roots,--state-dir,--verifying-key-hex,--via-daemon|Import a verified signed org policy bundle (OrgMdm v2 quorum or OrgMdm v1 signed policy)
 cmd: srx|policy keygen|srx-policy-keygen|shipped|--force,--json,--out,--verifying-key-out|Generate a new offline Ed25519 signing seed (mode 0600) and print its verifying key hex
+cmd: srx|policy reload|srx-policy-reload|shipped|--bundle,--json,--sha256,--state-dir|Apply a tighten-only Cedar bundle to the running srxd over admin.sock
 cmd: srx|policy sign|srx-policy-sign|shipped|--json,--org-mdm,--out,--signing-key|Sign a validated OrgMdm JSON policy with a local Ed25519 key (sharbh-org-mdm-v1)
 cmd: srx|policy test|srx-policy-test|shipped|--autonomy,--egress,--json,--principal,--protected-path,--sandbox,--tainted|Test one Cedar policy evaluation request
 cmd: srx|policy validate|srx-policy-validate|shipped|--cedar,--json,--org-mdm,--org-mdm-sig,--verifying-key-hex|Validate a custom Cedar policy file or OrgMdm JSON policy offline

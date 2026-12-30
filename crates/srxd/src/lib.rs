@@ -6,6 +6,7 @@
 pub mod antigravity;
 pub mod blob;
 pub mod bots;
+mod bundle;
 pub mod collab;
 pub mod cuj1;
 pub mod dap;
@@ -136,25 +137,25 @@ pub use srx_proto::{
     CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
     CMD_OUTLINER_DELETE_PAGE, CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE, CMD_PAIR_APPROVE,
     CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST,
-    CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL,
-    CMD_PROTOCOL_SURFACE_CLEAR_LSP, CMD_PROTOCOL_SURFACE_GET, CMD_PROTOCOL_SURFACE_INGEST,
-    CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
-    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW,
-    CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN,
-    CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
-    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
-    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
-    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART,
-    CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE, CMD_WORKER_LIST, CMD_WORKER_START,
-    CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH,
-    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
-    CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
-    CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq,
-    ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
+    CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_BUNDLE_RELOAD,
+    CMD_POLICY_EVAL, CMD_PROTOCOL_SURFACE_CLEAR_LSP, CMD_PROTOCOL_SURFACE_GET,
+    CMD_PROTOCOL_SURFACE_INGEST, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE,
+    CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE,
+    CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE,
+    CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE,
+    CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN,
+    CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
+    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
+    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
+    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
+    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
+    CMD_WEBVIEW_RESTART, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
+    CMD_WORKER_LIST, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ,
+    CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
+    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
+    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
+    ChatSessionListReq, ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
     EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE,
     EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest,
     EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1,
@@ -1154,11 +1155,12 @@ pub struct DaemonRuntime {
     pub orch: OrchestrationStore,
     pub pty_mgr: LivePtyManager,
     started_at: Instant,
-    next_audit_seq: AtomicU64,
+    next_audit_seq: Arc<AtomicU64>,
     _lock: AdvisoryFileLock,
     kernel_db: Arc<Mutex<KernelStore>>,
     audit_db: Arc<Mutex<AuditStore>>,
     policy: std::sync::RwLock<CedarPolicyEngine>,
+    bundles: bundle::RuntimeBundles,
     _sandbox: LocalSandboxProvider,
     hook_states: Mutex<BTreeMap<[u8; 16], HookStatusUpdate>>,
     host_total_bytes: Option<u64>,
@@ -1498,9 +1500,8 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Config(e.to_string()))?;
 
         let org_overlays = load_org_overlays(&config.state_dir)?;
-        let overlay_vec: Vec<String> = org_overlays.values().cloned().collect();
-        let policy = CedarPolicyEngine::with_forbid_overlays([0u8; 32], &overlay_vec)
-            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let stored_bundles = bundle::Stored::load(&config.state_dir)?;
+        let policy = stored_bundles.engine(org_overlays.values())?;
 
         let client_sock = config.state_dir.join("client.sock");
         let worker_sock = config.state_dir.join("worker.sock");
@@ -1521,6 +1522,13 @@ impl DaemonRuntime {
         }
         let kernel_arc = Arc::new(Mutex::new(kernel_db));
         let audit_arc = Arc::new(Mutex::new(audit_db));
+        let next_audit_seq = Arc::new(AtomicU64::new(head_seq.saturating_add(1)));
+        let bundles = bundle::RuntimeBundles::new(
+            stored_bundles,
+            Arc::clone(&audit_arc),
+            Arc::clone(&next_audit_seq),
+        );
+        let policy = bundles.attach(policy);
         let llm_config_arc = Arc::new(Mutex::new(llm_cfg));
         let last_pressure_arc = Arc::new(Mutex::new(None));
         let llm_serve_spawn: sup::LlmServeSpawnState = Arc::new((
@@ -1581,11 +1589,12 @@ impl DaemonRuntime {
             orch,
             pty_mgr,
             started_at: Instant::now(),
-            next_audit_seq: AtomicU64::new(head_seq.saturating_add(1)),
+            next_audit_seq,
             _lock: lock,
             kernel_db: kernel_arc,
             audit_db: audit_arc,
             policy: std::sync::RwLock::new(policy),
+            bundles,
             _sandbox: LocalSandboxProvider::default(),
             hook_states: Mutex::new(BTreeMap::new()),
             host_total_bytes,
@@ -2007,15 +2016,18 @@ impl DaemonRuntime {
             freeze_epoch: existing.as_ref().map_or(0, |r| r.freeze_epoch),
             updated_ns: now_ns,
         };
-        let candidate_overlays = {
+        // Held from the rebuild to the swap, so a concurrent bundle reload cannot be lost.
+        let applied = self.bundles.lock();
+        let candidate_engine = {
             let mut guard = self
                 .org_overlays
                 .lock()
                 .map_err(|_| DaemonError::Io("org_overlays lock poisoned".to_owned()))?;
             let mut next_overlays = guard.clone();
             next_overlays.insert(req.org_scope.clone(), req.cedar_payload.clone());
-            let overlay_vec: Vec<String> = next_overlays.values().cloned().collect();
-            let new_engine = CedarPolicyEngine::with_forbid_overlays([0u8; 32], &overlay_vec)
+            let new_engine = self
+                .bundles
+                .rebuild(&applied, next_overlays.values())
                 .map_err(|e| DaemonError::Policy(e.to_string()))?;
             persist_org_overlays(&self.config.state_dir, &next_overlays)?;
             *guard = next_overlays;
@@ -2031,8 +2043,9 @@ impl DaemonRuntime {
                 .policy
                 .write()
                 .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
-            *pol = candidate_overlays;
+            *pol = candidate_engine;
         }
+        drop(applied);
         if let Ok(mut states) = self.org_states.lock() {
             states.insert(next.org_scope.clone(), next.clone());
         }
@@ -3323,6 +3336,13 @@ impl DaemonRuntime {
                 }
                 let req: OrgFreezeClearReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_org_freeze_clear(&req)?)
+            }
+            CMD_POLICY_BUNDLE_RELOAD => {
+                if plane != SocketPlane::Admin {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_POLICY_BUNDLE_RELOAD));
+                }
+                let req: srx_proto::PolicyBundleReloadReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_policy_bundle_reload(&req)?)
             }
             CMD_ORG_QUORUM_ROTATE => {
                 if plane != SocketPlane::Admin {
