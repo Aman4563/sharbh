@@ -29,6 +29,10 @@ import dev.sharbh.app.net.WorktreePushResp
 import dev.sharbh.app.net.antigravityMobileWorkflows
 import dev.sharbh.app.net.movePinDown
 import dev.sharbh.app.net.movePinUp
+import dev.sharbh.app.net.DispatchRecord
+import dev.sharbh.app.net.RoamInboxItemDto
+import dev.sharbh.app.net.RoamInviteDto
+import dev.sharbh.app.net.RoamPlaceDto
 import dev.sharbh.app.net.GatewaySnapshot
 import dev.sharbh.app.net.LiveSessionInfo
 import dev.sharbh.app.net.McpCallResp
