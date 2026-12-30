@@ -297,6 +297,24 @@ fn is_safe_prebuilt_executable(path: &Path) -> bool {
     }
 }
 
+pub fn shared_tools_target_dir(repo_id: &str) -> PathBuf {
+    if let Some(explicit) = env::var_os("CARGO_TARGET_DIR")
+        && !explicit.is_empty()
+    {
+        return PathBuf::from(explicit);
+    }
+    let state_root = env::var_os("SRX_STATE_ROOT")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HOME")
+                .or_else(|| env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join(".local").join("state").join("srx"))
+        })
+        .unwrap_or_else(|| PathBuf::from(".srx-state"));
+    state_root.join("tools-target").join(repo_id)
+}
+
 pub fn prebuilt_is_fresh(bin: &Path, crate_dir: &Path) -> bool {
     if !is_safe_prebuilt_executable(bin) {
         return false;
@@ -310,6 +328,17 @@ pub fn prebuilt_is_fresh(bin: &Path, crate_dir: &Path) -> bool {
     };
     if manifest_mtime > bin_mtime {
         return false;
+    }
+    if let Some(repo_root) = crate_dir.parent().and_then(Path::parent) {
+        for root_file in ["Cargo.toml", "rust-toolchain.toml"] {
+            let path = repo_root.join(root_file);
+            if let Ok(meta) = fs::metadata(&path)
+                && let Ok(mtime) = meta.modified()
+                && mtime > bin_mtime
+            {
+                return false;
+            }
+        }
     }
     let src_dir = crate_dir.join("src");
     if src_dir.is_dir() && has_newer_rs(&src_dir, bin_mtime, 0) {
@@ -422,6 +451,7 @@ fn build_tool_command(
             .arg(crate_dir.join("Cargo.toml"))
             .arg("--")
             .args(args)
+            .env("CARGO_TARGET_DIR", shared_tools_target_dir("sharbh"))
             .current_dir(repo_root);
         cmd
     }
@@ -504,6 +534,7 @@ pub fn install_tools(repo_root: &Path) -> Result<(), String> {
     fs::create_dir_all(&install_dir)
         .map_err(|e| format!("Cannot create {}: {e}", install_dir.display()))?;
 
+    let target_dir = shared_tools_target_dir("sharbh");
     for (bin_name, crate_rel) in TOOL_CRATES {
         let crate_dir = repo_root.join(crate_rel);
         let manifest = crate_dir.join("Cargo.toml");
@@ -513,6 +544,7 @@ pub fn install_tools(repo_root: &Path) -> Result<(), String> {
         let status = Command::new("cargo")
             .args(["build", "--release", "--manifest-path"])
             .arg(&manifest)
+            .env("CARGO_TARGET_DIR", &target_dir)
             .current_dir(repo_root)
             .status()
             .map_err(|e| format!("Failed to build {bin_name}: {e}"))?;
@@ -524,7 +556,7 @@ pub fn install_tools(repo_root: &Path) -> Result<(), String> {
         } else {
             (*bin_name).to_owned()
         };
-        let src = crate_dir.join("target").join("release").join(&exe_name);
+        let src = target_dir.join("release").join(&exe_name);
         let dst = install_dir.join(&exe_name);
         if let Ok(dst_meta) = fs::symlink_metadata(&dst)
             && dst_meta.file_type().is_symlink()
@@ -543,9 +575,14 @@ pub fn install_tools(repo_root: &Path) -> Result<(), String> {
         let tmp = install_dir.join(tmp_name);
         let mut src_file =
             fs::File::open(&src).map_err(|e| format!("Cannot open {}: {e}", src.display()))?;
-        let mut tmp_file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o755);
+        }
+        let mut tmp_file = opts
             .open(&tmp)
             .map_err(|e| format!("Cannot create temp {}: {e}", tmp.display()))?;
         if let Err(e) = std::io::copy(&mut src_file, &mut tmp_file) {
@@ -558,12 +595,6 @@ pub fn install_tools(repo_root: &Path) -> Result<(), String> {
             ));
         }
         drop(tmp_file);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))
-                .map_err(|e| format!("Cannot set mode 0755 on {}: {e}", tmp.display()))?;
-        }
         fs::rename(&tmp, &dst).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             format!(
@@ -615,5 +646,36 @@ mod tests {
         let res = read_version(&dir);
         let _ = fs::remove_dir_all(&dir);
         assert!(res.is_err(), "expected symlinked VERSION to be rejected");
+    }
+
+    #[test]
+    fn shared_tools_target_dir_ends_with_repo_id_when_unset() {
+        if env::var_os("CARGO_TARGET_DIR").is_none() {
+            let p = shared_tools_target_dir("sharbh");
+            assert!(p.ends_with("tools-target/sharbh"));
+        }
+    }
+
+    #[test]
+    fn prebuilt_is_fresh_detects_newer_root_cargo_or_toolchain() {
+        let dir = unique_tmp_dir("fresh-root");
+        let crate_dir = dir.join("tools").join("demo");
+        let _ = fs::create_dir_all(crate_dir.join("src"));
+        let _ = fs::write(crate_dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n");
+        let _ = fs::write(crate_dir.join("src/main.rs"), "fn main() {}\n");
+        let bin = dir.join("demo-bin");
+        let mut opts = OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o755);
+        }
+        let _ = opts.open(&bin);
+        assert!(prebuilt_is_fresh(&bin, &crate_dir));
+        std::thread::sleep(Duration::from_millis(20));
+        let _ = fs::write(dir.join("rust-toolchain.toml"), "[toolchain]\n");
+        assert!(!prebuilt_is_fresh(&bin, &crate_dir));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

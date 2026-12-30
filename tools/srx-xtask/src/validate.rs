@@ -3552,9 +3552,12 @@ fn check_git_hooks(repo_root: &Path, errors: &mut Vec<String>) {
             errors.push(format!("Missing Git hook '{rel}'."));
             continue;
         };
-        if !content.contains("cargo xtask hook") && !content.contains("srx-xtask hook") {
+        if !content.contains("cargo xtask hook")
+            && !content.contains("srx-xtask hook")
+            && !content.contains("srx-flow xtask hook")
+        {
             errors.push(format!(
-                "Git hook '{rel}' must delegate to 'cargo xtask hook' or 'srx-xtask hook'."
+                "Git hook '{rel}' must delegate to 'cargo xtask hook', 'srx-xtask hook', or 'srx-flow xtask hook'."
             ));
         }
     }

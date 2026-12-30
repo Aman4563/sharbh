@@ -259,7 +259,10 @@ fn find_trusted_verify_bin(repo_root: &Path, offline: bool) -> Option<PathBuf> {
         }
     }
     if offline {
+        let shared = crate::dispatch::shared_tools_target_dir("sharbh");
         for cand in [
+            shared.join("debug/srx-verify"),
+            shared.join("release/srx-verify"),
             repo_root.join("target/debug/srx-verify"),
             repo_root.join("target/release/srx-verify"),
         ] {
@@ -271,13 +274,34 @@ fn find_trusted_verify_bin(repo_root: &Path, offline: bool) -> Option<PathBuf> {
     None
 }
 
-fn parse_crate_rel(rel: &str) -> Option<(&str, &str)> {
-    let rest = rel.strip_prefix("crates/")?;
+fn parse_crate_path(rel: &str) -> Option<(&str, &str, &str)> {
+    let (prefix, rest) = if let Some(r) = rel.strip_prefix("crates/") {
+        ("crates", r)
+    } else {
+        ("tools", rel.strip_prefix("tools/")?)
+    };
     let (crate_name, inner) = rest.split_once('/')?;
     if crate_name.is_empty() {
         return None;
     }
+    Some((prefix, crate_name, inner))
+}
+
+fn parse_crate_rel(rel: &str) -> Option<(&str, &str)> {
+    let (_, crate_name, inner) = parse_crate_path(rel)?;
     Some((crate_name, inner))
+}
+
+fn resolve_crate_dir_rel(repo_root: &Path, crate_name: &str) -> PathBuf {
+    let crates_rel = Path::new("crates").join(crate_name);
+    if repo_root.join(&crates_rel).join("Cargo.toml").is_file() {
+        return crates_rel;
+    }
+    let tools_rel = Path::new("tools").join(crate_name);
+    if repo_root.join(&tools_rel).join("Cargo.toml").is_file() {
+        return tools_rel;
+    }
+    crates_rel
 }
 
 fn parse_name_status(raw: &str) -> Vec<(char, String)> {
@@ -442,17 +466,10 @@ pub fn prepare_merge_base_replay_dir(
         fs::write(&dst, bytes.as_bytes()).map_err(|e| format!("write {}: {e}", dst.display()))?;
     }
 
+    let crate_rel = resolve_crate_dir_rel(repo_root, crate_name);
     for sub in ["common", "fixtures"] {
-        let src = repo_root
-            .join("crates")
-            .join(crate_name)
-            .join("tests")
-            .join(sub);
-        let dst = tmp_dir
-            .join("crates")
-            .join(crate_name)
-            .join("tests")
-            .join(sub);
+        let src = repo_root.join(&crate_rel).join("tests").join(sub);
+        let dst = tmp_dir.join(&crate_rel).join("tests").join(sub);
         copy_dir_regular_files(&src, &dst, 0)?;
     }
     Ok(())
@@ -483,9 +500,16 @@ fn run_crate_cargo_test(
 ) -> (Option<i32>, bool, String, String) {
     let mut cmd = Command::new("cargo");
     cmd.current_dir(work_dir);
+    cmd.env(
+        "CARGO_TARGET_DIR",
+        crate::dispatch::shared_tools_target_dir("sharbh"),
+    );
     scrub_ci_env(&mut cmd);
-    let manifest_rel = Path::new("crates").join(crate_name).join("Cargo.toml");
-    if is_tier2_crate(crate_name) && work_dir.join(&manifest_rel).is_file() {
+    let crate_rel = resolve_crate_dir_rel(work_dir, crate_name);
+    let manifest_rel = crate_rel.join("Cargo.toml");
+    if (is_tier2_crate(crate_name) || crate_rel.starts_with("tools"))
+        && work_dir.join(&manifest_rel).is_file()
+    {
         cmd.args(["test", "--offline", "--manifest-path"])
             .arg(&manifest_rel);
     } else {
@@ -618,11 +642,12 @@ pub fn verify_range(repo_root: &Path, base: &str, offline: bool) -> Result<u8, S
         if cc.prod_files.is_empty() {
             continue;
         }
-        let manifest_spec = format!("{merge_base}:crates/{crate_name}/Cargo.toml");
+        let crate_rel = resolve_crate_dir_rel(repo_root, crate_name);
+        let manifest_spec = format!("{merge_base}:{}/Cargo.toml", crate_rel.display());
         let is_new_crate = !git_status_ok(repo_root, &["cat-file", "-e", &manifest_spec]);
         let targets = build_test_targets(&cc.test_files);
 
-        if is_tier2_crate(crate_name) || is_new_crate {
+        if is_tier2_crate(crate_name) || crate_rel.starts_with("tools") || is_new_crate {
             let (code, timed_out, _stdout, stderr) =
                 run_crate_cargo_test(repo_root, crate_name, &targets);
             if timed_out || code != Some(0) {
@@ -646,7 +671,7 @@ pub fn verify_range(repo_root: &Path, base: &str, offline: bool) -> Result<u8, S
         }
 
         if cc.cargo_toml_changed {
-            let diff_spec = format!("crates/{crate_name}/Cargo.toml");
+            let diff_spec = format!("{}/Cargo.toml", crate_rel.display());
             let diff_text =
                 git_stdout(repo_root, &["diff", &range, "--", &diff_spec]).unwrap_or_default();
             if cargo_toml_changes_dev_deps(&diff_text) {
@@ -843,8 +868,15 @@ pub fn run_check(repo_root: &Path, base: &str, _offline: bool) -> Result<u8, Str
         for crate_name in &touched {
             let mut clippy_cmd = Command::new("cargo");
             clippy_cmd.current_dir(repo_root);
-            let manifest_rel = Path::new("crates").join(crate_name).join("Cargo.toml");
-            if is_tier2_crate(crate_name) && repo_root.join(&manifest_rel).is_file() {
+            clippy_cmd.env(
+                "CARGO_TARGET_DIR",
+                crate::dispatch::shared_tools_target_dir("sharbh"),
+            );
+            let crate_rel = resolve_crate_dir_rel(repo_root, crate_name);
+            let manifest_rel = crate_rel.join("Cargo.toml");
+            if (is_tier2_crate(crate_name) || crate_rel.starts_with("tools"))
+                && repo_root.join(&manifest_rel).is_file()
+            {
                 clippy_cmd
                     .args(["clippy", "--offline", "--manifest-path"])
                     .arg(&manifest_rel)

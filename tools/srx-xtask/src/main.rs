@@ -636,10 +636,17 @@ fn run_mesh(repo_root: &std::path::Path, args: &[String]) -> Result<(), String> 
                 ],
                 "build srx-llm",
             )?;
-            let mesh_bin = repo_root
-                .join("target")
+            let shared_mesh = dispatch::shared_tools_target_dir("sharbh")
                 .join("debug")
                 .join(format!("srx-mesh{}", env::consts::EXE_SUFFIX));
+            let mesh_bin = if shared_mesh.is_file() {
+                shared_mesh
+            } else {
+                repo_root
+                    .join("target")
+                    .join("debug")
+                    .join(format!("srx-mesh{}", env::consts::EXE_SUFFIX))
+            };
             let status = std::process::Command::new("cargo")
                 .current_dir(repo_root)
                 .env("SRX_MESH_BIN", mesh_bin)

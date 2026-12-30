@@ -68,7 +68,7 @@ const CLAUDE_SETTINGS_JSON: &str = r#"{
         "hooks": [
           {
             "type": "command",
-            "command": "cargo xtask flow hook-guard --runtime claude",
+            "command": "if [ -x \"$HOME/.local/bin/srx-flow\" ]; then exec \"$HOME/.local/bin/srx-flow\" hook-guard --runtime claude; fi; CARGO_TARGET_DIR=\"${SRX_STATE_ROOT:-$HOME/.local/state/srx}/tools-target/sharbh\" exec cargo xtask flow hook-guard --runtime claude",
             "timeout": 15
           }
         ]
@@ -87,7 +87,7 @@ const GEMINI_SETTINGS_JSON: &str = r#"{
           {
             "type": "command",
             "name": "sharbh-flow-guard",
-            "command": "cargo xtask flow hook-guard --runtime gemini",
+            "command": "if [ -x \"$HOME/.local/bin/srx-flow\" ]; then exec \"$HOME/.local/bin/srx-flow\" hook-guard --runtime gemini; fi; CARGO_TARGET_DIR=\"${SRX_STATE_ROOT:-$HOME/.local/state/srx}/tools-target/sharbh\" exec cargo xtask flow hook-guard --runtime gemini",
             "timeout": 15000
           }
         ]
@@ -105,7 +105,7 @@ const CODEX_HOOKS_JSON: &str = r#"{
         "hooks": [
           {
             "type": "command",
-            "command": "cargo xtask flow hook-guard --runtime codex",
+            "command": "if [ -x \"$HOME/.local/bin/srx-flow\" ]; then exec \"$HOME/.local/bin/srx-flow\" hook-guard --runtime codex; fi; CARGO_TARGET_DIR=\"${SRX_STATE_ROOT:-$HOME/.local/state/srx}/tools-target/sharbh\" exec cargo xtask flow hook-guard --runtime codex",
             "timeout": 15
           }
         ]
@@ -120,14 +120,14 @@ const CURSOR_HOOKS_JSON: &str = r#"{
   "hooks": {
     "preToolUse": [
       {
-        "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime cursor",
+        "command": "if [ -x \"$HOME/.local/bin/srx-flow\" ]; then exec \"$HOME/.local/bin/srx-flow\" hook-guard --runtime cursor; fi; PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; CARGO_TARGET_DIR=\"${SRX_STATE_ROOT:-$HOME/.local/state/srx}/tools-target/sharbh\" exec cargo xtask flow hook-guard --runtime cursor",
         "timeout": 15,
         "failClosed": false
       }
     ],
     "beforeShellExecution": [
       {
-        "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime cursor",
+        "command": "if [ -x \"$HOME/.local/bin/srx-flow\" ]; then exec \"$HOME/.local/bin/srx-flow\" hook-guard --runtime cursor; fi; PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; CARGO_TARGET_DIR=\"${SRX_STATE_ROOT:-$HOME/.local/state/srx}/tools-target/sharbh\" exec cargo xtask flow hook-guard --runtime cursor",
         "timeout": 15,
         "failClosed": false
       }
@@ -143,7 +143,7 @@ const GROK_HOOKS_JSON: &str = r#"{
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime grok",
+            "command": "if [ -x \"$HOME/.local/bin/srx-flow\" ]; then exec \"$HOME/.local/bin/srx-flow\" hook-guard --runtime grok; fi; PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; CARGO_TARGET_DIR=\"${SRX_STATE_ROOT:-$HOME/.local/state/srx}/tools-target/sharbh\" exec cargo xtask flow hook-guard --runtime grok",
             "timeout": 15,
             "failClosed": true
           }

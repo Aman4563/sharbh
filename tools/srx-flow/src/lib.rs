@@ -11,4 +11,5 @@ pub mod queue;
 pub mod report;
 pub mod slots;
 pub mod worktree;
+pub mod xtask;
 pub mod yaml;

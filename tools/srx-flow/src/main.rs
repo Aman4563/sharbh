@@ -30,6 +30,7 @@ use srx_flow::worktree::{
     clean_orphaned_targets, cleanup_worktree, list_worktrees, repo_prefix_for, start_worktree,
     sweep_worktrees,
 };
+use srx_flow::xtask::run_xtask;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, IsTerminal as _, Read as _};
@@ -100,6 +101,7 @@ fn print_help() {
         "  srx-flow cargo [--repo <id|path>] [--full-debug] [--wait <sec> | --no-wait] [--] <cargo args...>"
     );
     println!("  srx-flow slots benchmark [--repo <id|path>]");
+    println!("  srx-flow xtask [--repo <id|path>] [--rebuild] [--] <xtask args...>");
     println!("  srx-flow clean-orphans [--dry-run] [--repo <id|path>]");
     println!("  srx-flow doctor [--fix] [--repo <id|path>]");
     println!();
@@ -545,6 +547,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
         "disk" => dispatch_disk(args),
         "cargo" => dispatch_cargo(args),
         "slots" => dispatch_slots(args),
+        "xtask" => dispatch_xtask(args),
         "clean-orphans" => {
             let mut explicit_repo: Option<PathBuf> = None;
             let mut dry_run = false;
@@ -821,6 +824,27 @@ fn dispatch_slots(args: &[String]) -> Result<ExitCode, String> {
     }
     println!("{}", run_slots_benchmark(&repo)?);
     Ok(ExitCode::SUCCESS)
+}
+
+fn dispatch_xtask(args: &[String]) -> Result<ExitCode, String> {
+    let mut repo = default_repo()?;
+    let mut rebuild = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
+            "--rebuild" => rebuild = true,
+            "--" => {
+                i += 1;
+                break;
+            }
+            _ => break,
+        }
+        i += 1;
+    }
+    let xtask_args = &args[i..];
+    let code = run_xtask(&repo, xtask_args, rebuild)?;
+    Ok(ExitCode::from(code))
 }
 
 fn dispatch_disk(args: &[String]) -> Result<ExitCode, String> {
