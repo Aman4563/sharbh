@@ -98,6 +98,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "qwen"
             | "plamo"
             | "xverse"
+            | "mellum"
+            | "maincoder"
+            | "codeshell"
     )
 }
 
@@ -1640,6 +1643,9 @@ fn load_weights_on_device(
         "qwen" => Some("qwen"),
         "plamo" => Some("plamo"),
         "xverse" => Some("xverse"),
+        "mellum" => Some("mellum"),
+        "maincoder" => Some("maincoder"),
+        "codeshell" => Some("codeshell"),
         _ => None,
     };
     let n_expert = prefix
@@ -1693,6 +1699,9 @@ fn load_weights_on_device(
                     | "qwen"
                     | "plamo"
                     | "xverse"
+                    | "mellum"
+                    | "maincoder"
+                    | "codeshell"
             )
             || n_expert > 1)
     {

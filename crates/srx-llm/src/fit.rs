@@ -2509,7 +2509,7 @@ pub fn effective_kv_layer_tokens_for_range(
             .or_else(|| {
                 matches!(
                     summary.architecture.as_str(),
-                    "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4"
+                    "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4" | "mellum"
                 )
                 .then_some(4)
             })
@@ -3776,6 +3776,28 @@ mod tests {
             fit_exmoe.kv_cache_mib < fit_d.kv_cache_mib,
             "expected exaone-moe hybrid SWA kv ({}) < dense ({})",
             fit_exmoe.kv_cache_mib,
+            fit_d.kv_cache_mib
+        );
+
+        let mut mellum_swa = dense.clone();
+        mellum_swa.architecture = "mellum".to_owned();
+        mellum_swa.sliding_window = Some(1_024);
+        mellum_swa.sliding_window_pattern = None;
+        let eff_mellum_def = super::effective_kv_layer_tokens_for_range(&mellum_swa, 0, 8, 16_384);
+        let mut mellum_exp = mellum_swa.clone();
+        mellum_exp.sliding_window_pattern = Some(4);
+        let eff_mellum_exp = super::effective_kv_layer_tokens_for_range(&mellum_exp, 0, 8, 16_384);
+        assert_eq!(
+            eff_mellum_def,
+            6 * (1_024 + super::SWA_RING_SLACK_TOKENS as u128) + 2 * 16_384
+        );
+        assert_eq!(eff_mellum_def, eff_mellum_exp);
+        let fit_mellum =
+            predict_fit_from_summary_with_kv_quant(&mellum_swa, 16_384, 3_600, KvQuantMode::F16);
+        assert!(
+            fit_mellum.kv_cache_mib < fit_d.kv_cache_mib,
+            "expected mellum hybrid SWA kv ({}) < dense ({})",
+            fit_mellum.kv_cache_mib,
             fit_d.kv_cache_mib
         );
     }

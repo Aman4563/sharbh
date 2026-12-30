@@ -151,12 +151,15 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "qwen" => Some("qwen"),
         "plamo" => Some("plamo"),
         "xverse" => Some("xverse"),
+        "mellum" => Some("mellum"),
+        "maincoder" => Some("maincoder"),
+        "codeshell" => Some("codeshell"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`, `mellum`, `maincoder`, `codeshell`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -179,6 +182,7 @@ impl ArchSpec {
                 | "bailingmoe2"
                 | "hunyuan-moe"
                 | "minimax-m2"
+                | "mellum"
         ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
@@ -208,6 +212,7 @@ impl ArchSpec {
                         | "ernie4_5-moe"
                         | "hunyuan-moe"
                         | "minimax-m2"
+                        | "mellum"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -277,7 +282,14 @@ impl ArchSpec {
             .max(1);
         let use_layer_norm = matches!(
             arch,
-            "starcoder2" | "command-r" | "cohere2" | "nemotron" | "phi2" | "stablelm" | "orion"
+            "starcoder2"
+                | "command-r"
+                | "cohere2"
+                | "nemotron"
+                | "phi2"
+                | "stablelm"
+                | "orion"
+                | "codeshell"
         );
         let rms_norm_eps = if matches!(arch, "exaone" | "qwen") {
             meta_f32(ct, &format!("{prefix}.attention.layer_norm_rms_epsilon"))
@@ -351,7 +363,9 @@ impl ArchSpec {
                 candle_core::bail!("invalid rope_freq_base_local={local}");
             }
             Some(local)
-        } else if matches!(arch, "olmo2" | "gpt-oss" | "llama4") && sliding_window.is_some() {
+        } else if matches!(arch, "olmo2" | "gpt-oss" | "llama4" | "mellum")
+            && sliding_window.is_some()
+        {
             let local = meta_f32(ct, &format!("{prefix}.rope.freq_base_swa"))
                 .map(f64::from)
                 .unwrap_or(rope_freq_base);
@@ -411,6 +425,8 @@ impl ArchSpec {
                 | "orion"
                 | "qwen"
                 | "plamo"
+                | "mellum"
+                | "codeshell"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -456,7 +472,14 @@ impl ArchSpec {
         let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe" | "minimax-m2");
         let sliding_window_pattern = if matches!(
             arch,
-            "gemma3" | "olmo2" | "exaone4" | "exaone-moe" | "gpt-oss" | "cohere2" | "llama4"
+            "gemma3"
+                | "olmo2"
+                | "exaone4"
+                | "exaone-moe"
+                | "gpt-oss"
+                | "cohere2"
+                | "llama4"
+                | "mellum"
         ) {
             let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
                 .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
@@ -467,7 +490,7 @@ impl ArchSpec {
                 2
             } else if matches!(
                 arch,
-                "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4"
+                "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4" | "mellum"
             ) {
                 4
             } else {
@@ -585,7 +608,7 @@ impl ArchSpec {
             None
         };
         let use_post_rope_qk_l2_norm = arch == "llama4" && expert_count != 128;
-        let use_post_rope_qk_norm = matches!(arch, "hunyuan-dense" | "hunyuan-moe");
+        let use_post_rope_qk_norm = matches!(arch, "hunyuan-dense" | "hunyuan-moe" | "maincoder");
         let residual_scale = if arch == "minicpm" {
             let default_rs = 1.4_f32 / (block_count as f32).sqrt();
             let rs = meta_f32(ct, "minicpm.residual_scale").unwrap_or(default_rs);
@@ -1359,7 +1382,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, and XVERSE (47 architectures total).
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, XVERSE, Mellum, MainCoder, and CodeShell (50 architectures total).
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -1384,7 +1407,18 @@ impl GqaModel {
     ) -> candle_core::Result<Self> {
         let spec = ArchSpec::from_gguf(arch, ct)?;
 
-        let emb_q = ct.tensor(reader, "token_embd.weight", device)?;
+        let use_output_as_emb = !ct.tensor_infos.contains_key("token_embd.weight")
+            && spec.arch == "codeshell"
+            && ct.tensor_infos.contains_key("output.weight");
+        let emb_q = ct.tensor(
+            reader,
+            if use_output_as_emb {
+                "output.weight"
+            } else {
+                "token_embd.weight"
+            },
+            device,
+        )?;
         let emb_arc = Arc::new(emb_q);
         let tok_embeddings = if spec
             .embedding_length
@@ -1395,7 +1429,7 @@ impl GqaModel {
             TokenEmbedding::Dense(emb_arc.dequantize(device)?.to_dtype(DType::F32)?)
         };
 
-        let lm_head = if ct.tensor_infos.contains_key("output.weight") {
+        let lm_head = if !use_output_as_emb && ct.tensor_infos.contains_key("output.weight") {
             QMatMul::from_qtensor(ct.tensor(reader, "output.weight", device)?)?
         } else {
             QMatMul::from_arc(Arc::clone(&emb_arc))?
@@ -1411,7 +1445,7 @@ impl GqaModel {
             spec.use_layer_norm,
             matches!(
                 spec.arch.as_str(),
-                "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm" | "orion"
+                "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm" | "orion" | "codeshell"
             )
             .then_some("output_norm.bias"),
             spec.rms_norm_eps,
@@ -1980,9 +2014,18 @@ impl GqaStage {
         let (start_layer, end_layer) = validate_stage_plan(&spec, &stage)?;
 
         let has_explicit_output = ct.tensor_infos.contains_key("output.weight");
-        let need_emb_tensor = stage.owns_embedding || (stage.owns_lm_head && !has_explicit_output);
+        let use_output_as_emb = !ct.tensor_infos.contains_key("token_embd.weight")
+            && spec.arch == "codeshell"
+            && has_explicit_output;
+        let need_emb_tensor = stage.owns_embedding
+            || (stage.owns_lm_head && (!has_explicit_output || use_output_as_emb));
         let emb_arc = if need_emb_tensor {
-            Some(Arc::new(ct.tensor(reader, "token_embd.weight", device)?))
+            let emb_name = if use_output_as_emb {
+                "output.weight"
+            } else {
+                "token_embd.weight"
+            };
+            Some(Arc::new(ct.tensor(reader, emb_name, device)?))
         } else {
             None
         };
@@ -2013,7 +2056,13 @@ impl GqaStage {
                 spec.use_layer_norm,
                 matches!(
                     spec.arch.as_str(),
-                    "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm" | "orion"
+                    "starcoder2"
+                        | "phimoe"
+                        | "nemotron"
+                        | "phi2"
+                        | "stablelm"
+                        | "orion"
+                        | "codeshell"
                 )
                 .then_some("output_norm.bias"),
                 spec.rms_norm_eps,
@@ -2026,7 +2075,7 @@ impl GqaStage {
             } else {
                 tok_embeddings.as_ref().map(TokenEmbedding::vocab_size)
             };
-            let head = if has_explicit_output {
+            let head = if has_explicit_output && !use_output_as_emb {
                 QMatMul::from_qtensor(ct.tensor(reader, "output.weight", device)?)?
             } else {
                 let emb = emb_arc.as_ref().ok_or_else(|| {
@@ -2898,8 +2947,8 @@ fn load_gqa_layers<R: Read + Seek>(
             device,
         )?)?;
         let wo_b = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_output.bias"), device)?;
-        if spec.arch == "pangu-embedded" && wo_b.is_none() {
-            candle_core::bail!("pangu-embedded requires {pfx}.attn_output.bias");
+        if matches!(spec.arch.as_str(), "pangu-embedded" | "codeshell") && wo_b.is_none() {
+            candle_core::bail!("{} requires {pfx}.attn_output.bias", spec.arch);
         }
         if let Some(ref b) = wo_b
             && b.dims() != [1, 1, spec.embedding_length]
@@ -3076,6 +3125,8 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "hunyuan-dense"
                     | "hunyuan-moe"
                     | "minimax-m2"
+                    | "mellum"
+                    | "maincoder"
             ) && (qn.is_none() || kn.is_none())
             {
                 candle_core::bail!("{} requires {q_norm_name} and {k_norm_name}", spec.arch);
@@ -3104,7 +3155,10 @@ fn load_gqa_layers<R: Read + Seek>(
             )
         } else if spec.arch == "exaone4" {
             (None, None)
-        } else if matches!(spec.arch.as_str(), "starcoder2" | "nemotron" | "orion") {
+        } else if matches!(
+            spec.arch.as_str(),
+            "starcoder2" | "nemotron" | "orion" | "codeshell"
+        ) {
             (
                 Some(load_norm_layer(
                     ct,
@@ -3248,6 +3302,7 @@ fn load_gqa_layers<R: Read + Seek>(
                         | "bailingmoe2"
                         | "hunyuan-moe"
                         | "minimax-m2"
+                        | "mellum"
                 ) || ct
                     .tensor_infos
                     .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
@@ -3453,7 +3508,7 @@ fn load_gqa_layers<R: Read + Seek>(
             }))
         } else if matches!(
             spec.arch.as_str(),
-            "starcoder2" | "arcee" | "nemotron" | "phi2"
+            "starcoder2" | "arcee" | "nemotron" | "phi2" | "codeshell"
         ) {
             let up_name = format!("{pfx}.ffn_up.weight");
             let down_name = format!("{pfx}.ffn_down.weight");
@@ -3482,6 +3537,9 @@ fn load_gqa_layers<R: Read + Seek>(
                 );
             }
             let up_b = load_opt_f32_bias(ct, reader, &format!("{pfx}.ffn_up.bias"), device)?;
+            if spec.arch == "codeshell" && up_b.is_none() {
+                candle_core::bail!("codeshell requires {pfx}.ffn_up.bias");
+            }
             if let Some(ref b) = up_b
                 && b.dims() != [1, 1, inter]
             {
@@ -3491,6 +3549,9 @@ fn load_gqa_layers<R: Read + Seek>(
                 );
             }
             let down_b = load_opt_f32_bias(ct, reader, &format!("{pfx}.ffn_down.bias"), device)?;
+            if spec.arch == "codeshell" && down_b.is_none() {
+                candle_core::bail!("codeshell requires {pfx}.ffn_down.bias");
+            }
             if let Some(ref b) = down_b
                 && b.dims() != [1, 1, spec.embedding_length]
             {
@@ -3618,6 +3679,7 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "nemotron"
                     | "phi2"
                     | "stablelm"
+                    | "codeshell"
             ) {
                 // These arches reuse post_attention_norm as pre-FFN norm or are pure pre-norm.
                 (None, None)
