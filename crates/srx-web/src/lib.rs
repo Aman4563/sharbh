@@ -33,6 +33,7 @@ pub mod wasm_abi;
 pub mod wasm_client;
 pub mod widgets;
 pub mod widgets_batch10;
+pub mod widgets_batch11;
 pub mod widgets_batch3;
 pub mod widgets_batch4;
 pub mod widgets_batch5;

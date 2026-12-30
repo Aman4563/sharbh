@@ -1833,10 +1833,15 @@ pub fn render_identity_detail_card_html(
         "identity-avatar-badge",
         &srx_kit::AvatarBadgeModel::new(1, srx_id, presence).with_subtitle(&badge),
     );
+    let identity_chip_html = crate::widgets::render_copyable_code_chip_html(
+        "identity-code-chip",
+        &srx_kit::CopyableCodeChipModel::new(1, "Identity ID", srx_id).with_masked(true),
+    );
     format!(
         "<div class=\"card card-spacer\" id=\"srx-identity-detail\" data-readonly=\"true\">\
 <h2>Sharbh Identity ({badge})</h2>\
 {avatar_html}\
+{identity_chip_html}\
 <dl class=\"kv\">\
 <dt>srx_id</dt><dd>{srx_id}</dd>\
 <dt>pqc_xwing</dt><dd>{pqc_state}</dd>\
@@ -6534,6 +6539,72 @@ pub fn render_antigravity_workbench_html(
         &srx_kit::TimelineFeedModel::new(1, "Activity Timeline", ade_timeline_events),
         4,
     );
+    let ade_budget_range_html = crate::widgets::render_dual_range_slider_html(
+        "ade-budget-range",
+        &srx_kit::DualRangeSliderModel::new(1, "Latency Budget", 0, 200, 16, 64, 4)
+            .with_unit("ms")
+            .with_disabled(!is_operator),
+    );
+    let ade_docs_link_html = crate::widgets::render_link_button_html(
+        "ade-docs-link",
+        &srx_kit::LinkButtonModel::new(
+            1,
+            "Prangri Docs",
+            "https://docs.sharbh.dev/toolkit",
+            srx_kit::LinkTargetKind::Docs,
+        ),
+    );
+    let ade_json_tree_html = crate::widgets::render_json_tree_inspector_html(
+        "ade-runtime-json-tree",
+        &srx_kit::JsonTreeInspectorModel::new(
+            1,
+            "Runtime Snapshot",
+            vec![
+                srx_kit::JsonTreeNode::container(
+                    1,
+                    None,
+                    0,
+                    "runtime",
+                    srx_kit::JsonValueKind::Object,
+                    true,
+                ),
+                srx_kit::JsonTreeNode::leaf(
+                    2,
+                    Some(0),
+                    1,
+                    "model",
+                    srx_kit::JsonValueKind::String,
+                    ade_model,
+                ),
+                srx_kit::JsonTreeNode::leaf(
+                    3,
+                    Some(0),
+                    1,
+                    "preset",
+                    srx_kit::JsonValueKind::String,
+                    ade_preset,
+                ),
+            ],
+        ),
+        4,
+    );
+    let ade_transfer_html = crate::widgets::render_transfer_list_html(
+        "ade-capability-transfer",
+        &srx_kit::TransferListModel::new(
+            1,
+            "Capability Shuttle",
+            vec![
+                srx_kit::TransferItem::new(1, "net"),
+                srx_kit::TransferItem::new(2, "mcp"),
+            ],
+            vec![
+                srx_kit::TransferItem::new(3, "rules"),
+                srx_kit::TransferItem::new(4, "skills"),
+            ],
+        )
+        .with_disabled(!is_operator),
+        4,
+    );
     let ade_drawer_html = crate::widgets::render_drawer_sheet_html(
         "ade-aux-drawer",
         &srx_kit::DrawerSheetModel::new(
@@ -6595,6 +6666,10 @@ pub fn render_antigravity_workbench_html(
 {ade_subagent_meter_html}\
 {ade_browser_tags_html}\
 {ade_timeline_html}\
+{ade_budget_range_html}\
+{ade_docs_link_html}\
+{ade_json_tree_html}\
+{ade_transfer_html}\
 {ade_kanban_html}\
 {ade_drawer_html}\
 {ade_quick_menu}\
@@ -11263,5 +11338,34 @@ mod issue_1291_ui_tests {
         assert!(!hub.to_ascii_lowercase().contains("ctrl+p"));
         assert!(!hub.contains("<script"));
         assert!(!hub.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch11_presenters_zero_js() {
+        let mut status = srx_kit::IdentityStatusView::inactive();
+        status.active = true;
+        status.srx_id_short = Some("SRX-SECRET-WEB".to_owned());
+        status.device_count = 1;
+        let detail = IdentityDetailView {
+            status,
+            ..IdentityDetailView::inactive()
+        };
+        let id_html = render_identity_detail_card_html(EgressTier::AirgapLocal, false, &detail);
+        assert!(id_html.contains("data-widget-id=\"identity-code-chip\""));
+        assert!(id_html.contains("[MASKED]"));
+        assert!(id_html.contains("********"));
+        assert!(!id_html.contains("<script"));
+        assert!(!id_html.contains("style="));
+
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-budget-range\""));
+        assert!(ade.contains("data-widget-id=\"ade-docs-link\""));
+        assert!(ade.contains("data-widget-id=\"ade-runtime-json-tree\""));
+        assert!(ade.contains("data-widget-id=\"ade-capability-transfer\""));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
     }
 }
