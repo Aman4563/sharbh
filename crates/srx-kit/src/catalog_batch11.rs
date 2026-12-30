@@ -24,12 +24,13 @@ pub const MAX_LINK_LABEL_BYTES: usize = 96;
 pub const MAX_LINK_HREF_BYTES: usize = 256;
 
 fn strip_bounded(raw: &str, max_bytes: usize) -> String {
-    let mut cleaned = strip_unsafe_ui_chars(raw);
+    if max_bytes == 0 {
+        return String::new();
+    }
+    let bounded = crate::controls::truncate_utf8_prefix(raw, max_bytes.saturating_mul(4).max(512));
+    let mut cleaned = strip_unsafe_ui_chars(bounded);
     if cleaned.len() > max_bytes {
-        let mut end = max_bytes;
-        while !cleaned.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = crate::controls::truncate_utf8_prefix(&cleaned, max_bytes).len();
         cleaned.truncate(end);
     }
     cleaned

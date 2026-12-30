@@ -1636,3 +1636,168 @@ fn pn_assure_03_invisible_format_ranges_stripped_and_zero_width_e9d2189e() {
         "expected obfuscated secret scrubbed, got {shown:?}"
     );
 }
+
+#[test]
+fn m30_streaming_and_tabular_widgets_bound_raw_scan_and_block_split_secret_smuggling() {
+    use srx_kit::{
+        CommandBarItem, CommandBarModel, CopyableCodeChipModel, LogEntry, LogLevel,
+        LogStreamViewerModel, MAX_ACTION_LABEL_BYTES, MAX_COMMAND_LABEL_BYTES,
+        MAX_COPY_VALUE_BYTES, MAX_LOG_MESSAGE_BYTES, MAX_NOTIFICATION_TEXT_BYTES,
+        MAX_TABLE_CELL_BYTES, MAX_TERMINAL_LINE_BYTES, MAX_TEXT_AREA_LINE_BYTES,
+        MAX_TIMELINE_TEXT_BYTES, NotificationCenterModel, NotificationEntry, TerminalLine,
+        TerminalLineKind, TerminalPaneModel, TextAreaModel, TimelineEvent, TimelineFeedModel,
+        is_unsafe_ui_char, sanitize_bounded_ui_text,
+    };
+
+    assert_eq!(sanitize_bounded_ui_text("", 0), "");
+    assert_eq!(sanitize_bounded_ui_text("sk-secret", 0), "");
+
+    let mut huge = concat!(
+        "sk-\u{200B}m30leak1234567890 ",
+        "ghp_\u{200C}1234567890abcdefghij1234 ",
+        "Bea\u{202E}rer m30tok9876543210 ",
+        "sk-\nm30nlsecret123456 ",
+        "ghp_\r1234567890crlfsecret1234 ",
+        "sk-ant-\tm30tabsecret123456 ",
+        "\x1b[31m\u{0600}\u{1BCA0}\u{1D173}\u{E0041}"
+    )
+    .to_owned();
+    huge.push_str(&"x".repeat(128 * 1024));
+
+    let leaks = [
+        "m30leak1234567890",
+        "abcdefghij1234",
+        "m30tok9876543210",
+        "m30nlsecret123456",
+        "crlfsecret1234",
+        "m30tabsecret123456",
+    ];
+    let assert_clean = |name: &str, value: &str, max_bytes: usize| {
+        assert!(
+            value.len() <= max_bytes,
+            "{name} exceeded {max_bytes}: {}",
+            value.len()
+        );
+        assert!(
+            !value.chars().any(is_unsafe_ui_char),
+            "{name} leaked unsafe char"
+        );
+        for leak in leaks {
+            assert!(!value.contains(leak), "{name} leaked {leak}: {value:?}");
+        }
+    };
+
+    assert_clean(
+        "sanitize_bounded_ui_text",
+        &sanitize_bounded_ui_text(&huge, 128),
+        128,
+    );
+
+    // Also test a short payload so every split-secret variant lands inside the cap window.
+    for (name, sample) in [
+        ("zwsp", "sk-\u{200B}m30leak1234567890"),
+        ("zwnj", "ghp_\u{200C}1234567890abcdefghij1234"),
+        ("bidi", "Bea\u{202E}rer m30tok9876543210"),
+        ("nl", "sk-\nm30nlsecret123456"),
+        ("cr", "ghp_\r1234567890crlfsecret1234"),
+        ("tab", "sk-ant-\tm30tabsecret123456"),
+    ] {
+        assert_clean(name, &sanitize_bounded_ui_text(sample, 128), 128);
+    }
+
+    let mut logs = LogStreamViewerModel::new(930, &huge);
+    logs.push_entry(LogEntry::new(1, 1, LogLevel::Error, &huge, &huge));
+    for entry in logs.entries() {
+        assert_clean("log.source", &entry.source, MAX_LOG_MESSAGE_BYTES);
+        assert_clean("log.message", &entry.message, MAX_LOG_MESSAGE_BYTES);
+    }
+
+    let mut term = TerminalPaneModel::new(931, &huge);
+    term.push_line(TerminalLine::new(1, TerminalLineKind::Output, &huge));
+    for line in term.lines() {
+        assert_clean("term.text", &line.text, MAX_TERMINAL_LINE_BYTES);
+    }
+
+    let bar = CommandBarModel::new(932, &huge, vec![CommandBarItem::button(1, &huge)]);
+    for item in bar.items() {
+        assert_clean("cmd.label", &item.label, MAX_COMMAND_LABEL_BYTES);
+    }
+
+    let table = DataTableModel::new(
+        933,
+        &huge,
+        vec![TableColumn::new(1, &huge, 16)],
+        vec![TableRow::new(1, vec![huge.clone()])],
+    );
+    for col in table.columns() {
+        assert_clean("table.col", &col.title, MAX_TABLE_CELL_BYTES);
+    }
+    for row in table.rows() {
+        for cell in &row.cells {
+            assert_clean("table.cell", cell, MAX_TABLE_CELL_BYTES);
+        }
+    }
+
+    let mut notifs = NotificationCenterModel::new(934, &huge);
+    notifs.push(NotificationEntry::new(
+        1,
+        ToastSeverity::Warn,
+        &huge,
+        &huge,
+        1,
+    ));
+    for entry in notifs.entries() {
+        assert_clean("notif.title", &entry.title, MAX_NOTIFICATION_TEXT_BYTES);
+        assert_clean("notif.body", &entry.body, MAX_NOTIFICATION_TEXT_BYTES);
+    }
+
+    let feed = TimelineFeedModel::new(
+        935,
+        &huge,
+        vec![TimelineEvent::new(
+            1,
+            ToastSeverity::Info,
+            &huge,
+            &huge,
+            &huge,
+        )],
+    );
+    for ev in feed.events() {
+        assert_clean("tl.timestamp", &ev.timestamp, MAX_TIMELINE_TEXT_BYTES);
+        assert_clean("tl.actor", &ev.actor, MAX_TIMELINE_TEXT_BYTES);
+        assert_clean("tl.summary", &ev.summary, MAX_TIMELINE_TEXT_BYTES);
+    }
+
+    let actions = ActionListModel::new(
+        936,
+        &huge,
+        vec![ActionItemModel::new(1, &huge, &huge)],
+        ActionListOrientation::Vertical,
+    );
+    for item in actions.items() {
+        assert_clean("action.label", &item.label, MAX_ACTION_LABEL_BYTES);
+        assert_clean("action.detail", &item.detail, MAX_ACTION_LABEL_BYTES);
+    }
+
+    let mut field = TextFieldModel::new(937, &huge, &huge, 512);
+    assert_clean("field.label", field.label(), 512);
+    assert_clean("field.placeholder", field.placeholder(), 512);
+    let _ = field.validate_with(|_| TextFieldValidation::Invalid {
+        message: huge.clone(),
+    });
+    if let TextFieldValidation::Invalid { message } = field.validation() {
+        assert_clean("field.validation", message, 512);
+    }
+    let _ = field.insert_str("sk-\nm30nlsecret123456 sk-ant-\tm30tabsecret123456");
+    assert_clean("field.display", &field.display_text(), 512);
+
+    let area = TextAreaModel::new(938, &huge, &huge).with_text(&huge);
+    if let Some(line) = area.display_line(0) {
+        assert_clean("area.display_line", &line, MAX_TEXT_AREA_LINE_BYTES);
+    }
+
+    let chip = CopyableCodeChipModel::new(939, &huge, &huge).with_masked(true);
+    assert!(chip.raw_value().len() <= MAX_COPY_VALUE_BYTES);
+    assert!(!chip.raw_value().chars().any(is_unsafe_ui_char));
+    assert_eq!(chip.display_value(), "********");
+}

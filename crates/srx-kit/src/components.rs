@@ -104,12 +104,13 @@ pub fn fold_text_ascii(raw: &str) -> String {
 }
 
 fn sanitize_bounded(raw: &str, max_bytes: usize) -> String {
-    let mut cleaned = strip_unsafe_ui_chars(raw);
+    if max_bytes == 0 {
+        return String::new();
+    }
+    let bounded = crate::controls::truncate_utf8_prefix(raw, max_bytes.saturating_mul(4).max(512));
+    let mut cleaned = strip_unsafe_ui_chars(bounded);
     if cleaned.len() > max_bytes {
-        let mut end = max_bytes;
-        while end > 0 && !cleaned.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = crate::controls::truncate_utf8_prefix(&cleaned, max_bytes).len();
         cleaned.truncate(end);
     }
     cleaned
@@ -590,8 +591,14 @@ impl TextFieldModel {
     ) -> Self {
         Self {
             widget_id,
-            label: sanitize_bounded(&label.into(), MAX_TEXT_FIELD_META_BYTES),
-            placeholder: sanitize_bounded(&placeholder.into(), MAX_TEXT_FIELD_META_BYTES),
+            label: crate::controls::sanitize_scrubbed_bounded(
+                &label.into(),
+                MAX_TEXT_FIELD_META_BYTES,
+            ),
+            placeholder: crate::controls::sanitize_scrubbed_bounded(
+                &placeholder.into(),
+                MAX_TEXT_FIELD_META_BYTES,
+            ),
             text: String::new(),
             cursor_byte: 0,
             preedit: PreeditState::new(),
@@ -754,7 +761,10 @@ impl TextFieldModel {
         self.validation = match f(&self.text) {
             TextFieldValidation::Valid => TextFieldValidation::Valid,
             TextFieldValidation::Invalid { message } => TextFieldValidation::Invalid {
-                message: sanitize_bounded(&message, MAX_TEXT_FIELD_META_BYTES),
+                message: crate::controls::sanitize_scrubbed_bounded(
+                    &message,
+                    MAX_TEXT_FIELD_META_BYTES,
+                ),
             },
         };
         self.validation.is_valid()

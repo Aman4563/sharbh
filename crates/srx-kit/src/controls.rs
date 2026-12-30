@@ -30,15 +30,7 @@ pub const MAX_SPLIT_RATIO_BP: u16 = 9_500;
 pub const SPLIT_COLLAPSE_WIDTH_PX: u32 = 640;
 
 fn sanitize_bounded(raw: &str, max_bytes: usize) -> String {
-    let mut cleaned = strip_unsafe_ui_chars(raw);
-    if cleaned.len() > max_bytes {
-        let mut end = max_bytes;
-        while end > 0 && !cleaned.is_char_boundary(end) {
-            end -= 1;
-        }
-        cleaned.truncate(end);
-    }
-    cleaned
+    sanitize_scrubbed_bounded(raw, max_bytes)
 }
 
 /// One actionable entry inside [`ActionListModel`] or [`ButtonBarModel`].
@@ -452,18 +444,40 @@ impl SplitTabStripModel {
     }
 }
 
-pub(crate) fn sanitize_scrubbed_bounded(raw: &str, max_bytes: usize) -> String {
-    let pre = strip_unsafe_before_redact(raw);
-    let (redacted, _) = LinearSecretMatcher::default().redact(&pre);
-    let mut cleaned = strip_unsafe_ui_chars(&redacted);
-    if cleaned.len() > max_bytes {
-        let mut end = max_bytes;
-        while end > 0 && !cleaned.is_char_boundary(end) {
-            end -= 1;
-        }
-        cleaned.truncate(end);
+pub(crate) fn truncate_utf8_prefix(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
     }
-    cleaned
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+pub(crate) fn sanitize_scrubbed_bounded(raw: &str, max_bytes: usize) -> String {
+    if max_bytes == 0 {
+        return String::new();
+    }
+    let raw_cap = max_bytes.saturating_mul(4).max(512);
+    let bounded = truncate_utf8_prefix(raw, raw_cap);
+    let pre = strip_unsafe_before_redact(bounded);
+    let collapsed = strip_unsafe_ui_chars(&pre);
+    let (redacted, _) = LinearSecretMatcher::default().redact(&collapsed);
+    let mut final_text = strip_unsafe_ui_chars(&redacted);
+    if final_text.len() > max_bytes {
+        let end = truncate_utf8_prefix(&final_text, max_bytes).len();
+        final_text.truncate(end);
+    }
+    final_text
+}
+
+/// Bounds raw input scan, scrubs `K-INV-12` secrets before and after stripping `PN-ASSURE-03`
+/// unsafe characters (blocking zero-width, BiDi, and control-split secret smuggling), and
+/// truncates to `max_bytes` on a UTF-8 char boundary.
+#[must_use]
+pub fn sanitize_bounded_ui_text(raw: &str, max_bytes: usize) -> String {
+    sanitize_scrubbed_bounded(raw, max_bytes)
 }
 
 pub(crate) fn step_cyclic_candidate(

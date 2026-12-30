@@ -209,6 +209,7 @@ pub use controls::{
     MAX_ACTION_LABEL_BYTES, MAX_ACTION_LIST_ITEMS, MAX_SPLIT_RATIO_BP, MAX_SPLIT_TABS,
     MAX_TAB_LABEL_BYTES, MAX_TOGGLE_LABEL_BYTES, MIN_SPLIT_RATIO_BP, SPLIT_COLLAPSE_WIDTH_PX,
     SplitTabItem, SplitTabOrientation, SplitTabStripModel, ToggleKind, ToggleModel,
+    sanitize_bounded_ui_text,
 };
 pub use density::{
     AppearanceResolvedEvent, CANONICAL_SURFACE_DEFAULTS, CHROME_DISMISS_GRACE_MS,
