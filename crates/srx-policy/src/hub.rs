@@ -14,10 +14,11 @@ use srx_proto::{
     HUB_WASI_HARD_MAX_LINEAR_MEMORY_BYTES, HUB_WASI_HARD_MAX_TABLE_ELEMENTS,
     HUB_WASI_HARD_MAX_WALL_TIMEOUT_MS, HUB_WASI_MAX_CAPABILITIES, HUB_WEIGHT_CHUNK_BYTES,
     HubArtifactClass, HubDisplayShard, HubDisplayShardDigest, HubDsseEnvelope, HubDsseSignature,
-    HubListingStatus, HubManifest, HubTargetDigest, HubTrustTier, MirrorLocator, StaticHubSnapshot,
-    TufClientState, TufRevocationMetadata, TufRoleDelegation, TufRootMetadata, TufSnapshotMetadata,
-    TufTargetFileMeta, TufTargetsMetadata, TufTimestampMetadata, UserPinnedWeightRequest,
-    WasiCapabilityProof,
+    HubListingStatus, HubManifest, HubTargetDigest, HubTrustTier, MAX_ALLOWED_SSH_KEY_DIGESTS,
+    MAX_RELEASE_ROOT_CHAIN_LEN, MirrorLocator, RELEASE_TARGET_METADATA_SCHEMA_VERSION,
+    ReleaseTrustBundle, StaticHubSnapshot, TufClientState, TufRevocationMetadata,
+    TufRoleDelegation, TufRootMetadata, TufSnapshotMetadata, TufTargetFileMeta, TufTargetsMetadata,
+    TufTimestampMetadata, UserPinnedWeightRequest, WasiCapabilityProof,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
@@ -56,6 +57,106 @@ pub fn default_trinity_tuf_root() -> Result<TufRootMetadata, HubTrustError> {
             detail: format!("invalid compiled-in Trinity TUF root JSON: {e}"),
         }
     })
+}
+
+/// Artifact class identifier used for OS release binaries inside [`ReleaseTrustBundle`] (`ADR-0043`).
+pub const RELEASE_ARTIFACT_CLASS_ID: &str = "os_release";
+/// Maximum allowed forward clock skew (`300 s`) for online release bundle verification.
+pub const RELEASE_MAX_CLOCK_SKEW_SECS: i64 = 300;
+/// Maximum TTL (`7 d`) for release `TUF` timestamp metadata.
+pub const RELEASE_TIMESTAMP_MAX_TTL_SECS: i64 = 7 * 24 * 3600;
+/// Maximum TTL (`30 d`) for release `TUF` snapshot metadata.
+pub const RELEASE_SNAPSHOT_MAX_TTL_SECS: i64 = 30 * 24 * 3600;
+/// Maximum TTL (`90 d`) for release `TUF` targets metadata.
+pub const RELEASE_TARGETS_MAX_TTL_SECS: i64 = 90 * 24 * 3600;
+/// Maximum TTL (`365 d`) for release `TUF` root metadata.
+pub const RELEASE_ROOT_MAX_TTL_SECS: i64 = 365 * 24 * 3600;
+
+/// Disjoint compiled-in OS release Ed25519 `TUF` root v1 (`threshold: 2` of `3`, `ADR-0043`).
+///
+/// Separate from [`DEFAULT_TRINITY_TUF_ROOT_JSON`]. Contains public keys only; never store
+/// private signing seeds in source control.
+pub const DEFAULT_RELEASE_TUF_ROOT_JSON: &str = r#"{
+  "schema_version": 1,
+  "version": 1,
+  "expires_utc_secs": 2000000000,
+  "keys": {
+    "release-root-1": "0a2a6ac8ff69bc5d5f3cbbf4774fe811889f4c9e5149e94c4b75dd2a57f5593a",
+    "release-root-2": "e801e4b7efd0a0ea0ffa104aae98bcd044938e402b36f4a3791c3b5dd5a72226",
+    "release-root-3": "a3d69bac31505054ace7439f0b293025d9e33b614a1b49e6f327e67d15594721",
+    "release-timestamp-1": "a03ebe959a75715e5e5d2237eb2b3fd2b39d09ef05a1efa2fb20e744b9319986",
+    "release-snapshot-1": "397dba2364d94c1b1f6e636ff3d53c1958f1925a88776abe90a9aadd11de0092",
+    "release-revocation-1": "3876f670a67efcc7eac12a4d6532440c93e910ce03290ce8e0df1eed24bd63b3",
+    "release-targets-1": "7aadd372225e08f4eb29aa62a93bbe4a0d4376ce11a6f04605cb7b59309bda60"
+  },
+  "root": { "threshold": 2, "key_ids": ["release-root-1", "release-root-2", "release-root-3"] },
+  "timestamp": { "threshold": 1, "key_ids": ["release-timestamp-1"] },
+  "snapshot": { "threshold": 1, "key_ids": ["release-snapshot-1"] },
+  "revocation": { "threshold": 1, "key_ids": ["release-revocation-1"] },
+  "targets": {
+    "os_release": { "threshold": 1, "key_ids": ["release-targets-1"] }
+  }
+}"#;
+
+/// Returns the [`HubArtifactClass`] assigned to OS release binaries.
+pub fn release_artifact_class() -> HubArtifactClass {
+    HubArtifactClass::Unknown(RELEASE_ARTIFACT_CLASS_ID.to_owned())
+}
+
+/// Parses the compiled-in disjoint OS release Ed25519 `TUF` root metadata.
+pub fn default_release_tuf_root() -> Result<TufRootMetadata, HubTrustError> {
+    serde_json::from_str(DEFAULT_RELEASE_TUF_ROOT_JSON).map_err(|e| {
+        HubTrustError::InvalidEncoding {
+            detail: format!("invalid compiled-in release TUF root JSON: {e}"),
+        }
+    })
+}
+
+/// Verification mode for [`verify_release_trust_bundle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReleaseVerifyMode {
+    /// Rejects expired roles, future skew `> 300 s`, and over-TTL metadata.
+    Online,
+    /// Allows stale `timestamp` with a warning while rejecting version/epoch rollbacks.
+    OfflineFromDir,
+}
+
+/// Options passed to [`verify_release_trust_bundle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReleaseVerifyOptions {
+    pub mode: ReleaseVerifyMode,
+    pub last_verified_utc_secs: i64,
+    pub require_min_root_threshold: u8,
+}
+
+impl Default for ReleaseVerifyOptions {
+    fn default() -> Self {
+        Self {
+            mode: ReleaseVerifyMode::Online,
+            last_verified_utc_secs: 0,
+            require_min_root_threshold: 2,
+        }
+    }
+}
+
+/// Verified OS release trust bundle returned by [`verify_release_trust_bundle`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedReleaseBundle {
+    pub active_root: TufRootMetadata,
+    pub active_root_json: String,
+    pub timestamp: TufTimestampMetadata,
+    pub snapshot: TufSnapshotMetadata,
+    pub revocation: TufRevocationMetadata,
+    pub targets: TufTargetsMetadata,
+    pub next_client_state: TufClientState,
+    pub next_verified_utc_secs: i64,
+    pub warnings: Vec<String>,
+}
+
+/// Computes the lowercase hex SHA-256 digest of a raw 32-byte Ed25519 public key.
+pub fn ed25519_pubkey_sha256_hex(pk_hex: &str) -> Result<String, HubTrustError> {
+    let pk_bytes = decode_hex_32(pk_hex)?;
+    Ok(sha256_hex_lower(&pk_bytes))
 }
 
 const MAX_DSSE_SIGNATURES: usize = 32;
@@ -1998,6 +2099,7 @@ pub fn build_signed_hub_snapshot(
                 sha256: m_sha,
                 byte_size: manifest.byte_size,
                 license_spdx: manifest.license_spdx.clone(),
+                release: None,
             },
         );
     }
@@ -2076,6 +2178,718 @@ pub fn build_signed_hub_snapshot(
         revocation_envelope,
         targets_envelopes,
         manifest_envelopes,
+    })
+}
+
+/// Verifies that none of `verified_key_ids` (nor their raw Ed25519 pubkey SHA-256) is revoked.
+fn ensure_no_revoked_signer_digests(
+    role: &str,
+    verified_key_ids: &[String],
+    keys: &BTreeMap<String, String>,
+    revoked_keys: &BTreeSet<String>,
+) -> Result<(), HubTrustError> {
+    for key_id in verified_key_ids {
+        if revoked_keys.contains(key_id) {
+            return Err(HubTrustError::KeyRevoked {
+                key_id: key_id.clone(),
+            });
+        }
+        if let Some(pk_hex) = keys.get(key_id) {
+            let pk_sha = ed25519_pubkey_sha256_hex(pk_hex)?;
+            if revoked_keys.contains(&pk_sha) {
+                return Err(HubTrustError::KeyRevoked {
+                    key_id: format!("{role}:{key_id}:{pk_sha}"),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_release_role_ttl(
+    role: &str,
+    generated_utc_secs: i64,
+    expires_utc_secs: i64,
+    max_ttl_secs: i64,
+    effective_now: i64,
+) -> Result<(), HubTrustError> {
+    check_not_expired(role, expires_utc_secs, effective_now)?;
+    let ttl = expires_utc_secs.saturating_sub(generated_utc_secs);
+    if ttl <= 0 || ttl > max_ttl_secs {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!("release '{role}' TTL {ttl}s exceeds 1..={max_ttl_secs}s"),
+        });
+    }
+    Ok(())
+}
+
+fn validate_release_root_step(
+    active_root: &TufRootMetadata,
+    envelope: &HubDsseEnvelope,
+    require_min_threshold: u8,
+) -> Result<TufRootMetadata, HubTrustError> {
+    if envelope.payload_type != HUB_DSSE_ROOT_PAYLOAD_TYPE {
+        return Err(HubTrustError::PayloadTypeMismatch {
+            expected: HUB_DSSE_ROOT_PAYLOAD_TYPE.to_owned(),
+            actual: envelope.payload_type.clone(),
+        });
+    }
+    let next_bytes = decode_base64_bounded(&envelope.payload, MAX_TUF_METADATA_BYTES)?;
+    let next_root: TufRootMetadata =
+        serde_json::from_slice(&next_bytes).map_err(|e| HubTrustError::InvalidEncoding {
+            detail: format!("invalid rotated release TufRootMetadata JSON: {e}"),
+        })?;
+    validate_root_structure(&next_root)?;
+    if next_root.root.threshold < require_min_threshold {
+        return Err(HubTrustError::ThresholdNotMet {
+            role: "root".to_owned(),
+            verified: usize::from(next_root.root.threshold),
+            required: usize::from(require_min_threshold),
+        });
+    }
+    let expected_ver = active_root.version.saturating_add(1);
+    if next_root.version != expected_ver {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!(
+                "release root rotation must advance sequentially ({} -> {expected_ver}), got {}",
+                active_root.version, next_root.version
+            ),
+        });
+    }
+    let old_allowed: BTreeSet<&str> = active_root
+        .root
+        .key_ids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let new_allowed: BTreeSet<&str> = next_root.root.key_ids.iter().map(String::as_str).collect();
+    let mut old_sigs = Vec::new();
+    let mut new_sigs = Vec::new();
+    for sig in &envelope.signatures {
+        let in_old = old_allowed.contains(sig.keyid.as_str());
+        let in_new = new_allowed.contains(sig.keyid.as_str());
+        if !in_old && !in_new {
+            return Err(HubTrustError::SignatureInvalid {
+                detail: format!(
+                    "release root rotation carries unauthorized signer keyid '{}'",
+                    sig.keyid
+                ),
+            });
+        }
+        if in_old {
+            old_sigs.push(sig.clone());
+        }
+        if in_new {
+            new_sigs.push(sig.clone());
+        }
+    }
+    let old_env = HubDsseEnvelope {
+        payload_type: envelope.payload_type.clone(),
+        payload: envelope.payload.clone(),
+        signatures: old_sigs,
+    };
+    let new_env = HubDsseEnvelope {
+        payload_type: envelope.payload_type.clone(),
+        payload: envelope.payload.clone(),
+        signatures: new_sigs,
+    };
+    let empty_revoked = BTreeSet::new();
+    let _ = verify_dsse_threshold(
+        "root",
+        HUB_DSSE_ROOT_PAYLOAD_TYPE,
+        &old_env,
+        &active_root.keys,
+        &active_root.root,
+        &empty_revoked,
+        MAX_TUF_METADATA_BYTES,
+    )?;
+    let _ = verify_dsse_threshold(
+        "root",
+        HUB_DSSE_ROOT_PAYLOAD_TYPE,
+        &new_env,
+        &next_root.keys,
+        &next_root.root,
+        &empty_revoked,
+        MAX_TUF_METADATA_BYTES,
+    )?;
+    Ok(next_root)
+}
+
+fn validate_release_target_metadata(
+    id: &str,
+    digest: &HubTargetDigest,
+    revoked_keys: &BTreeSet<String>,
+    revoked_manifests: &BTreeSet<String>,
+) -> Result<(), HubTrustError> {
+    if !is_valid_sha256_lower(&digest.sha256) {
+        return Err(HubTrustError::InvalidSha256 {
+            digest: digest.sha256.clone(),
+        });
+    }
+    if revoked_manifests.contains(&digest.sha256) {
+        return Err(HubTrustError::ManifestRevoked {
+            sha256: digest.sha256.clone(),
+        });
+    }
+    let Some(meta) = digest.release.as_ref() else {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!("release target '{id}' missing ReleaseTargetMetadata"),
+        });
+    };
+    if meta.schema_version != RELEASE_TARGET_METADATA_SCHEMA_VERSION {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!(
+                "unsupported ReleaseTargetMetadata schema_version {}",
+                meta.schema_version
+            ),
+        });
+    }
+    if has_unsafe_text(&meta.channel)
+        || has_unsafe_text(&meta.semver)
+        || has_unsafe_text(&meta.target)
+        || has_unsafe_text(&meta.native_sig_kind)
+    {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!("release target '{id}' contains empty or unsafe metadata"),
+        });
+    }
+    if let Some(floor) = meta.min_allowed_semver.as_deref()
+        && has_unsafe_text(floor)
+    {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!("release target '{id}' has unsafe min_allowed_semver"),
+        });
+    }
+    if !matches!(
+        meta.native_sig_kind.as_str(),
+        "apple_notarized" | "windows_authenticode" | "linux_tuf_sigstore"
+    ) {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!(
+                "release target '{id}' has unsupported native_sig_kind '{}'",
+                meta.native_sig_kind
+            ),
+        });
+    }
+    if meta.allowed_ssh_key_sha256s.is_empty()
+        || meta.allowed_ssh_key_sha256s.len() > MAX_ALLOWED_SSH_KEY_DIGESTS
+    {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!(
+                "release target '{id}' allowed_ssh_key_sha256s count must be 1..={MAX_ALLOWED_SSH_KEY_DIGESTS}"
+            ),
+        });
+    }
+    for ssh_sha in &meta.allowed_ssh_key_sha256s {
+        if !is_valid_sha256_lower(ssh_sha) {
+            return Err(HubTrustError::InvalidSha256 {
+                digest: ssh_sha.clone(),
+            });
+        }
+        if revoked_keys.contains(ssh_sha) {
+            return Err(HubTrustError::KeyRevoked {
+                key_id: ssh_sha.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Verifies a disjoint OS release [`ReleaseTrustBundle`] (`ADR-0043`).
+pub fn verify_release_trust_bundle(
+    bundle_json: &[u8],
+    compiled_root: &TufRootMetadata,
+    persisted_root: Option<&TufRootMetadata>,
+    local_state: &TufClientState,
+    now_utc_secs: i64,
+    opts: ReleaseVerifyOptions,
+) -> Result<VerifiedReleaseBundle, HubTrustError> {
+    if bundle_json.len() > HUB_MAX_SNAPSHOT_BYTES {
+        return Err(HubTrustError::SnapshotTooLarge {
+            actual: bundle_json.len(),
+            max: HUB_MAX_SNAPSHOT_BYTES,
+        });
+    }
+    validate_root_structure(compiled_root)?;
+    let mut active_root = match persisted_root {
+        Some(persisted) => {
+            validate_root_structure(persisted)?;
+            if persisted.version >= compiled_root.version {
+                persisted.clone()
+            } else {
+                compiled_root.clone()
+            }
+        }
+        None => compiled_root.clone(),
+    };
+    if active_root.root.threshold < opts.require_min_root_threshold {
+        return Err(HubTrustError::ThresholdNotMet {
+            role: "root".to_owned(),
+            verified: usize::from(active_root.root.threshold),
+            required: usize::from(opts.require_min_root_threshold),
+        });
+    }
+
+    let bundle: ReleaseTrustBundle =
+        serde_json::from_slice(bundle_json).map_err(|e| HubTrustError::InvalidEncoding {
+            detail: format!("invalid ReleaseTrustBundle JSON: {e}"),
+        })?;
+    if bundle.root_chain.len() > MAX_RELEASE_ROOT_CHAIN_LEN {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!(
+                "root_chain length {} exceeds max {MAX_RELEASE_ROOT_CHAIN_LEN}",
+                bundle.root_chain.len()
+            ),
+        });
+    }
+    let snap_pkg = &bundle.snapshot;
+    if snap_pkg.schema_version != HUB_SNAPSHOT_SCHEMA_VERSION {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!(
+                "unsupported release snapshot schema_version {}",
+                snap_pkg.schema_version
+            ),
+        });
+    }
+
+    // 1. Walk sequential v -> v+1 root rotation links in root_chain.
+    let empty_revoked = BTreeSet::new();
+    for env in &bundle.root_chain {
+        active_root =
+            validate_release_root_step(&active_root, env, opts.require_min_root_threshold)?;
+    }
+
+    // Verify snapshot.root_envelope matches active_root or performs the final v -> v+1 step.
+    if snap_pkg.root_envelope.payload_type != HUB_DSSE_ROOT_PAYLOAD_TYPE {
+        return Err(HubTrustError::PayloadTypeMismatch {
+            expected: HUB_DSSE_ROOT_PAYLOAD_TYPE.to_owned(),
+            actual: snap_pkg.root_envelope.payload_type.clone(),
+        });
+    }
+    let snap_root_bytes_peek =
+        decode_base64_bounded(&snap_pkg.root_envelope.payload, MAX_TUF_METADATA_BYTES)?;
+    let snap_root_peek: TufRootMetadata =
+        serde_json::from_slice(&snap_root_bytes_peek).map_err(|e| {
+            HubTrustError::InvalidEncoding {
+                detail: format!("invalid release snapshot root JSON: {e}"),
+            }
+        })?;
+    validate_root_structure(&snap_root_peek)?;
+    let root_verified_ids = if snap_root_peek.version == active_root.version.saturating_add(1) {
+        active_root = validate_release_root_step(
+            &active_root,
+            &snap_pkg.root_envelope,
+            opts.require_min_root_threshold,
+        )?;
+        active_root.root.key_ids.clone()
+    } else {
+        let (_, verified_ids) = verify_dsse_threshold(
+            "root",
+            HUB_DSSE_ROOT_PAYLOAD_TYPE,
+            &snap_pkg.root_envelope,
+            &active_root.keys,
+            &active_root.root,
+            &empty_revoked,
+            MAX_TUF_METADATA_BYTES,
+        )?;
+        if snap_root_peek.version != active_root.version || snap_root_peek != active_root {
+            return Err(HubTrustError::InvalidEncoding {
+                detail: format!(
+                    "snapshot root version {} does not match anchored root version {}",
+                    snap_root_peek.version, active_root.version
+                ),
+            });
+        }
+        verified_ids
+    };
+    let min_root = compiled_root.version.max(local_state.root_version);
+    if active_root.version < min_root {
+        return Err(HubTrustError::RollbackDetected {
+            role: "root".to_owned(),
+            incoming: active_root.version,
+            pinned: min_root,
+        });
+    }
+
+    let effective_now = now_utc_secs.max(opts.last_verified_utc_secs);
+    let mut warnings = Vec::new();
+    if opts.mode == ReleaseVerifyMode::Online
+        && snap_pkg.generated_utc_secs > effective_now.saturating_add(RELEASE_MAX_CLOCK_SKEW_SECS)
+    {
+        return Err(HubTrustError::InvalidEncoding {
+            detail: format!(
+                "release bundle generated_utc_secs {} exceeds future skew limit ({} + {RELEASE_MAX_CLOCK_SKEW_SECS})",
+                snap_pkg.generated_utc_secs, effective_now
+            ),
+        });
+    }
+    if opts.mode == ReleaseVerifyMode::Online {
+        check_release_role_ttl(
+            "root",
+            snap_pkg.generated_utc_secs,
+            active_root.expires_utc_secs,
+            RELEASE_ROOT_MAX_TTL_SECS,
+            effective_now,
+        )?;
+    }
+
+    // 2. Verify monotonic revocation epoch and collect revoked key ids / raw pubkey digests.
+    let (rev_bytes, rev_verified_ids) = verify_dsse_threshold(
+        "revocation",
+        HUB_DSSE_REVOCATION_PAYLOAD_TYPE,
+        &snap_pkg.revocation_envelope,
+        &active_root.keys,
+        &active_root.revocation,
+        &empty_revoked,
+        MAX_TUF_METADATA_BYTES,
+    )?;
+    let revocation: TufRevocationMetadata =
+        serde_json::from_slice(&rev_bytes).map_err(|e| HubTrustError::InvalidEncoding {
+            detail: format!("invalid release TufRevocationMetadata JSON: {e}"),
+        })?;
+    if revocation.epoch < local_state.revocation_epoch {
+        return Err(HubTrustError::RollbackDetected {
+            role: "revocation".to_owned(),
+            incoming: revocation.epoch,
+            pinned: local_state.revocation_epoch,
+        });
+    }
+    if opts.mode == ReleaseVerifyMode::Online {
+        check_not_expired("revocation", revocation.expires_utc_secs, effective_now)?;
+    }
+    let mut revoked_keys = BTreeSet::new();
+    for key_id in &revocation.revoked_key_ids {
+        if has_unsafe_text(key_id) || key_id.trim() != key_id {
+            return Err(HubTrustError::InvalidEncoding {
+                detail: "invalid revoked key id".to_owned(),
+            });
+        }
+        revoked_keys.insert(key_id.clone());
+    }
+    let mut revoked_manifests = BTreeSet::new();
+    for digest in &revocation.revoked_manifest_sha256s {
+        if !is_valid_sha256_lower(digest) {
+            return Err(HubTrustError::InvalidSha256 {
+                digest: digest.clone(),
+            });
+        }
+        revoked_manifests.insert(digest.clone());
+    }
+    ensure_no_revoked_signer_digests("root", &root_verified_ids, &active_root.keys, &revoked_keys)?;
+    ensure_no_revoked_signer_digests(
+        "revocation",
+        &rev_verified_ids,
+        &active_root.keys,
+        &revoked_keys,
+    )?;
+
+    // 3. Verify timestamp metadata (warn-only when stale offline).
+    let (ts_bytes, ts_verified_ids) = verify_dsse_threshold(
+        "timestamp",
+        HUB_DSSE_TIMESTAMP_PAYLOAD_TYPE,
+        &snap_pkg.timestamp_envelope,
+        &active_root.keys,
+        &active_root.timestamp,
+        &revoked_keys,
+        MAX_TUF_METADATA_BYTES,
+    )?;
+    ensure_no_revoked_signer_digests(
+        "timestamp",
+        &ts_verified_ids,
+        &active_root.keys,
+        &revoked_keys,
+    )?;
+    let timestamp: TufTimestampMetadata =
+        serde_json::from_slice(&ts_bytes).map_err(|e| HubTrustError::InvalidEncoding {
+            detail: format!("invalid release TufTimestampMetadata JSON: {e}"),
+        })?;
+    if timestamp.version < local_state.timestamp_version {
+        return Err(HubTrustError::RollbackDetected {
+            role: "timestamp".to_owned(),
+            incoming: timestamp.version,
+            pinned: local_state.timestamp_version,
+        });
+    }
+    if opts.mode == ReleaseVerifyMode::Online {
+        check_release_role_ttl(
+            "timestamp",
+            snap_pkg.generated_utc_secs,
+            timestamp.expires_utc_secs,
+            RELEASE_TIMESTAMP_MAX_TTL_SECS,
+            effective_now,
+        )?;
+    } else if timestamp.expires_utc_secs <= effective_now {
+        warnings.push(format!(
+            "offline release timestamp expired at {} (effective now {})",
+            timestamp.expires_utc_secs, effective_now
+        ));
+    }
+    if timestamp.revocation_epoch != revocation.epoch {
+        return Err(HubTrustError::DigestMismatch {
+            context: "release timestamp revocation_epoch".to_owned(),
+        });
+    }
+
+    // 4. Verify snapshot metadata bound to timestamp and revocation hashes.
+    let (snapshot_bytes, snap_verified_ids) = verify_dsse_threshold(
+        "snapshot",
+        HUB_DSSE_SNAPSHOT_PAYLOAD_TYPE,
+        &snap_pkg.snapshot_envelope,
+        &active_root.keys,
+        &active_root.snapshot,
+        &revoked_keys,
+        MAX_TUF_METADATA_BYTES,
+    )?;
+    ensure_no_revoked_signer_digests(
+        "snapshot",
+        &snap_verified_ids,
+        &active_root.keys,
+        &revoked_keys,
+    )?;
+    ct_eq_hex_digest(&snapshot_bytes, &timestamp.snapshot_sha256, "snapshot")?;
+    let snapshot: TufSnapshotMetadata =
+        serde_json::from_slice(&snapshot_bytes).map_err(|e| HubTrustError::InvalidEncoding {
+            detail: format!("invalid release TufSnapshotMetadata JSON: {e}"),
+        })?;
+    if snapshot.version != timestamp.snapshot_version {
+        return Err(HubTrustError::DigestMismatch {
+            context: "release snapshot version vs timestamp".to_owned(),
+        });
+    }
+    if snapshot.version < local_state.snapshot_version {
+        return Err(HubTrustError::RollbackDetected {
+            role: "snapshot".to_owned(),
+            incoming: snapshot.version,
+            pinned: local_state.snapshot_version,
+        });
+    }
+    if opts.mode == ReleaseVerifyMode::Online {
+        check_release_role_ttl(
+            "snapshot",
+            snap_pkg.generated_utc_secs,
+            snapshot.expires_utc_secs,
+            RELEASE_SNAPSHOT_MAX_TTL_SECS,
+            effective_now,
+        )?;
+    }
+    if snapshot.revocation_epoch != revocation.epoch {
+        return Err(HubTrustError::DigestMismatch {
+            context: "release snapshot revocation_epoch".to_owned(),
+        });
+    }
+    ct_eq_hex_digest(&rev_bytes, &snapshot.revocation_sha256, "revocation")?;
+
+    // 5. Verify os_release targets metadata and every ReleaseTargetMetadata entry.
+    let release_class = release_artifact_class();
+    let Some(delegation) = active_root.targets.get(&release_class) else {
+        return Err(HubTrustError::CrossClassKeyViolation {
+            key_id: String::new(),
+            role: RELEASE_ARTIFACT_CLASS_ID.to_owned(),
+        });
+    };
+    let Some(target_meta) = snapshot.targets_versions.get(&release_class) else {
+        return Err(HubTrustError::DigestMismatch {
+            context: "missing os_release entry in snapshot.targets_versions".to_owned(),
+        });
+    };
+    let Some(targets_env) = snap_pkg.targets_envelopes.get(&release_class) else {
+        return Err(HubTrustError::DigestMismatch {
+            context: "missing os_release envelope in targets_envelopes".to_owned(),
+        });
+    };
+    let (targets_bytes, tgt_verified_ids) = verify_dsse_threshold(
+        RELEASE_ARTIFACT_CLASS_ID,
+        HUB_DSSE_TARGETS_PAYLOAD_TYPE,
+        targets_env,
+        &active_root.keys,
+        delegation,
+        &revoked_keys,
+        MAX_TUF_METADATA_BYTES,
+    )?;
+    ensure_no_revoked_signer_digests(
+        RELEASE_ARTIFACT_CLASS_ID,
+        &tgt_verified_ids,
+        &active_root.keys,
+        &revoked_keys,
+    )?;
+    if targets_bytes.len() as u64 != target_meta.bytes {
+        return Err(HubTrustError::DigestMismatch {
+            context: "release targets byte size mismatch".to_owned(),
+        });
+    }
+    ct_eq_hex_digest(
+        &targets_bytes,
+        &target_meta.sha256,
+        RELEASE_ARTIFACT_CLASS_ID,
+    )?;
+    let targets: TufTargetsMetadata =
+        serde_json::from_slice(&targets_bytes).map_err(|e| HubTrustError::InvalidEncoding {
+            detail: format!("invalid release TufTargetsMetadata JSON: {e}"),
+        })?;
+    if targets.class != release_class || targets.version != target_meta.version {
+        return Err(HubTrustError::DigestMismatch {
+            context: "release targets metadata mismatch".to_owned(),
+        });
+    }
+    if let Some(&prev) = local_state.targets_versions.get(&release_class)
+        && targets.version < prev
+    {
+        return Err(HubTrustError::RollbackDetected {
+            role: RELEASE_ARTIFACT_CLASS_ID.to_owned(),
+            incoming: targets.version,
+            pinned: prev,
+        });
+    }
+    if opts.mode == ReleaseVerifyMode::Online {
+        check_release_role_ttl(
+            RELEASE_ARTIFACT_CLASS_ID,
+            snap_pkg.generated_utc_secs,
+            targets.expires_utc_secs,
+            RELEASE_TARGETS_MAX_TTL_SECS,
+            effective_now,
+        )?;
+    }
+    for (id, digest) in &targets.manifests {
+        validate_artifact_id(id, &release_class)?;
+        validate_release_target_metadata(id, digest, &revoked_keys, &revoked_manifests)?;
+    }
+
+    let mut next_targets_versions = local_state.targets_versions.clone();
+    next_targets_versions.insert(release_class, targets.version);
+    let active_root_json =
+        serde_json::to_string(&active_root).map_err(|e| HubTrustError::InvalidEncoding {
+            detail: format!("serialize active release root: {e}"),
+        })?;
+    let next_client_state = TufClientState {
+        root_version: active_root.version,
+        timestamp_version: timestamp.version,
+        snapshot_version: snapshot.version,
+        revocation_epoch: revocation.epoch,
+        targets_versions: next_targets_versions,
+    };
+    let next_verified_utc_secs = effective_now.max(snap_pkg.generated_utc_secs);
+
+    Ok(VerifiedReleaseBundle {
+        active_root,
+        active_root_json,
+        timestamp,
+        snapshot,
+        revocation,
+        targets,
+        next_client_state,
+        next_verified_utc_secs,
+        warnings,
+    })
+}
+
+/// Builds a signed [`ReleaseTrustBundle`] for release pipelines and integration tests (`ADR-0043`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_signed_release_trust_bundle(
+    root: &TufRootMetadata,
+    root_chain: Vec<HubDsseEnvelope>,
+    revocation: &TufRevocationMetadata,
+    release_targets: BTreeMap<String, HubTargetDigest>,
+    generated_utc_secs: i64,
+    timestamp_expires_utc_secs: i64,
+    snapshot_expires_utc_secs: i64,
+    targets_expires_utc_secs: i64,
+    timestamp_version: u64,
+    snapshot_version: u64,
+    targets_version: u64,
+    signing_keys: &HubSnapshotSigningKeys<'_>,
+) -> Result<ReleaseTrustBundle, HubTrustError> {
+    let release_class = release_artifact_class();
+    let root_bytes = serde_json::to_vec(root).map_err(|e| HubTrustError::InvalidEncoding {
+        detail: format!("serialize release root: {e}"),
+    })?;
+    let root_envelope =
+        sign_dsse_envelope(HUB_DSSE_ROOT_PAYLOAD_TYPE, &root_bytes, &signing_keys.root)?;
+
+    let rev_bytes = serde_json::to_vec(revocation).map_err(|e| HubTrustError::InvalidEncoding {
+        detail: format!("serialize release revocation: {e}"),
+    })?;
+    let revocation_envelope = sign_dsse_envelope(
+        HUB_DSSE_REVOCATION_PAYLOAD_TYPE,
+        &rev_bytes,
+        &signing_keys.revocation,
+    )?;
+    let rev_sha256 = sha256_hex_lower(&rev_bytes);
+
+    let Some(class_signers) = signing_keys.targets.get(&release_class) else {
+        return Err(HubTrustError::SignatureInvalid {
+            detail: "missing os_release signing keys".to_owned(),
+        });
+    };
+    let targets = TufTargetsMetadata {
+        class: release_class.clone(),
+        version: targets_version,
+        expires_utc_secs: targets_expires_utc_secs,
+        manifests: release_targets,
+    };
+    let t_bytes = serde_json::to_vec(&targets).map_err(|e| HubTrustError::InvalidEncoding {
+        detail: format!("serialize release targets: {e}"),
+    })?;
+    let t_sha = sha256_hex_lower(&t_bytes);
+    let targets_env = sign_dsse_envelope(HUB_DSSE_TARGETS_PAYLOAD_TYPE, &t_bytes, class_signers)?;
+
+    let mut targets_envelopes = BTreeMap::new();
+    targets_envelopes.insert(release_class.clone(), targets_env);
+    let mut targets_meta_map = BTreeMap::new();
+    targets_meta_map.insert(
+        release_class,
+        TufTargetFileMeta {
+            version: targets_version,
+            sha256: t_sha,
+            bytes: t_bytes.len() as u64,
+        },
+    );
+
+    let snapshot = TufSnapshotMetadata {
+        version: snapshot_version,
+        expires_utc_secs: snapshot_expires_utc_secs,
+        targets_versions: targets_meta_map,
+        revocation_epoch: revocation.epoch,
+        revocation_sha256: rev_sha256,
+        display_shards: Vec::new(),
+    };
+    let snap_bytes = serde_json::to_vec(&snapshot).map_err(|e| HubTrustError::InvalidEncoding {
+        detail: format!("serialize release snapshot: {e}"),
+    })?;
+    let snapshot_envelope = sign_dsse_envelope(
+        HUB_DSSE_SNAPSHOT_PAYLOAD_TYPE,
+        &snap_bytes,
+        &signing_keys.snapshot,
+    )?;
+    let snap_sha256 = sha256_hex_lower(&snap_bytes);
+
+    let timestamp = TufTimestampMetadata {
+        version: timestamp_version,
+        expires_utc_secs: timestamp_expires_utc_secs,
+        snapshot_version,
+        snapshot_sha256: snap_sha256,
+        revocation_epoch: revocation.epoch,
+    };
+    let ts_bytes = serde_json::to_vec(&timestamp).map_err(|e| HubTrustError::InvalidEncoding {
+        detail: format!("serialize release timestamp: {e}"),
+    })?;
+    let timestamp_envelope = sign_dsse_envelope(
+        HUB_DSSE_TIMESTAMP_PAYLOAD_TYPE,
+        &ts_bytes,
+        &signing_keys.timestamp,
+    )?;
+
+    Ok(ReleaseTrustBundle {
+        snapshot: StaticHubSnapshot {
+            schema_version: HUB_SNAPSHOT_SCHEMA_VERSION,
+            generated_utc_secs,
+            root_envelope,
+            timestamp_envelope,
+            snapshot_envelope,
+            revocation_envelope,
+            targets_envelopes,
+            manifest_envelopes: BTreeMap::new(),
+        },
+        root_chain,
     })
 }
 
@@ -2249,6 +3063,7 @@ pub fn validate_display_shard(
 #[cfg(test)]
 mod dsse_seed_tests {
     use super::*;
+    use srx_proto::ReleaseTargetMetadata;
 
     #[test]
     fn sign_from_seed_and_verify_single_dsse_roundtrip_and_rejections() {
@@ -2409,5 +3224,487 @@ mod dsse_seed_tests {
         let mut zero_table = base.clone();
         zero_table.max_table_elements = 0;
         assert!(validate_standalone_wasi_capability_proof(&zero_table).is_err());
+    }
+
+    fn make_release_root(
+        version: u64,
+        expires_utc_secs: i64,
+        root_seeds: &[[u8; 32]; 3],
+        role_seeds: &[[u8; 32]; 4],
+    ) -> (TufRootMetadata, Vec<SigningKey>, [SigningKey; 4]) {
+        let root_sks: Vec<SigningKey> = root_seeds.iter().map(SigningKey::from_bytes).collect();
+        let ts_sk = SigningKey::from_bytes(&role_seeds[0]);
+        let snap_sk = SigningKey::from_bytes(&role_seeds[1]);
+        let rev_sk = SigningKey::from_bytes(&role_seeds[2]);
+        let tgt_sk = SigningKey::from_bytes(&role_seeds[3]);
+
+        let mut keys = BTreeMap::new();
+        for (i, sk) in root_sks.iter().enumerate() {
+            keys.insert(
+                format!("release-root-{}", i + 1),
+                encode_hex_lower(sk.verifying_key().as_bytes()),
+            );
+        }
+        keys.insert(
+            "release-ts".to_owned(),
+            encode_hex_lower(ts_sk.verifying_key().as_bytes()),
+        );
+        keys.insert(
+            "release-snap".to_owned(),
+            encode_hex_lower(snap_sk.verifying_key().as_bytes()),
+        );
+        keys.insert(
+            "release-rev".to_owned(),
+            encode_hex_lower(rev_sk.verifying_key().as_bytes()),
+        );
+        keys.insert(
+            "release-tgt".to_owned(),
+            encode_hex_lower(tgt_sk.verifying_key().as_bytes()),
+        );
+
+        let mut targets = BTreeMap::new();
+        targets.insert(
+            release_artifact_class(),
+            TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["release-tgt".to_owned()],
+            },
+        );
+
+        let root = TufRootMetadata {
+            schema_version: HUB_SNAPSHOT_SCHEMA_VERSION,
+            version,
+            expires_utc_secs,
+            keys,
+            root: TufRoleDelegation {
+                threshold: 2,
+                key_ids: vec![
+                    "release-root-1".to_owned(),
+                    "release-root-2".to_owned(),
+                    "release-root-3".to_owned(),
+                ],
+            },
+            timestamp: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["release-ts".to_owned()],
+            },
+            snapshot: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["release-snap".to_owned()],
+            },
+            revocation: TufRoleDelegation {
+                threshold: 1,
+                key_ids: vec!["release-rev".to_owned()],
+            },
+            targets,
+        };
+        (root, root_sks, [ts_sk, snap_sk, rev_sk, tgt_sk])
+    }
+
+    fn sample_release_targets(ssh_sha: String) -> BTreeMap<String, HubTargetDigest> {
+        let mut map = BTreeMap::new();
+        map.insert(
+            "releases/sharbh-cli-v0.2.0-aarch64-apple-darwin.tar.gz".to_owned(),
+            HubTargetDigest {
+                sha256: "c".repeat(64),
+                byte_size: 4096,
+                license_spdx: "Apache-2.0".to_owned(),
+                release: Some(ReleaseTargetMetadata {
+                    schema_version: RELEASE_TARGET_METADATA_SCHEMA_VERSION,
+                    channel: "stable".to_owned(),
+                    semver: "0.2.0".to_owned(),
+                    target: "aarch64-apple-darwin".to_owned(),
+                    min_allowed_semver: Some("0.1.0".to_owned()),
+                    native_sig_kind: "linux_tuf_sigstore".to_owned(),
+                    allowed_ssh_key_sha256s: vec![ssh_sha],
+                }),
+            },
+        );
+        map
+    }
+
+    #[test]
+    fn default_release_tuf_root_is_disjoint_and_threshold_2_of_3() {
+        let trinity = default_trinity_tuf_root().unwrap_or_else(|e| panic!("trinity: {e}"));
+        let release = default_release_tuf_root().unwrap_or_else(|e| panic!("release: {e}"));
+        assert_eq!(release.version, 1);
+        assert_eq!(release.root.threshold, 2);
+        assert_eq!(release.root.key_ids.len(), 3);
+        let trinity_keys: BTreeSet<&str> = trinity.keys.values().map(String::as_str).collect();
+        for pk in release.keys.values() {
+            assert!(!trinity_keys.contains(pk.as_str()));
+        }
+        assert!(release.targets.contains_key(&release_artifact_class()));
+    }
+
+    #[test]
+    fn release_trust_bundle_verifies_threshold_rotation_revocation_and_clock() {
+        let now = 1_800_000_000i64;
+        let seeds1 = [[1u8; 32], [2u8; 32], [3u8; 32]];
+        let seeds2 = [[11u8; 32], [12u8; 32], [13u8; 32]];
+        let seeds3 = [[21u8; 32], [22u8; 32], [23u8; 32]];
+        let role_seeds = [[4u8; 32], [5u8; 32], [6u8; 32], [7u8; 32]];
+        let (r1, r1_sks, roles1) = make_release_root(1, now + 86_400 * 30, &seeds1, &role_seeds);
+        let (_r2, r2_sks, _) = make_release_root(2, now + 86_400 * 60, &seeds2, &role_seeds);
+        let (r3, _r3_sks, roles3) = make_release_root(3, now + 86_400 * 90, &seeds3, &role_seeds);
+
+        let rev = TufRevocationMetadata {
+            epoch: 1,
+            expires_utc_secs: now + 86_400 * 7,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        let ssh_sha = "d".repeat(64);
+        let keys1 = HubSnapshotSigningKeys {
+            root: vec![
+                ("release-root-1", &r1_sks[0]),
+                ("release-root-2", &r1_sks[1]),
+            ],
+            timestamp: vec![("release-ts", &roles1[0])],
+            snapshot: vec![("release-snap", &roles1[1])],
+            revocation: vec![("release-rev", &roles1[2])],
+            targets: BTreeMap::from([(
+                release_artifact_class(),
+                vec![("release-tgt", &roles1[3])],
+            )]),
+        };
+        let b1 = build_signed_release_trust_bundle(
+            &r1,
+            Vec::new(),
+            &rev,
+            sample_release_targets(ssh_sha.clone()),
+            now,
+            now + 86_400,
+            now + 86_400 * 7,
+            now + 86_400 * 30,
+            1,
+            1,
+            1,
+            &keys1,
+        )
+        .unwrap_or_else(|e| panic!("build b1: {e}"));
+        let b1_json = serde_json::to_vec(&b1).unwrap_or_else(|e| panic!("ser b1: {e}"));
+        let ok = verify_release_trust_bundle(
+            &b1_json,
+            &r1,
+            None,
+            &TufClientState::default(),
+            now,
+            ReleaseVerifyOptions::default(),
+        )
+        .unwrap_or_else(|e| panic!("verify b1: {e}"));
+        assert_eq!(ok.next_client_state.root_version, 1);
+        assert!(ok.warnings.is_empty());
+
+        // 1-of-3 root signature fails closed.
+        let keys_one = HubSnapshotSigningKeys {
+            root: vec![("release-root-1", &r1_sks[0])],
+            timestamp: vec![("release-ts", &roles1[0])],
+            snapshot: vec![("release-snap", &roles1[1])],
+            revocation: vec![("release-rev", &roles1[2])],
+            targets: BTreeMap::from([(
+                release_artifact_class(),
+                vec![("release-tgt", &roles1[3])],
+            )]),
+        };
+        let b_one = build_signed_release_trust_bundle(
+            &r1,
+            Vec::new(),
+            &rev,
+            sample_release_targets(ssh_sha.clone()),
+            now,
+            now + 86_400,
+            now + 86_400 * 7,
+            now + 86_400 * 30,
+            1,
+            1,
+            1,
+            &keys_one,
+        )
+        .unwrap_or_else(|e| panic!("build b_one: {e}"));
+        assert!(
+            verify_release_trust_bundle(
+                &serde_json::to_vec(&b_one).unwrap_or_default(),
+                &r1,
+                None,
+                &TufClientState::default(),
+                now,
+                ReleaseVerifyOptions::default(),
+            )
+            .is_err()
+        );
+
+        let _ = r2_sks;
+        let mk_named = |version: u64, prefix: &str, seeds: &[[u8; 32]; 3]| {
+            let sks: Vec<SigningKey> = seeds.iter().map(SigningKey::from_bytes).collect();
+            let mut keys = BTreeMap::new();
+            let mut ids = Vec::new();
+            for (i, sk) in sks.iter().enumerate() {
+                let id = format!("{prefix}-{}", i + 1);
+                keys.insert(id.clone(), encode_hex_lower(sk.verifying_key().as_bytes()));
+                ids.push(id);
+            }
+            keys.insert(
+                "release-ts".to_owned(),
+                encode_hex_lower(roles3[0].verifying_key().as_bytes()),
+            );
+            keys.insert(
+                "release-snap".to_owned(),
+                encode_hex_lower(roles3[1].verifying_key().as_bytes()),
+            );
+            keys.insert(
+                "release-rev".to_owned(),
+                encode_hex_lower(roles3[2].verifying_key().as_bytes()),
+            );
+            keys.insert(
+                "release-tgt".to_owned(),
+                encode_hex_lower(roles3[3].verifying_key().as_bytes()),
+            );
+            let root = TufRootMetadata {
+                schema_version: HUB_SNAPSHOT_SCHEMA_VERSION,
+                version,
+                expires_utc_secs: now + 86_400 * 90,
+                keys,
+                root: TufRoleDelegation {
+                    threshold: 2,
+                    key_ids: ids,
+                },
+                timestamp: r3.timestamp.clone(),
+                snapshot: r3.snapshot.clone(),
+                revocation: r3.revocation.clone(),
+                targets: r3.targets.clone(),
+            };
+            (root, sks)
+        };
+        let (ra, ra_sks) = mk_named(1, "ra", &seeds1);
+        let (rb, rb_sks) = mk_named(2, "rb", &seeds2);
+        let (rc, rc_sks) = mk_named(3, "rc", &seeds3);
+        let env_ab = sign_dsse_envelope(
+            HUB_DSSE_ROOT_PAYLOAD_TYPE,
+            &serde_json::to_vec(&rb).unwrap_or_default(),
+            &[
+                ("ra-1", &ra_sks[0]),
+                ("ra-2", &ra_sks[1]),
+                ("rb-1", &rb_sks[0]),
+                ("rb-2", &rb_sks[1]),
+            ],
+        )
+        .unwrap_or_else(|e| panic!("env_ab: {e}"));
+        let env_bc = sign_dsse_envelope(
+            HUB_DSSE_ROOT_PAYLOAD_TYPE,
+            &serde_json::to_vec(&rc).unwrap_or_default(),
+            &[
+                ("rb-1", &rb_sks[0]),
+                ("rb-2", &rb_sks[1]),
+                ("rc-1", &rc_sks[0]),
+                ("rc-2", &rc_sks[1]),
+            ],
+        )
+        .unwrap_or_else(|e| panic!("env_bc: {e}"));
+        let keys_c = HubSnapshotSigningKeys {
+            root: vec![("rc-1", &rc_sks[0]), ("rc-2", &rc_sks[1])],
+            timestamp: vec![("release-ts", &roles3[0])],
+            snapshot: vec![("release-snap", &roles3[1])],
+            revocation: vec![("release-rev", &roles3[2])],
+            targets: BTreeMap::from([(
+                release_artifact_class(),
+                vec![("release-tgt", &roles3[3])],
+            )]),
+        };
+        let b_rot = build_signed_release_trust_bundle(
+            &rc,
+            vec![env_ab, env_bc.clone()],
+            &rev,
+            sample_release_targets(ssh_sha.clone()),
+            now,
+            now + 86_400,
+            now + 86_400 * 7,
+            now + 86_400 * 30,
+            2,
+            2,
+            2,
+            &keys_c,
+        )
+        .unwrap_or_else(|e| panic!("b_rot: {e}"));
+        let rot_ok = verify_release_trust_bundle(
+            &serde_json::to_vec(&b_rot).unwrap_or_default(),
+            &ra,
+            None,
+            &ok.next_client_state,
+            now,
+            ReleaseVerifyOptions::default(),
+        )
+        .unwrap_or_else(|e| panic!("verify rot: {e}"));
+        assert_eq!(rot_ok.next_client_state.root_version, 3);
+
+        // Skipped root rotation (v1 -> v3) fails closed.
+        let mut b_skip = b_rot.clone();
+        b_skip.root_chain = vec![env_bc];
+        assert!(
+            verify_release_trust_bundle(
+                &serde_json::to_vec(&b_skip).unwrap_or_default(),
+                &ra,
+                None,
+                &TufClientState::default(),
+                now,
+                ReleaseVerifyOptions::default(),
+            )
+            .is_err()
+        );
+
+        // Online rejects expired timestamp, future skew > 300s, and over-TTL.
+        assert!(
+            verify_release_trust_bundle(
+                &b1_json,
+                &r1,
+                None,
+                &TufClientState::default(),
+                now + 86_400 * 2,
+                ReleaseVerifyOptions::default(),
+            )
+            .is_err()
+        );
+        assert!(
+            verify_release_trust_bundle(
+                &b1_json,
+                &r1,
+                None,
+                &TufClientState::default(),
+                now - 301,
+                ReleaseVerifyOptions::default(),
+            )
+            .is_err()
+        );
+        let b_over_ttl = build_signed_release_trust_bundle(
+            &r1,
+            Vec::new(),
+            &rev,
+            sample_release_targets(ssh_sha.clone()),
+            now,
+            now + RELEASE_TIMESTAMP_MAX_TTL_SECS + 1,
+            now + 86_400 * 7,
+            now + 86_400 * 30,
+            1,
+            1,
+            1,
+            &keys1,
+        )
+        .unwrap_or_else(|e| panic!("b_over_ttl: {e}"));
+        assert!(
+            verify_release_trust_bundle(
+                &serde_json::to_vec(&b_over_ttl).unwrap_or_default(),
+                &r1,
+                None,
+                &TufClientState::default(),
+                now,
+                ReleaseVerifyOptions::default(),
+            )
+            .is_err()
+        );
+
+        // Offline warns on stale timestamp and still rejects epoch rollback.
+        let offline_ok = verify_release_trust_bundle(
+            &b1_json,
+            &r1,
+            None,
+            &TufClientState::default(),
+            now + 86_400 * 10,
+            ReleaseVerifyOptions {
+                mode: ReleaseVerifyMode::OfflineFromDir,
+                last_verified_utc_secs: now,
+                require_min_root_threshold: 2,
+            },
+        )
+        .unwrap_or_else(|e| panic!("offline ok: {e}"));
+        assert!(!offline_ok.warnings.is_empty());
+        let newer_epoch_state = TufClientState {
+            revocation_epoch: 9,
+            ..TufClientState::default()
+        };
+        assert!(
+            verify_release_trust_bundle(
+                &b1_json,
+                &r1,
+                None,
+                &newer_epoch_state,
+                now + 86_400 * 10,
+                ReleaseVerifyOptions {
+                    mode: ReleaseVerifyMode::OfflineFromDir,
+                    last_verified_utc_secs: now,
+                    require_min_root_threshold: 2,
+                },
+            )
+            .is_err()
+        );
+
+        // Raw Ed25519 pubkey SHA-256 revocation blocks target role and SSH key digest.
+        let tgt_pk_sha =
+            ed25519_pubkey_sha256_hex(&encode_hex_lower(roles1[3].verifying_key().as_bytes()))
+                .unwrap_or_else(|e| panic!("pk sha: {e}"));
+        let rev_tgt = TufRevocationMetadata {
+            epoch: 2,
+            expires_utc_secs: now + 86_400 * 7,
+            revoked_key_ids: vec![tgt_pk_sha],
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        let b_rev_tgt = build_signed_release_trust_bundle(
+            &r1,
+            Vec::new(),
+            &rev_tgt,
+            sample_release_targets(ssh_sha.clone()),
+            now,
+            now + 86_400,
+            now + 86_400 * 7,
+            now + 86_400 * 30,
+            2,
+            2,
+            2,
+            &keys1,
+        )
+        .unwrap_or_else(|e| panic!("b_rev_tgt: {e}"));
+        assert!(
+            verify_release_trust_bundle(
+                &serde_json::to_vec(&b_rev_tgt).unwrap_or_default(),
+                &r1,
+                None,
+                &TufClientState::default(),
+                now,
+                ReleaseVerifyOptions::default(),
+            )
+            .is_err()
+        );
+
+        let rev_ssh = TufRevocationMetadata {
+            epoch: 3,
+            expires_utc_secs: now + 86_400 * 7,
+            revoked_key_ids: vec![ssh_sha.clone()],
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        let b_rev_ssh = build_signed_release_trust_bundle(
+            &r1,
+            Vec::new(),
+            &rev_ssh,
+            sample_release_targets(ssh_sha),
+            now,
+            now + 86_400,
+            now + 86_400 * 7,
+            now + 86_400 * 30,
+            3,
+            3,
+            3,
+            &keys1,
+        )
+        .unwrap_or_else(|e| panic!("b_rev_ssh: {e}"));
+        assert!(
+            verify_release_trust_bundle(
+                &serde_json::to_vec(&b_rev_ssh).unwrap_or_default(),
+                &r1,
+                None,
+                &TufClientState::default(),
+                now,
+                ReleaseVerifyOptions::default(),
+            )
+            .is_err()
+        );
     }
 }

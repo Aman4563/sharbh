@@ -900,6 +900,36 @@ forbid (
     context.axes.egressTier == "AirgapLocal"
 };
 
+// ADR-0043 Invariant 1: Only human User principals may apply OS release updates.
+@id("inv-update-1-user-only")
+forbid (
+    principal,
+    action == Srx::Action::"UpdateRelease",
+    resource
+) when {
+    !(principal is Srx::User)
+};
+
+// ADR-0043 Invariant 2: Reject release updates below the active minimum SemVer floor.
+@id("inv-update-2-forbid-below-min-semver")
+forbid (
+    principal,
+    action == Srx::Action::"UpdateRelease",
+    resource
+) when {
+    context.belowMinSemver
+};
+
+// ADR-0043 Invariant 3: Under AirgapLocal, release updates require offline --from-dir bundles.
+@id("inv-update-3-airgap-requires-from-dir")
+forbid (
+    principal,
+    action == Srx::Action::"UpdateRelease",
+    resource
+) when {
+    context.axes.egressTier == "AirgapLocal" && !context.updateFromDir
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

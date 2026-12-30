@@ -983,6 +983,7 @@ done\n",
                     sha256: sha256_hex_lower(&m_bytes),
                     byte_size: m.byte_size,
                     license_spdx: m.license_spdx.clone(),
+                    release: None,
                 },
             );
             manifest_envelopes.insert(

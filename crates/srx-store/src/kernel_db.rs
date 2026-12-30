@@ -16,6 +16,7 @@ use crate::ddl::{
     prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use srx_kernel::{
     AuditCategory, AuditOutboxEntry, ByteOffset, CONTRACT_EXT_SCHEMA_VER, CampaignId, ChangeId,
@@ -43,6 +44,7 @@ use srx_proto::{
     SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank, is_bidi_override,
     validate_contract_staging_ref, validate_w3c_traceparent,
 };
+use srx_sys::OsFs as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -679,6 +681,7 @@ impl KernelStore {
 
     /// Opens or initializes an on-disk `srx-kernel.db` file using `now_ns` for migration backfill.
     pub fn open_at(path: &Path, now_ns: i64) -> Result<Self, KernelError> {
+        ensure_no_pending_security_rollback_journal(path)?;
         let custody_lock = DbCustodyLock::acquire(path)?;
         prepare_db_and_sidecars_0600(path)?;
         let conn = open_db_nofollow(path)?;
@@ -696,6 +699,7 @@ impl KernelStore {
     ///
     /// Rejects missing files, symlinks, non-regular files, and uninitialized or future schemas.
     pub fn open_read_only(path: &Path) -> Result<Self, KernelError> {
+        ensure_no_pending_security_rollback_journal(path)?;
         let conn = open_db_read_only_nofollow(path)?;
         conn.pragma_update(None, "query_only", "ON")
             .map_err(|e| KernelError::Storage(format!("set query_only pragma failed: {e}")))?;
@@ -5239,6 +5243,15 @@ impl KernelStore {
 
     /// Removes the migration backup once `24 h` have elapsed after migration.
     pub fn finalize_migration_backup(&self, now_ns: i64) -> Result<bool, KernelError> {
+        self.finalize_migration_backup_with_exempt(now_ns, None)
+    }
+
+    /// Removes the migration backup once `24 h` have elapsed, unless it matches `exempt_backup_path`.
+    pub fn finalize_migration_backup_with_exempt(
+        &self,
+        now_ns: i64,
+        exempt_backup_path: Option<&Path>,
+    ) -> Result<bool, KernelError> {
         let Some((backup_str, completed_ns)) = self.pending_migration_backup()? else {
             return Ok(false);
         };
@@ -5246,6 +5259,19 @@ impl KernelStore {
             return Ok(false);
         }
         let backup_path = Path::new(&backup_str);
+        if let Some(exempt) = exempt_backup_path {
+            let raw_eq = backup_path == exempt;
+            let canon_eq = match (
+                std::fs::canonicalize(backup_path),
+                std::fs::canonicalize(exempt),
+            ) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            };
+            if raw_eq || canon_eq {
+                return Ok(false);
+            }
+        }
         validate_migration_backup_path(backup_path, self.db_path.as_deref())?;
         match std::fs::symlink_metadata(backup_path) {
             Ok(meta) => {
@@ -6960,7 +6986,7 @@ pub struct LlmPoolHydrationRow {
 }
 
 /// Persisted `paired_devices` row (`user_version = 1`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairedDeviceRow {
     pub device_id: [u8; 16],
     pub node_id: [u8; 32],
@@ -8580,7 +8606,7 @@ pub struct PluginRepoApprovalRecord {
 }
 
 /// Persisted monotonic plugin revocation tombstone (`plugin_revocations`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginRevocationRecord {
     pub target_kind: PluginRevocationTargetKind,
     pub target_value: String,
@@ -8604,7 +8630,7 @@ pub struct PluginHealthRecord {
 }
 
 /// Persisted static Git `Tap` metadata (`plugin_taps`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginTapRecord {
     pub tap_id: String,
     pub root_version: u64,
@@ -10320,7 +10346,7 @@ impl KernelStore {
 }
 
 /// Persisted single-use air-gap export receipt (`consumed_receipts`, `ADR-0017`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConsumedReceiptRecord {
     pub receipt_id: String,
     pub manifest_commitment_hex: String,
@@ -10356,7 +10382,7 @@ fn validate_id_128(field: &str, value: &str) -> Result<(), KernelError> {
 }
 
 /// Persisted non-rewindable `org_policy_state` row (`KERNEL_V8_USER_VERSION = 8`, `SEAM-03`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrgPolicyStateRow {
     pub org_scope: String,
     pub signer_set_epoch: u64,
@@ -13344,6 +13370,699 @@ impl KernelStore {
     }
 }
 
+/// Filename of the `0600` recovery journal written before swapping `srx-kernel.db` during rollback.
+pub const SECURITY_ROLLBACK_JOURNAL_FILENAME: &str = "security-rollback-journal.bin";
+/// Maximum serialized byte size (`16 MiB`) permitted for a [`SecurityRowsSnapshot`] journal.
+pub const MAX_SECURITY_ROLLBACK_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
+/// Current [`SecurityRowsSnapshot`] schema version (`ADR-0043`).
+pub const SECURITY_ROLLBACK_SNAPSHOT_SCHEMA_VERSION: u32 = 1;
+
+/// Snapshot of the five non-rewindable SQLite tables preserved across schema rollback (`ADR-0043`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecurityRowsSnapshot {
+    pub schema_version: u32,
+    pub pending_reapply: bool,
+    pub from_schema_version: u32,
+    pub to_schema_version: u32,
+    pub plugin_revocations: Vec<PluginRevocationRecord>,
+    pub plugin_taps: Vec<PluginTapRecord>,
+    pub consumed_receipts: Vec<ConsumedReceiptRecord>,
+    pub org_policy_state: Vec<OrgPolicyStateRow>,
+    pub revoked_paired_devices: Vec<PairedDeviceRow>,
+}
+
+/// Returns the canonical rollback journal path beneath `state_dir`.
+pub fn security_rollback_journal_path(state_dir: &Path) -> PathBuf {
+    state_dir.join(SECURITY_ROLLBACK_JOURNAL_FILENAME)
+}
+
+fn ensure_no_pending_security_rollback_journal(db_path: &Path) -> Result<(), KernelError> {
+    let Some(parent) = db_path.parent() else {
+        return Ok(());
+    };
+    let journal = security_rollback_journal_path(parent);
+    match std::fs::symlink_metadata(&journal) {
+        Ok(_) => Err(KernelError::Storage(format!(
+            "pending security rollback journal exists at {}; replay required before opening srx-kernel.db",
+            journal.display()
+        ))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(KernelError::Storage(format!(
+            "stat security rollback journal {} failed: {e}",
+            journal.display()
+        ))),
+    }
+}
+
+fn sqlite_table_exists(conn: &Connection, table_name: &str) -> Result<bool, KernelError> {
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
+            params![table_name],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("check table '{table_name}': {e}")))?;
+    Ok(found.is_some())
+}
+
+fn parse_revocation_target_kind(raw: &str) -> Result<PluginRevocationTargetKind, KernelError> {
+    match raw {
+        "PluginId" => Ok(PluginRevocationTargetKind::PluginId),
+        "BundleDigest" => Ok(PluginRevocationTargetKind::BundleDigest),
+        "SignerKeyPin" => Ok(PluginRevocationTargetKind::SignerKeyPin),
+        other => Err(KernelError::Storage(format!(
+            "unknown plugin_revocations target_kind '{other}'"
+        ))),
+    }
+}
+
+fn revocation_target_kind_str(kind: PluginRevocationTargetKind) -> &'static str {
+    match kind {
+        PluginRevocationTargetKind::PluginId => "PluginId",
+        PluginRevocationTargetKind::BundleDigest => "BundleDigest",
+        PluginRevocationTargetKind::SignerKeyPin => "SignerKeyPin",
+    }
+}
+
+fn snapshot_non_rewindable_security_rows_conn(
+    conn: &Connection,
+) -> Result<SecurityRowsSnapshot, KernelError> {
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    let from_schema_version: u32 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|e| KernelError::Storage(format!("read user_version for snapshot: {e}")))?;
+
+    let mut plugin_revocations = Vec::new();
+    if sqlite_table_exists(conn, "plugin_revocations")? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT target_kind, target_value, epoch, reason, tap_id, revoked_at_ns, expires_ns
+                 FROM plugin_revocations",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare plugin_revocations: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                let kind_raw: String = r.get(0)?;
+                let epoch_i: i64 = r.get(2)?;
+                Ok((
+                    kind_raw,
+                    r.get::<_, String>(1)?,
+                    epoch_i,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, Option<i64>>(6)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query plugin_revocations: {e}")))?;
+        for row in rows {
+            let (kind_raw, target_value, epoch_i, reason, tap_id, revoked_at_ns, expires_ns) =
+                row.map_err(|e| KernelError::Storage(format!("row plugin_revocations: {e}")))?;
+            let target_kind = parse_revocation_target_kind(&kind_raw)?;
+            let expires_ns = if target_kind == PluginRevocationTargetKind::BundleDigest {
+                None
+            } else {
+                expires_ns
+            };
+            plugin_revocations.push(PluginRevocationRecord {
+                target_kind,
+                target_value,
+                epoch: u64::try_from(epoch_i).unwrap_or(0),
+                reason,
+                tap_id,
+                revoked_at_ns,
+                expires_ns,
+            });
+        }
+    }
+
+    let mut plugin_taps = Vec::new();
+    if sqlite_table_exists(conn, "plugin_taps")? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT tap_id, root_version, snapshot_version, timestamp_version, crl_epoch,
+                        last_verified_ns, crl_expires_ns, trust_root_sha256
+                 FROM plugin_taps",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare plugin_taps: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(PluginTapRecord {
+                    tap_id: r.get(0)?,
+                    root_version: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(1),
+                    snapshot_version: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(1),
+                    timestamp_version: u64::try_from(r.get::<_, i64>(3)?).unwrap_or(1),
+                    crl_epoch: u64::try_from(r.get::<_, i64>(4)?).unwrap_or(0),
+                    last_verified_ns: r.get(5)?,
+                    crl_expires_ns: r.get(6)?,
+                    trust_root_sha256: r.get(7)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("query plugin_taps: {e}")))?;
+        for row in rows {
+            plugin_taps
+                .push(row.map_err(|e| KernelError::Storage(format!("row plugin_taps: {e}")))?);
+        }
+    }
+
+    let mut consumed_receipts = Vec::new();
+    if sqlite_table_exists(conn, "consumed_receipts")? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT receipt_id, manifest_commitment_hex, issuer_key_id, consumed_unix_ns
+                 FROM consumed_receipts",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare consumed_receipts: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(ConsumedReceiptRecord {
+                    receipt_id: r.get(0)?,
+                    manifest_commitment_hex: r.get(1)?,
+                    issuer_key_id: r.get(2)?,
+                    consumed_unix_ns: r.get(3)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("query consumed_receipts: {e}")))?;
+        for row in rows {
+            consumed_receipts.push(
+                row.map_err(|e| KernelError::Storage(format!("row consumed_receipts: {e}")))?,
+            );
+        }
+    }
+
+    let mut org_policy_state = Vec::new();
+    if sqlite_table_exists(conn, "org_policy_state")? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT org_scope, signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                        elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns
+                 FROM org_policy_state",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare org_policy_state: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(OrgPolicyStateRow {
+                    org_scope: r.get(0)?,
+                    signer_set_epoch: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0),
+                    policy_epoch: u64::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
+                    not_after_ns: r.get(3)?,
+                    max_wall_ns: u64::try_from(r.get::<_, i64>(4)?).unwrap_or(0),
+                    elapsed_wall_ns: u64::try_from(r.get::<_, i64>(5)?).unwrap_or(0),
+                    freeze_active: r.get::<_, i64>(6)? != 0,
+                    freeze_epoch: u64::try_from(r.get::<_, i64>(7)?).unwrap_or(0),
+                    updated_ns: r.get(8)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("query org_policy_state: {e}")))?;
+        for row in rows {
+            org_policy_state
+                .push(row.map_err(|e| KernelError::Storage(format!("row org_policy_state: {e}")))?);
+        }
+    }
+
+    let mut revoked_paired_devices = Vec::new();
+    if sqlite_table_exists(conn, "paired_devices")? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT device_id, node_id, bio_p256_spki, surface_kind, role, revoked, revoked_ns, paired_ns
+                 FROM paired_devices WHERE revoked <> 0",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare paired_devices: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                let dev_vec: Vec<u8> = r.get(0)?;
+                let node_vec: Vec<u8> = r.get(1)?;
+                let dev: [u8; 16] = dev_vec.try_into().map_err(|_| {
+                    rusqlite::Error::InvalidColumnType(
+                        0,
+                        "device_id".to_owned(),
+                        rusqlite::types::Type::Blob,
+                    )
+                })?;
+                let node: [u8; 32] = node_vec.try_into().map_err(|_| {
+                    rusqlite::Error::InvalidColumnType(
+                        1,
+                        "node_id".to_owned(),
+                        rusqlite::types::Type::Blob,
+                    )
+                })?;
+                Ok(PairedDeviceRow {
+                    device_id: dev,
+                    node_id: node,
+                    bio_p256_spki: r.get(2)?,
+                    surface_kind: u8::try_from(r.get::<_, i64>(3)?).unwrap_or(0),
+                    role: u8::try_from(r.get::<_, i64>(4)?).unwrap_or(0),
+                    revoked: r.get::<_, i64>(5)? != 0,
+                    revoked_ns: r.get(6)?,
+                    paired_ns: r.get(7)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("query paired_devices: {e}")))?;
+        for row in rows {
+            revoked_paired_devices
+                .push(row.map_err(|e| KernelError::Storage(format!("row paired_devices: {e}")))?);
+        }
+    }
+
+    let snapshot = SecurityRowsSnapshot {
+        schema_version: SECURITY_ROLLBACK_SNAPSHOT_SCHEMA_VERSION,
+        pending_reapply: false,
+        from_schema_version,
+        to_schema_version: from_schema_version,
+        plugin_revocations,
+        plugin_taps,
+        consumed_receipts,
+        org_policy_state,
+        revoked_paired_devices,
+    };
+    let encoded_len = serde_json::to_vec(&snapshot)
+        .map_err(|e| KernelError::Storage(format!("serialize security snapshot: {e}")))?
+        .len();
+    if encoded_len > MAX_SECURITY_ROLLBACK_SNAPSHOT_BYTES {
+        return Err(KernelError::Storage(format!(
+            "security rollback snapshot {encoded_len} bytes exceeds limit {MAX_SECURITY_ROLLBACK_SNAPSHOT_BYTES}"
+        )));
+    }
+    Ok(snapshot)
+}
+
+fn reapply_non_rewindable_security_rows_conn(
+    conn: &mut Connection,
+    snapshot: &SecurityRowsSnapshot,
+) -> Result<(), KernelError> {
+    if snapshot.schema_version != SECURITY_ROLLBACK_SNAPSHOT_SCHEMA_VERSION {
+        return Err(KernelError::Storage(format!(
+            "unsupported security rollback snapshot schema_version {}",
+            snapshot.schema_version
+        )));
+    }
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| KernelError::Storage(format!("begin security replay tx: {e}")))?;
+
+    if !snapshot.plugin_revocations.is_empty() {
+        if !sqlite_table_exists(&tx, "plugin_revocations")? {
+            return Err(KernelError::Storage(
+                "target rollback DB lacks plugin_revocations table".to_owned(),
+            ));
+        }
+        for rec in &snapshot.plugin_revocations {
+            let expires_ns = if rec.target_kind == PluginRevocationTargetKind::BundleDigest {
+                None
+            } else {
+                rec.expires_ns
+            };
+            let epoch_i = i64::try_from(rec.epoch).unwrap_or(i64::MAX);
+            tx.execute(
+                "INSERT INTO plugin_revocations
+                    (target_kind, target_value, epoch, reason, tap_id, revoked_at_ns, expires_ns)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(target_kind, target_value) DO UPDATE SET
+                    epoch = MAX(plugin_revocations.epoch, excluded.epoch),
+                    reason = CASE WHEN excluded.epoch >= plugin_revocations.epoch THEN excluded.reason ELSE plugin_revocations.reason END,
+                    tap_id = CASE WHEN excluded.epoch >= plugin_revocations.epoch THEN excluded.tap_id ELSE plugin_revocations.tap_id END,
+                    revoked_at_ns = MIN(plugin_revocations.revoked_at_ns, excluded.revoked_at_ns),
+                    expires_ns = CASE
+                        WHEN plugin_revocations.target_kind = 'BundleDigest' THEN NULL
+                        WHEN plugin_revocations.expires_ns IS NULL OR excluded.expires_ns IS NULL THEN NULL
+                        ELSE MAX(plugin_revocations.expires_ns, excluded.expires_ns)
+                    END",
+                params![
+                    revocation_target_kind_str(rec.target_kind),
+                    rec.target_value,
+                    epoch_i,
+                    rec.reason,
+                    rec.tap_id,
+                    rec.revoked_at_ns,
+                    expires_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("replay plugin_revocations: {e}")))?;
+        }
+    }
+
+    if !snapshot.plugin_taps.is_empty() {
+        if !sqlite_table_exists(&tx, "plugin_taps")? {
+            return Err(KernelError::Storage(
+                "target rollback DB lacks plugin_taps table".to_owned(),
+            ));
+        }
+        for rec in &snapshot.plugin_taps {
+            tx.execute(
+                "INSERT INTO plugin_taps
+                    (tap_id, root_version, snapshot_version, timestamp_version, crl_epoch,
+                     last_verified_ns, crl_expires_ns, trust_root_sha256)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(tap_id) DO UPDATE SET
+                    root_version = MAX(plugin_taps.root_version, excluded.root_version),
+                    snapshot_version = MAX(plugin_taps.snapshot_version, excluded.snapshot_version),
+                    timestamp_version = MAX(plugin_taps.timestamp_version, excluded.timestamp_version),
+                    crl_epoch = MAX(plugin_taps.crl_epoch, excluded.crl_epoch),
+                    last_verified_ns = MAX(plugin_taps.last_verified_ns, excluded.last_verified_ns),
+                    crl_expires_ns = MAX(plugin_taps.crl_expires_ns, excluded.crl_expires_ns),
+                    trust_root_sha256 = CASE WHEN excluded.root_version >= plugin_taps.root_version THEN excluded.trust_root_sha256 ELSE plugin_taps.trust_root_sha256 END",
+                params![
+                    rec.tap_id,
+                    i64::try_from(rec.root_version).unwrap_or(i64::MAX),
+                    i64::try_from(rec.snapshot_version).unwrap_or(i64::MAX),
+                    i64::try_from(rec.timestamp_version).unwrap_or(i64::MAX),
+                    i64::try_from(rec.crl_epoch).unwrap_or(i64::MAX),
+                    rec.last_verified_ns,
+                    rec.crl_expires_ns,
+                    rec.trust_root_sha256,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("replay plugin_taps: {e}")))?;
+        }
+    }
+
+    if !snapshot.consumed_receipts.is_empty() {
+        if !sqlite_table_exists(&tx, "consumed_receipts")? {
+            return Err(KernelError::Storage(
+                "target rollback DB lacks consumed_receipts table".to_owned(),
+            ));
+        }
+        for rec in &snapshot.consumed_receipts {
+            tx.execute(
+                "INSERT OR IGNORE INTO consumed_receipts
+                    (receipt_id, manifest_commitment_hex, issuer_key_id, consumed_unix_ns)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    rec.receipt_id,
+                    rec.manifest_commitment_hex,
+                    rec.issuer_key_id,
+                    rec.consumed_unix_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("replay consumed_receipts: {e}")))?;
+        }
+    }
+
+    if !snapshot.org_policy_state.is_empty() {
+        if !sqlite_table_exists(&tx, "org_policy_state")? {
+            return Err(KernelError::Storage(
+                "target rollback DB lacks org_policy_state table".to_owned(),
+            ));
+        }
+        for rec in &snapshot.org_policy_state {
+            tx.execute(
+                "INSERT INTO org_policy_state
+                    (org_scope, signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                     elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(org_scope) DO UPDATE SET
+                    signer_set_epoch = MAX(org_policy_state.signer_set_epoch, excluded.signer_set_epoch),
+                    policy_epoch = MAX(org_policy_state.policy_epoch, excluded.policy_epoch),
+                    not_after_ns = MAX(org_policy_state.not_after_ns, excluded.not_after_ns),
+                    max_wall_ns = MAX(org_policy_state.max_wall_ns, excluded.max_wall_ns),
+                    elapsed_wall_ns = MAX(org_policy_state.elapsed_wall_ns, excluded.elapsed_wall_ns),
+                    freeze_active = MAX(org_policy_state.freeze_active, excluded.freeze_active),
+                    freeze_epoch = MAX(org_policy_state.freeze_epoch, excluded.freeze_epoch),
+                    updated_ns = MAX(org_policy_state.updated_ns, excluded.updated_ns)",
+                params![
+                    rec.org_scope,
+                    i64::try_from(rec.signer_set_epoch).unwrap_or(i64::MAX),
+                    i64::try_from(rec.policy_epoch).unwrap_or(i64::MAX),
+                    rec.not_after_ns,
+                    i64::try_from(rec.max_wall_ns).unwrap_or(i64::MAX),
+                    i64::try_from(rec.elapsed_wall_ns).unwrap_or(i64::MAX),
+                    i64::from(rec.freeze_active),
+                    i64::try_from(rec.freeze_epoch).unwrap_or(i64::MAX),
+                    rec.updated_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("replay org_policy_state: {e}")))?;
+        }
+    }
+
+    if !snapshot.revoked_paired_devices.is_empty() {
+        if !sqlite_table_exists(&tx, "paired_devices")? {
+            return Err(KernelError::Storage(
+                "target rollback DB lacks paired_devices table".to_owned(),
+            ));
+        }
+        for rec in &snapshot.revoked_paired_devices {
+            tx.execute(
+                "INSERT INTO paired_devices
+                    (device_id, node_id, bio_p256_spki, surface_kind, role, revoked, revoked_ns, paired_ns)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)
+                 ON CONFLICT(device_id) DO UPDATE SET
+                    revoked = 1,
+                    revoked_ns = COALESCE(paired_devices.revoked_ns, excluded.revoked_ns)",
+                params![
+                    rec.device_id.as_slice(),
+                    rec.node_id.as_slice(),
+                    rec.bio_p256_spki.as_deref(),
+                    i64::from(rec.surface_kind),
+                    i64::from(rec.role),
+                    rec.revoked_ns,
+                    rec.paired_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("replay paired_devices: {e}")))?;
+        }
+    }
+
+    tx.commit()
+        .map_err(|e| KernelError::Storage(format!("commit security replay tx: {e}")))
+}
+
+impl KernelStore {
+    /// Snapshots the five non-rewindable security tables after truncating the WAL (`ADR-0043`).
+    pub fn snapshot_non_rewindable_security_rows(
+        &self,
+    ) -> Result<SecurityRowsSnapshot, KernelError> {
+        let conn = self.lock()?;
+        snapshot_non_rewindable_security_rows_conn(&conn)
+    }
+
+    /// Re-applies a [`SecurityRowsSnapshot`] with monotonic lattice joins inside `BEGIN IMMEDIATE`.
+    pub fn reapply_non_rewindable_security_rows(
+        &self,
+        snapshot: &SecurityRowsSnapshot,
+    ) -> Result<(), KernelError> {
+        let mut conn = self.lock()?;
+        reapply_non_rewindable_security_rows_conn(&mut conn, snapshot)
+    }
+}
+
+/// Atomically writes and `fsync`s the `0600` security rollback journal inside `state_dir`.
+pub fn write_security_rollback_journal(
+    state_dir: &Path,
+    snapshot: &SecurityRowsSnapshot,
+) -> Result<PathBuf, KernelError> {
+    let encoded = serde_json::to_vec(snapshot)
+        .map_err(|e| KernelError::Storage(format!("serialize security rollback journal: {e}")))?;
+    if encoded.len() > MAX_SECURITY_ROLLBACK_SNAPSHOT_BYTES {
+        return Err(KernelError::Storage(format!(
+            "security rollback journal {} bytes exceeds limit {MAX_SECURITY_ROLLBACK_SNAPSHOT_BYTES}",
+            encoded.len()
+        )));
+    }
+    let confined = srx_sys::ConfinedDir::open(state_dir).map_err(|e| {
+        KernelError::Storage(format!(
+            "open confined state_dir {} failed: {e}",
+            state_dir.display()
+        ))
+    })?;
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, SECURITY_ROLLBACK_JOURNAL_FILENAME, &encoded)
+        .map_err(|e| KernelError::Storage(format!("write security rollback journal: {e}")))?;
+    let path = security_rollback_journal_path(state_dir);
+    srx_sys::harden_regular_file_mode_0600(&path, "security rollback journal")
+        .map_err(|e| KernelError::Storage(format!("harden security rollback journal: {e}")))?;
+    let file = srx_sys::open_regular_read_nofollow(&path)
+        .map_err(|e| KernelError::Storage(format!("open security rollback journal: {e}")))?;
+    file.sync_all()
+        .map_err(|e| KernelError::Storage(format!("fsync security rollback journal: {e}")))?;
+    Ok(path)
+}
+
+/// Reads and verifies the `0600` security rollback journal if present beneath `state_dir`.
+pub fn read_security_rollback_journal(
+    state_dir: &Path,
+) -> Result<Option<SecurityRowsSnapshot>, KernelError> {
+    let path = security_rollback_journal_path(state_dir);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(KernelError::Storage(format!(
+                "stat security rollback journal {}: {e}",
+                path.display()
+            )));
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(KernelError::Storage(format!(
+            "security rollback journal {} must be a regular non-symlink file",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if (meta.permissions().mode() & 0o077) != 0 {
+            return Err(KernelError::Storage(format!(
+                "security rollback journal {} must have private 0600 mode",
+                path.display()
+            )));
+        }
+    }
+    let bytes = srx_sys::read_regular_file_capped(
+        &path,
+        MAX_SECURITY_ROLLBACK_SNAPSHOT_BYTES as u64,
+        "security rollback journal",
+    )
+    .map_err(|e| KernelError::Storage(format!("read security rollback journal: {e}")))?;
+    let snap: SecurityRowsSnapshot = serde_json::from_slice(&bytes)
+        .map_err(|e| KernelError::Storage(format!("parse security rollback journal: {e}")))?;
+    Ok(Some(snap))
+}
+
+/// Deletes the security rollback journal beneath `state_dir` without following symlinks.
+pub fn clear_security_rollback_journal(state_dir: &Path) -> Result<(), KernelError> {
+    let path = security_rollback_journal_path(state_dir);
+    match std::fs::symlink_metadata(&path) {
+        Ok(_) => srx_sys::remove_regular_file_nofollow(&path, "security rollback journal")
+            .map_err(|e| KernelError::Storage(format!("remove security rollback journal: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(KernelError::Storage(format!(
+            "stat security rollback journal {}: {e}",
+            path.display()
+        ))),
+    }
+}
+
+/// Finishes replaying an interrupted `security-rollback-journal.bin` without running migrations.
+pub fn replay_pending_security_rollback_journal(db_path: &Path) -> Result<bool, KernelError> {
+    let state_dir = db_path
+        .parent()
+        .ok_or_else(|| KernelError::Storage("db_path missing parent directory".to_owned()))?;
+    let Some(snapshot) = read_security_rollback_journal(state_dir)? else {
+        return Ok(false);
+    };
+    let _custody = DbCustodyLock::acquire(db_path)?;
+    let mut conn = open_db_nofollow(db_path)?;
+    reapply_non_rewindable_security_rows_conn(&mut conn, &snapshot)?;
+    drop(conn);
+    clear_security_rollback_journal(state_dir)?;
+    Ok(true)
+}
+
+/// Restores `backup_path` over `db_path` while preserving all five non-rewindable security tables
+/// via `security-rollback-journal.bin` and without re-migrating `expected_old_schema_version` (`ADR-0043`).
+pub fn rollback_kernel_db_with_security_replay(
+    db_path: &Path,
+    backup_path: &Path,
+    expected_old_schema_version: u32,
+    rolled_back_ts: u64,
+) -> Result<PathBuf, KernelError> {
+    let state_dir = db_path
+        .parent()
+        .ok_or_else(|| KernelError::Storage("db_path missing parent directory".to_owned()))?;
+    let _custody = DbCustodyLock::acquire(db_path)?;
+
+    // 1. Open current DB without migrating and snapshot the five non-rewindable tables.
+    let current_conn = open_db_nofollow(db_path)?;
+    let mut snapshot = snapshot_non_rewindable_security_rows_conn(&current_conn)?;
+    let v_new = snapshot.from_schema_version;
+    snapshot.pending_reapply = true;
+    snapshot.to_schema_version = expected_old_schema_version;
+
+    // 2. Write and fsync the 0600 recovery journal before touching db_path.
+    let _journal_path = write_security_rollback_journal(state_dir, &snapshot)?;
+
+    // 3. Validate backup file mode, quick_check, and user_version read-only.
+    let bak_meta = std::fs::symlink_metadata(backup_path).map_err(|e| {
+        KernelError::Storage(format!("stat backup {} failed: {e}", backup_path.display()))
+    })?;
+    if bak_meta.file_type().is_symlink() || !bak_meta.file_type().is_file() {
+        return Err(KernelError::Storage(format!(
+            "backup {} must be a regular non-symlink file",
+            backup_path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if (bak_meta.permissions().mode() & 0o077) != 0 {
+            return Err(KernelError::Storage(format!(
+                "backup {} must have private 0600 mode",
+                backup_path.display()
+            )));
+        }
+    }
+    let bak_conn = open_db_read_only_nofollow(backup_path)?;
+    let check_res: String = bak_conn
+        .pragma_query_value(None, "quick_check", |r| r.get(0))
+        .map_err(|e| KernelError::Storage(format!("backup quick_check failed: {e}")))?;
+    if check_res != "ok" {
+        return Err(KernelError::Storage(format!(
+            "backup quick_check failed: {check_res}"
+        )));
+    }
+    let bak_ver: u32 = bak_conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| KernelError::Storage(format!("read backup user_version failed: {e}")))?;
+    if bak_ver != expected_old_schema_version {
+        return Err(KernelError::Storage(format!(
+            "backup user_version {bak_ver} does not match expected {expected_old_schema_version}"
+        )));
+    }
+    drop(bak_conn);
+    drop(current_conn);
+
+    // 4. Remove WAL/SHM/journal sidecars of db_path.
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut s = OsString::from(db_path.as_os_str());
+        s.push(suffix);
+        let sidecar = PathBuf::from(s);
+        match std::fs::symlink_metadata(&sidecar) {
+            Ok(_) => {
+                srx_sys::remove_regular_file_nofollow(&sidecar, "db sidecar")
+                    .map_err(|e| KernelError::Storage(format!("remove sidecar failed: {e}")))?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(KernelError::Storage(format!(
+                    "stat sidecar {} failed: {e}",
+                    sidecar.display()
+                )));
+            }
+        }
+    }
+
+    // 5. Move current DB aside and rename backup into place.
+    let rolled_back_path = state_dir.join(format!(".rolled-back-v{v_new}-{rolled_back_ts}"));
+    std::fs::rename(db_path, &rolled_back_path).map_err(|e| {
+        KernelError::Storage(format!(
+            "rename current db to {} failed: {e}",
+            rolled_back_path.display()
+        ))
+    })?;
+    let _ = srx_sys::harden_regular_file_mode_0600(&rolled_back_path, "rolled-back db");
+    if let Err(e) = std::fs::rename(backup_path, db_path) {
+        let _ = std::fs::rename(&rolled_back_path, db_path);
+        return Err(KernelError::Storage(format!(
+            "rename backup to {} failed: {e}",
+            db_path.display()
+        )));
+    }
+    let _ = srx_sys::harden_regular_file_mode_0600(db_path, "restored db");
+
+    // 6. Re-apply snapshot using a raw no-migration Connection so user_version stays at V_old.
+    let mut restored_conn = open_db_nofollow(db_path)?;
+    reapply_non_rewindable_security_rows_conn(&mut restored_conn, &snapshot)?;
+    drop(restored_conn);
+
+    // 7. Delete the recovery journal once replay commits.
+    clear_security_rollback_journal(state_dir)?;
+    Ok(rolled_back_path)
+}
+
 fn blob16(raw: &[u8], label: &str) -> Result<[u8; 16], KernelError> {
     <[u8; 16]>::try_from(raw)
         .map_err(|_| KernelError::Storage(format!("corrupt {label} length: expected 16 bytes")))
@@ -13957,6 +14676,135 @@ mod local_automation_tests {
                 .list_cas_pins_by_owner(ASSURANCE_EVIDENCE_CAS_OWNER_KIND, owner)?
                 .is_empty()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn security_rollback_journal_preserves_five_tables_and_blocks_open_until_replayed()
+    -> Result<(), KernelError> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-rollback-journal-{}-{}",
+            std::process::id(),
+            system_now_ns()
+        ));
+        std::fs::create_dir_all(&dir).map_err(|e| KernelError::Storage(e.to_string()))?;
+        let dir = std::fs::canonicalize(&dir).map_err(|e| KernelError::Storage(e.to_string()))?;
+        let db_path = dir.join("srx-kernel.db");
+        let bak_path = canonical_backup_path_for(&db_path, KERNEL_SCHEMA_VERSION);
+
+        // Create baseline DB and copy it as the pre-upgrade backup.
+        let store = KernelStore::open_at(&db_path, 1_000)?;
+        {
+            let conn = store.lock()?;
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            let bak_str = bak_path.to_string_lossy().into_owned();
+            conn.execute("VACUUM INTO ?1", params![bak_str])
+                .map_err(|e| KernelError::Storage(format!("test VACUUM INTO failed: {e}")))?;
+        }
+        srx_sys::harden_regular_file_mode_0600(&bak_path, "test backup")
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+
+        // Record rows in all 5 non-rewindable tables after backup was taken.
+        {
+            let conn = store.lock()?;
+            conn.execute(
+                "INSERT INTO plugin_revocations
+                    (target_kind, target_value, epoch, reason, tap_id, revoked_at_ns, expires_ns)
+                 VALUES ('BundleDigest', ?1, 7, 'compromised', 'hub', 2000, NULL)",
+                params!["a".repeat(64)],
+            )
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+            conn.execute(
+                "INSERT INTO plugin_taps
+                    (tap_id, root_version, snapshot_version, timestamp_version, crl_epoch,
+                     last_verified_ns, crl_expires_ns, trust_root_sha256)
+                 VALUES ('hub', 3, 9, 12, 7, 2500, 9999, ?1)",
+                params!["b".repeat(64)],
+            )
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+            conn.execute(
+                "INSERT INTO consumed_receipts
+                    (receipt_id, manifest_commitment_hex, issuer_key_id, consumed_unix_ns)
+                 VALUES ('rcpt-1', ?1, 'org-1', 2600)",
+                params!["c".repeat(96)],
+            )
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+            conn.execute(
+                "INSERT INTO org_policy_state
+                    (org_scope, signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                     elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns)
+                 VALUES ('acme', 4, 8, 9000, 5000, 100, 1, 2, 2700)",
+                [],
+            )
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+            conn.execute(
+                "INSERT INTO paired_devices
+                    (device_id, node_id, bio_p256_spki, surface_kind, role, revoked, revoked_ns, paired_ns)
+                 VALUES (?1, ?2, NULL, 1, 1, 1, 2800, 1500)",
+                params![[0x11u8; 16].as_slice(), [0x22u8; 32].as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+        }
+        // Test journal blocks open_at while present.
+        let snap = store.snapshot_non_rewindable_security_rows()?;
+        write_security_rollback_journal(&dir, &snap)?;
+        assert!(KernelStore::open_at(&db_path, 3_000).is_err());
+        clear_security_rollback_journal(&dir)?;
+        drop(store);
+
+        // Execute full rollback + replay.
+        let rolled = rollback_kernel_db_with_security_replay(
+            &db_path,
+            &bak_path,
+            KERNEL_SCHEMA_VERSION,
+            42,
+        )?;
+        assert!(rolled.is_file());
+        assert!(!security_rollback_journal_path(&dir).exists());
+
+        // Reopen restored DB and verify all 5 tables survived.
+        let restored = KernelStore::open_at(&db_path, 4_000)?;
+        let post = restored.snapshot_non_rewindable_security_rows()?;
+        assert_eq!(post.plugin_revocations.len(), 1);
+        assert_eq!(post.plugin_revocations[0].epoch, 7);
+        assert!(post.plugin_revocations[0].expires_ns.is_none());
+        assert_eq!(post.plugin_taps.len(), 1);
+        assert_eq!(post.plugin_taps[0].crl_epoch, 7);
+        assert_eq!(post.consumed_receipts.len(), 1);
+        assert_eq!(post.consumed_receipts[0].receipt_id, "rcpt-1");
+        assert_eq!(post.org_policy_state.len(), 1);
+        assert!(post.org_policy_state[0].freeze_active);
+        assert_eq!(post.revoked_paired_devices.len(), 1);
+        assert!(post.revoked_paired_devices[0].revoked);
+
+        // Exempt backup survives finalize past 24h.
+        let bak2 = migration_backup_path_for(&db_path, KERNEL_SCHEMA_VERSION);
+        std::fs::write(&bak2, b"bak").map_err(|e| KernelError::Storage(e.to_string()))?;
+        {
+            let conn = restored.lock()?;
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                params![
+                    MIGRATION_BACKUP_PATH_KEY,
+                    bak2.to_string_lossy().into_owned()
+                ],
+            )
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                params![MIGRATION_COMPLETED_NS_KEY, "1000"],
+            )
+            .map_err(|e| KernelError::Storage(e.to_string()))?;
+        }
+        assert!(!restored.finalize_migration_backup_with_exempt(
+            1_000 + MIGRATION_BACKUP_HOLD_NS + 1,
+            Some(&bak2)
+        )?);
+        assert!(bak2.exists());
+        assert!(restored.finalize_migration_backup(1_000 + MIGRATION_BACKUP_HOLD_NS + 1)?);
+        assert!(!bak2.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }

@@ -257,6 +257,122 @@ pub struct ContractPolicyContext {
     pub human_confirmed: bool,
 }
 
+/// Sidecar OS release updater attributes (`ADR-0043`, `design/updater.md`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateReleasePolicyContext {
+    #[serde(default)]
+    pub below_min_semver: bool,
+    #[serde(default)]
+    pub update_channel: String,
+    #[serde(default)]
+    pub update_mirror_origin: String,
+    #[serde(default)]
+    pub update_from_dir: bool,
+}
+
+fn parse_https_origin_and_path(raw: &str) -> Result<(String, u16, String), PolicyError> {
+    if raw.is_empty()
+        || raw.len() > 2048
+        || raw.trim() != raw
+        || raw
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(PolicyError::EntityParse(
+            "mirror URL is empty, oversized, untrimmed, or contains control/BiDi chars".to_owned(),
+        ));
+    }
+    let Some(rest) = raw.strip_prefix("https://") else {
+        return Err(PolicyError::EntityParse(
+            "mirror URL must use https:// scheme".to_owned(),
+        ));
+    };
+    let (authority, path_and_tail) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, "/"),
+    };
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains('?')
+        || authority.contains('#')
+        || authority.contains('\\')
+    {
+        return Err(PolicyError::EntityParse(
+            "mirror URL authority is invalid or contains userinfo".to_owned(),
+        ));
+    }
+    let path = path_and_tail
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("/")
+        .to_owned();
+    if path.split('/').any(|seg| seg == "..") || path.contains('\\') {
+        return Err(PolicyError::EntityParse(
+            "mirror URL path must not contain traversal segments".to_owned(),
+        ));
+    }
+    let (host, port) = if let Some(bracket_end) = authority.strip_prefix('[') {
+        let Some((ipv6, tail)) = bracket_end.split_once(']') else {
+            return Err(PolicyError::EntityParse(
+                "mirror URL has unterminated IPv6 host".to_owned(),
+            ));
+        };
+        let port = if tail.is_empty() {
+            443u16
+        } else if let Some(p_str) = tail.strip_prefix(':') {
+            p_str
+                .parse::<u16>()
+                .ok()
+                .filter(|&p| p > 0)
+                .ok_or_else(|| PolicyError::EntityParse("invalid mirror URL port".to_owned()))?
+        } else {
+            return Err(PolicyError::EntityParse(
+                "invalid mirror URL host suffix".to_owned(),
+            ));
+        };
+        (format!("[{}]", ipv6.to_ascii_lowercase()), port)
+    } else if let Some((h, p_str)) = authority.rsplit_once(':') {
+        let port = p_str
+            .parse::<u16>()
+            .ok()
+            .filter(|&p| p > 0)
+            .ok_or_else(|| PolicyError::EntityParse("invalid mirror URL port".to_owned()))?;
+        (h.to_ascii_lowercase(), port)
+    } else {
+        (authority.to_ascii_lowercase(), 443u16)
+    };
+    if host.is_empty() {
+        return Err(PolicyError::EntityParse(
+            "mirror URL host must not be empty".to_owned(),
+        ));
+    }
+    Ok((host, port, path))
+}
+
+/// Checks whether `url` matches `approved_prefix` by exact parsed `(scheme, host, port)`
+/// and path `/` segment boundary (`ADR-0043`).
+pub fn match_approved_mirror_origin(url: &str, approved_prefix: &str) -> Result<bool, PolicyError> {
+    let (url_host, url_port, url_path) = parse_https_origin_and_path(url)?;
+    let (pref_host, pref_port, pref_path) = parse_https_origin_and_path(approved_prefix)?;
+    if url_host != pref_host || url_port != pref_port {
+        return Ok(false);
+    }
+    if url.contains(['?', '#']) {
+        return Ok(false);
+    }
+    let normalized_pref = pref_path.trim_end_matches('/');
+    if normalized_pref.is_empty() {
+        return Ok(url_path.starts_with('/'));
+    }
+    Ok(url_path == normalized_pref
+        || url_path
+            .strip_prefix(normalized_pref)
+            .is_some_and(|tail| tail.starts_with('/')))
+}
+
 fn validate_browser_tier_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
     match raw {
         None | Some("") => Ok(""),
@@ -1285,6 +1401,7 @@ impl CedarPolicyEngine {
         browser: &BrowserTakeoverPolicyContext,
         review: &ReviewPolicyContext,
         contract: &ContractPolicyContext,
+        update_release: Option<&UpdateReleasePolicyContext>,
     ) -> Result<Context, PolicyError> {
         let active_slug =
             validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
@@ -1517,6 +1634,30 @@ impl CedarPolicyEngine {
                 "contractHumanConfirmed".to_owned(),
                 RestrictedExpression::new_bool(contract.human_confirmed),
             ),
+            (
+                "belowMinSemver".to_owned(),
+                RestrictedExpression::new_bool(update_release.is_some_and(|u| u.below_min_semver)),
+            ),
+            (
+                "updateChannel".to_owned(),
+                RestrictedExpression::new_string(
+                    update_release
+                        .map(|u| u.update_channel.clone())
+                        .unwrap_or_default(),
+                ),
+            ),
+            (
+                "updateMirrorOrigin".to_owned(),
+                RestrictedExpression::new_string(
+                    update_release
+                        .map(|u| u.update_mirror_origin.clone())
+                        .unwrap_or_default(),
+                ),
+            ),
+            (
+                "updateFromDir".to_owned(),
+                RestrictedExpression::new_bool(update_release.is_some_and(|u| u.update_from_dir)),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1546,6 +1687,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             None,
+            None,
             now_ns,
         )
     }
@@ -1571,6 +1713,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             None,
+            None,
             now_ns,
         )
     }
@@ -1595,6 +1738,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            None,
             None,
             now_ns,
         )
@@ -1624,6 +1768,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             None,
+            None,
             now_ns,
         )
     }
@@ -1648,6 +1793,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            None,
             None,
             now_ns,
         )
@@ -1674,6 +1820,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             None,
+            None,
             now_ns,
         )
     }
@@ -1698,6 +1845,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            None,
             None,
             now_ns,
         )
@@ -1724,6 +1872,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             None,
+            None,
             now_ns,
         )
     }
@@ -1748,6 +1897,7 @@ impl CedarPolicyEngine {
             browser,
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            None,
             None,
             now_ns,
         )
@@ -1774,6 +1924,7 @@ impl CedarPolicyEngine {
             review,
             &ContractPolicyContext::default(),
             None,
+            None,
             now_ns,
         )
     }
@@ -1798,6 +1949,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             contract,
+            None,
             None,
             now_ns,
         )
@@ -1824,6 +1976,33 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             Some(deep_link),
+            None,
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with OS release updater attributes (`ADR-0043`).
+    pub fn evaluate_with_update_release(
+        &self,
+        request: &PolicyRequest,
+        update_release: &UpdateReleasePolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
+            None,
+            Some(update_release),
             now_ns,
         )
     }
@@ -1844,6 +2023,7 @@ impl CedarPolicyEngine {
         review: &ReviewPolicyContext,
         contract: &ContractPolicyContext,
         deep_link: Option<&DeepLinkEntityAttrs>,
+        update_release: Option<&UpdateReleasePolicyContext>,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -1883,6 +2063,7 @@ impl CedarPolicyEngine {
             browser,
             review,
             contract,
+            update_release,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))
@@ -2828,6 +3009,134 @@ permit (
                     1_000,
                 )
                 .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn update_release_policy_and_mirror_origin_guards() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0x77u8; 32])?;
+        let mk_req = |principal_type: &str, egress: EgressTier| PolicyRequest {
+            principal_type: principal_type.to_owned(),
+            principal_id: "operator".to_owned(),
+            action: "UpdateRelease".to_owned(),
+            resource_type: "Repo".to_owned(),
+            resource_id: "sharbh".to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0u8; 16]),
+                autonomy_mode: AutonomyMode::SupervisedWave,
+                sandbox_tier: SandboxTier::Tier2OsSandbox,
+                egress_tier: egress,
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                source_trust_rank: TrustRank::OperatorSigned,
+                action_risk: ActionRisk::ExternalMutation,
+                target_is_pinned_llm_provider: false,
+                has_verified_tier3_override: false,
+                human_approved: true,
+                hardware_biometric_verified: false,
+                voice_confirmed: false,
+                declassification: None,
+                expected_source_digest: None,
+                pinned_allowlist_match: false,
+                room_shared: false,
+                scrubbed_clean: true,
+                surface_kind: SurfaceKind::DesktopGui,
+                peer_role: "Member".to_owned(),
+                peer_verified: false,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+            },
+        };
+        let online_ok = UpdateReleasePolicyContext {
+            below_min_semver: false,
+            update_channel: "stable".to_owned(),
+            update_mirror_origin: "https://github.com/Tantrh/sharbh/releases/download/".to_owned(),
+            update_from_dir: false,
+        };
+        assert!(matches!(
+            engine
+                .evaluate_with_update_release(
+                    &mk_req("Agent", EgressTier::InternetRelay),
+                    &online_ok,
+                    1_000
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            engine
+                .evaluate_with_update_release(
+                    &mk_req("User", EgressTier::AirgapLocal),
+                    &online_ok,
+                    1_000
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            engine
+                .evaluate_with_update_release(
+                    &mk_req("User", EgressTier::InternetRelay),
+                    &online_ok,
+                    1_000
+                )?
+                .verdict,
+            PolicyVerdict::Permit
+        ));
+        let below_floor = UpdateReleasePolicyContext {
+            below_min_semver: true,
+            ..online_ok.clone()
+        };
+        assert!(matches!(
+            engine
+                .evaluate_with_update_release(
+                    &mk_req("User", EgressTier::InternetRelay),
+                    &below_floor,
+                    1_000
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        let offline_ok = UpdateReleasePolicyContext {
+            update_from_dir: true,
+            ..online_ok
+        };
+        assert!(matches!(
+            engine
+                .evaluate_with_update_release(
+                    &mk_req("User", EgressTier::AirgapLocal),
+                    &offline_ok,
+                    1_000
+                )?
+                .verdict,
+            PolicyVerdict::Permit
+        ));
+        assert!(match_approved_mirror_origin(
+            "https://mirror.corp.example/sharbh/v0.2.0/app.tar.gz",
+            "https://mirror.corp.example/sharbh"
+        )?);
+        assert!(match_approved_mirror_origin(
+            "https://mirror.corp.example:443/sharbh/v0.2.0/app.tar.gz",
+            "https://mirror.corp.example/sharbh/"
+        )?);
+        assert!(!match_approved_mirror_origin(
+            "https://mirror.corp.example.evil.com/sharbh/app.tar.gz",
+            "https://mirror.corp.example/sharbh"
+        )?);
+        assert!(!match_approved_mirror_origin(
+            "https://mirror.corp.example/sharbh-evil/app.tar.gz",
+            "https://mirror.corp.example/sharbh"
+        )?);
+        assert!(
+            match_approved_mirror_origin(
+                "https://user@mirror.corp.example/sharbh/app.tar.gz",
+                "https://mirror.corp.example/sharbh"
+            )
+            .is_err()
         );
         Ok(())
     }

@@ -2227,6 +2227,14 @@ CI executes every gate below before any commit lands on `main`.
 
 ---
 
+### Release Trust Bundle Contracts (`ADR-0043`)
+
+`crates/srx-proto/src/hub.rs` defines `#![no_std]` wire contracts for OS release verification:
+
+* `ReleaseTargetMetadata`: `schema_version` (`1`), `channel`, `semver`, `target`, optional `min_allowed_semver`, `native_sig_kind` (`apple_notarized`, `windows_authenticode`, or `linux_tuf_sigstore`), and `allowed_ssh_key_sha256s` (`1..=16` lowercase 64-hex digests).
+* `HubTargetDigest::release`: optional `ReleaseTargetMetadata` (`#[serde(default, skip_serializing_if = "Option::is_none")]`). Hub catalog snapshots leave it unset for `deny_unknown_fields` compatibility.
+* `ReleaseTrustBundle`: wraps `StaticHubSnapshot` with `root_chain: Vec<HubDsseEnvelope>` (`<= 16` sequential `v -> v+1` root-rotation links).
+
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Normative Grounding in This Spec |

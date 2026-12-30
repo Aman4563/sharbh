@@ -341,6 +341,7 @@ fn write_signed_cache(state_dir: &Path, expires_utc_secs: i64, with_shard: bool)
                 sha256: sha256_hex_lower(&m_bytes),
                 byte_size: manifests[0].byte_size,
                 license_spdx: manifests[0].license_spdx.clone(),
+                release: None,
             },
         );
         let targets = TufTargetsMetadata {

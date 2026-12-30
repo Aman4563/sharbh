@@ -932,9 +932,19 @@ fn pilot_kit_cedar_addon_validates_strictly_and_enforces_forbid_rules() {
             map.insert("reviewGraphCompleteness".to_owned(), serde_json::json!(""));
             map.insert("reviewAutomergeOptIn".to_owned(), serde_json::json!(false));
             map.insert("contractSkewOk".to_owned(), serde_json::json!(false));
-            map.insert("contractRevertVerified".to_owned(), serde_json::json!(false));
+            map.insert(
+                "contractRevertVerified".to_owned(),
+                serde_json::json!(false),
+            );
             map.insert("contractStage".to_owned(), serde_json::json!(""));
-            map.insert("contractHumanConfirmed".to_owned(), serde_json::json!(false));
+            map.insert(
+                "contractHumanConfirmed".to_owned(),
+                serde_json::json!(false),
+            );
+            map.insert("belowMinSemver".to_owned(), serde_json::json!(false));
+            map.insert("updateChannel".to_owned(), serde_json::json!("stable"));
+            map.insert("updateMirrorOrigin".to_owned(), serde_json::json!(""));
+            map.insert("updateFromDir".to_owned(), serde_json::json!(false));
         }
         Context::from_json_value(json, None).unwrap_or_else(|e| panic!("Context parse failed: {e}"))
     };

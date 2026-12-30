@@ -19,6 +19,12 @@ pub const HUB_MAX_WEIGHT_CHUNKS: usize = 16_384;
 pub const HUB_WASI_MAX_CAPABILITIES: usize = 64;
 /// Current [`HubDisplayShard`] schema version (`FF-173`).
 pub const HUB_DISPLAY_SHARD_SCHEMA_VERSION: u32 = 1;
+/// Current [`ReleaseTargetMetadata`] schema version (`ADR-0043`).
+pub const RELEASE_TARGET_METADATA_SCHEMA_VERSION: u32 = 1;
+/// Maximum sequential root-rotation envelopes permitted in one [`ReleaseTrustBundle`].
+pub const MAX_RELEASE_ROOT_CHAIN_LEN: usize = 16;
+/// Maximum SSH signing key SHA-256 digests permitted in [`ReleaseTargetMetadata`].
+pub const MAX_ALLOWED_SSH_KEY_DIGESTS: usize = 16;
 /// Hard maximum listing rows permitted inside one [`HubDisplayShard`] (`FF-173`).
 pub const HUB_MAX_DISPLAY_SHARD_ROWS: usize = 100;
 /// Hard maximum compressed byte ceiling (`120 KiB`) for one [`HubDisplayShard`] (`FF-173`).
@@ -350,6 +356,23 @@ pub struct TufRevocationMetadata {
     pub revoked_manifest_sha256s: Vec<String>,
 }
 
+/// Release-specific metadata embedded optionally inside [`HubTargetDigest`] (`ADR-0043`).
+///
+/// Hub catalog snapshots leave [`HubTargetDigest::release`] unset so they stay
+/// backwards compatible with `#[serde(deny_unknown_fields)]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseTargetMetadata {
+    pub schema_version: u32,
+    pub channel: String,
+    pub semver: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_allowed_semver: Option<String>,
+    pub native_sig_kind: String,
+    pub allowed_ssh_key_sha256s: Vec<String>,
+}
+
 /// Signed digest entry binding one manifest ID to its exact payload hash, size, and SPDX ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -357,6 +380,8 @@ pub struct HubTargetDigest {
     pub sha256: String,
     pub byte_size: u64,
     pub license_spdx: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<ReleaseTargetMetadata>,
 }
 
 /// Per-class `TUF` targets metadata indexing signed manifests inside one delegation prefix.
@@ -423,6 +448,15 @@ pub struct StaticHubSnapshot {
     pub revocation_envelope: HubDsseEnvelope,
     pub targets_envelopes: BTreeMap<HubArtifactClass, HubDsseEnvelope>,
     pub manifest_envelopes: BTreeMap<String, HubDsseEnvelope>,
+}
+
+/// OS release trust bundle wrapping [`StaticHubSnapshot`] and sequential root rotation links (`ADR-0043`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseTrustBundle {
+    pub snapshot: StaticHubSnapshot,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub root_chain: Vec<HubDsseEnvelope>,
 }
 
 /// Persisted monotonic `TUF` client state used to reject rollback and replay attempts.
@@ -523,5 +557,56 @@ mod tests {
         let long_name = "a".repeat(HUB_COORDINATE_MAX_BYTES);
         let coord = alloc::format!("hub/skills/{long_name}@1.0.0");
         assert_eq!(sample_row(&coord).install_command(), None);
+    }
+
+    #[test]
+    fn release_target_metadata_optional_and_strict_fields() {
+        let base = HubTargetDigest {
+            sha256: "a".repeat(64),
+            byte_size: 1024,
+            license_spdx: String::from("Apache-2.0"),
+            release: None,
+        };
+        assert!(base.release.is_none());
+
+        let meta = ReleaseTargetMetadata {
+            schema_version: RELEASE_TARGET_METADATA_SCHEMA_VERSION,
+            channel: String::from("stable"),
+            semver: String::from("0.2.0"),
+            target: String::from("aarch64-apple-darwin"),
+            min_allowed_semver: Some(String::from("0.1.0")),
+            native_sig_kind: String::from("apple_notarized"),
+            allowed_ssh_key_sha256s: alloc::vec!["b".repeat(64)],
+        };
+        let with_release = HubTargetDigest {
+            sha256: "a".repeat(64),
+            byte_size: 2048,
+            license_spdx: String::from("Apache-2.0"),
+            release: Some(meta.clone()),
+        };
+        assert_eq!(with_release.release, Some(meta));
+    }
+
+    #[test]
+    fn release_trust_bundle_wraps_snapshot_and_chain() {
+        let empty_env = HubDsseEnvelope {
+            payload_type: String::from(HUB_DSSE_ROOT_PAYLOAD_TYPE),
+            payload: String::from("e30="),
+            signatures: Vec::new(),
+        };
+        let bundle = ReleaseTrustBundle {
+            snapshot: StaticHubSnapshot {
+                schema_version: HUB_SNAPSHOT_SCHEMA_VERSION,
+                generated_utc_secs: 1_700_000_000,
+                root_envelope: empty_env.clone(),
+                timestamp_envelope: empty_env.clone(),
+                snapshot_envelope: empty_env.clone(),
+                revocation_envelope: empty_env.clone(),
+                targets_envelopes: BTreeMap::new(),
+                manifest_envelopes: BTreeMap::new(),
+            },
+            root_chain: alloc::vec![empty_env],
+        };
+        assert_eq!(bundle.root_chain.len(), 1);
     }
 }

@@ -55,6 +55,10 @@ namespace Srx {
         contractRevertVerified: Bool,
         contractStage: String,
         contractHumanConfirmed: Bool,
+        belowMinSemver: Bool,
+        updateChannel: String,
+        updateMirrorOrigin: String,
+        updateFromDir: Bool,
     };
 
     entity User;
@@ -199,6 +203,12 @@ namespace Srx {
     action InvokeDeepLink appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [DeepLink],
+        context: SecurityContext
+    };
+
+    action UpdateRelease appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [Repo, Endpoint],
         context: SecurityContext
     };
 }

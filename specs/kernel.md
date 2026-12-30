@@ -2049,6 +2049,13 @@ pub trait PlanEngine: Send + Sync {
 
 ---
 
+### Release Updater Rollback and `UpdateRelease` Policy (`ADR-0043`)
+
+* **Sidecar state:** Prefix-scoped `<prefix>/.srx-update-state.toml` (`0600` / user DACL, `<= 64 KiB`, atomic writes) tracks `UpdatePhase`, `active_version`, `previous_version`, `active_schema_version`, `previous_schema_version`, `boot_attempts`, `boot_healthy`, `last_verified_utc_secs`, `min_allowed_semver`, `active_root_json`, and monotonic `TUF` counters outside `srx-kernel.db`.
+* **Five-table rollback replay:** When `active_schema_version > previous_schema_version`, `srx-store::rollback_kernel_db_with_security_replay` acquires `DbCustodyLock`, truncates WAL, writes and `fsync`s `security-rollback-journal.bin` (`0600`, `<= 16 MiB`), validates `.pre-v<N>.bak` read-only, removes `-wal`/`-shm`/`-journal` sidecars, swaps the backup, replays `plugin_revocations`, `plugin_taps`, `consumed_receipts`, `org_policy_state`, and `paired_devices.revoked` with monotonic lattice joins on a raw no-migration connection, and removes the journal. `KernelStore::open_at` refuses to open while the journal exists. `srx-audit.db` stays untouched.
+* **Backup retention:** `finalize_migration_backup_with_exempt` preserves the active `N-1` backup across the `24 h` GC window.
+* **Cedar gate:** `Srx::Action::"UpdateRelease"` enforces human `User` principal, `belowMinSemver == false`, and `updateFromDir == true` under `AirgapLocal`.
+
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Normative Grounding in This Spec |

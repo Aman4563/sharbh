@@ -41,12 +41,12 @@ pub use context_ir::{
 pub use engine::{
     AirgapEvalAttrs, BotProfilePolicyContext, BrowserTakeoverPolicyContext, BundleReloadOutcome,
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, ContractPolicyContext,
-    DeepLinkEntityAttrs,
-    IdentityPolicyContext, MAX_BUNDLE_AUDIT_ROWS, MAX_CEDAR_POLICY_SOURCE_BYTES,
-    MAX_COMBINED_OVERLAY_BYTES, MAX_STAGED_BUNDLES, MeshPolicyContext, ParsedCedarPolicyMeta,
-    PluginEntityAttrs, PolicyAuditSink, PolicyBundleAudit, PolicyContext, PolicyDecision,
-    PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict, ReviewPolicyContext,
-    SpacePolicyContext, canonical_declassification_bytes, inspect_cedar_policies,
+    DeepLinkEntityAttrs, IdentityPolicyContext, MAX_BUNDLE_AUDIT_ROWS,
+    MAX_CEDAR_POLICY_SOURCE_BYTES, MAX_COMBINED_OVERLAY_BYTES, MAX_STAGED_BUNDLES,
+    MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs, PolicyAuditSink,
+    PolicyBundleAudit, PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest,
+    PolicyVerdict, ReviewPolicyContext, SpacePolicyContext, UpdateReleasePolicyContext,
+    canonical_declassification_bytes, inspect_cedar_policies, match_approved_mirror_origin,
     verify_declassification_receipt, verify_session_tier_override,
 };
 pub use gate::{
@@ -65,13 +65,18 @@ pub use gateway::{
     sign_route_attestation, verify_route_attestation_header,
 };
 pub use hub::{
-    HubSnapshotSigningKeys, HubSnapshotVersions, HubTrustError, HubVerifyOptions,
-    VerifiedHubSnapshot, VerifiedManifestEntry, authorize_user_pinned_weight,
-    build_signed_hub_snapshot, decode_base64_bounded, dsse_pae, encode_base64, is_allowed_hub_spdx,
-    mirror_locator, sha256_hex_lower, sha256_hex_lower_reader, sign_dsse_envelope,
+    DEFAULT_RELEASE_TUF_ROOT_JSON, DEFAULT_TRINITY_TUF_ROOT_JSON, HubSnapshotSigningKeys,
+    HubSnapshotVersions, HubTrustError, HubVerifyOptions, RELEASE_ARTIFACT_CLASS_ID,
+    RELEASE_MAX_CLOCK_SKEW_SECS, RELEASE_ROOT_MAX_TTL_SECS, RELEASE_SNAPSHOT_MAX_TTL_SECS,
+    RELEASE_TARGETS_MAX_TTL_SECS, RELEASE_TIMESTAMP_MAX_TTL_SECS, ReleaseVerifyMode,
+    ReleaseVerifyOptions, VerifiedHubSnapshot, VerifiedManifestEntry, VerifiedReleaseBundle,
+    authorize_user_pinned_weight, build_signed_hub_snapshot, build_signed_release_trust_bundle,
+    decode_base64_bounded, default_release_tuf_root, default_trinity_tuf_root, dsse_pae,
+    ed25519_pubkey_sha256_hex, encode_base64, is_allowed_hub_spdx, mirror_locator,
+    release_artifact_class, sha256_hex_lower, sha256_hex_lower_reader, sign_dsse_envelope,
     sign_dsse_envelope_from_seed, validate_standalone_wasi_capability_proof,
-    validate_wasi_capability_proof, verify_dsse_threshold, verify_single_dsse_ed25519,
-    verify_static_hub_snapshot, verify_wasi_plugin_capability_proof,
+    validate_wasi_capability_proof, verify_dsse_threshold, verify_release_trust_bundle,
+    verify_single_dsse_ed25519, verify_static_hub_snapshot, verify_wasi_plugin_capability_proof,
 };
 pub use json_guard::{
     MAX_JSON_DEPTH, UnicodeScanMode, has_forbidden_unicode, parse_json_no_duplicate_keys,

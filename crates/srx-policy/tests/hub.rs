@@ -968,6 +968,7 @@ fn spdx_boolean_algebra_and_artifact_class_forward_compat() {
             sha256: future_m_sha.clone(),
             byte_size: 42,
             license_spdx: "MIT".to_owned(),
+            release: None,
         },
     );
     let future_targets = TufTargetsMetadata {
