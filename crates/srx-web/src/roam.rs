@@ -117,7 +117,7 @@ pub fn render_roam_places(show_all_things: bool) -> String {
         "Places",
         &format!(
             "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong></p>\
-<p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a></p>\
+<p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places?all=0\">Content only</a></p>\
 <form method=\"post\" action=\"/places/create\"><label>New Place <input name=\"title\" required></label>\
 <button type=\"submit\">Create Place</button></form>\
 <section><h2>Global</h2><p>Inherited defaults flow down unless overridden or disabled.</p></section>"
@@ -671,7 +671,7 @@ pub fn render_roam_invites_live(
 <form method=\"post\" action=\"/roles/set\">\
 <label>Place <select name=\"place_id\">{place_opts}</select></label>\
 <label>Principal <input name=\"principal_id\" required></label>\
-<label>Role <select name=\"role\"><option>viewer</option><option selected>participant</option><option>editor</option><option>admin</option></select></label>\
+<label>Role <select name=\"role\"><option value=\"none\">none (revoke)</option><option>viewer</option><option selected>participant</option><option>editor</option><option>admin</option></select></label>\
 <label>Approval receipt <input name=\"approval_receipt_id\"></label>\
 <button type=\"submit\">Set Role</button></form></section>"
         ),
@@ -1151,5 +1151,7 @@ mod roam_web_tests {
 
         let list = render_roam_invites_live(&[inv], &[]);
         assert!(list.contains("[exhausted]"));
+        assert!(list.contains("<option value=\"none\">none (revoke)</option>"));
+        assert!(render_roam_places(true).contains("href=\"/places?all=0\""));
     }
 }

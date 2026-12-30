@@ -4807,7 +4807,17 @@ pub fn dispatch_submitted_line(
                             return TuiLoopAction::Continue;
                         }
                     },
-                    "roam_start_app" => req.roam_start_app = Some(val.to_owned()),
+                    "roam_start_app" => {
+                        let norm = val.trim().to_ascii_lowercase();
+                        if matches!(norm.as_str(), "home" | "coding" | "canvas" | "widgets") {
+                            req.roam_start_app = Some(norm);
+                        } else {
+                            app.push_chat_line(
+                                "[settings] roam_start_app must be home, coding, canvas, or widgets.",
+                            );
+                            return TuiLoopAction::Continue;
+                        }
+                    }
                     "roam_chat_mode_default" => {
                         let norm = val.trim().to_ascii_lowercase();
                         if matches!(norm.as_str(), "auto" | "people" | "agent") {
@@ -4854,11 +4864,18 @@ pub fn dispatch_submitted_line(
                         }
                     }
                     "roam_public_hosts" => {
-                        let hosts: Vec<String> = val
-                            .split(',')
-                            .map(|s| s.trim().to_ascii_lowercase())
-                            .filter(|s| !s.is_empty())
-                            .collect();
+                        let mut hosts = Vec::new();
+                        for raw in val.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                            match srx_policy::validate_public_host_entry(raw) {
+                                Ok(h) => hosts.push(h),
+                                Err(e) => {
+                                    app.push_chat_line(&format!(
+                                        "[settings] invalid roam_public_hosts entry: {e}"
+                                    ));
+                                    return TuiLoopAction::Continue;
+                                }
+                            }
+                        }
                         req.roam_public_hosts = Some(hosts);
                     }
                     "roam_a2a_enabled" => match parse_bool("roam_a2a_enabled", val) {
@@ -5723,7 +5740,7 @@ pub fn dispatch_submitted_line(
                                     app.push_chat_line("[roam] usage: /plugins info <name>");
                                 }
                             }
-                            _ => match b.roam_plugin_list() {
+                            None | Some("list") => match b.roam_plugin_list() {
                                 Ok(resp) => app.push_chat_line(&format!(
                                     "[roam] plugins: active={} off={} shadowed={} refused={} total={}",
                                     resp.active_count,
@@ -5734,6 +5751,9 @@ pub fn dispatch_submitted_line(
                                 )),
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
+                            Some(_) => app.push_chat_line(
+                                "[roam] usage: /plugins [list|info <name>|on <name>|off <name>]",
+                            ),
                         },
                         "/docs" => {
                             let rest = parts.collect::<Vec<_>>().join(" ");
@@ -5789,13 +5809,14 @@ pub fn dispatch_submitted_line(
                                 if let Some((title, parent, isolated)) =
                                     parse_roam_place_create_args(&rest)
                                 {
+                                    let slug: String = title
+                                        .to_ascii_lowercase()
+                                        .chars()
+                                        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                                        .collect();
                                     let place_id = format!(
                                         "place-{}",
-                                        title
-                                            .to_ascii_lowercase()
-                                            .chars()
-                                            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-                                            .collect::<String>()
+                                        if slug.is_empty() { "item" } else { &slug }
                                     );
                                     match b.roam_place_upsert(&srx_proto::RoamPlaceDto {
                                         place_id,
@@ -5863,7 +5884,7 @@ pub fn dispatch_submitted_line(
                                     app.push_chat_line("[roam] usage: /place archive|restore <id>");
                                 }
                             }
-                            _ => match b.roam_place_list(&srx_proto::RoamPlaceListReq {
+                            None | Some("list") => match b.roam_place_list(&srx_proto::RoamPlaceListReq {
                                 include_archived: true,
                                 include_config_things: true,
                                 limit: 100,
@@ -5884,6 +5905,9 @@ pub fn dispatch_submitted_line(
                                 }
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
+                            Some(_) => app.push_chat_line(
+                                "[roam] usage: /place [list|create <title> [parent] [isolated]|move <id> <target> [dry-run]|archive <id>|restore <id>]",
+                            ),
                         },
                         "/roles" => match parts.next() {
                             Some("set") => {
@@ -5891,6 +5915,7 @@ pub fn dispatch_submitted_line(
                                     (parts.next(), parts.next(), parts.next())
                                 {
                                     let role = match role_str.to_ascii_lowercase().as_str() {
+                                        "none" => Some(srx_proto::RoamRole::None),
                                         "viewer" => Some(srx_proto::RoamRole::Viewer),
                                         "participant" => Some(srx_proto::RoamRole::Participant),
                                         "editor" => Some(srx_proto::RoamRole::Editor),
@@ -5918,17 +5943,17 @@ pub fn dispatch_submitted_line(
                                         }
                                     } else {
                                         app.push_chat_line(
-                                            "[roam] invalid role (viewer|participant|editor|admin)",
+                                            "[roam] invalid role (none|viewer|participant|editor|admin)",
                                         );
                                     }
                                 } else {
                                     app.push_chat_line(
-                                        "[roam] usage: /roles set <place_id> <principal_id> <viewer|participant|editor|admin> [receipt_id]",
+                                        "[roam] usage: /roles set <place_id> <principal_id> <none|viewer|participant|editor|admin> [receipt_id]",
                                     );
                                 }
                             }
                             _ => app.push_chat_line(
-                                "[roam] usage: /roles set <place_id> <principal_id> <viewer|participant|editor|admin> [receipt_id]",
+                                "[roam] usage: /roles set <place_id> <principal_id> <none|viewer|participant|editor|admin> [receipt_id]",
                             ),
                         },
                         "/inbox" => match parts.next() {
@@ -5998,7 +6023,7 @@ pub fn dispatch_submitted_line(
                                     Err(msg) => app.push_chat_line(msg),
                                 }
                             }
-                            _ => match b.roam_inbox_list() {
+                            None | Some("list") => match b.roam_inbox_list() {
                                 Ok(items) => {
                                     let pending =
                                         items.iter().filter(|i| i.status == "pending").count();
@@ -6016,6 +6041,9 @@ pub fn dispatch_submitted_line(
                                 }
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
+                            Some(_) => app.push_chat_line(
+                                "[roam] usage: /inbox [list|create <kind> <title>|approve <id> [role] [receipt]|decline <id>]",
+                            ),
                         },
                         "/steps" | "/info" => {
                             let sid = parts.next().unwrap_or("default").to_owned();
@@ -6066,8 +6094,11 @@ pub fn dispatch_submitted_line(
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
                             Some("step") => {
-                                if let Some(s) = parts.next().and_then(|v| v.parse::<u8>().ok()) {
-                                    let s = s.min(11);
+                                if let Some(s) = parts
+                                    .next()
+                                    .and_then(|v| v.parse::<u8>().ok())
+                                    .filter(|&s| s < 12)
+                                {
                                     match b.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
                                         profile_id: "default".to_owned(),
                                         ..srx_proto::RoamOnboardingDto::default()
@@ -6099,7 +6130,7 @@ pub fn dispatch_submitted_line(
                                     app.push_chat_line("[roam] usage: /onboard step <0..11>");
                                 }
                             }
-                            _ => match b.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
+                            None | Some("status") => match b.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
                                 profile_id: "default".to_owned(),
                                 ..srx_proto::RoamOnboardingDto::default()
                             }) {
@@ -6110,6 +6141,9 @@ pub fn dispatch_submitted_line(
                                 )),
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
+                            Some(_) => {
+                                app.push_chat_line("[roam] usage: /onboard [status|step <0..11>|reset]")
+                            }
                         },
                         "/chatmode" => match parts.next() {
                             Some(m @ ("auto" | "people" | "agent")) => {
@@ -6199,7 +6233,7 @@ pub fn dispatch_submitted_line(
                                     )),
                                     Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                                 },
-                                _ => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+                                None | Some("list") => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
                                     place_id: place_id.to_owned(),
                                     author_id: "tui-operator".to_owned(),
                                     action: "list".to_owned(),
@@ -6221,29 +6255,33 @@ pub fn dispatch_submitted_line(
                                     }
                                     Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                                 },
+                                Some(_) => app.push_chat_line(
+                                    "[roam] usage: /canvas [place:<id>] [list|add [tool] <text>|undo]",
+                                ),
                             }
                         }
                         "/invite" => match parts.next() {
                             Some("create") => {
-                                let role = match parts.next() {
-                                    Some("viewer") => srx_proto::RoamRole::Viewer,
-                                    Some("editor") => srx_proto::RoamRole::Editor,
-                                    _ => srx_proto::RoamRole::Participant,
-                                };
-                                let scope_place_id = parts.next().unwrap_or("global").to_owned();
-                                match b.roam_invite_create(&srx_proto::RoamInviteCreateReq {
-                                    scope_place_id,
-                                    scope_thing_id: None,
-                                    role,
-                                    max_uses: 5,
-                                    ttl_secs: 3600,
-                                    is_tv_kiosk: false,
-                                }) {
-                                    Ok(inv) => app.push_chat_line(&format!(
-                                        "[roam] invite created {} -> /r/{} ({:?})",
-                                        inv.invite_id, inv.slug, inv.role
-                                    )),
-                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                match parse_roam_invite_create_args(parts.next(), parts.next()) {
+                                    Ok((role, scope_place_id)) => {
+                                        match b.roam_invite_create(&srx_proto::RoamInviteCreateReq {
+                                            scope_place_id,
+                                            scope_thing_id: None,
+                                            role,
+                                            max_uses: 5,
+                                            ttl_secs: 3600,
+                                            is_tv_kiosk: false,
+                                        }) {
+                                            Ok(inv) => app.push_chat_line(&format!(
+                                                "[roam] invite created {} -> /r/{} ({:?})",
+                                                inv.invite_id, inv.slug, inv.role
+                                            )),
+                                            Err(e) => {
+                                                app.push_chat_line(&format!("[roam] error: {e}"))
+                                            }
+                                        }
+                                    }
+                                    Err(msg) => app.push_chat_line(msg),
                                 }
                             }
                             Some("redeem") => {
@@ -6284,7 +6322,7 @@ pub fn dispatch_submitted_line(
                                     app.push_chat_line("[roam] usage: /invite revoke <invite_id>");
                                 }
                             }
-                            _ => match b.roam_invite_list() {
+                            None | Some("list") => match b.roam_invite_list() {
                                 Ok(resp) => {
                                     app.push_chat_line(&format!(
                                         "[roam] invites={}",
@@ -6308,6 +6346,9 @@ pub fn dispatch_submitted_line(
                                 }
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
+                            Some(_) => app.push_chat_line(
+                                "[roam] usage: /invite [list|create [viewer|participant|editor] [place]|redeem <slug> <principal>|revoke <id>]",
+                            ),
                         },
                         "/thing" => match parts.next() {
                             Some("create") => {
@@ -6320,65 +6361,41 @@ pub fn dispatch_submitted_line(
                                             "[roam] usage: /thing create <place> <kind> <inherit|override|disable> <title>",
                                         );
                                     } else {
-                                        let kind = match kind_s.to_ascii_lowercase().as_str() {
-                                            "canvas" => srx_proto::RoamThingKind::Canvas,
-                                            "widget" => srx_proto::RoamThingKind::Widget,
-                                            "instructions" => {
-                                                srx_proto::RoamThingKind::Instructions
+                                        match parse_roam_thing_create_args(kind_s, mode_s) {
+                                            Ok((kind, inherit_mode)) => {
+                                                let slug: String = title
+                                                    .to_ascii_lowercase()
+                                                    .chars()
+                                                    .filter(|c| {
+                                                        c.is_ascii_alphanumeric() || *c == '-'
+                                                    })
+                                                    .collect();
+                                                let thing_id = format!(
+                                                    "thing-{}",
+                                                    if slug.is_empty() { "item" } else { &slug }
+                                                );
+                                                match b.roam_thing_upsert(&srx_proto::RoamThingDto {
+                                                    thing_id,
+                                                    place_id: place_id.to_owned(),
+                                                    kind,
+                                                    inherit_mode,
+                                                    title,
+                                                    payload_json: "{}".to_owned(),
+                                                    updated_ns: 0,
+                                                }) {
+                                                    Ok(t) => app.push_chat_line(&format!(
+                                                        "[roam] thing saved {} on {} ({:?}, {:?})",
+                                                        t.thing_id,
+                                                        t.place_id,
+                                                        t.kind,
+                                                        t.inherit_mode
+                                                    )),
+                                                    Err(e) => app.push_chat_line(&format!(
+                                                        "[roam] error: {e}"
+                                                    )),
+                                                }
                                             }
-                                            "session_defaults" | "session-defaults" => {
-                                                srx_proto::RoamThingKind::SessionDefaults
-                                            }
-                                            "coding_tools" | "coding-tools" => {
-                                                srx_proto::RoamThingKind::CodingTools
-                                            }
-                                            "provider" => srx_proto::RoamThingKind::Provider,
-                                            "ssh_host" | "ssh-host" => {
-                                                srx_proto::RoamThingKind::SshHost
-                                            }
-                                            "mcp_server" | "mcp-server" => {
-                                                srx_proto::RoamThingKind::McpServer
-                                            }
-                                            "a2a_policy" | "a2a-policy" => {
-                                                srx_proto::RoamThingKind::A2aPolicy
-                                            }
-                                            _ => srx_proto::RoamThingKind::Document,
-                                        };
-                                        let inherit_mode = match mode_s.to_ascii_lowercase().as_str()
-                                        {
-                                            "override" | "override_here" | "override-here" => {
-                                                srx_proto::RoamInheritMode::OverrideHere
-                                            }
-                                            "disable" | "disable_here" | "disable-here" => {
-                                                srx_proto::RoamInheritMode::DisableHere
-                                            }
-                                            _ => srx_proto::RoamInheritMode::Inherit,
-                                        };
-                                        let slug: String = title
-                                            .to_ascii_lowercase()
-                                            .chars()
-                                            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-                                            .collect();
-                                        let thing_id = format!(
-                                            "thing-{}",
-                                            if slug.is_empty() { "item" } else { &slug }
-                                        );
-                                        match b.roam_thing_upsert(&srx_proto::RoamThingDto {
-                                            thing_id,
-                                            place_id: place_id.to_owned(),
-                                            kind,
-                                            inherit_mode,
-                                            title,
-                                            payload_json: "{}".to_owned(),
-                                            updated_ns: 0,
-                                        }) {
-                                            Ok(t) => app.push_chat_line(&format!(
-                                                "[roam] thing saved {} on {} ({:?}, {:?})",
-                                                t.thing_id, t.place_id, t.kind, t.inherit_mode
-                                            )),
-                                            Err(e) => {
-                                                app.push_chat_line(&format!("[roam] error: {e}"))
-                                            }
+                                            Err(msg) => app.push_chat_line(msg),
                                         }
                                     }
                                 } else {
@@ -8582,7 +8599,7 @@ fn parse_roam_place_prefix(rest: &str) -> (Option<String>, String) {
     let tokens: Vec<&str> = rest.split_whitespace().collect();
     match tokens.first().copied() {
         Some(tok) if tok.starts_with("place:") => {
-            let pid = tok.trim_start_matches("place:");
+            let pid = tok.strip_prefix("place:").unwrap_or("");
             let opt = if pid.is_empty() {
                 None
             } else {
@@ -8592,6 +8609,55 @@ fn parse_roam_place_prefix(rest: &str) -> (Option<String>, String) {
         }
         _ => (None, tokens.join(" ")),
     }
+}
+
+fn parse_roam_invite_create_args(
+    role_arg: Option<&str>,
+    place_arg: Option<&str>,
+) -> Result<(srx_proto::RoamRole, String), &'static str> {
+    let role = match role_arg.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("") | Some("participant") => srx_proto::RoamRole::Participant,
+        Some("viewer") => srx_proto::RoamRole::Viewer,
+        Some("editor") => srx_proto::RoamRole::Editor,
+        Some("admin") => return Err("[roam] invite links cannot grant Admin directly"),
+        Some(_) => return Err("[roam] invalid invite role (viewer|participant|editor)"),
+    };
+    let place = place_arg
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("global")
+        .to_owned();
+    Ok((role, place))
+}
+
+fn parse_roam_thing_create_args(
+    kind_s: &str,
+    mode_s: &str,
+) -> Result<(srx_proto::RoamThingKind, srx_proto::RoamInheritMode), &'static str> {
+    let kind = match kind_s.trim().to_ascii_lowercase().as_str() {
+        "document" => srx_proto::RoamThingKind::Document,
+        "canvas" => srx_proto::RoamThingKind::Canvas,
+        "widget" => srx_proto::RoamThingKind::Widget,
+        "instructions" => srx_proto::RoamThingKind::Instructions,
+        "session_defaults" | "session-defaults" => srx_proto::RoamThingKind::SessionDefaults,
+        "coding_tools" | "coding-tools" => srx_proto::RoamThingKind::CodingTools,
+        "provider" => srx_proto::RoamThingKind::Provider,
+        "ssh_host" | "ssh-host" => srx_proto::RoamThingKind::SshHost,
+        "mcp_server" | "mcp-server" => srx_proto::RoamThingKind::McpServer,
+        "a2a_policy" | "a2a-policy" => srx_proto::RoamThingKind::A2aPolicy,
+        _ => {
+            return Err(
+                "[roam] invalid thing kind (document|canvas|widget|instructions|session_defaults|coding_tools|provider|ssh_host|mcp_server|a2a_policy)",
+            );
+        }
+    };
+    let inherit_mode = match mode_s.trim().to_ascii_lowercase().as_str() {
+        "inherit" => srx_proto::RoamInheritMode::Inherit,
+        "override" | "override_here" | "override-here" => srx_proto::RoamInheritMode::OverrideHere,
+        "disable" | "disable_here" | "disable-here" => srx_proto::RoamInheritMode::DisableHere,
+        _ => return Err("[roam] invalid inherit mode (inherit|override|disable)"),
+    };
+    Ok((kind, inherit_mode))
 }
 
 fn validate_tui_slug(raw: &str, label: &str) -> Result<String, String> {
@@ -10519,6 +10585,49 @@ mod sublime_runtime_tests {
         );
         assert!(parse_roam_inbox_respond_args("req-1 bogus").is_err());
         assert!(parse_roam_inbox_respond_args("").is_err());
+
+        assert_eq!(
+            parse_roam_place_prefix("place:place:p1 notes"),
+            (Some("place:p1".to_owned()), "notes".to_owned())
+        );
+        assert_eq!(
+            parse_roam_invite_create_args(None, None),
+            Ok((srx_proto::RoamRole::Participant, "global".to_owned()))
+        );
+        assert_eq!(
+            parse_roam_invite_create_args(Some("viewer"), Some("p1")),
+            Ok((srx_proto::RoamRole::Viewer, "p1".to_owned()))
+        );
+        assert_eq!(
+            parse_roam_invite_create_args(Some("editor"), None),
+            Ok((srx_proto::RoamRole::Editor, "global".to_owned()))
+        );
+        assert!(parse_roam_invite_create_args(Some("admin"), None).is_err());
+        assert!(parse_roam_invite_create_args(Some("bogus"), None).is_err());
+
+        assert_eq!(
+            parse_roam_thing_create_args("document", "inherit"),
+            Ok((
+                srx_proto::RoamThingKind::Document,
+                srx_proto::RoamInheritMode::Inherit
+            ))
+        );
+        assert_eq!(
+            parse_roam_thing_create_args("instructions", "override"),
+            Ok((
+                srx_proto::RoamThingKind::Instructions,
+                srx_proto::RoamInheritMode::OverrideHere
+            ))
+        );
+        assert_eq!(
+            parse_roam_thing_create_args("mcp-server", "disable"),
+            Ok((
+                srx_proto::RoamThingKind::McpServer,
+                srx_proto::RoamInheritMode::DisableHere
+            ))
+        );
+        assert!(parse_roam_thing_create_args("bogus", "inherit").is_err());
+        assert!(parse_roam_thing_create_args("document", "bogus").is_err());
     }
 
     #[test]

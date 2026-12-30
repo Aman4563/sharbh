@@ -1219,29 +1219,43 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     Err(MobileError::Codec(
                         "RoamFrame payload exceeds 64 KiB cap".to_owned(),
                     ))
+                } else if !is_roam_opcode(op) {
+                    Err(MobileError::Codec(
+                        "RoamFrame opcode is outside Roam range".to_owned(),
+                    ))
                 } else if let Ok(text) = std::str::from_utf8(&payload_json) {
-                    if op == srx_proto::rpc_kind::CMD_ROAM_INBOX_RESPOND
-                        && text.contains("tv_kiosk")
-                    {
-                        Err(MobileError::Codec(
-                            "TV kiosk cannot respond to Roam inbox requests".to_owned(),
-                        ))
+                    let parsed = if text.trim().is_empty() {
+                        Ok(serde_json::Value::Null)
                     } else {
-                        if op == srx_proto::rpc_kind::CMD_ROAM_INBOX_LIST {
-                            session.push_event(MobileEvent::RoamInboxRequestReady {
-                                request_id: "pending".to_owned(),
-                                kind: 0,
-                            });
-                        } else {
-                            session.push_event(MobileEvent::RoamUpdated {
-                                place_count: 1,
-                                pending_inbox: 0,
-                            });
+                        serde_json::from_str::<serde_json::Value>(text)
+                    };
+                    match parsed {
+                        Err(_) => Err(MobileError::Codec(
+                            "RoamFrame payload must be valid JSON".to_owned(),
+                        )),
+                        Ok(val) => {
+                            let is_kiosk = session.surface == crate::SurfaceKind::TvKiosk
+                                || payload_indicates_kiosk(&val);
+                            if is_kiosk && !is_roam_kiosk_readonly_frame(op, &val) {
+                                Err(MobileError::TvRemoteConfirmRejected)
+                            } else {
+                                if op == srx_proto::rpc_kind::CMD_ROAM_INBOX_LIST {
+                                    session.push_event(MobileEvent::RoamInboxRequestReady {
+                                        request_id: "pending".to_owned(),
+                                        kind: 0,
+                                    });
+                                } else {
+                                    session.push_event(MobileEvent::RoamUpdated {
+                                        place_count: 1,
+                                        pending_inbox: 0,
+                                    });
+                                }
+                                Ok(MobileResponse::RoamFrameReply {
+                                    op,
+                                    payload_json: br#"{"ok":true}"#.to_vec(),
+                                })
+                            }
                         }
-                        Ok(MobileResponse::RoamFrameReply {
-                            op,
-                            payload_json: br#"{"ok":true}"#.to_vec(),
-                        })
                     }
                 } else {
                     Err(MobileError::Codec(
@@ -3456,4 +3470,175 @@ mod tests {
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())
     }
+
+    #[test]
+    fn roam_frame_validates_opcode_json_and_structured_tv_kiosk_guards() -> Result<(), String> {
+        use srx_proto::rpc_kind;
+        let handle = srx_mobile_create();
+
+        // Non-Roam opcode and invalid JSON fail closed.
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::RoamFrame {
+                    op: 0x0001,
+                    payload_json: br#"{}"#.to_vec(),
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::RoamFrame {
+                    op: rpc_kind::CMD_ROAM_PLACE_LIST,
+                    payload_json: b"not json".to_vec(),
+                },
+            )
+            .is_err()
+        );
+
+        // Structured `"is_tv_kiosk": false` must NOT trigger the old substring false positive.
+        assert!(
+            send_roundtrip(
+                handle,
+                &MobileRequest::RoamFrame {
+                    op: rpc_kind::CMD_ROAM_INBOX_RESPOND,
+                    payload_json:
+                        br#"{"is_tv_kiosk":false,"request_id":"r1","decision":"submitted"}"#
+                            .to_vec(),
+                },
+            )
+            .is_ok()
+        );
+
+        // TV kiosk allows only read-only Roam ops and forbids invites + all mutations.
+        let _ = send_roundtrip(
+            handle,
+            &MobileRequest::SurfaceInfo {
+                surface: crate::SurfaceKind::TvKiosk,
+            },
+        )?;
+        for (op, body) in [
+            (rpc_kind::CMD_ROAM_PLACE_LIST, br#"{}"#.as_slice()),
+            (
+                rpc_kind::CMD_ROAM_CANVAS_OP,
+                br#"{"action":"list"}"#.as_slice(),
+            ),
+            (
+                rpc_kind::CMD_ROAM_PRESENCE_SYNC,
+                br#"{"session_id":"s1","member":null}"#.as_slice(),
+            ),
+        ] {
+            assert!(
+                send_roundtrip(
+                    handle,
+                    &MobileRequest::RoamFrame {
+                        op,
+                        payload_json: body.to_vec(),
+                    },
+                )
+                .is_ok(),
+                "expected kiosk read-only allow for op={op:#x}"
+            );
+        }
+        for (op, body) in [
+            (rpc_kind::CMD_ROAM_INVITE_LIST, br#"{}"#.as_slice()),
+            (
+                rpc_kind::CMD_ROAM_INBOX_RESPOND,
+                br#"{"is_tv_kiosk":false}"#.as_slice(),
+            ),
+            (
+                rpc_kind::CMD_ROAM_CANVAS_OP,
+                br#"{"action":"append"}"#.as_slice(),
+            ),
+            (
+                rpc_kind::CMD_ROAM_PRESENCE_SYNC,
+                br#"{"session_id":"s1","member":{"principal_id":"u1"}}"#.as_slice(),
+            ),
+            (
+                rpc_kind::CMD_ROAM_PLUGIN_TOGGLE,
+                br#"{"name":"srx.canvas","enabled":false}"#.as_slice(),
+            ),
+        ] {
+            assert!(
+                call_frame(
+                    handle,
+                    &MobileRequest::RoamFrame {
+                        op,
+                        payload_json: body.to_vec(),
+                    },
+                )
+                .is_err(),
+                "expected kiosk reject for op={op:#x}"
+            );
+        }
+
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+        Ok(())
+    }
+}
+
+fn is_roam_opcode(op: u16) -> bool {
+    use srx_proto::rpc_kind;
+    matches!(
+        op,
+        rpc_kind::CMD_ROAM_PLACE_LIST
+            | rpc_kind::CMD_ROAM_PLACE_UPSERT
+            | rpc_kind::CMD_ROAM_THING_UPSERT
+            | rpc_kind::CMD_ROAM_ROLE_SET
+            | rpc_kind::CMD_ROAM_INVITE_LIST
+            | rpc_kind::CMD_ROAM_INVITE_CREATE
+            | rpc_kind::CMD_ROAM_INVITE_REVOKE
+            | rpc_kind::CMD_ROAM_PRESENCE_SYNC
+            | rpc_kind::CMD_ROAM_READ_MARK
+            | rpc_kind::CMD_ROAM_INBOX_LIST
+            | rpc_kind::CMD_ROAM_INBOX_RESPOND
+            | rpc_kind::CMD_ROAM_STEPS_INFO
+            | rpc_kind::CMD_ROAM_CANVAS_OP
+            | rpc_kind::CMD_ROAM_HANDOFF_RESET
+            | rpc_kind::CMD_ROAM_SEARCH_MESSAGES
+            | rpc_kind::CMD_ROAM_ONBOARDING_SYNC
+            | rpc_kind::CMD_ROAM_PLUGIN_LIST
+            | rpc_kind::CMD_ROAM_PLUGIN_TOGGLE
+            | rpc_kind::CMD_ROAM_PLUGIN_APPLY
+            | rpc_kind::CMD_ROAM_DOCS_READ
+            | rpc_kind::CMD_ROAM_PLACE_MOVE
+            | rpc_kind::CMD_ROAM_PLACE_ARCHIVE
+    )
+}
+
+fn is_roam_kiosk_readonly_frame(op: u16, parsed: &serde_json::Value) -> bool {
+    use srx_proto::rpc_kind;
+    match op {
+        rpc_kind::CMD_ROAM_PLACE_LIST
+        | rpc_kind::CMD_ROAM_INBOX_LIST
+        | rpc_kind::CMD_ROAM_STEPS_INFO
+        | rpc_kind::CMD_ROAM_SEARCH_MESSAGES
+        | rpc_kind::CMD_ROAM_PLUGIN_LIST
+        | rpc_kind::CMD_ROAM_DOCS_READ => true,
+        rpc_kind::CMD_ROAM_PRESENCE_SYNC => {
+            parsed.get("member").is_none_or(serde_json::Value::is_null)
+        }
+        rpc_kind::CMD_ROAM_CANVAS_OP => parsed
+            .get("action")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|a| a.trim().eq_ignore_ascii_case("list")),
+        _ => false,
+    }
+}
+
+fn payload_indicates_kiosk(parsed: &serde_json::Value) -> bool {
+    let Some(obj) = parsed.as_object() else {
+        return false;
+    };
+    if obj.get("is_tv_kiosk").and_then(serde_json::Value::as_bool) == Some(true) {
+        return true;
+    }
+    obj.get("surface")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| {
+            let l = s.trim().to_ascii_lowercase();
+            l.contains("kiosk") || l == "tv" || l.starts_with("tv_") || l.starts_with("tv-")
+        })
 }
