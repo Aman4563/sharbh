@@ -2729,6 +2729,7 @@ impl MultiCursorState {
                     | TextCodecOp::NormalizeWhitespace
                     | TextCodecOp::QueryStringToJson
                     | TextCodecOp::JsonToQueryString
+                    | TextCodecOp::AsciiFold
             );
         if full_buf_fallback {
             if total > 0 {
@@ -3596,6 +3597,79 @@ impl MultiCursorState {
                 primary,
             },
         ))
+    }
+
+    /// Shrinks each selection of length `>= 2` by one character on each side,
+    /// preserving selection direction. Returns the number of modified selections.
+    pub fn shrink_selections_by_one(&mut self) -> usize {
+        let mut modified = 0usize;
+        for sel in &mut self.selections {
+            let (sc, ec) = sel.ordered();
+            if ec.0.saturating_sub(sc.0) >= 2 {
+                let ns = sc.0 + 1;
+                let ne = ec.0 - 1;
+                let forward = sel.head >= sel.anchor;
+                sel.anchor = CharOffset(if forward { ns } else { ne });
+                sel.head = CharOffset(if forward { ne } else { ns });
+                sel.preferred_col = None;
+                modified += 1;
+            }
+        }
+        if modified > 0 {
+            self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        }
+        modified
+    }
+
+    /// Expands each selection by one character on each side within buffer bounds,
+    /// preserving selection direction. Returns the number of modified selections.
+    pub fn expand_selections_by_one(&mut self, buf: &RopeBuffer) -> usize {
+        let total = buf.len_chars().0;
+        let mut modified = 0usize;
+        for sel in &mut self.selections {
+            let (sc, ec) = sel.ordered();
+            let ns = sc.0.saturating_sub(1);
+            let ne = ec.0.saturating_add(1).min(total);
+            if (ns, ne) != (sc.0, ec.0) {
+                let forward = sel.head >= sel.anchor;
+                sel.anchor = CharOffset(if forward { ns } else { ne });
+                sel.head = CharOffset(if forward { ne } else { ns });
+                sel.preferred_col = None;
+                modified += 1;
+            }
+        }
+        if modified > 0 {
+            self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        }
+        modified
+    }
+
+    /// Collapses multiple cursors down to the earliest selection in document order.
+    pub fn collapse_to_first_cursor(&mut self) -> bool {
+        if self.selections.len() <= 1 {
+            return false;
+        }
+        if let Some(first) = self.selections.iter().copied().min_by_key(|s| s.ordered()) {
+            self.selections = vec![first];
+            self.primary = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Collapses multiple cursors down to the latest selection in document order.
+    pub fn collapse_to_last_cursor(&mut self) -> bool {
+        if self.selections.len() <= 1 {
+            return false;
+        }
+        if let Some(last) = self.selections.iter().copied().max_by_key(|s| s.ordered()) {
+            self.selections = vec![last];
+            self.primary = 0;
+            true
+        } else {
+            false
+        }
     }
 
     /// Computes line, word, character, and byte counts across merged non-empty selections,
@@ -6052,6 +6126,10 @@ pub enum LinePermuteOp {
     SplitOnWhitespace,
     ToggleBulletList,
     ToggleTodoCheckbox,
+    SortDescIgnoreCase,
+    SortNaturalDesc,
+    QuoteLinesBacktick,
+    JoinLinesSpace,
 }
 
 /// Pure-Rust text encoding/decoding operations supported by [`apply_text_codec`].
@@ -6085,6 +6163,12 @@ pub enum TextCodecOp {
     NormalizeWhitespace,
     QueryStringToJson,
     JsonToQueryString,
+    DecToHex,
+    HexToDec,
+    DecToBin,
+    BinToDec,
+    AsciiFold,
+    CsvEscape,
 }
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -6986,7 +7070,106 @@ pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
         }
         TextCodecOp::QueryStringToJson => query_string_to_json(input),
         TextCodecOp::JsonToQueryString => json_to_query_string(input),
+        TextCodecOp::DecToHex => parse_signed_radix(input, 10, None).map(|n| {
+            if n < 0 {
+                format!("-0x{:x}", n.unsigned_abs())
+            } else {
+                format!("0x{:x}", n.unsigned_abs())
+            }
+        }),
+        TextCodecOp::HexToDec => {
+            parse_signed_radix(input, 16, Some(("0x", "0X"))).map(|n| n.to_string())
+        }
+        TextCodecOp::DecToBin => parse_signed_radix(input, 10, None).map(|n| {
+            if n < 0 {
+                format!("-0b{:b}", n.unsigned_abs())
+            } else {
+                format!("0b{:b}", n.unsigned_abs())
+            }
+        }),
+        TextCodecOp::BinToDec => {
+            parse_signed_radix(input, 2, Some(("0b", "0B"))).map(|n| n.to_string())
+        }
+        TextCodecOp::AsciiFold => Some(ascii_fold_str(input)),
+        TextCodecOp::CsvEscape => Some(format!("\"{}\"", input.replace('"', "\"\""))),
     }
+}
+
+fn parse_signed_radix(input: &str, radix: u32, prefixes: Option<(&str, &str)>) -> Option<i128> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (neg, rest) = if let Some(s) = trimmed.strip_prefix('-') {
+        (true, s)
+    } else if let Some(s) = trimmed.strip_prefix('+') {
+        (false, s)
+    } else {
+        (false, trimmed)
+    };
+    let body = if let Some((lo, hi)) = prefixes {
+        rest.strip_prefix(lo)
+            .or_else(|| rest.strip_prefix(hi))
+            .unwrap_or(rest)
+    } else {
+        rest
+    };
+    let cleaned: String = body.chars().filter(|&c| c != '_').collect();
+    if cleaned.is_empty() {
+        return None;
+    }
+    let mag = u128::from_str_radix(&cleaned, radix).ok()?;
+    if neg {
+        if mag == (i128::MAX as u128) + 1 {
+            Some(i128::MIN)
+        } else {
+            i128::try_from(mag).ok().map(|v| -v)
+        }
+    } else {
+        i128::try_from(mag).ok()
+    }
+}
+
+fn ascii_fold_str(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => out.push('A'),
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => out.push('a'),
+            'Æ' => out.push_str("AE"),
+            'æ' => out.push_str("ae"),
+            'Ç' => out.push('C'),
+            'ç' => out.push('c'),
+            'È' | 'É' | 'Ê' | 'Ë' => out.push('E'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'Ì' | 'Í' | 'Î' | 'Ï' => out.push('I'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'Ð' | 'Đ' => out.push('D'),
+            'ð' | 'đ' => out.push('d'),
+            'Ñ' => out.push('N'),
+            'ñ' => out.push('n'),
+            'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' => out.push('O'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => out.push('o'),
+            'Œ' => out.push_str("OE"),
+            'œ' => out.push_str("oe"),
+            'Ù' | 'Ú' | 'Û' | 'Ü' => out.push('U'),
+            'ù' | 'ú' | 'û' | 'ü' => out.push('u'),
+            'Ý' | 'Ÿ' => out.push('Y'),
+            'ý' | 'ÿ' => out.push('y'),
+            'Ł' => out.push('L'),
+            'ł' => out.push('l'),
+            'ß' => out.push_str("ss"),
+            '“' | '”' => out.push('"'),
+            '‘' | '’' => out.push('\''),
+            '—' | '–' => out.push('-'),
+            '…' => out.push_str("..."),
+            '\u{00A0}' => out.push(' '),
+            '×' => out.push('x'),
+            '÷' => out.push('/'),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn shell_quote_posix(input: &str) -> String {
@@ -7103,11 +7286,12 @@ fn json_to_query_string(input: &str) -> Option<String> {
 fn unquote_line_preserving_cr(line: &str) -> String {
     let has_cr = line.ends_with('\r');
     let core = line.strip_suffix('\r').unwrap_or(line);
-    let trimmed = core.trim_matches(|c| c == ' ' || c == '\t');
+    let trimmed = core.trim_matches([' ', '\t']);
     let bytes = trimmed.as_bytes();
     if bytes.len() >= 2
         && ((bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"')
-            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\''))
+            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\'')
+            || (bytes[0] == b'`' && bytes[bytes.len() - 1] == b'`'))
     {
         let q = bytes[0] as char;
         let inner = &trimmed[1..trimmed.len() - 1];
@@ -7844,6 +8028,35 @@ pub fn permute_lines_edits(
                 replacement: out,
             }]);
         }
+        LinePermuteOp::QuoteLinesBacktick => {
+            let quoted: Vec<String> = body
+                .split('\n')
+                .map(|l| quote_line_preserving_cr(l, '`'))
+                .collect();
+            let mut out = quoted.join("\n");
+            if trailing_nl && !quoted.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
+        LinePermuteOp::JoinLinesSpace => {
+            let joined: Vec<&str> = body
+                .split('\n')
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let mut out = joined.join(" ");
+            if trailing_nl && !joined.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
         LinePermuteOp::JoinLinesComma => {
             let joined: Vec<&str> = body
                 .split('\n')
@@ -8039,12 +8252,24 @@ pub fn permute_lines_edits(
         LinePermuteOp::UniqueAdjacent => {
             lines.dedup();
         }
+        LinePermuteOp::SortDescIgnoreCase => {
+            lines.sort_by(|a, b| {
+                b.to_lowercase()
+                    .cmp(&a.to_lowercase())
+                    .then_with(|| b.cmp(a))
+            });
+        }
+        LinePermuteOp::SortNaturalDesc => {
+            lines.sort_by(|a, b| natural_line_cmp(b, a));
+        }
         LinePermuteOp::TrimLines
         | LinePermuteOp::NumberLines
         | LinePermuteOp::StripLineNumbers
         | LinePermuteOp::QuoteLinesDouble
         | LinePermuteOp::QuoteLinesSingle
+        | LinePermuteOp::QuoteLinesBacktick
         | LinePermuteOp::JoinLinesComma
+        | LinePermuteOp::JoinLinesSpace
         | LinePermuteOp::SplitOnComma
         | LinePermuteOp::UnquoteLines
         | LinePermuteOp::SplitOnWhitespace
@@ -10894,6 +11119,170 @@ mod wave5h_tests {
         assert_eq!(
             eafter.selections[0].ordered(),
             (CharOffset(1), CharOffset(1))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wave6b_sorts_backtick_join_radix_ascii_csv_and_cursor_bounds() -> Result<(), BufferError> {
+        // 1. SortDescIgnoreCase & SortNaturalDesc.
+        let mut s1 = RopeBuffer::from_str("b\nA\nc\n");
+        let e1 = permute_lines_edits(
+            &s1,
+            ByteOffset(0)..s1.len_bytes(),
+            LinePermuteOp::SortDescIgnoreCase,
+        )?;
+        s1.apply_batch(s1.rev(), &e1)?;
+        assert_eq!(s1.slice_utf8(ByteOffset(0)..s1.len_bytes())?, "c\nb\nA\n");
+
+        let mut s2 = RopeBuffer::from_str("item2\nitem100\nitem10\n");
+        let e2 = permute_lines_edits(
+            &s2,
+            ByteOffset(0)..s2.len_bytes(),
+            LinePermuteOp::SortNaturalDesc,
+        )?;
+        s2.apply_batch(s2.rev(), &e2)?;
+        assert_eq!(
+            s2.slice_utf8(ByteOffset(0)..s2.len_bytes())?,
+            "item100\nitem10\nitem2\n"
+        );
+
+        // 2. QuoteLinesBacktick -> UnquoteLines roundtrip & JoinLinesSpace.
+        let mut bt = RopeBuffer::from_str("a`b\nc\n");
+        let bte = permute_lines_edits(
+            &bt,
+            ByteOffset(0)..bt.len_bytes(),
+            LinePermuteOp::QuoteLinesBacktick,
+        )?;
+        bt.apply_batch(bt.rev(), &bte)?;
+        assert_eq!(
+            bt.slice_utf8(ByteOffset(0)..bt.len_bytes())?,
+            "`a\\`b`\n`c`\n"
+        );
+        let uqe = permute_lines_edits(
+            &bt,
+            ByteOffset(0)..bt.len_bytes(),
+            LinePermuteOp::UnquoteLines,
+        )?;
+        bt.apply_batch(bt.rev(), &uqe)?;
+        assert_eq!(bt.slice_utf8(ByteOffset(0)..bt.len_bytes())?, "a`b\nc\n");
+
+        let mut js = RopeBuffer::from_str("  one\n\n  two \n");
+        let jse = permute_lines_edits(
+            &js,
+            ByteOffset(0)..js.len_bytes(),
+            LinePermuteOp::JoinLinesSpace,
+        )?;
+        js.apply_batch(js.rev(), &jse)?;
+        assert_eq!(js.slice_utf8(ByteOffset(0)..js.len_bytes())?, "one two\n");
+
+        // 3. Radix codecs, AsciiFold, CsvEscape.
+        assert_eq!(
+            apply_text_codec("255", TextCodecOp::DecToHex).as_deref(),
+            Some("0xff")
+        );
+        assert_eq!(
+            apply_text_codec("-16", TextCodecOp::DecToHex).as_deref(),
+            Some("-0x10")
+        );
+        assert_eq!(
+            apply_text_codec("-0x10", TextCodecOp::HexToDec).as_deref(),
+            Some("-16")
+        );
+        assert_eq!(
+            apply_text_codec("10", TextCodecOp::DecToBin).as_deref(),
+            Some("0b1010")
+        );
+        assert_eq!(
+            apply_text_codec("-10", TextCodecOp::DecToBin).as_deref(),
+            Some("-0b1010")
+        );
+        assert_eq!(
+            apply_text_codec("0b1010_0000", TextCodecOp::BinToDec).as_deref(),
+            Some("160")
+        );
+        assert_eq!(apply_text_codec("xyz", TextCodecOp::DecToHex), None);
+        assert_eq!(apply_text_codec("0b102", TextCodecOp::BinToDec), None);
+        assert_eq!(
+            apply_text_codec(
+                "caf\u{00E9} \u{201C}na\u{00EF}ve\u{201D}\u{2014}ok\u{2026}",
+                TextCodecOp::AsciiFold
+            )
+            .as_deref(),
+            Some("cafe \"naive\"-ok...")
+        );
+        assert_eq!(
+            apply_text_codec("a, \"b\"", TextCodecOp::CsvEscape).as_deref(),
+            Some("\"a, \"\"b\"\"\"")
+        );
+
+        // 4. Shrink/expand selections preserving direction, plus first/last cursor collapse.
+        let cbuf = RopeBuffer::from_str("hello world");
+        let mut c = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(5),
+            head: CharOffset(0),
+            preferred_col: None,
+        });
+        assert_eq!(c.shrink_selections_by_one(), 1);
+        assert_eq!(c.selections[0].anchor, CharOffset(4));
+        assert_eq!(c.selections[0].head, CharOffset(1));
+        assert_eq!(c.expand_selections_by_one(&cbuf), 1);
+        assert_eq!(c.selections[0].anchor, CharOffset(5));
+        assert_eq!(c.selections[0].head, CharOffset(0));
+
+        let mut short = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(1),
+            preferred_col: None,
+        });
+        assert_eq!(short.shrink_selections_by_one(), 0);
+
+        let mut multi = MultiCursorState {
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(8),
+                    head: CharOffset(11),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(3),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(4),
+                    head: CharOffset(6),
+                    preferred_col: None,
+                },
+            ],
+            primary: 1,
+        };
+        assert!(multi.collapse_to_first_cursor());
+        assert_eq!(
+            multi.selections[0].ordered(),
+            (CharOffset(0), CharOffset(3))
+        );
+        assert!(!multi.collapse_to_first_cursor());
+
+        let mut multi2 = MultiCursorState {
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(3),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(8),
+                    head: CharOffset(11),
+                    preferred_col: None,
+                },
+            ],
+            primary: 0,
+        };
+        assert!(multi2.collapse_to_last_cursor());
+        assert_eq!(
+            multi2.selections[0].ordered(),
+            (CharOffset(8), CharOffset(11))
         );
         Ok(())
     }

@@ -287,6 +287,20 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "wrap_with_brackets" => Some("editor.wrap_with_brackets"),
         "wrap_with_braces" => Some("editor.wrap_with_braces"),
         "wrap_with_backticks" => Some("editor.wrap_with_backticks"),
+        "sort_lines_desc_case_insensitive" => Some("editor.sort_lines_desc_case_insensitive"),
+        "sort_lines_natural_desc" => Some("editor.sort_lines_natural_desc"),
+        "quote_lines_backtick" => Some("editor.quote_lines_backtick"),
+        "join_lines_space" => Some("editor.join_lines_space"),
+        "dec_to_hex" => Some("editor.dec_to_hex"),
+        "hex_to_dec" => Some("editor.hex_to_dec"),
+        "dec_to_bin" => Some("editor.dec_to_bin"),
+        "bin_to_dec" => Some("editor.bin_to_dec"),
+        "ascii_fold" => Some("editor.ascii_fold"),
+        "csv_escape" => Some("editor.csv_escape"),
+        "shrink_selections" => Some("editor.shrink_selections"),
+        "expand_selections" => Some("editor.expand_selections"),
+        "keep_first_cursor" => Some("editor.keep_first_cursor"),
+        "keep_last_cursor" => Some("editor.keep_last_cursor"),
         _ => None,
     }
 }
@@ -547,6 +561,20 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.wrap_with_brackets"
             | "editor.wrap_with_braces"
             | "editor.wrap_with_backticks"
+            | "editor.sort_lines_desc_case_insensitive"
+            | "editor.sort_lines_natural_desc"
+            | "editor.quote_lines_backtick"
+            | "editor.join_lines_space"
+            | "editor.dec_to_hex"
+            | "editor.hex_to_dec"
+            | "editor.dec_to_bin"
+            | "editor.bin_to_dec"
+            | "editor.ascii_fold"
+            | "editor.csv_escape"
+            | "editor.shrink_selections"
+            | "editor.expand_selections"
+            | "editor.keep_first_cursor"
+            | "editor.keep_last_cursor"
     )
 }
 
@@ -3176,6 +3204,43 @@ command = "editor.add_next_match"
             import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.wrap_with_parens");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
+    }
+
+    #[test]
+    fn wave6b_sorts_backtick_join_radix_ascii_csv_and_cursor_bounds_mappings() {
+        let cases = [
+            (
+                "sort_lines_desc_case_insensitive",
+                "editor.sort_lines_desc_case_insensitive",
+            ),
+            ("sort_lines_natural_desc", "editor.sort_lines_natural_desc"),
+            ("quote_lines_backtick", "editor.quote_lines_backtick"),
+            ("join_lines_space", "editor.join_lines_space"),
+            ("dec_to_hex", "editor.dec_to_hex"),
+            ("hex_to_dec", "editor.hex_to_dec"),
+            ("dec_to_bin", "editor.dec_to_bin"),
+            ("bin_to_dec", "editor.bin_to_dec"),
+            ("ascii_fold", "editor.ascii_fold"),
+            ("csv_escape", "editor.csv_escape"),
+            ("shrink_selections", "editor.shrink_selections"),
+            ("expand_selections", "editor.expand_selections"),
+            ("keep_first_cursor", "editor.keep_first_cursor"),
+            ("keep_last_cursor", "editor.keep_last_cursor"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "dec_to_hex" },
+            { "keys": ["escape"], "command": "ascii_fold" },
+            { "keys": ["super+alt+h"], "command": "dec_to_hex" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.dec_to_hex");
         assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }
