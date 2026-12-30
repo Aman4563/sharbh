@@ -1385,6 +1385,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships Wave 30 Cyber Raid and Kata 36 (d516ed127), OpenCode Wave 26 push/create and web session JSON APIs (ce30454b0), declarative outliner macros/video/renderer spans (a1998c79e), srx-kit M30 bounded UI text parity (f0227aa2c), Orca /wt-list and /run-{stop,resume,complete} (79c8ccd4f), persistent P-256 relay device pins (62b0ba0bb, 193e5b775), and unprivileged blind-TLS SNI fallback on port 443 (d8062ee77).",
         local_cmd: "cargo test -p srx-relay --test deploy",
     },
+    Act1ProofAnchor {
+        title: "524 Verified Research Papers, Zed CLI Flag Parity, & Per-Session Workspace Routing",
+        commit_ref: "acc29af9e",
+        anchor_rel: "research/catalog.yaml",
+        boundary: "Admits 12 peer-reviewed T1 validate DOIs reaching 524 verified research papers (312 peer-reviewed, 644 claims, strict floors >=40 papers, >=25 pr, >=26 recent, >=8 validate per domain, acc29af9e, 71ef7ac77), completes Zed CLI flag parity closing gap #1551 (bf6337467, de2a02e3c), and routes per-session repo_id workspaces across srxd, srx -p/chat, and srx-tui with Ctrl+C cancellation (1a2f938e1, f494e9c38, 6761f8202).",
+        local_cmd: "cargo xtask research check",
+    },
+    Act1ProofAnchor {
+        title: "Roboto Mono v3.000 Sans-Serif Foundry, 100-Rule CSP Consolidation, & Site Hardening",
+        commit_ref: "66b835a28",
+        anchor_rel: "tools/srx-font/src/foundry.rs",
+        boundary: "Switches Sharbh Mono Nerd Font to sans-serif Roboto Mono v3.000 Apache-2.0 (66b835a28), consolidates /learn/play/:game/* CSP under the Cloudflare Pages 100-rule limit (d0046dd4b), hardens srx-site verify/ingest/theme atomic writes (d6226d338), and fixes UTF-8 slicing in ResearchFacts::render_block (0881fecf5).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "RFC-B Contract RPCs/Web Routes, 16 Native Grammars, Retrieval Bench, & BestEffort Ack",
+        commit_ref: "3d52d4bd7",
+        anchor_rel: "crates/srx-web/src/contract.rs",
+        boundary: "Wires RFC-B srxd contract RPCs, CLI, and 0 B JS web routes (3d52d4bd7), adds native grammars for all 16 registry languages in srx-editor (0f9ba128a), adds an external-corpus retrieval benchmark runner in srx-index (38be62341), records one-time UserGlobal BestEffort sandbox acknowledgment (371d9e53e), and closes 0B gaps #1476 and #1477 (bca787131).",
+        local_cmd: "cargo test -p srx-web --test contract_web_e2e",
+    },
+    Act1ProofAnchor {
+        title: "10-Commit Computer, Collab, FinOpsExtV1, VCS, Airgap, & Roam Hardening Sweep",
+        commit_ref: "133ea67b1",
+        anchor_rel: "crates/srx-computer/src/guard.rs",
+        boundary: "Blocks password managers, Estop allowlist mutation, and Alt/Ctrl+Esc chords in srx-computer (133ea67b1), hardens srx-collab doc caps, non-zero IDs, and PlanShardIndex ANSI/reserved guards (1c08df7fe, b48b8c291, 201ae90af), hardens FinOpsExtV1 (656db1f2f), deduplicates converged VCS lanes and caps blame_ai reads (6d169e50d, a1fb30b87), enforces AirgapSurfaceView::validate and DTN consistency (6a7848908, 092587e8f), and fixes roam random invite slugs and live counts (2c99275c1).",
+        local_cmd: "cargo test -p srx-computer --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1431,7 +1459,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 196);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 200);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1688,6 +1716,10 @@ mod tests {
             "Wave 5Z",
             "contract saga",
             "Cyber Raid",
+            "524 verified research papers",
+            "Roboto Mono v3.000",
+            "16 registry languages",
+            "FinOpsExtV1",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
