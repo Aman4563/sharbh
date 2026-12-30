@@ -9,6 +9,7 @@ mod ddl;
 mod identity_db;
 mod kernel_db;
 mod outbox;
+pub mod partitions;
 mod roam;
 mod seal;
 mod spaces_db;
@@ -73,6 +74,9 @@ pub use kernel_db::{
     write_security_rollback_journal,
 };
 pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
+pub use partitions::{
+    KERNEL_TABLE_PARTITIONS, TableRewindClass, table_rewind_class, tables_in_class,
+};
 pub use seal::{CheckpointKey, CheckpointKeyStore};
 pub use spaces_db::{SPACES_V1_DDL, SPACES_V1_USER_VERSION, SpacesStore};
 pub use srx_kernel::{SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore};
