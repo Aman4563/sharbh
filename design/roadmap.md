@@ -228,7 +228,7 @@ flowchart TD
 
 | ID | Capability | `v0.1.0` slice | Later close |
 | :--- | :--- | :--- | :--- |
-| `ADE-01` | Per-agent sandbox | Ship CoW clones in `srx-vcs`. Bind `PortLeaseRegistry` in `srxd`. Isolate `CARGO_TARGET_DIR` per worktree. | `v0.2.0`: `DbBranchProvider` per worktree DB. Shared CoW caches. Per-agent background services. |
+| `ADE-01` | Per-agent sandbox | Ship plain detached worktrees in `srx-vcs`. Bind `PortLeaseRegistry` in `srxd`. Route builds through leased external `CARGO_TARGET_DIR` slots ([storage.md](./storage.md)). | `v0.2.0`: `DbBranchProvider` per worktree DB. Per-agent background services. |
 | `ADE-02` | Pre-merge conflict check | Run `git merge-tree` on Refinery batches. Keep static glob checks. | `v0.2.0`: enforce `file_edit_intents`. `v0.3.0`: AST, symbol, and contract checks across active branches. |
 | `ADE-03` | Multi-agent coordination | Keep `task_leases` and worktree owner hooks. | `v0.2.0`: ship `/work` DAG waves. Add pre-write intent locks. Bind planner-to-worker ownership on every write. |
 | `ADE-04` | Triage control plane | CLI and TUI list sessions as blocked, ready, active, or failed. | `v0.2.0`: add desktop. `v0.3.0`: add web and mobile. `v0.4.0`: add bots and one inbox. |
@@ -250,7 +250,7 @@ flowchart TD
 
 `v0.1.0` GA still requires signed `ADEMark`, secret-leak, and anti-gaming receipts. The ADE slices below sit beside that `CUJ 1` gate. They do not add crates.
 
-* `ADE-01`: two parallel worktrees bind distinct ports and distinct `CARGO_TARGET_DIR` paths.
+* `ADE-01`: parallel worktrees bind distinct ports and run builds through leased external `CARGO_TARGET_DIR` slots with zero local `target/` directories ([storage.md](./storage.md)).
 * `ADE-02`: Refinery rejects a text conflict from `git merge-tree` before human review.
 * `ADE-03`: worktree owner hooks refuse a write into another session worktree.
 * `ADE-04`: `srx` and `srx-tui` group local sessions into the four action buckets.

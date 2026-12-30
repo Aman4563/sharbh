@@ -101,10 +101,13 @@ When you run multiple concurrent workers, use `cargo xtask flow` (`tools/srx-flo
 
 ```bash
 cargo xtask flow start <slug>
+srx-flow cargo -- check -p <crate>
+srx-flow xtask docs check
 cargo xtask flow enqueue <slug>
 cargo xtask flow step
 cargo xtask flow promote
 cargo xtask flow cleanup <slug>
+srx-flow restore --repo sharbh <slug>
 ```
 
 Workers create unsigned local commits inside isolated detached worktrees under `~/Knowledge/worktrees/sharbh-<slug>`. Refinery verifies candidate batches on `refinery/verified`. A human promotes the verified wave onto `origin/main` with one SSH-signed commit bound to the `promote` manifest. Do not create a `task/<slug>` branch for this path.

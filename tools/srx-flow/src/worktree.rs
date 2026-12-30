@@ -776,8 +776,9 @@ pub fn cleanup_worktree(
     let mut ghost_ref = None;
     if dirty {
         if archive_ghost {
-            let ref_name = write_ghost_snapshot(&dst, slug)?;
-            ghost_ref = Some(ref_name);
+            let opts = GhostOptions::for_manual_archive("flow");
+            let snap = write_ghost_snapshot_hardened(&dst, slug, &opts)?;
+            ghost_ref = Some(snap.ref_name);
         } else {
             return Err(format!(
                 "worktree '{}' has uncommitted changes. Commit, pass --archive-ghost, or pass --force.",
@@ -841,13 +842,303 @@ pub fn sweep_worktrees(
     Ok(removed)
 }
 
-fn write_ghost_snapshot(wt: &Path, slug: &str) -> Result<String, String> {
-    let ts = now_epoch_secs();
-    git_run(wt, &["add", "-A"])?;
-    let tree = git_output(wt, &["write-tree"])?;
+pub const DEFAULT_MAX_GHOST_FILE_BYTES: u64 = 10 * 1024 * 1024;
+pub const DEFAULT_MAX_GHOST_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GhostOptions {
+    pub max_file_bytes: u64,
+    pub max_total_bytes: u64,
+    pub ref_prefix: String,
+    pub check_lease_and_quiescence: Option<(PathBuf, u64)>,
+}
+
+impl GhostOptions {
+    pub fn for_manual_archive(ref_prefix: &str) -> Self {
+        Self {
+            max_file_bytes: DEFAULT_MAX_GHOST_FILE_BYTES,
+            max_total_bytes: DEFAULT_MAX_GHOST_TOTAL_BYTES,
+            ref_prefix: ref_prefix.to_owned(),
+            check_lease_and_quiescence: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GhostSnapshotResult {
+    pub ref_name: String,
+    pub commit_oid: String,
+    pub staged_files: usize,
+    pub skipped_files: Vec<(String, u64, String)>,
+}
+
+struct TempIndexGuard(PathBuf);
+
+impl Drop for TempIndexGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+        let lock_path = PathBuf::from(format!("{}.lock", self.0.display()));
+        let _ = fs::remove_file(&lock_path);
+    }
+}
+
+fn git_path_in(wt: &Path, name: &str) -> Result<PathBuf, String> {
+    let raw = git_output(wt, &["rev-parse", "--git-path", name])?;
+    let p = PathBuf::from(raw.trim());
+    Ok(if p.is_absolute() { p } else { wt.join(p) })
+}
+
+fn git_output_with_index(wt: &Path, index_file: &Path, args: &[&str]) -> Result<String, String> {
+    let mut cmd = hardened_git_cmd(wt);
+    cmd.env("GIT_INDEX_FILE", index_file).args(args);
+    let out = run_command_bounded(
+        &mut cmd,
+        None,
+        GIT_CMD_TIMEOUT,
+        MAX_CMD_STDOUT_BYTES,
+        MAX_CMD_STDERR_BYTES,
+    )
+    .map_err(|e| format!("failed to execute git {:?}: {e}", args))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(format!("git {:?} failed: {err}", args));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+pub fn worktree_has_conflicts(wt: &Path) -> Result<bool, String> {
+    let raw = git_output(wt, &["ls-files", "-u"])?;
+    Ok(!raw.trim().is_empty())
+}
+
+pub fn newest_worktree_file_mtime_epoch(wt: &Path) -> u64 {
+    fn walk(dir: &Path, depth: usize, newest: &mut u64) {
+        if depth > MAX_DIR_WALK_DEPTH {
+            return;
+        }
+        let Ok(rd) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if name == ".git" || name == "target" || name == META_FILE_NAME {
+                continue;
+            }
+            if name == "settings.json" && dir.file_name().is_some_and(|n| n == ".vscode") {
+                continue;
+            }
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.file_type().is_dir() {
+                walk(&path, depth + 1, newest);
+            } else if meta.file_type().is_file()
+                && let Ok(mtime) = meta.modified()
+                && let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH)
+            {
+                let secs = dur.as_secs();
+                if secs > *newest {
+                    *newest = secs;
+                }
+            }
+        }
+    }
+    let mut newest = 0u64;
+    walk(wt, 0, &mut newest);
+    newest
+}
+
+fn parse_porcelain_z_entries(raw: &str) -> Vec<(char, char, String, Option<String>)> {
+    let mut parts = raw.split('\0').peekable();
+    let mut out = Vec::new();
+    while let Some(entry) = parts.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let bytes = entry.as_bytes();
+        let x = bytes[0] as char;
+        let y = bytes[1] as char;
+        if bytes[2] != b' ' {
+            continue;
+        }
+        let path = entry[3..].to_owned();
+        let orig = if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
+            parts.next().filter(|s| !s.is_empty()).map(str::to_owned)
+        } else {
+            None
+        };
+        out.push((x, y, path, orig));
+    }
+    out
+}
+
+fn is_ghost_ignored_meta_path(rel: &str) -> bool {
+    rel == META_FILE_NAME || rel == ".vscode/settings.json"
+}
+
+/// Write a hardened ghost snapshot commit using a temporary `GIT_INDEX_FILE`,
+/// conflict/lease/quiescence checks, `.gitignore` filtering, and per-file/total caps.
+pub fn write_ghost_snapshot_hardened(
+    wt: &Path,
+    slug: &str,
+    opts: &GhostOptions,
+) -> Result<GhostSnapshotResult, String> {
+    validate_slug(slug)?;
+    if opts.ref_prefix.is_empty()
+        || !opts
+            .ref_prefix
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        return Err(format!("invalid ghost ref_prefix '{}'", opts.ref_prefix));
+    }
+
+    let index_lock = git_path_in(wt, "index.lock")?;
+    if index_lock.exists() {
+        return Err(
+            "worktree index.lock exists; refusing ghost snapshot while Git operation is active"
+                .to_owned(),
+        );
+    }
+
+    if worktree_has_conflicts(wt)? {
+        return Err(
+            "worktree has conflicted index entries (stage > 0); skipping ghost snapshot".to_owned(),
+        );
+    }
+
+    let _lease_guard = if let Some((ref lease_path, idle_park_hours)) =
+        opts.check_lease_and_quiescence
+    {
+        if let Some(parent) = lease_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create lease dir {}: {e}", parent.display()))?;
+        }
+        crate::lock::reject_if_symlink_or_nonfile(lease_path)?;
+        let mut fopts = OpenOptions::new();
+        fopts.create(true).read(true).write(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            fopts
+                .mode(0o600)
+                .custom_flags(crate::lock::unix_o_nofollow() | crate::lock::unix_o_nonblock());
+        }
+        let lease_file = fopts
+            .open(lease_path)
+            .map_err(|e| format!("failed to open lease {}: {e}", lease_path.display()))?;
+        match lease_file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err("worktree lease is active; skipping ghost snapshot".to_owned());
+            }
+            Err(e) => {
+                return Err(format!(
+                    "failed to lock lease {}: {e}",
+                    lease_path.display()
+                ));
+            }
+        }
+        if idle_park_hours > 0 {
+            let newest = newest_worktree_file_mtime_epoch(wt);
+            let now = now_epoch_secs();
+            let window = idle_park_hours.saturating_mul(3600);
+            if newest > 0 && now.saturating_sub(newest) < window {
+                return Err(format!(
+                    "worktree modified within idle_park_hours ({idle_park_hours}h) quiescence window"
+                ));
+            }
+        }
+        Some(lease_file)
+    } else {
+        None
+    };
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_index = TempIndexGuard(
+        env::temp_dir().join(format!("srx-ghost-index-{}-{nanos}", std::process::id())),
+    );
+    let _ = git_output_with_index(wt, &tmp_index.0, &["read-tree", "HEAD"])?;
+
+    let status_raw = git_output(
+        wt,
+        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+    )?;
+    let entries = parse_porcelain_z_entries(&status_raw);
+    let mut staged_files = 0usize;
+    let mut total_bytes = 0u64;
+    let mut skipped_files: Vec<(String, u64, String)> = Vec::new();
+
+    for (x, y, rel, orig) in entries {
+        if is_ghost_ignored_meta_path(&rel) {
+            continue;
+        }
+        if let Some(orig_rel) = orig
+            && !is_ghost_ignored_meta_path(&orig_rel)
+        {
+            let _ = git_output_with_index(
+                wt,
+                &tmp_index.0,
+                &["rm", "--cached", "--ignore-unmatch", "--", &orig_rel],
+            )?;
+        }
+        let full = wt.join(&rel);
+        let meta = fs::symlink_metadata(&full);
+        if y == 'D' || (x == 'D' && meta.is_err()) || meta.is_err() {
+            let _ = git_output_with_index(
+                wt,
+                &tmp_index.0,
+                &["rm", "--cached", "--ignore-unmatch", "--", &rel],
+            )?;
+            staged_files += 1;
+            continue;
+        }
+        let meta = meta.map_err(|e| format!("failed to stat {rel}: {e}"))?;
+        if meta.file_type().is_file() {
+            let sz = meta.len();
+            if sz > opts.max_file_bytes {
+                skipped_files.push((
+                    rel,
+                    sz,
+                    format!("exceeds per-file cap ({} B)", opts.max_file_bytes),
+                ));
+                continue;
+            }
+            if total_bytes.saturating_add(sz) > opts.max_total_bytes {
+                skipped_files.push((
+                    rel,
+                    sz,
+                    format!("exceeds total snapshot cap ({} B)", opts.max_total_bytes),
+                ));
+                continue;
+            }
+            let _ = git_output_with_index(wt, &tmp_index.0, &["add", "--", &rel])?;
+            total_bytes = total_bytes.saturating_add(sz);
+            staged_files += 1;
+        } else {
+            let _ = git_output_with_index(wt, &tmp_index.0, &["add", "--", &rel])?;
+            staged_files += 1;
+        }
+    }
+
+    let tree = git_output_with_index(wt, &tmp_index.0, &["write-tree"])?;
     let tree_oid = tree.trim();
     let parent = git_output(wt, &["rev-parse", "HEAD"])?;
-    let msg = format!("ghost snapshot for {slug} at {ts}");
+    let ts = now_epoch_secs();
+    let mut msg = format!("ghost snapshot for {slug} at {ts}");
+    if !skipped_files.is_empty() {
+        msg.push_str("\n\nSkipped files (cap enforced):");
+        for (path, sz, reason) in &skipped_files {
+            msg.push_str(&format!("\n- {path} ({sz} B): {reason}"));
+        }
+    }
     let author_name = git_output(wt, &["config", "--get", "user.name"])
         .map(|s| s.trim().to_owned())
         .ok()
@@ -877,9 +1168,67 @@ fn write_ghost_snapshot(wt: &Path, slug: &str) -> Result<String, String> {
             &msg,
         ],
     )?;
-    let ref_name = format!("refs/sharbh/ghost/flow-{slug}-{ts}");
-    git_run(wt, &["update-ref", &ref_name, commit.trim()])?;
-    Ok(ref_name)
+    let commit_oid = commit.trim().to_owned();
+    let ref_name = format!("refs/sharbh/ghost/{}-{slug}-{ts}", opts.ref_prefix);
+    git_run(wt, &["update-ref", &ref_name, &commit_oid])?;
+    Ok(GhostSnapshotResult {
+        ref_name,
+        commit_oid,
+        staged_files,
+        skipped_files,
+    })
+}
+
+/// Restore a ghost snapshot onto a detached worktree at `ghost^1` as uncommitted edits.
+pub fn restore_ghost_worktree(
+    repo: &Path,
+    slug: &str,
+    explicit_ref: Option<&str>,
+) -> Result<(PathBuf, String), String> {
+    validate_slug(slug)?;
+    let repo_id = crate::config::effective_repo_id(repo);
+    let ghost_ref = if let Some(raw_ref) = explicit_ref {
+        if !raw_ref.starts_with("refs/sharbh/ghost/") {
+            return Err(format!(
+                "invalid ghost ref '{raw_ref}'; must start with 'refs/sharbh/ghost/'"
+            ));
+        }
+        validate_git_ref(raw_ref)?;
+        raw_ref.to_owned()
+    } else {
+        let listing = git_output(
+            repo,
+            &[
+                "for-each-ref",
+                "--sort=-committerdate",
+                "--format=%(refname)",
+                "refs/sharbh/ghost/",
+            ],
+        )?;
+        let prefix_repo = format!("refs/sharbh/ghost/{repo_id}-{slug}-");
+        let prefix_flow = format!("refs/sharbh/ghost/flow-{slug}-");
+        listing
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with(&prefix_repo) || line.starts_with(&prefix_flow))
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                format!("no ghost snapshot ref found for slug '{slug}' in repo '{repo_id}'")
+            })?
+    };
+
+    let parent_spec = format!("{ghost_ref}^1");
+    let base_oid = git_output(repo, &["rev-parse", &parent_spec])?
+        .trim()
+        .to_owned();
+    if !is_valid_git_hex_oid(&base_oid) {
+        return Err(format!("invalid parent commit for ghost ref '{ghost_ref}'"));
+    }
+
+    let dst = start_worktree(repo, slug, &base_oid, false, None)?;
+    git_run(&dst, &["read-tree", "--reset", "-u", &ghost_ref])?;
+    git_run(&dst, &["reset", "--mixed", "HEAD"])?;
+    Ok((dst, ghost_ref))
 }
 
 pub fn read_meta_field(wt: &Path, key: &str) -> Option<String> {

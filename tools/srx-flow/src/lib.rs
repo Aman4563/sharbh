@@ -8,6 +8,7 @@ pub mod json;
 pub mod lock;
 pub mod pr;
 pub mod queue;
+pub mod reaper;
 pub mod report;
 pub mod slots;
 pub mod worktree;

@@ -95,4 +95,7 @@ Follow ASD-STE100 Issue 9 strictly in all Sharbh Markdown documents, ADRs, speci
 * Run `.githooks/pre-commit` and workspace checks inside the dedicated worktree. Do not pass `--no-verify` or `--no-gpg-sign`.
 * After a successful land, remove the finished worktree. Keep the primary checkout on `main`.
 * Direct maintainer commits use `commit.gpgsign=true`. Unattended parallel workers inside Refinery create unsigned local commits in detached worktrees. One human SSH-signed wave commit promotes them onto `origin/main`.
+* Use `srx-flow start --repo sharbh <slug>` to create plain detached worktrees with zero local `target/` directories.
+* Run Cargo commands with `srx-flow cargo -- <args>` (leased external `CARGO_TARGET_DIR` slots) and task checks with `srx-flow xtask <args>` (prebuilt `~/.local/bin/srx-xtask`).
+* Reclaim idle disk space with `srx-flow reap [--mode audit|tier1|tier2|enforce]` and recover archived dirty worktrees with `srx-flow restore --repo sharbh <slug>`.
 * Keep all canonical agent instructions under `.agents/` (`.agents/rules/sharbh.md`, `.agents/doors/*.md`, `.agents/skills/`, and `.agents/hooks.yaml`). Render across the Core 7 agent runtimes with `cargo xtask flow agents render` (or `doors render`), and verify zero drift with `cargo xtask flow agents check`.

@@ -22,13 +22,17 @@ use srx_flow::queue::{
     check_dependency_lane, enqueue, promote_execute, promote_manifest, stage_push, status_summary,
     step_queue,
 };
+use srx_flow::reaper::{
+    count_unmanaged_worktrees, format_reap_summary_human, format_reap_summary_json,
+    resolve_reaper_mode, run_reap,
+};
 use srx_flow::report::{
     MAX_INPUT_BYTES, file_report, prepare_report, report_schema, validate_report, validated_to_json,
 };
 use srx_flow::slots::{SlotAcquireOptions, run_slot_cargo, run_slots_benchmark};
 use srx_flow::worktree::{
-    clean_orphaned_targets, cleanup_worktree, list_worktrees, repo_prefix_for, start_worktree,
-    sweep_worktrees,
+    clean_orphaned_targets, cleanup_worktree, list_worktrees, repo_prefix_for,
+    restore_ghost_worktree, start_worktree, sweep_worktrees,
 };
 use srx_flow::xtask::run_xtask;
 use std::env;
@@ -102,6 +106,8 @@ fn print_help() {
     );
     println!("  srx-flow slots benchmark [--repo <id|path>]");
     println!("  srx-flow xtask [--repo <id|path>] [--rebuild] [--] <xtask args...>");
+    println!("  srx-flow reap [--mode <audit|tier1|tier2|enforce>] [--json]");
+    println!("  srx-flow restore <slug> [--ref <ghost-ref>] [--repo <id|path>]");
     println!("  srx-flow clean-orphans [--dry-run] [--repo <id|path>]");
     println!("  srx-flow doctor [--fix] [--repo <id|path>]");
     println!();
@@ -174,6 +180,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             }
             let s = slug.ok_or_else(|| "missing <slug>".to_owned())?;
             let path = start_worktree(&repo, &s, &base, branch_mode, owner.as_deref())?;
+            warn_unmanaged_count();
             println!("{}", path.display());
             Ok(ExitCode::SUCCESS)
         }
@@ -296,6 +303,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
                 i += 1;
             }
             println!("{}", status_summary(&repo, max_batch)?);
+            warn_unmanaged_count();
             Ok(ExitCode::SUCCESS)
         }
         "step" => {
@@ -551,6 +559,8 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
         "cargo" => dispatch_cargo(args),
         "slots" => dispatch_slots(args),
         "xtask" => dispatch_xtask(args),
+        "reap" => dispatch_reap(args),
+        "restore" => dispatch_restore(args),
         "clean-orphans" => {
             let mut explicit_repo: Option<PathBuf> = None;
             let mut dry_run = false;
@@ -848,6 +858,71 @@ fn dispatch_xtask(args: &[String]) -> Result<ExitCode, String> {
     let xtask_args = &args[i..];
     let code = run_xtask(&repo, xtask_args, rebuild)?;
     Ok(ExitCode::from(code))
+}
+
+fn warn_unmanaged_count() {
+    if let Ok(cfg) = load_host_config().map(|c| c.unwrap_or_else(default_host_config_in_memory)) {
+        let count = count_unmanaged_worktrees(&cfg);
+        if count > 0 {
+            eprintln!(
+                "WARN: {count} unmanaged external worktree dir(s) under {} (read-only; run `srx-flow disk report` for sizes).",
+                cfg.worktree_root.display()
+            );
+        }
+    }
+}
+
+fn dispatch_reap(args: &[String]) -> Result<ExitCode, String> {
+    let mut mode_override: Option<String> = None;
+    let mut as_json = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--mode" => mode_override = Some(next_val(args, &mut i, "--mode")?.to_owned()),
+            "--json" => as_json = true,
+            other => return Err(format!("unknown argument: {other}")),
+        }
+        i += 1;
+    }
+    let host_cfg = load_host_config()?.unwrap_or_else(default_host_config_in_memory);
+    let mode = resolve_reaper_mode(&host_cfg, mode_override.as_deref())?;
+    let summary = run_reap(&host_cfg, mode)?;
+    if as_json {
+        print!("{}", format_reap_summary_json(&summary));
+    } else {
+        println!("{}", format_reap_summary_human(&summary));
+    }
+    warn_unmanaged_count();
+    if summary.floor_breached {
+        #[cfg(target_os = "macos")]
+        eprintln!(
+            "HINT: check APFS local snapshots with `tmutil listlocalsnapshots /` if free space did not rise."
+        );
+        return Ok(ExitCode::FAILURE);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn dispatch_restore(args: &[String]) -> Result<ExitCode, String> {
+    let mut repo = default_repo()?;
+    let mut slug: Option<String> = None;
+    let mut explicit_ref: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
+            "--ref" => explicit_ref = Some(next_val(args, &mut i, "--ref")?.to_owned()),
+            other if other.starts_with("--") => {
+                return Err(format!("unknown argument: {other}"));
+            }
+            pos => slug = Some(pos.to_owned()),
+        }
+        i += 1;
+    }
+    let s = slug.ok_or_else(|| "missing <slug>".to_owned())?;
+    let (dst, ghost_ref) = restore_ghost_worktree(&repo, &s, explicit_ref.as_deref())?;
+    println!("OK: restored {ghost_ref} to {}", dst.display());
+    Ok(ExitCode::SUCCESS)
 }
 
 fn dispatch_disk(args: &[String]) -> Result<ExitCode, String> {

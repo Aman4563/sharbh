@@ -1968,6 +1968,22 @@ pub fn run_doctor_fix(repo: &Path) -> (String, bool) {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        let mut tm_cmd = Command::new("tmutil");
+        tm_cmd.arg("addexclusion").arg(&state_root);
+        match run_command_bounded(&mut tm_cmd, None, PROBE_CMD_TIMEOUT, 4_096, 4_096) {
+            Ok(out) if out.status.success() => actions.push(format!(
+                "  [fix] excluded from Time Machine: {}",
+                state_root.display()
+            )),
+            Ok(out) => actions.push(format!(
+                "  [info] tmutil addexclusion skipped: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )),
+            Err(e) => actions.push(format!("  [info] tmutil addexclusion skipped: {e}")),
+        }
+    }
 
     let (report, check_ok) = run_doctor_checked(repo);
     if actions.is_empty() {

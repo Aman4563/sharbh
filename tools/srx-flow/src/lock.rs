@@ -147,7 +147,7 @@ pub(crate) fn reject_if_symlink_or_nonfile(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn write_regular_atomic(path: &Path, content: &str) -> Result<(), String> {
+pub fn write_regular_atomic(path: &Path, content: &str) -> Result<(), String> {
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     reject_if_symlink_or_nonfile(path)?;
     let parent = path

@@ -344,7 +344,7 @@ fn dir_mtime(path: &Path) -> SystemTime {
         .unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
-fn prune_unlocked_slot_executables(host_cfg: &HostFlowConfig) -> u64 {
+pub(crate) fn prune_unlocked_slot_executables(host_cfg: &HostFlowConfig) -> u64 {
     let slots_root = host_cfg.state_root.join("slots");
     let Ok(repos) = fs::read_dir(&slots_root) else {
         return 0;
@@ -379,7 +379,7 @@ fn prune_unlocked_slot_executables(host_cfg: &HostFlowConfig) -> u64 {
     reclaimed
 }
 
-fn evict_idle_secondary_slots_and_ra(host_cfg: &HostFlowConfig) -> u64 {
+pub(crate) fn evict_idle_secondary_slots_and_ra(host_cfg: &HostFlowConfig) -> u64 {
     let mut candidates: Vec<(SystemTime, PathBuf, Option<File>)> = Vec::new();
     let slots_root = host_cfg.state_root.join("slots");
     if let Ok(repos) = fs::read_dir(&slots_root) {
