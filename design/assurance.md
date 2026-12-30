@@ -24,7 +24,7 @@ All types, rules, tests, and documents in this design are clean-room `Apache-2.0
 ### Document Scope Split
 
 This document specifies `sharbh` `v0.1.0` `Track A` controls only.
-[Future Work](#future-work) tracks `SPDM` and wing controls.
+Wing controls, including `Mandrh` `SPDM 1.3` peripheral verification, live in their wing repositories.
 
 ### Key Terms
 
@@ -96,7 +96,7 @@ Seven gaps weaken preventive security in current Sharbh `Track A` (`v0.1.0`):
 
 * Post-deploy penetration tests, helpdesk voice drills, and third-party regulator audits stay outside the ADE.
 * This design adds zero crates to the `44`-crate `sharbh` workspace.
-* `SPDM` and wing controls stay in [Future Work](#future-work).
+* Wing controls, including `Mandrh` `SPDM 1.3` peripheral verification, stay in their wing repositories.
 * Optional `CAS` evidence pins are implemented through `--cas-dir`, `--state-dir`, and `srx audit verify-bundle --cas-dir`.
 
 ## Critical User Journeys (CUJs)
@@ -547,7 +547,7 @@ Run these workspace gates after implementation:
 * **Wing Controls Landed:** `SN-ASSURE-01..06`, `PN-ASSURE-01..06`, and `MN-ASSURE-01..06` landed in each wing repository. Do not add Phase 0 `.srx/contracts/assurance_golden_vectors.yaml`.
   * `Shulni`: See [shulni/design/assurance.md](https://github.com/Tantrh/shulni/blob/main/design/assurance.md).
   * `Prangri`: See [prangri/design/assurance.md](https://github.com/Tantrh/prangri/blob/main/design/assurance.md).
-  * `Mandrh`: See [mandrh/design/assurance.md](https://github.com/Tantrh/mandrh/blob/main/design/assurance.md).
+  * `Mandrh`: `MN-ASSURE-01` `SPDM 1.3` peripheral measurement verification (`093dba2a`) landed. See [mandrh/design/assurance.md](https://github.com/Tantrh/mandrh/blob/main/design/assurance.md).
 * **Full `wasmparser` Validation (`SRX-ASSURE-07`, implemented):** `WasmParserValidator` wraps `wasmparser = "0.254.2"` behind `WasmModuleValidator` inside `ParsedWasmModule::parse`.
   It validates WebAssembly 1.0 bytecode, types, and stacks under all `SRX-ASSURE-07` section, custom, and export caps.
 * **Companion Workspace and `Mandrh` Maintenance (completed):** Contiguous `ADR-0030..0034` numbering, `"mandrh"` allowlists, `KERNEL_SCHEMA_VERSION = 16`, `SpanBucket::IdentitySync`, and static hold env removal all landed on `origin/main`.
