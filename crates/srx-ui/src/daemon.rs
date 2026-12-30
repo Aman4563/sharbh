@@ -7151,7 +7151,10 @@ pub fn ensure_desktop_daemon_running(
     })
     .map_err(|e| e.to_string())?;
     if outcome == srx_sys::DaemonBootOutcome::ReapedStaleAndStarted {
-        let _ = log.append_line("srx-ui reaped stale srxd sockets before start", Some(&scrub));
+        let _ = log.append_line(
+            "srx-ui reaped stale srxd sockets before start",
+            Some(&scrub),
+        );
     }
     Ok(sock)
 }

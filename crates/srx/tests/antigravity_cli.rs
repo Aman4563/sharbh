@@ -27,7 +27,10 @@ mod unix_antigravity_cli_tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos() % 1_000_000_000)
             .unwrap_or(0);
-        let dir = PathBuf::from(format!("/tmp/srx-ag-c-{}-{tag}-{nanos}", std::process::id()));
+        let dir = PathBuf::from(format!(
+            "/tmp/srx-ag-c-{}-{tag}-{nanos}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {tag}: {e}"));
         let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
@@ -590,11 +593,8 @@ mod unix_antigravity_cli_tests {
         .unwrap_or_else(|e| panic!("write demo.svg: {e}"));
         fs::write(work_dir.join("demo.svgz"), b"not-allowed-svgz")
             .unwrap_or_else(|e| panic!("write demo.svgz: {e}"));
-        fs::write(
-            work_dir.join("src/app.ts"),
-            "export function boot() {}\n",
-        )
-        .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
+        fs::write(work_dir.join("src/app.ts"), "export function boot() {}\n")
+            .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
         fs::write(
             work_dir.join("dist/app.js.map"),
             r#"{"version":3,"file":"app.js","sources":["src/app.ts"],"names":["boot"],"mappings":"AAAAA"}"#,
@@ -646,23 +646,42 @@ mod unix_antigravity_cli_tests {
         };
         assert_eq!(find3(10)["result"]["width"], 1280, "{acp_stdout3}");
         assert_eq!(find3(10)["result"]["height"], 720, "{acp_stdout3}");
-        let live_epoch = find3(10)["result"]["frame_epoch"]
-            .as_u64()
-            .unwrap_or(0);
-        assert!(find3(11).get("error").is_some(), "id 11 must fail: {acp_stdout3}");
-        assert!(find3(12).get("result").is_some(), "id 12 failed: {acp_stdout3}");
-        assert!(find3(13).get("error").is_some(), "id 13 must fail: {acp_stdout3}");
-        assert!(find3(14).get("error").is_some(), "id 14 must fail: {acp_stdout3}");
+        let live_epoch = find3(10)["result"]["frame_epoch"].as_u64().unwrap_or(0);
+        assert!(
+            find3(11).get("error").is_some(),
+            "id 11 must fail: {acp_stdout3}"
+        );
+        assert!(
+            find3(12).get("result").is_some(),
+            "id 12 failed: {acp_stdout3}"
+        );
+        assert!(
+            find3(13).get("error").is_some(),
+            "id 13 must fail: {acp_stdout3}"
+        );
+        assert!(
+            find3(14).get("error").is_some(),
+            "id 14 must fail: {acp_stdout3}"
+        );
         assert_eq!(find3(15)["result"]["alignment"], true, "{acp_stdout3}");
         assert_eq!(find3(15)["result"]["grid"], true, "{acp_stdout3}");
         assert_eq!(find3(16)["result"]["found"], true, "{acp_stdout3}");
-        assert!(find3(17).get("error").is_some(), "id 17 must fail: {acp_stdout3}");
-        assert!(find3(18).get("result").is_some(), "id 18 failed: {acp_stdout3}");
+        assert!(
+            find3(17).get("error").is_some(),
+            "id 17 must fail: {acp_stdout3}"
+        );
+        assert!(
+            find3(18).get("result").is_some(),
+            "id 18 failed: {acp_stdout3}"
+        );
         assert!(
             find3(19)["result"]["width"].as_u64().unwrap_or(0) > 0,
             "id 19 missing width: {acp_stdout3}"
         );
-        assert!(find3(20).get("error").is_some(), "id 20 (.svgz) must fail: {acp_stdout3}");
+        assert!(
+            find3(20).get("error").is_some(),
+            "id 20 (.svgz) must fail: {acp_stdout3}"
+        );
 
         let mut child4 = Command::new(srx_bin())
             .args(["acp", "--state-dir", &state_str])
@@ -710,7 +729,10 @@ mod unix_antigravity_cli_tests {
                 .find(|v| v["id"] == id)
                 .unwrap_or_else(|| panic!("missing acp id={id}: {acp_stdout4}"))
         };
-        assert!(find4(21).get("result").is_some(), "id 21 failed: {acp_stdout4}");
+        assert!(
+            find4(21).get("result").is_some(),
+            "id 21 failed: {acp_stdout4}"
+        );
         assert_eq!(find4(22)["result"]["closed"], true, "{acp_stdout4}");
 
         drop(_srxd);

@@ -896,7 +896,10 @@ mod unix_mcp_live_tests {
         record
     }
 
-    fn send_tls_probe(relay_addr: std::net::SocketAddr, payload: &[u8]) -> std::io::Result<Vec<u8>> {
+    fn send_tls_probe(
+        relay_addr: std::net::SocketAddr,
+        payload: &[u8],
+    ) -> std::io::Result<Vec<u8>> {
         use std::io::Read;
         use std::net::{Shutdown, TcpStream};
         let mut stream = TcpStream::connect_timeout(&relay_addr, Duration::from_secs(1))?;
@@ -921,7 +924,9 @@ mod unix_mcp_live_tests {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let Some(relay_bin) = find_sibling_bin("srx-relay") else {
-            eprintln!("skipping live relay hot-reload test: sibling srx-relay binary not yet built");
+            eprintln!(
+                "skipping live relay hot-reload test: sibling srx-relay binary not yet built"
+            );
             return Ok(());
         };
         if find_sibling_bin("srx-remote").is_none() {
@@ -1246,7 +1251,11 @@ mod unix_mcp_live_tests {
             ],
         )?;
         assert_eq!(r1.len(), 2);
-        assert!(!is_denied_response(&r1[0]), "thread.create failed: {}", r1[0]);
+        assert!(
+            !is_denied_response(&r1[0]),
+            "thread.create failed: {}",
+            r1[0]
+        );
         let thread_id = r1[0]["result"]["structuredContent"]["thread_id"]
             .as_str()
             .ok_or("missing thread_id")?

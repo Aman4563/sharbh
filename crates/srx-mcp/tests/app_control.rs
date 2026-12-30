@@ -818,8 +818,10 @@ fn thread_handoff_and_checkpoint_tools_enforce_policy_scrubbing_and_shared_check
     let approved = call_ctx(AgentMode::Build, TrustRank::OperatorSigned, false, true);
 
     // tools/list exposes all 6 new tools.
-    let list_resp =
-        server.handle_jsonrpc(&JsonRpcRequest::new(1, McpMethod::ToolsList, json!({})), &plan);
+    let list_resp = server.handle_jsonrpc(
+        &JsonRpcRequest::new(1, McpMethod::ToolsList, json!({})),
+        &plan,
+    );
     let tool_names: Vec<&str> = list_resp
         .result
         .as_ref()
@@ -845,7 +847,11 @@ fn thread_handoff_and_checkpoint_tools_enforce_policy_scrubbing_and_shared_check
     }
 
     // Plan mode allows read-only list tools and denies all mutating thread/checkpoint tools.
-    assert!(server.call_tool("srx.thread.list", &json!({}), &plan).is_ok());
+    assert!(
+        server
+            .call_tool("srx.thread.list", &json!({}), &plan)
+            .is_ok()
+    );
     assert!(matches!(
         server.call_tool(
             "srx.thread.create",
@@ -949,7 +955,11 @@ fn thread_handoff_and_checkpoint_tools_enforce_policy_scrubbing_and_shared_check
         Err(McpError::FrameInvalid { .. })
     ));
     assert!(matches!(
-        server.call_tool("srx.checkpoint.list", &json!({"thread_id": "../evil"}), &plan),
+        server.call_tool(
+            "srx.checkpoint.list",
+            &json!({"thread_id": "../evil"}),
+            &plan
+        ),
         Err(McpError::FrameInvalid { .. })
     ));
 

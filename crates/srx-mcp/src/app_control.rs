@@ -567,7 +567,10 @@ pub trait AppControlBackend: Send + Sync {
             tool_name: "srx.thread.handoff".to_owned(),
         })
     }
-    fn list_checkpoints(&self, _thread_id: &str) -> Result<Vec<AppControlCheckpointInfo>, McpError> {
+    fn list_checkpoints(
+        &self,
+        _thread_id: &str,
+    ) -> Result<Vec<AppControlCheckpointInfo>, McpError> {
         Err(McpError::ToolNotFound {
             server_id: APP_CONTROL_SERVER_ID.to_owned(),
             tool_name: "srx.checkpoint.list".to_owned(),
@@ -891,7 +894,9 @@ impl AppControlBackend for InMemoryAppControlBackend {
         };
         Self::check_cap(st.checkpoints.len(), "checkpoints")?;
         let checkpoint_id = Self::next_id(&mut st, "cp");
-        let label_clean = label.map(scrub_text).unwrap_or_else(|| "turn checkpoint".to_owned());
+        let label_clean = label
+            .map(scrub_text)
+            .unwrap_or_else(|| "turn checkpoint".to_owned());
         let seed = format!("{thread_id}:{turn_index}:{label_clean}:{checkpoint_id}");
         let digest = hex_digest_bytes(seed.as_bytes());
         let tree_oid = hex_encode(&digest[..20]);

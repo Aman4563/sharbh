@@ -1701,10 +1701,19 @@ mod tests {
         let ok = super::apply_restore_point(&state, &ws, "sess-u", true)
             .unwrap_or_else(|e| panic!("undo failed: {e}"));
         assert!(ok);
-        assert_eq!(fs::read_to_string(ws.join("edit.txt")).unwrap_or_default(), "v1");
-        assert_eq!(fs::read_to_string(ws.join("del.txt")).unwrap_or_default(), "old");
+        assert_eq!(
+            fs::read_to_string(ws.join("edit.txt")).unwrap_or_default(),
+            "v1"
+        );
+        assert_eq!(
+            fs::read_to_string(ws.join("del.txt")).unwrap_or_default(),
+            "old"
+        );
         assert!(!ws.join("new.txt").exists());
-        assert_eq!(fs::read_to_string(ws.join("keep.txt")).unwrap_or_default(), "keep");
+        assert_eq!(
+            fs::read_to_string(ws.join("keep.txt")).unwrap_or_default(),
+            "keep"
+        );
 
         let _ = fs::remove_dir_all(&base);
     }

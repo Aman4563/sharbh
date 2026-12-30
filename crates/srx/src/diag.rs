@@ -514,8 +514,8 @@ pub fn collect_incident_bundle(
     review_id: [u8; 16],
 ) -> Result<serde_json::Value, String> {
     use srx_policy::{LinearSecretMatcher, SecretMatcher};
-    let dir_meta = fs::symlink_metadata(state_dir)
-        .map_err(|e| format!("stat state_dir failed: {e}"))?;
+    let dir_meta =
+        fs::symlink_metadata(state_dir).map_err(|e| format!("stat state_dir failed: {e}"))?;
     if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
         return Err("state_dir must be a regular non-symlink directory".to_owned());
     }
@@ -547,7 +547,9 @@ pub fn collect_incident_bundle(
             use std::fmt::Write as _;
             let _ = write!(digest_hex, "{b:02x}");
         }
-        let path = state_dir.join("review-cas").join(format!("{digest_hex}.json"));
+        let path = state_dir
+            .join("review-cas")
+            .join(format!("{digest_hex}.json"));
         let Ok(meta) = fs::symlink_metadata(&path) else {
             return serde_json::json!({ "status": "CasEvicted", "digest": digest_hex });
         };
@@ -560,8 +562,9 @@ pub fn collect_incident_bundle(
         if *blake3::hash(&bytes).as_bytes() != *digest {
             return serde_json::json!({ "status": "IntegrityMismatch", "digest": digest_hex });
         }
-        serde_json::from_slice(&bytes)
-            .unwrap_or_else(|_| serde_json::json!({ "status": "DecodeError", "digest": digest_hex }))
+        serde_json::from_slice(&bytes).unwrap_or_else(
+            |_| serde_json::json!({ "status": "DecodeError", "digest": digest_hex }),
+        )
     };
 
     let proof_bundle = read_cas_or_evicted(&row.proof_bundle_cas_blake3);

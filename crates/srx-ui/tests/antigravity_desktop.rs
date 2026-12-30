@@ -30,7 +30,10 @@ mod unix_antigravity_desktop_e2e {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos() % 1_000_000_000)
             .unwrap_or(0);
-        let dir = PathBuf::from(format!("/tmp/srx-ag-u-{}-{label}-{nanos}", std::process::id()));
+        let dir = PathBuf::from(format!(
+            "/tmp/srx-ag-u-{}-{label}-{nanos}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {label}: {e}"));
         let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
@@ -297,11 +300,8 @@ mod unix_antigravity_desktop_e2e {
         .unwrap_or_else(|e| panic!("write demo.svg: {e}"));
         fs::write(work_dir.join("demo.svgz"), b"not-allowed-svgz")
             .unwrap_or_else(|e| panic!("write demo.svgz: {e}"));
-        fs::write(
-            work_dir.join("src/app.ts"),
-            "export function boot() {}\n",
-        )
-        .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
+        fs::write(work_dir.join("src/app.ts"), "export function boot() {}\n")
+            .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
         fs::write(
             work_dir.join("dist/app.js.map"),
             r#"{"version":3,"file":"app.js","sources":["src/app.ts"],"names":["boot"],"mappings":"AAAAA"}"#,

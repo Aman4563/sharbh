@@ -6565,7 +6565,12 @@ impl SharbhDesktopView {
             return Ok(id);
         }
         let (kind, transport, raw_id, trusted) = if let Some(id) = spec.strip_prefix("wsl:") {
-            (crate::zed_runtime::RemoteTargetKind::Wsl2Vsock, "vsock", id, true)
+            (
+                crate::zed_runtime::RemoteTargetKind::Wsl2Vsock,
+                "vsock",
+                id,
+                true,
+            )
         } else if let Some(id) = spec.strip_prefix("devcontainer:") {
             (
                 crate::zed_runtime::RemoteTargetKind::DevContainer,

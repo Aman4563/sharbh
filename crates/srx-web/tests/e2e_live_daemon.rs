@@ -2165,11 +2165,8 @@ done\n",
         .unwrap_or_else(|e| panic!("write demo.svg: {e}"));
         fs::write(work_dir.join("demo.svgz"), b"not-allowed-svgz")
             .unwrap_or_else(|e| panic!("write demo.svgz: {e}"));
-        fs::write(
-            work_dir.join("src/app.ts"),
-            "export function boot() {}\n",
-        )
-        .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
+        fs::write(work_dir.join("src/app.ts"), "export function boot() {}\n")
+            .unwrap_or_else(|e| panic!("write src/app.ts: {e}"));
         fs::write(
             work_dir.join("dist/app.js.map"),
             r#"{"version":3,"file":"app.js","sources":["src/app.ts"],"names":["boot"],"mappings":"AAAAA"}"#,

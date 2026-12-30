@@ -1844,10 +1844,10 @@ fn dispatch(
             let id_seg = path.strip_prefix("/review/").unwrap_or("");
             handle_review_detail_get(id_seg, req, cfg, auth, now_ns)
         }
-        ("POST", "/review/batch-approve") => handle_review_batch_approve_post(req, cfg, auth, now_ns),
-        ("POST", "/review/freeze-autoclear") => {
-            handle_review_freeze_post(req, cfg, auth, now_ns)
+        ("POST", "/review/batch-approve") => {
+            handle_review_batch_approve_post(req, cfg, auth, now_ns)
         }
+        ("POST", "/review/freeze-autoclear") => handle_review_freeze_post(req, cfg, auth, now_ns),
         ("POST", path)
             if path
                 .strip_prefix("/review/")
@@ -26388,16 +26388,16 @@ fn resolve_review_session(
     auth: &Mutex<WebAuthState>,
     now_ns: i64,
 ) -> Result<(String, crate::security::WebSessionSummary, bool), WebError> {
-    let (token, used_bearer) = if let Some(tok) = crate::security::extract_session_cookie(&req.headers)
-    {
-        (tok.to_owned(), false)
-    } else if let Some(tok) = bearer_token(&req.headers) {
-        (tok.to_owned(), true)
-    } else {
-        return Err(WebError::Unauthorized(
-            "Authentication required for review routes.".to_owned(),
-        ));
-    };
+    let (token, used_bearer) =
+        if let Some(tok) = crate::security::extract_session_cookie(&req.headers) {
+            (tok.to_owned(), false)
+        } else if let Some(tok) = bearer_token(&req.headers) {
+            (tok.to_owned(), true)
+        } else {
+            return Err(WebError::Unauthorized(
+                "Authentication required for review routes.".to_owned(),
+            ));
+        };
     let Some(session) = auth
         .lock()
         .ok()
@@ -26442,9 +26442,9 @@ fn handle_review_queue_get(
                 srx_proto::rpc_kind::CMD_REVIEW_QUEUE_STATUS,
                 &serde_json::json!({ "repo_id": repo_id }),
             );
-            let status: srx_proto::ReviewQueueStatusResp = match status_val
-                .and_then(|v| serde_json::from_value(v).map_err(|e| WebError::BadRequest(e.to_string())))
-            {
+            let status: srx_proto::ReviewQueueStatusResp = match status_val.and_then(|v| {
+                serde_json::from_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+            }) {
                 Ok(s) => s,
                 Err(_) => srx_proto::ReviewQueueStatusResp {
                     repo_id: repo_id.to_owned(),
@@ -26462,14 +26462,16 @@ fn handle_review_queue_get(
                 state_dir,
                 srx_proto::rpc_kind::CMD_REVIEW_UNIT_LIST,
                 &serde_json::json!({ "task_id": null, "limit": 50 }),
-            ) && let Ok(units) = serde_json::from_value::<Vec<srx_proto::ReviewUnitSummary>>(units_val)
+            ) && let Ok(units) =
+                serde_json::from_value::<Vec<srx_proto::ReviewUnitSummary>>(units_val)
             {
                 for unit in units {
                     if let Ok(proof_val) = crate::daemon::frontier_daemon_call_json(
                         state_dir,
                         srx_proto::rpc_kind::CMD_REVIEW_PROOF_GET,
                         &serde_json::json!({ "review_id": unit.review_id }),
-                    ) && let Ok(proof) = serde_json::from_value::<srx_proto::ReviewProofGetResp>(proof_val)
+                    ) && let Ok(proof) =
+                        serde_json::from_value::<srx_proto::ReviewProofGetResp>(proof_val)
                     {
                         items.push(crate::review::ReviewQueueListItem {
                             review_id: unit.review_id,
@@ -26514,7 +26516,8 @@ fn handle_review_queue_get(
         read_only: session.role != "Operator",
     });
     let mut headers = document_headers();
-    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token) {
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
+    {
         headers.push(("Set-Cookie", set_cookie));
     }
     HttpResponse {
@@ -26592,7 +26595,8 @@ fn handle_review_detail_get(
         read_only: session.role != "Operator",
     });
     let mut headers = document_headers();
-    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token) {
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
+    {
         headers.push(("Set-Cookie", set_cookie));
     }
     HttpResponse {
@@ -26644,7 +26648,8 @@ fn handle_review_batch_approve_post(
                 state_dir,
                 srx_proto::rpc_kind::CMD_REVIEW_PROOF_GET,
                 &serde_json::json!({ "review_id": unit.review_id }),
-            ) && let Ok(proof) = serde_json::from_value::<srx_proto::ReviewProofGetResp>(proof_val)
+            ) && let Ok(proof) =
+                serde_json::from_value::<srx_proto::ReviewProofGetResp>(proof_val)
                 && proof.receipt.tier == srx_proto::ReviewTier::AutoVerified
                 && proof.receipt.batch_approval_required
             {
@@ -26786,7 +26791,10 @@ fn handle_review_decide_post(
         "fix-code" | "fix_code" => srx_proto::ReviewDisposition::FixCode,
         "batch-approve" | "batch_approve" => srx_proto::ReviewDisposition::BatchApprove,
         "accept-risk" | "accept_risk" => {
-            let Some(exp) = form.get("expires_ns").and_then(|s| s.trim().parse::<i64>().ok()) else {
+            let Some(exp) = form
+                .get("expires_ns")
+                .and_then(|s| s.trim().parse::<i64>().ok())
+            else {
                 return HttpResponse::err_html(
                     cfg.egress,
                     &WebError::BadRequest("AcceptRisk requires integer expires_ns.".to_owned()),

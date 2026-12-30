@@ -871,7 +871,11 @@ impl ExtensionWorkbenchModel {
         Ok(())
     }
 
-    pub fn set_all_enabled(&mut self, enabled: bool, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+    pub fn set_all_enabled(
+        &mut self,
+        enabled: bool,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }

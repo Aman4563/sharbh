@@ -2881,7 +2881,8 @@ pub fn render_live_daemon_plugins_section(
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this.execute_palette_action("extensions: install");
+                                        let res =
+                                            this.execute_palette_action("extensions: install");
                                         this.apply_action_status(res);
                                         cx.notify();
                                     }))

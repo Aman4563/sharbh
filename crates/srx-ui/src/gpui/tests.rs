@@ -12750,14 +12750,16 @@ fn gpui_sublime_wave5x_cases_sorts_unwrap_toggle_selections_bookmarks_and_bol_eo
 fn zed_phase37_remote_targeted_connect_port_lifecycle_and_remove() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
 
-    assert!(view.execute_palette_action("remote: connect:ssh:prod-1").is_ok());
-    assert!(view.execute_palette_action("remote: connect:wsl:ubuntu").is_ok());
+    assert!(
+        view.execute_palette_action("remote: connect:ssh:prod-1")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("remote: connect:wsl:ubuntu")
+            .is_ok()
+    );
     assert_eq!(view.zed_remote.sessions().len(), 2);
-    let wsl = view
-        .zed_remote
-        .sessions()
-        .iter()
-        .find(|s| s.id == "ubuntu");
+    let wsl = view.zed_remote.sessions().iter().find(|s| s.id == "ubuntu");
     assert_eq!(
         wsl.map(|s| (s.kind, s.transport.as_str())),
         Some((crate::zed_runtime::RemoteTargetKind::Wsl2Vsock, "vsock"))
@@ -12801,16 +12803,8 @@ fn zed_phase37_remote_targeted_connect_port_lifecycle_and_remove() {
         view.execute_palette_action("remote: disconnect:prod-1")
             .is_ok()
     );
-    assert!(
-        view.execute_palette_action("remote: remove:prod-1")
-            .is_ok()
-    );
-    assert!(
-        view.zed_remote
-            .sessions()
-            .iter()
-            .all(|s| s.id != "prod-1")
-    );
+    assert!(view.execute_palette_action("remote: remove:prod-1").is_ok());
+    assert!(view.zed_remote.sessions().iter().all(|s| s.id != "prod-1"));
 
     // TV kiosk rejects all mutating remote actions.
     let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
@@ -12871,9 +12865,15 @@ fn zed_phase37_wasi_extensions_targeted_and_bulk_controls() {
     );
 
     // Bulk disable/enable all.
-    assert!(view.execute_palette_action("extensions: disable all").is_ok());
+    assert!(
+        view.execute_palette_action("extensions: disable all")
+            .is_ok()
+    );
     assert!(view.zed_extensions.extensions().iter().all(|e| !e.enabled));
-    assert!(view.execute_palette_action("extensions: enable all").is_ok());
+    assert!(
+        view.execute_palette_action("extensions: enable all")
+            .is_ok()
+    );
     assert!(view.zed_extensions.extensions().iter().all(|e| e.enabled));
 
     // Targeted uninstall and unknown ID rejection.

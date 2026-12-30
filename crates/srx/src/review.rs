@@ -233,10 +233,8 @@ pub fn parse_disposition_cli(
         "fix-code" | "fix_code" => Ok(ReviewDisposition::FixCode),
         "batch-approve" | "batch_approve" => Ok(ReviewDisposition::BatchApprove),
         "accept-risk" | "accept_risk" => {
-            let reason_text = reason
-                .ok_or_else(|| "accept-risk requires --reason".to_owned())?;
-            let exp = expires_ns
-                .ok_or_else(|| "accept-risk requires --expires-ns".to_owned())?;
+            let reason_text = reason.ok_or_else(|| "accept-risk requires --reason".to_owned())?;
+            let exp = expires_ns.ok_or_else(|| "accept-risk requires --expires-ns".to_owned())?;
             let disp = ReviewDisposition::AcceptRisk {
                 reason: validate_clean_text(&reason_text, "reason", 1024)?,
                 expires_ns: exp,
@@ -245,8 +243,7 @@ pub fn parse_disposition_cli(
             Ok(disp)
         }
         "break-glass" | "break_glass" => {
-            let reason_text = reason
-                .ok_or_else(|| "break-glass requires --reason".to_owned())?;
+            let reason_text = reason.ok_or_else(|| "break-glass requires --reason".to_owned())?;
             let disp = ReviewDisposition::BreakGlass {
                 reason: validate_clean_text(&reason_text, "reason", 1024)?,
             };

@@ -121,8 +121,16 @@ pub fn render_review_queue_page(model: &ReviewQueuePageModel) -> String {
         "<h1>Sharbh Review Queue</h1><p>review load: {}/{} | paused: {} | frozen: {} | epochs: ({}, {})</p>",
         model.status.pending_human_count,
         model.status.max_pending_human,
-        if model.status.dispatch_paused { "yes" } else { "no" },
-        if model.status.effective_frozen { "Frozen" } else { "Active" },
+        if model.status.dispatch_paused {
+            "yes"
+        } else {
+            "no"
+        },
+        if model.status.effective_frozen {
+            "Frozen"
+        } else {
+            "Active"
+        },
         model.status.global_epoch,
         model.status.repo_epoch
     );
@@ -200,7 +208,11 @@ pub fn render_review_detail_page(model: &ReviewDetailPageModel) -> String {
          <section><h2>proof receipt</h2><p>{}</p><p>{}</p>",
         escape_review_html(&id_hex[..16]),
         dev_tier_label(model.receipt.tier),
-        if model.receipt.effective_frozen { "Frozen" } else { "Active" },
+        if model.receipt.effective_frozen {
+            "Frozen"
+        } else {
+            "Active"
+        },
         model.receipt.policy_epoch,
         escape_review_html(&model.receipt.trigger_sentence),
         escape_review_html(&model.receipt.claim_proven),
