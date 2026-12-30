@@ -1,0 +1,19 @@
+services:
+  srx-relay:
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Containerfile
+    user: "65532:65532"
+    ports:
+      - "443:443"
+    volumes:
+      - ./srx-relay.toml:/etc/sharbh/srx-relay.toml:ro
+    sysctls:
+      # Lets the non-root user bind port 443 without a capability.
+      net.ipv4.ip_unprivileged_port_start: "443"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    restart: unless-stopped

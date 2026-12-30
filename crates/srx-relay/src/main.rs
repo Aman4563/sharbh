@@ -752,10 +752,12 @@ async fn main() -> ExitCode {
             }
 
             if dry_run {
-                let route_count = server.route_count().await;
+                // Config routes are reported apart from preview routes.
+                let static_count = config.routes.len();
+                let route_count = server.route_count().await.saturating_sub(static_count);
                 if preview_state_dir.is_some() {
                     println!(
-                        "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={} reload_ms={preview_reload_ms}",
+                        "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={} static_routes={static_count} reload_ms={preview_reload_ms}",
                         config.listen_addr,
                         config.max_client_hello_bytes,
                         config.handshake_timeout_ms,
@@ -763,7 +765,7 @@ async fn main() -> ExitCode {
                     );
                 } else {
                     println!(
-                        "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={}",
+                        "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={} static_routes={static_count}",
                         config.listen_addr,
                         config.max_client_hello_bytes,
                         config.handshake_timeout_ms,

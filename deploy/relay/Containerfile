@@ -1,0 +1,17 @@
+# Multi-stage build for the blind-TLS SNI relay (`srx-relay serve`).
+FROM rust:1-bookworm AS builder
+
+WORKDIR /src
+COPY . .
+
+RUN cargo build --release --locked -p srx-relay
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+
+COPY --from=builder /src/target/release/srx-relay /usr/local/bin/srx-relay
+COPY deploy/relay/srx-relay.toml /etc/sharbh/srx-relay.toml
+
+USER 65532:65532
+EXPOSE 443
+
+ENTRYPOINT ["/usr/local/bin/srx-relay", "serve", "--config", "/etc/sharbh/srx-relay.toml"]

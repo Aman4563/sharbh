@@ -6,7 +6,7 @@
 * **Status:** Active
 * **Standard:** ASD-STE100 Issue 9
 
-This folder holds portable deployment files for `app.sharbh.dev` (`srx-web` + `srxd` + `cloudflared`). All files avoid shell scripts and store zero secrets.
+This folder holds portable deployment files for `app.sharbh.dev` (`srx-web` + `srxd` + `cloudflared`). All files avoid shell scripts and store zero secrets. [Blind-TLS SNI Relay](#blind-tls-sni-relay-on-tcp443) is a separate profile with a public port.
 
 ## Security Model
 
@@ -53,3 +53,48 @@ This folder holds portable deployment files for `app.sharbh.dev` (`srx-web` + `s
 1. Create the Fly app and attach a persistent volume named `sharbh_state` at `/var/lib/sharbh`.
 2. Deploy with `fly deploy -c deploy/fly.toml --dockerfile deploy/Containerfile`.
 3. Keep `auto_stop_machines = "stop"` and `min_machines_running = 0` so idle cost stays minimal.
+
+## Blind-TLS SNI Relay on TCP/443
+
+Use this profile when a firewall blocks UDP. `srx-relay` reads only the TLS `ClientHello` server name. It forwards ciphertext to a static route. It holds no TLS key.
+
+This profile opens one public port: TCP/443. Do not run it on a host where another service uses that port.
+
+### Routes
+
+Edit the `[routes]` table at the end of `deploy/relay/srx-relay.toml`:
+
+```toml
+[routes]
+"team.example.com" = "10.0.0.5:8443"
+```
+
+* Write each server name in lowercase.
+* Give each target as an IP address and a port. The relay resolves no DNS names.
+* In a container, `127.0.0.1` is the container. Use the address of the backend host.
+* Restart the relay after you edit the file.
+
+The relay closes a connection when the server name has no route. It serves at most `max_streams_per_tenant` connections at one time (`32` as shipped).
+
+### Linux host (`systemd`)
+
+1. Copy `srx-relay` to `/usr/local/bin/`.
+2. Copy `deploy/relay/srx-relay.toml` to `/etc/sharbh/` with mode `0644`.
+3. Copy `deploy/systemd/srx-relay.service` to `/etc/systemd/system/`.
+4. Run:
+   ```text
+   systemctl daemon-reload
+   systemctl enable --now srx-relay
+   ```
+
+`systemd` starts the relay as a transient non-root user (`DynamicUser=yes`). The only capability is `CAP_NET_BIND_SERVICE`.
+
+### Container
+
+Run:
+
+```text
+docker compose -f deploy/relay/compose.yaml up -d --build
+```
+
+The container uses user `65532` and no capabilities. A sysctl in the container lets that user bind port `443`.

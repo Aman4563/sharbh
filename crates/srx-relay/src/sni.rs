@@ -672,13 +672,14 @@ pub struct BlindTlsRelayServer {
 }
 
 impl BlindTlsRelayServer {
-    /// Creates a blind-TLS relay server with a validated config and an empty route table.
+    /// Creates a blind-TLS relay server with a validated config and its static routes.
     pub fn new(config: RelayConfig) -> Result<Self, RelayError> {
         config.validate()?;
         let max_streams = config.max_streams_per_tenant as usize;
+        let routes = Arc::new(RwLock::new(config.routes.clone()));
         Ok(Self {
             config,
-            routes: Arc::new(RwLock::new(BTreeMap::new())),
+            routes,
             stream_permits: Arc::new(Semaphore::new(max_streams)),
         })
     }
@@ -730,7 +731,8 @@ impl BlindTlsRelayServer {
     }
 
     /// Atomically reconciles dynamic `FF-003` routes from `state_dir/ff003-forwards.json`,
-    /// preserving all `static_snis` entries untouched and evicting revoked or expired leases.
+    /// preserving config routes and all `static_snis` entries and evicting revoked or expired
+    /// leases.
     pub async fn reconcile_wildcard_preview_routes_from_state_dir(
         &self,
         state_dir: &Path,
@@ -741,8 +743,11 @@ impl BlindTlsRelayServer {
     ) -> Result<PreviewSyncStats, RelayError> {
         let loaded =
             load_preview_routes_from_state_dir(state_dir, base_domain, backend_ip, now_ns)?;
-        let static_lower: BTreeSet<String> =
-            static_snis.iter().map(|s| s.to_ascii_lowercase()).collect();
+        let static_lower: BTreeSet<String> = static_snis
+            .iter()
+            .map(|s| s.to_ascii_lowercase())
+            .chain(self.config.routes.keys().cloned())
+            .collect();
         let mut desired = BTreeMap::new();
         for (sni, target) in loaded {
             is_valid_opaque_preview_sni(&sni, base_domain)?;

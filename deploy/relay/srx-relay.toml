@@ -1,0 +1,12 @@
+# Blind-TLS SNI fallback on TCP/443. The relay reads only the ClientHello server name.
+config_version = 1
+listen_addr = "0.0.0.0:443"
+max_client_hello_bytes = 4096
+handshake_timeout_ms = 2000
+max_streams_per_tenant = 32
+max_bandwidth_mbps = 50
+mailbox_ttl_days = 14
+
+# Keep this table last. Add one line for each route: "<lowercase sni name>" = "<ip>:<port>".
+# The relay resolves no DNS names and terminates no TLS.
+[routes]

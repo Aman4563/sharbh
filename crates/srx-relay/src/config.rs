@@ -2,6 +2,8 @@
 
 use crate::RelayError;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::Path;
 
 /// Maximum bytes read from an unauthenticated TLS `ClientHello` (`CLB-05`).
@@ -26,6 +28,9 @@ pub struct RelayConfig {
     pub max_streams_per_tenant: u32,
     pub max_bandwidth_mbps: u32,
     pub mailbox_ttl_days: u32,
+    /// Static blind-TLS routes from SNI name to backend address. The relay resolves no DNS.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub routes: BTreeMap<String, SocketAddr>,
 }
 
 impl Default for RelayConfig {
@@ -38,6 +43,7 @@ impl Default for RelayConfig {
             max_streams_per_tenant: 32,
             max_bandwidth_mbps: 50,
             mailbox_ttl_days: 14,
+            routes: BTreeMap::new(),
         }
     }
 }
@@ -194,6 +200,25 @@ impl RelayConfig {
             return Err(RelayError::ConfigInvalid {
                 detail: format!("mailbox_ttl_days must be between 1 and {MAX_MAILBOX_TTL_DAYS}"),
             });
+        }
+        if self.routes.len() > crate::MAX_SNI_ROUTES {
+            return Err(RelayError::ConfigInvalid {
+                detail: format!("routes exceed {} entries", crate::MAX_SNI_ROUTES),
+            });
+        }
+        for (sni, target) in &self.routes {
+            crate::validate_sni_hostname(sni)?;
+            // The accept path looks up the lowercase ClientHello name.
+            if sni.bytes().any(|b| b.is_ascii_uppercase()) {
+                return Err(RelayError::ConfigInvalid {
+                    detail: "route SNI names must be lowercase".to_owned(),
+                });
+            }
+            if target.port() == 0 || crate::sni::is_forbidden_route_ip(target.ip()) {
+                return Err(RelayError::ConfigInvalid {
+                    detail: "SNI route target address or port is forbidden".to_owned(),
+                });
+            }
         }
         Ok(())
     }
