@@ -605,6 +605,8 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.
 * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).
 * [design/optics.md](./design/optics.md) — Flagship WebGL2 cinema optics overhaul (`TRON: Legacy` and `TRON: Ares` look-dev).
+* [design/updater.md](./design/updater.md) — Release code signatures (`SSHSIG`, TUF, DSSE) and updater rollback architecture.
+* [design/games.md](./design/games.md) — Games rationalization and real-engine `*-island` proof strategy (draft).
 * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.
 * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.
 * [brand/VOICE.md](./brand/VOICE.md) — Verbal Identity Kit, locked surface copy, pronunciation, and Apache-2.0 copy guardrails.

@@ -235,7 +235,8 @@ fn srx_audit_cli_sanitizes_terminal_escapes_and_rejects_bad_ranges_and_traversal
         let _ = store
             .append_idempotent(&entry)
             .unwrap_or_else(|e| panic!("append: {e}"));
-        // Append a raw ESC OSC sequence directly inside payload_jcs.
+        // Non-JSON raw ESC OSC payload is rejected by append_idempotent extension parsing,
+        // and seeded via append_event_with_ext so audit tail still verifies stripping raw bytes.
         let osc_entry = AuditOutboxEntry {
             outbox_seq: OutboxSeq(2),
             event_id: Uuid::now_v7(),
@@ -244,8 +245,9 @@ fn srx_audit_cli_sanitizes_terminal_escapes_and_rejects_bad_ranges_and_traversal
             payload_jcs: "hi\x1b]52;c;payload\x07end".to_owned(),
             created_ns: 101,
         };
+        assert!(store.append_idempotent(&osc_entry).is_err());
         let _ = store
-            .append_idempotent(&osc_entry)
+            .append_event_with_ext(&osc_entry, "{}")
             .unwrap_or_else(|e| panic!("append osc: {e}"));
     }
 
