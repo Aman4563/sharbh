@@ -425,3 +425,145 @@ async fn rotated_refresh_token_is_kept_when_the_access_token_is_unusable() -> Te
     assert_eq!(stored_refresh(&store)?, "new-refresh");
     Ok(())
 }
+
+#[tokio::test]
+async fn rotated_refresh_token_with_control_chars_is_rejected_without_overwriting() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, _seen) = token_server(
+        pki.server,
+        "200 OK",
+        "",
+        r#"{"access_token":"new-access","refresh_token":"bad\nrefresh"}"#,
+    )
+    .await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+
+    let res = refresh_oauth_tokens(&request(), ALLOW, &store, pki.client, Some(addr)).await;
+
+    assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+    assert_untouched(&store)
+}
+
+#[tokio::test]
+async fn malformed_endpoint_urls_are_rejected_even_if_allowlisted() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, seen) = token_server(pki.server, "200 OK", "", "{}").await?;
+    for bad in [
+        "https://auth.example.com/oauth/token?foo=bar",
+        "https://auth.example.com/oauth/../token",
+        "https://auth.example.com/oauth//token",
+        "https://-bad.example.com/oauth/token",
+        "https://bad-.example.com/oauth/token",
+        "https://auth..example.com/oauth/token",
+        "https://auth.example.com./oauth/token",
+    ] {
+        let store = seeded_store(bad, ACCESS_REF)?;
+        let res = refresh_oauth_tokens(
+            &request(),
+            &[bad],
+            &store,
+            Arc::clone(&pki.client),
+            Some(addr),
+        )
+        .await;
+        assert!(
+            matches!(res, Err(OAuthRefreshError::Failed(_))),
+            "{bad}: {res:?}"
+        );
+        assert_untouched(&store)?;
+    }
+    assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn exclusive_refresh_rejects_unsafe_lock_dir_and_lock_file() -> TestResult {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let pki = test_pki("auth.example.com")?;
+    let (addr, seen) = token_server(pki.server, "200 OK", "", "{}").await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+    let req = request();
+    let lock_name: String = Sha256::digest(REFRESH_REF.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let lock_file_name = format!("oauth-{lock_name}.lock");
+
+    // 1. Symlinked lock_dir.
+    let base = scratch_lock_dir("unsafe-base")?;
+    let real_dir = base.join("real");
+    let link_dir = base.join("link");
+    std::fs::create_dir_all(&real_dir)?;
+    std::fs::set_permissions(&real_dir, std::fs::Permissions::from_mode(0o700))?;
+    symlink(&real_dir, &link_dir)?;
+    let res = refresh_oauth_tokens_exclusive(
+        &link_dir,
+        &req,
+        ALLOW,
+        &store,
+        Arc::clone(&pki.client),
+        Some(addr),
+    )
+    .await;
+    assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+
+    // 2. World-writable lock_dir.
+    let open_dir = base.join("open");
+    std::fs::create_dir_all(&open_dir)?;
+    std::fs::set_permissions(&open_dir, std::fs::Permissions::from_mode(0o777))?;
+    let res = refresh_oauth_tokens_exclusive(
+        &open_dir,
+        &req,
+        ALLOW,
+        &store,
+        Arc::clone(&pki.client),
+        Some(addr),
+    )
+    .await;
+    assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+
+    // 3. Symlinked lock file.
+    let sym_dir = base.join("symfile");
+    std::fs::create_dir_all(&sym_dir)?;
+    std::fs::set_permissions(&sym_dir, std::fs::Permissions::from_mode(0o700))?;
+    let target_file = base.join("target.lock");
+    std::fs::write(&target_file, b"")?;
+    std::fs::set_permissions(&target_file, std::fs::Permissions::from_mode(0o600))?;
+    symlink(&target_file, sym_dir.join(&lock_file_name))?;
+    let res = refresh_oauth_tokens_exclusive(
+        &sym_dir,
+        &req,
+        ALLOW,
+        &store,
+        Arc::clone(&pki.client),
+        Some(addr),
+    )
+    .await;
+    assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+
+    // 4. Hardlinked lock file.
+    let hard_dir = base.join("hardfile");
+    std::fs::create_dir_all(&hard_dir)?;
+    std::fs::set_permissions(&hard_dir, std::fs::Permissions::from_mode(0o700))?;
+    let orig_file = base.join("orig.lock");
+    std::fs::write(&orig_file, b"")?;
+    std::fs::set_permissions(&orig_file, std::fs::Permissions::from_mode(0o600))?;
+    std::fs::hard_link(&orig_file, hard_dir.join(&lock_file_name))?;
+    let res = refresh_oauth_tokens_exclusive(
+        &hard_dir,
+        &req,
+        ALLOW,
+        &store,
+        Arc::clone(&pki.client),
+        Some(addr),
+    )
+    .await;
+    assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    assert_untouched(&store)
+}

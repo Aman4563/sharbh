@@ -74,6 +74,13 @@ struct TokenResponse {
     refresh_token: Option<String>,
 }
 
+impl Drop for TokenResponse {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.access_token);
+        zeroize::Zeroize::zeroize(&mut self.refresh_token);
+    }
+}
+
 /// Why a refresh did not happen. No variant carries token bytes.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -94,10 +101,25 @@ struct TokenEndpoint {
     path: String,
 }
 
+fn is_valid_endpoint_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 {
+        return false;
+    }
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 fn parse_endpoint(url: &str) -> Result<TokenEndpoint, OAuthRefreshError> {
     let bad = || Failed("token endpoint is not a valid https URL");
     let rest = url.strip_prefix("https://").ok_or_else(bad)?;
-    if !rest.bytes().all(|b| b.is_ascii_graphic()) || rest.contains(['@', '#', '\\']) {
+    if !rest.bytes().all(|b| b.is_ascii_graphic()) || rest.contains(['@', '?', '#', '\\']) {
         return Err(bad());
     }
     let at = rest.find('/').ok_or_else(bad)?;
@@ -106,7 +128,13 @@ fn parse_endpoint(url: &str) -> Result<TokenEndpoint, OAuthRefreshError> {
         Some((host, port)) => (host, port.parse::<u16>().map_err(|_| bad())?),
         None => (authority, 443),
     };
-    if host.is_empty() || port == 0 {
+    if !is_valid_endpoint_host(host) || port == 0 {
+        return Err(bad());
+    }
+    if path.len() > 1024
+        || path.contains("//")
+        || path.split('/').any(|seg| seg == "." || seg == "..")
+    {
         return Err(bad());
     }
     Ok(TokenEndpoint {
@@ -167,9 +195,25 @@ async fn lock_record(
     {
         use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
         builder.mode(0o700);
-        options.mode(0o600);
+        options
+            .mode(0o600)
+            .custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
     }
     builder.create(lock_dir).map_err(unusable)?;
+    let dir_meta = std::fs::symlink_metadata(lock_dir).map_err(unusable)?;
+    if !dir_meta.file_type().is_dir() {
+        return Err(Failed("cannot create the refresh lock"));
+    }
+    #[cfg(unix)]
+    let euid = {
+        use std::os::unix::fs::MetadataExt;
+        let euid = srx_sandbox_sys::current_euid()
+            .map_err(|_| Failed("cannot create the refresh lock"))?;
+        if dir_meta.uid() != euid || (dir_meta.mode() & 0o022 != 0) {
+            return Err(Failed("cannot create the refresh lock"));
+        }
+        euid
+    };
     let name: String = Sha256::digest(reference.to_uri().as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -177,6 +221,17 @@ async fn lock_record(
     let file = options
         .open(lock_dir.join(format!("oauth-{name}.lock")))
         .map_err(unusable)?;
+    let meta = file.metadata().map_err(unusable)?;
+    if !meta.file_type().is_file() {
+        return Err(Failed("cannot create the refresh lock"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.uid() != euid || meta.nlink() != 1 || (meta.mode() & 0o077 != 0) {
+            return Err(Failed("cannot create the refresh lock"));
+        }
+    }
     let deadline = Instant::now() + GRANT_TIMEOUT;
     loop {
         match file.try_lock() {
@@ -241,22 +296,33 @@ pub async fn refresh_oauth_tokens(
     if access_ref.to_uri() == refresh_ref.to_uri() {
         return Err(Failed("access and refresh references must differ"));
     }
-    if record.refresh_token.is_empty() || record.client_id.is_empty() {
+    if record.refresh_token.is_empty()
+        || record.refresh_token.bytes().any(|b| !b.is_ascii_graphic())
+        || record.client_id.is_empty()
+        || record
+            .client_id
+            .bytes()
+            .any(|b| !(0x20..=0x7e).contains(&b))
+    {
         return Err(Failed("refresh record is incomplete"));
     }
 
-    let tokens = tokio::time::timeout(
+    let mut tokens = tokio::time::timeout(
         GRANT_TIMEOUT,
         post_grant(request, &endpoint, &record, tls_config, tls_override_addr),
     )
     .await
     .map_err(|_| Failed("token endpoint timed out"))??;
-    let access_token = Zeroizing::new(tokens.access_token);
+    let access_token = Zeroizing::new(std::mem::take(&mut tokens.access_token));
+    let rotated_refresh = tokens.refresh_token.take().map(Zeroizing::new);
 
     // Persist the rotated refresh token before any other check: the old one may be revoked.
-    if let Some(next) = tokens.refresh_token.filter(|t| !t.is_empty()) {
+    if let Some(next) = rotated_refresh.filter(|t| !t.is_empty()) {
+        if next.bytes().any(|b| !b.is_ascii_graphic()) {
+            return Err(Failed("token response has no usable refresh token"));
+        }
         zeroize::Zeroize::zeroize(&mut record.refresh_token);
-        record.refresh_token = next;
+        record.refresh_token = (*next).clone();
         let updated = Zeroizing::new(
             serde_json::to_string(&record).map_err(|_| Failed("record encoding failed"))?,
         );
@@ -334,11 +400,12 @@ async fn post_grant(
     if status != 200 {
         return Err(Failed("token endpoint returned an unexpected status"));
     }
-    let body = Limited::new(response.into_body(), MAX_TOKEN_RESPONSE_BYTES)
+    let raw_bytes = Limited::new(response.into_body(), MAX_TOKEN_RESPONSE_BYTES)
         .collect()
         .await
         .map_err(|_| Failed("token response is unreadable or too large"))?
         .to_bytes();
+    let body = Zeroizing::new(Vec::from(raw_bytes));
     // The parser error is dropped on purpose: it can quote token bytes.
     serde_json::from_slice(&body).map_err(|_| Failed("token response is not valid JSON"))
 }
