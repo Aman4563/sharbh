@@ -691,6 +691,33 @@ fn scrub_delta_and_emit(
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistoryEntry {
+    role: String,
+    content: String,
+}
+
+fn parse_agent_mode(raw: &str) -> Result<srx_policy::AgentMode, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "build" | "agent" => Ok(srx_policy::AgentMode::Build),
+        "plan" => Ok(srx_policy::AgentMode::Plan),
+        "explore" => Ok(srx_policy::AgentMode::Explore),
+        "general" | "fast" => Ok(srx_policy::AgentMode::General),
+        _ => Err(format!(
+            "invalid --mode '{raw}' (expected build, plan, explore, or general)"
+        )),
+    }
+}
+
+fn load_history_file(path: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+    let bytes = srx_sys::read_regular_file_capped(path, 256 * 1024, "history-file")
+        .map_err(|e| format!("read --history-file failed: {e}"))?;
+    let entries: Vec<HistoryEntry> =
+        serde_json::from_slice(&bytes).map_err(|e| format!("parse --history-file failed: {e}"))?;
+    Ok(entries.into_iter().map(|e| (e.role, e.content)).collect())
+}
+
 async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let workspace = PathBuf::from(parse_flag(args, "--workspace")?.unwrap_or("."));
     let model = parse_flag(args, "--model")?
@@ -703,6 +730,10 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
         .unwrap_or("8")
         .parse()
         .map_err(|_| "invalid --max-turns".to_owned())?;
+    let mode_override = parse_flag(args, "--mode")?
+        .map(parse_agent_mode)
+        .transpose()?;
+    let history_file = parse_flag(args, "--history-file")?.map(PathBuf::from);
     let steer_file = parse_flag(args, "--steer-file")?.map(PathBuf::from);
     let cancel_file = parse_flag(args, "--cancel-file")?.map(PathBuf::from);
     let stream_file = parse_flag(args, "--stream-file")?.map(PathBuf::from);
@@ -714,9 +745,16 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let mut cfg = AgentLoopConfig::for_workspace(workspace, model);
     cfg.max_turns = max_turns;
     cfg.max_output_tokens = 4096;
+    if let Some(mode) = mode_override {
+        cfg.agent_mode = mode;
+    }
     let mut runner = AgentLoopRunner::new(transport, cfg)
         .map_err(|e| e.to_string())?
         .with_command_runner(std::sync::Arc::new(srx_agent::OsCommandRunner));
+    if let Some(path) = history_file.as_deref() {
+        let history = load_history_file(path)?;
+        let _ = runner.seed_history(&history);
+    }
     let cancel = CancelToken::new();
     let steer = runner.steer_handle();
     let cancel_watch = cancel.clone();
@@ -1607,6 +1645,50 @@ mod protocol_cli_tests {
         }
         assert!(append_stream_chunk(std::path::Path::new("../escape.txt"), "x").is_err());
         assert!(append_stream_chunk(&dir.join("bad\u{202E}.txt"), "x").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn parse_agent_mode_and_load_history_file_validate_inputs() -> Result<(), String> {
+        assert_eq!(parse_agent_mode("build")?, srx_policy::AgentMode::Build);
+        assert_eq!(parse_agent_mode("Agent")?, srx_policy::AgentMode::Build);
+        assert_eq!(parse_agent_mode("plan")?, srx_policy::AgentMode::Plan);
+        assert_eq!(parse_agent_mode("EXPLORE")?, srx_policy::AgentMode::Explore);
+        assert_eq!(parse_agent_mode("general")?, srx_policy::AgentMode::General);
+        assert_eq!(parse_agent_mode("fast")?, srx_policy::AgentMode::General);
+        assert!(parse_agent_mode("yolo").is_err());
+
+        let dir = std::env::temp_dir().join(format!("srx-agent-hist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let good = dir.join("history.json");
+        std::fs::write(
+            &good,
+            r#"[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"}]"#,
+        )
+        .map_err(|e| e.to_string())?;
+        let loaded = load_history_file(&good)?;
+        assert_eq!(
+            loaded,
+            vec![
+                ("user".to_owned(), "hello".to_owned()),
+                ("assistant".to_owned(), "hi".to_owned()),
+            ]
+        );
+
+        let bad_extra = dir.join("extra.json");
+        std::fs::write(&bad_extra, r#"[{"role":"user","content":"hi","evil":1}]"#)
+            .map_err(|e| e.to_string())?;
+        assert!(load_history_file(&bad_extra).is_err());
+
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.json");
+            std::os::unix::fs::symlink(&good, &link).map_err(|e| e.to_string())?;
+            assert!(load_history_file(&link).is_err());
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
