@@ -334,13 +334,17 @@ flowchart TD
 
 ### Delivery Status
 
-All five phases landed on `main` across `Tantrh/sharbh` and `Tantrh/prangri`.
+All five phases and follow-up live-surface waves landed on `main` across `Tantrh/sharbh` and `Tantrh/prangri`.
 
 * **Phase 1 (`srx-kit`):** Added `ChromePosture`, `EphemeralSurfaceMask`, `Zone0PinReason`, `ChromeRevealTrigger`, `resolve_chrome_policy`, and `minimal_chrome_vectors.yaml` (`c73bebf3b`).
 * **Phase 2 (`srx-ui`):** Switched desktop defaults to `ChromePosture::Canvas`, added zero-reflow peek overlays, and removed duplicate `distraction_free` writes (`3955386a7`).
 * **Phase 3 (`srx-tui` and `srx`):** Applied `0` resting status rows, `0` outer borders, `Alt+S` peek, and CLI posture output (`26b918bcb`).
 * **Phase 4 (`srx-web`, `srx-mobile`, and `srx-kit::tv`):** Added CSS-only reveal (`0 B` JS), scroll-collapse projection with frozen C-ABI, and borderless TV tiles (`97a6a3d73`).
-* **Phase 5 (`Tantrh/prangri` and `srx-drive`):** Mirrored `chrome.rs` and `minimal_chrome_vectors.yaml` into `Tantrh/prangri` (`0df8214`) and added `crates/srx-drive/tests/minimal_chrome.rs`.
+* **Phase 5 (`Tantrh/prangri` and `srx-drive`):** Mirrored `chrome.rs` and `minimal_chrome_vectors.yaml` into `Tantrh/prangri` (`0df8214`) and added `crates/srx-drive/tests/minimal_chrome.rs` (`2b19834b8`).
+* **Live `srx-web` and TV HTML (`9aad329a4`):** Wired CSS-only chrome posture radios, zero-reflow reveal bars, top-level `Zone-0` banners, and borderless TV tiles.
+* **Live `Tantrh/prangri` workbench (`a676237`):** Wired `ChromePosture` into `pn-shell` `PrangriWorkbench`, `srx-gui --chrome-posture`, and zero-allocation frame gates.
+* **Native Apple and Android apps (`4ccb70cb9`):** Added `ChromePolicy` parity, scroll-collapse, `>= 24 pt` back-swipe exclusion, and `Zone-0` collapse lock.
+* **Desktop and TUI turn-0 hints (`433a63ed4` and `b5924e934`):** Added dismissible cold-start shortcut cues with `Esc` immunity for active approvals.
 
 ---
 
