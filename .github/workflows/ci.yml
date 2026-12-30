@@ -576,6 +576,21 @@ jobs:
       - name: Run native mobile C-ABI and parity checks
         run: cargo test -p srx-mobile --test abi_parity
 
+      - name: Install cargo-ndk and Android Rust targets
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Package Android mobile libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          # llvm-readelf must be on PATH, or the 16 KB ELF alignment check is skipped.
+          PATH="$PATH:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          command -v llvm-readelf
+          cargo xtask package --target mobile --out "$RUNNER_TEMP/srx-dist"
+          ls "$RUNNER_TEMP"/srx-dist/sharbh-android-jniLibs-v*.tar.gz
+
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -769,6 +784,14 @@ jobs:
       - name: Run srx-ui live daemon MCP E2E tests
         run: cargo test -p srx-ui --test e2e_live_mcp -- --nocapture
 
+      - name: Package the relay (release build)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask package --target relay --out "$RUNNER_TEMP/srx-dist"
+          ls "$RUNNER_TEMP"/srx-dist/sharbh-relay-v*.tar.gz "$RUNNER_TEMP"/srx-dist/Containerfile.relay
+
   apple-xcframework-and-ios:
     name: apple-xcframework-and-ios
     runs-on: macos-latest
@@ -786,19 +809,13 @@ jobs:
       - name: Cache Cargo dependencies and build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      - name: Build SrxMobile.xcframework
+      # Builds both iOS targets and SrxMobile.xcframework through the packager.
+      - name: Package Apple mobile XCFramework
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --target aarch64-apple-ios -p srx-mobile
-          cargo build --release --target aarch64-apple-ios-sim -p srx-mobile
-          xcodebuild -create-xcframework \
-            -library target/aarch64-apple-ios/release/libsrx_mobile.a \
-            -headers crates/srx-mobile/include \
-            -library target/aarch64-apple-ios-sim/release/libsrx_mobile.a \
-            -headers crates/srx-mobile/include \
-            -output /tmp/SrxMobile.xcframework
-          rm -rf /tmp/SrxMobile.xcframework
+          cargo xtask package --target mobile --out "$RUNNER_TEMP/srx-dist"
+          ls "$RUNNER_TEMP"/srx-dist/sharbh-apple-mobile-xcframework-v*.zip
 
       - name: Build host srx-mobile staticlib and verify SrxMobileUI
         shell: bash
