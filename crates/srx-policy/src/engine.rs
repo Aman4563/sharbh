@@ -2002,6 +2002,7 @@ impl CedarPolicyEngine {
             contract,
             &ReproPolicyContext::default(),
             None,
+            None,
             now_ns,
         )
     }
