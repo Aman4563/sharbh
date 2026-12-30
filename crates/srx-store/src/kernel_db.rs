@@ -494,12 +494,6 @@ pub fn migration_backup_path(db_path: &Path) -> PathBuf {
     migration_backup_path_for(db_path, KERNEL_SCHEMA_VERSION)
 }
 
-fn sidecar_path(base: &Path, suffix: &str) -> PathBuf {
-    let mut os: OsString = base.as_os_str().to_owned();
-    os.push(suffix);
-    PathBuf::from(os)
-}
-
 fn canonical_backup_path_for(db_path: &Path, target_version: u32) -> PathBuf {
     let raw_backup = migration_backup_path_for(db_path, target_version);
     match (raw_backup.parent(), raw_backup.file_name()) {
@@ -803,29 +797,48 @@ impl KernelStore {
                 backup_path_created = Some(backup_path);
             }
 
-            let restore_backup = |conn: Connection,
+            let restore_backup = |mut conn: Connection,
                                   backup_path_created: Option<PathBuf>,
                                   err: KernelError|
              -> Result<Self, KernelError> {
                 let _ = conn.execute_batch("ROLLBACK;");
-                drop(conn);
-                if let (Some(path), Some(backup_path)) = (db_path, backup_path_created)
+                if let (Some(_path), Some(backup_path)) = (db_path, backup_path_created)
                     && std::fs::symlink_metadata(&backup_path)
                         .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
                 {
-                    let _ = srx_sys::remove_regular_file_nofollow(
-                        &sidecar_path(path, "-wal"),
-                        "wal sidecar",
-                    );
-                    let _ = srx_sys::remove_regular_file_nofollow(
-                        &sidecar_path(path, "-shm"),
-                        "shm sidecar",
-                    );
-                    std::fs::rename(&backup_path, path).map_err(|re| {
+                    let _guard =
+                        srx_sys::open_regular_read_nofollow(&backup_path).map_err(|re| {
+                            KernelError::Storage(format!(
+                                "migration failed ({err}) and backup nofollow open failed: {re}"
+                            ))
+                        })?;
+                    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                        | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+                    let src = Connection::open_with_flags(&backup_path, flags).map_err(|re| {
                         KernelError::Storage(format!(
-                            "migration failed ({err}) and backup restore failed: {re}"
+                            "migration failed ({err}) and open backup for restore failed: {re}"
                         ))
                     })?;
+                    let backup = rusqlite::backup::Backup::new(&src, &mut conn).map_err(|re| {
+                        KernelError::Storage(format!(
+                            "migration failed ({err}) and init backup restore failed: {re}"
+                        ))
+                    })?;
+                    backup
+                        .run_to_completion(64, std::time::Duration::ZERO, None)
+                        .map_err(|re| {
+                            KernelError::Storage(format!(
+                                "migration failed ({err}) and backup restore failed: {re}"
+                            ))
+                        })?;
+                    drop(backup);
+                    drop(src);
+                    drop(_guard);
+                    let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
+                    let _ = srx_sys::remove_regular_file_nofollow(
+                        &backup_path,
+                        "consumed migration backup",
+                    );
                 }
                 Err(err)
             };

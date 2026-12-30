@@ -90,7 +90,8 @@ fn failed_v1_to_v2_migration_restores_original_v1_backup() -> Result<(), Box<dyn
     {
         let conn = Connection::open(&db_path)?;
         conn.execute_batch(&format!(
-            "{KERNEL_V1_DDL}\n\
+            "PRAGMA journal_mode = WAL;\n\
+             {KERNEL_V1_DDL}\n\
              ALTER TABLE resource_grants ADD COLUMN granted_ns INTEGER NOT NULL DEFAULT 0;\n\
              PRAGMA user_version = {KERNEL_V1_USER_VERSION};"
         ))?;
@@ -100,8 +101,14 @@ fn failed_v1_to_v2_migration_restores_original_v1_backup() -> Result<(), Box<dyn
         )?;
     }
 
+    let bak_path = migration_backup_path(&db_path);
     let res = KernelStore::open_at(&db_path, 500_000);
     assert!(res.is_err());
+    assert!(
+        !bak_path.exists(),
+        "consumed backup file should be removed after Backup API restore: {}",
+        bak_path.display()
+    );
 
     // Reopen raw DB and verify original v1 schema and row remain intact.
     let conn = Connection::open(&db_path)?;
