@@ -47,6 +47,7 @@ crates:
     std::fs::set_permissions: 1
     std::fs::write: 9
     std::os::unix::fs::PermissionsExt::from_mode: 1
+    std::os::unix::fs::symlink: 1
   srx-editor:
     std::fs::OpenOptions::open: 1
   srx-index:

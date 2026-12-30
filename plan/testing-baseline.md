@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Updated (Phase 2/3 Warn-Window Snapshot)
+* **Status:** Updated (Phase 3 Staged Enforcement Cutover)
 * **Date:** `2026-12-25`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Testing Design](../design/testing.md) | [ADR-0026](../adr/0026-tdd.md) | [ADR-0028](../adr/0028-testing.md)
@@ -69,7 +69,7 @@ These Phase 0A items remain open until executed on an `ubuntu-latest` GitHub Act
 * `CiTier 1` runner-minute delta and GitHub `10 GB` cache usage baseline.
 * Exact Clippy `disallowed_methods` count per crate after Phase 1 adds root `clippy.toml`.
 
-## 5. Live CI and Mutation Baseline Updates (2026-12-26 to 2026-12-29)
+## 5. Live CI, Burn-Down, and Phase 3 Cutover Updates (2026-12-26 to 2026-12-30)
 
 These measured values update pending Phase 0A items from live CI runs and local checks.
 
@@ -77,7 +77,7 @@ These measured values update pending Phase 0A items from live CI runs and local 
 | :--- | :--- | :--- |
 | `supply-chain` `cargo deny` (`srx-ui --features gpui-headless` and `4` excluded arcade/island crates) | Pass | All checks passed on `ubuntu-latest` (runs `51954706683`, `52059352979`, and post-`zbus 6.9.0` run `52163059428`, job `161300367685`) |
 | `tdd-replay` (`merge_base + ΔT` replay) | Pass | Passed on `ubuntu-latest` (runs `52107509824`, `52163059428`, job `161300367554`) |
-| `audit-main.yml` (push audit) | Pass | `50/50` consecutive passes on `ubuntu-latest` (`0` failures) |
+| `audit-main.yml` (push audit) | Pass | `60/60+` consecutive passes on `ubuntu-latest` through `2026-12-30` (`52680182810`, `0` failures) |
 | `cargo xtask validate --k-inv-15` (`4740bbbf7`) | Pass | `0` errors across all `44` workspace crates |
 | `cargo xtask tdd clippy-ratchet --offline` (`6a1d82f16`) | Pass | `live=790`, `baseline=817`, `headroom=27` (`17s` warm) |
 | `srx-tui` and `srx-web` `srx-sys` burn-down (`fb76a11a0`) | Pass | `srx-tui` = `0` disallowed methods, `srx-web` = `1`, `srx-verify scan-allow` = `0` violations |
@@ -96,6 +96,12 @@ These measured values update pending Phase 0A items from live CI runs and local 
 | `cargo-mutants` `srx-proto` (`52386113669`, `1df2ef68c`, `12/12` shards, `9–50 min`) | Pass | `877` caught, `912` missed, `80` unviable, `6` timeouts (`1,875` tested, `49.0%` caught/(caught+missed)) |
 | `cargo-mutants` `srx-policy` (`52386113669`, `1df2ef68c`, `12/12` shards, `33–49 min`) | Pass | `1,176` caught, `563` missed, `80` unviable, `28` timeouts (`1,847` tested, `67.6%` caught/(caught+missed)) |
 | `cargo-mutants` `srxd` (`52386113669`, `1df2ef68c`, `14/14` shards, `34–55 min`, `8` security files) | Pass | `623` caught, `697` missed, `133` unviable, `1` timeout (`1,454` tested, `47.2%` caught/(caught+missed)) |
+| Multi-wave `srx-sys` burn-down (`263fcd195` to `24f2bd27b`) | Pass | Cleared `srx-sys` (incl. `depot`), `srx-ui`, `srx-remote`, `srx-store`, `srx-bots`, `srx-tui`, `srx-web`, `srx-verify`, `srx-vcs`, `srx-relay`, `srx-agent`, `srx-dream`, `srx-webview`, and `srx-mcp`; `43/44` clean pre-rebase (`scan-allow` = `0`, `K-INV-15` = `0`) |
+| `srx-drive` symlink fixture authorization (`VER-SURF-73`) | Approved | Authorized `srx-drive: std::os::unix::fs::symlink: 1` in `.srx/lint-baseline.yaml` for `crates/srx-drive/src/workloads.rs:6379` |
+| `cargo-mutants` `48`-shard run (`52516463947`, `7b32ad575`) | Partial | `46/48` shards passed; `srx-policy 8/12` and `srxd 12/14` hit `60 min` timeout (`MUTATION_GATE_MODE` stays `warn`) |
+| Phase 3 staged CI gate cutover (`2026-12-30`) | Active | `AUDIT_MAIN_MODE=enforce`, `TDD_GATE_MODE=enforce`, `CLIPPY_RATCHET_MODE=warn`, `MUTATION_GATE_MODE=warn`, `CDP_GATE_MODE=off` |
 
 Workflow `nightly-mutants.yml` passed `48/48` shards in run `52386113669` with `0` timeouts and `0` baseline failures.
 Linux `gpui-headless` Step `34` stayed skipped in `ci.yml` runs `52413227986` and `52444863535` because upstream Step `5` formatting failed.
+Gate `CLIPPY_RATCHET_MODE` stays `warn` until newly merged `srx` and `srxd` upstream drift is cleared.
+Gate `MUTATION_GATE_MODE` stays `warn` until `srx-policy` and `srxd` shard counts expand below the `60 min` timeout.
