@@ -291,6 +291,15 @@ impl ProximitySurfaceView {
             if self.pairing_sheet.is_some() {
                 return Err("inactive proximity view must not carry pairing sheet".to_owned());
             }
+            if self.posture != ProximityPosture::Disabled {
+                return Err("inactive proximity view must use Disabled posture".to_owned());
+            }
+            if self.ttl_remaining_secs != 0 {
+                return Err("inactive proximity view must have zero TTL".to_owned());
+            }
+            if !self.badge_label.is_empty() {
+                return Err("inactive proximity view must have empty badge_label".to_owned());
+            }
             return Ok(());
         }
         if !self.is_active_posture_valid() {
@@ -298,6 +307,12 @@ impl ProximitySurfaceView {
                 "active proximity telemetry requires PairedTeamDtn posture and non-zero TTL"
                     .to_owned(),
             );
+        }
+        if self.transport_mode.is_none()
+            && (self.spool_queued | self.spool_control | self.spool_bulk | self.spool_tombstones)
+                != 0
+        {
+            return Err("missing transport_mode for non-zero DTN counters".to_owned());
         }
         if let Some(mode) = self.transport_mode.as_deref()
             && !matches!(mode, "gatt" | "l2cap_coc")
@@ -310,6 +325,27 @@ impl ProximitySurfaceView {
             .ok_or_else(|| "DTN counter overflow".to_owned())?;
         if self.spool_queued < sum {
             return Err("spool_queued < control + bulk".to_owned());
+        }
+        if self.badge_label.is_empty()
+            || self
+                .badge_label
+                .chars()
+                .any(|c| c.is_control() || is_bidi_or_invisible(c))
+        {
+            return Err("active proximity view requires clean non-empty badge_label".to_owned());
+        }
+        for disclosure in [
+            self.hostname_exposure_warning.as_str(),
+            self.controller_power_disclosure.as_str(),
+            self.oversize_fallback_hint.as_str(),
+        ] {
+            if disclosure.is_empty()
+                || disclosure
+                    .chars()
+                    .any(|c| c.is_control() || is_bidi_or_invisible(c))
+            {
+                return Err("active proximity view requires clean non-empty disclosures".to_owned());
+            }
         }
         if let Some(ref sheet) = self.pairing_sheet {
             sheet.validate()?;
@@ -1028,6 +1064,50 @@ mod tests {
             forged_ttl
                 .with_dtn_telemetry_wire(&[0u8; super::DTN_TELEMETRY_WIRE_BYTES])
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn proximity_surface_view_validate_rejects_spoofed_inactive_and_unsafe_active_fields() {
+        let mut bad_posture = super::ProximitySurfaceView::disabled();
+        bad_posture.posture = super::ProximityPosture::PairedTeamDtn;
+        assert!(bad_posture.validate().is_err());
+
+        let mut bad_ttl = super::ProximitySurfaceView::disabled();
+        bad_ttl.ttl_remaining_secs = 60;
+        assert!(bad_ttl.validate().is_err());
+
+        let mut bad_badge = super::ProximitySurfaceView::disabled();
+        bad_badge.badge_label = "BLE:ACTIVE".to_owned();
+        assert!(bad_badge.validate().is_err());
+
+        let mut missing_mode = super::ProximitySurfaceView::active(60, None);
+        missing_mode.spool_queued = 1;
+        assert!(missing_mode.validate().is_err());
+
+        for bad in ["", "BLE\nACTIVE", "BLE\u{202E}", "BLE\u{FE0E}"] {
+            let mut active = super::ProximitySurfaceView::active(60, None);
+            active.badge_label = bad.to_owned();
+            assert!(active.validate().is_err(), "expected badge reject: {bad:?}");
+        }
+
+        let mut empty_warn = super::ProximitySurfaceView::active(60, None);
+        empty_warn.hostname_exposure_warning.clear();
+        assert!(empty_warn.validate().is_err());
+
+        let mut bidi_pwr = super::ProximitySurfaceView::active(60, None);
+        bidi_pwr.controller_power_disclosure = "pwr\u{202E}".to_owned();
+        assert!(bidi_pwr.validate().is_err());
+
+        let mut ctrl_hint = super::ProximitySurfaceView::active(60, None);
+        ctrl_hint.oversize_fallback_hint = "hint\x1b[31m".to_owned();
+        assert!(ctrl_hint.validate().is_err());
+
+        assert!(super::ProximitySurfaceView::disabled().validate().is_ok());
+        assert!(
+            super::ProximitySurfaceView::active(60, None)
+                .validate()
+                .is_ok()
         );
     }
 }
