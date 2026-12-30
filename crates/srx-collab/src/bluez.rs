@@ -65,57 +65,103 @@ impl Default for BluezProfileConfig {
 
 const MAX_BLUEZ_ERROR_TOKEN_BYTES: usize = 64;
 
-fn is_bluez_invisible_or_bidi(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+fn is_bluez_disallowed_char(ch: char) -> bool {
+    srx_proto::is_invisible_or_control(ch)
+        || matches!(ch, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+fn skip_ecma48_csi(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(&c) = chars.peek() {
+        if ('0'..='?').contains(&c) {
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    while let Some(&c) = chars.peek() {
+        if (' '..='/').contains(&c) {
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    if let Some(&c) = chars.peek()
+        && ('@'..='~').contains(&c)
+    {
+        chars.next();
+    }
+}
+
+fn skip_ecma48_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, allow_bel: bool) {
+    while let Some(c) = chars.next() {
+        if (allow_bel && c == '\x07') || c == '\u{009C}' {
+            break;
+        }
+        if c == '\x1b' && chars.peek() == Some(&'\\') {
+            chars.next();
+            break;
+        }
+    }
 }
 
 fn sanitize_bluez_error_token(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len().min(MAX_BLUEZ_ERROR_TOKEN_BYTES));
     let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
-        if ch == '\x1b' {
-            match chars.peek().copied() {
+        match ch {
+            '\x1b' => match chars.peek().copied() {
                 Some('[') => {
                     chars.next();
-                    for c in chars.by_ref() {
-                        if ('@'..='~').contains(&c) {
-                            break;
-                        }
-                    }
+                    skip_ecma48_csi(&mut chars);
+                    continue;
                 }
                 Some(']') => {
                     chars.next();
-                    let mut prev_esc = false;
-                    for c in chars.by_ref() {
-                        if c == '\x07' || (prev_esc && c == '\\') {
+                    skip_ecma48_string(&mut chars, true);
+                    continue;
+                }
+                Some('P' | 'X' | '^' | '_') => {
+                    chars.next();
+                    skip_ecma48_string(&mut chars, false);
+                    continue;
+                }
+                Some(next) if (' '..='/').contains(&next) => {
+                    chars.next();
+                    while let Some(&c) = chars.peek() {
+                        if (' '..='/').contains(&c) {
+                            chars.next();
+                        } else {
                             break;
                         }
-                        prev_esc = c == '\x1b';
                     }
+                    if let Some(&c) = chars.peek()
+                        && ('0'..='~').contains(&c)
+                    {
+                        chars.next();
+                    }
+                    continue;
                 }
-                Some(_) => {
+                Some(next) if ('0'..='~').contains(&next) => {
                     chars.next();
+                    continue;
                 }
-                None => {}
+                _ => continue,
+            },
+            '\u{009B}' => {
+                skip_ecma48_csi(&mut chars);
+                continue;
             }
-            continue;
+            '\u{009D}' => {
+                skip_ecma48_string(&mut chars, true);
+                continue;
+            }
+            '\u{0090}' | '\u{0098}' | '\u{009E}' | '\u{009F}' => {
+                skip_ecma48_string(&mut chars, false);
+                continue;
+            }
+            _ => {}
         }
-        if ch.is_control() || is_bluez_invisible_or_bidi(ch) {
+        if is_bluez_disallowed_char(ch) {
             continue;
         }
         let ch_len = ch.len_utf8();
@@ -579,6 +625,73 @@ mod tests {
             Err(e) => e.to_string(),
         };
         assert!(role_err.len() < 128);
+    }
+
+    #[test]
+    fn sanitize_bluez_error_token_strips_full_ecma48_and_unicode_invisibles() {
+        let cases = [
+            ("\x1b[31;1mred\x1b[0m", "red"),
+            ("\x1b]0;title\x07ok", "ok"),
+            ("\x1b]8;;https://evil\x1b\\link", "link"),
+            ("\x1b]0;c1st\u{009C}end", "end"),
+            ("\x1bP1$q\x1b\\dcs", "dcs"),
+            ("\x1bXsos\x1b\\done", "done"),
+            ("\x1b^pm\x1b\\yes", "yes"),
+            ("\x1b_apc\u{009C}clean", "clean"),
+            ("\x1b(Bnf", "nf"),
+            ("\x1bMesc2", "esc2"),
+            ("\u{009B}31mc1csi\u{009B}0m", "c1csi"),
+            ("\u{009D}0;c1osc\x07hi", "hi"),
+            ("\u{0090}c1dcs\x1b\\a", "a"),
+            ("\u{0098}c1sos\u{009C}b", "b"),
+            ("\u{009E}c1pm\x1b\\c", "c"),
+            ("\u{009F}c1apc\u{009C}d", "d"),
+            ("\x1b[31\nsafe", "safe"),
+            (
+                "a\u{0600}\u{070F}\u{180B}\u{1BCA0}\u{1D173}\u{FE0E}\u{E0100}\u{FFF9}\u{202E}\u{E0041}b",
+                "ab",
+            ),
+        ];
+        for (raw, expected) in cases {
+            assert_eq!(
+                sanitize_bluez_error_token(raw),
+                expected,
+                "failed for {raw:?}"
+            );
+        }
+
+        let adv = BluezProfileConfig {
+            service_uuid: "\x1b[31\n\u{009D}0;evil\x07\x1bPpayload\x1b\\bad\u{0600}\u{E0100}id"
+                .to_owned(),
+            object_path: "/dev/sharbh/\u{009B}32mbad\u{FFF9}\u{E0041}\u{1D173}".to_owned(),
+            ..BluezProfileConfig::default()
+        };
+        let err = match adv.validate() {
+            Ok(()) => panic!("expected invalid UUID error"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("`badid`"), "unexpected err: {err}");
+        assert!(
+            !err.chars().any(is_bluez_disallowed_char),
+            "disallowed char leaked: {err:?}"
+        );
+
+        let adv_path = BluezProfileConfig {
+            object_path: "/dev/sharbh/\u{009B}32mbad\u{FFF9}\u{E0041}\u{1D173}".to_owned(),
+            ..BluezProfileConfig::default()
+        };
+        let path_err = match adv_path.validate() {
+            Ok(()) => panic!("expected invalid object_path error"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            path_err.contains("`/dev/sharbh/bad`"),
+            "unexpected path_err: {path_err}"
+        );
+        assert!(
+            !path_err.chars().any(is_bluez_disallowed_char),
+            "disallowed char leaked: {path_err:?}"
+        );
     }
 
     #[cfg(not(target_os = "linux"))]
