@@ -1801,3 +1801,149 @@ fn m30_streaming_and_tabular_widgets_bound_raw_scan_and_block_split_secret_smugg
     assert!(!chip.raw_value().chars().any(is_unsafe_ui_char));
     assert_eq!(chip.display_value(), "********");
 }
+
+#[test]
+fn m31_remaining_composites_bound_raw_scan_and_block_split_secret_smuggling() {
+    use srx_kit::{
+        AlertBannerModel, BentoCard, BentoGridModel, ContextMenuModel, DrawerEdge,
+        DrawerSheetModel, GaugeTone, KanbanBoardModel, KanbanCard, KanbanColumn, KanbanPriority,
+        MAX_ACCORDION_TEXT_BYTES, MAX_ALERT_TEXT_BYTES, MAX_BENTO_TEXT_BYTES,
+        MAX_DIALOG_TEXT_BYTES, MAX_DRAWER_TEXT_BYTES, MAX_INSPECTOR_TEXT_BYTES,
+        MAX_KANBAN_TEXT_BYTES, MAX_MENU_TEXT_BYTES, MAX_TOOLTIP_BYTES, MAX_TREE_LABEL_BYTES,
+        MAX_WIZARD_TEXT_BYTES, MenuItem, PropertyEntry, PropertyInspectorModel, StepperWizardModel,
+        TooltipPopoverModel, WizardStep, is_unsafe_ui_char,
+    };
+
+    let mut huge = concat!(
+        "sk-\u{200B}m31leak1234567890 ",
+        "ghp_\u{200C}1234567890abcdefghij1234 ",
+        "Bea\u{202E}rer m31tok9876543210 ",
+        "sk-\nm31nlsecret123456 ",
+        "ghp_\r1234567890crlfsecret1234 ",
+        "sk-ant-\tm31tabsecret123456 ",
+        "\x1b[31m\u{0600}\u{1BCA0}\u{1D173}\u{E0041}"
+    )
+    .to_owned();
+    huge.push_str(&"z".repeat(128 * 1024));
+
+    let leaks = [
+        "m31leak1234567890",
+        "abcdefghij1234",
+        "m31tok9876543210",
+        "m31nlsecret123456",
+        "crlfsecret1234",
+        "m31tabsecret123456",
+    ];
+    let assert_clean = |name: &str, value: &str, max_bytes: usize| {
+        assert!(
+            value.len() <= max_bytes,
+            "{name} exceeded {max_bytes}: {}",
+            value.len()
+        );
+        assert!(
+            !value.chars().any(is_unsafe_ui_char),
+            "{name} leaked unsafe char"
+        );
+        for leak in leaks {
+            assert!(!value.contains(leak), "{name} leaked {leak}: {value:?}");
+        }
+    };
+
+    let acc = AccordionGroupModel::new(
+        940,
+        &huge,
+        vec![AccordionSection::new(1, &huge, &huge, true)],
+        false,
+    );
+    assert_clean("acc.label", acc.label(), MAX_ACCORDION_TEXT_BYTES);
+    for sec in acc.sections() {
+        assert_clean("acc.title", &sec.title, MAX_ACCORDION_TEXT_BYTES);
+        assert_clean("acc.body", &sec.body, MAX_ACCORDION_TEXT_BYTES);
+    }
+
+    let menu = ContextMenuModel::new(941, &huge, vec![MenuItem::action(1, &huge)], 0, 0, true);
+    assert_clean("menu.label", menu.label(), MAX_MENU_TEXT_BYTES);
+    for item in menu.items() {
+        assert_clean("menu.item", &item.label, MAX_MENU_TEXT_BYTES);
+    }
+
+    let dlg = DialogSheetModel::new(
+        942,
+        &huge,
+        &huge,
+        vec![ActionItemModel::new(1, "OK", "")],
+        true,
+    );
+    assert_clean("dlg.title", dlg.title(), MAX_DIALOG_TEXT_BYTES);
+    assert_clean("dlg.body", dlg.body(), MAX_DIALOG_TEXT_BYTES);
+
+    let drawer =
+        DrawerSheetModel::new(943, DrawerEdge::Right, &huge, vec![huge.clone()], 160, true);
+    assert_clean("drawer.title", drawer.title(), MAX_DRAWER_TEXT_BYTES);
+    for line in drawer.lines() {
+        assert_clean("drawer.line", line, MAX_DRAWER_TEXT_BYTES);
+    }
+
+    let board = KanbanBoardModel::new(
+        944,
+        &huge,
+        vec![KanbanColumn::new(
+            1,
+            &huge,
+            vec![KanbanCard::new(1, &huge, KanbanPriority::P0)],
+        )],
+    );
+    assert_clean("kanban.label", board.label(), MAX_KANBAN_TEXT_BYTES);
+    for col in board.columns() {
+        assert_clean("kanban.col", &col.title, MAX_KANBAN_TEXT_BYTES);
+        for card in &col.cards {
+            assert_clean("kanban.card", &card.title, MAX_KANBAN_TEXT_BYTES);
+        }
+    }
+
+    let inspector =
+        PropertyInspectorModel::new(945, &huge, vec![PropertyEntry::new(1, &huge, &huge, &huge)]);
+    assert_clean("insp.label", inspector.label(), MAX_INSPECTOR_TEXT_BYTES);
+    for entry in inspector.entries() {
+        assert_clean("insp.section", &entry.section, MAX_INSPECTOR_TEXT_BYTES);
+        assert_clean("insp.key", &entry.key, MAX_INSPECTOR_TEXT_BYTES);
+        assert_clean("insp.value", &entry.value, MAX_INSPECTOR_TEXT_BYTES);
+    }
+
+    let tree = TreeViewModel::new(
+        946,
+        &huge,
+        vec![TreeNodeModel::branch(1, None, 0, &huge, true)],
+    );
+    assert_clean("tree.label", tree.label(), MAX_TREE_LABEL_BYTES);
+    for node in tree.nodes() {
+        assert_clean("tree.node", &node.label, MAX_TREE_LABEL_BYTES);
+    }
+
+    let alert = AlertBannerModel::new(947, ToastSeverity::Warn, &huge, &huge);
+    assert_clean("alert.title", alert.title(), MAX_ALERT_TEXT_BYTES);
+    assert_clean("alert.message", alert.message(), MAX_ALERT_TEXT_BYTES);
+
+    let bento = BentoGridModel::new(
+        948,
+        &huge,
+        vec![BentoCard::new(1, 4, &huge, &huge, &huge, GaugeTone::Info)],
+    );
+    assert_clean("bento.label", bento.label(), MAX_BENTO_TEXT_BYTES);
+    for card in bento.cards() {
+        assert_clean("bento.eyebrow", &card.eyebrow, MAX_BENTO_TEXT_BYTES);
+        assert_clean("bento.title", &card.title, MAX_BENTO_TEXT_BYTES);
+        assert_clean("bento.body", &card.body, MAX_BENTO_TEXT_BYTES);
+    }
+
+    let tip = TooltipPopoverModel::new(949, &huge, &huge, 10, 10, true);
+    assert_clean("tip.title", tip.title(), MAX_TOOLTIP_BYTES);
+    assert_clean("tip.body", tip.body(), MAX_TOOLTIP_BYTES);
+
+    let wiz = StepperWizardModel::new(950, &huge, vec![WizardStep::new(1, &huge, &huge)]);
+    assert_clean("wiz.label", wiz.label(), MAX_WIZARD_TEXT_BYTES);
+    for step in wiz.steps() {
+        assert_clean("wiz.step.label", &step.label, MAX_WIZARD_TEXT_BYTES);
+        assert_clean("wiz.step.detail", &step.detail, MAX_WIZARD_TEXT_BYTES);
+    }
+}
