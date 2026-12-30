@@ -1217,6 +1217,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Admits 12 peer-reviewed T1 validate DOIs reaching 464 verified research papers, 252 peer-reviewed entries, and 584 claims across 12 domains (4d2903349) and raises strict per-domain floors to >=35 papers, >=20 peer-reviewed, >=21 recent, and >=7 validate (a419a5fa5).",
         local_cmd: "cargo xtask research check",
     },
+    Act1ProofAnchor {
+        title: "Wave 24 Cyber Blitz (120-Game Quartet), PBR v17 TRON Optics, & 488 Papers",
+        commit_ref: "99520029d",
+        anchor_rel: "tools/srx-site/Cargo.toml",
+        boundary: "Ships Wave 24 Cyber Blitz and Kata 30 completing 120-game and 120-kata quartet parity (99520029d), upgrades flagship rendering to PBR v17 Wave 3 TRON cinema optics (91044654f, b4b4f2b3f), aligns public arcade UI headings to Tantrh (3d259bf88), expands clean-room dossiers to 1,157, and admits 12 peer-reviewed T1 threat DOIs reaching 488 verified research papers, 276 peer-reviewed entries, and 608 claims (b93b17ef4, 48ea7ce13).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "Live SSE Tool Streaming, Sandbox JailPlan, Auto-Start srxd, & srx-proxy OAuth",
+        commit_ref: "86aabcfac",
+        anchor_rel: "crates/srx-agent/src/lib.rs",
+        boundary: "Streams SSE deltas incrementally with native OpenAI and Anthropic tool_calls (86aabcfac), confines OsCommandRunner with srx-sandbox-sys JailPlan and scrubbed env (a960a42fd), auto-starts srxd in srx -p and TUI (b14b9ae89), routes HTTPS LLM providers through scoped srx-proxy with OAuth token refresh (5575ff411, 75de43129), and ships RFC-A Wave A1-3b and live pure-canvas chrome (a487c9980, 9aad329a4).",
+        local_cmd: "cargo test -p srx-agent --lib",
+    },
+    Act1ProofAnchor {
+        title: "OTLP CLI & 9-Pillar Check, Loopback MCP Router, Tighten-Only Policy, & Handshake MAC",
+        commit_ref: "95589add8",
+        anchor_rel: "crates/srx-telemetry/src/lib.rs",
+        boundary: "Adds srx-telemetry OTLP CLI, 9-pillar check, and live DAP stdio-ipc conformance (95589add8), adds loopback MCP listener behind McpRouter (a9699135c), implements tighten-only PolicyEngine::reload_bundle (b94828ca0), verifies handshake capability digest and reconnect MAC with OS CSPRNG nonce (666b49cbc), matches fingerprints on revoke/approve/verify-repo (88c3f4189), hardens Orca bounds (30ba07bcd), and wires SRX-ASSURE-04 callers (2fac516a4).",
+        local_cmd: "cargo test -p srx-telemetry --lib",
+    },
+    Act1ProofAnchor {
+        title: "WIT sharbh:core Host Bindings, Wave 5X Editor, OpenCode Wave 24, & M3b Batch 9",
+        commit_ref: "9f728e779",
+        anchor_rel: "crates/srx-wit/src/lib.rs",
+        boundary: "Generates sharbh:core host bindings from WIT (9f728e779), drops serde in srx-icons enforcing 20 KiB static token budget (c322c880a), ships Wave 5X editor case/sort/unwrap/selection dispatch (4a1aa0781, 8497020db), OpenCode Wave 24 inline session move (c1d7e72ca), targeted remote and WASI 0.3 extension controls (4c9b19dc6, 2a6a137ef), safe atomic outliner delete (f41f15593), M3b Batch 9 cross-surface Prangri widget parity (7c2aa8a34, a7f5367e4, 8e90f0994), and release gate checks (8bc50d7f2, 9f252d238).",
+        local_cmd: "cargo test -p srx-wit --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1263,7 +1291,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 172);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 176);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1479,6 +1507,16 @@ mod tests {
             "464",
             "252",
             "worker_done",
+            "Cyber Blitz",
+            "PBR v17",
+            "488",
+            "JailPlan",
+            "srx-proxy",
+            "9-pillar",
+            "reload_bundle",
+            "sharbh:core",
+            "Wave 5X",
+            "OpenCode Wave 24",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

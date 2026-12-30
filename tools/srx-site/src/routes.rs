@@ -2017,6 +2017,8 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "vyuha" => Some("Guide &middot; Sharbh Vyuha"),
         "convergence" => Some("Guide &middot; Convergence Architecture"),
         "optics" => Some("Guide &middot; Flagship Cinema Optics"),
+        "attention" => Some("Guide &middot; Attention &amp; Speculation"),
+        "storage" => Some("Guide &middot; Disk-Bounded Workflow"),
         "minimal" => Some("Guide &middot; Minimalistic Interface"),
         "reality" => Some("Guide &middot; Reality-to-Proof ADE"),
         "toolkit" => Some("Guide &middot; Toolkit &amp; Golden Vectors"),
