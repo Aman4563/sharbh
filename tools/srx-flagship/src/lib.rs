@@ -1594,4 +1594,45 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===34"));
     }
+
+    #[test]
+    fn cyber_vial_initializes_rotates_mutates_and_renders() {
+        use crate::core::protocol::{GAME_ID_VIAL, IN_BOARD, IN_SWAP};
+        use crate::core::vial::VialGame;
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_VIAL, 20_816, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("vial init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = VialGame::new(SharbhWorld, 20_816, 0, 0);
+        let mut aud = Vec::new();
+        let start_viruses = g.virus_count();
+        assert!(start_viruses >= 6);
+        assert_eq!(g.pill_orient(), 0);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert_eq!(g.pill_orient(), 1);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.mutator_active());
+        assert!(g.virus_count() < start_viruses);
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===35"));
+    }
 }

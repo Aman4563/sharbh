@@ -6,7 +6,7 @@ use crate::core::sim::{
     HockeyMutator, HopMutator, InvadeMutator, JoustMutator, LanderMutator, Match3Mutator,
     MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator, RollMutator,
     RunnerMutator, SliceMutator, SlideMutator, StackMutator, StarMutator, TankMutator,
-    TowerMutator, ViperMutator, VortexMutator, WorldPack,
+    TowerMutator, VialMutator, ViperMutator, VortexMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -150,6 +150,10 @@ impl WorldPack for SharbhWorld {
         "CYBER SLIDE"
     }
 
+    fn vial_title(self) -> &'static str {
+        "CYBER VIAL"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -284,6 +288,10 @@ impl WorldPack for SharbhWorld {
 
     fn slide_mutator(self) -> SlideMutator {
         SlideMutator::CedarQuake
+    }
+
+    fn vial_mutator(self) -> VialMutator {
+        VialMutator::CedarSanitize
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -491,6 +499,10 @@ impl WorldPack for SharbhWorld {
 
     fn slide_caption_start(self) -> &'static str {
         "WASD/Arrows move, Space kicks or shatters ice blocks, B triggers Cedar Quake."
+    }
+
+    fn vial_caption_start(self) -> &'static str {
+        "A/D move capsule, Space rotates, S soft-drops, W hard-drops, B triggers Cedar Sanitize."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
