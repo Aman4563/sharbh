@@ -70,3 +70,5 @@ kata: 34-ice-slide-stop|developer|beginner|rustc_test|main.rs|slides_block_until
 hint: 34-ice-slide-stop|Require abs(dx) + abs(dy) == 1 and cols * rows == blocked.len(), stepping with checked signed addition until out of bounds or blocked.
 kata: 35-vial-run-clear|developer|beginner|rustc_test|main.rs|finds_horizontal_and_vertical_four_runs|Find Four-Cell Vial Runs|Return sorted indices of non-zero cells belonging to horizontal or vertical runs of length four or more.
 hint: 35-vial-run-clear|Validate cols > 0 and cols * rows == cells.len(), mark matching horizontal and vertical runs of length >= 4 in a boolean mask, then collect set indices.
+kata: 36-canyon-bank-clamp|developer|beginner|rustc_test|main.rs|clamps_jet_x_and_flags_bank_collision|Clamp Jet Inside Canyon Banks|Clamp jet X to [left + margin, right - margin] and return whether either bank was clipped.
+hint: 36-canyon-bank-clamp|Reject negative margins, compute min_x and max_x with checked arithmetic, return None if min_x >= max_x, and test x <= min_x or x >= max_x.

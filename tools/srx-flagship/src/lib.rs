@@ -1635,4 +1635,43 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===35"));
     }
+
+    #[test]
+    fn cyber_raid_initializes_fires_mutates_and_renders() {
+        use crate::core::protocol::{GAME_ID_RAID, IN_BOARD, IN_SWAP};
+        use crate::core::raid::RaidGame;
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_RAID, 20_816, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("raid init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = RaidGame::new(SharbhWorld, 20_816, 0, 0);
+        let mut aud = Vec::new();
+        assert!(g.target_count() >= 5);
+        assert_eq!(g.fuel_pct(), 100);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.bolt_count() >= 1);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.mutator_active());
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===36"));
+    }
 }
