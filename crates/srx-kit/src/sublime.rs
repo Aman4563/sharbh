@@ -271,6 +271,22 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "cycle_brackets" => Some("editor.cycle_brackets"),
         "trim_selections" => Some("editor.trim_selections"),
         "cut_bookmarked_lines" => Some("editor.cut_bookmarked_lines"),
+        "unquote_lines" => Some("editor.unquote_lines"),
+        "split_lines_on_whitespace" => Some("editor.split_lines_on_whitespace"),
+        "toggle_bullet_list" => Some("editor.toggle_bullet_list"),
+        "toggle_todo_checkbox" => Some("editor.toggle_todo_checkbox"),
+        "shell_quote" => Some("editor.shell_quote"),
+        "strip_html_tags" => Some("editor.strip_html_tags"),
+        "normalize_whitespace" => Some("editor.normalize_whitespace"),
+        "query_string_to_json" => Some("editor.query_string_to_json"),
+        "json_to_query_string" => Some("editor.json_to_query_string"),
+        "drop_empty_selections" => Some("editor.drop_empty_selections"),
+        "rotate_selections_forward" => Some("editor.rotate_selections_forward"),
+        "rotate_selections_backward" => Some("editor.rotate_selections_backward"),
+        "wrap_with_parens" => Some("editor.wrap_with_parens"),
+        "wrap_with_brackets" => Some("editor.wrap_with_brackets"),
+        "wrap_with_braces" => Some("editor.wrap_with_braces"),
+        "wrap_with_backticks" => Some("editor.wrap_with_backticks"),
         _ => None,
     }
 }
@@ -515,6 +531,22 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.cycle_brackets"
             | "editor.trim_selections"
             | "editor.cut_bookmarked_lines"
+            | "editor.unquote_lines"
+            | "editor.split_lines_on_whitespace"
+            | "editor.toggle_bullet_list"
+            | "editor.toggle_todo_checkbox"
+            | "editor.shell_quote"
+            | "editor.strip_html_tags"
+            | "editor.normalize_whitespace"
+            | "editor.query_string_to_json"
+            | "editor.json_to_query_string"
+            | "editor.drop_empty_selections"
+            | "editor.rotate_selections_forward"
+            | "editor.rotate_selections_backward"
+            | "editor.wrap_with_parens"
+            | "editor.wrap_with_brackets"
+            | "editor.wrap_with_braces"
+            | "editor.wrap_with_backticks"
     )
 }
 
@@ -3099,6 +3131,51 @@ command = "editor.add_next_match"
             import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.slugify");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
+    }
+
+    #[test]
+    fn wave6a_unquote_split_markdown_codecs_drop_rotate_and_wrap_mappings() {
+        let cases = [
+            ("unquote_lines", "editor.unquote_lines"),
+            (
+                "split_lines_on_whitespace",
+                "editor.split_lines_on_whitespace",
+            ),
+            ("toggle_bullet_list", "editor.toggle_bullet_list"),
+            ("toggle_todo_checkbox", "editor.toggle_todo_checkbox"),
+            ("shell_quote", "editor.shell_quote"),
+            ("strip_html_tags", "editor.strip_html_tags"),
+            ("normalize_whitespace", "editor.normalize_whitespace"),
+            ("query_string_to_json", "editor.query_string_to_json"),
+            ("json_to_query_string", "editor.json_to_query_string"),
+            ("drop_empty_selections", "editor.drop_empty_selections"),
+            (
+                "rotate_selections_forward",
+                "editor.rotate_selections_forward",
+            ),
+            (
+                "rotate_selections_backward",
+                "editor.rotate_selections_backward",
+            ),
+            ("wrap_with_parens", "editor.wrap_with_parens"),
+            ("wrap_with_brackets", "editor.wrap_with_brackets"),
+            ("wrap_with_braces", "editor.wrap_with_braces"),
+            ("wrap_with_backticks", "editor.wrap_with_backticks"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "shell_quote" },
+            { "keys": ["escape"], "command": "wrap_with_parens" },
+            { "keys": ["super+alt+w"], "command": "wrap_with_parens" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.wrap_with_parens");
         assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }
