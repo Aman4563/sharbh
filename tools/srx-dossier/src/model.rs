@@ -362,11 +362,7 @@ impl ResearchFacts {
             parts.push(format!("release `{}`", sanitize_snapshot_token(rel, 64)));
         } else if let Some(sha) = &self.latest_commit {
             let clean_sha = sanitize_snapshot_token(sha, 64);
-            let short = if clean_sha.len() > 10 {
-                &clean_sha[..10]
-            } else {
-                &clean_sha
-            };
+            let short: String = clean_sha.chars().take(10).collect();
             parts.push(format!("commit `{short}`"));
         }
         if let Some(stars) = self.stars {
@@ -760,5 +756,33 @@ mod tests {
             parsed.is_empty(),
             "expected symlinked .gitmodules to be rejected"
         );
+    }
+
+    #[test]
+    fn render_block_truncates_multibyte_commit_without_panic() {
+        let make = |commit: &str| ResearchFacts {
+            slug: "demo".to_owned(),
+            upstream_url: String::new(),
+            upstream_repo: None,
+            spdx_license: None,
+            latest_release: None,
+            default_branch: None,
+            latest_commit: Some(commit.to_owned()),
+            stars: None,
+            open_issues: None,
+            archived: false,
+            pushed_at: None,
+            description: None,
+            homepage: None,
+            last_verified: String::new(),
+            method: String::new(),
+            etag: None,
+            release_etag: None,
+        };
+        let facts = make("012345678\u{1f600}xyz");
+        assert!(facts.render_block().contains("commit `012345678\u{1f600}`"));
+
+        let ascii = make("0123456789abcdef0123456789abcdef");
+        assert!(ascii.render_block().contains("commit `0123456789`"));
     }
 }
