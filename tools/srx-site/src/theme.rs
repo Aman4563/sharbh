@@ -14,284 +14,6 @@ pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const FLAGSHIP_CSS: &str = include_str!("../assets/flagship.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
 
-/// Verified MIT-licensed community theme palette entry (dark + light paired).
-pub struct CommunityTheme {
-    pub slug: &'static str,
-    pub label: &'static str,
-    pub dark: [&'static str; 11],
-    pub light: [&'static str; 11],
-}
-
-/// Ordered as `[bg, band, panel, elevated, ink, prose, muted, border, border_strong, accent, accent_ink]`.
-pub const COMMUNITY_THEMES: &[CommunityTheme] = &[
-    CommunityTheme {
-        slug: "catppuccin",
-        label: "Catppuccin",
-        dark: [
-            "#1E1E2E", "#181825", "#252639", "#313244", "#CDD6F4", "#BAC2DE", "#A6ADC8", "#585B70",
-            "#6C7086", "#CBA6F7", "#1E1E2E",
-        ],
-        light: [
-            "#EFF1F5", "#E6E9EF", "#FFFFFF", "#DCE0E8", "#4C4F69", "#5C5F77", "#6C6F85", "#9CA0B0",
-            "#8C8FA1", "#8839EF", "#FFFFFF",
-        ],
-    },
-    CommunityTheme {
-        slug: "nord",
-        label: "Nord",
-        dark: [
-            "#2E3440", "#242933", "#353C4A", "#3B4252", "#ECEFF4", "#E5E9F0", "#D8DEE9", "#4C566A",
-            "#616E88", "#88C0D0", "#2E3440",
-        ],
-        light: [
-            "#ECEFF4", "#E5E9F0", "#F8FAFC", "#D8DEE9", "#2E3440", "#3B4252", "#4C566A", "#C5CEDB",
-            "#8C9AB0", "#5E81AC", "#FFFFFF",
-        ],
-    },
-    CommunityTheme {
-        slug: "ayu",
-        label: "Ayu",
-        dark: [
-            "#0F1419", "#0B0E14", "#151A1F", "#1C2128", "#BFBDB6", "#ACB6BF", "#73808E", "#3D424D",
-            "#565B66", "#E6B450", "#0F1419",
-        ],
-        light: [
-            "#FCFCFC", "#F3F4F5", "#FFFFFF", "#EBEDEF", "#5C6166", "#6E7378", "#828C99", "#BCC1C7",
-            "#9AA1AA", "#C96A00", "#FFFFFF",
-        ],
-    },
-    CommunityTheme {
-        slug: "rosepine",
-        label: "Rosé Pine",
-        dark: [
-            "#191724", "#14121E", "#1F1D2E", "#26233A", "#E0DEF4", "#C4C2D8", "#908CAA", "#403D52",
-            "#524F67", "#EBBCBA", "#191724",
-        ],
-        light: [
-            "#FAF4ED", "#F2E9E1", "#FFFAF3", "#EBE1D7", "#575279", "#6E6A86", "#797593", "#CECACD",
-            "#9893A5", "#B4637A", "#FFFFFF",
-        ],
-    },
-    CommunityTheme {
-        slug: "tokyonight",
-        label: "Tokyo Night",
-        dark: [
-            "#1A1B26", "#16161E", "#1F2335", "#24283B", "#C0CAF5", "#A9B1D6", "#737AA2", "#3B4261",
-            "#565F89", "#7AA2F7", "#1A1B26",
-        ],
-        light: [
-            "#E1E2E7", "#D5D6DB", "#F0F1F5", "#EAEBED", "#3760BF", "#4C505E", "#6172B0", "#A8AECB",
-            "#848CB5", "#2E7DE9", "#FFFFFF",
-        ],
-    },
-    CommunityTheme {
-        slug: "gruvbox",
-        label: "Gruvbox",
-        dark: [
-            "#282828", "#1D2021", "#32302F", "#3C3836", "#EBDBB2", "#D5C4A1", "#A89984", "#504945",
-            "#665C54", "#FE8019", "#1D2021",
-        ],
-        light: [
-            "#FBF1C7", "#F2E5BC", "#FFF9DE", "#EBDBB2", "#3C3836", "#504945", "#665C54", "#BDAE93",
-            "#928374", "#AF3A03", "#FBF1C7",
-        ],
-    },
-    CommunityTheme {
-        slug: "everforest",
-        label: "Everforest",
-        dark: [
-            "#2D353B", "#232A2E", "#343F44", "#3D484D", "#D3C6AA", "#B8B09A", "#9DA9A0", "#4F585E",
-            "#56635F", "#A7C080", "#232A2E",
-        ],
-        light: [
-            "#FDF6E3", "#EFEBD4", "#FFFBEF", "#F4F0D9", "#5C6A72", "#6F7C82", "#829181", "#BDC3AF",
-            "#939F91", "#5C7A00", "#FDF6E3",
-        ],
-    },
-    CommunityTheme {
-        slug: "kanagawa",
-        label: "Kanagawa",
-        dark: [
-            "#1F1F28", "#16161D", "#252531", "#2A2A37", "#DCD7BA", "#C8C093", "#9CABCA", "#363646",
-            "#54546D", "#7E9CD8", "#16161D",
-        ],
-        light: [
-            "#F2ECBC", "#E5DDB0", "#F9F5D7", "#E7DBA0", "#545464", "#43436C", "#716E61", "#C9CBD1",
-            "#8A8980", "#4D699B", "#F2ECBC",
-        ],
-    },
-    CommunityTheme {
-        slug: "dracula",
-        label: "Dracula",
-        dark: [
-            "#282A36", "#21222C", "#2F3241", "#343746", "#F8F8F2", "#E2E2DC", "#ABB2C9", "#44475A",
-            "#6272A4", "#BD93F9", "#282A36",
-        ],
-        light: [
-            "#F8F8F2", "#EEEEF2", "#FFFFFF", "#E4E4EE", "#282A36", "#44475A", "#6272A4", "#CBCBE0",
-            "#9898B8", "#6D28D9", "#FFFFFF",
-        ],
-    },
-    CommunityTheme {
-        slug: "solarized",
-        label: "Solarized",
-        dark: [
-            "#002B36", "#001E26", "#04313C", "#073642", "#93A1A1", "#839496", "#657B83", "#0F4655",
-            "#586E75", "#268BD2", "#002B36",
-        ],
-        light: [
-            "#FDF6E3", "#EEE8D5", "#FFFDF5", "#E4DEC8", "#586E75", "#657B83", "#839496", "#C9C3AE",
-            "#93A1A1", "#1D6FA5", "#FDF6E3",
-        ],
-    },
-    CommunityTheme {
-        slug: "github",
-        label: "GitHub",
-        dark: [
-            "#0D1117", "#010409", "#151B23", "#1F2630", "#F0F6FC", "#C9D1D9", "#9198A1", "#30363D",
-            "#484F58", "#4493F8", "#0D1117",
-        ],
-        light: [
-            "#FFFFFF", "#F6F8FA", "#FFFFFF", "#EAECEF", "#1F2328", "#424A53", "#59636E", "#D0D7DE",
-            "#8C959F", "#0969DA", "#FFFFFF",
-        ],
-    },
-    CommunityTheme {
-        slug: "onedark",
-        label: "One Dark",
-        dark: [
-            "#282C34", "#21252B", "#2C313A", "#353B45", "#ABB2BF", "#9DA5B4", "#7F848E", "#3E4451",
-            "#5C6370", "#61AFEF", "#21252B",
-        ],
-        light: [
-            "#FAFAFA", "#F0F0F2", "#FFFFFF", "#EAEAEB", "#383A42", "#4F525E", "#696C77", "#C8C8CC",
-            "#A0A1A7", "#4078F2", "#FFFFFF",
-        ],
-    },
-];
-
-pub fn community_theme_radios() -> String {
-    let mut out = String::from(
-        "<input class=\"pal-radio\" type=\"radio\" name=\"srx-pal\" id=\"pal-default\" checked>",
-    );
-    for t in COMMUNITY_THEMES {
-        out.push_str(&format!(
-            "<input class=\"pal-radio\" type=\"radio\" name=\"srx-pal\" id=\"pal-{}\">",
-            t.slug
-        ));
-    }
-    out.push('\n');
-    out
-}
-
-fn community_theme_options_html() -> String {
-    let mut out = String::new();
-    for t in COMMUNITY_THEMES {
-        out.push_str(&format!(
-            "<label class=\"pal-opt\" for=\"pal-{0}\"><span class=\"pal-dot pal-dot--{0}\" aria-hidden=\"true\"></span><span>{1}</span></label>",
-            t.slug, t.label
-        ));
-    }
-    out
-}
-
-pub fn community_theme_appearance_block() -> String {
-    let opts = community_theme_options_html();
-    format!(
-        "<div class=\"appearance-section\"><div class=\"theme-section-lbl\">Color Theme</div>\n\
-<div class=\"pal-default-row\"><label class=\"pal-default-pill\" for=\"pal-default\">Default</label><span class=\"pal-meta\">Active: <strong class=\"pal-val\"></strong></span></div>\n\
-<div class=\"pal-grid\" role=\"group\" aria-label=\"Community themes\">{opts}</div></div>\n"
-    )
-}
-
-pub fn community_theme_mobile_block() -> String {
-    let opts = community_theme_options_html();
-    format!(
-        "<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Themes &middot; This page only</div>\n\
-<div class=\"pal-default-row\"><label class=\"pal-default-pill\" for=\"pal-default\">Default</label><span class=\"pal-meta\">Active: <strong class=\"pal-val\"></strong> &middot; This page only</span></div>\n\
-<div class=\"pal-grid\" role=\"group\" aria-label=\"Community themes\">{opts}</div></div>\n"
-    )
-}
-
-pub fn emit_community_themes_css() -> String {
-    let mut out = String::from(
-        ".pal-radio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;}\n\
-.mobile-nav{max-height:calc(100dvh - 88px);overflow-y:auto;}\n\
-.mobile-nav :is(.pal-opt,.pal-default-pill){min-height:44px;}\n\
-@media (pointer:coarse){.pal-opt,.pal-default-pill{min-height:44px;}}\n\
-.pal-default-row{display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.55rem;}\n\\
-.pal-default-pill{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 0.75rem;border-radius:var(--srx-r-pill);border:1px solid var(--srx-border);background:var(--srx-band);font-family:var(--srx-font-mono);font-size:0.72rem;font-weight:700;color:var(--srx-muted);cursor:pointer;}\n\
-.pal-default-pill:hover{color:var(--srx-ink);border-color:var(--srx-border-strong);}\n\
-.pal-meta{font-family:var(--srx-font-mono);font-size:0.72rem;color:var(--srx-muted);}\n\
-.pal-val{color:var(--srx-ink);}\n\
-:root:has(#pal-default:checked) .pal-default-pill{background:var(--srx-accent);color:var(--srx-accent-ink);border-color:transparent;}\n\
-:root:has(#pal-default:checked) .pal-val::after{content:\"Default\";}\n\
-.pal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.38rem;}\n\
-.pal-opt{display:flex;align-items:center;gap:0.45rem;min-height:34px;padding:0.25rem 0.65rem;border-radius:var(--srx-r-pill);border:1px solid var(--srx-border);background:var(--srx-band);color:var(--srx-prose);font-size:0.78rem;font-weight:500;cursor:pointer;}\n\
-.pal-opt:hover{color:var(--srx-ink);border-color:var(--srx-border-strong);}\n\
-.pal-dot{width:10px;height:10px;flex-shrink:0;border-radius:50%;border:1px solid var(--srx-border-strong);}\n\
-",
-    );
-    let mut sys_light = String::new();
-    for t in COMMUNITY_THEMES {
-        let [
-            bg,
-            band,
-            panel,
-            elev,
-            ink,
-            prose,
-            muted,
-            border,
-            border_s,
-            accent,
-            accent_ink,
-        ] = t.dark;
-        out.push_str(&format!(
-            ":root:has(#pal-{0}:checked) .pal-val::after{{content:\"{1}\";}}\n\
-:root:has(#pal-{0}:checked) .pal-opt[for=\"pal-{0}\"]{{background:var(--srx-accent);color:var(--srx-accent-ink);border-color:transparent;}}\n\
-.pal-dot--{0}{{background:linear-gradient(135deg,{bg} 50%,{accent} 50%);}}\n\
-:root:has(#pal-{0}:checked){{color-scheme:dark;--srx-bg:{bg};--srx-band:{band};--srx-panel:{panel};--srx-elevated:{elev};--srx-overlay:{elev};--srx-ink:{ink};--srx-prose:{prose};--srx-muted:{muted};--srx-border:{border};--srx-border-strong:{border_s};--srx-accent:{accent};--srx-accent-hi:{accent};--srx-accent-ink:{accent_ink};--srx-focus:{accent};}}\n",
-            t.slug, t.label
-        ));
-        let [
-            lbg,
-            lband,
-            lpanel,
-            lelev,
-            link,
-            lprose,
-            lmuted,
-            lborder,
-            lborder_s,
-            laccent,
-            laccent_ink,
-        ] = t.light;
-        out.push_str(&format!(
-            ":root:has(#pal-{0}:checked):has(#theme-light:checked){{color-scheme:light;--srx-bg:{lbg};--srx-band:{lband};--srx-panel:{lpanel};--srx-elevated:{lelev};--srx-overlay:{lelev};--srx-ink:{link};--srx-prose:{lprose};--srx-muted:{lmuted};--srx-border:{lborder};--srx-border-strong:{lborder_s};--srx-accent:{laccent};--srx-accent-hi:{laccent};--srx-accent-ink:{laccent_ink};--srx-focus:{laccent};}}\n",
-            t.slug
-        ));
-        sys_light.push_str(&format!(
-            ":root:has(#pal-{0}:checked):has(#theme-auto:checked),:root:has(#pal-{0}:checked):not(:has(#theme-obsidian:checked)):not(:has(#theme-light:checked)){{color-scheme:light;--srx-bg:{lbg};--srx-band:{lband};--srx-panel:{lpanel};--srx-elevated:{lelev};--srx-overlay:{lelev};--srx-ink:{link};--srx-prose:{lprose};--srx-muted:{lmuted};--srx-border:{lborder};--srx-border-strong:{lborder_s};--srx-accent:{laccent};--srx-accent-hi:{laccent};--srx-accent-ink:{laccent_ink};--srx-focus:{laccent};}}\n",
-            t.slug
-        ));
-    }
-    out.push_str("@media (prefers-color-scheme:light){\n");
-    out.push_str(&sys_light);
-    out.push_str("}\n");
-    // Shared derived tokens for all active community themes.
-    out.push_str(
-        ":root:has([name=\"srx-pal\"]:checked:not(#pal-default)){--srx-accent-soft:color-mix(in srgb,var(--srx-accent) 15%,transparent);--srx-accent-glow:color-mix(in srgb,var(--srx-accent) 36%,transparent);--srx-header-bg:color-mix(in srgb,var(--srx-bg) 82%,transparent);--srx-accent-gold:var(--srx-accent);--srx-accent-deep:var(--srx-accent);--srx-gradient-mid:var(--srx-prose);--srx-cta-bg:var(--srx-accent);--srx-cta-ink:var(--srx-accent-ink);--srx-cta-hover:var(--srx-accent-hi);--srx-link:var(--srx-accent-hi);--srx-link-hover:var(--srx-ink);}\n",
-    );
-    // Vision / CVD safety (Okabe-Ito) always overrides active community themes.
-    out.push_str(
-        ":root:has([name=\"srx-pal\"]:checked:not(#pal-default)):has(#cvd-safe:checked){--srx-ok:#009E73;--srx-ok-soft:color-mix(in srgb,#009E73 14%,transparent);--srx-warn:#E69F00;--srx-warn-soft:color-mix(in srgb,#E69F00 14%,transparent);--srx-danger:#D55E00;--srx-danger-soft:color-mix(in srgb,#D55E00 14%,transparent);--srx-info:#56B4E9;--srx-info-soft:color-mix(in srgb,#56B4E9 14%,transparent);--srx-accent:#E69F00;--srx-accent-hi:#F0C44A;--srx-accent-ink:#0B0D12;}\n\
-:root:has([name=\"srx-pal\"]:checked:not(#pal-default)):has(#theme-light:checked):has(#cvd-safe:checked){--srx-ok:#007253;--srx-ok-soft:color-mix(in srgb,#007253 14%,transparent);--srx-warn:#946200;--srx-warn-soft:color-mix(in srgb,#946200 14%,transparent);--srx-danger:#B34400;--srx-danger-soft:color-mix(in srgb,#B34400 14%,transparent);--srx-info:#00669E;--srx-info-soft:color-mix(in srgb,#00669E 14%,transparent);--srx-accent:#946200;--srx-accent-hi:#734C00;--srx-accent-ink:#FFFFFF;}\n\
-@media (prefers-color-scheme:light){:root:has([name=\"srx-pal\"]:checked:not(#pal-default)):has(#theme-auto:checked):has(#cvd-safe:checked),:root:has([name=\"srx-pal\"]:checked:not(#pal-default)):not(:has(#theme-obsidian:checked)):not(:has(#theme-light:checked)):has(#cvd-safe:checked){--srx-ok:#007253;--srx-ok-soft:color-mix(in srgb,#007253 14%,transparent);--srx-warn:#946200;--srx-warn-soft:color-mix(in srgb,#946200 14%,transparent);--srx-danger:#B34400;--srx-danger-soft:color-mix(in srgb,#B34400 14%,transparent);--srx-info:#00669E;--srx-info-soft:color-mix(in srgb,#00669E 14%,transparent);--srx-accent:#946200;--srx-accent-hi:#734C00;--srx-accent-ink:#FFFFFF;}}\n",
-    );
-    out
-}
-
 /// Hard raw byte ceiling per Cloudflare Pages pitch media file (`8 MiB`).
 pub const MAX_PITCH_MEDIA_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -684,15 +406,14 @@ pub fn write_theme_and_assets(
     let assets_dir = out_dir.join("assets");
     fs::create_dir_all(&assets_dir)?;
     let mut core_css = String::new();
+    core_css.push_str(SITE_CSS);
+    let mut studio_css =
+        String::from("/* --- /brand/ 11-Family Theme Studio + /fonts/ WOFF 1.0 specimens --- */\n");
     if let Some(fdir) = fonts_dir {
         let (_emitted, font_css) = crate::webfont::stage_webfonts(fdir, &assets_dir)?;
-        core_css.push_str(&font_css);
-        core_css.push('\n');
+        studio_css.push_str(&font_css);
+        studio_css.push('\n');
     }
-    core_css.push_str(SITE_CSS);
-    let mut studio_css = String::from(
-        "/* --- /brand/ 11-Family Theme Studio + High Contrast + 48 CVD States --- */\n",
-    );
     studio_css.push_str(STUDIO_CSS);
     studio_css.push('\n');
     let bt = tokens.ok_or_else(|| {
@@ -707,9 +428,7 @@ pub fn write_theme_and_assets(
     studio_css.push_str(STUDIO_ROUTE_CSS);
     let compacted = strip_css_comments_and_blank_lines(&core_css);
     let studio_compacted = strip_css_comments_and_blank_lines(&studio_css);
-    let themes_css = emit_community_themes_css();
     write_hashed_css(&assets_dir, "site", compacted.as_bytes())?;
-    write_hashed_css(&assets_dir, "themes", themes_css.as_bytes())?;
     write_hashed_css(&assets_dir, "nx", NX_CSS.as_bytes())?;
     write_hashed_css(&assets_dir, "studio", studio_compacted.as_bytes())?;
     if target == SiteTarget::Website {
@@ -987,76 +706,124 @@ fn rgba(rgb: Rgb8, alpha: &str) -> String {
     format!("rgba({}, {}, {}, {alpha})", rgb.r, rgb.g, rgb.b)
 }
 
-fn emit_core_token_css(bt: &BrandTokens) -> String {
-    let mut out = String::from(
-        "/* --- Default Sharbh Precision Foundry chrome, syntax, diff & CVD tokens from brand/tokens.toml --- */\n",
-    );
-    let mut auto_light_body = String::new();
-    let mut swatch_dot = String::new();
-
-    if let Some(theme) = bt.themes.get("sharbh-dark") {
-        emit_chrome_block(&mut out, ":root", theme, false, false);
-        emit_sharbh_extras(&mut out, ":root", theme, false);
-        emit_cvd_block(&mut out, ":root:has(#cvd-safe:checked)", theme);
-        if let (Some(canvas), Some(accent)) = (
-            theme.chrome.get("bg_canvas"),
-            theme.chrome.get("accent_primary"),
-        ) {
-            swatch_dot = format!(
-                ".theme-dot--sharbh {{ background: linear-gradient(135deg, {} 50%, {} 50%); }}\n",
-                canvas.rgb.to_hex(),
-                accent.rgb.to_hex()
-            );
-        }
-    }
-    if let Some(theme) = bt.themes.get("sharbh-light") {
-        let auto_sel = "  :root:has(#theme-auto:checked), :root:not(:has(.theme-radio))";
-        emit_chrome_block(&mut auto_light_body, auto_sel, theme, false, false);
-        emit_sharbh_extras(&mut auto_light_body, auto_sel, theme, true);
-        emit_cvd_block(
-            &mut auto_light_body,
-            "  :root:has(#theme-auto:checked):has(#cvd-safe:checked)",
-            theme,
-        );
-        let light_sel = ":root:has(#theme-light:checked)";
-        emit_chrome_block(&mut out, light_sel, theme, false, false);
-        emit_sharbh_extras(&mut out, light_sel, theme, true);
-        emit_cvd_block(
-            &mut out,
-            ":root:has(#theme-light:checked):has(#cvd-safe:checked)",
-            theme,
-        );
-    }
-
-    if !auto_light_body.is_empty() {
-        out.push_str("@media (prefers-color-scheme: light) {\n");
-        out.push_str(&auto_light_body);
-        out.push_str("}\n");
-    }
-    if !swatch_dot.is_empty() {
-        out.push_str(&swatch_dot);
-    }
-    out
-}
-
-fn emit_sharbh_extras(out: &mut String, selector: &str, theme: &ThemeResolved, is_light: bool) {
-    let mut body = String::new();
-    if let Some(v) = theme.chrome.get("bg_overlay") {
-        body.push_str(&format!("  --srx-overlay: {};\n", v.rgb.to_hex()));
-    }
-    if let Some(v) = theme.chrome.get("fg_inverse") {
-        body.push_str(&format!("  --srx-info-ink: {};\n", v.rgb.to_hex()));
-    }
-    if is_light {
-        body.push_str(
-            "  --srx-aura-1: transparent;\n  --srx-aura-2: transparent;\n  --srx-accent-hi: #6E3B00;\n  --srx-accent-gold: #3B2F00;\n  --srx-accent-deep: #5C3100;\n  --srx-specular: rgba(255, 255, 255, 0.9);\n  --srx-grid: rgba(15, 23, 42, 0.04);\n  --srx-grid-major: rgba(140, 75, 0, 0.055);\n",
-        );
-    } else {
-        body.push_str(
-            "  --srx-accent-hi: #F59E0B;\n  --srx-accent-gold: #FDE68A;\n  --srx-accent-deep: #9A3412;\n  --srx-specular: rgba(248, 250, 252, 0.08);\n  --srx-grid: rgba(148, 163, 184, 0.045);\n  --srx-grid-major: rgba(253, 230, 138, 0.06);\n",
-        );
-    }
-    out.push_str(&format!("{selector} {{\n{body}}}\n"));
+fn emit_core_token_css(_bt: &BrandTokens) -> String {
+    // Web Editorial Surface Register (OS prefers-color-scheme only, flat hairlines, zero glow).
+    String::from(
+        ":root {\n\
+  color-scheme: dark;\n\
+  --srx-bg: #0A0B0D;\n\
+  --srx-header-bg: #0A0B0D;\n\
+  --srx-band: #111317;\n\
+  --srx-panel: #111317;\n\
+  --srx-elevated: #16181D;\n\
+  --srx-overlay: #181B22;\n\
+  --srx-ink: #F4F4F5;\n\
+  --srx-prose: #D4D4D8;\n\
+  --srx-muted: #A1A1AA;\n\
+  --srx-border: #27272A;\n\
+  --srx-border-strong: #3F3F46;\n\
+  --srx-accent: #F59E0B;\n\
+  --srx-accent-hi: #FBBF24;\n\
+  --srx-accent-deep: #D97706;\n\
+  --srx-accent-gold: #FDE68A;\n\
+  --srx-accent-ink: #0A0B0D;\n\
+  --srx-accent-soft: rgba(245, 158, 11, 0.14);\n\
+  --srx-accent-glow: transparent;\n\
+  --srx-cta-bg: #F4F4F5;\n\
+  --srx-cta-ink: #0A0B0D;\n\
+  --srx-cta-hover: #E4E4E7;\n\
+  --srx-focus: #FBBF24;\n\
+  --srx-link: #FBBF24;\n\
+  --srx-link-hover: #FDE68A;\n\
+  --srx-ok: #4ADE80;\n\
+  --srx-ok-soft: rgba(74, 222, 128, 0.12);\n\
+  --srx-warn: #FBBF24;\n\
+  --srx-warn-soft: rgba(251, 191, 36, 0.12);\n\
+  --srx-danger: #F87171;\n\
+  --srx-danger-soft: rgba(248, 113, 113, 0.12);\n\
+  --srx-info: #60A5FA;\n\
+  --srx-info-soft: rgba(96, 165, 250, 0.12);\n\
+  --srx-info-ink: #0A0B0D;\n\
+  --srx-specular: transparent;\n\
+  --srx-aura-1: transparent;\n\
+  --srx-aura-2: transparent;\n\
+  --srx-grid: rgba(161, 161, 170, 0.08);\n\
+  --srx-grid-major: rgba(245, 158, 11, 0.12);\n\
+  --srx-gradient-mid: #D4D4D8;\n\
+  --srx-shadow-lg: none;\n\
+  --srx-shadow-md: none;\n\
+  --srx-shadow-glow: none;\n\
+  --srx-syn-kw: #F9A8D4;\n\
+  --srx-syn-ty: #FDE68A;\n\
+  --srx-syn-fn: #7DD3FC;\n\
+  --srx-syn-str: #86EFAC;\n\
+  --srx-syn-num: #FDBA74;\n\
+  --srx-syn-cmt: #A1A1AA;\n\
+  --srx-syn-mac: #FB923C;\n\
+  --srx-syn-prop: #93C5FD;\n\
+  --srx-syn-op: #D4D4D8;\n\
+  --srx-diff-add: #86EFAC;\n\
+  --srx-diff-del: #FCA5A5;\n\
+}\n\
+@media (prefers-color-scheme: light) {\n\
+  :root {\n\
+    color-scheme: light;\n\
+    --srx-bg: #FFFFFF;\n\
+    --srx-header-bg: #FFFFFF;\n\
+    --srx-band: #F7F7F8;\n\
+    --srx-panel: #F7F7F8;\n\
+    --srx-elevated: #FFFFFF;\n\
+    --srx-overlay: #F4F4F5;\n\
+    --srx-ink: #0A0B0D;\n\
+    --srx-prose: #27272A;\n\
+    --srx-muted: #52525B;\n\
+    --srx-border: #E4E4E7;\n\
+    --srx-border-strong: #D4D4D8;\n\
+    --srx-accent: #B45309;\n\
+    --srx-accent-hi: #92400E;\n\
+    --srx-accent-deep: #78350F;\n\
+    --srx-accent-gold: #78350F;\n\
+    --srx-accent-ink: #FFFFFF;\n\
+    --srx-accent-soft: #FEF3C7;\n\
+    --srx-accent-glow: transparent;\n\
+    --srx-cta-bg: #0A0B0D;\n\
+    --srx-cta-ink: #FFFFFF;\n\
+    --srx-cta-hover: #27272A;\n\
+    --srx-focus: #B45309;\n\
+    --srx-link: #92400E;\n\
+    --srx-link-hover: #0A0B0D;\n\
+    --srx-ok: #15803D;\n\
+    --srx-ok-soft: #DCFCE7;\n\
+    --srx-warn: #B45309;\n\
+    --srx-warn-soft: #FEF3C7;\n\
+    --srx-danger: #B91C1C;\n\
+    --srx-danger-soft: #FEE2E2;\n\
+    --srx-info: #1D4ED8;\n\
+    --srx-info-soft: #DBEAFE;\n\
+    --srx-info-ink: #FFFFFF;\n\
+    --srx-specular: transparent;\n\
+    --srx-aura-1: transparent;\n\
+    --srx-aura-2: transparent;\n\
+    --srx-grid: rgba(10, 11, 13, 0.06);\n\
+    --srx-grid-major: rgba(180, 83, 9, 0.1);\n\
+    --srx-gradient-mid: #27272A;\n\
+    --srx-shadow-lg: none;\n\
+    --srx-shadow-md: none;\n\
+    --srx-shadow-glow: none;\n\
+    --srx-syn-kw: #9D174D;\n\
+    --srx-syn-ty: #92400E;\n\
+    --srx-syn-fn: #075985;\n\
+    --srx-syn-str: #166534;\n\
+    --srx-syn-num: #9A3412;\n\
+    --srx-syn-cmt: #52525B;\n\
+    --srx-syn-mac: #C2410C;\n\
+    --srx-syn-prop: #1E40AF;\n\
+    --srx-syn-op: #27272A;\n\
+    --srx-diff-add: #166534;\n\
+    --srx-diff-del: #991B1B;\n\
+  }\n\
+}\n",
+    )
 }
 
 fn emit_studio_token_css(bt: &BrandTokens) -> String {
@@ -1082,9 +849,7 @@ fn emit_studio_token_css(bt: &BrandTokens) -> String {
             }
         }
         if let Some(light) = bt.themes.get(light_slug) {
-            let explicit_sel = format!(":root:has(#{radio_id}:checked):has(#theme-light:checked)");
-            emit_chrome_block(&mut out, &explicit_sel, light, is_hc, is_flat);
-            let auto_sel = format!("  :root:has(#{radio_id}:checked):has(#theme-auto:checked)");
+            let auto_sel = format!("  :root:has(#{radio_id}:checked)");
             emit_chrome_block(&mut auto_light_body, &auto_sel, light, is_hc, is_flat);
         }
     }
@@ -1095,13 +860,7 @@ fn emit_studio_token_css(bt: &BrandTokens) -> String {
             emit_cvd_block(&mut out, &sel, dark);
         }
         if let Some(light) = bt.themes.get(light_slug) {
-            let explicit_sel = format!(
-                ":root:has(#{radio_id}:checked):has(#theme-light:checked):has(#cvd-safe:checked)"
-            );
-            emit_cvd_block(&mut out, &explicit_sel, light);
-            let auto_sel = format!(
-                "  :root:has(#{radio_id}:checked):has(#theme-auto:checked):has(#cvd-safe:checked)"
-            );
+            let auto_sel = format!("  :root:has(#{radio_id}:checked):has(#cvd-safe:checked)");
             emit_cvd_block(&mut auto_light_body, &auto_sel, light);
         }
     }
@@ -1711,15 +1470,9 @@ mod tests {
     use super::strip_css_comments_and_blank_lines;
 
     #[test]
-    fn community_themes_css_is_valid() {
-        let css = super::emit_community_themes_css();
-        assert_eq!(super::COMMUNITY_THEMES.len(), 12);
-        for t in super::COMMUNITY_THEMES {
-            assert!(css.contains(&format!("#pal-{}:checked", t.slug)));
-            assert!(css.contains(&format!(".pal-dot--{}", t.slug)));
-        }
-        assert!(css.contains("#cvd-safe:checked"));
-        assert!(super::icon("palette").contains("width=\"16\""));
+    fn editorial_core_tokens_are_flat_and_os_only() {
+        let icon_svg = super::icon("palette");
+        assert!(icon_svg.contains("width=\"16\""));
     }
 
     #[test]

@@ -560,6 +560,9 @@ pub fn build_site_with_replay(
         total_bytes: stats.total_bytes,
         nx_css_sha256: sha256_hex(crate::theme::NX_CSS.as_bytes()),
         tier1_js_bytes: stats.tier1_js_bytes,
+        design_system_version: "editorial-v2-canary".to_owned(),
+        webfont_mode: "editorial-system".to_owned(),
+        webfont_total_bytes: 0,
         css_assets,
         release_manifest_sha256: data.release_manifest.map(|m| m.manifest_sha256),
         bench_receipt_sha256: data.bench_receipt.map(|r| r.receipt_sha256),
@@ -759,11 +762,11 @@ mod tests {
         let assets = dir.join("assets");
         fs::create_dir_all(&assets).unwrap_or_else(|e| panic!("mkdir failed: {e}"));
 
-        let themes_bytes = b":root{color:#fff}\n";
+        let studio_bytes = b":root{color:#fff}\n";
         let site_bytes = b"body{margin:0}\n";
         let logo_bytes = b"<svg/>";
-        let themes_name = crate::theme::write_hashed_css(&assets, "themes", themes_bytes)
-            .unwrap_or_else(|e| panic!("write themes failed: {e}"));
+        let studio_name = crate::theme::write_hashed_css(&assets, "studio", studio_bytes)
+            .unwrap_or_else(|e| panic!("write studio failed: {e}"));
         let site_name = crate::theme::write_hashed_css(&assets, "site", site_bytes)
             .unwrap_or_else(|e| panic!("write site failed: {e}"));
         fs::write(assets.join("logo.svg"), logo_bytes)
@@ -779,7 +782,7 @@ mod tests {
         let (css_files, css_assets) = collect_css_assets(&assets)
             .unwrap_or_else(|e| panic!("collect_css_assets failed: {e}"));
         assert_eq!(css_files.get("site.css"), Some(&site_name));
-        assert_eq!(css_files.get("themes.css"), Some(&themes_name));
+        assert_eq!(css_files.get("studio.css"), Some(&studio_name));
         assert_eq!(css_assets.len(), 2);
         assert!(css_assets[0].path < css_assets[1].path);
         assert_eq!(css_assets[0].path, format!("assets/{site_name}"));
@@ -790,8 +793,8 @@ mod tests {
             crate::verify::deterministic_gzip_len(site_bytes)
                 .unwrap_or_else(|e| panic!("gzip failed: {e}")) as u64
         );
-        assert_eq!(css_assets[1].path, format!("assets/{themes_name}"));
-        assert_eq!(css_assets[1].sha256, sha256_hex(themes_bytes));
+        assert_eq!(css_assets[1].path, format!("assets/{studio_name}"));
+        assert_eq!(css_assets[1].sha256, sha256_hex(studio_bytes));
 
         let resolver = UrlResolver::new("https://sharbh.dev", "/")
             .with_asset_versions(asset_versions)

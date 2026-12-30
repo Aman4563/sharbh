@@ -197,7 +197,7 @@ fn opencode_parity_website_routes_and_schemas_stay_zero_js() {
     assert!(models_html.contains("opencode-go"));
     assert!(models_html.contains("gateway"));
 
-    for hub in ["index.html", "docs/index.html", "surfaces/index.html"] {
+    for hub in ["docs/index.html", "surfaces/index.html"] {
         let html = fs::read_to_string(out.join(hub)).unwrap_or_default();
         for link in [
             "/models/",
@@ -343,7 +343,7 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
     assert!(roam_plugin_schema.contains("roam.plugin"));
     assert!(roam_plugin_schema.contains("x-ui-extension-slots"));
 
-    for rel in ["index.html", "docs/index.html", "surfaces/index.html"] {
+    for rel in ["docs/index.html", "surfaces/index.html"] {
         let html = fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         assert!(html.contains("/t3code/"), "{rel} missing /t3code/");
         assert!(
@@ -517,7 +517,6 @@ fn release_manifest_activates_downloads_page() {
         ),
         "index.html missing light theme-color meta tag"
     );
-    assert!(home_html.contains("Signed Release Active"));
     assert!(!home_html.contains("Target Budget · Pre-Code"));
     assert!(!home_html.contains("Workspace Crates (Pre-GA)"));
 
@@ -665,17 +664,12 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
     let web_home = fs::read_to_string(web_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read web home failed: {e}"));
     assert!(!web_home.contains("Sharbh — Sharbh"));
-    assert!(web_home.contains("id=\"theme-auto\" checked"));
-    assert!(!web_home.contains("id=\"theme-obsidian\" checked"));
-    assert!(web_home.contains("class=\"mode-switch\""));
-    assert!(web_home.contains("for=\"theme-light\""));
-    assert!(web_home.contains("for=\"theme-auto\""));
-    assert!(web_home.contains("for=\"theme-obsidian\""));
-    assert!(web_home.contains("theme-obsidian"));
+    assert!(!web_home.contains("id=\"appearance-popover\""));
+    assert!(!web_home.contains("class=\"mode-switch\""));
     assert!(!web_home.contains("theme-parchment"));
-    assert!(web_home.contains("stage-pane-1"));
-    assert!(web_home.contains("ACT-1 PRODUCT"));
-    assert!(web_home.contains("SHARBH LABS"));
+    assert!(web_home.contains("ed-hero"));
+    assert!(web_home.contains("ed-diptych"));
+    assert!(!web_home.contains("ACT-1 PRODUCT"));
     assert!(!web_home.contains("GUI TOOLKIT &middot; pn"));
     assert!(!web_home.contains("style=\""));
 
@@ -696,14 +690,10 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
 
     let gh_home = fs::read_to_string(gh_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read gh home failed: {e}"));
-    assert!(gh_home.contains("verdict-bar-svg"));
-    assert!(gh_home.contains("id=\"theme-auto\" checked"));
-    assert!(!gh_home.contains("id=\"theme-obsidian\" checked"));
-    assert!(gh_home.contains("class=\"mode-switch\""));
-    assert!(gh_home.contains("for=\"theme-light\""));
-    assert!(gh_home.contains("for=\"theme-auto\""));
-    assert!(gh_home.contains("for=\"theme-obsidian\""));
-    assert!(gh_home.contains("theme-obsidian"));
+    assert!(gh_home.contains("ed-hero"));
+    assert!(gh_home.contains("ed-topo-svg"));
+    assert!(!gh_home.contains("class=\"mode-switch\""));
+    assert!(!gh_home.contains("id=\"appearance-popover\""));
 
     for rel in [
         "docs/index.html",
@@ -784,24 +774,21 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "nx.css missing '@view-transition'"
     );
     for needle in [
-        "@property --srx-beam",
         "--srx-info-ink",
         "@counter-style srx-cedar-rank",
         "@counter-style srx-match-label",
         "srx-tok",
         "--srx-syn-kw",
         "@media (prefers-color-scheme:light)",
-        ":root:has(#theme-auto:checked)",
-        ":root:not(:has(.theme-radio))",
-        ".mode-switch",
+        "--srx-bg:#0A0B0D;",
+        "--srx-bg:#FFFFFF;",
         ".tools-stage",
         ".tools-stage:has(.filter-input[name=\"v\"]:not(#v-all):checked) .az-strip",
-        "--srx-header-bg:#180C10;",
-        "--srx-header-bg:#FFF3F7;",
-        ".hero-mark",
-        ".hero-badge",
-        ".audit-rows",
-        ".stack-pills",
+        "--srx-header-bg:#0A0B0D;",
+        "--srx-header-bg:#FFFFFF;",
+        ".ed-hero",
+        ".ed-diptych",
+        ".ed-topo-svg",
         ".gallery-img--mono",
     ] {
         assert!(css.contains(needle), "site.css missing '{needle}'");
@@ -822,7 +809,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "cvd-safe",
         ".a11y-baseline-bar",
         ":root:has(#fam-shulni:checked)",
-        ":root:has(#fam-shulni:checked):has(#theme-light:checked)",
+        ":root:has(#fam-shulni:checked):has(#cvd-safe:checked)",
         ":root:has(#fam-prangri:checked)",
     ] {
         assert!(studio_css.contains(needle), "studio.css missing '{needle}'");
@@ -840,37 +827,25 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         .unwrap_or_else(|e| panic!("read web home failed: {e}"));
     for needle in [
         "surface-flagship",
-        "apple-hero",
-        "stack-sticky",
-        "forge-beam",
-        "micro-pg",
-        "stack-stage",
-        "topo-svg",
-        "Workspace Verify",
-        "v0.1.0 CI Exit Budgets",
-        "Built Today vs. Spec",
-        "trinity-90-10",
-        "Access-Gated",
+        "ed-hero",
+        "ed-diptych",
+        "ed-grid-3",
+        "ed-receipts",
+        "ed-topo-svg",
+        "ed-table",
+        "ed-cta-band",
+        "Built today vs. release targets",
         "https://prangri.dev/",
         "https://shulni.dev/",
+        "https://mandrh.dev/",
         "Tantrh",
-        "hero-mark",
-        "hero-badge",
-        "6</span><span class=\"rail-lbl\">Native Surfaces",
         "srx-sandbox",
-        "audit-rows",
-        "stack-pills",
-        "&lt;15 MiB",
-        "wb-4",
-        "hero-diff-fold",
-        "pop-cedar-proof",
-        "plane-inspector",
-        "topo-controls",
-        "ring-gauge",
+        "&lt; 15 MiB",
+        "&lt; 50 MiB",
     ] {
         assert!(web_home.contains(needle), "web home missing '{needle}'");
     }
-    assert!(web_home.contains("role=\"dialog\" aria-label=\"How Cedar Blocks Agent Mistakes\""));
+    assert!(!web_home.contains("pop-cedar-proof"));
     assert!(
         !web_home.contains("href=\"https://app.sharbh.dev/\""),
         "pre-GA web home must not emit clickable app.sharbh.dev link"
@@ -924,7 +899,10 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
             "web home <main> should not contain mural '{mural}'"
         );
     }
-    assert!(web_home.contains("icon.jpg?v="));
+    assert!(!web_home.contains("icon.jpg"));
+    assert!(!web_home.contains("foundry-hero.jpg"));
+    assert!(web_home.contains("print/mark-dark.svg"));
+    assert!(web_home.contains("print/mark-light.svg"));
     assert!(!web_home.contains("type=\"image/svg+xml\""));
     assert!(!css.contains("hero-grid-dark.svg"));
     assert!(!css.contains("hero-grid-light.svg"));
@@ -1012,13 +990,14 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "website output missing assets/brand/demo.gif"
     );
 
-    assert!(css.contains("#180C10"));
-    assert!(css.contains("#DC820A"));
-    assert!(css.contains("#F8FAFC"));
-    assert!(css.contains("--srx-font-sans:\"Sharbh Nerd Font\""));
-    assert!(css.contains("font-variant-ligatures:none"));
-    assert!(css.contains(".font-specimen-sans"));
-    assert!(css.contains(".font-specimen-mono"));
+    assert!(css.contains("#0A0B0D"));
+    assert!(css.contains("#FFFFFF"));
+    assert!(!css.contains("--srx-font-sans:\"Sharbh Nerd Font\""));
+    assert!(!css.contains("Sharbh Mono Nerd Font"));
+    assert!(css.contains("--srx-font-mono:ui-monospace,\"SF Mono\",Menlo,Consolas,monospace"));
+    assert!(studio_css.contains("font-variant-ligatures:none"));
+    assert!(studio_css.contains(".font-specimen-sans"));
+    assert!(studio_css.contains(".font-specimen-mono"));
 
     let tok_game = fs::read_to_string(web_out.join("learn/play/tokens/index.html"))
         .unwrap_or_else(|e| panic!("read tokens drill failed: {e}"));
@@ -1046,12 +1025,11 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     let gh_home = fs::read_to_string(gh_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read gh home failed: {e}"));
     assert!(gh_home.contains("surface-telemetry"));
-    assert!(gh_home.contains("heatmap-svg"));
+    assert!(gh_home.contains("ed-topo-svg"));
     assert!(gh_home.contains("social-preview.png"));
-    assert!(gh_home.contains("trinity-banner.jpg"));
-    assert!(gh_home.contains("face.jpg"));
-    assert!(gh_home.contains("emblem.jpg"));
-    assert!(gh_home.contains("hero.jpg"));
+    assert!(!gh_home.contains("trinity-banner.jpg"));
+    assert!(!gh_home.contains("foundry-hero.jpg"));
+    assert!(!gh_home.contains("icon.jpg"));
     assert!(!gh_home.contains("studio.css"));
 
     // Assert zero nested <svg> tags across generated HTML.
@@ -1234,7 +1212,7 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
     let alacritty_html = fs::read_to_string(web_out.join("tools/alacritty/index.html"))
         .unwrap_or_else(|e| panic!("read tools/alacritty/index.html failed: {e}"));
     assert!(alacritty_html.contains("id=\"mobile-nav\""));
-    assert!(alacritty_html.contains("for=\"theme-light\""));
+    assert!(!alacritty_html.contains("for=\"theme-light\""));
     assert!(alacritty_html.contains("https://prangri.dev/"));
     assert!(alacritty_html.contains("https://shulni.dev/"));
     let downloads_html = fs::read_to_string(web_out.join("downloads/index.html"))
@@ -1897,8 +1875,8 @@ fn tool_pages_and_explorer_surface_six_framework_badges_and_gtm_callout() {
 
     let web_home = fs::read_to_string(web_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read website index.html failed: {e}"));
-    assert!(web_home.contains("/docs/guides/gtm/"));
-    assert!(web_home.contains("Go-to-Market Strategy"));
+    assert!(web_home.contains("/tools/"));
+    assert!(web_home.contains("/docs/"));
 
     let web_docs = fs::read_to_string(web_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read docs/index.html failed: {e}"));
@@ -1928,8 +1906,8 @@ fn tool_pages_and_explorer_surface_six_framework_badges_and_gtm_callout() {
 
     let gh_home = fs::read_to_string(gh_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read gh-pages index.html failed: {e}"));
-    assert!(gh_home.contains("/sharbh/guides/gtm/"));
-    assert!(gh_home.contains("Master GTM Strategy"));
+    assert!(gh_home.contains("/sharbh/audit/"));
+    assert!(gh_home.contains("/sharbh/docs/"));
 
     let gh_audit = fs::read_to_string(gh_out.join("audit/index.html"))
         .unwrap_or_else(|e| panic!("read audit/index.html failed: {e}"));
@@ -3257,12 +3235,12 @@ fn contain_routes_and_yaml_json_parity() {
             let home_html = fs::read_to_string(out.join("index.html"))
                 .unwrap_or_else(|e| panic!("{label}: read index.html: {e}"));
             assert!(
-                home_html.contains("id=\"wb-5\" checked"),
-                "{label}: homepage missing default #wb-5 Attack vs. Contain tab"
+                home_html.contains("ed-diptych"),
+                "{label}: homepage missing static .ed-diptych containment proof"
             );
             assert!(
-                home_html.contains("stage-pane-5"),
-                "{label}: homepage missing stage-pane-5 hero preview"
+                home_html.contains("Inside Sharbh"),
+                "{label}: homepage missing Inside Sharbh containment pane"
             );
         }
         assert!(
@@ -3382,8 +3360,8 @@ fn contain_routes_and_yaml_json_parity() {
                 "website / must keep default social-preview.png"
             );
             assert!(
-                home.contains("href=\"/contain/\">Attack vs. Contain "),
-                "website / #live-playground must expose visible Attack vs. Contain CTA linking to /contain/"
+                home.contains("href=\"/contain/\">Attack vs. Contain</a>"),
+                "website / closing CTA band must expose Attack vs. Contain CTA linking to /contain/"
             );
         }
         let _ = fs::remove_dir_all(&out);
@@ -3430,19 +3408,9 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read docs: {e}"));
     assert!(!web_out.join("assets/prefs.js").exists());
     for html in [&web_home, &web_docs] {
-        assert!(html.contains("name=\"srx-morph\""));
-        assert!(html.contains("id=\"morph-f5\""));
-        assert!(html.contains("id=\"morph-auto\" checked"));
-        assert!(!html.contains("id=\"morph-f2\" checked"));
-        assert!(html.contains("class=\"morph-auto-row\""));
-        assert!(html.contains("class=\"morph-slider\""));
-        assert!(html.contains("id=\"appearance-popover\""));
-        assert!(html.contains("class=\"appearance-trigger\""));
-        // aria-label on a plain div is ignored; role=dialog gives the popover an accessible name.
-        assert!(html.contains("role=\"dialog\" aria-label=\"Appearance\""));
-        assert!(html.contains("popovertarget=\"appearance-popover\""));
-        assert!(html.contains("Optical: deep frost and rim glow."));
-        assert!(html.contains("This page only"));
+        assert!(!html.contains("id=\"appearance-popover\""));
+        assert!(!html.contains("id=\"morph-f5\""));
+        assert!(!html.contains("themes."));
         assert!(!html.contains("assets/prefs.js"));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
@@ -3454,8 +3422,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     }
     let web_css = fs::read_to_string(hashed_css_path(&web_out, "site"))
         .unwrap_or_else(|e| panic!("read site.css: {e}"));
-    assert!(web_css.contains("grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)"));
-    for band in 1..=5 {
+    for band in 1..=6 {
         assert!(
             web_home.contains(&format!("data-band=\"{band}\"")),
             "website index.html missing home-band data-band=\"{band}\""
@@ -3469,15 +3436,12 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     assert_eq!(
         main_slice.matches("class=\"home-band\"").count()
             + main_slice.matches("class=\"home-band ").count(),
-        5,
-        "website index.html must contain exactly 5 top-level home-band <section> elements"
+        6,
+        "website index.html must contain exactly 6 top-level home-band <section> elements"
     );
-    assert!(web_css.contains("border:1px dashed var(--srx-border-strong)"));
-    assert!(web_css.contains("--srx-r-sm:2px"));
-    assert!(web_css.contains("color-mix(in srgb,var(--srx-panel) 84%,transparent)"));
-    assert!(web_css.contains("#morph-f5:checked"));
-    assert!(web_css.contains("animation:orbit-beam 280ms ease-out 1"));
-    assert!(!web_css.contains("orbit-beam 5.5s linear infinite"));
+    assert!(!web_css.contains("Sharbh Mono Nerd Font"));
+    assert!(!web_css.contains("backdrop-filter"));
+    assert!(!web_css.contains("foundry-hero.jpg"));
     assert!(!web_home.contains("role=\"radiogroup\""));
     let web_showcase = fs::read_to_string(web_out.join("showcase/index.html"))
         .unwrap_or_else(|e| panic!("read web showcase: {e}"));
@@ -3485,7 +3449,6 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         "Three-Zone Optical Graph",
         "540 Hz",
         "zone-0-demo",
-        "morph-pop-link",
         "morph-auto-row",
         "F5 Optical",
         "role=\"group\"",
@@ -3538,15 +3501,9 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read gh docs: {e}"));
     assert!(!gh_out.join("assets/prefs.js").exists());
     for html in [&gh_home, &gh_docs] {
-        assert!(html.contains("name=\"srx-morph\""));
-        assert!(html.contains("id=\"morph-f5\""));
-        assert!(html.contains("class=\"morph-auto-row\""));
-        assert!(html.contains("class=\"morph-slider\""));
-        assert!(html.contains("id=\"appearance-popover\""));
-        assert!(html.contains("class=\"appearance-trigger\""));
-        assert!(html.contains("popovertarget=\"appearance-popover\""));
-        assert!(html.contains("Optical: deep frost and rim glow."));
-        assert!(html.contains("This page only"));
+        assert!(!html.contains("id=\"appearance-popover\""));
+        assert!(!html.contains("id=\"morph-f5\""));
+        assert!(!html.contains("themes."));
         assert!(!html.contains("assets/prefs.js"));
         assert!(html.contains("script-src 'none'"));
         assert!(
@@ -3563,7 +3520,6 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         "Three-Zone Optical Graph",
         "540 Hz",
         "zone-0-demo",
-        "morph-pop-link",
         "morph-auto-row",
         "F5 Optical",
     ] {
@@ -3770,15 +3726,8 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
     ));
     assert!(!web_index.contains("href=\"/investors/\""));
     assert!(web_index.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
-    assert!(web_index.contains("title=\"Follow system theme\""));
-    assert!(web_index.contains("<span class=\"sr-only\">System</span>"));
-    assert!(web_index.contains("<span>Appearance</span>"));
-    assert!(
-        web_index.contains(
-            "<div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">"
-        )
-    );
-    assert!(web_index.contains("<span>Color-vision-safe palette</span>"));
+    assert!(!web_index.contains("id=\"appearance-popover\""));
+    assert!(!web_index.contains("class=\"mode-switch\""));
     assert!(web_index.contains(
         "<a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository (opens in a new tab)\">"
     ));
@@ -4137,11 +4086,6 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
             .unwrap_or_else(|e| panic!("read {name} index: {e}"));
         let css = fs::read_to_string(hashed_css_path(&out, "site"))
             .unwrap_or_else(|e| panic!("read {name} site.css: {e}"));
-        let themes_path = hashed_css_path(&out, "themes");
-        let themes_name = themes_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or_else(|| panic!("missing {name} themes filename"));
         let nx_path = hashed_css_path(&out, "nx");
         let nx_name = nx_path
             .file_name()
@@ -4155,21 +4099,22 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
             srx_site::verify::EXPECTED_NX_CSS_SHA256
         );
         let prefix = if name == "nx-gh" { "/sharbh" } else { "" };
-        let themes_tag =
-            format!("<link rel=\"stylesheet\" href=\"{prefix}/assets/{themes_name}\">");
+        let site_name = hashed_css_path(&out, "site")
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_else(|| panic!("missing {name} site filename"))
+            .to_owned();
+        let site_tag = format!("<link rel=\"stylesheet\" href=\"{prefix}/assets/{site_name}\">");
         let nx_tag = format!("<link rel=\"stylesheet\" href=\"{prefix}/assets/{nx_name}\">");
         assert!(
-            home.contains(&format!("{themes_tag}\n{nx_tag}")),
-            "{name} index.html must link nx.<sha12>.css immediately after themes.<sha12>.css"
+            home.contains(&format!("{site_tag}\n{nx_tag}")),
+            "{name} index.html must link nx.<sha12>.css immediately after site.<sha12>.css"
         );
-        for cls in [
-            "nx-stepper",
-            "nx-compare",
-            "nx-gauges",
-            "nx-accordion",
-            "nx-island-cta",
-        ] {
-            assert!(home.contains(cls), "{name} homepage missing {cls}");
+        for banned in ["nx-stepper", "nx-compare", "nx-gauges"] {
+            assert!(
+                !home.contains(banned),
+                "{name} homepage must not contain {banned}"
+            );
         }
         assert!(
             css.contains("--nx-accent"),
@@ -4555,7 +4500,7 @@ fn antigravity_parity_pages_and_schemas_build_zero_js() {
             assert!(llms.contains("/antigravity/"));
             assert!(llms.contains("/migrate/antigravity/"));
             assert!(llms.contains("/customizations/"));
-            for hub in ["index.html", "docs/index.html", "surfaces/index.html"] {
+            for hub in ["docs/index.html", "surfaces/index.html"] {
                 let html =
                     fs::read_to_string(out.join(hub)).unwrap_or_else(|e| panic!("read {hub}: {e}"));
                 assert!(
@@ -4916,12 +4861,17 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
         let site_css_path = hashed_css_path(&out, "site");
         let site_css =
             fs::read_to_string(&site_css_path).unwrap_or_else(|e| panic!("read site.css: {e}"));
-        assert!(site_css.contains("@font-face"));
-        assert!(site_css.contains("#fl-st-med:checked ~ .font-lab-stage"));
-        assert!(site_css.contains(".font-w500"));
-        assert!(site_css.contains("--srx-font-mono:\"Sharbh Mono Nerd Font\""));
-        assert!(site_css.contains("format('woff')"));
-        assert!(site_css.contains("url('./fonts/SharbhMonoNerdFont-Regular-latin-"));
+        assert!(!site_css.contains("@font-face"));
+        assert!(!site_css.contains("Sharbh Mono Nerd Font"));
+        let studio_css_path = hashed_css_path(&out, "studio");
+        let studio_css =
+            fs::read_to_string(&studio_css_path).unwrap_or_else(|e| panic!("read studio.css: {e}"));
+        assert!(studio_css.contains("@font-face"));
+        assert!(studio_css.contains("#fl-st-med:checked ~ .font-lab-stage"));
+        assert!(studio_css.contains(".font-w500"));
+        assert!(studio_css.contains("--srx-font-specimen-mono:\"Sharbh Mono Nerd Font\""));
+        assert!(studio_css.contains("format('woff')"));
+        assert!(studio_css.contains("url('./fonts/SharbhMonoNerdFont-Regular-latin-"));
 
         let woff_files: Vec<_> = fs::read_dir(out.join("assets/fonts"))
             .unwrap_or_else(|e| panic!("read assets/fonts: {e}"))
@@ -4939,8 +4889,8 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
             assert!(fonts_html.contains("font-src 'self'"));
         }
         // Broken CSS url() must fail verify_site.
-        let bad_css = format!("{site_css}\n@font-face {{ src: url('./fonts/missing.woff'); }}\n");
-        fs::write(&site_css_path, bad_css).unwrap_or_default();
+        let bad_css = format!("{studio_css}\n@font-face {{ src: url('./fonts/missing.woff'); }}\n");
+        fs::write(&studio_css_path, bad_css).unwrap_or_default();
         assert!(
             srx_site::verify::verify_site(&root, &out, target, BuildMode::Slim, base_path, false,)
                 .is_err()
@@ -5254,19 +5204,16 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
 
     assert!(home.contains("btn-primary\" href=\"/contain/\""));
     for expected in [
-        "srx scan",
-        "srx init",
-        "srx wrap",
-        "srx audit roi",
-        "verify-repro",
-        "srx sessions fork",
-        "3-Way Merge",
-        "BEP 52",
-        "ADR-0010",
-        "home-brand-showcase",
-        "foundry-hero.jpg",
-        "trinity-lockup-dark.svg",
-        "trinity-lockup-light.svg",
+        "ed-hero",
+        "ed-diptych",
+        "ed-grid-3",
+        "ed-receipts",
+        "ed-topo-svg",
+        "ed-table",
+        "ed-cta-band",
+        "Uncontained Agent",
+        "Inside Sharbh",
+        "cargo test -p srx-policy",
     ] {
         assert!(home.contains(expected), "home missing '{expected}'");
     }
@@ -5284,7 +5231,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     if let Some((_, nav_rest)) = home.split_once("<nav")
         && let Some((nav_body, _)) = nav_rest.split_once("</nav>")
     {
-        for req in ["Docs", "Tools", "Matrix", "Learn", "Contain"] {
+        for req in ["Docs", "Tools", "Specs", "Brand", "Learn"] {
             assert!(
                 nav_body.contains(&format!(">{req}</a>")),
                 "top nav missing pure-product link '{req}'"
@@ -5383,8 +5330,9 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     .unwrap_or_else(|e| panic!("opt-in website build failed: {e}"));
     let opt_home = fs::read_to_string(opt_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read opt-in index.html failed: {e}"));
-    assert!(opt_home.contains("Open Developer Proof Studio"));
-    assert!(opt_home.contains("Offline Receipt Verifier"));
+    assert!(opt_out.join("learn/studio/index.html").is_file());
+    assert!(opt_out.join("contain/replay/index.html").is_file());
+    assert!(!opt_home.contains("Open Developer Proof Studio"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(
             std::path::Path::new("index.html"),
@@ -5606,9 +5554,9 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         "play missing Zone-1 Tantrh footer heading"
     );
     assert!(def_home.contains("Tantrh"));
-    assert!(def_home.contains("trinity-lockup-dark.svg"));
-    assert!(def_home.contains("trinity-lockup-light.svg"));
-    assert!(def_home.contains("/brand/#lockups"));
+    assert!(def_home.contains("https://tantrh.com/"));
+    assert!(def_home.contains("print/mark-dark.svg"));
+    assert!(def_home.contains("print/mark-light.svg"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(
             std::path::Path::new("index.html"),
@@ -5784,11 +5732,13 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
             !html.to_ascii_lowercase().contains("style=\""),
             "{rel} must contain zero inline styles"
         );
-        for route in canonical_routes {
-            assert!(
-                html.contains(&format!("href=\"{route}\"")),
-                "{rel} missing canonical parity hub link '{route}'"
-            );
+        if rel != "index.html" {
+            for route in canonical_routes {
+                assert!(
+                    html.contains(&format!("href=\"{route}\"")),
+                    "{rel} missing canonical parity hub link '{route}'"
+                );
+            }
         }
         if rel == "index.html" {
             assert!(
@@ -6300,63 +6250,12 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert_eq!(report.non_arcade_js_file_count, 0);
         let home = fs::read_to_string(out.join("index.html"))
             .unwrap_or_else(|e| panic!("{label} read index.html: {e}"));
-        assert!(home.contains("id=\"morph-auto\" checked"));
-        assert!(!home.contains("id=\"morph-f2\" checked"));
-        assert!(home.contains("id=\"density-compact\""));
-        assert!(home.contains("id=\"density-normal\" checked"));
-        assert!(home.contains("id=\"density-comfortable\""));
-        assert!(home.contains("class=\"appearance-trigger\""));
-        assert!(home.contains("id=\"appearance-popover\""));
-        let app_start = home
-            .find("id=\"appearance-popover\"")
-            .unwrap_or_else(|| panic!("{label} missing #appearance-popover"));
-        let app_end = home[app_start..]
-            .find("</div>\n<main")
-            .unwrap_or_else(|| panic!("{label} missing end of #appearance-popover"));
-        let app_slice = &home[app_start..app_start + app_end];
-        assert!(app_slice.contains("for=\"morph-f5\""));
-        assert!(app_slice.contains("for=\"density-compact\">Compact</label>"));
-        assert!(app_slice.contains("for=\"density-normal\">Normal</label>"));
-        assert!(app_slice.contains("for=\"density-comfortable\">Comfortable</label>"));
-        assert!(app_slice.contains("This page only"));
-        assert!(app_slice.contains("Color Theme"));
-        for internal_id in ["F0", "F1", "F2", "F3", "F4", "F5", "SEAM-04"] {
-            assert!(
-                !app_slice.contains(internal_id),
-                "{label}: #appearance-popover leaks internal id '{internal_id}'"
-            );
-        }
-        // M4 hero fold checks: max 2 CTAs, primary distinct from first stage-tab,
-        // docked CLI in .stage-topbar, .hero-lanes below .stage-shell, 3 desktop header controls.
-        if target == SiteTarget::Website {
-            let hero_btn_start = home
-                .find("<div class=\"apple-hero\">")
-                .and_then(|s| home[s..].find("<div class=\"btn-row\">").map(|o| s + o))
-                .unwrap_or_else(|| panic!("{label} missing hero .btn-row"));
-            let hero_btn_end = home[hero_btn_start..]
-                .find("</div>")
-                .unwrap_or_else(|| panic!("{label} missing end of hero .btn-row"));
-            let hero_btn_slice = &home[hero_btn_start..hero_btn_start + hero_btn_end];
-            assert!(
-                hero_btn_slice.matches("<a ").count() <= 2,
-                "{label}: hero .btn-row must render at most 2 CTAs"
-            );
-            assert!(
-                !hero_btn_slice.contains("Attack vs. Contain"),
-                "{label}: hero primary CTA must differ from first stage tab"
-            );
-            assert!(home.contains("class=\"stage-cli-cmd\">cargo build -p srx-sandbox --features proxy,jail --bins &amp;&amp; cargo build -p srx-oracle --bin srx-oracle &amp;&amp; cargo run -p srx -- demo --json</code>"));
-            let stage_pos = home
-                .find("class=\"stage-shell\"")
-                .unwrap_or_else(|| panic!("{label} missing .stage-shell"));
-            let lanes_pos = home
-                .find("class=\"muted hero-lanes\"")
-                .unwrap_or_else(|| panic!("{label} missing .hero-lanes"));
-            assert!(
-                lanes_pos > stage_pos,
-                "{label}: .hero-lanes must render below .stage-shell"
-            );
-        }
+        assert!(!home.contains("id=\"appearance-popover\""));
+        assert!(!home.contains("id=\"morph-f"));
+        assert!(!home.contains("id=\"density-compact\""));
+        assert!(!home.contains("foundry-hero.jpg"));
+        assert!(!home.contains("icon.jpg"));
+        assert!(!home.contains("themes."));
         let nav_act_start = home
             .find("<div class=\"nav-actions\">")
             .unwrap_or_else(|| panic!("{label} missing .nav-actions"));
@@ -6364,19 +6263,9 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
             .find("</div></div>")
             .unwrap_or_else(|| panic!("{label} missing end of .nav-actions"));
         let nav_act_slice = &home[nav_act_start..nav_act_start + nav_act_end];
-        assert!(nav_act_slice.contains("class=\"mode-switch\""));
-        assert!(nav_act_slice.contains("class=\"appearance-trigger\""));
         assert!(nav_act_slice.contains("class=\"nav-icon-btn\""));
-        assert!(!nav_act_slice.contains("class=\"pal-trigger\""));
-        assert!(!nav_act_slice.contains("class=\"cvd-toggle\""));
-        assert!(!nav_act_slice.contains("class=\"morph-trigger\""));
-        assert!(!nav_act_slice.contains("class=\"density-trigger\""));
-        let docs_html = fs::read_to_string(out.join("docs/index.html"))
-            .unwrap_or_else(|e| panic!("{label} read docs/index.html: {e}"));
-        assert!(
-            docs_html.contains("surface-dense"),
-            "{label}: /docs/ must include surface-dense class to suppress foundry-hero.jpg"
-        );
+        assert!(!nav_act_slice.contains("class=\"mode-switch\""));
+        assert!(!nav_act_slice.contains("class=\"appearance-trigger\""));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -6387,24 +6276,14 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert!(home.contains("type=\"application/ld+json\""));
         let css = fs::read_to_string(hashed_css_path(&out, "site"))
             .unwrap_or_else(|e| panic!("{label} read site.css: {e}"));
-        assert!(css.contains(":root:has(#density-compact:checked)"));
-        assert!(css.contains(":root:has(#density-comfortable:checked)"));
-        assert!(css.contains("--srx-pad-card"));
-        assert!(css.contains("--srx-pad-card-sm"));
-        assert!(css.contains("--srx-sp-1:0.15rem"));
-        assert!(css.contains("--srx-sp-5:0.8rem"));
-        assert!(css.contains("--nx-pad-card:var(--srx-pad-card)"));
-        assert!(css.contains(".section-head + *"));
-        assert!(css.contains("--srx-r-ctrl:10px"));
-        assert!(css.contains("--srx-r-pill:999px"));
-        assert!(css.contains(".hero-lanes"));
+        assert!(!css.contains("Sharbh Mono Nerd Font"));
+        assert!(!css.contains("backdrop-filter"));
+        assert!(css.contains("--srx-r-ctrl:6px"));
+        assert!(css.contains("--srx-r-pill:6px"));
+        assert!(css.contains("--srx-shadow-lg:none"));
         assert!(css.contains("forced-colors:active"));
-        assert!(
-            css.contains("body.surface-dense .page-backdrop{display:none;background-image:none}")
-        );
-        assert!(
-            css.contains(":root:has(#theme-light:checked) .page-backdrop{background-image:none}")
-        );
+        assert!(!css.contains("page-backdrop"));
+        assert!(!css.contains("foundry-hero.jpg"));
         let _ = fs::remove_dir_all(&out);
     }
 }

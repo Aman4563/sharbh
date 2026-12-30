@@ -564,6 +564,12 @@ jobs:
               echo "ERROR: Cloudflare script or email obfuscation injection detected on ${route}"
               exit 1
             fi
+            if [ "$route" = "/" ]; then
+              if echo "$route_html" | grep -qE 'themes\.[0-9a-f]{12}\.css|appearance-popover'; then
+                echo "ERROR: legacy themes.css or appearance-popover detected on /"
+                exit 1
+              fi
+            fi
           done
           for inv_path in "/investors" "/investors/"; do
             inv_hdrs=$(curl -sSI "${base}${inv_path}")

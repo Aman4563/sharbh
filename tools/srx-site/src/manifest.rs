@@ -47,6 +47,9 @@ pub struct BuildManifest {
     pub total_bytes: u64,
     pub nx_css_sha256: String,
     pub tier1_js_bytes: u64,
+    pub design_system_version: String,
+    pub webfont_mode: String,
+    pub webfont_total_bytes: u64,
     pub css_assets: Vec<CssAssetEntry>,
     pub release_manifest_sha256: Option<String>,
     pub bench_receipt_sha256: Option<String>,
@@ -159,6 +162,15 @@ impl BuildManifest {
             JsonValue::String(self.nx_css_sha256.clone()),
         );
         obj.set("tier1_js_bytes", JsonValue::Int(self.tier1_js_bytes as i64));
+        obj.set(
+            "design_system_version",
+            JsonValue::String(self.design_system_version.clone()),
+        );
+        obj.set("webfont_mode", JsonValue::String(self.webfont_mode.clone()));
+        obj.set(
+            "webfont_total_bytes",
+            JsonValue::Int(self.webfont_total_bytes as i64),
+        );
         let mut sorted_css: Vec<&CssAssetEntry> = self.css_assets.iter().collect();
         sorted_css.sort_by(|a, b| a.path.cmp(&b.path));
         let css_arr = sorted_css

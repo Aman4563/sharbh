@@ -14,7 +14,7 @@ pub const PAGE_GZIP_SOFT_WARN: usize = 61_440;
 pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
 pub const LANDSCAPE_GZIP_HARD_CAP: usize = 204_800;
 pub const INDEX_RAW_HARD_CAP: usize = 131_072;
-pub const SITE_CSS_GZIP_HARD_CAP: usize = 32_768;
+pub const SITE_CSS_GZIP_HARD_CAP: usize = 20_480;
 pub const NX_CSS_GZIP_HARD_CAP: usize = 12_288;
 pub const EXPECTED_NX_CSS_SHA256: &str =
     "1104b91ba98b2af55f69ebdbb8181480f865d9683bcb1638866111870ca37b1f";
@@ -444,8 +444,14 @@ pub fn verify_site_all(
             check_duplicate_keyframes_into(&css_path, &css, &mut seen_keyframes)?;
             check_css_urls(out_dir, &css_path, &css)?;
             let stem = crate::theme::css_logical_stem(file_name);
+            if stem == "themes" {
+                return Err(SiteError::SecurityViolation(format!(
+                    "assets/{file_name} is forbidden; community themes.<sha12>.css was removed in editorial canary."
+                )));
+            }
             if stem == "site" {
                 check_no_legacy_selectors_css(&css_path, &css)?;
+                check_editorial_site_css(&css_path, &css)?;
                 let gz_len = deterministic_gzip_len(css.as_bytes())?;
                 if gz_len > SITE_CSS_GZIP_HARD_CAP {
                     return Err(SiteError::BudgetExceeded(format!(
@@ -791,6 +797,7 @@ pub fn verify_site_all(
             }
         }
     }
+    check_editorial_home_and_marks(out_dir)?;
 
     let tools_path = out_dir.join("tools/index.html");
     let tools_gzip = if tools_path.is_file() {
@@ -833,6 +840,133 @@ pub fn verify_site_all(
 }
 
 const OG_CARD_HARD_CAP: usize = 65_536;
+
+fn check_editorial_site_css(css_path: &Path, css: &str) -> Result<(), SiteError> {
+    for banned in [
+        "Sharbh Mono Nerd Font",
+        "Sharbh Nerd Font",
+        "backdrop-filter",
+        "foundry-hero.jpg",
+    ] {
+        if css.contains(banned) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{} contains banned editorial Tier-1 token '{banned}'.",
+                css_path.display()
+            )));
+        }
+    }
+    for decl in css.split(';') {
+        if let Some((_, val)) = decl.split_once(':') {
+            let trimmed = decl.trim_start();
+            if (trimmed.contains("--srx-font-sans") || trimmed.contains("--srx-font-mono"))
+                && val
+                    .replace("sans-serif", "")
+                    .to_ascii_lowercase()
+                    .contains("serif")
+            {
+                return Err(SiteError::SecurityViolation(format!(
+                    "{} sets serif font family on Tier-1 token: {}",
+                    css_path.display(),
+                    trimmed
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn extract_svg_attr<'a>(open_tag: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("{name}=\"");
+    let start = open_tag.find(&needle)? + needle.len();
+    let rest = &open_tag[start..];
+    let end = rest.find('"')?;
+    Some(&rest[..end])
+}
+
+fn check_editorial_home_and_marks(out_dir: &Path) -> Result<(), SiteError> {
+    let index_path = out_dir.join("index.html");
+    if !index_path.is_file() {
+        return Ok(());
+    }
+    let html = fs::read_to_string(&index_path)?;
+    if !html.contains("class=\"site-header\"") {
+        return Ok(());
+    }
+    let band_count = html.matches("<section class=\"home-band\"").count()
+        + html
+            .matches("<section id=\"verify-locally\" class=\"home-band\"")
+            .count();
+    if !(5..=6).contains(&band_count) {
+        return Err(SiteError::InvalidManifest(format!(
+            "index.html must contain 5..=6 editorial home bands, found {band_count}."
+        )));
+    }
+    for banned in [
+        "appearance-popover",
+        "id=\"morph-f",
+        "id=\"density-compact",
+        "foundry-hero.jpg",
+        "icon.jpg",
+        "gradient-text",
+        "nx-stepper",
+        "nx-compare",
+        "nx-gauges",
+        "forge-beam",
+        "themes.",
+    ] {
+        if html.contains(banned) {
+            return Err(SiteError::SecurityViolation(format!(
+                "index.html contains banned legacy token '{banned}'."
+            )));
+        }
+    }
+    let mut cursor = html.as_str();
+    while let Some(pos) = cursor.find("<svg") {
+        let after = &cursor[pos..];
+        let Some(end_svg) = after.find("</svg>") else {
+            return Err(SiteError::InvalidManifest(
+                "index.html contains unclosed <svg> tag.".to_owned(),
+            ));
+        };
+        let svg_block = &after[..end_svg + 6];
+        if svg_block.len() > 8_192 {
+            return Err(SiteError::BudgetExceeded(format!(
+                "index.html inline <svg> is {} B (> 8192 B cap).",
+                svg_block.len()
+            )));
+        }
+        if svg_block.contains("style=\"") {
+            return Err(SiteError::SecurityViolation(
+                "index.html inline <svg> must not contain inline style=\"\".".to_owned(),
+            ));
+        }
+        let open_end = svg_block.find('>').unwrap_or(svg_block.len());
+        let open_tag = &svg_block[..open_end];
+        let aria_hidden = open_tag.contains("aria-hidden=\"true\"");
+        if !aria_hidden
+            && (!open_tag.contains("role=\"img\"") || !open_tag.contains("aria-label=\""))
+        {
+            return Err(SiteError::InvalidManifest(format!(
+                "index.html non-decorative inline <svg> missing role=\"img\" or aria-label: {open_tag}"
+            )));
+        }
+        cursor = &after[end_svg + 6..];
+    }
+    let dark_mark = out_dir.join("assets/print/mark-dark.svg");
+    let light_mark = out_dir.join("assets/print/mark-light.svg");
+    if dark_mark.is_file() && light_mark.is_file() {
+        let dark_svg = fs::read_to_string(&dark_mark)?;
+        let light_svg = fs::read_to_string(&light_mark)?;
+        let dark_vb = extract_svg_attr(&dark_svg, "viewBox");
+        let light_vb = extract_svg_attr(&light_svg, "viewBox");
+        if dark_vb.is_none() || dark_vb != light_vb {
+            return Err(SiteError::InvalidManifest(format!(
+                "print mark viewBox mismatch: dark={dark_vb:?}, light={light_vb:?}."
+            )));
+        }
+    }
+    Ok(())
+}
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 fn verify_route_og_cards(out_dir: &Path, target: SiteTarget) -> Result<(), SiteError> {

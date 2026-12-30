@@ -15,6 +15,32 @@ pub fn render_hero_crest_svg() -> &'static str {
 </svg>"#
 }
 
+/// Static flat hairline inline-SVG topology of the six native surfaces, `srxd`, and gates.
+/// Zero `<style>` tags, zero inline `style=`, zero animations, zero nested `<svg>`.
+pub fn render_ipc_topology_static_svg() -> &'static str {
+    r#"<svg class="ed-topo-svg" viewBox="0 0 960 340" width="960" height="340" role="img" aria-label="Sharbh srxd local daemon, six native surfaces, Cedar policy gate, CAS undo store, and blind relay architecture">
+  <line class="ed-topo-wire" x1="95" y1="84" x2="95" y2="136"/>
+  <line class="ed-topo-wire" x1="249" y1="84" x2="249" y2="136"/>
+  <line class="ed-topo-wire" x1="403" y1="84" x2="403" y2="136"/>
+  <line class="ed-topo-wire" x1="557" y1="84" x2="557" y2="136"/>
+  <line class="ed-topo-wire" x1="711" y1="84" x2="711" y2="136"/>
+  <line class="ed-topo-wire" x1="865" y1="84" x2="865" y2="136"/>
+  <line class="ed-topo-wire" x1="170" y1="214" x2="170" y2="256"/>
+  <line class="ed-topo-wire" x1="480" y1="214" x2="480" y2="256"/>
+  <line class="ed-topo-wire" x1="790" y1="214" x2="790" y2="256"/>
+  <g class="ed-topo-node"><rect x="24" y="24" width="142" height="60" rx="4"/><text x="95" y="50" text-anchor="middle" class="ed-topo-title">CLI (srx)</text><text x="95" y="69" text-anchor="middle" class="ed-topo-sub">Local UDS / Pipe</text></g>
+  <g class="ed-topo-node"><rect x="178" y="24" width="142" height="60" rx="4"/><text x="249" y="50" text-anchor="middle" class="ed-topo-title">TUI (srx-tui)</text><text x="249" y="69" text-anchor="middle" class="ed-topo-sub">PTY Session Mux</text></g>
+  <g class="ed-topo-node"><rect x="332" y="24" width="142" height="60" rx="4"/><text x="403" y="50" text-anchor="middle" class="ed-topo-title">Desktop GUI</text><text x="403" y="69" text-anchor="middle" class="ed-topo-sub">GPU Editor + SHM</text></g>
+  <g class="ed-topo-node"><rect x="486" y="24" width="142" height="60" rx="4"/><text x="557" y="50" text-anchor="middle" class="ed-topo-title">Web Surface</text><text x="557" y="69" text-anchor="middle" class="ed-topo-sub">Zero Trust Relay</text></g>
+  <g class="ed-topo-node"><rect x="640" y="24" width="142" height="60" rx="4"/><text x="711" y="50" text-anchor="middle" class="ed-topo-title">Mobile / Tablet</text><text x="711" y="69" text-anchor="middle" class="ed-topo-sub">QUIC + QR Pair</text></g>
+  <g class="ed-topo-node"><rect x="794" y="24" width="142" height="60" rx="4"/><text x="865" y="50" text-anchor="middle" class="ed-topo-title">TV Kiosk</text><text x="865" y="69" text-anchor="middle" class="ed-topo-sub">Read-Only LAN</text></g>
+  <g class="ed-topo-core"><rect x="24" y="136" width="912" height="78" rx="4"/><text x="480" y="169" text-anchor="middle" class="ed-topo-core-title">srxd — Local Workspace Daemon</text><text x="480" y="194" text-anchor="middle" class="ed-topo-sub">Typed IPC  ·  Zero Host Keys in Child Env  ·  Local-First Pure Rust</text></g>
+  <g class="ed-topo-node"><rect x="24" y="256" width="292" height="64" rx="4"/><text x="170" y="284" text-anchor="middle" class="ed-topo-title">Cedar Policy Gate</text><text x="170" y="304" text-anchor="middle" class="ed-topo-sub">Fail-Closed · Tier 1–3 Sandbox</text></g>
+  <g class="ed-topo-node"><rect x="334" y="256" width="292" height="64" rx="4"/><text x="480" y="284" text-anchor="middle" class="ed-topo-title">CAS /undo Store</text><text x="480" y="304" text-anchor="middle" class="ed-topo-sub">Per-Turn Snapshots · Audit Log</text></g>
+  <g class="ed-topo-node"><rect x="644" y="256" width="292" height="64" rx="4"/><text x="790" y="284" text-anchor="middle" class="ed-topo-title">Secret Proxy (srx-proxy)</text><text x="790" y="304" text-anchor="middle" class="ed-topo-sub">Scoped Host Injection · Blind Relay</text></g>
+</svg>"#
+}
+
 /// Symmetric 3-tier inline-SVG IPC and blind-relay bus (`0 B JS`, CSS `stroke-dashoffset` flow).
 /// Top: 6 equal-width surfaces -> Center: full-width `srxd` rail -> Bottom: 3 equal-width pillars.
 pub fn render_ipc_topology_svg() -> &'static str {

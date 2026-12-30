@@ -282,14 +282,14 @@ flowchart TD
 ### Sharbh Trika and Two-Track Architecture
 
 <!-- srx:sync:start:narrative_trinity -->
-Sharbh (Track A, 90% Act-1 focus) ships in pure Rust. It holds zero dependency on Track B wings or Mandrh (ADR-0009, ADR-0033).
+Sharbh (Track A, 90% focus) ships in pure Rust. It holds zero dependency on companion repositories (ADR-0009, ADR-0033).
 
 | Track / Wing | Repository | Role |
 | :--- | :--- | :--- |
-| **ACT-1 PRODUCT** (`sr / srx`) | [Tantrh/sharbh](https://github.com/Tantrh/sharbh) | Sharbh runs local code agents across six native surfaces in five monotonic Rust layers with CoW worktrees, secret-injecting srx-proxy, Cedar policies, and instant /undo rollback. |
-| **SHARBH LABS · ACT-2 R&D** (`pn`) | [Tantrh/prangri](https://github.com/Tantrh/prangri) | Prangri builds security-hardened Apache-2.0 UI in Shulni with F0-F5 Optical adaptive fidelity, 48-state contrast audits, and Safety Capsules behind StranglerSeam. |
-| **SHARBH LABS · ACT-2 R&D** (`sn / .sn`) | [Tantrh/shulni](https://github.com/Tantrh/shulni) | Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI. |
-| **SHARBH LABS · ACT-2 OS SUBSTRATE** (`mn`) | [Tantrh/mandrh](https://github.com/Tantrh/mandrh) | Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033). |
+| **FLAGSHIP PRODUCT** (`sr / srx`) | [Tantrh/sharbh](https://github.com/Tantrh/sharbh) | Sharbh runs local code agents across six native surfaces in five monotonic Rust layers with CoW worktrees, secret-injecting srx-proxy, Cedar policies, and instant /undo rollback. |
+| **GUI TOOLKIT R&D** (`pn`) | [Tantrh/prangri](https://github.com/Tantrh/prangri) | Prangri builds security-hardened Apache-2.0 UI in Shulni with F0-F5 Optical adaptive fidelity, 48-state contrast audits, and Safety Capsules behind StranglerSeam. |
+| **SYSTEMS LANGUAGE R&D** (`sn / .sn`) | [Tantrh/shulni](https://github.com/Tantrh/shulni) | Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI. |
+| **OS SUBSTRATE R&D** (`mn`) | [Tantrh/mandrh](https://github.com/Tantrh/mandrh) | Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033). |
 <!-- srx:sync:end:narrative_trinity -->
 
 <details>
