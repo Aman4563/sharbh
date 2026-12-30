@@ -21,7 +21,7 @@ Keep clean-room Zed Editor and Zed Delta parity on the backlog after the lean `v
 Ship `srx-collab` in `v0.2.0`. Ship `srx-remote` in `v0.3.0`.
 Refuse all `GPL-3.0`/`AGPL-3.0` crates (`zed`, `delta-claude`), proprietary `DeltaDB`, Zed Cloud billing, and telemetry.
 
-The task evidence does not establish the [`srx edit -w` process wait](https://github.com/Tantrh/sharbh/issues/1557).
+Closed gap [#1557](https://github.com/Tantrh/sharbh/issues/1557) verifies the live `GIT_EDITOR="srx edit -w" git commit` wait-pipe flow.
 
 ## Verification Gates
 
