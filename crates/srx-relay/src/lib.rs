@@ -7,6 +7,7 @@ pub mod bridge;
 pub mod config;
 pub mod gateway;
 pub mod h3_wt;
+mod pins;
 pub mod proxy;
 pub mod push;
 pub mod sni;

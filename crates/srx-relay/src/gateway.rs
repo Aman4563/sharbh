@@ -1,6 +1,7 @@
 //! Authenticated HTTP/1.1, SSE, and RFC 6455 WebSocket gateway that connects mobile and web clients to `srxd`.
 
 use crate::RelayError;
+use crate::pins::{PinRejection, PinStore, is_valid_p256_field};
 use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, SHA256, digest};
 use ring::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
 use srx_proto::{
@@ -40,12 +41,12 @@ use srx_proto::{
     CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
     CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, DaemonEventFrame, DiffCommentListReq,
     EXT_TAG_TRACE_CTX, ExtTlvEntry, GateListReq, McpGrantsListReq, MediaStatRangeReq,
-    PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PlanGetRequest, PluginActionReq,
-    PluginApproveReq, QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionReadV2Req,
-    SessionReadV2Resp, SessionResizeReq, SessionWriteReq, SpanId, SurfaceKind, SwarmPushEvent,
-    TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq, TraceContext, TraceId, WorkerListReq,
-    WorkspaceFileListReq, WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq,
-    WorktreeRecord, encode_ext_tlv, rpc_kind,
+    PairApproveReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PinSyncReq,
+    PlanGetRequest, PluginActionReq, PluginApproveReq, QuotaSummaryResp, SessionReadReq,
+    SessionReadResp, SessionReadV2Req, SessionReadV2Resp, SessionResizeReq, SessionWriteReq,
+    SpanId, SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq,
+    TraceContext, TraceId, WorkerListReq, WorkspaceFileListReq, WorkspaceFileReadReq,
+    WorktreeDiffFileReq, WorktreeDiffSummaryReq, WorktreeRecord, encode_ext_tlv, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -734,6 +735,7 @@ struct GatewayRuntimeState {
     sse_frame_wake: Arc<Notify>,
     svg_semaphore: Arc<Semaphore>,
     p256_state: Mutex<P256ReplayState>,
+    pins: PinStore,
 }
 
 struct SseSubscriptionGuard {
@@ -767,6 +769,9 @@ pub async fn serve_gateway(
     shutdown: Arc<Notify>,
 ) -> Result<(), RelayError> {
     config.validate()?;
+    // Refuse to serve when the pin state cannot be trusted.
+    let pins = PinStore::new(&config.state_dir, MAX_P256_DEVICES);
+    pins.verify_readable()?;
     let broker = DaemonEventBroker::spawn(config.state_dir.clone(), Arc::clone(&shutdown));
     let _stop_reader = StopReaderOnDrop(Arc::clone(&broker));
     let mailbox_backend =
@@ -782,6 +787,7 @@ pub async fn serve_gateway(
         sse_frame_wake: Arc::new(Notify::new()),
         svg_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_SVG_VALIDATIONS)),
         p256_state: Mutex::new(P256ReplayState::default()),
+        pins,
     });
     let _producer = spawn_shared_sse_producer(Arc::clone(&runtime), Arc::clone(&shutdown));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_GATEWAY_CONNS));
@@ -1925,8 +1931,28 @@ async fn handle_client(
                     .await;
                 }
             };
-            let pairs: Vec<PairedDeviceRecord> =
-                serde_json::from_slice(&pair_bytes).unwrap_or_default();
+            let pairs: Vec<PairedDeviceRecord> = match serde_json::from_slice(&pair_bytes) {
+                Ok(v) => v,
+                Err(_) => {
+                    let payload = serde_json::json!({ "error": "invalid pair list payload" });
+                    return write_json(
+                        &mut stream,
+                        502,
+                        "Bad Gateway",
+                        &payload,
+                        origin.as_deref(),
+                    )
+                    .await;
+                }
+            };
+            let revoked_devices: Vec<&str> = pairs
+                .iter()
+                .filter(|p| p.revoked)
+                .map(|p| p.id.as_str())
+                .collect();
+            if let Err(err) = runtime.pins.revoke(&revoked_devices) {
+                return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
+            }
             let now_ns = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
@@ -1998,10 +2024,14 @@ async fn handle_client(
                 .collect();
             let nonce_key = match verify_p256_approval_with_state(
                 &runtime.p256_state,
+                &runtime.pins,
                 &signed_req,
                 &active_pending,
             ) {
                 Ok(key) => key,
+                Err(P256VerifyError::StoreUnavailable(err)) => {
+                    return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
+                }
                 Err(P256VerifyError::Invalid(msg)) | Err(P256VerifyError::Replayed(msg)) => {
                     let err = serde_json::json!({ "error": msg });
                     return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref())
@@ -2138,6 +2168,9 @@ async fn handle_client(
     let trace_ext = parse_inbound_trace_ext(&req.headers);
     match daemon_rpc_with_ext(config.state_dir.clone(), cmd, payload, trace_ext).await {
         Ok(resp_bytes) => {
+            if let Err(err) = record_pair_revocation(&runtime.pins, cmd, &req.body) {
+                return write_pin_store_unavailable(&mut stream, &err, origin.as_deref()).await;
+            }
             let final_bytes = if cmd == CMD_PAIR_LIST {
                 redact_pair_list(&resp_bytes)
             } else if principal == AuthPrincipal::ReadOnlyKiosk && cmd == CMD_ID_STATUS {
@@ -3143,23 +3176,23 @@ fn cap_utf8_bytes(s: &str, max_bytes: usize) -> &str {
     &s[..end]
 }
 
-const MAX_P256_FIELD_BYTES: usize = 128;
 const MAX_P256_SIG_HEX_BYTES: usize = 256;
 const MAX_P256_DEVICES: usize = 4_096;
 /// Maximum tracked pending P-256 approval nonces per paired device.
 pub const MAX_P256_NONCES_PER_DEVICE: usize = 256;
 
+/// In-memory nonce window. Device key pins live in [`PinStore`].
 #[derive(Default)]
 struct P256ReplayState {
     seen_nonces: BTreeMap<String, BTreeMap<[u8; 32], String>>,
-    pinned_keys: BTreeMap<String, Vec<u8>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 enum P256VerifyError {
     Invalid(&'static str),
     Replayed(&'static str),
     CapacityExceeded(&'static str),
+    StoreUnavailable(RelayError),
 }
 
 fn prune_inactive_p256_devices(state: &Mutex<P256ReplayState>, active_devices: &BTreeSet<String>) {
@@ -3167,10 +3200,35 @@ fn prune_inactive_p256_devices(state: &Mutex<P256ReplayState>, active_devices: &
         guard
             .seen_nonces
             .retain(|dev, _| active_devices.contains(dev));
-        guard
-            .pinned_keys
-            .retain(|dev, _| active_devices.contains(dev));
     }
+}
+
+/// Records the revocation that a successful pairing command made in `srxd`.
+fn record_pair_revocation(pins: &PinStore, cmd: u16, body: &[u8]) -> Result<(), RelayError> {
+    let device_id = match cmd {
+        CMD_PAIR_REVOKE => serde_json::from_slice::<PairRevokeReq>(body)
+            .ok()
+            .map(|r| r.device_id),
+        CMD_PAIR_APPROVE => serde_json::from_slice::<PairApproveReq>(body)
+            .ok()
+            .filter(|r| !r.approve)
+            .map(|r| r.device_id),
+        _ => None,
+    };
+    match device_id {
+        Some(id) => pins.revoke(&[id.as_str()]),
+        None => Ok(()),
+    }
+}
+
+async fn write_pin_store_unavailable(
+    stream: &mut TcpStream,
+    err: &RelayError,
+    origin: Option<&str>,
+) -> Result<(), RelayError> {
+    eprintln!("srx-relay: {err}");
+    let payload = serde_json::json!({ "error": "P-256 pin store unavailable" });
+    write_json(stream, 503, "Service Unavailable", &payload, origin).await
 }
 
 fn rollback_p256_nonce(state: &Mutex<P256ReplayState>, device_id: &str, key: [u8; 32]) {
@@ -3185,17 +3243,11 @@ fn rollback_p256_nonce(state: &Mutex<P256ReplayState>, device_id: &str, key: [u8
 }
 
 fn validate_p256_field(name: &'static str, val: &str) -> Result<(), &'static str> {
-    if val.is_empty()
-        || val != val.trim()
-        || val.len() > MAX_P256_FIELD_BYTES
-        || val.contains('|')
-        || val
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
-    {
-        return Err(name);
+    if is_valid_p256_field(val) {
+        Ok(())
+    } else {
+        Err(name)
     }
-    Ok(())
 }
 
 fn hex_decode_exact(raw: &str) -> Result<Vec<u8>, &'static str> {
@@ -3217,6 +3269,7 @@ fn hex_decode_exact(raw: &str) -> Result<Vec<u8>, &'static str> {
 
 fn verify_p256_approval_with_state(
     state: &Mutex<P256ReplayState>,
+    pins: &PinStore,
     req: &ApprovalDecideSignedReq,
     active_pending: &BTreeSet<String>,
 ) -> Result<[u8; 32], P256VerifyError> {
@@ -3265,19 +3318,6 @@ fn verify_p256_approval_with_state(
         .lock()
         .map_err(|_| P256VerifyError::Invalid("nonce store unavailable"))?;
 
-    if let Some(existing_pin) = guard.pinned_keys.get(&req.device_id) {
-        if !bool::from(existing_pin.as_slice().ct_eq(pubkey.as_slice())) {
-            return Err(P256VerifyError::Invalid(
-                "P-256 public key does not match pinned device key",
-            ));
-        }
-    } else if guard.pinned_keys.len() >= MAX_P256_DEVICES {
-        DEDUP_CAPACITY_REFUSALS_TOTAL.fetch_add(1, Ordering::Relaxed);
-        return Err(P256VerifyError::CapacityExceeded(
-            "device key pin store full",
-        ));
-    }
-
     if let Some(dev_entries) = guard.seen_nonces.get_mut(&req.device_id) {
         dev_entries.retain(|_, aid| active_pending.contains(aid.as_str()));
         if dev_entries.is_empty() {
@@ -3309,10 +3349,19 @@ fn verify_p256_approval_with_state(
         ));
     }
 
-    guard
-        .pinned_keys
-        .entry(req.device_id.clone())
-        .or_insert(pubkey);
+    // Last check: a first key is pinned durably only for an otherwise valid approval.
+    pins.pin_or_verify(&req.device_id, &pubkey)
+        .map_err(|rejection| match rejection {
+            PinRejection::Mismatch => {
+                P256VerifyError::Invalid("P-256 public key does not match pinned device key")
+            }
+            PinRejection::Revoked => P256VerifyError::Invalid("P-256 device is revoked"),
+            PinRejection::Full => {
+                DEDUP_CAPACITY_REFUSALS_TOTAL.fetch_add(1, Ordering::Relaxed);
+                P256VerifyError::CapacityExceeded("device key pin store full")
+            }
+            PinRejection::Unavailable(err) => P256VerifyError::StoreUnavailable(err),
+        })?;
     guard
         .seen_nonces
         .entry(req.device_id.clone())
@@ -5924,6 +5973,13 @@ mod opencode_tests {
     use ring::rand::SystemRandom;
     use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 
+    /// Returns an empty pin store in a directory unique to this process and call site.
+    fn scratch_pins(tag: u32) -> PinStore {
+        let dir = std::env::temp_dir().join(format!("srx-gw-pins-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        PinStore::new(&dir, MAX_P256_DEVICES)
+    }
+
     fn to_hex(bytes: &[u8]) -> String {
         let mut out = String::with_capacity(bytes.len() * 2);
         for b in bytes {
@@ -6376,6 +6432,7 @@ mod opencode_tests {
         };
 
         let state = Mutex::new(P256ReplayState::default());
+        let pins = scratch_pins(line!());
         let pending = BTreeSet::from(["a-1".to_owned(), "a-2".to_owned()]);
 
         // Missing biometric verification must fail on allow.
@@ -6383,6 +6440,7 @@ mod opencode_tests {
         assert!(
             verify_p256_approval_with_state(
                 &state,
+                &pins,
                 &ApprovalDecideSignedReq {
                     approval_id: "a-1".to_owned(),
                     allow: true,
@@ -6412,11 +6470,11 @@ mod opencode_tests {
             signature_hex: sig_ok,
             biometric_verified: true,
         };
-        assert!(verify_p256_approval_with_state(&state, &ok_req, &pending).is_ok());
+        assert!(verify_p256_approval_with_state(&state, &pins, &ok_req, &pending).is_ok());
 
         // Replay of the same nonce must fail.
         assert!(matches!(
-            verify_p256_approval_with_state(&state, &ok_req, &pending),
+            verify_p256_approval_with_state(&state, &pins, &ok_req, &pending),
             Err(P256VerifyError::Replayed(_))
         ));
 
@@ -6425,6 +6483,7 @@ mod opencode_tests {
         assert!(
             verify_p256_approval_with_state(
                 &state,
+                &pins,
                 &ApprovalDecideSignedReq {
                     approval_id: "a-2".to_owned(),
                     allow: true,
@@ -6469,6 +6528,7 @@ mod opencode_tests {
         };
 
         let state = Mutex::new(P256ReplayState::default());
+        let pins = scratch_pins(line!());
         let pending = BTreeSet::from(["a1".to_owned()]);
 
         // Delimiter injection in approval_id, device_id, and nonce must fail.
@@ -6485,6 +6545,7 @@ mod opencode_tests {
             assert!(
                 verify_p256_approval_with_state(
                     &state,
+                    &pins,
                     &ApprovalDecideSignedReq {
                         approval_id: aid.to_owned(),
                         allow: true,
@@ -6507,6 +6568,7 @@ mod opencode_tests {
         assert!(
             verify_p256_approval_with_state(
                 &state,
+                &pins,
                 &ApprovalDecideSignedReq {
                     approval_id: "a1".to_owned(),
                     allow: true,
@@ -6525,6 +6587,7 @@ mod opencode_tests {
         assert!(
             verify_p256_approval_with_state(
                 &state,
+                &pins,
                 &ApprovalDecideSignedReq {
                     approval_id: "a1".to_owned(),
                     allow: true,
@@ -6568,14 +6631,14 @@ mod opencode_tests {
             signature_hex: sig_b,
             biometric_verified: true,
         };
-        assert!(verify_p256_approval_with_state(&state, &req_a, &pending).is_ok());
-        assert!(verify_p256_approval_with_state(&state, &req_b, &pending).is_ok());
+        assert!(verify_p256_approval_with_state(&state, &pins, &req_a, &pending).is_ok());
+        assert!(verify_p256_approval_with_state(&state, &pins, &req_b, &pending).is_ok());
         assert!(matches!(
-            verify_p256_approval_with_state(&state, &req_a, &pending),
+            verify_p256_approval_with_state(&state, &pins, &req_a, &pending),
             Err(P256VerifyError::Replayed(_))
         ));
         assert!(matches!(
-            verify_p256_approval_with_state(&state, &req_b, &pending),
+            verify_p256_approval_with_state(&state, &pins, &req_b, &pending),
             Err(P256VerifyError::Replayed(_))
         ));
         Ok(())
@@ -7481,6 +7544,7 @@ mod opencode_tests {
         let pk_hex = to_hex(kp.public_key().as_ref());
         let dev = "cap-dev-1".to_owned();
         let state = Mutex::new(P256ReplayState::default());
+        let pins = scratch_pins(line!());
         let mut pending = BTreeSet::new();
 
         let sign_req = |aid: &str, nonce: &str| -> Result<ApprovalDecideSignedReq, &'static str> {
@@ -7506,7 +7570,7 @@ mod opencode_tests {
             let aid = format!("appr-{i}");
             pending.insert(aid.clone());
             let req = sign_req(&aid, &format!("n-{i}"))?;
-            verify_p256_approval_with_state(&state, &req, &pending)
+            verify_p256_approval_with_state(&state, &pins, &req, &pending)
                 .map_err(|e| format!("unexpected error at {i}: {e:?}"))?;
         }
 
@@ -7516,27 +7580,35 @@ mod opencode_tests {
         pending.insert(overflow_aid.to_owned());
         let overflow_req = sign_req(overflow_aid, "n-overflow")?;
         assert!(matches!(
-            verify_p256_approval_with_state(&state, &overflow_req, &pending),
+            verify_p256_approval_with_state(&state, &pins, &overflow_req, &pending),
             Err(P256VerifyError::CapacityExceeded(_))
         ));
         assert!(dedup_capacity_refusals_total() > before);
 
         // Removing one resolved approval lets the 257th succeed via lazy prune.
         pending.remove("appr-0");
-        let inserted_key = verify_p256_approval_with_state(&state, &overflow_req, &pending)
+        let inserted_key = verify_p256_approval_with_state(&state, &pins, &overflow_req, &pending)
             .map_err(|e| format!("expected lazy prune to free slot: {e:?}"))?;
 
         // Rollback frees the slot and allows immediate retry after transient 502.
         rollback_p256_nonce(&state, &dev, inserted_key);
-        verify_p256_approval_with_state(&state, &overflow_req, &pending)
+        verify_p256_approval_with_state(&state, &pins, &overflow_req, &pending)
             .map_err(|e| format!("expected rollback to allow retry: {e:?}"))?;
 
-        // Pruning inactive devices removes both seen_nonces and pinned_keys.
+        // Pruning inactive devices removes seen_nonces only. The pin stays durable.
         let empty = BTreeSet::new();
         prune_inactive_p256_devices(&state, &empty);
-        let guard = state.lock().map_err(|_| "lock poisoned")?;
-        assert!(guard.seen_nonces.is_empty());
-        assert!(guard.pinned_keys.is_empty());
+        assert!(
+            state
+                .lock()
+                .map_err(|_| "lock poisoned")?
+                .seen_nonces
+                .is_empty()
+        );
+        assert!(matches!(
+            pins.pin_or_verify(&dev, &[0x04; 65]),
+            Err(PinRejection::Mismatch)
+        ));
         Ok(())
     }
 
