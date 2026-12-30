@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 const DEVICE: &str = "dev-ios";
+const EXPIRED_DEVICE: &str = "old-0";
 const TOKEN: &str = "pin-tok";
 const PIN_FILE: &str = "pins/p256.json";
 
@@ -127,7 +128,14 @@ fn serve_daemon_conn(
                     created_ns: 0,
                     expires_ns: i64::MAX / 2,
                 };
-                serde_json::to_vec(&vec![record]).unwrap_or_default()
+                // `srxd` keeps every pairing, so the list also holds expired ones.
+                let expired = PairedDeviceRecord {
+                    id: EXPIRED_DEVICE.to_owned(),
+                    expires_ns: 1,
+                    revoked: false,
+                    ..record.clone()
+                };
+                serde_json::to_vec(&vec![record, expired]).unwrap_or_default()
             }
             CMD_PAIR_REVOKE => {
                 *revoked.lock().unwrap_or_else(|e| e.into_inner()) = true;
@@ -426,4 +434,29 @@ async fn a_held_pin_lock_denies_instead_of_stalling_the_gateway() {
     drop(holder);
     assert_status(&gateway.approve(&device, 1).await, "200");
     gateway.stop().await;
+}
+
+#[tokio::test]
+async fn an_expired_pairing_gives_up_its_slot_when_the_pin_store_is_full() {
+    // Fill all 4,096 slots. The daemon reports `old-0` as expired.
+    let daemon = Daemon::spawn("full");
+    let key = hex(Device::new().key.public_key().as_ref());
+    let pins: Vec<String> = (0..4_096)
+        .map(|i| format!(r#""old-{i}":{{"key":"{key}"}}"#))
+        .collect();
+    std::fs::create_dir_all(daemon.state_dir.join("pins")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    std::fs::write(
+        daemon.state_dir.join(PIN_FILE),
+        format!(r#"{{"version":1,"pins":{{{}}}}}"#, pins.join(",")),
+    )
+    .unwrap_or_else(|e| panic!("write: {e}"));
+
+    let gateway = Gateway::start(&daemon.state_dir).await;
+    assert_status(&gateway.approve(&Device::new(), 0).await, "200");
+    gateway.stop().await;
+
+    let stored = std::fs::read_to_string(daemon.state_dir.join(PIN_FILE))
+        .unwrap_or_else(|e| panic!("read: {e}"));
+    assert!(!stored.contains(r#""old-0""#), "expired entry was kept");
+    assert!(stored.contains(r#""old-1""#), "unlisted entry was dropped");
 }

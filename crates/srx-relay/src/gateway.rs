@@ -1959,13 +1959,19 @@ async fn handle_client(
                 })
                 .map(|p| p.id.clone())
                 .collect();
-            let revoked_devices: Vec<String> = pairs
-                .iter()
+            // An expired pairing cannot approve again, so its revocation needs no slot.
+            let (expired, live): (Vec<_>, Vec<_>) =
+                pairs.into_iter().partition(|p| p.expires_ns < now_ns);
+            let expired_devices: Vec<String> = expired.into_iter().map(|p| p.id).collect();
+            let revoked_devices: Vec<String> = live
+                .into_iter()
                 .filter(|p| p.revoked)
-                .map(|p| p.id.clone())
+                .map(|p| p.id)
                 .collect();
             let still_active = active_devices.clone();
             let recorded = off_worker(&runtime, move |rt| {
+                let expired: Vec<&str> = expired_devices.iter().map(String::as_str).collect();
+                rt.pins.reclaim(&expired)?;
                 let ids: Vec<&str> = revoked_devices.iter().map(String::as_str).collect();
                 rt.pins.revoke(&ids)?;
                 prune_inactive_p256_devices(&rt.p256_state, &still_active);

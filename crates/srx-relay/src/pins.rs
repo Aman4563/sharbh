@@ -19,8 +19,8 @@ const PIN_DIR: &str = "pins";
 const PIN_FILE: &str = "p256.json";
 const LOCK_FILE: &str = "p256.lock";
 const PIN_VERSION: u32 = 1;
-/// Holds `4,096` entries with escaped `128`-byte device IDs and `65`-byte keys.
-const MAX_PIN_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// Holds `4,096` keys and `4,096` tombstones with escaped `128`-byte device IDs.
+const MAX_PIN_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 const LOCK_RETRY: Duration = Duration::from_millis(10);
 const P256_KEY_HEX_LEN: usize = 130;
@@ -121,15 +121,37 @@ impl PinStore {
         }
     }
 
-    /// Records a durable tombstone for each device ID.
+    /// Frees the slots of expired pairings, but only when no device key slot is left.
     ///
-    /// A full store skips unknown IDs, because it cannot pin them either.
+    /// `srxd` sets `expires_ns` once and never reuses a pairing ID, so these cannot approve again.
+    pub(crate) fn reclaim(&self, expired: &[&str]) -> Result<(), RelayError> {
+        if self.load()?.len() < self.max_devices {
+            return Ok(());
+        }
+        let _lock = self.lock()?;
+        let mut pins = self.load()?;
+        let before = pins.len();
+        for id in expired {
+            pins.remove(*id);
+        }
+        if pins.len() == before {
+            return Ok(());
+        }
+        self.persist(pins)
+    }
+
+    /// Tombstones may exceed the key limit, so a full store still records a revocation.
+    fn max_entries(&self) -> usize {
+        self.max_devices.saturating_mul(2)
+    }
+
+    /// Records a durable tombstone for each device ID.
     pub(crate) fn revoke(&self, device_ids: &[&str]) -> Result<(), RelayError> {
         let is_pending = |pins: &BTreeMap<String, Pin>, id: &str| {
             is_valid_p256_field(id)
                 && match pins.get(id) {
                     Some(pin) => *pin != Pin::Revoked,
-                    None => pins.len() < self.max_devices,
+                    None => pins.len() < self.max_entries(),
                 }
         };
         let current = self.load()?;
@@ -155,7 +177,7 @@ impl PinStore {
             .map_err(unavailable)?;
         let file: PinFile = serde_json::from_slice(&bytes).map_err(unavailable)?;
         let well_formed = file.version == PIN_VERSION
-            && file.pins.len() <= self.max_devices
+            && file.pins.len() <= self.max_entries()
             && file.pins.iter().all(|(id, pin)| {
                 is_valid_p256_field(id)
                     && match pin {
@@ -254,9 +276,20 @@ mod tests {
             store.pin_or_verify("dev-b", &KEY_A),
             Err(PinRejection::Full)
         ));
-        // An unknown ID cannot be pinned later, so a full store does not record it.
+        // Expired pairings free slots later, so a full store still records a revocation.
         assert!(store.revoke(&["dev-b"]).is_ok());
-        assert!(store.verify_readable().is_ok());
+        assert!(store.reclaim(&["dev-a"]).is_ok());
+        assert!(matches!(
+            store.pin_or_verify("dev-b", &KEY_A),
+            Err(PinRejection::Revoked)
+        ));
+        // The live tombstone still holds the only key slot.
+        assert!(matches!(
+            store.pin_or_verify("dev-c", &KEY_A),
+            Err(PinRejection::Full)
+        ));
+        assert!(store.reclaim(&["dev-b"]).is_ok());
+        assert!(store.pin_or_verify("dev-a", &KEY_A).is_ok());
         assert!(store.revoke(&["dev-a"]).is_ok());
         assert!(matches!(
             store.pin_or_verify("dev-a", &KEY_A),
