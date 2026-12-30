@@ -29,6 +29,30 @@ fn invalid(detail: &str) -> LlmError {
     }
 }
 
+fn is_valid_https_host(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 {
+        return false;
+    }
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+struct ScrubbedSeed([u8; 32]);
+
+impl Drop for ScrubbedSeed {
+    fn drop(&mut self) {
+        self.0.fill(0);
+        std::hint::black_box(&self.0);
+    }
+}
+
 /// One pinned HTTPS provider endpoint. The default egress tier is `AirgapLocal`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpsRoute {
@@ -82,15 +106,14 @@ impl HttpsRoute {
             ),
             None => (authority, 443),
         };
-        if host.is_empty()
-            || !host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
-        {
+        if !is_valid_https_host(host) {
             return Err(invalid("provider base URL host is invalid"));
         }
         let prefix = prefix.trim_end_matches('/');
-        if prefix.contains("//") || prefix.split('/').any(|seg| seg == "." || seg == "..") {
+        if prefix.len() > 1024
+            || prefix.contains("//")
+            || prefix.split('/').any(|seg| seg == "." || seg == "..")
+        {
             return Err(invalid("provider base URL path is invalid"));
         }
         let prefix = if prefix.is_empty() { "/v1" } else { prefix };
@@ -199,9 +222,9 @@ impl RouteProxy {
         session: SessionId,
     ) -> Result<(Self, LoopbackProxyTransport), LlmError> {
         let config = route.proxy_config_json(session)?;
-        let mut seed = [0u8; 32];
-        getrandom::fill(&mut seed).map_err(|_| invalid("receipt key generation failed"))?;
-        let pubkey = ed25519_dalek::SigningKey::from_bytes(&seed)
+        let mut seed = ScrubbedSeed([0u8; 32]);
+        getrandom::fill(&mut seed.0).map_err(|_| invalid("receipt key generation failed"))?;
+        let pubkey = ed25519_dalek::SigningKey::from_bytes(&seed.0)
             .verifying_key()
             .to_bytes();
         let config_file = PrivateConfig::write(&config)?;
@@ -237,7 +260,7 @@ impl RouteProxy {
         .map_err(|_| invalid("srx-proxy did not report a listen address in time"))?
         .map_err(|e| invalid(&format!("cannot read srx-proxy output: {e}")))?;
         let addr = parse_listen_addr(&banner)?;
-        let transport = route.transport(addr, seed)?;
+        let transport = route.transport(addr, seed.0)?;
         Ok((Self { _child: child }, transport))
     }
 }
@@ -245,7 +268,8 @@ impl RouteProxy {
 fn parse_listen_addr(banner: &str) -> Result<SocketAddr, LlmError> {
     serde_json::from_str::<serde_json::Value>(banner.trim())
         .ok()
-        .and_then(|v| v.get("listen_addr")?.as_str()?.parse().ok())
+        .and_then(|v| v.get("listen_addr")?.as_str()?.parse::<SocketAddr>().ok())
+        .filter(|addr| addr.ip().is_loopback() && addr.port() != 0)
         .ok_or_else(|| invalid("srx-proxy failed to start; see its error output"))
 }
 
@@ -267,7 +291,7 @@ impl PrivateConfig {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(0o600).custom_flags(srx_sys::UNIX_O_NOFOLLOW);
         }
         let mut file = options
             .open(&path)
@@ -297,7 +321,28 @@ mod tests {
         );
         assert!(parse_listen_addr("").is_err());
         assert!(parse_listen_addr("ERROR: nope").is_err());
+        assert!(parse_listen_addr("{\"listen_addr\":\"169.254.169.254:80\"}\n").is_err());
+        assert!(parse_listen_addr("{\"listen_addr\":\"0.0.0.0:4100\"}\n").is_err());
+        assert!(parse_listen_addr("{\"listen_addr\":\"127.0.0.1:0\"}\n").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn from_base_url_rejects_malformed_hosts() {
+        let too_long = format!("https://{}.com/v1", "a".repeat(254));
+        for bad in [
+            "https://..example.com/v1",
+            "https://a..b.com/v1",
+            "https://-bad.example.com/v1",
+            "https://bad-.example.com/v1",
+            "https://example.com./v1",
+            too_long.as_str(),
+        ] {
+            assert!(
+                HttpsRoute::from_base_url(bad, WireProtocol::OpenAiChat).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

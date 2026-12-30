@@ -9,6 +9,16 @@ use std::path::PathBuf;
 
 const ROUTE_ONLY: [&str; 3] = ["--credential", "--egress", "--proxy-bin"];
 const LOOPBACK_ONLY: [&str; 4] = ["--host", "--port", "--upstream-host", "--receipt-stdin"];
+const MAX_RECEIPT_STDIN_BYTES: u64 = 128;
+
+struct ScrubbedBytes(Vec<u8>);
+
+impl Drop for ScrubbedBytes {
+    fn drop(&mut self) {
+        self.0.fill(0);
+        std::hint::black_box(&self.0);
+    }
+}
 
 fn present(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| {
@@ -109,13 +119,28 @@ fn loopback(args: &[String]) -> Result<LoopbackProxyTransport, String> {
             .map_err(|e| e.to_string())?;
     }
     if args.iter().any(|a| a == "--receipt-stdin") {
-        let mut raw = String::new();
-        std::io::stdin()
-            .read_to_string(&mut raw)
-            .map_err(|e| format!("read --receipt-stdin: {e}"))?;
-        transport = transport.with_receipt_seed(receipt_seed(raw.trim())?);
+        let mut seed = read_receipt_stdin_bounded(std::io::stdin().lock())?;
+        transport = transport.with_receipt_seed(seed);
+        seed.fill(0);
+        std::hint::black_box(&seed);
     }
     Ok(transport)
+}
+
+fn read_receipt_stdin_bounded<R: Read>(reader: R) -> Result<[u8; 32], String> {
+    let mut raw = ScrubbedBytes(Vec::new());
+    reader
+        .take(MAX_RECEIPT_STDIN_BYTES + 1)
+        .read_to_end(&mut raw.0)
+        .map_err(|e| format!("read --receipt-stdin: {e}"))?;
+    if raw.0.len() as u64 > MAX_RECEIPT_STDIN_BYTES {
+        return Err(format!(
+            "--receipt-stdin exceeds {MAX_RECEIPT_STDIN_BYTES} bytes"
+        ));
+    }
+    let text = std::str::from_utf8(&raw.0)
+        .map_err(|_| "--receipt-stdin must be valid UTF-8".to_owned())?;
+    receipt_seed(text.trim())
 }
 
 fn receipt_seed(hex: &str) -> Result<[u8; 32], String> {
@@ -128,4 +153,22 @@ fn receipt_seed(hex: &str) -> Result<[u8; 32], String> {
             .map_err(|_| "invalid --receipt-stdin hex".to_owned())?;
     }
     Ok(seed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn receipt_stdin_is_bounded_and_validated() {
+        let valid = format!("{}\n", "ab".repeat(32));
+        assert_eq!(
+            read_receipt_stdin_bounded(Cursor::new(valid)),
+            Ok([0xab; 32])
+        );
+        assert!(read_receipt_stdin_bounded(Cursor::new("a".repeat(129))).is_err());
+        assert!(read_receipt_stdin_bounded(Cursor::new("abcd")).is_err());
+        assert!(read_receipt_stdin_bounded(Cursor::new("zz".repeat(32))).is_err());
+    }
 }
