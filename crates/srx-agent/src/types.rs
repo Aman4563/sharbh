@@ -943,7 +943,7 @@ fn build_loopback_request_body(
             );
             body.insert("store".to_owned(), serde_json::json!(false));
             body.insert("stream".to_owned(), serde_json::json!(stream));
-            if let Some(tools) = parse_openai_tools_json(req.tools_json.as_deref()) {
+            if let Some(tools) = parse_responses_tools_json(req.tools_json.as_deref()) {
                 body.insert("tools".to_owned(), serde_json::Value::Array(tools));
             }
             Ok(serde_json::Value::Object(body).to_string())
@@ -1013,6 +1013,31 @@ fn parse_openai_tools_json(raw: Option<&str>) -> Option<Vec<serde_json::Value>> 
         serde_json::Value::Array(items) if !items.is_empty() => Some(items),
         _ => None,
     }
+}
+
+/// Converts Chat Completions function tools to the flat Responses shape.
+///
+/// The Responses API reads `name` and `parameters` at the top level. Without `strict`, it tries
+/// strict mode first. Chat Completions does not, thus this function sets `strict` to `false`.
+fn parse_responses_tools_json(raw: Option<&str>) -> Option<Vec<serde_json::Value>> {
+    let items = parse_openai_tools_json(raw)?;
+    let converted = items
+        .into_iter()
+        .map(|item| {
+            if item.get("type").and_then(serde_json::Value::as_str) == Some("function")
+                && let Some(func) = item.get("function").and_then(serde_json::Value::as_object)
+            {
+                let mut map = func.clone();
+                map.insert("type".to_owned(), serde_json::json!("function"));
+                map.entry("strict")
+                    .or_insert(serde_json::Value::Bool(false));
+                serde_json::Value::Object(map)
+            } else {
+                item
+            }
+        })
+        .collect();
+    Some(converted)
 }
 
 fn parse_anthropic_tools_json(raw: Option<&str>) -> Option<Vec<serde_json::Value>> {

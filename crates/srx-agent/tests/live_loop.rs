@@ -724,3 +724,107 @@ async fn batch_av_loopback_transport_rejects_tag_chars_smuggled_headers_and_bad_
 
     srv.await.unwrap_or_else(|e| panic!("srv join: {e}"));
 }
+
+/// Sends one Responses request with `tools_json` and returns the `tools` value from the wire.
+async fn responses_tools_on_the_wire(tools_json: String) -> serde_json::Value {
+    use srx_agent::{
+        AccountHandle, BlobDigest, CacheRetention, GrammarConstraint, LlmRequest, LlmTransport,
+        ModelIntent,
+    };
+    use srx_proto::{ContentDigest, IdempotencyKey, SessionId};
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("addr: {e}"))
+        .port();
+    let srv = tokio::spawn(async move {
+        let (mut sock, _) = listener
+            .accept()
+            .await
+            .unwrap_or_else(|e| panic!("accept: {e}"));
+        let captured = read_full_http_req(&mut sock).await;
+        let body =
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\ndata: [DONE]\n\n";
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = sock.write_all(resp.as_bytes()).await;
+        captured
+    });
+
+    let req = LlmRequest {
+        session: SessionId([4u8; 16]),
+        idempotency_key: IdempotencyKey([5u8; 16]),
+        prefix_hash: BlobDigest(ContentDigest([0xefu8; 32])),
+        model_id: "gpt-5".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::Default,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 64,
+        messages_json: r#"[{"role":"user","content":"hello"}]"#.to_owned(),
+        tools_json: Some(tools_json),
+        trace_ctx: None,
+    };
+    LoopbackProxyTransport::new("127.0.0.1", port)
+        .unwrap_or_else(|e| panic!("transport: {e}"))
+        .with_protocol(WireProtocol::OpenAiResponses)
+        .stream(
+            &AccountHandle("acct-responses-tools".to_owned()),
+            req,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("stream: {e}"));
+
+    let captured = srv.await.unwrap_or_else(|e| panic!("srv join: {e}"));
+    let (head, body) = captured
+        .split_once("\r\n\r\n")
+        .unwrap_or_else(|| panic!("missing body"));
+    assert!(head.starts_with("POST /v1/responses "), "{head}");
+    let mut val: serde_json::Value =
+        serde_json::from_str(body).unwrap_or_else(|e| panic!("parse body: {e}"));
+    val["tools"].take()
+}
+
+#[tokio::test]
+async fn responses_request_puts_function_fields_at_the_top_level() {
+    let raw = srx_agent::zone0_tools_json();
+    let chat: serde_json::Value =
+        serde_json::from_str(&raw).unwrap_or_else(|e| panic!("zone0 json: {e}"));
+    let tools = responses_tools_on_the_wire(raw).await;
+    assert_eq!(tools.as_array().map(Vec::len), Some(9));
+    for (idx, tool) in tools.as_array().into_iter().flatten().enumerate() {
+        let func = &chat[idx]["function"];
+        assert_eq!(tool["type"], "function");
+        assert_eq!(tool["name"], func["name"]);
+        assert_eq!(tool["description"], func["description"]);
+        assert_eq!(tool["parameters"], func["parameters"]);
+        assert_eq!(tool["strict"], false);
+        assert!(tool.get("function").is_none(), "nested function in {tool}");
+    }
+}
+
+#[tokio::test]
+async fn responses_request_keeps_strict_flat_and_built_in_tools() {
+    let tools = responses_tools_on_the_wire(
+        serde_json::json!([
+            { "type": "function", "function": { "name": "a", "parameters": {}, "strict": true } },
+            { "type": "function", "name": "b", "parameters": {}, "strict": true },
+            { "type": "web_search" }
+        ])
+        .to_string(),
+    )
+    .await;
+    assert_eq!(
+        tools,
+        serde_json::json!([
+            { "type": "function", "name": "a", "parameters": {}, "strict": true },
+            { "type": "function", "name": "b", "parameters": {}, "strict": true },
+            { "type": "web_search" }
+        ])
+    );
+}
