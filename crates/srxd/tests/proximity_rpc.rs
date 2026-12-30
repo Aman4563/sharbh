@@ -219,7 +219,7 @@ fn proximity_rpc_enforces_airgap_plane_gates_payload_caps_and_audit()
         leaves_verified: 3,
         peer_errors: 0,
         transport_mode: Some("l2cap_coc".to_owned()),
-        spool_queued: 1,
+        spool_queued: 3,
         spool_control: 2,
         spool_bulk: 1,
         spool_tombstones: 4,
@@ -239,6 +239,21 @@ fn proximity_rpc_enforces_airgap_plane_gates_payload_caps_and_audit()
         ),
         Err(DaemonError::UnauthorizedPlane(op)) if op == rpc_kind::CMD_PROXIMITY_WORKER_SYNC
     ));
+
+    // A total below control + bulk is inconsistent, and the daemon rejects it.
+    let (under_bytes, _) = lan_rt.handle_rpc(
+        SocketPlane::Worker,
+        &rpc_env(
+            rpc_kind::CMD_PROXIMITY_WORKER_SYNC,
+            serde_json::to_vec(&ProximityWorkerSyncReq {
+                spool_queued: 2,
+                ..worker_req.clone()
+            })?,
+        ),
+    )?;
+    let under: ProximityWorkerSyncResp = serde_json::from_slice(&under_bytes)?;
+    assert!(!under.accepted);
+    assert!(under.should_stop);
 
     let (sync_ok_bytes, _) = lan_rt.handle_rpc(
         SocketPlane::Worker,
@@ -764,7 +779,7 @@ fn live_multiprocess_srxd_cli_and_srx_proximity_worker_e2e()
     assert_eq!(status_json["spool_queued"], 0);
 
     // Verify srx-audit.db stays frozen at user_version = 1 and records worker_sync_rollup.
-    let audit = AuditStore::open(&lan_dir.join("srx-audit.db"), BreakerConfig::default())?;
+    let audit = AuditStore::open_read_only(&lan_dir.join("srx-audit.db"))?;
     let events = audit.recent_events(50, Some(AuditCategory::ProximityDtn))?;
     assert!(
         events
