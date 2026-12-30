@@ -182,6 +182,7 @@ flowchart TD
 * `SharbhLspServer` adds BiDi quick-fix `codeAction` and `completion`. `srx protocols check` verifies 11 pillars across all 8 protocol helper binaries.
 * `srx protocols` adds `oauth-check` (`12` pillars) and live `srx mcp listen` StreamableHTTP conformance tests.
 * `srx-llm` adds `dialect-check` (`13` pillars across `9` helpers) and `srx acp` propagates W3C `traceparent` via `EXT_TAG_TRACE_CTX`.
+* A2A and ACP chat RPCs propagate W3C `traceparent`. Live `srxd` conformance verifies A2A, LSP, ACP, CLI, and StreamableHTTP MCP together.
 * Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), [specs/compute.md](../specs/compute.md), [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), [design/roadmap.md](./roadmap.md), [design/settings.md](./settings.md), and `.agents/rules/sharbh.md` (rendered to [AGENTS.md](../AGENTS.md)).
 * Aligned core protocol dossiers (`a2a`, `acp`, `lsp-dap`, `mcp`, `scip`, `wasm-wasi`), refreshed `features/ledger.yaml`, and exposed unified `srx protocols`, `srx index`, and `srx relay` CLI commands.
 

@@ -191,7 +191,38 @@ fn validate_daemon_state_dir(raw: &str) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
-fn push_a2a_task_to_daemon(state_dir: &std::path::Path, task: srx_proto::A2aTaskSummary) {
+fn extract_a2a_trace_ext(raw_line: &str) -> Vec<u8> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw_line) else {
+        return Vec::new();
+    };
+    let Some(raw) = val
+        .get("params")
+        .and_then(|p| {
+            p.get("metadata")
+                .and_then(|m| m.get("traceparent"))
+                .or_else(|| p.get("_meta").and_then(|m| m.get("traceparent")))
+        })
+        .and_then(serde_json::Value::as_str)
+    else {
+        return Vec::new();
+    };
+    let Ok(ctx) = srx_proto::TraceContext::parse_traceparent(raw) else {
+        return Vec::new();
+    };
+    let wire = ctx.to_ext_bytes();
+    srx_proto::encode_ext_tlv(&[srx_proto::ExtTlvEntry {
+        tag: srx_proto::EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: wire.to_vec(),
+    }])
+    .unwrap_or_default()
+}
+
+fn push_a2a_task_to_daemon(
+    state_dir: &std::path::Path,
+    task: srx_proto::A2aTaskSummary,
+    ext_bytes: Vec<u8>,
+) {
     #[cfg(unix)]
     {
         let sock = state_dir.join("client.sock");
@@ -206,12 +237,13 @@ fn push_a2a_task_to_daemon(state_dir: &std::path::Path, task: srx_proto::A2aTask
             lsp_diag: None,
         };
         if let Ok(body) = serde_json::to_vec(&req) {
-            let _ = client.call_raw(srx_proto::CMD_PROTOCOL_SURFACE_INGEST, body);
+            let _ =
+                client.call_raw_with_ext(srx_proto::CMD_PROTOCOL_SURFACE_INGEST, body, ext_bytes);
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = (state_dir, task);
+        let _ = (state_dir, task, ext_bytes);
     }
 }
 
@@ -250,8 +282,9 @@ fn run_a2a_ndjson_streams_with_daemon<R: std::io::BufRead, W: std::io::Write>(
         let resp = dispatcher
             .handle_jsonrpc(trimmed.as_bytes())
             .map_err(|e| e.to_string())?;
+        let trace_ext = extract_a2a_trace_ext(trimmed);
         if let (Some(dir), Some(summary)) = (daemon_state_dir, project_a2a_task_summary(&resp)) {
-            push_a2a_task_to_daemon(dir, summary);
+            push_a2a_task_to_daemon(dir, summary, trace_ext);
         }
         let encoded = serde_json::to_string(&resp).map_err(|e| e.to_string())?;
         writeln!(writer, "{encoded}").map_err(|e| format!("write a2a line: {e}"))?;
@@ -1894,6 +1927,41 @@ mod protocol_cli_tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn extract_a2a_trace_ext_supports_metadata_and_meta_and_rejects_invalid() -> Result<(), String>
+    {
+        let meta_line = r#"{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"metadata":{"traceparent":"00-102030405060708090a0b0c0d0e0f001-a1a2a3a4a5a6a7a8-01"}}}"#;
+        let encoded_meta = extract_a2a_trace_ext(meta_line);
+        let decoded_meta =
+            srx_proto::decode_ext_tlv(&encoded_meta, &[srx_proto::EXT_TAG_TRACE_CTX])
+                .map_err(|e| format!("decode metadata ext: {e}"))?;
+        let ctx_meta = srx_proto::TraceContext::from_ext_bytes(&decoded_meta[0].value)
+            .ok_or_else(|| "missing TraceContext from metadata".to_owned())?;
+        assert_eq!(
+            ctx_meta.trace_id.0,
+            [
+                0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0,
+                0xf0, 0x01
+            ]
+        );
+        assert_eq!(
+            ctx_meta.span_id.0,
+            [0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8]
+        );
+
+        let alt_line = r#"{"jsonrpc":"2.0","id":2,"method":"message/send","params":{"_meta":{"traceparent":"00-0102030405060708090a0b0c0d0e0f10-1112131415161718-01"}}}"#;
+        let encoded_alt = extract_a2a_trace_ext(alt_line);
+        let decoded_alt = srx_proto::decode_ext_tlv(&encoded_alt, &[srx_proto::EXT_TAG_TRACE_CTX])
+            .map_err(|e| format!("decode _meta ext: {e}"))?;
+        assert_eq!(decoded_alt.len(), 1);
+
+        let zero_line = r#"{"jsonrpc":"2.0","id":3,"method":"message/send","params":{"metadata":{"traceparent":"00-00000000000000000000000000000000-1112131415161718-01"}}}"#;
+        assert!(extract_a2a_trace_ext(zero_line).is_empty());
+        assert!(extract_a2a_trace_ext("not-json").is_empty());
+        assert!(extract_a2a_trace_ext(r#"{"params":{}}"#).is_empty());
         Ok(())
     }
 }

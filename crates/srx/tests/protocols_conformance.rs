@@ -930,6 +930,8 @@ fn a2a_and_lsp_workers_push_into_protocol_surface_uds() -> Result<(), String> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_srv = Arc::clone(&stop);
+    let seen_traces = Arc::new(std::sync::Mutex::new(Vec::<([u8; 16], [u8; 8])>::new()));
+    let seen_traces_srv = Arc::clone(&seen_traces);
     let server = std::thread::spawn(move || -> Result<(), String> {
         let mut state = srx_proto::ProtocolSurfaceState::default();
         while !stop_srv.load(Ordering::Acquire) {
@@ -971,6 +973,17 @@ fn a2a_and_lsp_workers_push_into_protocol_surface_uds() -> Result<(), String> {
                 .map_err(|e| format!("read rpc request: {e}"))?;
             match req_env.kind {
                 srx_proto::CMD_PROTOCOL_SURFACE_INGEST => {
+                    if !req_env.ext_bytes.is_empty()
+                        && let Ok(tlvs) = srx_proto::decode_ext_tlv(
+                            &req_env.ext_bytes,
+                            &[srx_proto::EXT_TAG_TRACE_CTX],
+                        )
+                        && let Some(entry) = tlvs.first()
+                        && let Some(ctx) = srx_proto::TraceContext::from_ext_bytes(&entry.value)
+                        && let Ok(mut guard) = seen_traces_srv.lock()
+                    {
+                        guard.push((ctx.trace_id.0, ctx.span_id.0));
+                    }
                     let req: srx_proto::ProtocolSurfaceIngestReq =
                         serde_json::from_slice(&req_env.body_bytes)
                             .map_err(|e| format!("decode ingest: {e}"))?;
@@ -1072,6 +1085,9 @@ fn a2a_and_lsp_workers_push_into_protocol_surface_uds() -> Result<(), String> {
             "method": "message/send",
             "params": {
                 "contextId": "ctx-live",
+                "metadata": {
+                    "traceparent": "00-102030405060708090a0b0c0d0e0f001-a1a2a3a4a5a6a7a8-01"
+                },
                 "message": { "role": "user", "parts": [{ "kind": "text", "text": "hello live" }] }
             }
         })],
@@ -1084,6 +1100,20 @@ fn a2a_and_lsp_workers_push_into_protocol_surface_uds() -> Result<(), String> {
     );
     assert_eq!(snap_a["state"]["a2a_tasks"][0]["trust_rank"], 0);
     assert_eq!(snap_a["state"]["a2a_tasks"][0]["summary"], "hello live");
+    let a2a_traces = seen_traces
+        .lock()
+        .map_err(|_| "seen_traces lock poisoned".to_owned())?
+        .clone();
+    assert!(
+        a2a_traces.contains(&(
+            [
+                0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0,
+                0xf0, 0x01
+            ],
+            [0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8]
+        )),
+        "expected A2A EXT_TAG_TRACE_CTX in {a2a_traces:?}"
+    );
 
     // Step B: LSP worker pushes BiDi diagnostic on didOpen.
     let uri = "file:///repo/live.rs";
@@ -2073,5 +2103,301 @@ fn mcp_listen_streamable_http_enforces_auth_dns_rebinding_and_projects_surface()
         .join()
         .map_err(|_| "mock UDS server panicked".to_owned())??;
     let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn live_srxd_projects_a2a_lsp_acp_and_serves_mcp_http_and_cli() -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let Some(srxd_bin) = require_sibling("srxd")? else {
+        return Ok(());
+    };
+    for bin in ["srx-agent", "srx-index", "srx-mcp"] {
+        if require_sibling(bin)?.is_none() {
+            return Ok(());
+        }
+    }
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let state_dir =
+        std::env::temp_dir().join(format!("sxd{}-{}", std::process::id(), stamp % 100_000));
+    let work_dir =
+        std::env::temp_dir().join(format!("sxw{}-{}", std::process::id(), stamp % 100_000));
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_dir);
+    fs::create_dir_all(&state_dir).map_err(|e| format!("mkdir state_dir: {e}"))?;
+    fs::create_dir_all(&work_dir).map_err(|e| format!("mkdir work_dir: {e}"))?;
+    fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("chmod state_dir: {e}"))?;
+    let state_str = state_dir.to_string_lossy().into_owned();
+    let work_str = work_dir.to_string_lossy().into_owned();
+
+    let srxd = KillOnDrop(
+        Command::new(&srxd_bin)
+            .args(["--state-dir", &state_str, "--workspace", &work_str])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("spawn srxd: {e}"))?,
+    );
+    let sock = state_dir.join("client.sock");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sock.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(sock.exists(), "real srxd client.sock did not appear");
+
+    // 1. A2A worker pushes secret-scrubbed UntrustedExternal task with W3C traceparent.
+    let fake_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+    let (a2a_code, a2a_resps) = run_ndjson_session(
+        &["protocols", "a2a-serve", "--daemon-state-dir", &state_str],
+        &[json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "message/send",
+            "params": {
+                "contextId": "ctx-real-srxd",
+                "metadata": {
+                    "traceparent": "00-102030405060708090a0b0c0d0e0f001-a1a2a3a4a5a6a7a8-01"
+                },
+                "message": {
+                    "role": "user",
+                    "parts": [{ "kind": "text", "text": format!("real srxd secret={fake_secret}") }]
+                }
+            }
+        })],
+    )?;
+    assert_eq!(a2a_code, 0);
+    assert_eq!(a2a_resps[0]["result"]["state"], "submitted");
+    assert!(!a2a_resps[0].to_string().contains(&fake_secret));
+
+    // 2. LSP 3.18 worker pushes Trojan-Source BiDi diagnostic into real srxd.
+    let lsp_uri = "file:///live-srxd.rs";
+    let mut lsp_child = Command::new(srx_bin())
+        .args(["index", "lsp-serve", "--daemon-state-dir", &state_str])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn lsp-serve: {e}"))?;
+    {
+        let stdin = lsp_child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| "missing lsp-serve stdin".to_owned())?;
+        for msg in [
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "capabilities": { "general": { "positionEncodings": ["utf-16"] } } }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": lsp_uri,
+                        "languageId": "rust",
+                        "version": 1,
+                        "text": "// \u{202e}bidi live\n"
+                    }
+                }
+            }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": null }),
+            json!({ "jsonrpc": "2.0", "method": "exit" }),
+        ] {
+            stdin
+                .write_all(&frame_lsp(&msg)?)
+                .map_err(|e| format!("write lsp: {e}"))?;
+        }
+        stdin.flush().map_err(|e| e.to_string())?;
+    }
+    drop(lsp_child.stdin.take());
+    let lsp_out = lsp_child
+        .wait_with_output()
+        .map_err(|e| format!("wait lsp-serve: {e}"))?;
+    assert!(
+        lsp_out.status.success(),
+        "lsp-serve failed: stderr={}",
+        String::from_utf8_lossy(&lsp_out.stderr)
+    );
+
+    // 3. ACP server projects metadata-only AG-UI events with W3C traceparent into real srxd.
+    let (acp_code, _acp_resps) = run_ndjson_session(
+        &["acp", "--state-dir", &state_str],
+        &[
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "protocolVersion": 1 }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "session/new",
+                "params": { "cwd": work_str }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/prompt",
+                "params": {
+                    "sessionId": "acp-1",
+                    "prompt": "/compact",
+                    "_meta": {
+                        "traceparent": "00-0102030405060708090a0b0c0d0e0f10-1112131415161718-01"
+                    }
+                }
+            }),
+        ],
+    )?;
+    assert_eq!(acp_code, 0);
+
+    // 4. CLI reads unified state from real srxd.
+    let surf_out = Command::new(srx_bin())
+        .args(["protocols", "surface", "--state-dir", &state_str, "--json"])
+        .output()
+        .map_err(|e| format!("run protocols surface: {e}"))?;
+    assert!(
+        surf_out.status.success(),
+        "protocols surface failed: stderr={}",
+        String::from_utf8_lossy(&surf_out.stderr)
+    );
+    let snap: Value = serde_json::from_slice(&surf_out.stdout).map_err(|e| e.to_string())?;
+    assert!(
+        snap["state"]["a2a_tasks"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()),
+        "missing a2a_tasks in {snap}"
+    );
+    assert_eq!(snap["state"]["a2a_tasks"][0]["trust_rank"], 0);
+    assert!(!snap.to_string().contains(&fake_secret));
+    assert!(
+        snap["state"]["lsp_diags"]
+            .as_array()
+            .is_some_and(|d| d.iter().any(|x| x["uri"] == lsp_uri)),
+        "missing lsp_diag for {lsp_uri} in {snap}"
+    );
+    assert!(
+        snap["state"]["ag_ui_events"]
+            .as_array()
+            .is_some_and(|e| e.len() >= 2),
+        "missing ag_ui_events in {snap}"
+    );
+
+    // 5. StreamableHTTP MCP listener reads the same unified state from real srxd.
+    let token_path = state_dir.join("mcp.token");
+    let mut mcp_http = KillOnDrop(
+        Command::new(srx_bin())
+            .args([
+                "mcp",
+                "listen",
+                "--state-dir",
+                &state_str,
+                "--egress",
+                "lan",
+                "--allow-tool",
+                "srx.protocols.surface",
+                "--http",
+                "127.0.0.1:0",
+                "--token-file",
+                &token_path.to_string_lossy(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("spawn srx mcp listen: {e}"))?,
+    );
+    let stderr = mcp_http
+        .0
+        .stderr
+        .take()
+        .ok_or_else(|| "missing srx mcp listen stderr".to_owned())?;
+    let mut banner = String::new();
+    BufReader::new(stderr)
+        .read_line(&mut banner)
+        .map_err(|e| format!("read listen banner: {e}"))?;
+    let addr = banner
+        .split_whitespace()
+        .find_map(|tok| tok.strip_prefix("http://")?.strip_suffix("/mcp"))
+        .ok_or_else(|| format!("unexpected listen banner: {banner:?}"))?
+        .to_owned();
+    let token = fs::read_to_string(&token_path)
+        .map_err(|e| format!("read token file: {e}"))?
+        .trim()
+        .to_owned();
+    let init_body = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "live-srxd-e2e", "version": "1" }
+        }
+    })
+    .to_string();
+    let (st_init, hdrs, init_resp) =
+        post_mcp_http(&addr, &addr, None, Some(&token), None, &init_body)?;
+    assert_eq!(st_init, 200, "MCP init failed: {init_resp}");
+    let sid = hdrs
+        .get("mcp-session-id")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("missing Mcp-Session-Id in {hdrs:?}"))?
+        .clone();
+    let call_body = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": { "name": "srx.protocols.surface", "arguments": {} }
+    })
+    .to_string();
+    let (st_call, _, call_resp) =
+        post_mcp_http(&addr, &addr, None, Some(&token), Some(&sid), &call_body)?;
+    assert_eq!(st_call, 200, "MCP surface call failed: {call_resp}");
+    assert!(
+        call_resp.contains(lsp_uri) && call_resp.contains("RunFinished"),
+        "MCP HTTP surface missing projected state: {call_resp}"
+    );
+    assert!(!call_resp.contains(&fake_secret));
+    drop(mcp_http);
+
+    // 6. Clear LSP diagnostics on real srxd and confirm empty list.
+    let clear_out = Command::new(srx_bin())
+        .args([
+            "protocols",
+            "clear-lsp",
+            "--state-dir",
+            &state_str,
+            "--uri",
+            lsp_uri,
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("run clear-lsp: {e}"))?;
+    assert!(
+        clear_out.status.success(),
+        "clear-lsp failed: stderr={}",
+        String::from_utf8_lossy(&clear_out.stderr)
+    );
+    let cleared: Value = serde_json::from_slice(&clear_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(
+        cleared["state"]["lsp_diags"].as_array().map(Vec::len),
+        Some(0),
+        "expected empty lsp_diags after clear-lsp: {cleared}"
+    );
+
+    drop(srxd);
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_dir);
     Ok(())
 }

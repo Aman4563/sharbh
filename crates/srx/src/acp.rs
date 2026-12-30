@@ -652,11 +652,12 @@ impl AcpServer {
                         attachments: Vec::new(),
                         btw: trimmed.starts_with("/btw"),
                     };
-                    match crate::client::rpc_call::<_, srx_proto::ChatPromptResp>(
+                    match crate::client::rpc_call_with_ext::<_, srx_proto::ChatPromptResp>(
                         dir,
                         srx_proto::SocketPlane::Client,
                         srx_proto::CMD_CHAT_PROMPT,
                         &req_payload,
+                        trace_ext.clone(),
                     ) {
                         Ok(resp) => Some(resp.assistant_text),
                         Err(e) => {
