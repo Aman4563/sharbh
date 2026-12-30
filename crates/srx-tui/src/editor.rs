@@ -1546,6 +1546,66 @@ impl TuiEditorState {
         Ok(deleted)
     }
 
+    /// Drops empty carets when at least one non-empty selection exists.
+    pub fn drop_empty_selections(&mut self) -> usize {
+        let dropped = self.session.cursors.drop_empty_selections();
+        self.status_message = if dropped == 0 {
+            "No empty selections dropped.".to_owned()
+        } else {
+            format!("Dropped {dropped} empty selection(s).")
+        };
+        dropped
+    }
+
+    /// Rotates text across non-overlapping selections forward or backward.
+    pub fn rotate_selections(&mut self, forward: bool) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Rotate selections blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_rotate_selections_edits(&self.session.buffer, forward)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if forward {
+            "editor.rotate_selections_forward"
+        } else {
+            "editor.rotate_selections_backward"
+        };
+        self.apply_line_op_edits(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Wraps each non-overlapping selection (or word under caret) with `open` and `close`.
+    pub fn wrap_selections(&mut self, open: char, close: char) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Wrap selections blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_wrap_selections_edits(&self.session.buffer, open, close)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.apply_line_op_edits("editor.wrap_selections", edits, after)?;
+        Ok(count)
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -3236,6 +3296,54 @@ impl TuiEditorState {
             "editor.cut_bookmarked_lines" => {
                 let _ = self.cut_bookmarked_lines()?;
             }
+            "editor.unquote_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UnquoteLines)?;
+            }
+            "editor.split_lines_on_whitespace" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SplitOnWhitespace)?;
+            }
+            "editor.toggle_bullet_list" => {
+                self.sort_lines(srx_editor::LinePermuteOp::ToggleBulletList)?;
+            }
+            "editor.toggle_todo_checkbox" => {
+                self.sort_lines(srx_editor::LinePermuteOp::ToggleTodoCheckbox)?;
+            }
+            "editor.shell_quote" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::ShellQuote)?;
+            }
+            "editor.strip_html_tags" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripHtmlTags)?;
+            }
+            "editor.normalize_whitespace" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::NormalizeWhitespace)?;
+            }
+            "editor.query_string_to_json" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::QueryStringToJson)?;
+            }
+            "editor.json_to_query_string" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonToQueryString)?;
+            }
+            "editor.drop_empty_selections" => {
+                let _ = self.drop_empty_selections();
+            }
+            "editor.rotate_selections_forward" => {
+                let _ = self.rotate_selections(true)?;
+            }
+            "editor.rotate_selections_backward" => {
+                let _ = self.rotate_selections(false)?;
+            }
+            "editor.wrap_with_parens" => {
+                let _ = self.wrap_selections('(', ')')?;
+            }
+            "editor.wrap_with_brackets" => {
+                let _ = self.wrap_selections('[', ']')?;
+            }
+            "editor.wrap_with_braces" => {
+                let _ = self.wrap_selections('{', '}')?;
+            }
+            "editor.wrap_with_backticks" => {
+                let _ = self.wrap_selections('`', '`')?;
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -4669,6 +4777,94 @@ ensure_newline_at_eof_on_save = true
             Some("editor.quote_lines_single".to_owned())
         );
         assert_eq!(km.text(), r"'a\\.b\\+'");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave6a_unquote_split_markdown_codecs_drop_rotate_and_wrap()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut q = TuiEditorState::open_text("q.txt", "\"a\\\"b\"\n'c'\n");
+        q.sort_lines(srx_editor::LinePermuteOp::UnquoteLines)?;
+        assert_eq!(q.text(), "a\"b\nc\n");
+
+        let mut ws = TuiEditorState::open_text("ws.txt", "a   b\tc\n");
+        ws.sort_lines(srx_editor::LinePermuteOp::SplitOnWhitespace)?;
+        assert_eq!(ws.text(), "a\nb\nc\n");
+
+        let mut md = TuiEditorState::open_text("md.txt", "one\ntwo\n");
+        md.sort_lines(srx_editor::LinePermuteOp::ToggleBulletList)?;
+        assert_eq!(md.text(), "- one\n- two\n");
+        md.sort_lines(srx_editor::LinePermuteOp::ToggleTodoCheckbox)?;
+        assert_eq!(md.text(), "- [ ] one\n- [ ] two\n");
+        md.sort_lines(srx_editor::LinePermuteOp::ToggleTodoCheckbox)?;
+        assert_eq!(md.text(), "- [x] one\n- [x] two\n");
+        md.sort_lines(srx_editor::LinePermuteOp::ToggleTodoCheckbox)?;
+        assert_eq!(md.text(), "one\ntwo\n");
+
+        let mut sh = TuiEditorState::open_text("sh.txt", "it's ok");
+        sh.select_all();
+        assert!(sh.transform_text_codec(srx_editor::TextCodecOp::ShellQuote)?);
+        assert_eq!(sh.text(), "'it'\\''s ok'");
+
+        let mut h = TuiEditorState::open_text("h.txt", "<p>hi</p>");
+        assert!(h.transform_text_codec(srx_editor::TextCodecOp::StripHtmlTags)?);
+        assert_eq!(h.text(), "hi");
+
+        let mut n = TuiEditorState::open_text("n.txt", "  a\t b\n c ");
+        assert!(n.transform_text_codec(srx_editor::TextCodecOp::NormalizeWhitespace)?);
+        assert_eq!(n.text(), "a b c");
+
+        let mut qs = TuiEditorState::open_text("qs.txt", "?b=2&a=hi");
+        assert!(qs.transform_text_codec(srx_editor::TextCodecOp::QueryStringToJson)?);
+        assert!(qs.transform_text_codec(srx_editor::TextCodecOp::JsonToQueryString)?);
+        assert_eq!(qs.text(), "a=hi&b=2");
+
+        let mut r = TuiEditorState::open_text("r.txt", "one two three");
+        r.session.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(0),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(3),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(4),
+                head: srx_editor::CharOffset(7),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(8),
+                head: srx_editor::CharOffset(13),
+                preferred_col: None,
+            },
+        ];
+        assert_eq!(r.drop_empty_selections(), 1);
+        assert_eq!(r.rotate_selections(true)?, 3);
+        assert_eq!(r.text(), "three one two");
+        assert_eq!(r.rotate_selections(false)?, 3);
+        assert_eq!(r.text(), "one two three");
+
+        let mut km = TuiEditorState::open_text("km.txt", "foo");
+        km.import_sublime_keymap(
+            r#"[
+                { "keys": ["super+alt+p"], "command": "wrap_with_parens" },
+                { "keys": ["super+alt+b"], "command": "wrap_with_backticks" }
+            ]"#,
+        )?;
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+p")?,
+            Some("editor.wrap_with_parens".to_owned())
+        );
+        assert_eq!(km.text(), "(foo)");
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+b")?,
+            Some("editor.wrap_with_backticks".to_owned())
+        );
+        assert_eq!(km.text(), "(`foo`)");
         Ok(())
     }
 }

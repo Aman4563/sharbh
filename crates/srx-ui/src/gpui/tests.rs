@@ -13568,3 +13568,147 @@ fn gpui_sublime_wave5z_quote_join_split_codecs_selections_brackets_and_cut_bookm
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn gpui_sublime_wave6a_unquote_split_markdown_codecs_drop_rotate_and_wrap()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave6a-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/q.txt"), "\"a\\\"b\"\n'c'\n")?;
+    std::fs::write(dir.join("src/ws.txt"), "one  two\tthree\n")?;
+    std::fs::write(dir.join("src/md.txt"), "alpha\nbeta\n")?;
+    std::fs::write(dir.join("src/sh.txt"), "it's ok")?;
+    std::fs::write(dir.join("src/html.txt"), "<b title=\"1>2\">hi</b>!")?;
+    std::fs::write(dir.join("src/nws.txt"), "  a\t\t b\n c  ")?;
+    std::fs::write(dir.join("src/qs.txt"), "?b=2&a=hi")?;
+    std::fs::write(dir.join("src/rot.txt"), "one two three")?;
+    std::fs::write(dir.join("src/wrap.txt"), "foo")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/q.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.unquote_lines")?);
+    assert_eq!(active_text(&view), "a\"b\nc\n");
+
+    view.open_workspace_file("src/ws.txt")?;
+    assert!(
+        view.execute_palette_action("editor: split lines on whitespace")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "one\ntwo\nthree\n");
+
+    view.open_workspace_file("src/md.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.toggle_bullet_list")?);
+    assert_eq!(active_text(&view), "- alpha\n- beta\n");
+    assert!(view.dispatch_sublime_command_id("editor.toggle_bullet_list")?);
+    assert_eq!(active_text(&view), "alpha\nbeta\n");
+    assert!(view.dispatch_sublime_command_id("editor.toggle_todo_checkbox")?);
+    assert_eq!(active_text(&view), "- [ ] alpha\n- [ ] beta\n");
+    assert!(view.dispatch_sublime_command_id("editor.toggle_todo_checkbox")?);
+    assert_eq!(active_text(&view), "- [x] alpha\n- [x] beta\n");
+    assert!(view.dispatch_sublime_command_id("editor.toggle_todo_checkbox")?);
+    assert_eq!(active_text(&view), "alpha\nbeta\n");
+
+    view.open_workspace_file("src/sh.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.shell_quote")?);
+    assert_eq!(active_text(&view), "'it'\\''s ok'");
+
+    view.open_workspace_file("src/html.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.strip_html_tags")?);
+    assert_eq!(active_text(&view), "hi!");
+
+    view.open_workspace_file("src/nws.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.normalize_whitespace")?);
+    assert_eq!(active_text(&view), "a b c");
+
+    view.open_workspace_file("src/qs.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.query_string_to_json")?);
+    assert!(active_text(&view).contains("\"a\": \"hi\""));
+    assert!(view.dispatch_sublime_command_id("editor.json_to_query_string")?);
+    assert_eq!(active_text(&view), "a=hi&b=2");
+
+    view.open_workspace_file("src/rot.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(0),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(3),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(4),
+                head: srx_editor::CharOffset(7),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(8),
+                head: srx_editor::CharOffset(13),
+                preferred_col: None,
+            },
+        ];
+        doc.cursors.primary = 0;
+    }
+    assert_eq!(view.drop_empty_selections(), 1);
+    assert!(view.dispatch_sublime_command_id("editor.rotate_selections_forward")?);
+    assert_eq!(active_text(&view), "three one two");
+    assert!(view.dispatch_sublime_command_id("editor.rotate_selections_backward")?);
+    assert_eq!(active_text(&view), "one two three");
+
+    view.open_workspace_file("src/wrap.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.wrap_with_parens")?);
+    assert_eq!(active_text(&view), "(foo)");
+    assert!(
+        view.execute_palette_action("editor: wrap with brackets")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "([foo])");
+    assert!(view.dispatch_sublime_command_id("editor.wrap_with_braces")?);
+    assert_eq!(active_text(&view), "([{foo}])");
+    assert!(view.dispatch_sublime_command_id("editor.wrap_with_backticks")?);
+    assert_eq!(active_text(&view), "([{`foo`}])");
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/rot.txt")?;
+    assert_eq!(
+        kiosk.rotate_selections(true),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.wrap_selections('(', ')'),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

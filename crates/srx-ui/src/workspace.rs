@@ -2552,6 +2552,69 @@ impl EditorDocument {
         Ok(trimmed)
     }
 
+    /// Drops empty carets when at least one non-empty selection exists.
+    pub fn drop_empty_selections(&mut self) -> usize {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let dropped = self.cursors.drop_empty_selections();
+        if dropped > 0 {
+            self.sync_cursor_line_col_from_state();
+        }
+        dropped
+    }
+
+    /// Rotates text across non-overlapping selections forward or backward.
+    pub fn rotate_selections(
+        &mut self,
+        forward: bool,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_rotate_selections_edits(&self.buffer, forward)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.push_soft_undo();
+        let label = if forward {
+            "editor.rotate_selections_forward"
+        } else {
+            "editor.rotate_selections_backward"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Wraps each non-overlapping selection (or word under caret) with `open` and `close`.
+    pub fn wrap_selections(
+        &mut self,
+        open: char,
+        close: char,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_wrap_selections_edits(&self.buffer, open, close)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.wrap_selections", edits, after)?;
+        Ok(count)
+    }
+
     /// Toggles a trailing `suffix` character (for example `,` or `;`) on every non-blank
     /// touched line.
     pub fn toggle_line_suffix(

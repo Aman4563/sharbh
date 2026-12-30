@@ -444,6 +444,22 @@ impl SharbhDesktopView {
             ("Editor: Cycle Brackets", "Sublime", "code"),
             ("Editor: Trim Selections", "Sublime", "trash"),
             ("Editor: Cut Bookmarked Lines", "Sublime", "trash"),
+            ("Editor: Unquote Lines", "Sublime", "code"),
+            ("Editor: Split Lines on Whitespace", "Sublime", "code"),
+            ("Editor: Toggle Bullet List", "Sublime", "list"),
+            ("Editor: Toggle Todo Checkbox", "Sublime", "list"),
+            ("Editor: Shell Quote", "Sublime", "code"),
+            ("Editor: Strip HTML Tags", "Sublime", "trash"),
+            ("Editor: Normalize Whitespace", "Sublime", "trash"),
+            ("Editor: Query String to JSON", "Sublime", "code"),
+            ("Editor: JSON to Query String", "Sublime", "code"),
+            ("Editor: Drop Empty Selections", "Sublime", "trash"),
+            ("Editor: Rotate Selections Forward", "Sublime", "refresh"),
+            ("Editor: Rotate Selections Backward", "Sublime", "refresh"),
+            ("Editor: Wrap with Parentheses", "Sublime", "code"),
+            ("Editor: Wrap with Brackets", "Sublime", "code"),
+            ("Editor: Wrap with Braces", "Sublime", "code"),
+            ("Editor: Wrap with Backticks", "Sublime", "code"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1808,6 +1824,70 @@ impl SharbhDesktopView {
             }
             "Editor: Cut Bookmarked Lines" => {
                 let res = self.execute_palette_action("editor: cut bookmarked lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Unquote Lines" => {
+                let res = self.execute_palette_action("editor: unquote lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Split Lines on Whitespace" => {
+                let res = self.execute_palette_action("editor: split lines on whitespace");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Bullet List" => {
+                let res = self.execute_palette_action("editor: toggle bullet list");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Todo Checkbox" => {
+                let res = self.execute_palette_action("editor: toggle todo checkbox");
+                self.apply_action_status(res);
+            }
+            "Editor: Shell Quote" => {
+                let res = self.execute_palette_action("editor: shell quote");
+                self.apply_action_status(res);
+            }
+            "Editor: Strip HTML Tags" => {
+                let res = self.execute_palette_action("editor: strip html tags");
+                self.apply_action_status(res);
+            }
+            "Editor: Normalize Whitespace" => {
+                let res = self.execute_palette_action("editor: normalize whitespace");
+                self.apply_action_status(res);
+            }
+            "Editor: Query String to JSON" => {
+                let res = self.execute_palette_action("editor: query string to json");
+                self.apply_action_status(res);
+            }
+            "Editor: JSON to Query String" => {
+                let res = self.execute_palette_action("editor: json to query string");
+                self.apply_action_status(res);
+            }
+            "Editor: Drop Empty Selections" => {
+                let res = self.execute_palette_action("editor: drop empty selections");
+                self.apply_action_status(res);
+            }
+            "Editor: Rotate Selections Forward" => {
+                let res = self.execute_palette_action("editor: rotate selections forward");
+                self.apply_action_status(res);
+            }
+            "Editor: Rotate Selections Backward" => {
+                let res = self.execute_palette_action("editor: rotate selections backward");
+                self.apply_action_status(res);
+            }
+            "Editor: Wrap with Parentheses" => {
+                let res = self.execute_palette_action("editor: wrap with parens");
+                self.apply_action_status(res);
+            }
+            "Editor: Wrap with Brackets" => {
+                let res = self.execute_palette_action("editor: wrap with brackets");
+                self.apply_action_status(res);
+            }
+            "Editor: Wrap with Braces" => {
+                let res = self.execute_palette_action("editor: wrap with braces");
+                self.apply_action_status(res);
+            }
+            "Editor: Wrap with Backticks" => {
+                let res = self.execute_palette_action("editor: wrap with backticks");
                 self.apply_action_status(res);
             }
             "Editor: Delete Unbookmarked Lines" => {
@@ -3468,6 +3548,54 @@ impl SharbhDesktopView {
             }
             "editor: cut bookmarked lines" => {
                 let _ = self.cut_bookmarked_lines()?;
+            }
+            "editor: unquote lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UnquoteLines)?;
+            }
+            "editor: split lines on whitespace" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SplitOnWhitespace)?;
+            }
+            "editor: toggle bullet list" => {
+                self.sort_lines(srx_editor::LinePermuteOp::ToggleBulletList)?;
+            }
+            "editor: toggle todo checkbox" => {
+                self.sort_lines(srx_editor::LinePermuteOp::ToggleTodoCheckbox)?;
+            }
+            "editor: shell quote" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::ShellQuote)?;
+            }
+            "editor: strip html tags" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripHtmlTags)?;
+            }
+            "editor: normalize whitespace" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::NormalizeWhitespace)?;
+            }
+            "editor: query string to json" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::QueryStringToJson)?;
+            }
+            "editor: json to query string" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonToQueryString)?;
+            }
+            "editor: drop empty selections" => {
+                let _ = self.drop_empty_selections();
+            }
+            "editor: rotate selections forward" => {
+                let _ = self.rotate_selections(true)?;
+            }
+            "editor: rotate selections backward" => {
+                let _ = self.rotate_selections(false)?;
+            }
+            "editor: wrap with parens" => {
+                let _ = self.wrap_selections('(', ')')?;
+            }
+            "editor: wrap with brackets" => {
+                let _ = self.wrap_selections('[', ']')?;
+            }
+            "editor: wrap with braces" => {
+                let _ = self.wrap_selections('{', '}')?;
+            }
+            "editor: wrap with backticks" => {
+                let _ = self.wrap_selections('`', '`')?;
             }
             "editor: unwrap delimiters" => {
                 let _ = self.unwrap_delimiters()?;

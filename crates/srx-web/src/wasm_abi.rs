@@ -132,6 +132,9 @@ pub const CMD_UNIQUE_SELECTIONS: u32 = 80;
 pub const CMD_CYCLE_BRACKETS: u32 = 81;
 pub const CMD_TRIM_SELECTIONS: u32 = 82;
 pub const CMD_CUT_BOOKMARKED_LINES: u32 = 83;
+pub const CMD_DROP_EMPTY_SELECTIONS: u32 = 84;
+pub const CMD_ROTATE_SELECTIONS: u32 = 85;
+pub const CMD_WRAP_SELECTIONS: u32 = 86;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1441,6 +1444,10 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     19 => LinePermuteOp::QuoteLinesSingle,
                     20 => LinePermuteOp::JoinLinesComma,
                     21 => LinePermuteOp::SplitOnComma,
+                    22 => LinePermuteOp::UnquoteLines,
+                    23 => LinePermuteOp::SplitOnWhitespace,
+                    24 => LinePermuteOp::ToggleBulletList,
+                    25 => LinePermuteOp::ToggleTodoCheckbox,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1722,6 +1729,11 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     20 => TextCodecOp::RegexEscape,
                     21 => TextCodecOp::Base64UrlEncode,
                     22 => TextCodecOp::Base64UrlDecode,
+                    23 => TextCodecOp::ShellQuote,
+                    24 => TextCodecOp::StripHtmlTags,
+                    25 => TextCodecOp::NormalizeWhitespace,
+                    26 => TextCodecOp::QueryStringToJson,
+                    27 => TextCodecOp::JsonToQueryString,
                     _ => return RC_OUT_OF_RANGE,
                 };
                 island
@@ -1860,6 +1872,33 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 .cut_bookmarked_lines()
                 .map(Some)
                 .map_err(|e| e.to_string()),
+            CMD_DROP_EMPTY_SELECTIONS => {
+                host.last_count = u32::try_from(island.drop_empty_selections()).unwrap_or(u32::MAX);
+                Ok(None)
+            }
+            CMD_ROTATE_SELECTIONS => island
+                .rotate_selections(arg == 0)
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_WRAP_SELECTIONS => {
+                let (open, close) = match arg {
+                    0 => ('(', ')'),
+                    1 => ('[', ']'),
+                    2 => ('{', '}'),
+                    3 => ('`', '`'),
+                    _ => return RC_OUT_OF_RANGE,
+                };
+                island
+                    .wrap_selections(open, close)
+                    .map(|n| {
+                        host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                        None
+                    })
+                    .map_err(|e| e.to_string())
+            }
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -2714,6 +2753,35 @@ mod tests {
         assert_eq!(
             srx_web_editor_exec_command(CMD_CUT_BOOKMARKED_LINES, 0),
             RC_OK
+        );
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave6a_wasm_abi_unquote_split_markdown_codecs_drop_rotate_and_wrap() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let init = b"a.txt?b=2&a=hi";
+        assert_eq!(wasm_abi_write_input(init), RC_OK);
+        assert_eq!(srx_web_editor_open(5, (init.len() - 5) as u32), RC_OK);
+        for op in 22..=25 {
+            assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, op), RC_OK);
+        }
+        for op in 23..=27 {
+            assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, op), RC_OK);
+        }
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_DROP_EMPTY_SELECTIONS, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_exec_command(CMD_ROTATE_SELECTIONS, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_ROTATE_SELECTIONS, 1), RC_OK);
+        for arg in 0..=3 {
+            assert_eq!(srx_web_editor_exec_command(CMD_WRAP_SELECTIONS, arg), RC_OK);
+        }
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_WRAP_SELECTIONS, 99),
+            RC_OUT_OF_RANGE
         );
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }

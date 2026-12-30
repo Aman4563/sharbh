@@ -726,6 +726,10 @@ impl SharbhDesktopView {
             }
             srx_editor::LinePermuteOp::JoinLinesComma => "Joined lines with comma.".to_owned(),
             srx_editor::LinePermuteOp::SplitOnComma => "Split lines on unquoted comma.".to_owned(),
+            srx_editor::LinePermuteOp::UnquoteLines => "Unquoted lines.".to_owned(),
+            srx_editor::LinePermuteOp::SplitOnWhitespace => "Split lines on whitespace.".to_owned(),
+            srx_editor::LinePermuteOp::ToggleBulletList => "Toggled bullet list.".to_owned(),
+            srx_editor::LinePermuteOp::ToggleTodoCheckbox => "Toggled todo checkbox.".to_owned(),
         };
         Ok(())
     }
@@ -1723,6 +1727,70 @@ impl SharbhDesktopView {
             }
             "editor.cut_bookmarked_lines" => {
                 let _ = self.cut_bookmarked_lines()?;
+                Ok(true)
+            }
+            "editor.unquote_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UnquoteLines)?;
+                Ok(true)
+            }
+            "editor.split_lines_on_whitespace" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SplitOnWhitespace)?;
+                Ok(true)
+            }
+            "editor.toggle_bullet_list" => {
+                self.sort_lines(srx_editor::LinePermuteOp::ToggleBulletList)?;
+                Ok(true)
+            }
+            "editor.toggle_todo_checkbox" => {
+                self.sort_lines(srx_editor::LinePermuteOp::ToggleTodoCheckbox)?;
+                Ok(true)
+            }
+            "editor.shell_quote" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::ShellQuote)?;
+                Ok(true)
+            }
+            "editor.strip_html_tags" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripHtmlTags)?;
+                Ok(true)
+            }
+            "editor.normalize_whitespace" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::NormalizeWhitespace)?;
+                Ok(true)
+            }
+            "editor.query_string_to_json" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::QueryStringToJson)?;
+                Ok(true)
+            }
+            "editor.json_to_query_string" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonToQueryString)?;
+                Ok(true)
+            }
+            "editor.drop_empty_selections" => {
+                let _ = self.drop_empty_selections();
+                Ok(true)
+            }
+            "editor.rotate_selections_forward" => {
+                let _ = self.rotate_selections(true)?;
+                Ok(true)
+            }
+            "editor.rotate_selections_backward" => {
+                let _ = self.rotate_selections(false)?;
+                Ok(true)
+            }
+            "editor.wrap_with_parens" => {
+                let _ = self.wrap_selections('(', ')')?;
+                Ok(true)
+            }
+            "editor.wrap_with_brackets" => {
+                let _ = self.wrap_selections('[', ']')?;
+                Ok(true)
+            }
+            "editor.wrap_with_braces" => {
+                let _ = self.wrap_selections('{', '}')?;
+                Ok(true)
+            }
+            "editor.wrap_with_backticks" => {
+                let _ = self.wrap_selections('`', '`')?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4500,6 +4568,11 @@ impl SharbhDesktopView {
                 srx_editor::TextCodecOp::RegexEscape => "Escaped regex metacharacters.",
                 srx_editor::TextCodecOp::Base64UrlEncode => "Encoded Base64URL.",
                 srx_editor::TextCodecOp::Base64UrlDecode => "Decoded Base64URL.",
+                srx_editor::TextCodecOp::ShellQuote => "POSIX shell-quoted selection.",
+                srx_editor::TextCodecOp::StripHtmlTags => "Stripped HTML tags.",
+                srx_editor::TextCodecOp::NormalizeWhitespace => "Normalized whitespace.",
+                srx_editor::TextCodecOp::QueryStringToJson => "Converted query string to JSON.",
+                srx_editor::TextCodecOp::JsonToQueryString => "Converted JSON to query string.",
             }
             .to_owned()
         } else {
@@ -4862,6 +4935,67 @@ impl SharbhDesktopView {
         self.refresh_active_code_lenses();
         self.status_message = format!("Cut {deleted} bookmarked line(s).");
         Ok(deleted)
+    }
+
+    /// Drops empty carets when at least one non-empty selection exists.
+    pub fn drop_empty_selections(&mut self) -> usize {
+        let dropped = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.drop_empty_selections()
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if dropped == 0 {
+            "No empty selections dropped.".to_owned()
+        } else {
+            format!("Dropped {dropped} empty selection(s).")
+        };
+        dropped
+    }
+
+    /// Rotates text across non-overlapping selections forward or backward.
+    pub fn rotate_selections(&mut self, forward: bool) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.rotate_selections(forward, kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!(
+            "Rotated {count} selection(s) {}.",
+            if forward { "forward" } else { "backward" }
+        );
+        Ok(count)
+    }
+
+    /// Wraps each non-overlapping selection (or word under caret) with `open` and `close`.
+    pub fn wrap_selections(&mut self, open: char, close: char) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.wrap_selections(open, close, kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Wrapped {count} selection(s) with {open}{close}.");
+        Ok(count)
     }
 
     /// Strips leading spaces and tabs from every line in the active document.

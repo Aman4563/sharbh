@@ -1379,6 +1379,46 @@ impl WebEditorIsland {
         Ok(text)
     }
 
+    /// Drops empty carets when at least one non-empty selection exists.
+    pub fn drop_empty_selections(&mut self) -> usize {
+        self.session.cursors.drop_empty_selections()
+    }
+
+    /// Rotates text across non-overlapping selections forward or backward.
+    pub fn rotate_selections(&mut self, forward: bool) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_rotate_selections_edits(&self.session.buffer, forward)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if forward {
+            "editor.rotate_selections_forward"
+        } else {
+            "editor.rotate_selections_backward"
+        };
+        self.apply_cursor_edits(label, edits, after, false)?;
+        Ok(count)
+    }
+
+    /// Wraps each non-overlapping selection (or word under caret) with `open` and `close`.
+    pub fn wrap_selections(&mut self, open: char, close: char) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_wrap_selections_edits(&self.session.buffer, open, close)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.apply_cursor_edits("editor.wrap_selections", edits, after, false)?;
+        Ok(count)
+    }
+
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
     pub fn column_box_select(
         &mut self,
@@ -2948,6 +2988,70 @@ mod issue_1291_tests {
         }
         assert!(sec.cut_bookmarked_lines().is_err());
         assert!(sec.text().contains("sk-1234567890"));
+        Ok(())
+    }
+
+    #[test]
+    fn wave6a_web_editor_island_unquote_split_markdown_codecs_drop_rotate_and_wrap()
+    -> Result<(), WebError> {
+        let mut q = WebEditorIsland::open_text("q.txt", "\"a\\\"b\"\n'c'\n");
+        q.sort_lines(LinePermuteOp::UnquoteLines)?;
+        assert_eq!(q.text(), "a\"b\nc\n");
+
+        let mut ws = WebEditorIsland::open_text("ws.txt", "x  y\tz\n");
+        ws.sort_lines(LinePermuteOp::SplitOnWhitespace)?;
+        assert_eq!(ws.text(), "x\ny\nz\n");
+
+        let mut md = WebEditorIsland::open_text("md.txt", "one\ntwo\n");
+        md.sort_lines(LinePermuteOp::ToggleBulletList)?;
+        assert_eq!(md.text(), "- one\n- two\n");
+        md.sort_lines(LinePermuteOp::ToggleTodoCheckbox)?;
+        assert_eq!(md.text(), "- [ ] one\n- [ ] two\n");
+        md.sort_lines(LinePermuteOp::ToggleTodoCheckbox)?;
+        assert_eq!(md.text(), "- [x] one\n- [x] two\n");
+
+        let mut sh = WebEditorIsland::open_text("sh.txt", "it's ok");
+        sh.select_all();
+        assert!(sh.transform_text_codec(TextCodecOp::ShellQuote)?);
+        assert_eq!(sh.text(), "'it'\\''s ok'");
+
+        let mut qs = WebEditorIsland::open_text("qs.txt", "?b=2&a=hi");
+        assert!(qs.transform_text_codec(TextCodecOp::QueryStringToJson)?);
+        assert!(qs.transform_text_codec(TextCodecOp::JsonToQueryString)?);
+        assert_eq!(qs.text(), "a=hi&b=2");
+
+        let mut r = WebEditorIsland::open_text("r.txt", "one two three");
+        r.session.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(0),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(3),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(4),
+                head: srx_editor::CharOffset(7),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(8),
+                head: srx_editor::CharOffset(13),
+                preferred_col: None,
+            },
+        ];
+        assert_eq!(r.drop_empty_selections(), 1);
+        assert_eq!(r.rotate_selections(true)?, 3);
+        assert_eq!(r.text(), "three one two");
+        assert_eq!(r.rotate_selections(false)?, 3);
+        assert_eq!(r.text(), "one two three");
+
+        let mut w = WebEditorIsland::open_text("w.txt", "foo");
+        assert_eq!(w.wrap_selections('{', '}')?, 1);
+        assert_eq!(w.text(), "{foo}");
         Ok(())
     }
 }
