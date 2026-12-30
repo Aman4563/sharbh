@@ -7,6 +7,50 @@ use srx_kit::{
     PipelineFlowDiagramModel, RadialGaugeStripModel,
 };
 
+const MAX_GAUGES: usize = 64;
+const MAX_CARDS: usize = 64;
+const MAX_ROWS: usize = 128;
+const MAX_BADGES: usize = 32;
+const MAX_STAGES: usize = 64;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn tone_name(tone: GaugeTone) -> &'static str {
     match tone {
         GaugeTone::Ok => "ok",
@@ -58,19 +102,20 @@ impl MobileRadialGaugeStripView {
         let metrics = model
             .metrics()
             .iter()
+            .take(MAX_GAUGES)
             .map(|m| MobileGaugeMetricView {
                 id: m.id,
-                value: m.value.clone(),
-                label: m.label.clone(),
-                status: m.status.clone(),
-                pct: m.pct,
+                value: sanitize_mobile_text(&m.value),
+                label: sanitize_mobile_text(&m.label),
+                status: sanitize_mobile_text(&m.status),
+                pct: m.pct.min(100),
                 tone: tone_name(m.tone).to_owned(),
                 tone_tag: m.tone.tag().to_owned(),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             metrics,
             read_only: form.is_read_only(),
             min_target_pt: form.min_target_pt(),
@@ -117,24 +162,24 @@ impl MobileBentoGridView {
         let cards = model
             .cards()
             .iter()
-            .take(max_cards.max(1))
+            .take(max_cards.clamp(1, MAX_CARDS))
             .enumerate()
             .map(|(idx, c)| MobileBentoCardView {
                 id: c.id,
-                span: c.span,
-                eyebrow: c.eyebrow.clone(),
-                title: c.title.clone(),
-                body: c.body.clone(),
-                foot: c.foot.clone(),
-                href: c.href.clone(),
+                span: c.span.clamp(1, 12),
+                eyebrow: sanitize_mobile_text(&c.eyebrow),
+                title: sanitize_mobile_text(&c.title),
+                body: sanitize_mobile_text(&c.body),
+                foot: c.foot.as_deref().map(sanitize_mobile_text),
+                href: c.href.as_deref().and_then(srx_kit::validate_safe_href),
                 tone: tone_name(c.tone).to_owned(),
                 tone_tag: c.tone.tag().to_owned(),
                 active: idx == model.active_index(),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             cards,
             active_index: model.active_index(),
             focused: model.is_focused(),
@@ -187,30 +232,30 @@ impl MobileComparisonMatrixView {
         let rows = model
             .rows()
             .iter()
-            .take(max_rows.max(1))
+            .take(max_rows.clamp(1, MAX_ROWS))
             .map(|r| MobileComparisonRowView {
                 id: r.id,
-                metric: r.metric.clone(),
-                baseline_label: r.baseline_label.clone(),
-                baseline_pct: r.baseline_pct,
-                native_label: r.native_label.clone(),
-                native_pct: r.native_pct,
-                delta: r.delta.clone(),
+                metric: sanitize_mobile_text(&r.metric),
+                baseline_label: sanitize_mobile_text(&r.baseline_label),
+                baseline_pct: r.baseline_pct.min(100),
+                native_label: sanitize_mobile_text(&r.native_label),
+                native_pct: r.native_pct.min(100),
+                delta: sanitize_mobile_text(&r.delta),
                 tone: tone_name(r.tone).to_owned(),
                 tone_tag: r.tone.tag().to_owned(),
             })
             .collect();
         let evidence_open = model.is_evidence_open();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            baseline_name: model.baseline_name().to_owned(),
-            native_name: model.native_name().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            baseline_name: sanitize_mobile_text(model.baseline_name()),
+            native_name: sanitize_mobile_text(model.native_name()),
             mode: mode_name(model.mode()).to_owned(),
             rows,
-            evidence_summary: model.evidence_summary().map(str::to_owned),
+            evidence_summary: model.evidence_summary().map(sanitize_mobile_text),
             evidence_body: if evidence_open {
-                model.evidence_body().map(str::to_owned)
+                model.evidence_body().map(sanitize_mobile_text)
             } else {
                 None
             },
@@ -259,21 +304,22 @@ impl MobileIslandCtaCardView {
         let badges = model
             .badges()
             .iter()
+            .take(MAX_BADGES)
             .map(|b| MobileCtaBadgeView {
-                label: b.label.clone(),
+                label: sanitize_mobile_text(&b.label),
                 tone: tone_name(b.tone).to_owned(),
                 tone_tag: b.tone.tag().to_owned(),
             })
             .collect();
         Self {
-            id: id.into(),
-            eyebrow: model.eyebrow().to_owned(),
-            title: model.title().to_owned(),
-            body: model.body().to_owned(),
-            primary_label: model.primary_label().to_owned(),
-            primary_href: model.primary_href().map(str::to_owned),
-            secondary_label: model.secondary_label().map(str::to_owned),
-            secondary_href: model.secondary_href().map(str::to_owned),
+            id: sanitize_mobile_text(&id.into()),
+            eyebrow: sanitize_mobile_text(model.eyebrow()),
+            title: sanitize_mobile_text(model.title()),
+            body: sanitize_mobile_text(model.body()),
+            primary_label: sanitize_mobile_text(model.primary_label()),
+            primary_href: model.primary_href().and_then(srx_kit::validate_safe_href),
+            secondary_label: model.secondary_label().map(sanitize_mobile_text),
+            secondary_href: model.secondary_href().and_then(srx_kit::validate_safe_href),
             badges,
             active_action: model.active_action(),
             focused: model.is_focused(),
@@ -318,20 +364,21 @@ impl MobilePipelineFlowDiagramView {
         let stages = model
             .stages()
             .iter()
+            .take(MAX_STAGES)
             .enumerate()
             .map(|(idx, s)| MobilePipelineStageView {
                 id: s.id,
-                eyebrow: s.eyebrow.clone(),
-                title: s.title.clone(),
-                subtitle: s.subtitle.clone(),
+                eyebrow: sanitize_mobile_text(&s.eyebrow),
+                title: sanitize_mobile_text(&s.title),
+                subtitle: sanitize_mobile_text(&s.subtitle),
                 tone: tone_name(s.tone).to_owned(),
                 tone_tag: s.tone.tag().to_owned(),
                 active: idx == model.active_index(),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             stages,
             active_index: model.active_index(),
             focused: model.is_focused(),
@@ -421,5 +468,66 @@ mod tests {
         let pipe_view = MobilePipelineFlowDiagramView::from_model("p", &pipe, tv);
         assert!(pipe_view.stages[0].active);
         assert!(pipe_view.read_only);
+    }
+
+    #[test]
+    fn batch12_snapshots_strip_controls_bidi_validate_hrefs_and_cap_items() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile_id = "id\x1b[31m-\u{202E}\u{200B}\u{E0041}\nok";
+
+        let metrics = (0..100)
+            .map(|i| GaugeMetric::new(i, "v", "l", "s", 200, GaugeTone::Ok))
+            .collect();
+        let strip = RadialGaugeStripModel::new(1, "G", metrics);
+        let strip_view = MobileRadialGaugeStripView::from_model(hostile_id, &strip, phone);
+        assert_eq!(strip_view.id, "id-ok");
+        assert!(strip_view.metrics.len() <= MAX_GAUGES);
+        assert!(strip_view.metrics.iter().all(|m| m.pct <= 100));
+
+        let cards = (0..100)
+            .map(|i| {
+                BentoCard::new(i, 99, "e", "t", "b", GaugeTone::Info).with_href("data:text/html,x")
+            })
+            .collect();
+        let grid = BentoGridModel::new(2, "B", cards);
+        let grid_zero = MobileBentoGridView::from_model(hostile_id, &grid, 0, phone);
+        assert_eq!(grid_zero.id, "id-ok");
+        assert_eq!(grid_zero.cards.len(), 1);
+        assert!(grid_zero.cards[0].span >= 1 && grid_zero.cards[0].span <= 12);
+        assert!(grid_zero.cards[0].href.is_none());
+        let grid_huge = MobileBentoGridView::from_model(hostile_id, &grid, 10_000, phone);
+        assert!(grid_huge.cards.len() <= MAX_CARDS);
+
+        let rows = (0..200)
+            .map(|i| ComparisonRow::new(i, "m", "b", 150, "n", 150, "d", GaugeTone::Ok))
+            .collect();
+        let matrix = ComparisonMatrixModel::new(3, "C", "Old", "New", rows);
+        let matrix_zero = MobileComparisonMatrixView::from_model(hostile_id, &matrix, 0, phone);
+        assert_eq!(matrix_zero.id, "id-ok");
+        assert_eq!(matrix_zero.rows.len(), 1);
+        assert!(matrix_zero.rows[0].baseline_pct <= 100);
+        let matrix_huge =
+            MobileComparisonMatrixView::from_model(hostile_id, &matrix, 10_000, phone);
+        assert!(matrix_huge.rows.len() <= MAX_ROWS);
+
+        let badges = (0..64)
+            .map(|i| CtaBadge::new(format!("b{i}"), GaugeTone::Info))
+            .collect();
+        let cta = IslandCtaCardModel::new(4, "E", "T", "B", "P", "javascript:alert(1)")
+            .with_secondary("S", "data:text/plain,x")
+            .with_badges(badges);
+        let cta_view = MobileIslandCtaCardView::from_model(hostile_id, &cta, phone);
+        assert_eq!(cta_view.id, "id-ok");
+        assert!(cta_view.primary_href.is_none());
+        assert!(cta_view.secondary_href.is_none());
+        assert!(cta_view.badges.len() <= MAX_BADGES);
+
+        let stages = (0..100)
+            .map(|i| PipelineStage::new(i, "e", "t", "s", GaugeTone::Ok))
+            .collect();
+        let pipe = PipelineFlowDiagramModel::new(5, "P", stages);
+        let pipe_view = MobilePipelineFlowDiagramView::from_model(hostile_id, &pipe, phone);
+        assert_eq!(pipe_view.id, "id-ok");
+        assert!(pipe_view.stages.len() <= MAX_STAGES);
     }
 }
