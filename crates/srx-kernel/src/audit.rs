@@ -763,19 +763,19 @@ impl ContractExtV1 {
                     "srx_contract_v1 reason must be 1..={MAX_CONTRACT_EXT_REASON_BYTES} bytes"
                 )));
             }
-            if reason
-                .chars()
-                .any(|c| (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c))
-            {
+            if reason.chars().any(|c| {
+                (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c)
+            }) {
                 return Err(KernelError::Storage(
                     "srx_contract_v1 reason contains forbidden control or invisible characters"
                         .to_owned(),
                 ));
             }
         }
-        let encoded = crate::to_jcs(&serde_json::to_value(self).map_err(|e| {
-            KernelError::Storage(format!("serialize srx_contract_v1: {e}"))
-        })?)?;
+        let encoded = crate::to_jcs(
+            &serde_json::to_value(self)
+                .map_err(|e| KernelError::Storage(format!("serialize srx_contract_v1: {e}")))?,
+        )?;
         if encoded.len() > MAX_CONTRACT_EXT_JCS_BYTES {
             return Err(KernelError::Storage(format!(
                 "srx_contract_v1 exceeds {MAX_CONTRACT_EXT_JCS_BYTES} bytes"

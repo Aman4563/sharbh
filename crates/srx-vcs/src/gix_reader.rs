@@ -506,7 +506,7 @@ fn validate_blame_rel_path(path: &str) -> Result<(), VcsError> {
 }
 
 #[cfg(test)]
-mod tests {
+mod format_probe_tests {
     use super::*;
 
     #[test]
