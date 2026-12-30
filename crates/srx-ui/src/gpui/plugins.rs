@@ -2417,84 +2417,101 @@ pub fn render_live_daemon_plugins_section(
                 .child(format!("{} ({:?}): {}", op.op_id, op.tool, op.payload_json)),
         );
     }
-    let active_invites: Vec<_> = view
-        .roam
-        .workspace
-        .invites
-        .iter()
-        .filter(|inv| inv.revoked_ns.is_none())
-        .take(6)
-        .collect();
-    for (inv_idx, inv) in active_invites.iter().enumerate() {
-        let inv_id = inv.invite_id.clone();
-        let inv_slug = inv.slug.clone();
-        ws_card = ws_card.child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_secondary))
-                        .child(format!(
-                            "/r/{} · {:?} ({}/{})",
-                            inv.slug, inv.role, inv.used_count, inv.max_uses
-                        )),
-                )
-                .when(!kiosk, |el| {
-                    el.child(
+    if !kiosk {
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as i64)
+            .unwrap_or(0);
+        let active_invites: Vec<_> = view
+            .roam
+            .workspace
+            .invites
+            .iter()
+            .filter(|inv| inv.revoked_ns.is_none())
+            .take(6)
+            .collect();
+        for (inv_idx, inv) in active_invites.iter().enumerate() {
+            let inv_id = inv.invite_id.clone();
+            let inv_slug = inv.slug.clone();
+            let badge = roam_invite_status_badge(inv, now_ns);
+            let redeemable = roam_invite_redeemable(inv, now_ns);
+            let label = match badge {
+                Some(b) => format!(
+                    "/r/{} · {:?} ({}/{}) {b}",
+                    inv.slug, inv.role, inv.used_count, inv.max_uses
+                ),
+                None => format!(
+                    "/r/{} · {:?} ({}/{})",
+                    inv.slug, inv.role, inv.used_count, inv.max_uses
+                ),
+            };
+            ws_card = ws_card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_secondary))
+                            .child(label),
+                    )
+                    .child(
                         div()
                             .flex()
                             .flex_row()
                             .gap_1()
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("roam-invite-redeem-{inv_idx}")))
-                                    .px_2()
-                                    .py(gpui::px(1.0))
-                                    .rounded(px(chip_r))
-                                    .bg(rgba8(chrome.bg_recessed))
-                                    .border_1()
-                                    .border_color(rgba8(chrome.accent_primary))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.accent_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(dir) = this.shell.daemon_state_dir() {
-                                            let req = srx_proto::RoamRoleSetReq {
-                                                principal_id: "desktop-user".to_owned(),
-                                                principal_kind: "person".to_owned(),
-                                                invite_slug: Some(inv_slug.clone()),
-                                                ..srx_proto::RoamRoleSetReq::default()
-                                            };
-                                            spawn_plugin_rpc(
-                                                cx,
-                                                move || {
-                                                    crate::daemon::DesktopDaemonClient::new(dir)
-                                                        .roam_role_set(&req)
-                                                },
-                                                |this, res| {
-                                                    this.status_message = match res {
-                                                        Ok(r) => {
-                                                            this.refresh_roam_from_daemon();
-                                                            format!(
-                                                                "Redeemed invite for {} ({:?}).",
-                                                                r.principal_id, r.role
-                                                            )
-                                                        }
-                                                        Err(e) => {
-                                                            format!("Redeem invite failed: {e}")
-                                                        }
-                                                    };
-                                                },
-                                            );
-                                        }
-                                    }))
-                                    .child("Redeem"),
-                            )
+                            .when(redeemable, |el| {
+                                el.child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "roam-invite-redeem-{inv_idx}"
+                                        )))
+                                        .px_2()
+                                        .py(gpui::px(1.0))
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .border_1()
+                                        .border_color(rgba8(chrome.accent_primary))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                                let req = srx_proto::RoamRoleSetReq {
+                                                    principal_id: "desktop-user".to_owned(),
+                                                    principal_kind: "person".to_owned(),
+                                                    invite_slug: Some(inv_slug.clone()),
+                                                    ..srx_proto::RoamRoleSetReq::default()
+                                                };
+                                                spawn_plugin_rpc(
+                                                    cx,
+                                                    move || {
+                                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                                            .roam_role_set(&req)
+                                                    },
+                                                    |this, res| {
+                                                        this.status_message = match res {
+                                                            Ok(r) => {
+                                                                this.refresh_roam_from_daemon();
+                                                                format!(
+                                                                    "Redeemed invite for {} ({:?}).",
+                                                                    r.principal_id, r.role
+                                                                )
+                                                            }
+                                                            Err(e) => {
+                                                                format!("Redeem invite failed: {e}")
+                                                            }
+                                                        };
+                                                    },
+                                                );
+                                            }
+                                        }))
+                                        .child("Redeem"),
+                                )
+                            })
                             .child(
                                 div()
                                     .id(SharedString::from(format!("roam-invite-revoke-{inv_idx}")))
@@ -2521,7 +2538,10 @@ pub fn render_live_daemon_plugins_section(
                                                 },
                                                 |this, res| {
                                                     this.status_message = match res {
-                                                        Ok(_) => "Revoked Roam invite.".to_owned(),
+                                                        Ok(_) => {
+                                                            this.refresh_roam_from_daemon();
+                                                            "Revoked Roam invite.".to_owned()
+                                                        }
                                                         Err(e) => {
                                                             format!("Revoke invite failed: {e}")
                                                         }
@@ -2532,9 +2552,9 @@ pub fn render_live_daemon_plugins_section(
                                     }))
                                     .child("Revoke"),
                             ),
-                    )
-                }),
-        );
+                    ),
+            );
+        }
     }
     let mut tabs_row = div().flex().flex_row().flex_wrap().gap_1();
     for (t_idx, tab) in srx_kit::RoamSessionInfoTab::ALL.iter().copied().enumerate() {
@@ -2628,8 +2648,12 @@ pub fn render_live_daemon_plugins_section(
                                                 crate::daemon::DesktopDaemonClient::new(dir)
                                                     .roam_onboarding_sync(&dto)
                                             },
-                                            |this, res| {
-                                                if let Err(e) = res {
+                                            |this, res| match res {
+                                                Ok(updated) => {
+                                                    this.roam.workspace.onboarding = updated;
+                                                }
+                                                Err(e) => {
+                                                    this.refresh_roam_from_daemon();
                                                     this.status_message =
                                                         format!("Roam onboarding sync failed: {e}");
                                                 }
@@ -2670,8 +2694,12 @@ pub fn render_live_daemon_plugins_section(
                                             },
                                             |this, res| {
                                                 this.status_message = match res {
-                                                    Ok(_) => "Roam onboarding reset.".to_owned(),
+                                                    Ok(updated) => {
+                                                        this.roam.workspace.onboarding = updated;
+                                                        "Roam onboarding reset.".to_owned()
+                                                    }
                                                     Err(e) => {
+                                                        this.refresh_roam_from_daemon();
                                                         format!("Roam onboarding reset failed: {e}")
                                                     }
                                                 };
@@ -2739,10 +2767,13 @@ pub fn render_live_daemon_plugins_section(
                                                 },
                                                 |this, res| {
                                                     this.status_message = match res {
-                                                        Ok(r) => format!(
-                                                            "Inbox {} -> {}",
-                                                            r.request_id, r.status
-                                                        ),
+                                                        Ok(r) => {
+                                                            this.refresh_roam_from_daemon();
+                                                            format!(
+                                                                "Inbox {} -> {}",
+                                                                r.request_id, r.status
+                                                            )
+                                                        }
                                                         Err(e) => {
                                                             format!("Inbox approve failed: {e}")
                                                         }
@@ -2784,10 +2815,13 @@ pub fn render_live_daemon_plugins_section(
                                                 },
                                                 |this, res| {
                                                     this.status_message = match res {
-                                                        Ok(r) => format!(
-                                                            "Inbox {} -> {}",
-                                                            r.request_id, r.status
-                                                        ),
+                                                        Ok(r) => {
+                                                            this.refresh_roam_from_daemon();
+                                                            format!(
+                                                                "Inbox {} -> {}",
+                                                                r.request_id, r.status
+                                                            )
+                                                        }
                                                         Err(e) => {
                                                             format!("Inbox decline failed: {e}")
                                                         }
@@ -3185,9 +3219,76 @@ fn render_slot_node(
     }
 }
 
+fn roam_invite_status_badge(inv: &srx_proto::RoamInviteDto, now_ns: i64) -> Option<&'static str> {
+    if inv.revoked_ns.is_some() {
+        Some("[revoked]")
+    } else if inv.expires_ns > 0 && now_ns >= inv.expires_ns {
+        Some("[expired]")
+    } else if inv.max_uses > 0 && inv.used_count >= inv.max_uses {
+        Some("[exhausted]")
+    } else {
+        None
+    }
+}
+
+fn roam_invite_redeemable(inv: &srx_proto::RoamInviteDto, now_ns: i64) -> bool {
+    roam_invite_status_badge(inv, now_ns).is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roam_invite_redeemable_and_badge_cover_active_exhausted_expired_and_revoked() {
+        let base = srx_proto::RoamInviteDto {
+            invite_id: "inv-1".to_owned(),
+            slug: "team-abc".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: srx_proto::RoamRole::Participant,
+            max_uses: 0,
+            used_count: 0,
+            expires_ns: 0,
+            revoked_ns: None,
+        };
+        assert_eq!(roam_invite_status_badge(&base, 100), None);
+        assert!(roam_invite_redeemable(&base, 100));
+
+        let active_bounded = srx_proto::RoamInviteDto {
+            max_uses: 2,
+            used_count: 1,
+            expires_ns: 200,
+            ..base.clone()
+        };
+        assert_eq!(roam_invite_status_badge(&active_bounded, 100), None);
+        assert!(roam_invite_redeemable(&active_bounded, 100));
+
+        let exhausted = srx_proto::RoamInviteDto {
+            max_uses: 2,
+            used_count: 2,
+            ..base.clone()
+        };
+        assert_eq!(
+            roam_invite_status_badge(&exhausted, 100),
+            Some("[exhausted]")
+        );
+        assert!(!roam_invite_redeemable(&exhausted, 100));
+
+        let expired = srx_proto::RoamInviteDto {
+            expires_ns: 100,
+            ..base.clone()
+        };
+        assert_eq!(roam_invite_status_badge(&expired, 100), Some("[expired]"));
+        assert!(!roam_invite_redeemable(&expired, 100));
+
+        let revoked = srx_proto::RoamInviteDto {
+            revoked_ns: Some(50),
+            ..base
+        };
+        assert_eq!(roam_invite_status_badge(&revoked, 100), Some("[revoked]"));
+        assert!(!roam_invite_redeemable(&revoked, 100));
+    }
 
     #[test]
     fn canonical_plugin_capability_digest_is_deterministic_and_sensitive_to_trust_and_scope() {

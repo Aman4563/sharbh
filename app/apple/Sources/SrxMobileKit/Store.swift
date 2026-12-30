@@ -1712,7 +1712,11 @@ public final class SharbhStore: ObservableObject {
                 }
             }
             roamInbox = try await client.fetchRoamInbox()
-            roamInvites = try await client.fetchRoamInvites()
+            if !client.tvKiosk {
+                roamInvites = (try? await client.fetchRoamInvites()) ?? []
+            } else {
+                roamInvites = []
+            }
             roamStepsInfo = try? await client.fetchRoamStepsInfo()
             roamPresence = (try? await client.fetchRoamPresence()) ?? []
             let pluginsData = try await client.fetchRoamPlugins()
@@ -1724,6 +1728,8 @@ public final class SharbhStore: ObservableObject {
             roamCanvasOps = (try? await client.listRoamCanvasOps(placeId: selectedRoamPlaceId)) ?? []
             if !client.tvKiosk {
                 roamOnboarding = try? await client.syncRoamOnboarding(completedMask: 0, currentStep: 0, reset: false)
+            } else {
+                roamOnboarding = nil
             }
         } catch {
             lastErrorMessage = error.localizedDescription
@@ -1811,9 +1817,7 @@ public final class SharbhStore: ObservableObject {
 
     public func selectRoamPlace(_ placeId: String) async {
         selectedRoamPlaceId = placeId
-        if !client.tvKiosk {
-            roamCanvasOps = (try? await client.canvasOp(placeId: placeId, action: "list")) ?? []
-        }
+        roamCanvasOps = (try? await client.listRoamCanvasOps(placeId: placeId)) ?? []
     }
 
     public func setRoamChatMode(_ mode: String) async {
@@ -1882,9 +1886,10 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func createRoamInboxRequest(title: String, placeId: String = "global") async {
-        guard !client.tvKiosk, !title.isEmpty else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !client.tvKiosk, !trimmed.isEmpty else { return }
         do {
-            let _ = try await client.createRoamInboxRequest(title: title, placeId: placeId)
+            let _ = try await client.createRoamInboxRequest(title: trimmed, placeId: placeId)
             orcaNotice = "Created inbox request."
             await refreshRoam()
         } catch {
@@ -1903,9 +1908,10 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func handoffRoamSession(summary: String) async {
-        guard !client.tvKiosk, !summary.isEmpty else { return }
+        let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !client.tvKiosk, !trimmed.isEmpty else { return }
         do {
-            let _ = try await client.handoffRoamSession(summary: summary)
+            let _ = try await client.handoffRoamSession(summary: trimmed)
             orcaNotice = "Saved Roam handoff."
         } catch {
             lastErrorMessage = error.localizedDescription

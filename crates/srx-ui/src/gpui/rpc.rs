@@ -2837,6 +2837,7 @@ impl SharbhDesktopView {
         let Some(dir) = self.shell.daemon_state_dir() else {
             return;
         };
+        let kiosk = self.shell.is_kiosk_tv();
         let bridge = crate::daemon::DesktopDaemonClient::new(dir);
         if let Ok(resp) = bridge.roam_plugin_list() {
             self.roam.plugins = resp.plugins;
@@ -2852,13 +2853,17 @@ impl SharbhDesktopView {
         if let Ok(items) = bridge.roam_inbox_list() {
             self.roam.workspace.inbox = items;
         }
-        if let Ok(resp) = bridge.roam_invite_list() {
+        if kiosk {
+            self.roam.workspace.invites.clear();
+        } else if let Ok(resp) = bridge.roam_invite_list() {
             self.roam.workspace.invites = resp.invites;
         }
-        if let Ok(onb) = bridge.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
-            profile_id: "default".to_owned(),
-            ..srx_proto::RoamOnboardingDto::default()
-        }) {
+        if !kiosk
+            && let Ok(onb) = bridge.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
+                profile_id: "default".to_owned(),
+                ..srx_proto::RoamOnboardingDto::default()
+            })
+        {
             self.roam.workspace.onboarding = onb;
         }
         if let Ok(info) = bridge.roam_steps_info(&srx_proto::RoamStepsInfoReq {
@@ -2872,7 +2877,7 @@ impl SharbhDesktopView {
             action: "list".to_owned(),
             tool: srx_proto::RoamCanvasTool::Text,
             payload_json: String::new(),
-            is_tv_kiosk: false,
+            is_tv_kiosk: kiosk,
         }) {
             self.roam.canvas_ops = ops;
         }
@@ -2897,6 +2902,7 @@ impl SharbhDesktopView {
                 enabled,
                 is_tv_kiosk: false,
             }) {
+                let _ = self.roam.toggle_plugin(name, !enabled);
                 self.status_message = format!("Roam plugin update failed: {err}");
                 return Err(err.to_string());
             }

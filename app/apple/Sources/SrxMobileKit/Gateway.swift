@@ -2202,8 +2202,9 @@ public final class GatewayClient: @unchecked Sendable {
         )
     }
 
-    /// Lists scoped Roam invites (`GET /api/v1/roam/invites`).
+    /// Lists scoped Roam invites (`GET /api/v1/roam/invites`, blocked in TV kiosk mode).
     public func fetchRoamInvites() async throws -> [RoamInviteDto] {
+        try ensureWritable()
         let data = try await getData("/api/v1/roam/invites")
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let arr = obj["invites"],

@@ -1813,7 +1813,10 @@ class GatewayClient(
         return postRaw("/api/v1/roam/plugins/toggle", body)
     }
 
-    fun fetchRoamInvites(): String = getRaw("/api/v1/roam/invites")
+    fun fetchRoamInvites(): String {
+        ensureWritable()
+        return getRaw("/api/v1/roam/invites")
+    }
 
     fun revokeRoamInvite(inviteId: String): String {
         ensureWritable()

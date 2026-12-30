@@ -5601,10 +5601,14 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 val iArr = JSONArray(client.fetchRoamInbox())
                 inbox = (0 until iArr.length()).mapNotNull { iArr.optJSONObject(it)?.let(RoamInboxItemDto::fromJson) }
             }
-            runCatching {
-                val invObj = JSONObject(client.fetchRoamInvites())
-                val invArr = invObj.optJSONArray("invites") ?: JSONArray()
-                invites = (0 until invArr.length()).mapNotNull { invArr.optJSONObject(it)?.let(RoamInviteDto::fromJson) }
+            if (!client.tvKiosk) {
+                runCatching {
+                    val invObj = JSONObject(client.fetchRoamInvites())
+                    val invArr = invObj.optJSONArray("invites") ?: JSONArray()
+                    invites = (0 until invArr.length()).mapNotNull { invArr.optJSONObject(it)?.let(RoamInviteDto::fromJson) }
+                }
+            } else {
+                invites = emptyList()
             }
             runCatching {
                 val plObj = JSONObject(client.fetchRoamPlugins())
@@ -5623,6 +5627,8 @@ fun RoamParitySheetScreen(client: GatewayClient) {
             }
             if (!client.tvKiosk) {
                 runCatching { onboarding = client.syncRoamOnboarding(0, 0, false) }
+            } else {
+                onboarding = null
             }
         }
     }
@@ -5977,7 +5983,8 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = {
-                    val t = inboxTitle
+                    val t = inboxTitle.trim()
+                    if (t.isEmpty()) return@OutlinedButton
                     inboxTitle = ""
                     scope.launch(Dispatchers.IO) {
                         runCatching { client.createRoamInboxRequest(t) }
@@ -5997,7 +6004,8 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedButton(onClick = {
-                    val s = handoffSummary
+                    val s = handoffSummary.trim()
+                    if (s.isEmpty()) return@OutlinedButton
                     handoffSummary = ""
                     scope.launch(Dispatchers.IO) {
                         runCatching { client.handoffRoamSession(summary = s) }

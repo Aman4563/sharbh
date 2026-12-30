@@ -1998,3 +1998,106 @@ fn native_shells_guard_kiosk_restricted_identity_reads() {
         "SharbhApp.kt refreshIdentity() must clear identityRecoverySummary in kiosk mode"
     );
 }
+
+#[test]
+fn native_shells_guard_kiosk_restricted_roam_invite_reads() {
+    let root = repo_root();
+    let swift_gw =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
+            .expect("read Gateway.swift");
+    let kt_gw = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
+    )
+    .expect("read GatewayClient.kt");
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .expect("read Store.swift");
+    let sharbh_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .expect("read SharbhApp.kt");
+
+    for (label, src, sig) in [
+        ("Gateway.swift", swift_gw.as_str(), "func fetchRoamInvites"),
+        ("GatewayClient.kt", kt_gw.as_str(), "fun fetchRoamInvites"),
+    ] {
+        let start = src
+            .find(sig)
+            .unwrap_or_else(|| panic!("{label} missing {sig}"));
+        let window = &src[start..src.len().min(start + 240)];
+        let guard_pos = window
+            .find("ensureWritable()")
+            .unwrap_or_else(|| panic!("{label} {sig} missing ensureWritable() guard"));
+        let route_pos = window
+            .find("/api/v1/roam/invites")
+            .unwrap_or_else(|| panic!("{label} {sig} missing /api/v1/roam/invites"));
+        assert!(
+            guard_pos < route_pos,
+            "{label} {sig} must call ensureWritable() before /api/v1/roam/invites"
+        );
+    }
+
+    let swift_refresh_start = store_swift
+        .find("public func refreshRoam()")
+        .expect("Store.swift missing refreshRoam()");
+    let swift_refresh_tail = &store_swift[swift_refresh_start..];
+    let swift_refresh_end = swift_refresh_tail
+        .find("public func toggleRoamPlugin(")
+        .expect("Store.swift missing toggleRoamPlugin(");
+    let swift_refresh = &swift_refresh_tail[..swift_refresh_end];
+    let swift_guard = swift_refresh
+        .find("!client.tvKiosk")
+        .expect("Store.swift refreshRoam() missing !client.tvKiosk guard");
+    let swift_fetch = swift_refresh
+        .find("fetchRoamInvites()")
+        .expect("Store.swift refreshRoam() missing fetchRoamInvites()");
+    assert!(
+        swift_guard < swift_fetch,
+        "Store.swift refreshRoam() must check !client.tvKiosk before fetchRoamInvites()"
+    );
+    assert!(
+        swift_refresh.contains("roamInvites = []"),
+        "Store.swift refreshRoam() must clear roamInvites in kiosk mode"
+    );
+    assert!(
+        swift_refresh.contains("roamOnboarding = nil"),
+        "Store.swift refreshRoam() must clear roamOnboarding in kiosk mode"
+    );
+
+    let swift_select_start = store_swift
+        .find("public func selectRoamPlace(")
+        .expect("Store.swift missing selectRoamPlace");
+    let swift_select =
+        &store_swift[swift_select_start..store_swift.len().min(swift_select_start + 260)];
+    assert!(
+        swift_select.contains("listRoamCanvasOps("),
+        "Store.swift selectRoamPlace must call kiosk-safe listRoamCanvasOps("
+    );
+
+    let kt_roam_start = sharbh_kt
+        .find("fun RoamParitySheetScreen(")
+        .expect("SharbhApp.kt missing RoamParitySheetScreen");
+    let kt_roam_tail = &sharbh_kt[kt_roam_start..];
+    let kt_roam_end = kt_roam_tail
+        .find("\n    Column(")
+        .expect("SharbhApp.kt RoamParitySheetScreen missing Column(");
+    let kt_roam = &kt_roam_tail[..kt_roam_end];
+    let kt_guard = kt_roam
+        .find("!client.tvKiosk")
+        .expect("SharbhApp.kt RoamParitySheetScreen missing !client.tvKiosk guard");
+    let kt_fetch = kt_roam
+        .find("fetchRoamInvites()")
+        .expect("SharbhApp.kt RoamParitySheetScreen missing fetchRoamInvites()");
+    assert!(
+        kt_guard < kt_fetch,
+        "SharbhApp.kt RoamParitySheetScreen must check !client.tvKiosk before fetchRoamInvites()"
+    );
+    assert!(
+        kt_roam.contains("invites = emptyList()"),
+        "SharbhApp.kt RoamParitySheetScreen must clear invites in kiosk mode"
+    );
+    assert!(
+        kt_roam.contains("onboarding = null"),
+        "SharbhApp.kt RoamParitySheetScreen must clear onboarding in kiosk mode"
+    );
+}
