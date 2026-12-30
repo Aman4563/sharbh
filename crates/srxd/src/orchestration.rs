@@ -32,9 +32,23 @@ const MAX_GATE_OPTIONS: usize = 32;
 const MAX_TASK_DEPS: usize = 64;
 const MAX_ORCH_LABEL_BYTES: usize = 256;
 const MAX_ORCH_TEXT_BYTES: usize = 64 * 1024;
+const MAX_LIST_RUN_ID_BYTES: usize = 128;
 
 fn has_control_or_bidi(s: &str) -> bool {
     s.chars().any(|c| c.is_control() || is_bidi_or_invisible(c))
+}
+
+fn validate_list_run_id(raw: &str) -> Result<&str, DaemonError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+    }
+    if trimmed.len() > MAX_LIST_RUN_ID_BYTES || has_control_or_bidi(raw) {
+        return Err(DaemonError::BadRequest(format!(
+            "run id must be 1..={MAX_LIST_RUN_ID_BYTES} bytes without control or invisible characters"
+        )));
+    }
+    Ok(trimmed)
 }
 /// Maximum unified Git diff payload returned by `worktree_diff` (`256 KiB`).
 pub const MAX_WORKTREE_DIFF_BYTES: usize = 256 * 1024;
@@ -1289,9 +1303,7 @@ impl OrchestrationStore {
     }
 
     pub fn task_list(&self, req: &TaskListReq) -> Result<Vec<TaskRecord>, DaemonError> {
-        if req.run_id.trim().is_empty() {
-            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
-        }
+        let run_id = validate_list_run_id(&req.run_id)?;
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
@@ -1300,7 +1312,7 @@ impl OrchestrationStore {
             )
             .map_err(store_err)?;
         let rows = stmt
-            .query_map(params![req.run_id], map_task_row)
+            .query_map(params![run_id], map_task_row)
             .map_err(store_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(store_err)
     }
@@ -1551,9 +1563,7 @@ impl OrchestrationStore {
     }
 
     pub fn worker_list(&self, req: &WorkerListReq) -> Result<Vec<DispatchRecord>, DaemonError> {
-        if req.run_id.trim().is_empty() {
-            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
-        }
+        let run_id = validate_list_run_id(&req.run_id)?;
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
@@ -1562,7 +1572,7 @@ impl OrchestrationStore {
             )
             .map_err(store_err)?;
         let rows = stmt
-            .query_map(params![req.run_id], |r| {
+            .query_map(params![run_id], |r| {
                 Ok(DispatchRecord {
                     dispatch_id: r.get(0)?,
                     run_id: r.get(1)?,
@@ -1845,9 +1855,7 @@ impl OrchestrationStore {
     }
 
     pub fn gate_list(&self, req: &GateListReq) -> Result<Vec<GateRecord>, DaemonError> {
-        if req.run_id.trim().is_empty() {
-            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
-        }
+        let run_id = validate_list_run_id(&req.run_id)?;
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let mut stmt = conn
             .prepare(
@@ -1856,7 +1864,7 @@ impl OrchestrationStore {
             )
             .map_err(store_err)?;
         let rows = stmt
-            .query_map(params![req.run_id], map_gate_row)
+            .query_map(params![run_id], map_gate_row)
             .map_err(store_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(store_err)
     }
@@ -3387,9 +3395,9 @@ fn validate_t3_text(field: &str, value: &str, max_bytes: usize) -> Result<(), Da
             "{field} length must be in 1..={max_bytes}"
         )));
     }
-    if value.chars().any(char::is_control) {
+    if has_control_or_bidi(value) {
         return Err(DaemonError::BadRequest(format!(
-            "{field} contains control characters"
+            "{field} contains control or invisible characters"
         )));
     }
     Ok(())
@@ -5848,22 +5856,23 @@ mod tests {
         let store =
             OrchestrationStore::open(&state, ws).unwrap_or_else(|e| panic!("open store: {e}"));
 
-        for blank in ["", "   "] {
+        let oversized = "r".repeat(MAX_LIST_RUN_ID_BYTES + 1);
+        for bad in ["", "   ", oversized.as_str(), "run\n1", "run\u{202e}1"] {
             assert!(matches!(
                 store.task_list(&TaskListReq {
-                    run_id: blank.to_owned(),
+                    run_id: bad.to_owned(),
                 }),
                 Err(DaemonError::BadRequest(_))
             ));
             assert!(matches!(
                 store.worker_list(&WorkerListReq {
-                    run_id: blank.to_owned(),
+                    run_id: bad.to_owned(),
                 }),
                 Err(DaemonError::BadRequest(_))
             ));
             assert!(matches!(
                 store.gate_list(&GateListReq {
-                    run_id: blank.to_owned(),
+                    run_id: bad.to_owned(),
                 }),
                 Err(DaemonError::BadRequest(_))
             ));
