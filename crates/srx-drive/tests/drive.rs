@@ -1900,12 +1900,19 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(kiosk_html.contains("t-ready"));
     assert!(kiosk_html.contains("t-pending"));
     assert!(!kiosk_html.to_ascii_lowercase().contains("<script"));
+    assert!(!html.contains("<option value=\"dispatched\">"));
     let parsed_upd = srx_tui::daemon::parse_task_update_slash_args("t-1 blocked waiting")
         .unwrap_or_else(|e| panic!("parse_task_update_slash_args: {e}"));
     assert_eq!(parsed_upd.task_id, "t-1");
     assert_eq!(parsed_upd.status, srx_proto::OrchTaskStatus::Blocked);
     assert_eq!(parsed_upd.note.as_deref(), Some("waiting"));
     assert!(srx_tui::daemon::parse_task_update_slash_args("t-1 bogus").is_err());
+    assert!(srx_tui::daemon::parse_task_update_slash_args("t-1 dispatched").is_err());
+    assert_eq!(
+        srx_tui::daemon::parse_run_id_only_slash_args("r-1", "/run-resume"),
+        Ok("r-1".to_owned())
+    );
+    assert!(srx_tui::daemon::parse_run_id_only_slash_args("r-1 extra", "/run-stop").is_err());
     let parsed_rc =
         srx_tui::daemon::parse_run_create_slash_args("demo --worktree wt-1 --max-depth 3")
             .unwrap_or_else(|e| panic!("parse_run_create_slash_args: {e}"));
@@ -1919,9 +1926,13 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert_eq!(parsed_ru.status, "completed");
     assert!(srx_tui::daemon::parse_run_update_slash_args("r-1 bogus").is_err());
     for cmd in [
+        "/wt-list",
         "/run-create",
         "/runs",
         "/run-update",
+        "/run-stop",
+        "/run-resume",
+        "/run-complete",
         "/task-update",
         "/worker-start",
         "/worker-list",

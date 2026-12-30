@@ -130,6 +130,39 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     );
     assert_eq!(st, 400, "gates blank run_id: {body}");
 
+    // Fail-fast state-machine validation on Operator API routes.
+    let (st, body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/daemon/tasks/update",
+        "{\"task_id\":\"t-1\",\"status\":\"dispatched\"}",
+        Some(op_tok),
+    );
+    assert_eq!(st, 400, "tasks/update dispatched: {body}");
+    assert!(body.contains("dispatched"), "tasks/update body: {body}");
+
+    for bad_outcome in ["dispatched", "pending"] {
+        let payload = format!(
+            "{{\"task_id\":\"t-1\",\"dispatch_id\":\"d-1\",\"outcome\":\"{bad_outcome}\",\"summary\":\"\"}}"
+        );
+        let (st, body) = call_once(
+            &server,
+            "POST",
+            "/api/v1/daemon/workers/done",
+            &payload,
+            Some(op_tok),
+        );
+        assert_eq!(st, 400, "workers/done {bad_outcome}: {body}");
+    }
+
+    for bad_run in [
+        "{\"run_id\":\"   \",\"status\":\"active\"}",
+        "{\"run_id\":\"r-1\",\"status\":\"bogus\"}",
+    ] {
+        let (st, body) = call_once(&server, "POST", "/api/v1/daemon/run", bad_run, Some(op_tok));
+        assert_eq!(st, 400, "run {bad_run}: {body}");
+    }
+
     // Mint + claim KioskViewer token via single-use invite handoff.
     let (inv_st, inv_body) = call_once(
         &server,

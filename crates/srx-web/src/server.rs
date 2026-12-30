@@ -10623,52 +10623,61 @@ fn dispatch(
             let probe = PolicyProbeInput::default();
             let run_id = form
                 .get("run_id")
-                .map(String::as_str)
+                .map(|s| s.trim())
                 .unwrap_or("")
                 .to_owned();
             let status = form
                 .get("status")
-                .map(String::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let notice_res = match &cfg.state_dir {
-                Some(sd) => {
-                    let req_body = RunUpdateReq {
-                        run_id: run_id.clone(),
-                        status: status.clone(),
-                    };
-                    match update_daemon_run(sd, &req_body) {
-                        Ok(rec) => {
-                            record_audit(
-                                auth,
-                                now_ns,
-                                "daemon_run",
-                                &session.role,
-                                &format!("{} -> {}", rec.id, rec.status),
-                                "OK",
-                            );
-                            (
-                                "alert-ok",
-                                format!("Run {} updated to {}.", rec.id, rec.status),
-                            )
-                        }
-                        Err(e) => {
-                            record_audit(
-                                auth,
-                                now_ns,
-                                "daemon_run",
-                                &session.role,
-                                &run_id,
-                                "DENY",
-                            );
-                            ("alert-bad", e.to_string())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            let notice_res = if run_id.is_empty()
+                || !matches!(status.as_str(), "active" | "stopped" | "completed")
+            {
+                record_audit(auth, now_ns, "daemon_run", &session.role, &run_id, "DENY");
+                (
+                    "alert-bad",
+                    "Invalid run_id or status; expected active, stopped, or completed.".to_owned(),
+                )
+            } else {
+                match &cfg.state_dir {
+                    Some(sd) => {
+                        let req_body = RunUpdateReq {
+                            run_id: run_id.clone(),
+                            status: status.clone(),
+                        };
+                        match update_daemon_run(sd, &req_body) {
+                            Ok(rec) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "daemon_run",
+                                    &session.role,
+                                    &format!("{} -> {}", rec.id, rec.status),
+                                    "OK",
+                                );
+                                (
+                                    "alert-ok",
+                                    format!("Run {} updated to {}.", rec.id, rec.status),
+                                )
+                            }
+                            Err(e) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "daemon_run",
+                                    &session.role,
+                                    &run_id,
+                                    "DENY",
+                                );
+                                ("alert-bad", e.to_string())
+                            }
                         }
                     }
+                    None => (
+                        "alert-warn",
+                        "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                    ),
                 }
-                None => (
-                    "alert-warn",
-                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
-                ),
             };
             render_ws_html(
                 cfg,
@@ -11341,13 +11350,15 @@ fn dispatch(
                 .map(|s| s.trim().to_ascii_lowercase())
                 .unwrap_or_default();
             let parsed_status = match status_raw.as_str() {
-                "pending" => Some(OrchTaskStatus::Pending),
-                "ready" => Some(OrchTaskStatus::Ready),
-                "dispatched" => Some(OrchTaskStatus::Dispatched),
-                "completed" => Some(OrchTaskStatus::Completed),
-                "failed" => Some(OrchTaskStatus::Failed),
-                "blocked" => Some(OrchTaskStatus::Blocked),
-                _ => None,
+                "pending" => Ok(OrchTaskStatus::Pending),
+                "ready" => Ok(OrchTaskStatus::Ready),
+                "dispatched" => Err(
+                    "Cannot set task status directly to dispatched; use Start Worker.".to_owned(),
+                ),
+                "completed" => Ok(OrchTaskStatus::Completed),
+                "failed" => Ok(OrchTaskStatus::Failed),
+                "blocked" => Ok(OrchTaskStatus::Blocked),
+                _ => Err(format!("Invalid task status '{status_raw}'.")),
             };
             let note = form
                 .get("note")
@@ -11355,7 +11366,7 @@ fn dispatch(
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned);
             let notice_res = match (parsed_status, &cfg.state_dir) {
-                (None, _) => {
+                (Err(msg), _) => {
                     record_audit(
                         auth,
                         now_ns,
@@ -11364,9 +11375,9 @@ fn dispatch(
                         "form",
                         "DENY",
                     );
-                    ("alert-bad", format!("Invalid task status '{status_raw}'."))
+                    ("alert-bad", msg)
                 }
-                (Some(status), Some(sd)) => match update_daemon_task(
+                (Ok(status), Some(sd)) => match update_daemon_task(
                     sd,
                     &TaskUpdateReq {
                         task_id,
@@ -11400,7 +11411,7 @@ fn dispatch(
                         ("alert-bad", e.to_string())
                     }
                 },
-                (Some(_), None) => (
+                (Ok(_), None) => (
                     "alert-warn",
                     "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
                 ),
@@ -17708,6 +17719,14 @@ fn dispatch(
             let parsed: Result<RunUpdateReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid run update JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.run_id.trim().is_empty()
+                    || !matches!(req_body.status.as_str(), "active" | "stopped" | "completed")
+                {
+                    return Err(WebError::BadRequest(
+                        "Invalid run_id or status; expected active, stopped, or completed."
+                            .to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18297,6 +18316,12 @@ fn dispatch(
             let parsed: Result<TaskUpdateReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid task update JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.status == OrchTaskStatus::Dispatched {
+                    return Err(WebError::BadRequest(
+                        "Cannot set task status directly to dispatched; use /api/v1/daemon/workers/start."
+                            .to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18419,6 +18444,15 @@ fn dispatch(
             let parsed: Result<WorkerDoneReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid worker done JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if !matches!(
+                    req_body.outcome,
+                    OrchTaskStatus::Completed | OrchTaskStatus::Failed | OrchTaskStatus::Blocked
+                ) {
+                    return Err(WebError::BadRequest(
+                        "Invalid worker outcome; expected completed, failed, or blocked."
+                            .to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
