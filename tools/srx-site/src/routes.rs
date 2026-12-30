@@ -1394,6 +1394,20 @@ fn emit_doc_section(
             pager.push_str("<span></span>");
         }
         pager.push_str("</nav>\n");
+        let minimal_showcase = if doc.rel_path == "design/minimal.md" {
+            let contain_href = resolver.href("/contain/");
+            format!(
+                "{}{}",
+                crate::contain::render_minimal_canvas_compare("guide-minimal-cmp"),
+                crate::contain::render_minimal_zone0_trust_panel(
+                    "guide",
+                    None,
+                    Some(&contain_href)
+                ),
+            )
+        } else {
+            String::new()
+        };
         let body = format!(
             "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Docs</a> / <a href=\"{}\">{group_label}</a> / {}</p>\n\
 <div class=\"doc-layout\">\n{sidebar}\
@@ -1402,7 +1416,7 @@ fn emit_doc_section(
 <span class=\"status-pill status-pill--accent\">{group_label}</span>\
 <span>{} min read</span>\
 <span>Source: <a href=\"https://github.com/Tantrh/sharbh/blob/main/{}\"><code>{}</code></a></span>\
-</div>\n{}\n{pager}</article>\n{toc_html}</div>\n",
+</div>\n{minimal_showcase}{}\n{pager}</article>\n{toc_html}</div>\n",
             resolver.href("/"),
             resolver.href("/docs/"),
             resolver.href(&format!("{section_base}/")),
@@ -2197,6 +2211,7 @@ fn emit_contain_routes(
     let href_fn = |r: &str| ctx.resolver.href(r);
     let proof_href = ctx.resolver.href(&format!("{}/proof/", p.guides));
     let morph_href = ctx.resolver.href(&format!("{}/morph/", p.guides));
+    let minimal_href = ctx.resolver.href(&format!("{}/minimal/", p.guides));
     let diligence_href = ctx.resolver.href(&format!("{}/diligence/", p.guides));
     let pilot_href = ctx.resolver.href(&format!("{}/pilot/", p.guides));
     let replay_rfc_href = ctx.resolver.href(&format!("{}/replay/", p.guides));
@@ -2219,6 +2234,7 @@ fn emit_contain_routes(
     let links = crate::contain::ContainLinks {
         proof: &proof_href,
         morph: &morph_href,
+        minimal: &minimal_href,
         diligence: &diligence_href,
         pilot: &pilot_href,
         replay: replay_route_href.as_deref(),

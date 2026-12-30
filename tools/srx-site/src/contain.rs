@@ -168,12 +168,188 @@ fn render_stage(catalog: &ContainCatalog, sc: &ContainScenario, id_prefix: &str)
 pub struct ContainLinks<'a> {
     pub proof: &'a str,
     pub morph: &'a str,
+    pub minimal: &'a str,
     pub diligence: &'a str,
     pub pilot: &'a str,
     pub replay: Option<&'a str>,
     pub studio: Option<&'a str>,
     pub showcase: &'a str,
     pub play: &'a str,
+}
+
+/// Renders the zero-JS `Zone-0 SafetyCapsule` pure-canvas trust proof panel.
+pub(crate) fn render_minimal_zone0_trust_panel(
+    id_prefix: &str,
+    guide_href: Option<&str>,
+    contain_href: Option<&str>,
+) -> String {
+    let stepper_id = format!("{}-minimal-zone0", sanitize_dom_token(id_prefix, "site"));
+    let step1_badges = [
+        crate::nx::NxBadge {
+            label: "0 px status",
+            tone: crate::nx::NxTone::Ok,
+        },
+        crate::nx::NxBadge {
+            label: "Dormant0Hz",
+            tone: crate::nx::NxTone::Info,
+        },
+    ];
+    let step2_badges = [
+        crate::nx::NxBadge {
+            label: "Fail-Closed",
+            tone: crate::nx::NxTone::Danger,
+        },
+        crate::nx::NxBadge {
+            label: "Repo-Locked",
+            tone: crate::nx::NxTone::Warn,
+        },
+    ];
+    let step3_badges = [
+        crate::nx::NxBadge {
+            label: "Esc-Immune",
+            tone: crate::nx::NxTone::Accent,
+        },
+        crate::nx::NxBadge {
+            label: "0 px Reflow",
+            tone: crate::nx::NxTone::Ok,
+        },
+    ];
+    let step4_badges = [
+        crate::nx::NxBadge {
+            label: "6 Surfaces",
+            tone: crate::nx::NxTone::Ok,
+        },
+        crate::nx::NxBadge {
+            label: "auto_hc 1 px",
+            tone: crate::nx::NxTone::Info,
+        },
+    ];
+    let steps = [
+        crate::nx::NxStep {
+            label: "Canvas at Rest",
+            eyebrow: "STEP 01 · DEFAULT",
+            title: "Zero resting bars across surfaces",
+            body: "Pure Canvas hides passive bars at rest: 0 px status bar, 0 TUI outer borders, 0 B JS reveal on web, and Dormant0Hz idle. Dismissible turn-0 shortcut cues retire on first use.",
+            code: Some("srx --chrome-posture canvas"),
+            badges: &step1_badges,
+        },
+        crate::nx::NxStep {
+            label: "Zone-0 Pierce",
+            eyebrow: "STEP 02 · INV-SURF-02",
+            title: "Safety chrome pierces Canvas unconditionally",
+            body: "Pending approvals (SafetyCapsule), BestEffort confinement, cloud egress, or PTY Raw Lock force top-level safety chrome visible. Repository configs never weaken posture.",
+            code: Some("resolve_chrome_policy(Zone0PinReason::SafetyCapsulePending)"),
+            badges: &step2_badges,
+        },
+        crate::nx::NxStep {
+            label: "Esc Immunity",
+            eyebrow: "STEP 03 · VER-SURF-27",
+            title: "Escape closes peeks, never active approvals",
+            body: "Pressing Esc closes transient peek overlays and dismisses turn-0 hints. Active SafetyCapsule approval modals and Zone-0 beacons stay pinned until an explicit decision.",
+            code: Some("Alt+S -> peek status | Esc -> closes peek only"),
+            badges: &step3_badges,
+        },
+        crate::nx::NxStep {
+            label: "Six-Surface Parity",
+            eyebrow: "STEP 04 · 12 GOLDEN VECTORS",
+            title: "One policy table governs all six surfaces",
+            body: "One srx-kit contract governs CLI, TUI, Desktop (srx-ui and Track B Prangri), Web, native Apple and Android Mobile, and TV Kiosk. High-contrast mode restores 1 px hairlines.",
+            code: Some("cargo test -p srx-drive --test minimal_chrome"),
+            badges: &step4_badges,
+        },
+    ];
+    let stepper = crate::nx::render_stepper(&crate::nx::NxStepper {
+        id: &stepper_id,
+        aria_label: "Pure-canvas Zone-0 SafetyCapsule proof steps",
+        steps: &steps,
+    });
+    let mut ctas = String::new();
+    if let Some(u) = guide_href {
+        ctas.push_str(&format!(
+            "<a class=\"btn btn-primary\" href=\"{}\">Read Minimalistic Interface Guide</a>",
+            safe_href(u)
+        ));
+    }
+    if let Some(u) = contain_href {
+        ctas.push_str(&format!(
+            "<a class=\"btn\" href=\"{}\">Open Attack vs. Contain</a>",
+            safe_href(u)
+        ));
+    }
+    let cta_row = if ctas.is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"btn-row\">{ctas}</p>\n")
+    };
+    format!(
+        "<section class=\"card\" aria-label=\"Pure-Canvas Zone-0 SafetyCapsule Proof\">\n\
+<div class=\"eyebrow\"><span class=\"status-pill status-pill--accent\">Pure-Canvas Trust Proof</span> &middot; 0 B JS &middot; 0 B WASM</div>\n\
+<h2>Zone-0 SafetyCapsule Pierces Pure Canvas Mode</h2>\n\
+<p class=\"muted\"><code>ChromePosture::Canvas</code> hides passive chrome at rest. Unconditional <code>Zone-0</code> pins (<code>SafetyCapsule</code>, <code>BestEffort</code> confinement, cloud egress, and <code>PTY Raw Lock</code>) stay visible above every posture.</p>\n\
+{stepper}{cta_row}</section>\n"
+    )
+}
+
+/// Renders the zero-JS 3-way comparator between cluttered IDEs and Sharbh `Canvas`.
+pub(crate) fn render_minimal_canvas_compare(id: &str) -> String {
+    let rows = [
+        crate::nx::NxCompareRow {
+            metric: "Resting Chrome Overhead",
+            baseline_label: "Titlebar + tabs + rail + status",
+            baseline_pct: 92,
+            native_label: "0 px status; 28 px drag strip; 0 TUI rows",
+            native_pct: 14,
+            delta: "Zero resting bars",
+            tone: crate::nx::NxTone::Ok,
+        },
+        crate::nx::NxCompareRow {
+            metric: "Chrome Reveal Reflow",
+            baseline_label: "Toggled docks shift reading column",
+            baseline_pct: 86,
+            native_label: "0 px shift (matte overlay)",
+            native_pct: 10,
+            delta: "0 px reflow",
+            tone: crate::nx::NxTone::Info,
+        },
+        crate::nx::NxCompareRow {
+            metric: "Zone-0 Safety Pierce",
+            baseline_label: "Mixed toasts / hidden in Zen Mode",
+            baseline_pct: 78,
+            native_label: "Mandatory & Esc-immune (VER-SURF-27)",
+            native_pct: 100,
+            delta: "Fail-closed",
+            tone: crate::nx::NxTone::Accent,
+        },
+        crate::nx::NxCompareRow {
+            metric: "Idle Render & Web JS",
+            baseline_label: "Background timers + JS bundles",
+            baseline_pct: 88,
+            native_label: "Dormant0Hz desktop; 0 B JS web",
+            native_pct: 8,
+            delta: "0 Hz / 0 B JS",
+            tone: crate::nx::NxTone::Ok,
+        },
+    ];
+    let safe = sanitize_dom_token(id, "minimal-cmp");
+    let cmp = crate::nx::render_compare(&crate::nx::NxCompare {
+        id: &safe,
+        baseline_name: "Cluttered IDE",
+        native_name: "Sharbh Canvas",
+        rows: &rows,
+        evidence_summary: Some(
+            "Verified across 12 cross-surface golden vectors and 21 Metal visual captures",
+        ),
+        evidence_body: Some(
+            "Run cargo test -p srx-drive --test minimal_chrome or cargo test -p srx-kit -- minimal_chrome to verify locally.",
+        ),
+    });
+    format!(
+        "<section class=\"card\" aria-label=\"Pure-Canvas Overhead Comparison\">\n\
+<div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Visual Wedge</span> &middot; 0 B JS &middot; 0 B WASM</div>\n\
+<h2>Cluttered IDE vs. Sharbh Pure Canvas</h2>\n\
+<p class=\"muted\">Toggle Split, Cluttered IDE, or Sharbh Canvas to compare resting chrome, reveal reflow, and safety visibility.</p>\n\
+{cmp}</section>\n"
+    )
 }
 
 fn render_xray_and_card(
@@ -377,6 +553,7 @@ pub fn render_contain_index(
 </section>\n\
 {cards}\
 {}\
+{}\
 <section class=\"card\" aria-label=\"Continue the Proof Funnel\">\n\
 <div class=\"eyebrow\">PROOF &amp; INTERACTIVE FUNNEL</div>\n\
 <h2>Verify Locally, Inspect Fidelity, and Run Interactive Labs</h2>\n\
@@ -395,6 +572,7 @@ pub fn render_contain_index(
 </section>\n\
 <p class=\"muted\">Need hardware display fidelity specs (<code>F0</code>&ndash;<code>F4</code>)? Read <a href=\"{}\">Adaptive Fidelity Design</a>. Audit your repository offline with <code>srx scan --path .</code>, preview tighten-only policy baselines with <code>srx init --dry-run</code>, and preview fail-closed agent confinement with <code>srx wrap --dry-run -- claude</code>. Generate signed host containment proofs with <code>srx demo</code> (alias for <code>srx verify drill</code>) per <a href=\"{}\">Containment Proof Design</a>. Review the <a href=\"{}\">90-Second Diligence Brief</a> or run the offline <a href=\"{}\">15-Minute Pilot Kit</a>.</p>\n",
         featured.unwrap_or_default(),
+        render_minimal_zone0_trust_panel("contain", Some(links.minimal), None),
         safe_href(links.showcase),
         safe_href(links.play),
         safe_href(links.morph),
@@ -511,6 +689,7 @@ mod tests {
         let links = ContainLinks {
             proof: "javascript:alert(1)",
             morph: "data:text/html,hi",
+            minimal: "javascript:m",
             diligence: "//evil.example/d",
             pilot: "vbscript:1",
             replay: Some("javascript:r"),
@@ -531,5 +710,32 @@ mod tests {
         for ch in ['\u{206A}', '\u{FFF9}', '\u{FE0F}'] {
             assert_eq!(safe_href(&format!("https://sharbh.dev/{ch}x")), "#");
         }
+    }
+
+    #[test]
+    fn minimal_zone0_trust_panel_and_compare_are_zero_js_and_escape_urls() {
+        let panel = super::render_minimal_zone0_trust_panel(
+            "contain",
+            Some("javascript:alert(1)"),
+            Some("/contain/"),
+        );
+        let cmp = super::render_minimal_canvas_compare("guide-minimal-cmp");
+        for html in [&panel, &cmp] {
+            let lower = html.to_ascii_lowercase();
+            assert!(!lower.contains("<script"), "script tag forbidden");
+            assert!(!lower.contains("javascript:"), "javascript URL forbidden");
+            assert!(!lower.contains("onclick="), "onclick handler forbidden");
+            assert!(!lower.contains("onload="), "onload handler forbidden");
+            assert!(!lower.contains("onerror="), "onerror handler forbidden");
+            assert!(!lower.contains("style="), "inline style forbidden");
+        }
+        assert!(panel.contains("Zone-0 SafetyCapsule Pierces Pure Canvas Mode"));
+        assert!(panel.contains("INV-SURF-02"));
+        assert!(panel.contains("VER-SURF-27"));
+        assert!(panel.contains("Dormant0Hz"));
+        assert!(panel.contains("href=\"/contain/\""));
+        assert!(cmp.contains("Cluttered IDE vs. Sharbh Pure Canvas"));
+        assert!(cmp.contains("0 px reflow"));
+        assert!(cmp.contains("0 Hz / 0 B JS"));
     }
 }
