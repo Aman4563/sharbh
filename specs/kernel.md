@@ -1607,6 +1607,7 @@ Dual-anchor offline lease and capability-segmented grace defaults (`SEAM-03`):
 * **Fail-closed overflow:** Reject any serialized `ext_jcs` payload above `65_536` bytes before SQLite insert. Never silently truncate `ext_jcs` or skip `row_hash` chaining.
 * **Live `srx-llm serve` producer:** `srx-llm serve` accepts optional `--org-roots`, `--pricing-card` (`--min-pricing-epoch`), `--spend-lease`, and `--cost-center` flags and verifies them fail-closed before socket connect. Every emitted `ComputeReceiptDto` populates `"srx_finops_v1"` (`traceparent`, `route_attestation_sha256`, `pricing_rev`, `spend_lease_id`, `cost_center`) plus `"finops"` local offload counters for `srx audit roi`.
 * **Daemon boundary:** Keep pricing tables and budget math out of `srxd` (`<50 MiB` idle RSS). Run FinOps logic inside `srx-llm` or `srx-control`.
+* **Reserve before dispatch:** `srx-llm` writes one `spend_reservations` row before each provider call. It settles the row after output and releases it when the call returns no output. A free local call writes a zero-cost row. `LlmRouter::new` requires a `SpendReservationSink`. `srx-llm serve` and `srx-llm chat` write rows through `CMD_LLM_SPEND` (see [proto.md](./proto.md) Section 5.3). If the daemon cannot write the row, the call fails and `srx-llm` does not send the request. A row that no process closes stays `reserved` and counts as spend.
 
 ### 3.3 Transactional Outbox and Cross-DB Mirror
 

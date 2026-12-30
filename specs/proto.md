@@ -2104,6 +2104,7 @@ CI executes every gate below before any commit lands on `main`.
 
 * **Capability and trace TLV:** `CapFlags::QUOTA_POOL_V1 = 1 << 28`. Propagate `EXT_TAG_TRACE_CTX` (`TRACE_CTX_WIRE_LEN`) across `srx-relay`, `srxd`, and `srx-llm serve`.
 * **Additive opcodes:** `CMD_QUOTA_SUMMARY` (`0x032C`), `CMD_POOL_STATUS` (`0x032D`), `CMD_POOL_ACTION` (`0x032E`), and `CMD_LLM_POOL_HYDRATE` (`0x032F`, `SocketPlane::Worker | Admin`).
+* **Spend rows:** `CMD_LLM_SPEND` (`0x0380`, `SocketPlane::Worker | Admin`, `Lane::Relay`) carries `LlmSpendRequest` with `op` = `reserve`, `settle`, or `release`. The `Worker` plane requires the registered `srx-llm serve` connection. `srxd` stores each transition with `KernelStore` and does no price math.
 * **Canonical identity (`srx_proto::llm`):** Compute deterministic `account_id` using `ACCOUNT_ID_DOMAIN`, expose non-PII 12-hex `account_fp`, and sanitize display labels via `scrub_handle_label`.
 * **Frozen `v1` contracts:** Do not alter `UsageSummaryResp` (`0x006D`) or `AuthProvider*` (`0x0094`). All new DTOs set `#[serde(deny_unknown_fields)]`.
 

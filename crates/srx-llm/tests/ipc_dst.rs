@@ -351,7 +351,7 @@ fn e2e_bench_pipe_real_srx_llm_local_binary() {
 async fn e2e_serve_local_infer_stream_reuse_and_cancel() {
     use srx_proto::rpc_kind::{
         CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL, CMD_LLM_INFER, CMD_LLM_MODEL_IMPORT,
-        CMD_LLM_REGISTER, CMD_LLM_STATUS, CMD_SUP_SPAWN_LOCAL, CMD_SUP_STOP_WORKER,
+        CMD_LLM_REGISTER, CMD_LLM_SPEND, CMD_LLM_STATUS, CMD_SUP_SPAWN_LOCAL, CMD_SUP_STOP_WORKER,
         CMD_WORKER_CANCEL, CMD_WORKER_HEADROOM, CMD_WORKER_INFER, CMD_WORKER_LEASE_REVOKE,
         CMD_WORKER_LOAD,
     };
@@ -447,6 +447,9 @@ async fn e2e_serve_local_infer_stream_reuse_and_cancel() {
     let worker_cancel_count = Arc::new(AtomicUsize::new(0));
     let local_child_slot: Arc<Mutex<Option<std::process::Child>>> = Arc::new(Mutex::new(None));
     let local_stdin_slot: LocalStdinSlot = Arc::new(Mutex::new(None));
+    // Ordered `reserve:<leg>` / `settle:<leg>` / `release:<leg>` / `dispatch` events.
+    let spend_log: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let spend_down = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     let srx_llm_bin = env!("CARGO_BIN_EXE_srx-llm");
     let local_bin = env!("CARGO_BIN_EXE_srx-llm-local");
@@ -510,6 +513,8 @@ async fn e2e_serve_local_infer_stream_reuse_and_cancel() {
     let cancel_count_bg = Arc::clone(&worker_cancel_count);
     let local_child_bg = Arc::clone(&local_child_slot);
     let local_stdin_bg = Arc::clone(&local_stdin_slot);
+    let spend_log_bg = Arc::clone(&spend_log);
+    let spend_down_bg = Arc::clone(&spend_down);
 
     let router_task = tokio::spawn(async move {
         let mut recv_seq = StreamSeqTracker::new();
@@ -682,12 +687,49 @@ async fn e2e_serve_local_infer_stream_reuse_and_cancel() {
                     if env.kind == CMD_WORKER_CANCEL {
                         cancel_count_bg.fetch_add(1, Ordering::AcqRel);
                     }
+                    if env.kind == CMD_WORKER_INFER {
+                        spend_log_bg
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push("dispatch".to_owned());
+                    }
                     let tx_opt = local_stdin_bg.lock().await.clone();
                     if let Some(tx) = tx_opt {
                         let _ = tx.send((flags, env)).await;
                     }
                 }
                 CMD_WORKER_HEADROOM => {}
+                CMD_LLM_SPEND => {
+                    let req: serde_json::Value =
+                        serde_json::from_slice(&env.body_bytes).unwrap_or_default();
+                    let (flags, body_bytes) = if spend_down_bg.load(Ordering::Acquire) {
+                        (
+                            FrameFlags::RESPONSE | FrameFlags::ERROR,
+                            br#"{"code":"storage","message":"store down"}"#.to_vec(),
+                        )
+                    } else {
+                        spend_log_bg
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push(format!(
+                                "{}:{}",
+                                req["op"].as_str().unwrap_or_default(),
+                                req["leg_id"].as_str().unwrap_or_default()
+                            ));
+                        (FrameFlags::RESPONSE, br#"{}"#.to_vec())
+                    };
+                    let _ = to_serve_bridge
+                        .send((
+                            flags,
+                            RpcEnvelope {
+                                proto_version: ProtoVersion::CURRENT,
+                                kind: CMD_LLM_SPEND,
+                                body_bytes,
+                                ext_bytes: env.ext_bytes,
+                            },
+                        ))
+                        .await;
+                }
                 _ => {
                     let _ = to_serve_bridge
                         .send((
@@ -921,7 +963,77 @@ async fn e2e_serve_local_infer_stream_reuse_and_cancel() {
         "srx-llm-local should remain alive after stream cancel"
     );
 
-    // Clean teardown.
+    // 6. Every infer wrote its reservation before dispatch and finalized it once.
+    let events = |log: &std::sync::Mutex<Vec<String>>| -> Vec<String> {
+        log.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    };
+    let finalized = |evs: &[String], leg: &str| {
+        evs.iter()
+            .filter(|e| **e == format!("settle:{leg}") || **e == format!("release:{leg}"))
+            .count()
+    };
+    // The close call follows the last reply, so wait for it before the checks.
+    let mut evs = events(&spend_log);
+    for _ in 0..500 {
+        let closed = evs
+            .iter()
+            .filter(|e| e.starts_with("settle:") || e.starts_with("release:"))
+            .count();
+        if closed >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        evs = events(&spend_log);
+    }
+    let legs: Vec<&str> = evs
+        .iter()
+        .filter_map(|e| e.strip_prefix("reserve:"))
+        .collect();
+    assert_eq!(legs.len(), 3, "one reservation per infer: {evs:?}");
+    let mut reserved = 0;
+    let mut dispatched = 0;
+    for event in &evs {
+        reserved += usize::from(event.starts_with("reserve:"));
+        dispatched += usize::from(event == "dispatch");
+        assert!(dispatched <= reserved, "dispatch before reserve: {evs:?}");
+    }
+    assert_eq!(dispatched, 3, "{evs:?}");
+    for leg in &legs {
+        assert_eq!(finalized(&evs, leg), 1, "leg {leg}: {evs:?}");
+        assert!(
+            evs.contains(&format!("settle:{leg}")),
+            "output settles: {evs:?}"
+        );
+    }
+
+    // 7. An unavailable spend store fails the infer before dispatch.
+    spend_down.store(true, Ordering::Release);
+    to_serve_tx
+        .send((
+            FrameFlags::empty(),
+            RpcEnvelope {
+                proto_version: ProtoVersion::CURRENT,
+                kind: CMD_LLM_INFER,
+                body_bytes: serde_json::to_vec(&mk_infer(4, 4)).unwrap_or_default(),
+                ext_bytes: srx_llm::encode_req_id(4),
+            },
+        ))
+        .await
+        .unwrap_or_else(|e| panic!("send infer 4: {e}"));
+    let (down_fl, down_ev) = tokio::time::timeout(Duration::from_secs(5), from_serve_rx.recv())
+        .await
+        .unwrap_or_else(|_| panic!("infer 4 timeout"))
+        .unwrap_or_else(|| panic!("infer 4 channel closed"));
+    assert!(down_fl.contains(FrameFlags::ERROR), "expected fail closed");
+    let down: ErrorPayload =
+        serde_json::from_slice(&down_ev.body_bytes).unwrap_or_else(|e| panic!("err json: {e}"));
+    assert_eq!(down.code, "spend_store_unavailable");
+    let dispatches = events(&spend_log)
+        .iter()
+        .filter(|e| *e == "dispatch")
+        .count();
+    assert_eq!(dispatches, 3, "dispatched without a reservation row");
+
     *local_stdin_slot.lock().await = None;
     if let Some(mut c) = local_child_slot.lock().await.take() {
         let _ = c.kill();
@@ -1587,6 +1699,11 @@ async fn e2e_candle_real_gguf_quantized_infer_and_llguidance_mask() {
 
 #[cfg(unix)]
 fn find_real_srxd() -> Option<std::path::PathBuf> {
+    // Prefer the daemon from the same target directory as the worker under test.
+    let sibling = std::path::Path::new(env!("CARGO_BIN_EXE_srx-llm")).with_file_name("srxd");
+    if sibling.is_file() {
+        return Some(sibling);
+    }
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in ["../../target/debug/srxd", "../../target/release/srxd"] {
         let candidate = manifest.join(rel);
@@ -2737,8 +2854,11 @@ async fn e2e_serve_local_crash_breaker_rolls_back_to_interop_and_route_explain_r
             }
             let reply_ext = env.ext_bytes.clone();
             match env.kind {
-                CMD_LLM_REGISTER | CMD_LEASE_RELEASE | CMD_SUP_STOP_WORKER
-                | CMD_SUP_SPAWN_LOCAL => {
+                CMD_LLM_REGISTER
+                | CMD_LEASE_RELEASE
+                | CMD_SUP_STOP_WORKER
+                | CMD_SUP_SPAWN_LOCAL
+                | srx_proto::rpc_kind::CMD_LLM_SPEND => {
                     let _ = to_serve_bridge
                         .send((
                             FrameFlags::RESPONSE,

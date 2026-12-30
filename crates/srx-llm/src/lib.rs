@@ -27,6 +27,8 @@ pub mod quota;
 pub mod refresh;
 pub mod router;
 pub mod speculative;
+#[cfg(unix)]
+pub mod spend;
 pub mod sse;
 pub mod types;
 
@@ -145,6 +147,8 @@ pub use speculative::{
     check_speculative_admission, deterministic_spec_draws_bps, parse_fleet_verifier_spec,
     read_spec_srxm_frame, verify_draft_tokens_bps, write_spec_srxm_frame,
 };
+#[cfg(unix)]
+pub use spend::{DaemonSpendLeg, SpendChannel};
 pub use srx_proto::{HubTrustTier, WeightProvenance};
 pub use sse::{
     ChunkedDecoder, MAX_SSE_EVENT_BYTES, ParsedSseDelta, SseEvent, SseParser, WireProtocol,

@@ -519,6 +519,8 @@ pub mod rpc_kind {
     pub const CMD_POOL_STATUS: u16 = 0x032D;
     pub const CMD_POOL_ACTION: u16 = 0x032E;
     pub const CMD_LLM_POOL_HYDRATE: u16 = 0x032F;
+    /// Writes one `spend_reservations` transition for `srx-llm` (`Worker` llm serve or `Admin`).
+    pub const CMD_LLM_SPEND: u16 = 0x0380;
     // Programmatic Tool Calling (`Code Mode`, `FF-039`, `0x0330..=0x0339`).
     pub const CMD_PTC_RUN: u16 = crate::ptc::CMD_PTC_RUN;
     pub const CMD_PTC_RESUME: u16 = crate::ptc::CMD_PTC_RESUME;

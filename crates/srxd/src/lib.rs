@@ -36,6 +36,7 @@ pub mod sdlc;
 pub mod server;
 mod shell;
 pub mod spaces;
+mod spend;
 pub mod sup;
 pub mod viewport;
 
@@ -77,8 +78,8 @@ use srx_policy::{
 };
 use srx_proto::rpc_kind::{
     CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LEASE_STATUS,
-    CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE,
-    CMD_QUOTA_SUMMARY, CMD_UI_EFFECTS_YIELD,
+    CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_LLM_SPEND, CMD_POOL_ACTION, CMD_POOL_STATUS,
+    CMD_PRESSURE_UPDATE, CMD_QUOTA_SUMMARY, CMD_UI_EFFECTS_YIELD,
 };
 use srx_proto::{
     ApprovalDecideReq, AutonomyMode, CapFlags, ClientHello, ComputeReceiptDto, EXT_TAG_TRACE_CTX,
@@ -5970,6 +5971,18 @@ impl DaemonRuntime {
                 }
                 let req: srx_proto::PoolActionReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_pool_action(&req)?)
+            }
+            CMD_LLM_SPEND => {
+                if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_LLM_SPEND));
+                }
+                let req: srx_proto::LlmSpendRequest = decode_json(&env.body_bytes)?;
+                let store = self
+                    .kernel_db
+                    .lock()
+                    .map_err(|_| DaemonError::Io("kernel_db lock poisoned".to_owned()))?;
+                spend::apply(&store, &req, SystemClock.now_ns())?;
+                encode_json(&serde_json::json!({ "ok": true }))
             }
             CMD_AUDIT_ENVELOPE => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {

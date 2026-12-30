@@ -534,6 +534,29 @@ pub struct StreamChunk {
     pub usage: Option<LlmUsage>,
 }
 
+/// Request payload for `CMD_LLM_SPEND` (`0x0380`): one `spend_reservations` transition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LlmSpendRequest {
+    /// Writes the row. `srx-llm` sends this before it dispatches a provider call.
+    Reserve {
+        leg_id: String,
+        request_id: String,
+        target_id: String,
+        session_id: Option<[u8; 16]>,
+        reserved_micro_usd: u64,
+        expires_ns: i64,
+    },
+    /// Records the final cost of a reserved leg.
+    Settle {
+        leg_id: String,
+        settled_micro_usd: u64,
+        settled_estimated: bool,
+    },
+    /// Cancels a reserved leg without a charge.
+    Release { leg_id: String },
+}
+
 /// Wire DTO for `CMD_LLM_INFER`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

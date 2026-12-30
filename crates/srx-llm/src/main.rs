@@ -34,7 +34,7 @@ fn print_help() {
         "  srx-llm route [--intent <quick|standard|deep|verify|local-private|edit-predict>] [--egress <airgap|lan|internet>] [--author-family <family>] [--json]"
     );
     println!(
-        "  srx-llm chat --host 127.0.0.1 --port <p> --model <m> --prompt <text> [--engine <llama-server|ollama|mlx-lm|lm-studio|vllm>] [--stream] [--json]"
+        "  srx-llm chat --host 127.0.0.1 --port <p> --model <m> --prompt <text> [--engine <llama-server|ollama|mlx-lm|lm-studio|vllm>] [--stream] [--json] [--admin-sock <path>]"
     );
     println!("  srx-llm status [--worker-sock <path>] [--json]");
     println!(
@@ -174,6 +174,7 @@ async fn run_chat(args: &[String]) -> Result<(), String> {
         .ok_or_else(|| format!("unknown --engine '{engine_raw}'"))?;
     let do_stream = args.iter().any(|a| a == "--stream");
     let as_json = args.iter().any(|a| a == "--json");
+    let admin_sock = parse_flag_val(args, "--admin-sock")?.map(PathBuf::from);
 
     let norm_host = if host.eq_ignore_ascii_case("localhost") {
         "127.0.0.1"
@@ -207,15 +208,57 @@ async fn run_chat(args: &[String]) -> Result<(), String> {
     };
     let acct = AccountHandle("local".to_owned());
 
+    #[cfg(unix)]
+    {
+        let admin_sock =
+            admin_sock.unwrap_or_else(|| default_worker_sock().with_file_name("admin.sock"));
+        // A local call is free. The zero-cost row keeps the audit trail complete.
+        let mut spend_leg = srx_llm::DaemonSpendLeg::reserve(
+            srx_llm::SpendChannel::Admin(admin_sock.clone()),
+            format!("chat-{}", std::process::id()),
+            format!("llm:{engine_raw}"),
+            None,
+            0,
+        )
+        .await
+        .map_err(|e| {
+            format!(
+                "spend reservation failed, so the request is not sent. \
+                 Run 'srx daemon start', then try again. \
+                 For a different daemon, set --admin-sock (tried {}). Cause: {e}",
+                admin_sock.display()
+            )
+        })?;
+        let sent = send_chat(&client, &acct, req, do_stream, as_json, &mut spend_leg).await;
+        spend_leg.finish(0, false).await;
+        sent
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (client, acct, req, do_stream, as_json, admin_sock);
+        Err("chat needs the srxd spend store, which is available on Unix only".to_owned())
+    }
+}
+
+#[cfg(unix)]
+async fn send_chat(
+    client: &HyperLocalClient,
+    acct: &AccountHandle,
+    req: LlmRequest,
+    do_stream: bool,
+    as_json: bool,
+    spend_leg: &mut srx_llm::DaemonSpendLeg,
+) -> Result<(), String> {
     if do_stream {
         let mut rx = client
-            .stream(&acct, req, CancelToken::new())
+            .stream(acct, req, CancelToken::new())
             .await
             .map_err(|e| e.to_string())?;
         let mut full = String::new();
         let mut usage = None;
         while let Some(item) = rx.recv().await {
             let chunk = item.map_err(|e| e.to_string())?;
+            spend_leg.mark_output();
             if !as_json && !chunk.text_delta.is_empty() {
                 print!("{}", chunk.text_delta);
             }
@@ -236,9 +279,10 @@ async fn run_chat(args: &[String]) -> Result<(), String> {
         }
     } else {
         let (text, usage) = client
-            .complete(&acct, req)
+            .complete(acct, req)
             .await
             .map_err(|e| e.to_string())?;
+        spend_leg.mark_output();
         if as_json {
             println!("{}", serde_json::json!({ "text": text, "usage": usage }));
         } else {
@@ -1514,6 +1558,7 @@ mod serve_impl {
             LlmError::AirgapBlocked => "airgap_blocked",
             LlmError::DynamicAggregatorSuffixBlocked { .. } => "dynamic_aggregator_blocked",
             LlmError::AvailabilityHold { .. } => "availability_hold",
+            LlmError::SpendLeaseStoreFailed { .. } => "spend_store_unavailable",
             _ => "llm_unavailable",
         }
     }
@@ -2872,6 +2917,42 @@ mod serve_impl {
             .prefix_hash
             .map(|b| BlobDigest(ContentDigest(b)))
             .unwrap_or_else(|| BlobDigest(ContentDigest::compute(req.prompt.as_bytes())));
+        // Write the row before dispatch. Every engine here is local, so the call is free.
+        let spend_target = state.spend_lease.as_ref().map_or_else(
+            || "llm:local".to_owned(),
+            |ledger| format!("spend-lease:{}", ledger.lease().lease_id),
+        );
+        let idem_key = derive_idem_key(&state.boot_nonce, &req.session, req_id);
+        let reserved = srx_llm::DaemonSpendLeg::reserve(
+            srx_llm::SpendChannel::Worker(state.client.clone()),
+            format!("{:032x}", u128::from_be_bytes(idem_key.0)),
+            spend_target,
+            Some(req.session),
+            0,
+        )
+        .await;
+        let mut spend_leg = match reserved {
+            Ok(leg) => leg,
+            Err(err) => {
+                if state
+                    .active_cancels
+                    .lock()
+                    .ok()
+                    .and_then(|mut m| m.remove(&req_id))
+                    .is_some()
+                {
+                    send_err_reply(
+                        &state.client,
+                        CMD_LLM_INFER,
+                        Some(req_id),
+                        infer_error_code(&err),
+                        &err.to_string(),
+                    )
+                    .await;
+                }
+                return;
+            }
+        };
         match transport {
             SupervisedTransport::Http(transport_client) => {
                 let messages_json =
@@ -2941,6 +3022,7 @@ mod serve_impl {
                 while let Some(item) = rx.recv().await {
                     match item {
                         Ok(chunk) => {
+                            spend_leg.mark_output();
                             stream_commit.observe_chunk(&chunk);
                             if let Some(ref u) = chunk.usage {
                                 accumulate_stream_usage(&mut last_usage, u);
@@ -3170,6 +3252,7 @@ mod serve_impl {
                                         }
                                         break;
                                     };
+                                    spend_leg.mark_output();
                                     stream_commit.observe_chunk(&chunk);
                                     if let Some(ref u) = chunk.usage {
                                         accumulate_stream_usage(&mut last_usage, u);
@@ -3258,6 +3341,7 @@ mod serve_impl {
         if finalize_stream_usage(&mut last_usage, &stream_commit) {
             usage_estimated = true;
         }
+        spend_leg.finish(0, false).await;
         let elapsed_ms = started.elapsed().as_millis() as u64;
         let spend_lease_id = state
             .spend_lease
