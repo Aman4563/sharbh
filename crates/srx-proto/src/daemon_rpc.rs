@@ -7205,3 +7205,219 @@ mod workbench_chat_stream_tests {
         assert_eq!(req.cas_prompt_digest(), Some(digest.as_str()));
     }
 }
+
+// ============================================================================
+// Deep-Link Ingress and Fast Palette Summon (`0x00F4..=0x00F6`)
+// ============================================================================
+
+/// Client-plane palette summon RPC (`0x00F4`, gated by `CapFlags::SUMMON_DISPATCH_V1`).
+pub const CMD_PALETTE_SUMMON: u16 = 0x00F4;
+/// Client-plane daemon-verified deep-link dispatch RPC (`0x00F5`, gated by `CapFlags::SUMMON_DISPATCH_V1`).
+pub const CMD_DEEP_LINK_DISPATCH: u16 = 0x00F5;
+/// Client-plane paginated palette query RPC (`0x00F6`, gated by `CapFlags::SUMMON_DISPATCH_V1`).
+pub const CMD_PALETTE_QUERY: u16 = 0x00F6;
+
+/// Maximum UTF-8 byte length for `PaletteSummonReq::query` (`1024` bytes).
+pub const MAX_PALETTE_SUMMON_QUERY_BYTES: usize = 1024;
+/// Maximum UTF-8 byte length for `DeepLinkDispatchReq::raw_uri` (`2048` bytes).
+pub const MAX_DEEP_LINK_RAW_URI_BYTES: usize = 2048;
+/// Maximum entries returned per `CMD_PALETTE_QUERY` page.
+pub const MAX_PALETTE_QUERY_LIMIT: u16 = 64;
+
+/// Daemon-assigned policy class for every external deep link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LinkActionMode {
+    Open,
+    Stage,
+    Confirm,
+    Deny,
+}
+
+impl LinkActionMode {
+    /// Returns the canonical Cedar string value for `Srx::DeepLink.mode`.
+    pub const fn as_cedar_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Stage => "stage",
+            Self::Confirm => "confirm",
+            Self::Deny => "deny",
+        }
+    }
+}
+
+/// Origin surface reported for a deep-link dispatch request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeepLinkSource {
+    OsHandler,
+    DesktopUi,
+    TerminalOsc8,
+}
+
+impl DeepLinkSource {
+    /// Returns the canonical Cedar string value for `Srx::DeepLink.source`.
+    pub const fn as_cedar_str(self) -> &'static str {
+        match self {
+            Self::OsHandler => "OsHandler",
+            Self::DesktopUi => "DesktopUi",
+            Self::TerminalOsc8 => "TerminalOsc8",
+        }
+    }
+}
+
+/// Server-parsed target action returned by `CMD_DEEP_LINK_DISPATCH` (`0x00F5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum DeepLinkTarget {
+    OpenWorkspace {
+        path: String,
+    },
+    OpenSession {
+        id: String,
+    },
+    ReviewDiff {
+        id: String,
+    },
+    ShowPlan {
+        id: String,
+    },
+    StagePalette {
+        query: String,
+    },
+    StagePrompt {
+        query: String,
+    },
+    JoinThread {
+        thread_id: String,
+        relay_url: String,
+    },
+}
+
+/// One paginated Command Palette search result (`CMD_PALETTE_QUERY`, `0x00F6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaletteEntry {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+}
+
+/// Request payload for `CMD_PALETTE_SUMMON` (`0x00F4`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaletteSummonReq {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+}
+
+/// Response payload for `CMD_PALETTE_SUMMON` (`0x00F4`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaletteSummonResp {
+    pub delivered: bool,
+}
+
+/// Request payload for `CMD_DEEP_LINK_DISPATCH` (`0x00F5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeepLinkDispatchReq {
+    pub raw_uri: String,
+    pub source: DeepLinkSource,
+}
+
+/// Response payload for `CMD_DEEP_LINK_DISPATCH` (`0x00F5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeepLinkDispatchResp {
+    pub mode: LinkActionMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<DeepLinkTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge_blake3: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deny_reason: Option<String>,
+}
+
+/// Request payload for `CMD_PALETTE_QUERY` (`0x00F6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaletteQueryReq {
+    pub query: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    pub limit: u16,
+}
+
+/// Response payload for `CMD_PALETTE_QUERY` (`0x00F6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaletteQueryResp {
+    pub items: Vec<PaletteEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+#[cfg(test)]
+mod summon_dispatch_tests {
+    use super::*;
+    use crate::CapFlags;
+    use alloc::string::ToString;
+    use alloc::vec;
+
+    #[test]
+    fn summon_dispatch_cap_and_opcodes_are_distinct() {
+        assert_eq!(CapFlags::SUMMON_DISPATCH_V1.bits(), 1 << 50);
+        assert!(!CapFlags::SUMMON_DISPATCH_V1.intersects(CapFlags::ASSURANCE_V1));
+        assert_eq!(CMD_PALETTE_SUMMON, 0x00F4);
+        assert_eq!(CMD_DEEP_LINK_DISPATCH, 0x00F5);
+        assert_eq!(CMD_PALETTE_QUERY, 0x00F6);
+        assert_eq!(crate::rpc_kind::CMD_PALETTE_SUMMON, 0x00F4);
+        assert_eq!(crate::rpc_kind::CMD_DEEP_LINK_DISPATCH, 0x00F5);
+        assert_eq!(crate::rpc_kind::CMD_PALETTE_QUERY, 0x00F6);
+        assert_eq!(MAX_PALETTE_SUMMON_QUERY_BYTES, 1024);
+        assert_eq!(MAX_DEEP_LINK_RAW_URI_BYTES, 2048);
+        assert_eq!(MAX_PALETTE_QUERY_LIMIT, 64);
+    }
+
+    #[test]
+    fn deep_link_enums_use_kebab_case_and_deny_unknown_fields() {
+        let mode_json = serde_json::to_string(&LinkActionMode::Confirm).unwrap_or_default();
+        assert_eq!(mode_json, "\"confirm\"");
+        let src_json = serde_json::to_string(&DeepLinkSource::TerminalOsc8).unwrap_or_default();
+        assert_eq!(src_json, "\"terminal-osc8\"");
+        let target = DeepLinkTarget::StagePalette {
+            query: "diff".to_string(),
+        };
+        let target_json = serde_json::to_string(&target).unwrap_or_default();
+        assert!(target_json.contains("stage-palette"), "{target_json}");
+        assert_eq!(
+            serde_json::from_str::<DeepLinkTarget>(&target_json).ok(),
+            Some(target)
+        );
+        assert!(
+            serde_json::from_str::<DeepLinkDispatchReq>(
+                r#"{"raw_uri":"sharbh://v1/show-plan","source":"os-handler","extra":true}"#
+            )
+            .is_err()
+        );
+        let resp = PaletteQueryResp {
+            items: vec![PaletteEntry {
+                id: "cmd:plan".to_string(),
+                title: "Show Plan".to_string(),
+                kind: "command".to_string(),
+                workspace: None,
+            }],
+            next_cursor: Some("1".to_string()),
+        };
+        let rjson = serde_json::to_string(&resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<PaletteQueryResp>(&rjson).ok(),
+            Some(resp)
+        );
+    }
+}

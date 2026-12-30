@@ -410,6 +410,26 @@ pub fn render_thread_join_capsule(
                         })
                         .child(
                             div()
+                                .id("capsule-thread-join-minimize")
+                                .debug_selector(|| "capsule-thread-join-minimize".to_owned())
+                                .px_3()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8(cap.bg()))
+                                .border_1()
+                                .border_color(rgba8(cap.border()))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(cap.fg()))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_minimize_pending_thread_join();
+                                    cx.notify();
+                                }))
+                                .child("Minimize (Alt+A)"),
+                        )
+                        .child(
+                            div()
                                 .id("capsule-thread-join-cancel")
                                 .debug_selector(|| "capsule-thread-join-cancel".to_owned())
                                 .px_3()
@@ -426,8 +446,16 @@ pub fn render_thread_join_capsule(
                                     this.cancel_pending_thread_join();
                                     cx.notify();
                                 }))
-                                .child("Cancel"),
+                                .child("Deny"),
                         ),
+                )
+                .child(
+                    div()
+                        .id("capsule-thread-join-esc-hint")
+                        .debug_selector(|| "capsule-thread-join-esc-hint".to_owned())
+                        .text_xs()
+                        .text_color(rgba8(cap.fg()))
+                        .child(APPROVAL_ESC_MICRO_HINT),
                 ),
         )
 }

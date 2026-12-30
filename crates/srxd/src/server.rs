@@ -1602,6 +1602,13 @@ fn dispatch_inbound(
                 };
                 let (backlog, mut rx, resync_required) =
                     runtime.subscribe_daemon_events(req.last_seq, &req.topics);
+                let wants_ui = req
+                    .topics
+                    .iter()
+                    .any(|t| t == crate::deep_link::UI_EVENT_TOPIC);
+                let cold_start_ui = wants_ui
+                    .then(|| runtime.register_ui_subscriber_at(std::time::Instant::now()))
+                    .flatten();
                 send_json(
                     &out_tx,
                     proto_ver,
@@ -1614,12 +1621,38 @@ fn dispatch_inbound(
                 )
                 .await;
 
+                struct UiSubscriberGuard(Arc<DaemonRuntime>);
+                impl Drop for UiSubscriberGuard {
+                    fn drop(&mut self) {
+                        self.0.unregister_ui_subscriber();
+                    }
+                }
+                let _ui_runtime_ref = Arc::clone(&runtime);
                 let push_tx = out_tx.clone();
                 let push_shutdown = Arc::clone(&shutdown_notify);
                 let push_conn_closed = Arc::clone(&conn_closed);
                 let topic_filter = req.topics;
                 tokio::spawn(async move {
                     let _sub_permit = sub_permit;
+                    let _ui_guard = wants_ui.then_some(UiSubscriberGuard(_ui_runtime_ref));
+                    if let Some(payload_json) = cold_start_ui {
+                        let frame = srx_proto::DaemonEventFrame {
+                            seq: req.last_seq.saturating_add(1),
+                            topic: crate::deep_link::UI_EVENT_TOPIC.to_owned(),
+                            payload_json,
+                        };
+                        if let Ok(body_bytes) = serde_json::to_vec(&frame) {
+                            let _ = push_tx.try_send(OutboundFrame {
+                                flags: FrameFlags::empty(),
+                                env: RpcEnvelope {
+                                    proto_version: proto_ver,
+                                    kind: CMD_EVENTS_SUBSCRIBE,
+                                    body_bytes,
+                                    ext_bytes: Vec::new(),
+                                },
+                            });
+                        }
+                    }
                     let closed_fut = push_conn_closed.notified();
                     tokio::pin!(closed_fut);
                     if push_tx.is_closed() {

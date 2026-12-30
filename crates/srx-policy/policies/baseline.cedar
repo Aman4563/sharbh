@@ -146,7 +146,8 @@ forbid (
         Srx::Action::"AcceptMeshJob",
         Srx::Action::"OffloadInference",
         Srx::Action::"PairMeshPeer",
-        Srx::Action::"ServeInferenceShard"
+        Srx::Action::"ServeInferenceShard",
+        Srx::Action::"InvokeDeepLink"
     ],
     resource
 ) when {
@@ -791,6 +792,56 @@ forbid (
     principal.surfaceKind == "TvKiosk" ||
     principal.role == "KioskViewer" ||
     principal.role == "Observer"
+};
+
+// Invariant 17a: External deep-link dispatch requires a human User principal.
+@id("inv-17a-deeplink-user-only")
+forbid (
+    principal,
+    action == Srx::Action::"InvokeDeepLink",
+    resource
+) when {
+    !(principal is Srx::User)
+};
+
+// Invariant 17b: Deep-link mode must stay inside the closed allowlist.
+@id("inv-17b-deeplink-known-mode")
+forbid (
+    principal,
+    action == Srx::Action::"InvokeDeepLink",
+    resource is Srx::DeepLink
+) when {
+    resource.mode != "open" && resource.mode != "stage" && resource.mode != "confirm"
+};
+
+// Invariant 17c: Terminal OSC 8 hyperlinks permit only read-only open mode.
+@id("inv-17c-deeplink-osc8-open-only")
+forbid (
+    principal,
+    action == Srx::Action::"InvokeDeepLink",
+    resource is Srx::DeepLink
+) when {
+    resource.source == "TerminalOsc8" && resource.mode != "open"
+};
+
+// Invariant 17d: Confirm deep links require a verified human approval receipt.
+@id("inv-17d-deeplink-confirm-receipt")
+forbid (
+    principal,
+    action == Srx::Action::"InvokeDeepLink",
+    resource is Srx::DeepLink
+) when {
+    resource.mode == "confirm" && !resource.hasApprovalReceipt
+};
+
+// Invariant 17e: Thread join deep links are blocked under AirgapLocal.
+@id("inv-17e-deeplink-thread-airgap")
+forbid (
+    principal,
+    action == Srx::Action::"InvokeDeepLink",
+    resource is Srx::DeepLink
+) when {
+    resource.verb == "thread" && context.axes.egressTier == "AirgapLocal"
 };
 
 // Baseline permit allowing safe operations unless a forbid invariant fires.

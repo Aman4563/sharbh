@@ -1731,7 +1731,7 @@ Partitioned `RpcEnvelope::kind: u16` ranges:
 
 | Range | Domain / Owner | Reserved Notable IDs |
 | :--- | :--- | :--- |
-| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00C2..=0x00CA` workspace/browser/media; `0x00CE` `CMD_EVENTS_SUBSCRIBE`; `0x00D8` `CMD_MEDIA_RENDER_PREVIEW`; `0x00EF..=0x00F0` `CMD_DESIGN_*`; `0x00F3` `CMD_CHAT_BACKEND_LIST` |
+| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00C2..=0x00CA` workspace/browser/media; `0x00CE` `CMD_EVENTS_SUBSCRIBE`; `0x00D8` `CMD_MEDIA_RENDER_PREVIEW`; `0x00EF..=0x00F0` `CMD_DESIGN_*`; `0x00F3` `CMD_CHAT_BACKEND_LIST`; `0x00F4..=0x00F6` `CMD_PALETTE_*` / `CMD_DEEP_LINK_DISPATCH` |
 | `0x0100..=0x01FF` | Kernel, Task DAG, leases, inbox, plan | `0x0110..=0x0113` `PROJECT_*` / `ACTIVITY_*`; `0x0120` `TAB_REF_RESOLVE`; `0x0130..=0x013F` `PLAN_*` (`LIST`, `GET`, `MUTATE`, `PROPOSE`, `DISPATCH`, `SYNC`, `DELTA`) |
 | `0x0200..=0x02FF` | Policy, receipts, sandbox, proxy | `0x0210..=0x0217` `PreviewProxy` and `SessionGrant`; `0x0220..=0x022F` reserved `H2` planned (`SEAM-03` receipt types); `ApprovalReceipt`, `DeclassificationReceipt`, `SessionTierOverride` |
 | `0x0300..=0x03FF` | Agent loop, turns, `CAS`, LLM, MCP, PTC | `/context` and `read_cas_span`; `0x0310..=0x0313` `CMD_LEASE_*` / `CMD_PRESSURE_UPDATE`; `0x0314..=0x031E` `CMD_LLM_POOL_SYNC` / `CMD_AUDIT_ENVELOPE` / `CMD_BUILD_STATE` / `CMD_LLM_*`; `0x031F..=0x0323` `CMD_WORKER_*`; `0x0324..=0x0328` `CMD_SUP_*` / `CMD_LLM_CANCEL`; `0x0330..=0x0339` `CMD_PTC_*` / `CMD_MCP_SEARCH` |
@@ -2164,6 +2164,19 @@ CI executes every gate below before any commit lands on `main`.
 | Opcode | Name | Direction | Notes |
 | :--- | :--- | :--- | :--- |
 | `0x00F3` | `CMD_CHAT_BACKEND_LIST` | `client -> srxd` | Lists loopback models, `keychain://` profiles, and allowlisted `ACP` binaries (`<= 150 ms`, zero HTTP/exec). |
+
+### Deep-Link Ingress and Fast Palette Summon (`0x00F4..=0x00F6`)
+
+* **Capability gate:** `CapFlags::SUMMON_DISPATCH_V1 = 1 << 50` (after `ASSURANCE_V1 = 1 << 49`).
+* **Lane isolation:** Routes `0x00F4..=0x00F6` onto bounded `srxd::rpc_lanes::Lane::UiIngress` (`4` permits).
+* **Enums:** `LinkActionMode`, `DeepLinkSource`, and `DeepLinkTarget` encode with `kebab-case` JSON and `deny_unknown_fields`.
+* **Settlement and presence:** Reuses `CMD_APPROVAL_DECIDE` (`0x0051`) for two-phase `Confirm` settlement and `CMD_EVENTS_SUBSCRIBE` (`0x00CE`) topic `"ui"` for UI presence.
+
+| Opcode | Name | Direction | Purpose |
+| :--- | :--- | :--- | :--- |
+| `0x00F4` | `CMD_PALETTE_SUMMON` | `client -> srxd` | Wakes the Command Palette and prefills optional query text (`<= 1024` bytes, zero auto-submit). |
+| `0x00F5` | `CMD_DEEP_LINK_DISPATCH` | `client -> srxd` | Sends raw external URI (`<= 2048` bytes) and `DeepLinkSource` for daemon re-parse and `Cedar` evaluation. |
+| `0x00F6` | `CMD_PALETTE_QUERY` | `client -> srxd` | Returns paginated read-only `PaletteEntry` items (`limit <= 64`, `<= 48 KiB` inline cap). |
 | `0x0350` | `CMD_CHAT_WORKER_REGISTER` | `srx-agent -> srxd` | Registers `WORKER_ID_CHAT_AGENT` capabilities and session scope (`Lane::Relay`). |
 | `0x0351` | `CMD_CHAT_WORKER_TURN_START` | `srxd -> srx-agent` | Starts one confined turn against `srx-llm`, `srx-proxy`, or `ACP`. |
 | `0x0352` | `CMD_CHAT_WORKER_TURN_STOP` | `srxd -> srx-agent` | Interrupts an active turn and reaps child process groups. |

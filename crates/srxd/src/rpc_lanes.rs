@@ -18,13 +18,13 @@ use srx_proto::{
     CMD_APPROVAL_DECIDE, CMD_APPROVAL_DECIDE_SIGNED, CMD_APPROVAL_LIST, CMD_CHAT_BACKEND_LIST,
     CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_LIST,
     CMD_CHAT_WORKER_EVENT, CMD_CHAT_WORKER_REGISTER, CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN,
-    CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE, CMD_GRAPH_BACKLINKS,
-    CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST,
-    CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_MCP_CALL,
-    CMD_MCP_PROBE, CMD_PING, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_READ_V2,
-    CMD_SESSION_RESIZE, CMD_SESSION_WRITE, CMD_SHUTDOWN, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW,
-    CMD_USAGE_SUMMARY, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY,
-    CMD_WORKTREE_STATUS,
+    CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE, CMD_DEEP_LINK_DISPATCH,
+    CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS,
+    CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
+    CMD_GRAPH_STATUS, CMD_MCP_CALL, CMD_MCP_PROBE, CMD_PALETTE_QUERY, CMD_PALETTE_SUMMON, CMD_PING,
+    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_READ_V2, CMD_SESSION_RESIZE, CMD_SESSION_WRITE,
+    CMD_SHUTDOWN, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_USAGE_SUMMARY, CMD_WORKTREE_DIFF,
+    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_STATUS,
 };
 use std::sync::Arc;
 #[cfg(any(unix, test))]
@@ -61,6 +61,8 @@ const SDLC_LANE_PERMITS: u16 = 2;
 const SAFETY_LANE_PERMITS: u16 = 4;
 /// Concurrent chat prompt and session query RPCs isolated from `Serial`.
 const CHAT_LANE_PERMITS: u16 = 8;
+/// Concurrent UI palette summon and deep-link ingress RPCs (`0x00F4..=0x00F6`).
+const UI_INGRESS_LANE_PERMITS: u16 = 4;
 
 /// The lane that admits one RPC kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +109,8 @@ pub enum Lane {
     Safety,
     /// Concurrent chat prompt and session query RPCs isolated from `Serial`.
     Chat,
+    /// Concurrent palette summon, deep-link dispatch, and palette query RPCs (`0x00F4..=0x00F6`).
+    UiIngress,
 }
 
 impl Lane {
@@ -176,6 +180,7 @@ impl Lane {
             | CMD_APPROVAL_DECIDE_SIGNED
             | CMD_CHAT_INTERRUPT => Self::Safety,
             CMD_CHAT_PROMPT | CMD_CHAT_SESSION_LIST | CMD_CHAT_SESSION_GET => Self::Chat,
+            CMD_PALETTE_SUMMON | CMD_DEEP_LINK_DISPATCH | CMD_PALETTE_QUERY => Self::UiIngress,
             _ => Self::Serial,
         }
     }
@@ -201,6 +206,7 @@ pub struct RpcLanes {
     sdlc: Arc<Semaphore>,
     safety: Arc<Semaphore>,
     chat: Arc<Semaphore>,
+    ui_ingress: Arc<Semaphore>,
 }
 
 impl Default for RpcLanes {
@@ -230,6 +236,7 @@ impl RpcLanes {
             sdlc: Arc::new(Semaphore::new(usize::from(SDLC_LANE_PERMITS))),
             safety: Arc::new(Semaphore::new(usize::from(SAFETY_LANE_PERMITS))),
             chat: Arc::new(Semaphore::new(usize::from(CHAT_LANE_PERMITS))),
+            ui_ingress: Arc::new(Semaphore::new(usize::from(UI_INGRESS_LANE_PERMITS))),
         }
     }
 
@@ -253,6 +260,7 @@ impl RpcLanes {
             Lane::Sdlc => &self.sdlc,
             Lane::Safety => &self.safety,
             Lane::Chat => &self.chat,
+            Lane::UiIngress => &self.ui_ingress,
         }
     }
 
@@ -279,6 +287,7 @@ impl RpcLanes {
             (&self.sdlc, SDLC_LANE_PERMITS),
             (&self.safety, SAFETY_LANE_PERMITS),
             (&self.chat, CHAT_LANE_PERMITS),
+            (&self.ui_ingress, UI_INGRESS_LANE_PERMITS),
         ];
         let mut held = Vec::with_capacity(lanes.len());
         let _ = tokio::time::timeout(budget, async {
@@ -365,6 +374,9 @@ mod tests {
             (CMD_CHAT_PROMPT, Lane::Chat),
             (CMD_CHAT_SESSION_LIST, Lane::Chat),
             (CMD_CHAT_SESSION_GET, Lane::Chat),
+            (CMD_PALETTE_SUMMON, Lane::UiIngress),
+            (CMD_DEEP_LINK_DISPATCH, Lane::UiIngress),
+            (CMD_PALETTE_QUERY, Lane::UiIngress),
             (srx_proto::CMD_OUTLINER_PATCH_FILE, Lane::Serial),
             (srx_proto::CMD_OUTLINER_RENAME_PAGE, Lane::Serial),
             (srx_proto::CMD_OUTLINER_DELETE_PAGE, Lane::Serial),

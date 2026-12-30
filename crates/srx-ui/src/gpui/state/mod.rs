@@ -314,6 +314,9 @@ pub struct PendingThreadJoin {
     pub thread_id: String,
     pub relay_url: String,
     pub opened_at: std::time::Instant,
+    pub approval_id: Option<String>,
+    pub challenge_blake3: Option<[u8; 32]>,
+    pub minimized: bool,
 }
 
 /// Explicit scope applied when manually switching active provider accounts.

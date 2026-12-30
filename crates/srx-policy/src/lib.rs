@@ -40,13 +40,13 @@ pub use context_ir::{
 };
 pub use engine::{
     AirgapEvalAttrs, BotProfilePolicyContext, BrowserTakeoverPolicyContext, BundleReloadOutcome,
-    CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, IdentityPolicyContext,
-    MAX_BUNDLE_AUDIT_ROWS, MAX_CEDAR_POLICY_SOURCE_BYTES, MAX_COMBINED_OVERLAY_BYTES,
-    MAX_STAGED_BUNDLES, MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs,
-    PolicyAuditSink, PolicyBundleAudit, PolicyContext, PolicyDecision, PolicyEngine, PolicyError,
-    PolicyRequest, PolicyVerdict, ReviewPolicyContext, SpacePolicyContext,
-    canonical_declassification_bytes, inspect_cedar_policies, verify_declassification_receipt,
-    verify_session_tier_override,
+    CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, DeepLinkEntityAttrs,
+    IdentityPolicyContext, MAX_BUNDLE_AUDIT_ROWS, MAX_CEDAR_POLICY_SOURCE_BYTES,
+    MAX_COMBINED_OVERLAY_BYTES, MAX_STAGED_BUNDLES, MeshPolicyContext, ParsedCedarPolicyMeta,
+    PluginEntityAttrs, PolicyAuditSink, PolicyBundleAudit, PolicyContext, PolicyDecision,
+    PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict, ReviewPolicyContext,
+    SpacePolicyContext, canonical_declassification_bytes, inspect_cedar_policies,
+    verify_declassification_receipt, verify_session_tier_override,
 };
 pub use gate::{
     AgentPolicyGate, AgentToolPolicyInput, ExpectedWebviewApproval, LiveEmbedKind,

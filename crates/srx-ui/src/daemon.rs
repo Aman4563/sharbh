@@ -2363,6 +2363,181 @@ impl DesktopDaemonClient {
         ))
     }
 
+    /// Sends `CMD_PALETTE_SUMMON` (`0x00F4`) to wake the Command Palette with optional prefill.
+    #[cfg(unix)]
+    pub fn palette_summon(
+        &self,
+        query: Option<String>,
+    ) -> Result<srx_proto::PaletteSummonResp, SurfaceError> {
+        let mut client = self.connect()?;
+        let body = serde_json::to_vec(&srx_proto::PaletteSummonReq { query })
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let resp_bytes = client
+            .call_raw(srx_proto::CMD_PALETTE_SUMMON, body)
+            .map_err(|e| SurfaceError::Platform(format!("palette summon failed: {e}")))?;
+        serde_json::from_slice(&resp_bytes)
+            .map_err(|e| SurfaceError::Platform(format!("invalid PaletteSummonResp: {e}")))
+    }
+
+    /// Non-Unix stub for [`Self::palette_summon`].
+    #[cfg(not(unix))]
+    pub fn palette_summon(
+        &self,
+        _query: Option<String>,
+    ) -> Result<srx_proto::PaletteSummonResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Sends raw external URI and origin to `srxd` via `CMD_DEEP_LINK_DISPATCH` (`0x00F5`).
+    #[cfg(unix)]
+    pub fn deep_link_dispatch(
+        &self,
+        raw_uri: &str,
+        source: srx_proto::DeepLinkSource,
+    ) -> Result<srx_proto::DeepLinkDispatchResp, SurfaceError> {
+        let mut client = self.connect()?;
+        let body = serde_json::to_vec(&srx_proto::DeepLinkDispatchReq {
+            raw_uri: raw_uri.to_owned(),
+            source,
+        })
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let resp_bytes = client
+            .call_raw(srx_proto::CMD_DEEP_LINK_DISPATCH, body)
+            .map_err(|e| SurfaceError::Platform(format!("deep link dispatch failed: {e}")))?;
+        serde_json::from_slice(&resp_bytes)
+            .map_err(|e| SurfaceError::Platform(format!("invalid DeepLinkDispatchResp: {e}")))
+    }
+
+    /// Non-Unix stub for [`Self::deep_link_dispatch`].
+    #[cfg(not(unix))]
+    pub fn deep_link_dispatch(
+        &self,
+        _raw_uri: &str,
+        _source: srx_proto::DeepLinkSource,
+    ) -> Result<srx_proto::DeepLinkDispatchResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Sends a paginated read-only `CMD_PALETTE_QUERY` (`0x00F6`) request.
+    #[cfg(unix)]
+    pub fn palette_query(
+        &self,
+        req: &srx_proto::PaletteQueryReq,
+    ) -> Result<srx_proto::PaletteQueryResp, SurfaceError> {
+        let mut client = self.connect()?;
+        let body = serde_json::to_vec(req).map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let resp_bytes = client
+            .call_raw(srx_proto::CMD_PALETTE_QUERY, body)
+            .map_err(|e| SurfaceError::Platform(format!("palette query failed: {e}")))?;
+        serde_json::from_slice(&resp_bytes)
+            .map_err(|e| SurfaceError::Platform(format!("invalid PaletteQueryResp: {e}")))
+    }
+
+    /// Non-Unix stub for [`Self::palette_query`].
+    #[cfg(not(unix))]
+    pub fn palette_query(
+        &self,
+        _req: &srx_proto::PaletteQueryReq,
+    ) -> Result<srx_proto::PaletteQueryResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Settles a pending approval with optional `payload_blake3` digest via `CMD_APPROVAL_DECIDE` (`0x0051`).
+    #[cfg(unix)]
+    pub fn approval_decide_with_digest(
+        &self,
+        approval_id: &str,
+        allow: bool,
+        actor: &str,
+        payload_blake3: Option<[u8; 32]>,
+    ) -> Result<srx_proto::PendingApprovalRecord, SurfaceError> {
+        let mut client = self.connect()?;
+        let body = serde_json::to_vec(&srx_proto::ApprovalDecideReq {
+            approval_id: approval_id.to_owned(),
+            allow,
+            actor: actor.to_owned(),
+            note: None,
+            payload_blake3,
+        })
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let resp_bytes = client
+            .call_raw(CMD_APPROVAL_DECIDE, body)
+            .map_err(|e| SurfaceError::Platform(format!("approval decide failed: {e}")))?;
+        serde_json::from_slice(&resp_bytes)
+            .map_err(|e| SurfaceError::Platform(format!("invalid PendingApprovalRecord: {e}")))
+    }
+
+    /// Non-Unix stub for [`Self::approval_decide_with_digest`].
+    #[cfg(not(unix))]
+    pub fn approval_decide_with_digest(
+        &self,
+        _approval_id: &str,
+        _allow: bool,
+        _actor: &str,
+        _payload_blake3: Option<[u8; 32]>,
+    ) -> Result<srx_proto::PendingApprovalRecord, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Subscribes to `CMD_EVENTS_SUBSCRIBE` (`0x00CE`, topic `"ui"`) and drains up to 16 frames.
+    #[cfg(unix)]
+    pub fn subscribe_ui_events(
+        &self,
+        last_seq: u64,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<srx_proto::DaemonEventFrame>, SurfaceError> {
+        const MAX_UI_EVENT_DRAIN: usize = 16;
+        let mut client = self.connect()?;
+        let body = serde_json::to_vec(&srx_proto::EventsSubscribeReq {
+            last_seq,
+            topics: vec!["ui".to_owned()],
+        })
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let _ack = client
+            .call_raw(srx_proto::CMD_EVENTS_SUBSCRIBE, body)
+            .map_err(|e| SurfaceError::Platform(format!("ui event subscribe failed: {e}")))?;
+        client
+            .set_read_timeout(Some(timeout))
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let mut events = Vec::new();
+        while events.len() < MAX_UI_EVENT_DRAIN {
+            match client.try_recv_push() {
+                Ok(Some((_hdr, env))) if env.kind == srx_proto::CMD_EVENTS_SUBSCRIBE => {
+                    let ev: srx_proto::DaemonEventFrame = serde_json::from_slice(&env.body_bytes)
+                        .map_err(|e| {
+                        SurfaceError::Platform(format!("invalid ui event JSON: {e}"))
+                    })?;
+                    events.push(ev);
+                }
+                Ok(Some(_)) => continue,
+                Ok(None) => break,
+                Err(_) if !events.is_empty() => break,
+                Err(e) => return Err(SurfaceError::Platform(e.to_string())),
+            }
+        }
+        Ok(events)
+    }
+
+    /// Non-Unix stub for [`Self::subscribe_ui_events`].
+    #[cfg(not(unix))]
+    pub fn subscribe_ui_events(
+        &self,
+        _last_seq: u64,
+        _timeout: std::time::Duration,
+    ) -> Result<Vec<srx_proto::DaemonEventFrame>, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Pulls a complete live snapshot from `client.sock`.
     #[cfg(unix)]
     pub fn refresh(&self) -> Result<DesktopLiveState, SurfaceError> {

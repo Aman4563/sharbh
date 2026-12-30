@@ -2564,7 +2564,10 @@ impl SharbhDesktopView {
             }
             _ => {}
         }
-        if self.pending_thread_join.is_some()
+        if self
+            .pending_thread_join
+            .as_ref()
+            .is_some_and(|p| !p.minimized)
             && self.shell.overlays.top() != Some(srx_kit::OverlayKind::ApprovalCard)
         {
             out.push(crate::gpui::capsule::render_thread_join_capsule(self, cx).into_any_element());

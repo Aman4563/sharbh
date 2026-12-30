@@ -1753,6 +1753,9 @@ impl SharbhDesktopView {
                     thread_id,
                     relay_url,
                     opened_at: std::time::Instant::now(),
+                    approval_id: None,
+                    challenge_blake3: None,
+                    minimized: false,
                 });
                 self.status_message = "Confirm thread join after 500 ms safety dwell.".to_owned();
                 Ok(())
@@ -1760,6 +1763,101 @@ impl SharbhDesktopView {
             _ => Err(SurfaceError::Platform(
                 "expected srx://thread/ deep link".to_owned(),
             )),
+        }
+    }
+
+    /// Opens the Command Palette and prefills `query` without auto-submitting (`CMD_PALETTE_SUMMON`).
+    pub fn apply_palette_summon(&mut self, query: Option<&str>) {
+        self.open_palette();
+        if let Some(q) = query {
+            let capped: String = q
+                .chars()
+                .filter(|c| !c.is_control() && !srx_policy::is_invisible_format(*c))
+                .take(srx_proto::MAX_PALETTE_SUMMON_QUERY_BYTES)
+                .collect();
+            self.palette_query = capped;
+        }
+        self.palette_selected = 0;
+    }
+
+    /// Applies a daemon-verified [`srx_proto::DeepLinkDispatchResp`] without silent execution.
+    pub fn apply_deep_link_dispatch(&mut self, resp: &srx_proto::DeepLinkDispatchResp) {
+        match resp.mode {
+            srx_proto::LinkActionMode::Deny => {
+                let reason = resp
+                    .deny_reason
+                    .as_deref()
+                    .unwrap_or("deep link denied by daemon");
+                self.status_message = format!("Deep link blocked: {reason}");
+            }
+            srx_proto::LinkActionMode::Open => match resp.action.as_ref() {
+                Some(srx_proto::DeepLinkTarget::OpenWorkspace { path }) => {
+                    self.status_message = format!("Open workspace: {path}");
+                }
+                Some(srx_proto::DeepLinkTarget::OpenSession { id }) => {
+                    if !id.is_empty() {
+                        self.selected_session = Some(id.clone());
+                    }
+                    self.status_message = format!("Opened session: {id}");
+                }
+                Some(srx_proto::DeepLinkTarget::ReviewDiff { id }) => {
+                    self.inspector_open = true;
+                    self.status_message = format!("Review diff: {id}");
+                }
+                Some(srx_proto::DeepLinkTarget::ShowPlan { id }) => {
+                    self.status_message = format!("Show plan: {id}");
+                }
+                _ => {
+                    self.status_message = "Deep link open target missing.".to_owned();
+                }
+            },
+            srx_proto::LinkActionMode::Stage => match resp.action.as_ref() {
+                Some(srx_proto::DeepLinkTarget::StagePalette { query }) => {
+                    self.apply_palette_summon(Some(query));
+                    self.status_message = "Staged Command Palette query.".to_owned();
+                }
+                Some(srx_proto::DeepLinkTarget::StagePrompt { query }) => {
+                    self.oc.composer_text = query.clone();
+                    self.status_message = "Staged composer prompt without submit.".to_owned();
+                }
+                _ => {
+                    self.status_message = "Deep link stage target missing.".to_owned();
+                }
+            },
+            srx_proto::LinkActionMode::Confirm => {
+                if self.shell.is_kiosk_tv() {
+                    self.status_message = "TV kiosk cannot confirm external links.".to_owned();
+                    return;
+                }
+                if let Some(srx_proto::DeepLinkTarget::JoinThread {
+                    thread_id,
+                    relay_url,
+                }) = resp.action.as_ref()
+                {
+                    self.pending_thread_join = Some(PendingThreadJoin {
+                        thread_id: thread_id.clone(),
+                        relay_url: relay_url.clone(),
+                        opened_at: std::time::Instant::now(),
+                        approval_id: resp.approval_id.clone(),
+                        challenge_blake3: resp.challenge_blake3,
+                        minimized: false,
+                    });
+                    self.status_message =
+                        "Confirm thread join after 500 ms safety dwell.".to_owned();
+                }
+            }
+        }
+    }
+
+    /// Toggles minimizing the pending deep-link Safety Capsule without deciding (`Alt+A`).
+    pub fn toggle_minimize_pending_thread_join(&mut self) {
+        if let Some(p) = self.pending_thread_join.as_mut() {
+            p.minimized = !p.minimized;
+            self.status_message = if p.minimized {
+                "Minimized thread join capsule without a decision.".to_owned()
+            } else {
+                "Restored thread join capsule.".to_owned()
+            };
         }
     }
 
@@ -1777,6 +1875,17 @@ impl SharbhDesktopView {
         let Some(pending) = self.pending_thread_join.clone() else {
             return Err(SurfaceError::Platform("no pending thread join".to_owned()));
         };
+        if let (Some(approval_id), Some(dir)) = (
+            pending.approval_id.as_deref(),
+            self.shell.daemon_state_dir(),
+        ) {
+            DesktopDaemonClient::new(dir).approval_decide_with_digest(
+                approval_id,
+                true,
+                "operator",
+                pending.challenge_blake3,
+            )?;
+        }
         let prev_relay = self.zed_collab.relay_url.clone();
         let prev_room = self.zed_collab.active_room_id.clone();
         self.zed_collab.set_relay_url(&pending.relay_url, false)?;
@@ -1799,7 +1908,19 @@ impl SharbhDesktopView {
 
     /// Cancels any staged `srx://thread/` join confirmation modal.
     pub fn cancel_pending_thread_join(&mut self) {
-        self.pending_thread_join = None;
+        if let Some(pending) = self.pending_thread_join.take()
+            && let (Some(approval_id), Some(dir)) = (
+                pending.approval_id.as_deref(),
+                self.shell.daemon_state_dir(),
+            )
+        {
+            let _ = DesktopDaemonClient::new(dir).approval_decide_with_digest(
+                approval_id,
+                false,
+                "operator",
+                pending.challenge_blake3,
+            );
+        }
         self.status_message = "Cancelled thread join.".to_owned();
     }
 

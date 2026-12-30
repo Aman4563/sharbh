@@ -4808,8 +4808,8 @@ fn thread_deep_link_enforces_airgap_kiosk_and_500ms_dwell_and_deafen_implies_mut
         .is_err()
     );
 
-    // Valid link stages without auto-joining; confirm requires >= 500 ms dwell.
-    view.open_thread_deep_link(link, 1_000, EgressTier::InternetRelay)
+    // Valid link stages without auto-joining (past burst backoff); confirm requires >= 500 ms dwell.
+    view.open_thread_deep_link(link, 20_000, EgressTier::InternetRelay)
         .unwrap_or_else(|e| panic!("open_thread_deep_link failed: {e}"));
     assert!(!view.zed_collab.in_call);
     assert!(
@@ -4822,13 +4822,21 @@ fn thread_deep_link_enforces_airgap_kiosk_and_500ms_dwell_and_deafen_implies_mut
     assert!(view.pending_thread_join.is_some());
     assert!(!view.zed_collab.in_call);
     assert!(view.status_message.contains("dwell"));
-    // Pressing Escape cancels the staged join cleanly.
+    // Pressing Escape on a pending thread join is Esc-immune (VER-SURF-27) and shows micro-hint.
     assert!(view.handle_key_input("escape", None, false, false));
+    assert!(view.pending_thread_join.is_some());
+    assert_eq!(
+        view.status_message,
+        crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT
+    );
+    assert!(!view.zed_collab.in_call);
+    // Explicit cancel button/action clears the staged join cleanly.
+    view.cancel_pending_thread_join();
     assert!(view.pending_thread_join.is_none());
     assert!(!view.zed_collab.in_call);
 
     // Re-stage and verify dwell API contract.
-    view.open_thread_deep_link(link, 1_500, EgressTier::InternetRelay)
+    view.open_thread_deep_link(link, 20_500, EgressTier::InternetRelay)
         .unwrap_or_else(|e| panic!("re-open_thread_deep_link failed: {e}"));
     assert!(view.confirm_pending_thread_join(499).is_err());
     assert!(!view.zed_collab.in_call);
@@ -4842,7 +4850,7 @@ fn thread_deep_link_enforces_airgap_kiosk_and_500ms_dwell_and_deafen_implies_mut
     view.execute_palette_action("collab: leave room")
         .unwrap_or_else(|e| panic!("leave room failed: {e}"));
     assert!(view.zed_collab.active_room_id.is_none());
-    view.open_thread_deep_link(link, 2_000, EgressTier::InternetRelay)
+    view.open_thread_deep_link(link, 21_000, EgressTier::InternetRelay)
         .unwrap_or_else(|e| panic!("re-open_thread_deep_link for deafen failed: {e}"));
     view.confirm_pending_thread_join(500)
         .unwrap_or_else(|e| panic!("confirm_pending_thread_join for deafen failed: {e}"));

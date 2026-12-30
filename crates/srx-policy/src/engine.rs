@@ -175,6 +175,17 @@ pub struct IdentityPolicyContext {
     pub attestation_tier: u8,
 }
 
+/// Verified attributes populated on `Srx::DeepLink` entities (`CMD_DEEP_LINK_DISPATCH`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeepLinkEntityAttrs {
+    pub scheme: String,
+    pub verb: String,
+    pub mode: String,
+    pub source: String,
+    pub host: String,
+    pub has_approval_receipt: bool,
+}
+
 /// Sidecar multi-profile bot isolation attributes (`design/bots.md`, `inv-17a`/`inv-17b`).
 ///
 /// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
@@ -939,6 +950,7 @@ impl CedarPolicyEngine {
         plugin_attrs: Option<&PluginEntityAttrs>,
         mesh: &MeshPolicyContext,
         identity: Option<&IdentityPolicyContext>,
+        deep_link: Option<&DeepLinkEntityAttrs>,
     ) -> Result<Entities, PolicyError> {
         let mut list = Vec::with_capacity(2);
         let p_uid = make_uid(&req.principal_type, &req.principal_id)?;
@@ -1108,6 +1120,48 @@ impl CedarPolicyEngine {
             m.insert(
                 "attestationTier".to_owned(),
                 RestrictedExpression::new_long(attestation_tier),
+            );
+            list.push(
+                Entity::new(r_uid, m, HashSet::new())
+                    .map_err(|e| PolicyError::EntityParse(e.to_string()))?,
+            );
+        } else if r_type_name == "Srx::DeepLink" {
+            let dl = deep_link.ok_or_else(|| {
+                PolicyError::EntityParse("missing DeepLinkEntityAttrs for Srx::DeepLink".to_owned())
+            })?;
+            if !matches!(
+                dl.source.as_str(),
+                "OsHandler" | "DesktopUi" | "TerminalOsc8"
+            ) {
+                return Err(PolicyError::EntityParse(format!(
+                    "unsupported DeepLink source `{}`",
+                    dl.source
+                )));
+            }
+            let mut m = HashMap::new();
+            m.insert(
+                "scheme".to_owned(),
+                RestrictedExpression::new_string(dl.scheme.clone()),
+            );
+            m.insert(
+                "verb".to_owned(),
+                RestrictedExpression::new_string(dl.verb.clone()),
+            );
+            m.insert(
+                "mode".to_owned(),
+                RestrictedExpression::new_string(dl.mode.clone()),
+            );
+            m.insert(
+                "source".to_owned(),
+                RestrictedExpression::new_string(dl.source.clone()),
+            );
+            m.insert(
+                "host".to_owned(),
+                RestrictedExpression::new_string(dl.host.clone()),
+            );
+            m.insert(
+                "hasApprovalReceipt".to_owned(),
+                RestrictedExpression::new_bool(dl.has_approval_receipt),
             );
             list.push(
                 Entity::new(r_uid, m, HashSet::new())
@@ -1438,6 +1492,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1461,6 +1516,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1484,6 +1540,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1510,6 +1567,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1533,6 +1591,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1556,6 +1615,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1579,6 +1639,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1602,6 +1663,7 @@ impl CedarPolicyEngine {
             space,
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1625,6 +1687,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             browser,
             &ReviewPolicyContext::default(),
+            None,
             now_ns,
         )
     }
@@ -1648,6 +1711,31 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             review,
+            None,
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with daemon-parsed `Srx::DeepLink` attributes (`0x00F5`).
+    pub fn evaluate_with_deep_link_attrs(
+        &self,
+        request: &PolicyRequest,
+        deep_link: &DeepLinkEntityAttrs,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            Some(deep_link),
             now_ns,
         )
     }
@@ -1666,6 +1754,7 @@ impl CedarPolicyEngine {
         space: &SpacePolicyContext,
         browser: &BrowserTakeoverPolicyContext,
         review: &ReviewPolicyContext,
+        deep_link: Option<&DeepLinkEntityAttrs>,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -1692,7 +1781,7 @@ impl CedarPolicyEngine {
         let p_uid = make_uid(&request.principal_type, &request.principal_id)?;
         let a_uid = make_uid("Action", &request.action)?;
         let r_uid = make_uid(&request.resource_type, &request.resource_id)?;
-        let entities = self.build_entities(request, plugin_attrs, mesh, identity)?;
+        let entities = self.build_entities(request, plugin_attrs, mesh, identity, deep_link)?;
         let context = self.build_context(
             request,
             declassified,
@@ -2417,6 +2506,187 @@ permit (
             engine.evaluate(&blob_req, 1_000)?.verdict,
             PolicyVerdict::Permit
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn deep_link_invariants_enforce_strict_fail_closed_rules() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0x55u8; 32])?;
+        let base_req = |principal_type: &str, egress: EgressTier, voice: bool| PolicyRequest {
+            principal_type: principal_type.to_owned(),
+            principal_id: if principal_type == "User" {
+                "operator".to_owned()
+            } else {
+                "sess-1".to_owned()
+            },
+            action: "InvokeDeepLink".to_owned(),
+            resource_type: "DeepLink".to_owned(),
+            resource_id: "dl-1".to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0u8; 16]),
+                autonomy_mode: AutonomyMode::SupervisedWave,
+                sandbox_tier: SandboxTier::Tier2OsSandbox,
+                egress_tier: egress,
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                target_is_pinned_llm_provider: false,
+                source_trust_rank: TrustRank::UntrustedExternal,
+                action_risk: ActionRisk::ExternalMutation,
+                human_approved: false,
+                hardware_biometric_verified: false,
+                voice_confirmed: voice,
+                has_verified_tier3_override: false,
+                pinned_allowlist_match: false,
+                room_shared: false,
+                scrubbed_clean: true,
+                surface_kind: SurfaceKind::DesktopGui,
+                peer_role: "Member".to_owned(),
+                peer_verified: false,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                expected_source_digest: None,
+                declassification: None,
+            },
+        };
+        let attrs = |verb: &str, mode: &str, source: &str, receipt: bool| DeepLinkEntityAttrs {
+            scheme: "srx".to_owned(),
+            verb: verb.to_owned(),
+            mode: mode.to_owned(),
+            source: source.to_owned(),
+            host: "localhost".to_owned(),
+            has_approval_receipt: receipt,
+        };
+
+        // Valid User open/stage pass.
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::AirgapLocal, false),
+                    &attrs("open-workspace", "open", "OsHandler", false),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Permit
+        ));
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::AirgapLocal, false),
+                    &attrs("stage", "stage", "DesktopUi", false),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Permit
+        ));
+        // Non-User denied (inv-17a).
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("Agent", EgressTier::InternetRelay, false),
+                    &attrs("open-workspace", "open", "DesktopUi", false),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        // Unknown mode denied (inv-17b).
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::InternetRelay, false),
+                    &attrs("run", "run", "OsHandler", false),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        // TerminalOsc8 Stage and Confirm denied (inv-17c), Open allowed.
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::InternetRelay, false),
+                    &attrs("stage", "stage", "TerminalOsc8", false),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::InternetRelay, false),
+                    &attrs("thread", "confirm", "TerminalOsc8", true),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::AirgapLocal, false),
+                    &attrs("open-session", "open", "TerminalOsc8", false),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Permit
+        ));
+        // Confirm without approval receipt denied (inv-17d), with receipt allowed.
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::InternetRelay, false),
+                    &attrs("thread", "confirm", "OsHandler", false),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::InternetRelay, false),
+                    &attrs("thread", "confirm", "OsHandler", true),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Permit
+        ));
+        // thread under AirgapLocal denied (inv-17e).
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::AirgapLocal, false),
+                    &attrs("thread", "confirm", "OsHandler", true),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        // Voice-only denied (inv-4).
+        assert!(matches!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::InternetRelay, true),
+                    &attrs("thread", "confirm", "OsHandler", true),
+                    1_000,
+                )?
+                .verdict,
+            PolicyVerdict::Forbid { .. }
+        ));
+        // Invalid source fails closed at entity construction.
+        assert!(
+            engine
+                .evaluate_with_deep_link_attrs(
+                    &base_req("User", EgressTier::InternetRelay, false),
+                    &attrs("open-workspace", "open", "Unknown", false),
+                    1_000,
+                )
+                .is_err()
+        );
         Ok(())
     }
 }

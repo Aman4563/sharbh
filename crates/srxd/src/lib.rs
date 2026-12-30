@@ -9,6 +9,7 @@ pub mod bots;
 pub mod collab;
 pub mod cuj1;
 pub mod dap;
+pub mod deep_link;
 pub mod delta;
 pub mod eval;
 pub mod frontier;
@@ -173,7 +174,7 @@ use srx_store::{
 use srx_sys::{AdvisoryFileLock, ConfinedDir, FileLock, NativeFs, OsClock, OsFs, SystemClock};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use thiserror::Error;
@@ -1171,6 +1172,8 @@ pub struct DaemonRuntime {
     events_seq: AtomicU64,
     events_tx: tokio::sync::broadcast::Sender<srx_proto::DaemonEventFrame>,
     events_recent: Mutex<VecDeque<srx_proto::DaemonEventFrame>>,
+    pub(crate) ui_ingress: Mutex<deep_link::UiIngressState>,
+    pub(crate) ui_subscribers: Arc<AtomicUsize>,
     pub(crate) uds_connects_total: AtomicU64,
     pub(crate) kernel_db_lock_wait_us: AtomicU64,
     pub(crate) webview_sup: Mutex<antigravity::WebviewSupervisor>,
@@ -1596,6 +1599,8 @@ impl DaemonRuntime {
             events_seq: AtomicU64::new(0),
             events_tx,
             events_recent: Mutex::new(VecDeque::new()),
+            ui_ingress: Mutex::new(deep_link::UiIngressState::new()),
+            ui_subscribers: Arc::new(AtomicUsize::new(0)),
             uds_connects_total: AtomicU64::new(0),
             kernel_db_lock_wait_us: AtomicU64::new(0),
             webview_sup: Mutex::new(antigravity::WebviewSupervisor::new()),
@@ -2333,7 +2338,8 @@ impl DaemonRuntime {
             | CapFlags::CONTEXT_IR_V1.bits()
             | CapFlags::LOCAL_RULES_V1.bits()
             | CapFlags::CHAT_STREAM_V1.bits()
-            | CapFlags::ASSURANCE_V1.bits(),
+            | CapFlags::ASSURANCE_V1.bits()
+            | CapFlags::SUMMON_DISPATCH_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -2734,7 +2740,13 @@ impl DaemonRuntime {
             CMD_APPROVAL_LIST => encode_json(&self.orch.approval_list()?),
             CMD_APPROVAL_DECIDE => {
                 let req: ApprovalDecideReq = decode_json(&env.body_bytes)?;
-                encode_json(&self.orch.approval_decide(&req)?)
+                if let Some(settled) =
+                    self.maybe_settle_deep_link_approval_at(&req, Instant::now())?
+                {
+                    encode_json(&settled)
+                } else {
+                    encode_json(&self.orch.approval_decide(&req)?)
+                }
             }
             CMD_PAIR_CREATE => {
                 let req: PairCreateReq = decode_json(&env.body_bytes)?;
@@ -4486,6 +4498,31 @@ impl DaemonRuntime {
                     ));
                 }
                 encode_json(&self.handle_chat_backend_list()?)
+            }
+            srx_proto::CMD_PALETTE_SUMMON => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_PALETTE_SUMMON,
+                    ));
+                }
+                let req: srx_proto::PaletteSummonReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_palette_summon_at(&req, Instant::now())?)
+            }
+            srx_proto::CMD_DEEP_LINK_DISPATCH => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_DEEP_LINK_DISPATCH,
+                    ));
+                }
+                let req: srx_proto::DeepLinkDispatchReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_deep_link_dispatch_at(&req, Instant::now())?)
+            }
+            srx_proto::CMD_PALETTE_QUERY => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_PALETTE_QUERY));
+                }
+                let req: srx_proto::PaletteQueryReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_palette_query(&req)?)
             }
             srx_proto::CMD_CHAT_WORKER_REGISTER => {
                 if plane != SocketPlane::Worker {

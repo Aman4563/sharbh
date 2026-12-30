@@ -104,6 +104,15 @@ namespace Srx {
         attestationTier: Long,
     };
 
+    entity DeepLink = {
+        scheme: String,
+        verb: String,
+        mode: String,
+        source: String,
+        host: String,
+        hasApprovalReceipt: Bool,
+    };
+
     entity Repo;
     entity File;
     entity Tool;
@@ -174,6 +183,12 @@ namespace Srx {
     action AutoMergeReview, DecideReview, BreakGlassReview, FreezeAutoclear, UnfreezeAutoclear appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [Repo, File],
+        context: SecurityContext
+    };
+
+    action InvokeDeepLink appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [DeepLink],
         context: SecurityContext
     };
 }

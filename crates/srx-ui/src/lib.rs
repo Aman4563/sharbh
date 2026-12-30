@@ -83,11 +83,11 @@ pub use optical::{
 };
 pub use roam::{RoamDesktopState, RoamMainApp, RoamOverlay};
 pub use security::{
-    DEEP_LINK_MIN_DWELL_MS, DeepLinkAction, DeepLinkGuard, DropPasteGuard, DropPastePayload,
-    LARGE_PASTE_CHIP_BYTES, MAX_DEEP_LINK_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIM,
-    MAX_MARKDOWN_PREVIEW_BYTES, Osc8LinkGuard, Osc8LinkKind, Osc8LinkResult,
-    PlainTextSanitizeResult, PreviewRenderOutput, PreviewRenderer, PreviewUrlGuard,
-    validate_outliner_asset_bytes,
+    DEEP_LINK_INTER_ARRIVAL_MS, DEEP_LINK_MAX_BACKOFF_MS, DEEP_LINK_MIN_DWELL_MS, DeepLinkAction,
+    DeepLinkGuard, DropPasteGuard, DropPastePayload, LARGE_PASTE_CHIP_BYTES, MAX_DEEP_LINK_BYTES,
+    MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_MARKDOWN_PREVIEW_BYTES, MAX_STAGE_QUERY_BYTES,
+    Osc8LinkGuard, Osc8LinkKind, Osc8LinkResult, PlainTextSanitizeResult, PreviewRenderOutput,
+    PreviewRenderer, PreviewUrlGuard, validate_outliner_asset_bytes,
 };
 pub use shell::{
     DesktopShell, FirstFrameBootState, IDLE_PSS_EVICT_THRESHOLD_KIB, SmokeSummary, parse_theme_slug,

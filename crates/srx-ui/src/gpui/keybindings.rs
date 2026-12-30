@@ -238,32 +238,39 @@ impl SharbhDesktopView {
             return true;
         }
 
-        // Zone-0 thread deep-link confirmation modal traps keyboard input until confirmed or cancelled.
+        // Zone-0 thread deep-link confirmation modal is Esc-immune (VER-SURF-27); Alt+A minimizes only.
         if let Some(pending) = self.pending_thread_join.clone() {
-            match lower_key.as_str() {
-                "escape" => {
-                    let (outcome, _) = self.shell.resolve_escape(
-                        false,
-                        false,
-                        self.ime_state.preedit.is_some(),
-                        false,
-                        false,
-                    );
-                    if outcome == srx_kit::EscOutcome::CancelledPreedit {
-                        self.ime_state.clear();
-                    } else {
-                        self.cancel_pending_thread_join();
-                    }
-                }
-                "enter" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
-                    let elapsed_ms =
-                        u64::try_from(pending.opened_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-                    let res = self.confirm_pending_thread_join(elapsed_ms);
-                    self.apply_action_status(res);
-                }
-                _ => {}
+            if alt && !ctrl && !platform && lower_key == "a" {
+                self.toggle_minimize_pending_thread_join();
+                return true;
             }
-            return true;
+            if !pending.minimized {
+                match lower_key.as_str() {
+                    "escape" => {
+                        let (outcome, _) = self.shell.resolve_escape(
+                            false,
+                            false,
+                            self.ime_state.preedit.is_some(),
+                            false,
+                            false,
+                        );
+                        if outcome == srx_kit::EscOutcome::CancelledPreedit {
+                            self.ime_state.clear();
+                        } else {
+                            self.status_message =
+                                crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT.to_owned();
+                        }
+                    }
+                    "enter" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
+                        let elapsed_ms = u64::try_from(pending.opened_at.elapsed().as_millis())
+                            .unwrap_or(u64::MAX);
+                        let res = self.confirm_pending_thread_join(elapsed_ms);
+                        self.apply_action_status(res);
+                    }
+                    _ => {}
+                }
+                return true;
+            }
         }
 
         // Modal overlays own keyboard input until dismissed with Escape.

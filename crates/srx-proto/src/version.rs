@@ -228,6 +228,7 @@ bitflags! {
         const BROWSER_VIEWPORT_V1   = 1 << 47;
         const CHAT_STREAM_V1        = 1 << 48;
         const ASSURANCE_V1          = 1 << 49;
+        const SUMMON_DISPATCH_V1    = 1 << 50;
     }
 }
 
@@ -396,7 +397,11 @@ pub mod rpc_kind {
     // Note: `roam.rs` reserves `0x00D9..=0x00EE` for Pi Roam parity RPCs (`CapFlags::ROAM_PARITY_V1 = 1 << 38`).
     // Note: `daemon_rpc.rs` reserves `0x00EF..=0x00F0` for Design Mode overlay and sourcemap RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00F3` for `CMD_CHAT_BACKEND_LIST` (`CapFlags::CHAT_STREAM_V1 = 1 << 48`) and `0x0350..=0x0353` for chat-agent worker RPCs.
+    // Note: `daemon_rpc.rs` reserves `0x00F4..=0x00F6` for deep-link ingress and palette summon (`CapFlags::SUMMON_DISPATCH_V1 = 1 << 50`).
     pub const CMD_CHAT_BACKEND_LIST: u16 = crate::daemon_rpc::CMD_CHAT_BACKEND_LIST;
+    pub const CMD_PALETTE_SUMMON: u16 = crate::daemon_rpc::CMD_PALETTE_SUMMON;
+    pub const CMD_DEEP_LINK_DISPATCH: u16 = crate::daemon_rpc::CMD_DEEP_LINK_DISPATCH;
+    pub const CMD_PALETTE_QUERY: u16 = crate::daemon_rpc::CMD_PALETTE_QUERY;
     pub const CMD_ROAM_PLACE_LIST: u16 = crate::roam::CMD_ROAM_PLACE_LIST;
     pub const CMD_ROAM_PLACE_UPSERT: u16 = crate::roam::CMD_ROAM_PLACE_UPSERT;
     pub const CMD_ROAM_THING_UPSERT: u16 = crate::roam::CMD_ROAM_THING_UPSERT;
