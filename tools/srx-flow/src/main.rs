@@ -489,6 +489,9 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
                 guard_primary,
                 room_a_dir.as_deref(),
             );
+            if let srx_flow::guard::GuardDecision::Warn { ref message } = decision {
+                eprintln!("WARN: {message}");
+            }
             let (code, output) = format_guard_output(&runtime, &decision);
             if !output.is_empty() {
                 if code == 0 || runtime == "grok" || runtime == "cursor" {

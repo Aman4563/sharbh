@@ -598,7 +598,96 @@ pub fn start_worktree(
         .map_err(|e| format!("failed to create {}: {e}", META_FILE_NAME))?;
     file.write_all(meta.as_bytes())
         .map_err(|e| format!("failed to write {}: {e}", META_FILE_NAME))?;
+
+    if is_gitignored(&dst, ".vscode/settings.json") {
+        let state_root = crate::config::load_host_config()
+            .ok()
+            .flatten()
+            .map(|c| c.state_root)
+            .unwrap_or_else(crate::config::default_state_root);
+        write_rust_analyzer_settings(&dst, &state_root, &repo_id)?;
+    }
+
     Ok(dst)
+}
+
+pub fn is_gitignored(repo_dir: &Path, rel: &str) -> bool {
+    let mut cmd = hardened_git_cmd(repo_dir);
+    cmd.args(["check-ignore", "-q", rel]);
+    run_command_bounded(&mut cmd, None, GIT_CMD_TIMEOUT, 1_024, 4_096)
+        .is_ok_and(|o| o.status.success())
+}
+
+pub fn write_rust_analyzer_settings(
+    repo_dir: &Path,
+    state_root: &Path,
+    repo_id: &str,
+) -> Result<PathBuf, String> {
+    let abs_state = if state_root.is_absolute() {
+        state_root.to_path_buf()
+    } else {
+        env::current_dir()
+            .map_err(|e| format!("failed to resolve cwd: {e}"))?
+            .join(state_root)
+    };
+    let ra_target = abs_state.join("ra").join(repo_id);
+    if let Ok(meta) = fs::symlink_metadata(&ra_target)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!(
+            "rust-analyzer target dir {} must be a regular non-symlink directory",
+            ra_target.display()
+        ));
+    }
+    fs::create_dir_all(&ra_target)
+        .map_err(|e| format!("failed to create {}: {e}", ra_target.display()))?;
+
+    let vscode_dir = repo_dir.join(".vscode");
+    if let Ok(meta) = fs::symlink_metadata(&vscode_dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(format!(
+            "directory {} must be a regular non-symlink directory",
+            vscode_dir.display()
+        ));
+    }
+    fs::create_dir_all(&vscode_dir)
+        .map_err(|e| format!("failed to create {}: {e}", vscode_dir.display()))?;
+
+    let settings_path = vscode_dir.join("settings.json");
+    let mut obj = match fs::symlink_metadata(&settings_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(format!(
+                    "settings file {} must be a regular non-symlink file",
+                    settings_path.display()
+                ));
+            }
+            let raw = crate::lock::read_regular_utf8_capped(&settings_path, 256 * 1024)?;
+            let parsed = crate::json::parse_json(&raw)
+                .map_err(|e| format!("invalid JSON in {}: {e}", settings_path.display()))?;
+            if !matches!(parsed, crate::json::JsonValue::Object(_)) {
+                return Err(format!(
+                    "expected top-level JSON object in {}",
+                    settings_path.display()
+                ));
+            }
+            parsed
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            crate::json::JsonValue::empty_object()
+        }
+        Err(e) => {
+            return Err(format!("failed to stat {}: {e}", settings_path.display()));
+        }
+    };
+    obj.set(
+        "rust-analyzer.cargo.targetDir",
+        crate::json::JsonValue::String(ra_target.to_string_lossy().into_owned()),
+    );
+    let rendered = format!("{}\n", obj.to_pretty_string());
+    crate::lock::write_regular_atomic(&settings_path, &rendered)?;
+    Ok(settings_path)
 }
 
 pub fn list_worktrees(repo: &Path) -> Result<Vec<WorktreeInfo>, String> {
@@ -1314,5 +1403,86 @@ mod tests {
             let _ = git_run(&repo, &["worktree", "remove", "--force", &dst_str]);
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn write_rust_analyzer_settings_merges_and_rejects_symlinks() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!("srx-wt-ra-{}-{nanos}", std::process::id()));
+        let repo = base.join("repo");
+        let state = base.join("state");
+        let _ = fs::create_dir_all(repo.join(".vscode"));
+        let _ = fs::write(
+            repo.join(".vscode/settings.json"),
+            "{\n  \"editor.tabSize\": 4\n}\n",
+        );
+
+        let path = write_rust_analyzer_settings(&repo, &state, "sharbh")
+            .unwrap_or_else(|e| panic!("write_rust_analyzer_settings failed: {e}"));
+        let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read failed: {e}"));
+        let parsed = crate::json::parse_json(&raw).unwrap_or_else(|e| panic!("json failed: {e}"));
+        assert_eq!(parsed.get_u64("editor.tabSize"), Some(4));
+        let expected_ra = state.join("ra").join("sharbh");
+        assert_eq!(
+            parsed.get_str("rust-analyzer.cargo.targetDir"),
+            Some(expected_ra.to_string_lossy().as_ref())
+        );
+        assert!(expected_ra.is_dir());
+
+        #[cfg(unix)]
+        {
+            let sym_repo = base.join("sym-repo");
+            let _ = fs::create_dir_all(&sym_repo);
+            let _ = std::os::unix::fs::symlink(repo.join(".vscode"), sym_repo.join(".vscode"));
+            assert!(write_rust_analyzer_settings(&sym_repo, &state, "sharbh").is_err());
+
+            let sym_file_repo = base.join("sym-file-repo");
+            let _ = fs::create_dir_all(sym_file_repo.join(".vscode"));
+            let _ = std::os::unix::fs::symlink(&path, sym_file_repo.join(".vscode/settings.json"));
+            assert!(write_rust_analyzer_settings(&sym_file_repo, &state, "sharbh").is_err());
+        }
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn start_worktree_writes_ra_settings_only_when_gitignored() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let home_base =
+            std::env::temp_dir().join(format!("srx-ra-ignore-test-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&home_base);
+        let repo = home_base.join("repo");
+        let _ = fs::create_dir_all(&repo);
+        let _ = git_run(&repo, &["init", "-b", "main"]);
+        let _ = git_run(&repo, &["config", "user.name", "Sarvex"]);
+        let _ = git_run(&repo, &["config", "user.email", "sarvex@tantrh.com"]);
+        let _ = git_run(&repo, &["config", "commit.gpgsign", "false"]);
+        let _ = fs::write(repo.join("README.md"), "# Test\n");
+        let _ = git_run(&repo, &["add", "README.md"]);
+        let _ = git_run(&repo, &["commit", "-m", "chore: initial"]);
+
+        assert!(!is_gitignored(&repo, ".vscode/settings.json"));
+        let _ = fs::write(repo.join(".gitignore"), ".vscode/settings.json\n");
+        let _ = git_run(&repo, &["add", ".gitignore"]);
+        let _ = git_run(&repo, &["commit", "-m", "chore: ignore settings"]);
+        assert!(is_gitignored(&repo, ".vscode/settings.json"));
+
+        let state = home_base.join("state");
+        let _ = write_rust_analyzer_settings(&repo, &state, "sharbh")
+            .unwrap_or_else(|e| panic!("ra settings failed: {e}"));
+        let status = git_output(&repo, &["status", "--porcelain"])
+            .unwrap_or_else(|e| panic!("status failed: {e}"));
+        assert!(
+            status.trim().is_empty(),
+            "expected clean status, got: {status}"
+        );
+
+        let _ = fs::remove_dir_all(&home_base);
     }
 }
