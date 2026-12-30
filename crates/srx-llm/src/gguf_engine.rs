@@ -101,6 +101,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "mellum"
             | "maincoder"
             | "codeshell"
+            | "jais2"
+            | "gptneox"
+            | "olmo"
     )
 }
 
@@ -1646,6 +1649,9 @@ fn load_weights_on_device(
         "mellum" => Some("mellum"),
         "maincoder" => Some("maincoder"),
         "codeshell" => Some("codeshell"),
+        "jais2" => Some("jais2"),
+        "gptneox" => Some("gptneox"),
+        "olmo" => Some("olmo"),
         _ => None,
     };
     let n_expert = prefix
@@ -1702,6 +1708,9 @@ fn load_weights_on_device(
                     | "mellum"
                     | "maincoder"
                     | "codeshell"
+                    | "jais2"
+                    | "gptneox"
+                    | "olmo"
             )
             || n_expert > 1)
     {

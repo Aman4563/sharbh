@@ -154,12 +154,15 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "mellum" => Some("mellum"),
         "maincoder" => Some("maincoder"),
         "codeshell" => Some("codeshell"),
+        "jais2" => Some("jais2"),
+        "gptneox" => Some("gptneox"),
+        "olmo" => Some("olmo"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`, `mellum`, `maincoder`, `codeshell`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`, `mellum`, `maincoder`, `codeshell`, `jais2`, `gptneox`, `olmo`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -290,6 +293,9 @@ impl ArchSpec {
                 | "stablelm"
                 | "orion"
                 | "codeshell"
+                | "jais2"
+                | "gptneox"
+                | "olmo"
         );
         let rms_norm_eps = if matches!(arch, "exaone" | "qwen") {
             meta_f32(ct, &format!("{prefix}.attention.layer_norm_rms_epsilon"))
@@ -427,6 +433,8 @@ impl ArchSpec {
                 | "plamo"
                 | "mellum"
                 | "codeshell"
+                | "jais2"
+                | "gptneox"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -642,7 +650,11 @@ impl ArchSpec {
             1.0
         };
         let logit_scale_is_mult = matches!(arch, "command-r" | "cohere2");
-        let parallel_residual = matches!(arch, "command-r" | "cohere2" | "phi2" | "plamo");
+        let parallel_residual = if arch == "gptneox" {
+            meta_bool(ct, "gptneox.use_parallel_residual").unwrap_or(true)
+        } else {
+            matches!(arch, "command-r" | "cohere2" | "phi2" | "plamo")
+        };
 
         Ok(Self {
             arch: arch.to_owned(),
@@ -725,6 +737,14 @@ impl LayerNorm {
         Ok(Self {
             weight,
             bias,
+            eps: eps as f32,
+        })
+    }
+
+    fn unit(len: usize, eps: f64, device: &Device) -> candle_core::Result<Self> {
+        Ok(Self {
+            weight: Tensor::ones(len, DType::F32, device)?,
+            bias: Tensor::zeros(len, DType::F32, device)?,
             eps: eps as f32,
         })
     }
@@ -894,6 +914,7 @@ enum GateUpProj {
 enum FfnActivation {
     Silu,
     GeluTanh,
+    GeluErf,
     ReluSqr,
 }
 
@@ -902,6 +923,7 @@ impl FfnActivation {
         match self {
             Self::Silu => candle_nn::ops::silu(gate),
             Self::GeluTanh => gate.gelu(),
+            Self::GeluErf => gate.gelu_erf(),
             Self::ReluSqr => gate.relu()?.sqr(),
         }
     }
@@ -1379,10 +1401,11 @@ struct GqaLayer {
     sliding_window: Option<usize>,
     use_local_rope: bool,
     skip_rope: bool,
+    qkv_clamp: Option<f32>,
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, XVERSE, Mellum, MainCoder, and CodeShell (50 architectures total).
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, XVERSE, Mellum, MainCoder, CodeShell, JAIS-2, GPT-NeoX, and OLMo (53 architectures total).
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -1438,19 +1461,35 @@ impl GqaModel {
 
         let lm_head_b =
             load_opt_output_bias(ct, reader, &spec, Some(tok_embeddings.vocab_size()), device)?;
-        let output_norm = load_norm_layer(
-            ct,
-            reader,
-            "output_norm.weight",
-            spec.use_layer_norm,
-            matches!(
-                spec.arch.as_str(),
-                "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm" | "orion" | "codeshell"
-            )
-            .then_some("output_norm.bias"),
-            spec.rms_norm_eps,
-            device,
-        )?;
+        let output_norm = if spec.arch == "olmo" {
+            NormLayer::Layer(LayerNorm::unit(
+                spec.embedding_length,
+                spec.rms_norm_eps,
+                device,
+            )?)
+        } else {
+            load_norm_layer(
+                ct,
+                reader,
+                "output_norm.weight",
+                spec.use_layer_norm,
+                matches!(
+                    spec.arch.as_str(),
+                    "starcoder2"
+                        | "phimoe"
+                        | "nemotron"
+                        | "phi2"
+                        | "stablelm"
+                        | "orion"
+                        | "codeshell"
+                        | "jais2"
+                        | "gptneox"
+                )
+                .then_some("output_norm.bias"),
+                spec.rms_norm_eps,
+                device,
+            )?
+        };
 
         let max_rope_len = spec.context_length.clamp(
             MIN_ROPE_LEN.min(spec.context_length),
@@ -2049,25 +2088,35 @@ impl GqaStage {
         };
 
         let (output_norm, lm_head, lm_head_b) = if stage.owns_lm_head {
-            let norm = load_norm_layer(
-                ct,
-                reader,
-                "output_norm.weight",
-                spec.use_layer_norm,
-                matches!(
-                    spec.arch.as_str(),
-                    "starcoder2"
-                        | "phimoe"
-                        | "nemotron"
-                        | "phi2"
-                        | "stablelm"
-                        | "orion"
-                        | "codeshell"
-                )
-                .then_some("output_norm.bias"),
-                spec.rms_norm_eps,
-                device,
-            )?;
+            let norm = if spec.arch == "olmo" {
+                NormLayer::Layer(LayerNorm::unit(
+                    spec.embedding_length,
+                    spec.rms_norm_eps,
+                    device,
+                )?)
+            } else {
+                load_norm_layer(
+                    ct,
+                    reader,
+                    "output_norm.weight",
+                    spec.use_layer_norm,
+                    matches!(
+                        spec.arch.as_str(),
+                        "starcoder2"
+                            | "phimoe"
+                            | "nemotron"
+                            | "phi2"
+                            | "stablelm"
+                            | "orion"
+                            | "codeshell"
+                            | "jais2"
+                            | "gptneox"
+                    )
+                    .then_some("output_norm.bias"),
+                    spec.rms_norm_eps,
+                    device,
+                )?
+            };
             let expected_vocab = if has_explicit_output {
                 ct.tensor_infos
                     .get("output.weight")
@@ -2926,6 +2975,35 @@ fn load_gqa_layers<R: Read + Seek>(
         .ok_or_else(|| candle_core::Error::Msg("attention qkv row count overflow".to_owned()))?;
     let meta_ffn_len =
         meta_u32(ct, &format!("{arch_prefix}.feed_forward_length")).map(|v| v as usize);
+    let qkv_clamp = if spec.arch == "olmo" {
+        match meta_f32(ct, "olmo.attention.clamp_kqv") {
+            Some(v) if !v.is_finite() || v < 0.0 => {
+                candle_core::bail!("invalid olmo.attention.clamp_kqv={v}");
+            }
+            Some(v) if v > 0.0 => Some(v),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let gptneox_act = if spec.arch == "gptneox" {
+        match ct.metadata.get("gptneox.hidden_act") {
+            Some(gguf_file::Value::String(s)) => match s.to_ascii_lowercase().as_str() {
+                "gelu_fast" | "gelu_tanh" | "gelu_new" | "gelu_pytorch_tanh" => {
+                    FfnActivation::GeluTanh
+                }
+                "gelu" | "gelu_erf" => FfnActivation::GeluErf,
+                other => candle_core::bail!("unsupported gptneox.hidden_act={other}"),
+            },
+            Some(_) => candle_core::bail!("unsupported gptneox.hidden_act"),
+            None if spec.block_count == 44 && meta_ffn_len == Some(24_576) => {
+                FfnActivation::GeluTanh
+            }
+            None => FfnActivation::GeluErf,
+        }
+    } else {
+        FfnActivation::GeluTanh
+    };
 
     let mut layers = Vec::with_capacity(end_layer.saturating_sub(start_layer));
     for layer_idx in start_layer..end_layer {
@@ -2947,7 +3025,11 @@ fn load_gqa_layers<R: Read + Seek>(
             device,
         )?)?;
         let wo_b = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_output.bias"), device)?;
-        if matches!(spec.arch.as_str(), "pangu-embedded" | "codeshell") && wo_b.is_none() {
+        if matches!(
+            spec.arch.as_str(),
+            "pangu-embedded" | "codeshell" | "jais2" | "gptneox"
+        ) && wo_b.is_none()
+        {
             candle_core::bail!("{} requires {pfx}.attn_output.bias", spec.arch);
         }
         if let Some(ref b) = wo_b
@@ -2989,8 +3071,8 @@ fn load_gqa_layers<R: Read + Seek>(
             }
             let wqkv = QMatMul::from_qtensor(ct.tensor(reader, &fused_qkv_name, device)?)?;
             let bqkv = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_qkv.bias"), device)?;
-            if spec.arch == "qwen" && bqkv.is_none() {
-                candle_core::bail!("qwen requires {pfx}.attn_qkv.bias");
+            if matches!(spec.arch.as_str(), "qwen" | "gptneox") && bqkv.is_none() {
+                candle_core::bail!("{} requires {pfx}.attn_qkv.bias", spec.arch);
             }
             if let Some(ref b) = bqkv
                 && b.dims() != [1, 1, expected_qkv_rows]
@@ -3007,8 +3089,8 @@ fn load_gqa_layers<R: Read + Seek>(
                 kv_dim: expected_kv_dim,
             }
         } else {
-            if spec.arch == "qwen" {
-                candle_core::bail!("qwen requires {fused_qkv_name}");
+            if matches!(spec.arch.as_str(), "qwen" | "gptneox") {
+                candle_core::bail!("{} requires {fused_qkv_name}", spec.arch);
             }
             let bq = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_q.bias"), device)?;
             let bk = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_k.bias"), device)?;
@@ -3157,7 +3239,7 @@ fn load_gqa_layers<R: Read + Seek>(
             (None, None)
         } else if matches!(
             spec.arch.as_str(),
-            "starcoder2" | "nemotron" | "orion" | "codeshell"
+            "starcoder2" | "nemotron" | "orion" | "codeshell" | "jais2" | "gptneox"
         ) {
             (
                 Some(load_norm_layer(
@@ -3260,6 +3342,19 @@ fn load_gqa_layers<R: Read + Seek>(
                 Some(NormLayer::Rms(RmsNorm::from_qtensor(
                     ct.tensor(reader, &format!("{pfx}.post_attention_norm.weight"), device)?,
                     spec.rms_norm_eps,
+                )?)),
+            )
+        } else if spec.arch == "olmo" {
+            (
+                Some(NormLayer::Layer(LayerNorm::unit(
+                    spec.embedding_length,
+                    spec.rms_norm_eps,
+                    device,
+                )?)),
+                Some(NormLayer::Layer(LayerNorm::unit(
+                    spec.embedding_length,
+                    spec.rms_norm_eps,
+                    device,
                 )?)),
             )
         } else if spec.arch == "plamo" {
@@ -3508,7 +3603,7 @@ fn load_gqa_layers<R: Read + Seek>(
             }))
         } else if matches!(
             spec.arch.as_str(),
-            "starcoder2" | "arcee" | "nemotron" | "phi2" | "codeshell"
+            "starcoder2" | "arcee" | "nemotron" | "phi2" | "codeshell" | "jais2" | "gptneox"
         ) {
             let up_name = format!("{pfx}.ffn_up.weight");
             let down_name = format!("{pfx}.ffn_down.weight");
@@ -3537,8 +3632,8 @@ fn load_gqa_layers<R: Read + Seek>(
                 );
             }
             let up_b = load_opt_f32_bias(ct, reader, &format!("{pfx}.ffn_up.bias"), device)?;
-            if spec.arch == "codeshell" && up_b.is_none() {
-                candle_core::bail!("codeshell requires {pfx}.ffn_up.bias");
+            if matches!(spec.arch.as_str(), "codeshell" | "jais2" | "gptneox") && up_b.is_none() {
+                candle_core::bail!("{} requires {pfx}.ffn_up.bias", spec.arch);
             }
             if let Some(ref b) = up_b
                 && b.dims() != [1, 1, inter]
@@ -3549,8 +3644,8 @@ fn load_gqa_layers<R: Read + Seek>(
                 );
             }
             let down_b = load_opt_f32_bias(ct, reader, &format!("{pfx}.ffn_down.bias"), device)?;
-            if spec.arch == "codeshell" && down_b.is_none() {
-                candle_core::bail!("codeshell requires {pfx}.ffn_down.bias");
+            if matches!(spec.arch.as_str(), "codeshell" | "jais2" | "gptneox") && down_b.is_none() {
+                candle_core::bail!("{} requires {pfx}.ffn_down.bias", spec.arch);
             }
             if let Some(ref b) = down_b
                 && b.dims() != [1, 1, spec.embedding_length]
@@ -3568,8 +3663,10 @@ fn load_gqa_layers<R: Read + Seek>(
                 },
                 down: QMatMul::from_qtensor(down_q)?,
                 down_b,
-                activation: if matches!(spec.arch.as_str(), "arcee" | "nemotron") {
+                activation: if matches!(spec.arch.as_str(), "arcee" | "nemotron" | "jais2") {
                     FfnActivation::ReluSqr
+                } else if spec.arch == "gptneox" {
+                    gptneox_act
                 } else {
                     FfnActivation::GeluTanh
                 },
@@ -3680,6 +3777,9 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "phi2"
                     | "stablelm"
                     | "codeshell"
+                    | "jais2"
+                    | "gptneox"
+                    | "olmo"
             ) {
                 // These arches reuse post_attention_norm as pre-FFN norm or are pure pre-norm.
                 (None, None)
@@ -3730,6 +3830,7 @@ fn load_gqa_layers<R: Read + Seek>(
             sliding_window,
             use_local_rope,
             skip_rope,
+            qkv_clamp,
             ffn,
         });
     }
@@ -3882,6 +3983,7 @@ fn run_gqa_layers(
             && layer.q_norm.is_none()
             && layer.k_norm.is_none()
             && !layer.skip_rope
+            && layer.qkv_clamp.is_none()
             && q_temp_scale.is_none()
             && !spec.use_post_rope_qk_l2_norm
             && layer_rope.cos_f16.is_some()
@@ -3945,7 +4047,7 @@ fn run_gqa_layers(
                 }
             }
         } else {
-            let (mut q_lin, mut k_lin, v_lin) = match &layer.qkv {
+            let (mut q_lin, mut k_lin, mut v_lin) = match &layer.qkv {
                 QkvProj::FusedQkv {
                     wqkv,
                     bqkv,
@@ -3997,6 +4099,14 @@ fn run_gqa_layers(
                     add_bias(wv.forward(&x)?, bv.as_ref(), seq_len)?,
                 ),
             };
+
+            if let Some(c) = layer.qkv_clamp {
+                let lo = -f64::from(c);
+                let hi = f64::from(c);
+                q_lin = q_lin.clamp(lo, hi)?;
+                k_lin = k_lin.clamp(lo, hi)?;
+                v_lin = v_lin.clamp(lo, hi)?;
+            }
 
             if spec.qk_norm_full_proj {
                 if let Some(ref qn) = layer.q_norm {
@@ -4165,7 +4275,11 @@ fn run_gqa_layers(
             proj = (proj * f64::from(spec.residual_scale))?;
         }
         if spec.parallel_residual || (spec.arch == "stablelm" && layer.ffn_norm.is_none()) {
-            let mut mlp_out = layer.ffn.forward(&x)?;
+            let mlp_in = match layer.ffn_norm.as_ref() {
+                Some(fnorm) => fnorm.forward(residual)?,
+                None => x,
+            };
+            let mut mlp_out = layer.ffn.forward(&mlp_in)?;
             if spec.residual_scale != 1.0 {
                 mlp_out = (mlp_out * f64::from(spec.residual_scale))?;
             }
