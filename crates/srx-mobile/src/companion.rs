@@ -621,6 +621,50 @@ impl OfflineDraft {
         }
         crate::widgets::MobileFileDropZoneView::from_model("offline-draft-drop-zone", &model, form)
     }
+
+    /// Projects this offline draft metadata onto a [`crate::widgets::MobileJsonTreeInspectorView`].
+    #[must_use]
+    pub fn metadata_json_tree_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileJsonTreeInspectorView {
+        let mut nodes = vec![
+            srx_kit::JsonTreeNode::container(
+                1,
+                None,
+                0,
+                "draft",
+                srx_kit::JsonValueKind::Object,
+                true,
+            ),
+            srx_kit::JsonTreeNode::leaf(
+                2,
+                Some(0),
+                1,
+                "bytes",
+                srx_kit::JsonValueKind::Number,
+                self.body.len().to_string(),
+            ),
+        ];
+        if let Some(path) = self.target_rel_path.as_deref() {
+            nodes.push(srx_kit::JsonTreeNode::leaf(
+                3,
+                Some(0),
+                1,
+                "path",
+                srx_kit::JsonValueKind::String,
+                path,
+            ));
+        }
+        let model = srx_kit::JsonTreeInspectorModel::new(1, "Draft Metadata", nodes);
+        crate::widgets::MobileJsonTreeInspectorView::from_model(
+            "offline-draft-json-tree",
+            &model,
+            max_rows,
+            form,
+        )
+    }
 }
 
 impl Drop for OfflineDraft {
@@ -1783,6 +1827,31 @@ impl MobileMarketplaceCatalog {
         crate::widgets::MobileTagInputView::from_model("marketplace-shard-tags", &model, form)
     }
 
+    /// Projects catalog shard capabilities onto a [`crate::widgets::MobileTransferListView`].
+    #[must_use]
+    pub fn capability_transfer_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTransferListView {
+        let selected: Vec<srx_kit::TransferItem> = self
+            .shard_ids
+            .iter()
+            .enumerate()
+            .map(|(idx, shard)| srx_kit::TransferItem::new((idx + 1) as u64, shard))
+            .collect();
+        let base_id = (selected.len() + 1) as u64;
+        let available = vec![
+            srx_kit::TransferItem::new(base_id, "rules"),
+            srx_kit::TransferItem::new(base_id + 1, "skills"),
+        ];
+        let model = srx_kit::TransferListModel::new(1, "Catalog Capabilities", available, selected);
+        crate::widgets::MobileTransferListView::from_model(
+            "marketplace-capability-transfer",
+            &model,
+            form,
+        )
+    }
+
     /// Returns the verified snapshot version loaded into this catalog (`0` when empty).
     pub const fn snapshot_version(&self) -> u64 {
         self.snapshot_version
@@ -2526,6 +2595,46 @@ impl MobilePostureState {
     ) -> crate::widgets::MobilePinCodeInputView {
         let model = srx_kit::PinCodeInputModel::new(1, "Pairing PIN", length).with_masked(true);
         crate::widgets::MobilePinCodeInputView::from_model("posture-pairing-pin", &model, form)
+    }
+
+    /// Projects a masked pairing code onto a [`crate::widgets::MobileCopyableCodeChipView`].
+    #[must_use]
+    pub fn pairing_code_chip_widget(
+        &self,
+        code: &str,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileCopyableCodeChipView {
+        let model = srx_kit::CopyableCodeChipModel::new(1, "Pairing Code", code).with_masked(true);
+        crate::widgets::MobileCopyableCodeChipView::from_model("posture-pairing-code", &model, form)
+    }
+
+    /// Projects a latency budget range onto a [`crate::widgets::MobileDualRangeSliderView`].
+    #[must_use]
+    pub fn budget_range_widget(
+        &self,
+        low_ms: i64,
+        high_ms: i64,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileDualRangeSliderView {
+        let model =
+            srx_kit::DualRangeSliderModel::new(1, "Latency Budget", 0, 200, low_ms, high_ms, 4)
+                .with_unit("ms");
+        crate::widgets::MobileDualRangeSliderView::from_model("posture-budget-range", &model, form)
+    }
+
+    /// Projects toolkit documentation link onto a [`crate::widgets::MobileLinkButtonView`].
+    #[must_use]
+    pub fn docs_link_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileLinkButtonView {
+        let model = srx_kit::LinkButtonModel::new(
+            1,
+            "Prangri Docs",
+            "https://docs.sharbh.dev/toolkit",
+            srx_kit::LinkTargetKind::Docs,
+        );
+        crate::widgets::MobileLinkButtonView::from_model("posture-docs-link", &model, form)
     }
 
     fn sanitize_mesh_banner(mut banner: MeshBannerState) -> MeshBannerState {
@@ -8226,5 +8335,49 @@ mod sse_and_escape_tests {
         let catalog = MobileMarketplaceCatalog::default();
         let tags = catalog.tag_input_widget("core", phone);
         assert_eq!(tags.draft, "core");
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch11_widget_snapshots() {
+        let phone = crate::widgets::MobileSurfaceForm::Phone;
+        let tv = crate::widgets::MobileSurfaceForm::Tv10ft;
+
+        let posture = MobilePostureState::default();
+        let chip = posture.pairing_code_chip_widget("PAIR-SECRET-99", phone);
+        assert_eq!(chip.display_value, "********");
+        assert!(chip.masked);
+        assert_eq!(chip.min_target_pt, 44);
+        assert!(!chip.read_only);
+
+        let range = posture.budget_range_widget(16, 64, tv);
+        assert_eq!(range.low, 16);
+        assert_eq!(range.high, 64);
+        assert!(range.read_only);
+        assert_eq!(range.min_target_pt, 64);
+
+        let link = posture.docs_link_widget(phone);
+        assert!(link.valid);
+        assert_eq!(
+            link.href.as_deref(),
+            Some("https://docs.sharbh.dev/toolkit")
+        );
+
+        let catalog = MobileMarketplaceCatalog::default();
+        let transfer = catalog.capability_transfer_widget(phone);
+        assert_eq!(transfer.available.len(), 2);
+        assert_eq!(transfer.min_target_pt, 44);
+
+        let draft = OfflineDraft {
+            idempotency_key: IdempotencyKey([2u8; 16]),
+            body: "hello".to_owned(),
+            requires_approval: false,
+            target_vault_id: None,
+            target_rel_path: Some("notes/test.md".to_owned()),
+            capture_utc_date: None,
+        };
+        let tree = draft.metadata_json_tree_widget(4, tv);
+        assert_eq!(tree.total_nodes, 3);
+        assert!(tree.read_only);
+        assert_eq!(tree.min_target_pt, 64);
     }
 }
