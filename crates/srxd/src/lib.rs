@@ -1239,34 +1239,76 @@ struct WaitHandleSlot {
     created_at: Instant,
     attached: bool,
     settled_exit_code: Option<i32>,
+    tx: tokio::sync::watch::Sender<Option<i32>>,
+    _open_paths: Vec<String>,
     #[cfg(any(unix, windows))]
     _pipe_handle: Option<srx_proto::OwnedIpcHandle>,
+}
+
+pub(crate) enum EditorWaitSubscription {
+    Settled(i32),
+    Pending {
+        rx: tokio::sync::watch::Receiver<Option<i32>>,
+        deadline: Option<Instant>,
+    },
 }
 
 /// Stateless broker for `srx --wait` handles (disjoint from `MAX_CONCURRENT_CONNS`).
 #[derive(Default)]
 struct WaitHandleBroker {
     slots: BTreeMap<[u8; 16], WaitHandleSlot>,
+    settled: BTreeMap<[u8; 16], (i32, Instant)>,
 }
 
 impl WaitHandleBroker {
     fn new() -> Self {
         Self {
             slots: BTreeMap::new(),
+            settled: BTreeMap::new(),
         }
     }
 
     fn prune_expired(&mut self, now: Instant) {
         let timeout = std::time::Duration::from_millis(WAIT_ATTACH_TIMEOUT_MS);
-        self.slots.retain(|_, slot| {
-            slot.attached || now.saturating_duration_since(slot.created_at) < timeout
-        });
+        let settled_ttl = std::time::Duration::from_secs(60);
+        let expired_keys: Vec<[u8; 16]> = self
+            .slots
+            .iter()
+            .filter(|(_, slot)| {
+                !slot.attached && now.saturating_duration_since(slot.created_at) >= timeout
+            })
+            .map(|(k, _)| *k)
+            .collect();
+        for key in expired_keys {
+            if let Some(slot) = self.slots.remove(&key) {
+                let _ = slot.tx.send(Some(EDITOR_EXIT_CRASHED));
+                self.record_settled(key, EDITOR_EXIT_CRASHED, now);
+            }
+        }
+        self.settled
+            .retain(|_, (_, ts)| now.saturating_duration_since(*ts) < settled_ttl);
     }
 
-    fn allocate(
+    fn record_settled(&mut self, key: [u8; 16], code: i32, now: Instant) {
+        while self.settled.len() >= MAX_ACTIVE_WAIT_FDS {
+            let Some(oldest) = self
+                .settled
+                .iter()
+                .min_by_key(|(_, (_, ts))| *ts)
+                .map(|(k, _)| *k)
+            else {
+                break;
+            };
+            self.settled.remove(&oldest);
+        }
+        self.settled.insert(key, (code, now));
+    }
+
+    fn allocate_with_paths(
         &mut self,
         #[cfg(any(unix, windows))] pipe_handle: Option<srx_proto::OwnedIpcHandle>,
         #[cfg(not(any(unix, windows)))] _pipe_handle: Option<()>,
+        open_paths: Vec<String>,
         now: Instant,
     ) -> Result<WaitHandleId, DaemonError> {
         self.prune_expired(now);
@@ -1275,6 +1317,21 @@ impl WaitHandleBroker {
                 "active wait handle cap reached ({MAX_ACTIVE_WAIT_FDS})"
             )));
         }
+        #[cfg(any(unix, windows))]
+        let pipe_handle = match pipe_handle {
+            Some(handle) => Some(handle),
+            None => {
+                let (_reader, writer) = std::io::pipe()
+                    .map_err(|e| DaemonError::Io(format!("allocate editor wait pipe: {e}")))?;
+                #[cfg(unix)]
+                let owned: srx_proto::OwnedIpcHandle = std::os::fd::OwnedFd::from(writer);
+                #[cfg(windows)]
+                let owned: srx_proto::OwnedIpcHandle =
+                    std::os::windows::io::OwnedHandle::from(writer);
+                Some(owned)
+            }
+        };
+        let (tx, _rx) = tokio::sync::watch::channel(None);
         let raw = *uuid::Uuid::now_v7().as_bytes();
         self.slots.insert(
             raw,
@@ -1282,11 +1339,65 @@ impl WaitHandleBroker {
                 created_at: now,
                 attached: false,
                 settled_exit_code: None,
+                tx,
+                _open_paths: open_paths,
                 #[cfg(any(unix, windows))]
                 _pipe_handle: pipe_handle,
             },
         );
         Ok(WaitHandleId(raw))
+    }
+
+    #[cfg(test)]
+    fn allocate(
+        &mut self,
+        #[cfg(any(unix, windows))] pipe_handle: Option<srx_proto::OwnedIpcHandle>,
+        #[cfg(not(any(unix, windows)))] pipe_handle: Option<()>,
+        now: Instant,
+    ) -> Result<WaitHandleId, DaemonError> {
+        self.allocate_with_paths(pipe_handle, Vec::new(), now)
+    }
+
+    fn subscribe(
+        &mut self,
+        id: WaitHandleId,
+        now: Instant,
+    ) -> Result<EditorWaitSubscription, DaemonError> {
+        self.prune_expired(now);
+        if let Some((code, _)) = self.settled.get(&id.0) {
+            return Ok(EditorWaitSubscription::Settled(*code));
+        }
+        let Some(slot) = self.slots.get(&id.0) else {
+            return Err(DaemonError::BadRequest(
+                "wait handle not found or expired".to_owned(),
+            ));
+        };
+        let deadline = if slot.attached {
+            None
+        } else {
+            Some(slot.created_at + std::time::Duration::from_millis(WAIT_ATTACH_TIMEOUT_MS))
+        };
+        Ok(EditorWaitSubscription::Pending {
+            rx: slot.tx.subscribe(),
+            deadline,
+        })
+    }
+
+    fn is_attached(&self, id: WaitHandleId) -> bool {
+        self.slots.get(&id.0).is_some_and(|slot| slot.attached)
+    }
+
+    fn expire_if_unattached(&mut self, id: WaitHandleId, now: Instant) -> Option<i32> {
+        let should_expire = self.slots.get(&id.0).is_some_and(|slot| !slot.attached);
+        if !should_expire {
+            return self.settled.get(&id.0).map(|(code, _)| *code);
+        }
+        if let Some(slot) = self.slots.remove(&id.0) {
+            let _ = slot.tx.send(Some(EDITOR_EXIT_CRASHED));
+            self.record_settled(id.0, EDITOR_EXIT_CRASHED, now);
+            return Some(EDITOR_EXIT_CRASHED);
+        }
+        None
     }
 
     fn update(
@@ -1298,6 +1409,48 @@ impl WaitHandleBroker {
     ) -> Result<EditorWaitEventResponse, DaemonError> {
         self.prune_expired(now);
         match state {
+            "peek" => {
+                if id.0 == [0u8; 16] {
+                    let chosen = self
+                        .slots
+                        .iter()
+                        .filter(|(_, s)| !s.attached)
+                        .min_by_key(|(_, s)| s.created_at)
+                        .or_else(|| self.slots.iter().min_by_key(|(_, s)| s.created_at))
+                        .map(|(k, _)| *k);
+                    return match chosen {
+                        Some(key) => Ok(EditorWaitEventResponse {
+                            wait_handle_id: WaitHandleId(key),
+                            active: true,
+                            exit_code: None,
+                        }),
+                        None => Ok(EditorWaitEventResponse {
+                            wait_handle_id: id,
+                            active: false,
+                            exit_code: None,
+                        }),
+                    };
+                }
+                if self.slots.contains_key(&id.0) {
+                    return Ok(EditorWaitEventResponse {
+                        wait_handle_id: id,
+                        active: true,
+                        exit_code: None,
+                    });
+                }
+                if let Some((code, _)) = self.settled.get(&id.0) {
+                    return Ok(EditorWaitEventResponse {
+                        wait_handle_id: id,
+                        active: false,
+                        exit_code: Some(*code),
+                    });
+                }
+                Ok(EditorWaitEventResponse {
+                    wait_handle_id: id,
+                    active: false,
+                    exit_code: None,
+                })
+            }
             "attached" => {
                 let Some(slot) = self.slots.get_mut(&id.0) else {
                     return Err(DaemonError::BadRequest(
@@ -1318,12 +1471,14 @@ impl WaitHandleBroker {
                     "crashed" => EDITOR_EXIT_CRASHED,
                     _ => exit_code.unwrap_or(EDITOR_EXIT_SIGNALED),
                 };
-                let removed = self.slots.remove(&id.0);
-                if removed.is_none() {
+                let Some(slot) = self.slots.remove(&id.0) else {
                     return Err(DaemonError::BadRequest(
                         "wait handle not found or expired".to_owned(),
                     ));
-                }
+                };
+                let _ = slot.tx.send(Some(normalized));
+                drop(slot);
+                self.record_settled(id.0, normalized, now);
                 Ok(EditorWaitEventResponse {
                     wait_handle_id: id,
                     active: false,
@@ -10104,7 +10259,7 @@ impl DaemonRuntime {
                 .wait_broker
                 .lock()
                 .map_err(|_| DaemonError::Io("wait broker lock poisoned".to_owned()))?;
-            Some(broker.allocate(None, Instant::now())?)
+            Some(broker.allocate_with_paths(None, req.paths.clone(), Instant::now())?)
         } else {
             None
         };
@@ -10112,6 +10267,31 @@ impl DaemonRuntime {
             wait_handle_id,
             error_code: 0,
         })
+    }
+
+    pub(crate) fn subscribe_editor_wait(
+        &self,
+        id: WaitHandleId,
+    ) -> Result<EditorWaitSubscription, DaemonError> {
+        let mut broker = self
+            .wait_broker
+            .lock()
+            .map_err(|_| DaemonError::Io("wait broker lock poisoned".to_owned()))?;
+        broker.subscribe(id, Instant::now())
+    }
+
+    pub(crate) fn is_editor_wait_attached(&self, id: WaitHandleId) -> bool {
+        self.wait_broker
+            .lock()
+            .map(|broker| broker.is_attached(id))
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn expire_editor_wait_if_unattached(&self, id: WaitHandleId) -> Option<i32> {
+        self.wait_broker
+            .lock()
+            .ok()
+            .and_then(|mut broker| broker.expire_if_unattached(id, Instant::now()))
     }
 
     /// Updates or releases a brokered wait handle.

@@ -489,6 +489,36 @@ pub fn execute_open_plan(
         }
         if let Some(id) = resp.wait_handle_id {
             wait_handle_hex = Some(format_wait_handle_hex(id));
+            if plan.wait && resp.error_code == 0 {
+                let wait_req = srx_proto::EditorWaitEventRequest {
+                    wait_handle_id: id,
+                    state: "wait".to_owned(),
+                    exit_code: None,
+                };
+                exit_code = match crate::client::rpc_call_structured::<
+                    _,
+                    srx_proto::EditorWaitEventResponse,
+                >(
+                    state_dir,
+                    srx_proto::SocketPlane::Client,
+                    srx_proto::CMD_EDITOR_WAIT_EVENT,
+                    &wait_req,
+                ) {
+                    Ok(wait_resp) => {
+                        match wait_resp
+                            .exit_code
+                            .unwrap_or(srx_proto::EDITOR_EXIT_CLEAN_CLOSE)
+                        {
+                            0 => WaitCloseOutcome::CleanClose.exit_code(),
+                            3 => WaitCloseOutcome::ForcedDiscard.exit_code(),
+                            70 => WaitCloseOutcome::Crashed.exit_code(),
+                            c if (128..=255).contains(&c) => c as u8,
+                            _ => WaitCloseOutcome::Crashed.exit_code(),
+                        }
+                    }
+                    Err(_) => WaitCloseOutcome::Crashed.exit_code(),
+                };
+            }
         }
     }
 

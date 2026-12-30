@@ -2900,7 +2900,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     }
                 };
                 let opts = open_cli::UiLaunchOptions {
-                    state_dir: args.state_dir.or(cli.state_dir),
+                    state_dir: args
+                        .state_dir
+                        .or(cli.state_dir)
+                        .or_else(|| Some(default_state_dir())),
                     theme: cli.theme,
                     font_profile: cli.font_profile,
                     cvd_safe: cli.cvd_safe,

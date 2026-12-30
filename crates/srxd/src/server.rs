@@ -23,10 +23,11 @@ use srx_proto::rpc_kind::{
     CMD_WORKER_LEASE_REVOKE, CMD_WORKER_LOAD, SWARM_EVENT_PUSH, SWARM_EVENT_SUBSCRIBE,
 };
 use srx_proto::{
-    CMD_EVENTS_SUBSCRIBE, DoctorLocalResponse, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, ErrorPayload,
-    EventsSubscribeReq, ExtTlvEntry, FrameFlags, LlmEngineMode, LlmInferChunk, LlmInferRequest,
-    LlmStatusResponse, ProtoVersion, ResetQuarantineRequest, RollbackRequest, RpcEnvelope,
-    SocketPlane, SwarmEventSubscribeRequest, decode_ext_tlv, encode_ext_tlv,
+    CMD_EDITOR_WAIT_EVENT, CMD_EVENTS_SUBSCRIBE, DoctorLocalResponse, EDITOR_EXIT_CRASHED,
+    EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, EditorWaitEventRequest, EditorWaitEventResponse,
+    ErrorPayload, EventsSubscribeReq, ExtTlvEntry, FrameFlags, LlmEngineMode, LlmInferChunk,
+    LlmInferRequest, LlmStatusResponse, ProtoVersion, ResetQuarantineRequest, RollbackRequest,
+    RpcEnvelope, SocketPlane, SwarmEventSubscribeRequest, decode_ext_tlv, encode_ext_tlv,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -1752,6 +1753,171 @@ fn dispatch_inbound(
                         }
                     }
                 });
+            }
+            CMD_EDITOR_WAIT_EVENT => {
+                if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {
+                    send_err(
+                        &out_tx,
+                        proto_ver,
+                        env.kind,
+                        orig_req_id,
+                        "unauthorized_plane",
+                        "CMD_EDITOR_WAIT_EVENT requires Client or Admin plane",
+                    )
+                    .await;
+                    return;
+                }
+                let req: EditorWaitEventRequest = match serde_json::from_slice(&env.body_bytes) {
+                    Ok(r) => r,
+                    Err(err) => {
+                        send_err(
+                            &out_tx,
+                            proto_ver,
+                            env.kind,
+                            orig_req_id,
+                            "bad_request",
+                            &format!("invalid EditorWaitEventRequest: {err}"),
+                        )
+                        .await;
+                        return;
+                    }
+                };
+                if req.state != "wait" {
+                    match runtime.handle_rpc(plane, &env) {
+                        Ok((body, is_err)) => {
+                            let flags = if is_err {
+                                FrameFlags::ERROR
+                            } else {
+                                FrameFlags::empty()
+                            };
+                            let resp_env = RpcEnvelope {
+                                proto_version: proto_ver,
+                                kind: env.kind,
+                                body_bytes: body,
+                                ext_bytes: encode_opt_req_id(orig_req_id),
+                            };
+                            let _ = out_tx
+                                .send(OutboundFrame {
+                                    flags,
+                                    env: resp_env,
+                                })
+                                .await;
+                        }
+                        Err(err) => {
+                            send_err(
+                                &out_tx,
+                                proto_ver,
+                                env.kind,
+                                orig_req_id,
+                                "daemon_error",
+                                &err.to_string(),
+                            )
+                            .await;
+                        }
+                    }
+                    return;
+                }
+                let sub = match runtime.subscribe_editor_wait(req.wait_handle_id) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        send_err(
+                            &out_tx,
+                            proto_ver,
+                            env.kind,
+                            orig_req_id,
+                            "bad_request",
+                            &err.to_string(),
+                        )
+                        .await;
+                        return;
+                    }
+                };
+                let wait_id = req.wait_handle_id;
+                match sub {
+                    crate::EditorWaitSubscription::Settled(code) => {
+                        send_json(
+                            &out_tx,
+                            proto_ver,
+                            env.kind,
+                            orig_req_id,
+                            &EditorWaitEventResponse {
+                                wait_handle_id: wait_id,
+                                active: false,
+                                exit_code: Some(code),
+                            },
+                        )
+                        .await;
+                    }
+                    crate::EditorWaitSubscription::Pending { mut rx, deadline } => {
+                        let wait_tx = out_tx.clone();
+                        let wait_rt = Arc::clone(&runtime);
+                        let wait_shutdown = Arc::clone(&shutdown_notify);
+                        let wait_closed = Arc::clone(&conn_closed);
+                        tokio::spawn(async move {
+                            let mut current_deadline = deadline.map(tokio::time::Instant::from_std);
+                            let exit_code = loop {
+                                let closed_fut = wait_closed.notified();
+                                let shutdown_fut = wait_shutdown.notified();
+                                tokio::pin!(closed_fut, shutdown_fut);
+                                if let Some(val) = *rx.borrow() {
+                                    break Some(val);
+                                }
+                                if let Some(dl) = current_deadline {
+                                    let sleep_fut = tokio::time::sleep_until(dl);
+                                    tokio::pin!(sleep_fut);
+                                    tokio::select! {
+                                        res = rx.changed() => match res {
+                                            Ok(()) => {
+                                                if let Some(val) = *rx.borrow() {
+                                                    break Some(val);
+                                                }
+                                            }
+                                            Err(_) => break Some(EDITOR_EXIT_CRASHED),
+                                        },
+                                        _ = &mut sleep_fut => {
+                                            if wait_rt.is_editor_wait_attached(wait_id) {
+                                                current_deadline = None;
+                                            } else {
+                                                break wait_rt
+                                                    .expire_editor_wait_if_unattached(wait_id)
+                                                    .or(Some(EDITOR_EXIT_CRASHED));
+                                            }
+                                        }
+                                        _ = &mut shutdown_fut => break Some(EDITOR_EXIT_CRASHED),
+                                        _ = &mut closed_fut => break None,
+                                    }
+                                } else {
+                                    tokio::select! {
+                                        res = rx.changed() => match res {
+                                            Ok(()) => {
+                                                if let Some(val) = *rx.borrow() {
+                                                    break Some(val);
+                                                }
+                                            }
+                                            Err(_) => break Some(EDITOR_EXIT_CRASHED),
+                                        },
+                                        _ = &mut shutdown_fut => break Some(EDITOR_EXIT_CRASHED),
+                                        _ = &mut closed_fut => break None,
+                                    }
+                                }
+                            };
+                            if let Some(code) = exit_code {
+                                send_json(
+                                    &wait_tx,
+                                    proto_ver,
+                                    CMD_EDITOR_WAIT_EVENT,
+                                    orig_req_id,
+                                    &EditorWaitEventResponse {
+                                        wait_handle_id: wait_id,
+                                        active: false,
+                                        exit_code: Some(code),
+                                    },
+                                )
+                                .await;
+                            }
+                        });
+                    }
+                }
             }
             CMD_UI_PRESSURE_SUBSCRIBE => {
                 if !matches!(plane, SocketPlane::Client | SocketPlane::Admin) {

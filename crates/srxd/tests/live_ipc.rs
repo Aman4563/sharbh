@@ -4562,4 +4562,220 @@ done\n",
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    #[tokio::test]
+    async fn editor_wait_pipe_0x00b0_to_0x00b2_blocks_and_unblocks_on_close_and_discard() {
+        use srx_proto::{
+            CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT,
+            EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI,
+            EDITOR_EXIT_CLEAN_CLOSE, EDITOR_EXIT_DISCARDED, EditorOpenRequest, EditorOpenResponse,
+            EditorWaitEventRequest, EditorWaitEventResponse, ProtectedSaveAuditRequest,
+            ProtectedSaveAuditResponse, WaitHandleId,
+        };
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let state_dir = temp_dir("edw-s");
+        let work_dir = temp_dir("edw-w");
+        std::fs::create_dir_all(&work_dir).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+
+        let rt = Arc::new(
+            DaemonRuntime::open(DaemonConfig::zero_config(
+                state_dir.clone(),
+                work_dir.clone(),
+            ))
+            .unwrap_or_else(|e| panic!("open runtime: {e}")),
+        );
+        let client_sock = rt.client_sock.clone();
+        let admin_sock = rt.admin_sock.clone();
+        let shutdown = Arc::new(Notify::new());
+        let task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+        for _ in 0..40 {
+            if client_sock.exists() && admin_sock.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let client_sock_bg = client_sock.clone();
+        let admin_sock_bg = admin_sock.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut ctrl = LocalRpcClient::connect(&client_sock_bg, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect ctrl: {e}"));
+            let open_req = EditorOpenRequest {
+                paths: vec!["Cargo.toml".to_owned()],
+                line: Some(1),
+                col: Some(1),
+                diff: false,
+                add_folder: false,
+                new_window: false,
+                wait: true,
+                actor_principal: EDITOR_ACTOR_HUMAN_EXPLICIT_CLI,
+            };
+            let open_resp: EditorOpenResponse = serde_json::from_slice(
+                &ctrl
+                    .call_raw(
+                        CMD_EDITOR_OPEN,
+                        serde_json::to_vec(&open_req).unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("open 1: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode open 1: {e}"));
+            assert_eq!(open_resp.error_code, 0);
+            let wait_id = open_resp
+                .wait_handle_id
+                .unwrap_or_else(|| panic!("expected wait_handle_id 1"));
+
+            let done = Arc::new(AtomicBool::new(false));
+            let done_waiter = Arc::clone(&done);
+            let wait_sock = client_sock_bg.clone();
+            let waiter = std::thread::spawn(move || {
+                let mut wc = LocalRpcClient::connect(&wait_sock, SocketPlane::Client)
+                    .unwrap_or_else(|e| panic!("connect waiter 1: {e}"));
+                let resp_bytes = wc
+                    .call_raw(
+                        CMD_EDITOR_WAIT_EVENT,
+                        serde_json::to_vec(&EditorWaitEventRequest {
+                            wait_handle_id: wait_id,
+                            state: "wait".to_owned(),
+                            exit_code: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("wait 1: {e}"));
+                done_waiter.store(true, Ordering::SeqCst);
+                serde_json::from_slice::<EditorWaitEventResponse>(&resp_bytes)
+                    .unwrap_or_else(|e| panic!("decode wait 1: {e}"))
+            });
+
+            std::thread::sleep(Duration::from_millis(80));
+            assert!(!done.load(Ordering::SeqCst), "waiter must stay blocked");
+
+            let peek: EditorWaitEventResponse = serde_json::from_slice(
+                &ctrl
+                    .call_raw(
+                        CMD_EDITOR_WAIT_EVENT,
+                        serde_json::to_vec(&EditorWaitEventRequest {
+                            wait_handle_id: WaitHandleId([0u8; 16]),
+                            state: "peek".to_owned(),
+                            exit_code: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("peek 1: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode peek 1: {e}"));
+            assert!(peek.active);
+            assert_eq!(peek.wait_handle_id, wait_id);
+
+            let _ = ctrl
+                .call_raw(
+                    CMD_EDITOR_WAIT_EVENT,
+                    serde_json::to_vec(&EditorWaitEventRequest {
+                        wait_handle_id: wait_id,
+                        state: "attached".to_owned(),
+                        exit_code: None,
+                    })
+                    .unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("attach 1: {e}"));
+
+            let audit_resp: ProtectedSaveAuditResponse = serde_json::from_slice(
+                &ctrl
+                    .call_raw(
+                        CMD_EDITOR_AUDIT_SAVE,
+                        serde_json::to_vec(&ProtectedSaveAuditRequest {
+                            path: "Cargo.toml".to_owned(),
+                            blake3_hex: "11".repeat(32),
+                            actor_principal: EDITOR_ACTOR_HUMAN_INTERACTIVE_UI,
+                            saved_unix_ms: 1_700_000_000_000,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("audit save: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode audit save: {e}"));
+            assert!(audit_resp.recorded);
+            assert!(!audit_resp.event_id.is_empty());
+
+            let close_resp: EditorWaitEventResponse = serde_json::from_slice(
+                &ctrl
+                    .call_raw(
+                        CMD_EDITOR_WAIT_EVENT,
+                        serde_json::to_vec(&EditorWaitEventRequest {
+                            wait_handle_id: wait_id,
+                            state: "closed".to_owned(),
+                            exit_code: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("close 1: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode close 1: {e}"));
+            assert!(!close_resp.active);
+            assert_eq!(close_resp.exit_code, Some(EDITOR_EXIT_CLEAN_CLOSE));
+
+            let waited = waiter.join().unwrap_or_else(|_| panic!("join waiter 1"));
+            assert!(!waited.active);
+            assert_eq!(waited.exit_code, Some(EDITOR_EXIT_CLEAN_CLOSE));
+
+            // Second handle: discard wakes waiter with exit code 3.
+            let open2: EditorOpenResponse = serde_json::from_slice(
+                &ctrl
+                    .call_raw(
+                        CMD_EDITOR_OPEN,
+                        serde_json::to_vec(&open_req).unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("open 2: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode open 2: {e}"));
+            let wait_id2 = open2
+                .wait_handle_id
+                .unwrap_or_else(|| panic!("expected wait_handle_id 2"));
+            let wait_sock2 = client_sock_bg.clone();
+            let waiter2 = std::thread::spawn(move || {
+                let mut wc = LocalRpcClient::connect(&wait_sock2, SocketPlane::Client)
+                    .unwrap_or_else(|e| panic!("connect waiter 2: {e}"));
+                let resp_bytes = wc
+                    .call_raw(
+                        CMD_EDITOR_WAIT_EVENT,
+                        serde_json::to_vec(&EditorWaitEventRequest {
+                            wait_handle_id: wait_id2,
+                            state: "wait".to_owned(),
+                            exit_code: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("wait 2: {e}"));
+                serde_json::from_slice::<EditorWaitEventResponse>(&resp_bytes)
+                    .unwrap_or_else(|e| panic!("decode wait 2: {e}"))
+            });
+            std::thread::sleep(Duration::from_millis(60));
+            let _ = ctrl
+                .call_raw(
+                    CMD_EDITOR_WAIT_EVENT,
+                    serde_json::to_vec(&EditorWaitEventRequest {
+                        wait_handle_id: wait_id2,
+                        state: "discarded".to_owned(),
+                        exit_code: None,
+                    })
+                    .unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("discard 2: {e}"));
+            let waited2 = waiter2.join().unwrap_or_else(|_| panic!("join waiter 2"));
+            assert!(!waited2.active);
+            assert_eq!(waited2.exit_code, Some(EDITOR_EXIT_DISCARDED));
+
+            let mut admin = LocalRpcClient::connect(&admin_sock_bg, SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
+            let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+        })
+        .await
+        .unwrap_or_else(|e| panic!("join: {e}"));
+
+        shutdown.notify_waiters();
+        let _ = task.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }
