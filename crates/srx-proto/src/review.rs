@@ -397,7 +397,7 @@ pub const MAX_PENDING_HUMAN_REVIEWS: u32 = 5;
 /// Canonical `org_policy_state.org_scope` for global review auto-clear freeze state.
 pub const AUTOCLEAR_GLOBAL_SCOPE_ID: &str = "autoclear:global";
 
-fn validate_bounded_text(
+pub(crate) fn validate_bounded_text(
     raw: &str,
     max_bytes: usize,
     allow_empty: bool,
@@ -613,9 +613,19 @@ impl ReviewTier {
 #[serde(deny_unknown_fields)]
 pub enum ReviewDisposition {
     FixCode,
-    AcceptRisk { reason: String, expires_ns: i64 },
+    AcceptRisk {
+        reason: String,
+        expires_ns: i64,
+    },
     BatchApprove,
-    BreakGlass { reason: String },
+    BreakGlass {
+        reason: String,
+    },
+    NarrowPrecondition {
+        contract_batch_id: [u8; 16],
+        reason: String,
+        precondition_digest: [u8; 32],
+    },
 }
 
 impl ReviewDisposition {
@@ -626,6 +636,7 @@ impl ReviewDisposition {
             Self::AcceptRisk { .. } => "AcceptRisk",
             Self::BatchApprove => "BatchApprove",
             Self::BreakGlass { .. } => "BreakGlass",
+            Self::NarrowPrecondition { .. } => "NarrowPrecondition",
         }
     }
 
@@ -660,6 +671,26 @@ impl ReviewDisposition {
                 "BreakGlass reason exceeds MAX_DISPOSITION_REASON_BYTES",
                 "BreakGlass reason contains forbidden control or invisible characters",
             ),
+            Self::NarrowPrecondition {
+                contract_batch_id,
+                reason,
+                precondition_digest,
+            } => {
+                if *contract_batch_id == [0u8; 16] {
+                    return Err("NarrowPrecondition contract_batch_id must be non-zero");
+                }
+                if *precondition_digest == [0u8; 32] {
+                    return Err("NarrowPrecondition precondition_digest must be non-zero");
+                }
+                validate_bounded_text(
+                    reason,
+                    MAX_DISPOSITION_REASON_BYTES,
+                    false,
+                    "NarrowPrecondition reason must be non-empty",
+                    "NarrowPrecondition reason exceeds MAX_DISPOSITION_REASON_BYTES",
+                    "NarrowPrecondition reason contains forbidden control or invisible characters",
+                )
+            }
         }
     }
 }

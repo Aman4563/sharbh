@@ -40,7 +40,8 @@ pub use context_ir::{
 };
 pub use engine::{
     AirgapEvalAttrs, BotProfilePolicyContext, BrowserTakeoverPolicyContext, BundleReloadOutcome,
-    CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, DeepLinkEntityAttrs,
+    CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, ContractPolicyContext,
+    DeepLinkEntityAttrs,
     IdentityPolicyContext, MAX_BUNDLE_AUDIT_ROWS, MAX_CEDAR_POLICY_SOURCE_BYTES,
     MAX_COMBINED_OVERLAY_BYTES, MAX_STAGED_BUNDLES, MeshPolicyContext, ParsedCedarPolicyMeta,
     PluginEntityAttrs, PolicyAuditSink, PolicyBundleAudit, PolicyContext, PolicyDecision,

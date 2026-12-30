@@ -844,6 +844,62 @@ forbid (
     resource.verb == "thread" && context.axes.egressTier == "AirgapLocal"
 };
 
+// RFC-B Invariant 1: Forbid non-human principals from mutating cross-repo contract rollout state.
+@id("inv-contract-1-forbid-nonhuman-mutations")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"AdvanceContractBatch",
+        Srx::Action::"RevertContractBatch",
+        Srx::Action::"NarrowContractPrecondition"
+    ],
+    resource
+) when {
+    principal is Srx::Agent ||
+    principal is Srx::Worker ||
+    principal is Srx::Plugin
+};
+
+// RFC-B Invariant 2: Forbid read-only or kiosk peers from all contract mutation actions.
+@id("inv-contract-2-forbid-readonly-peers")
+forbid (
+    principal is Srx::Peer,
+    action in [
+        Srx::Action::"CreateContractBatch",
+        Srx::Action::"AdvanceContractBatch",
+        Srx::Action::"RevertContractBatch",
+        Srx::Action::"NarrowContractPrecondition"
+    ],
+    resource
+) when {
+    principal.surfaceKind == "TvKiosk" ||
+    principal.role == "KioskViewer" ||
+    principal.role == "Observer"
+};
+
+// RFC-B Invariant 3: Require passing skew matrix, verified revert DAG, and human confirmation to advance.
+@id("inv-contract-3-require-skew-and-revert-proof")
+forbid (
+    principal,
+    action == Srx::Action::"AdvanceContractBatch",
+    resource
+) when {
+    !context.contractSkewOk ||
+    !context.contractRevertVerified ||
+    !context.contractHumanConfirmed
+};
+
+// RFC-B Invariant 4: Forbid remote Migrate or Contract stage advance under AirgapLocal.
+@id("inv-contract-4-forbid-airgap-remote-advance")
+forbid (
+    principal,
+    action == Srx::Action::"AdvanceContractBatch",
+    resource
+) when {
+    (context.contractStage == "Migrate" || context.contractStage == "Contract") &&
+    context.axes.egressTier == "AirgapLocal"
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

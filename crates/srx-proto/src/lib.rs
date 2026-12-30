@@ -9,6 +9,7 @@ extern crate alloc;
 pub mod auth;
 pub mod blob;
 pub mod codec;
+pub mod contract;
 pub mod daemon_rpc;
 pub mod frontier;
 pub mod gateway;
@@ -50,6 +51,7 @@ pub use codec::{
     crc32c_pure, decode_ext_tlv, decode_frame, decode_frame_header, decode_worker_frame,
     decode_worker_frame_header, encode_ext_tlv, encode_frame, encode_worker_frame,
 };
+pub use contract::*;
 pub use daemon_rpc::*;
 pub use frontier::*;
 pub use gateway::*;

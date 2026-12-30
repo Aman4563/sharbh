@@ -274,6 +274,9 @@ pub const EXT_TAG_CAP_EXT_V2: u16 = 0x0009;
 /// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for proof-carrying review units (`RFC-A`).
 pub const EXT_CAP_REVIEW_PROOF_V1: &str = "review_proof_v1";
 
+/// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for cross-repo contracts (`RFC-B`).
+pub const EXT_CAP_CONTRACTS_V1: &str = "contracts_v1";
+
 /// Maximum number of capability tokens inside one `EXT_TAG_CAP_EXT_V2` payload.
 pub const CAP_EXT_V2_MAX_TOKENS: usize = 64;
 
@@ -756,7 +759,14 @@ pub mod rpc_kind {
     pub const CMD_SDLC_ISSUE_SYNC: u16 = 0x0DE2;
     pub const CMD_SDLC_RECEIPT_POST: u16 = 0x0DE3;
     pub const CMD_SDLC_CURSOR_RESET: u16 = 0x0DE4;
-    // 0x0DE5..=0x0DEF reserved; 0x0DF0..=0x0DFF stays free.
+    // Cross-repo contracts and Expand-Migrate-Contract DAG RPCs (`RFC-B`, `0x0DE5..=0x0DEA`).
+    pub const CMD_CONTRACT_BATCH_CREATE: u16 = 0x0DE5;
+    pub const CMD_CONTRACT_BATCH_GET: u16 = 0x0DE6;
+    pub const CMD_CONTRACT_BATCH_LIST: u16 = 0x0DE7;
+    pub const CMD_CONTRACT_BATCH_VERIFY: u16 = 0x0DE8;
+    pub const CMD_CONTRACT_BATCH_ADVANCE: u16 = 0x0DE9;
+    pub const CMD_CONTRACT_BATCH_REVERT: u16 = 0x0DEA;
+    // 0x0DEB..=0x0DEF reserved; 0x0DF0..=0x0DFF stays free.
     pub const SDLC_RANGE_END: u16 = 0x0DEF;
     pub const DRIVE_RANGE_START: u16 = 0x0E00;
     pub const DRIVE_RANGE_END: u16 = 0x0EFF;

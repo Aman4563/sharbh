@@ -428,8 +428,11 @@ pub const KERNEL_V15_USER_VERSION: u32 = 15;
 /// `srx-kernel.db` schema version for proof-carrying review units (`RFC-A`, `design/review.md`).
 pub const KERNEL_V16_USER_VERSION: u32 = 16;
 
-/// Active `srx-kernel.db` schema version (`user_version = 16`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V16_USER_VERSION;
+/// `srx-kernel.db` schema version for cross-repo contracts (`RFC-B`, `design/contracts.md`).
+pub const KERNEL_V17_USER_VERSION: u32 = 17;
+
+/// Active `srx-kernel.db` schema version (`user_version = 17`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V17_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -475,6 +478,9 @@ pub const KERNEL_V15_TABLE_COUNT: usize = 84;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 16` (`84 + 1`).
 pub const KERNEL_V16_TABLE_COUNT: usize = 85;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 17` (`85 + 2`).
+pub const KERNEL_V17_TABLE_COUNT: usize = 87;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1112,6 +1118,105 @@ WHEN OLD.org_scope LIKE 'autoclear:%'
 BEGIN
     SELECT RAISE(ABORT, 'srx-kernel.db org_policy_state autoclear epochs are monotonic');
 END;
+"#;
+
+/// Additive `v16 -> v17` `STRICT` tables (`contract_batches`, `contract_batch_repos`) and
+/// `review_unit_proofs` `CHECK` swap adding `'NarrowPrecondition'` (`RFC-B`).
+///
+/// Caller MUST execute `PRAGMA foreign_keys = OFF;` **outside** `BEGIN IMMEDIATE` before
+/// running this DDL, run `PRAGMA foreign_key_check;`, and restore `PRAGMA foreign_keys = ON;`.
+pub const KERNEL_V17_DDL: &str = r#"
+CREATE TABLE contract_batches (
+    batch_id BLOB PRIMARY KEY CHECK (length(batch_id) = 16),
+    idempotency_key BLOB NOT NULL UNIQUE CHECK (length(idempotency_key) = 16),
+    project_id BLOB NOT NULL CHECK (length(project_id) = 16) REFERENCES multi_repo_projects(project_id) ON DELETE RESTRICT,
+    contract_tx_id BLOB NOT NULL UNIQUE CHECK (length(contract_tx_id) = 16),
+    target_kind TEXT NOT NULL CHECK (target_kind IN ('OpenApi','Protobuf','CargoPatchOverlay','GenericCommand')),
+    stage TEXT NOT NULL CHECK (stage IN ('Expand','Migrate','Contract')),
+    state TEXT NOT NULL CHECK (state IN ('Draft','Verifying','Verified','Expanding','Migrating','Contracting','Landed','Blocked','Reverting','Reverted','Compensated')),
+    summary TEXT NOT NULL CHECK (length(summary) <= 512),
+    skew_ok INTEGER NOT NULL DEFAULT 0 CHECK (skew_ok IN (0, 1)),
+    revert_verified INTEGER NOT NULL DEFAULT 0 CHECK (revert_verified IN (0, 1)),
+    manifest_cas_blake3 BLOB NOT NULL CHECK (length(manifest_cas_blake3) = 32),
+    traceparent TEXT NOT NULL CHECK (length(traceparent) = 55),
+    audit_event_id BLOB NULL CHECK (audit_event_id IS NULL OR length(audit_event_id) = 16),
+    created_ns INTEGER NOT NULL,
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX idx_contract_batches_project_stage
+    ON contract_batches(project_id, stage, updated_ns);
+
+CREATE TABLE contract_batch_repos (
+    batch_id BLOB NOT NULL CHECK (length(batch_id) = 16) REFERENCES contract_batches(batch_id) ON DELETE CASCADE,
+    repo_id TEXT NOT NULL CHECK (length(repo_id) BETWEEN 1 AND 128),
+    repo_rel_path TEXT NOT NULL CHECK (length(repo_rel_path) BETWEEN 1 AND 256),
+    target_branch TEXT NOT NULL CHECK (length(target_branch) BETWEEN 1 AND 256),
+    stage TEXT NOT NULL CHECK (stage IN ('Expand','Migrate','Contract')),
+    state TEXT NOT NULL CHECK (state IN ('Pending','OverlayPassed','OverlayFailed','StagingReady','Landed','ConflictWaiting','RevertReady','Reverted','Compensated')),
+    staging_ref TEXT NOT NULL CHECK (staging_ref LIKE 'refs/heads/srx-contract/%'),
+    oid_algo INTEGER NOT NULL CHECK (oid_algo IN (1, 2)),
+    expected_tip_oid BLOB NULL CHECK (expected_tip_oid IS NULL OR length(expected_tip_oid) = 32),
+    revert_commit_oid BLOB NULL CHECK (revert_commit_oid IS NULL OR length(revert_commit_oid) = 32),
+    verifier_digest BLOB NULL CHECK (verifier_digest IS NULL OR length(verifier_digest) = 32),
+    depends_on_json TEXT NOT NULL DEFAULT '[]',
+    updated_ns INTEGER NOT NULL,
+    PRIMARY KEY (batch_id, repo_id),
+    CHECK (oid_algo = 2 OR expected_tip_oid IS NULL OR substr(expected_tip_oid, 21, 12) = zeroblob(12)),
+    CHECK (oid_algo = 2 OR revert_commit_oid IS NULL OR substr(revert_commit_oid, 21, 12) = zeroblob(12))
+) STRICT;
+
+CREATE INDEX idx_contract_batch_repos_branch
+    ON contract_batch_repos(repo_id, target_branch, state);
+
+CREATE TABLE review_unit_proofs_v17 (
+    review_id BLOB PRIMARY KEY CHECK (length(review_id) = 16) REFERENCES review_units(review_id) ON DELETE CASCADE,
+    repo_id TEXT NOT NULL,
+    obligation_kind TEXT NOT NULL CHECK (obligation_kind IN ('FormatOnly','DocsOnly','ScipExactRename','DeterministicCheck','FormalProof')),
+    tier TEXT NOT NULL CHECK (tier IN ('AutoVerified','StandardReview','WalkthroughRequired')),
+    trigger_sentence TEXT NOT NULL CHECK (length(trigger_sentence) <= 256),
+    touches_protected_root INTEGER NOT NULL DEFAULT 0 CHECK (touches_protected_root IN (0, 1)),
+    graph_completeness TEXT NOT NULL CHECK (graph_completeness IN ('Exact','Partial','Truncated','UnsupportedLang')),
+    assertions_dropped INTEGER NOT NULL DEFAULT 0 CHECK (assertions_dropped IN (0, 1)),
+    proof_bundle_cas_blake3 BLOB NOT NULL CHECK (length(proof_bundle_cas_blake3) = 32),
+    walkthrough_cas_blake3 BLOB NULL CHECK (walkthrough_cas_blake3 IS NULL OR length(walkthrough_cas_blake3) = 32),
+    policy_epoch INTEGER NOT NULL CHECK (policy_epoch >= 1),
+    disposition TEXT NULL CHECK (disposition IS NULL OR disposition IN ('FixCode','AcceptRisk','BatchApprove','BreakGlass','NarrowPrecondition')),
+    disposition_reason TEXT NULL CHECK (disposition_reason IS NULL OR length(disposition_reason) <= 1024),
+    expires_ns INTEGER NULL,
+    actor_id TEXT NULL,
+    audit_event_id BLOB NULL CHECK (audit_event_id IS NULL OR length(audit_event_id) = 16),
+    updated_ns INTEGER NOT NULL,
+    CHECK (
+        disposition NOT IN ('AcceptRisk','BreakGlass','NarrowPrecondition')
+        OR (disposition_reason IS NOT NULL AND length(trim(disposition_reason)) > 0)
+    ),
+    CHECK (
+        disposition <> 'AcceptRisk'
+        OR (expires_ns IS NOT NULL AND expires_ns > updated_ns AND expires_ns <= updated_ns + 2592000000000000)
+    )
+) STRICT;
+
+INSERT INTO review_unit_proofs_v17 (
+    review_id, repo_id, obligation_kind, tier, trigger_sentence, touches_protected_root,
+    graph_completeness, assertions_dropped, proof_bundle_cas_blake3, walkthrough_cas_blake3,
+    policy_epoch, disposition, disposition_reason, expires_ns, actor_id, audit_event_id, updated_ns
+)
+SELECT
+    review_id, repo_id, obligation_kind, tier, trigger_sentence, touches_protected_root,
+    graph_completeness, assertions_dropped, proof_bundle_cas_blake3, walkthrough_cas_blake3,
+    policy_epoch, disposition, disposition_reason, expires_ns, actor_id, audit_event_id, updated_ns
+FROM review_unit_proofs;
+
+DROP TABLE review_unit_proofs;
+ALTER TABLE review_unit_proofs_v17 RENAME TO review_unit_proofs;
+
+CREATE INDEX idx_review_unit_proofs_open
+    ON review_unit_proofs(repo_id, tier, updated_ns)
+    WHERE disposition IS NULL;
+
+CREATE INDEX idx_review_unit_proofs_recent
+    ON review_unit_proofs(repo_id, updated_ns);
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

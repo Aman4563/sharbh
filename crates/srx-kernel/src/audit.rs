@@ -506,7 +506,7 @@ impl ReviewProofExtV1 {
         if let Some(disp) = &self.disposition
             && !matches!(
                 disp.as_str(),
-                "FixCode" | "AcceptRisk" | "BatchApprove" | "BreakGlass"
+                "FixCode" | "AcceptRisk" | "BatchApprove" | "BreakGlass" | "NarrowPrecondition"
             )
         {
             return Err(KernelError::Storage(format!(
@@ -598,6 +598,234 @@ impl ReviewProofExtV1 {
     /// Extracts `"srx_review_proof_v1"` from an `audit_outbox.payload_jcs` JSON object.
     ///
     /// Returns canonical `{"srx_review_proof_v1":{...}}` when present, or `Ok(None)`.
+    pub fn extract_from_payload_jcs(payload_jcs: &str) -> Result<Option<String>, KernelError> {
+        let Some(ext) = Self::extract_from_ext_jcs(payload_jcs)? else {
+            return Ok(None);
+        };
+        Ok(Some(ext.merge_into_ext_jcs("{}")?))
+    }
+}
+
+/// JSON namespace key for versioned cross-repo contract metadata inside `ext_jcs` (`RFC-B`).
+pub const CONTRACT_EXT_JCS_KEY: &str = "srx_contract_v1";
+/// Supported schema version for [`ContractExtV1`].
+pub const CONTRACT_EXT_SCHEMA_VER: u32 = 1;
+/// Maximum serialized byte size of the `"srx_contract_v1"` entry (`16 KiB`).
+pub const MAX_CONTRACT_EXT_JCS_BYTES: usize = 16 * 1024;
+/// Maximum UTF-8 byte length of [`ContractExtV1::reason`].
+pub const MAX_CONTRACT_EXT_REASON_BYTES: usize = 1024;
+
+/// Versioned cross-repo contract audit metadata embedded under `audit_events.ext_jcs["srx_contract_v1"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContractExtV1 {
+    pub schema_ver: u32,
+    pub batch_id: String,
+    pub contract_tx_id: String,
+    pub traceparent: String,
+    pub target_kind: String,
+    pub stage: String,
+    pub state: String,
+    pub action: String,
+    pub repo_count: u16,
+    pub skew_ok: bool,
+    pub revert_verified: bool,
+    pub manifest_cas_blake3: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precondition_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+fn is_lower_hex_exact(raw: &str, expected_len: usize) -> bool {
+    raw.len() == expected_len
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_lower_uuid(raw: &str) -> bool {
+    raw.bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
+        && Uuid::parse_str(raw).is_ok()
+}
+
+fn is_valid_traceparent(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() == 55
+        && bytes[0] == b'0'
+        && bytes[1] == b'0'
+        && bytes[2] == b'-'
+        && bytes[35] == b'-'
+        && bytes[52] == b'-'
+        && is_lower_hex_exact(&raw[3..35], 32)
+        && is_lower_hex_exact(&raw[36..52], 16)
+        && is_lower_hex_exact(&raw[53..55], 2)
+}
+
+impl ContractExtV1 {
+    /// Validates field bounds, canonical lowercase UUID/BLAKE3/traceparent hex, and enums.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.schema_ver != CONTRACT_EXT_SCHEMA_VER {
+            return Err(KernelError::Storage(format!(
+                "srx_contract_v1 schema_ver must equal {CONTRACT_EXT_SCHEMA_VER}"
+            )));
+        }
+        if !is_lower_uuid(&self.batch_id) {
+            return Err(KernelError::Storage(
+                "srx_contract_v1 batch_id must be a lowercase canonical UUID".to_owned(),
+            ));
+        }
+        if !is_lower_uuid(&self.contract_tx_id) {
+            return Err(KernelError::Storage(
+                "srx_contract_v1 contract_tx_id must be a lowercase canonical UUID".to_owned(),
+            ));
+        }
+        if !is_valid_traceparent(&self.traceparent) {
+            return Err(KernelError::Storage(
+                "srx_contract_v1 traceparent must match 00-<32hex>-<16hex>-<2hex>".to_owned(),
+            ));
+        }
+        if !matches!(
+            self.target_kind.as_str(),
+            "OpenApi" | "Protobuf" | "CargoPatchOverlay" | "GenericCommand"
+        ) {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_contract_v1 target_kind '{}'",
+                self.target_kind
+            )));
+        }
+        if !matches!(self.stage.as_str(), "Expand" | "Migrate" | "Contract") {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_contract_v1 stage '{}'",
+                self.stage
+            )));
+        }
+        if !matches!(
+            self.state.as_str(),
+            "Draft"
+                | "Verifying"
+                | "Verified"
+                | "Expanding"
+                | "Migrating"
+                | "Contracting"
+                | "Landed"
+                | "Blocked"
+                | "Reverting"
+                | "Reverted"
+                | "Compensated"
+        ) {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_contract_v1 state '{}'",
+                self.state
+            )));
+        }
+        if !matches!(
+            self.action.as_str(),
+            "create" | "verify" | "advance" | "revert" | "narrow_precondition"
+        ) {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_contract_v1 action '{}'",
+                self.action
+            )));
+        }
+        if !is_lower_hex_exact(&self.manifest_cas_blake3, 64) {
+            return Err(KernelError::Storage(
+                "srx_contract_v1 manifest_cas_blake3 must be 64 lowercase hex chars".to_owned(),
+            ));
+        }
+        if let Some(digest) = &self.precondition_digest
+            && !is_lower_hex_exact(digest, 64)
+        {
+            return Err(KernelError::Storage(
+                "srx_contract_v1 precondition_digest must be 64 lowercase hex chars".to_owned(),
+            ));
+        }
+        if let Some(reason) = &self.reason {
+            if reason.trim().is_empty() || reason.len() > MAX_CONTRACT_EXT_REASON_BYTES {
+                return Err(KernelError::Storage(format!(
+                    "srx_contract_v1 reason must be 1..={MAX_CONTRACT_EXT_REASON_BYTES} bytes"
+                )));
+            }
+            if reason
+                .chars()
+                .any(|c| (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c))
+            {
+                return Err(KernelError::Storage(
+                    "srx_contract_v1 reason contains forbidden control or invisible characters"
+                        .to_owned(),
+                ));
+            }
+        }
+        let encoded = crate::to_jcs(&serde_json::to_value(self).map_err(|e| {
+            KernelError::Storage(format!("serialize srx_contract_v1: {e}"))
+        })?)?;
+        if encoded.len() > MAX_CONTRACT_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_contract_v1 exceeds {MAX_CONTRACT_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Merges `"srx_contract_v1"` into an existing `ext_jcs` object and returns canonical JCS.
+    pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
+        self.validate()?;
+        let trimmed = existing_ext_jcs.trim();
+        let mut obj = if trimmed.is_empty() {
+            serde_json::Map::new()
+        } else {
+            let parsed: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+            match parsed {
+                serde_json::Value::Object(map) => map,
+                _ => {
+                    return Err(KernelError::Storage(
+                        "ext_jcs must be a JSON object".to_owned(),
+                    ));
+                }
+            }
+        };
+        let val = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_contract_v1: {e}")))?;
+        obj.insert(CONTRACT_EXT_JCS_KEY.to_owned(), val);
+        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
+        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(canonical)
+    }
+
+    /// Extracts and validates `"srx_contract_v1"` if present in an `ext_jcs` JSON object.
+    pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
+        let trimmed = ext_jcs.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let parsed: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+        let Some(map) = parsed.as_object() else {
+            return Err(KernelError::Storage(
+                "ext_jcs must be a JSON object".to_owned(),
+            ));
+        };
+        let Some(raw) = map.get(CONTRACT_EXT_JCS_KEY) else {
+            return Ok(None);
+        };
+        let ext: Self = serde_json::from_value(raw.clone())
+            .map_err(|e| KernelError::Storage(format!("invalid srx_contract_v1: {e}")))?;
+        ext.validate()?;
+        Ok(Some(ext))
+    }
+
+    /// Extracts `"srx_contract_v1"` from an `audit_outbox.payload_jcs` JSON object.
     pub fn extract_from_payload_jcs(payload_jcs: &str) -> Result<Option<String>, KernelError> {
         let Some(ext) = Self::extract_from_ext_jcs(payload_jcs)? else {
             return Ok(None);
@@ -915,6 +1143,65 @@ mod assurance_tests {
         let mut bad_hex = ext;
         bad_hex.proof_bundle_blake3 = Some("ABCDEF".to_owned());
         assert!(bad_hex.validate().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn contract_ext_merge_extract_and_coexists_with_review_proof() -> Result<(), KernelError> {
+        let rid = Uuid::now_v7().to_string();
+        let bid = Uuid::now_v7().to_string();
+        let txid = Uuid::now_v7().to_string();
+        let review_ext = ReviewProofExtV1 {
+            schema_ver: REVIEW_PROOF_EXT_SCHEMA_VER,
+            review_id: Some(rid),
+            scope_id: "autoclear:sharbh".to_owned(),
+            action: "decide".to_owned(),
+            tier: Some("StandardReview".to_owned()),
+            disposition: Some("NarrowPrecondition".to_owned()),
+            reason: Some("Contract verified".to_owned()),
+            global_epoch: 1,
+            repo_epoch: 1,
+            frozen: false,
+            proof_bundle_blake3: Some("a".repeat(64)),
+            expires_ns: None,
+        };
+        let contract_ext = ContractExtV1 {
+            schema_ver: CONTRACT_EXT_SCHEMA_VER,
+            batch_id: bid,
+            contract_tx_id: txid,
+            traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01".to_owned(),
+            target_kind: "OpenApi".to_owned(),
+            stage: "Expand".to_owned(),
+            state: "Verified".to_owned(),
+            action: "narrow_precondition".to_owned(),
+            repo_count: 2,
+            skew_ok: true,
+            revert_verified: true,
+            manifest_cas_blake3: "b".repeat(64),
+            precondition_digest: Some("c".repeat(64)),
+            reason: Some("Narrow optional field".to_owned()),
+        };
+        let merged = contract_ext.merge_into_ext_jcs(&review_ext.merge_into_ext_jcs("{}")?)?;
+        assert_eq!(
+            ReviewProofExtV1::extract_from_ext_jcs(&merged)?,
+            Some(review_ext)
+        );
+        assert_eq!(
+            ContractExtV1::extract_from_ext_jcs(&merged)?,
+            Some(contract_ext.clone())
+        );
+
+        let mut bad_tp = contract_ext.clone();
+        bad_tp.traceparent = "00-BAD".to_owned();
+        assert!(bad_tp.validate().is_err());
+
+        let mut bad_action = contract_ext.clone();
+        bad_action.action = "force_push".to_owned();
+        assert!(bad_action.validate().is_err());
+
+        let mut bad_digest = contract_ext;
+        bad_digest.manifest_cas_blake3 = "B".repeat(64);
+        assert!(bad_digest.validate().is_err());
         Ok(())
     }
 }

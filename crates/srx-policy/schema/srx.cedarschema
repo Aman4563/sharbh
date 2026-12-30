@@ -51,6 +51,10 @@ namespace Srx {
         reviewEvidenceBucket: String,
         reviewGraphCompleteness: String,
         reviewAutomergeOptIn: Bool,
+        contractSkewOk: Bool,
+        contractRevertVerified: Bool,
+        contractStage: String,
+        contractHumanConfirmed: Bool,
     };
 
     entity User;
@@ -181,6 +185,12 @@ namespace Srx {
     };
 
     action AutoMergeReview, DecideReview, BreakGlassReview, FreezeAutoclear, UnfreezeAutoclear appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [Repo, File],
+        context: SecurityContext
+    };
+
+    action CreateContractBatch, AdvanceContractBatch, RevertContractBatch, NarrowContractPrecondition appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [Repo, File],
         context: SecurityContext

@@ -5,8 +5,12 @@
 
 use srx_proto::{
     AUTOCLEAR_GLOBAL_SCOPE_ID, CAP_EXT_V2_MAX_BYTES, CAP_EXT_V2_MAX_TOKENS, ConflictSeverity,
-    ConflictState, ConflictTier, CounterexampleCard, DismissedFeedbackRecord,
-    EXT_CAP_REVIEW_PROOF_V1, EXT_TAG_ASSURANCE_CARD, EXT_TAG_CAP_EXT_V2, EvalRunReport,
+    ConflictState, ConflictTier, ContractBatchAdvanceReq, ContractBatchCreateReq, ContractBatchGetReq, ContractBatchGetResp,
+    ContractBatchListReq, ContractBatchListResp, ContractBatchRevertReq, ContractBatchRevertResp,
+    ContractBatchState, ContractBatchSummary, ContractBatchVerifyReq, ContractRepoDraft,
+    ContractRepoEntry, ContractRepoState, ContractStage, ContractTargetKind, CounterexampleCard,
+    DismissedFeedbackRecord, EXT_CAP_CONTRACTS_V1, EXT_CAP_REVIEW_PROOF_V1, EXT_TAG_ASSURANCE_CARD,
+    EXT_TAG_CAP_EXT_V2, EvalRunReport,
     EvalRunSpec, EvalStatus, EvidenceRef, EvidenceRefKind, EvidenceRefStatus, GraphCompleteness,
     IntentGroup, IntentSource, MAX_ACCEPT_RISK_TTL_NS, MAX_PENDING_HUMAN_REVIEWS,
     MAX_WALKTHROUGH_STEPS, ObligationKind, ProofObligation, ReceiptBlobV1, ReplayExecMode,
@@ -403,5 +407,196 @@ fn review_eval_and_sdlc_dtos_round_trip_json_and_postcard() -> Result<(), Box<dy
     bad_env["extra"] = serde_json::json!("nope");
     assert!(serde_json::from_value::<SdlcWebhookEnvelope>(bad_env).is_err());
 
+    Ok(())
+}
+
+#[test]
+fn contracts_opcode_range_cap_token_and_dtos_round_trip() -> Result<(), Box<dyn std::error::Error>> {
+    const {
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_CREATE == 0x0DE5);
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_GET == 0x0DE6);
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_LIST == 0x0DE7);
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_VERIFY == 0x0DE8);
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_ADVANCE == 0x0DE9);
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_REVERT == 0x0DEA);
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_CREATE > rpc_kind::CMD_SDLC_CURSOR_RESET);
+        assert!(rpc_kind::CMD_CONTRACT_BATCH_REVERT < rpc_kind::SDLC_RANGE_END);
+    };
+
+    assert_eq!(EXT_CAP_CONTRACTS_V1, "contracts_v1");
+    let encoded = encode_cap_ext_v2(&[EXT_CAP_REVIEW_PROOF_V1, EXT_CAP_CONTRACTS_V1])?;
+    assert!(decode_cap_ext_v2(&encoded)?.contains(&EXT_CAP_CONTRACTS_V1.to_owned()));
+
+    let draft_a = ContractRepoDraft {
+        repo_id: "sharbh".to_owned(),
+        repo_rel_path: "crates/srx-proto".to_owned(),
+        target_branch: "main".to_owned(),
+        stage: ContractStage::Expand,
+        oid_algo: 1,
+        depends_on: vec![],
+        command_argv: None,
+    };
+    let draft_b = ContractRepoDraft {
+        repo_id: "mandrh".to_owned(),
+        repo_rel_path: "mandrh-core".to_owned(),
+        target_branch: "main".to_owned(),
+        stage: ContractStage::Migrate,
+        oid_algo: 1,
+        depends_on: vec!["sharbh".to_owned()],
+        command_argv: Some(vec!["cargo".to_owned(), "check".to_owned()]),
+    };
+    let create_req = ContractBatchCreateReq {
+        idempotency_key: [0x11; 16],
+        project_id: [0x22; 16],
+        target_kind: ContractTargetKind::CargoPatchOverlay,
+        repos: vec![draft_a, draft_b],
+        summary: "Align srx-proto DTOs".to_owned(),
+    };
+    create_req.validate()?;
+    assert_eq!(
+        postcard::from_bytes::<ContractBatchCreateReq>(&postcard::to_allocvec(&create_req)?)?,
+        create_req
+    );
+
+    let mut bad_path = create_req.clone();
+    bad_path.repos[0].repo_rel_path = "../escape".to_owned();
+    assert!(bad_path.validate().is_err());
+
+    let mut bad_dep = create_req;
+    bad_dep.repos[1].depends_on = vec!["unknown".to_owned()];
+    assert!(bad_dep.validate().is_err());
+
+    let summary = ContractBatchSummary {
+        batch_id: [0x33; 16],
+        project_id: [0x22; 16],
+        contract_tx_id: [0x44; 16],
+        target_kind: ContractTargetKind::OpenApi,
+        stage: ContractStage::Expand,
+        state: ContractBatchState::Draft,
+        repo_count: 1,
+        skew_ok: false,
+        revert_verified: false,
+        manifest_cas_blake3: [0x55; 32],
+        updated_ns: 1_000,
+    };
+    let entry = ContractRepoEntry {
+        batch_id: [0x33; 16],
+        repo_id: "sharbh".to_owned(),
+        repo_rel_path: "crates/srx-proto".to_owned(),
+        target_branch: "main".to_owned(),
+        stage: ContractStage::Expand,
+        state: ContractRepoState::Pending,
+        staging_ref: "refs/heads/srx-contract/33333333333333333333333333333333".to_owned(),
+        expected_tip_oid: None,
+        revert_commit_oid: None,
+        verifier_digest: None,
+        depends_on: vec![],
+        updated_ns: 1_000,
+    };
+    let get_resp = ContractBatchGetResp {
+        summary: summary.clone(),
+        repos: vec![entry],
+        skew_matrix: vec![],
+        traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01".to_owned(),
+    };
+    assert_eq!(
+        postcard::from_bytes::<ContractBatchGetResp>(&postcard::to_allocvec(&get_resp)?)?,
+        get_resp
+    );
+
+    let get_req = ContractBatchGetReq {
+        batch_id: [0x33; 16],
+    };
+    let list_req = ContractBatchListReq {
+        project_id: Some([0x22; 16]),
+        stage: Some(ContractStage::Expand),
+        limit: 10,
+    };
+    list_req.validate()?;
+    let list_resp = ContractBatchListResp {
+        batches: vec![summary],
+    };
+    let verify_req = ContractBatchVerifyReq {
+        batch_id: [0x33; 16],
+        dry_run: true,
+        expected_manifest_blake3: [0x55; 32],
+    };
+    let adv_req = ContractBatchAdvanceReq {
+        batch_id: [0x33; 16],
+        target_stage: ContractStage::Expand,
+        expected_state: ContractBatchState::Verified,
+        expected_manifest_blake3: [0x55; 32],
+        human_confirmed: true,
+    };
+    let rev_req = ContractBatchRevertReq {
+        batch_id: [0x33; 16],
+        plan_only: true,
+        reason: "Skew check failed in consumer".to_owned(),
+        expected_state: ContractBatchState::Migrating,
+    };
+    rev_req.validate()?;
+    let rev_resp = ContractBatchRevertResp {
+        batch_id: [0x33; 16],
+        blast_radius_label: "Unmerged PR Set [Reversible]".to_owned(),
+        revert_order: vec!["mandrh".to_owned(), "sharbh".to_owned()],
+        audit_event_id: [0x77; 16],
+        state: ContractBatchState::Reverted,
+    };
+
+    assert_eq!(
+        postcard::from_bytes::<ContractBatchGetReq>(&postcard::to_allocvec(&get_req)?)?,
+        get_req
+    );
+    assert_eq!(
+        postcard::from_bytes::<ContractBatchListResp>(&postcard::to_allocvec(&list_resp)?)?,
+        list_resp
+    );
+    assert_eq!(
+        postcard::from_bytes::<ContractBatchVerifyReq>(&postcard::to_allocvec(&verify_req)?)?,
+        verify_req
+    );
+    assert_eq!(
+        postcard::from_bytes::<ContractBatchAdvanceReq>(&postcard::to_allocvec(&adv_req)?)?,
+        adv_req
+    );
+    assert_eq!(
+        postcard::from_bytes::<ContractBatchRevertResp>(&postcard::to_allocvec(&rev_resp)?)?,
+        rev_resp
+    );
+
+    let narrow = ReviewDisposition::NarrowPrecondition {
+        contract_batch_id: [0x33; 16],
+        reason: "Drop optional v0 field after Migrate".to_owned(),
+        precondition_digest: [0x88; 32],
+    };
+    assert_eq!(narrow.as_str(), "NarrowPrecondition");
+    narrow.validate(None)?;
+    assert!(
+        ReviewDisposition::NarrowPrecondition {
+            contract_batch_id: [0u8; 16],
+            reason: "bad".to_owned(),
+            precondition_digest: [0x88; 32],
+        }
+        .validate(None)
+        .is_err()
+    );
+    assert!(
+        ReviewDisposition::NarrowPrecondition {
+            contract_batch_id: [0x33; 16],
+            reason: "  ".to_owned(),
+            precondition_digest: [0x88; 32],
+        }
+        .validate(None)
+        .is_err()
+    );
+    assert!(
+        ReviewDisposition::NarrowPrecondition {
+            contract_batch_id: [0x33; 16],
+            reason: "bad\u{202E}bidi".to_owned(),
+            precondition_digest: [0x88; 32],
+        }
+        .validate(None)
+        .is_err()
+    );
     Ok(())
 }

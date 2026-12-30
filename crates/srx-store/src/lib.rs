@@ -36,7 +36,8 @@ pub use ddl::{
     KERNEL_V12_DDL, KERNEL_V12_TABLE_COUNT, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_TABLE_COUNT, KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_TABLE_COUNT,
     KERNEL_V14_USER_VERSION, KERNEL_V15_DDL, KERNEL_V15_TABLE_COUNT, KERNEL_V15_USER_VERSION,
-    KERNEL_V16_DDL, KERNEL_V16_TABLE_COUNT, KERNEL_V16_USER_VERSION, open_db_nofollow,
+    KERNEL_V16_DDL, KERNEL_V16_TABLE_COUNT, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
+    KERNEL_V17_TABLE_COUNT, KERNEL_V17_USER_VERSION, open_db_nofollow,
     prepare_db_and_sidecars_0600, store_custody_fence_contention_total, verify_sidecars_0600_lstat,
 };
 pub use identity_db::{
@@ -47,7 +48,8 @@ pub use identity_db::{
 };
 pub use kernel_db::{
     ASSURANCE_EVIDENCE_CAS_OWNER_KIND, AutoclearStateSnapshot, BotMemoryIndexRecord,
-    BotTriggerRecord, CacheLedgerRecord, CloudLeaseRecord, CohortSoakRow, ConsumedReceiptRecord,
+    BotTriggerRecord, CONTRACT_BATCH_CAS_OWNER_KIND, CacheLedgerRecord, CloudLeaseRecord,
+    CohortSoakRow, ConsumedReceiptRecord, ContractBatchRepoRow, ContractBatchRow,
     DebugHypothesisRecord, DebugProbeRecord, DiffAnnotationRow, EVAL_RUN_CAS_OWNER_KIND,
     EvalRunRow, FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HubTapSyncReport,
     ImportedTranscriptManifestRecord, KernelStore, LlmAccountQuotaRow, LlmAccountRefRow,

@@ -241,6 +241,22 @@ pub struct ReviewPolicyContext {
     pub automerge_opt_in: bool,
 }
 
+/// Sidecar cross-repo contract rollout attributes (`RFC-B`, `design/contracts.md`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContractPolicyContext {
+    #[serde(default)]
+    pub skew_ok: bool,
+    #[serde(default)]
+    pub revert_verified: bool,
+    #[serde(default)]
+    pub stage: String,
+    #[serde(default)]
+    pub human_confirmed: bool,
+}
+
 fn validate_browser_tier_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
     match raw {
         None | Some("") => Ok(""),
@@ -1268,6 +1284,7 @@ impl CedarPolicyEngine {
         space: &SpacePolicyContext,
         browser: &BrowserTakeoverPolicyContext,
         review: &ReviewPolicyContext,
+        contract: &ContractPolicyContext,
     ) -> Result<Context, PolicyError> {
         let active_slug =
             validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
@@ -1484,6 +1501,22 @@ impl CedarPolicyEngine {
                 "reviewAutomergeOptIn".to_owned(),
                 RestrictedExpression::new_bool(review.automerge_opt_in),
             ),
+            (
+                "contractSkewOk".to_owned(),
+                RestrictedExpression::new_bool(contract.skew_ok),
+            ),
+            (
+                "contractRevertVerified".to_owned(),
+                RestrictedExpression::new_bool(contract.revert_verified),
+            ),
+            (
+                "contractStage".to_owned(),
+                RestrictedExpression::new_string(contract.stage.clone()),
+            ),
+            (
+                "contractHumanConfirmed".to_owned(),
+                RestrictedExpression::new_bool(contract.human_confirmed),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1511,6 +1544,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1535,6 +1569,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1559,6 +1594,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1586,6 +1622,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1610,6 +1647,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1634,6 +1672,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1658,6 +1697,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1682,6 +1722,7 @@ impl CedarPolicyEngine {
             space,
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1706,6 +1747,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             browser,
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             None,
             now_ns,
         )
@@ -1730,6 +1772,32 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             review,
+            &ContractPolicyContext::default(),
+            None,
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar cross-repo contract attributes (`RFC-B`).
+    pub fn evaluate_with_contract_attrs(
+        &self,
+        request: &PolicyRequest,
+        contract: &ContractPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            contract,
             None,
             now_ns,
         )
@@ -1754,6 +1822,7 @@ impl CedarPolicyEngine {
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
             Some(deep_link),
             now_ns,
         )
@@ -1773,6 +1842,7 @@ impl CedarPolicyEngine {
         space: &SpacePolicyContext,
         browser: &BrowserTakeoverPolicyContext,
         review: &ReviewPolicyContext,
+        contract: &ContractPolicyContext,
         deep_link: Option<&DeepLinkEntityAttrs>,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
@@ -1812,6 +1882,7 @@ impl CedarPolicyEngine {
             space,
             browser,
             review,
+            contract,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))

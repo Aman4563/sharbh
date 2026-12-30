@@ -10,15 +10,17 @@ use crate::ddl::{
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
-    KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, apply_pragmas,
+    KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
+    KERNEL_V17_USER_VERSION, apply_pragmas,
     is_invisible_format, open_db_nofollow, open_db_read_only_nofollow,
     prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 use srx_kernel::{
-    AuditCategory, AuditOutboxEntry, ByteOffset, CampaignId, ChangeId, CheckpointCoordinator,
-    CheckpointId, CheckpointPhase, ConflictPolicy, ContentDigest, DagEdge, DagNode, DagStore,
+    AuditCategory, AuditOutboxEntry, ByteOffset, CONTRACT_EXT_SCHEMA_VER, CampaignId, ChangeId,
+    CheckpointCoordinator, CheckpointId, CheckpointPhase, ConflictPolicy, ContentDigest,
+    ContractExtV1, DagEdge, DagNode, DagStore,
     EdgeKind, EffectClass, GcReport, Generation, HolisticCheckpoint, IdempotencyKey,
     IdempotencyOutcome, KernelError, LeaseId, LeaseOrigin, LeaseRecord, LeaseState,
     MAX_SYNC_QUEUE_LIST_LIMIT, MicroUsd, NodeKind, NodeState, Oid, OutboxSeq, PluginFaultRecord,
@@ -32,12 +34,14 @@ use srx_kernel::{
 };
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
-    AUTOCLEAR_GLOBAL_SCOPE_ID, ConflictSeverity, ConflictState, ConflictTier,
+    AUTOCLEAR_GLOBAL_SCOPE_ID, ConflictSeverity, ConflictState, ConflictTier, ContractBatchState,
+    ContractRepoDraft, ContractRepoState, ContractStage, ContractTargetKind,
     DismissedFeedbackRecord, EvalStatus, GraphCompleteness, MAX_DISPOSITION_REASON_BYTES,
     MAX_FREEZE_REASON_BYTES, MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId,
     PlanOverlayMismatch, PluginCrlState, PluginLifecycleState, PluginRevocationTargetKind,
     ReplayExecMode, ReplayTurnRecordV2, ReviewDisposition, ReviewTier, ReviewUnitSummary,
     SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank, is_bidi_override,
+    validate_contract_staging_ref, validate_w3c_traceparent,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -283,6 +287,55 @@ pub const EVAL_RUN_CAS_OWNER_KIND: &str = "eval_run";
 pub const REVIEW_UNIT_PROOF_CAS_OWNER_KIND: &str = "review_unit_proof";
 /// `cas_pins.owner_kind` label used for preventive assurance evidence CAS blobs (`SRX-ASSURE`).
 pub const ASSURANCE_EVIDENCE_CAS_OWNER_KIND: &str = "assurance_evidence";
+/// `cas_pins.owner_kind` label used for cross-repo contract manifest CAS blobs (`RFC-B`).
+pub const CONTRACT_BATCH_CAS_OWNER_KIND: &str = "contract_batch";
+
+/// Per-repo update tuple recorded by [`KernelStore::record_contract_batch_verify_cas`].
+pub type ContractRepoVerifyUpdate = (
+    String,
+    ContractRepoState,
+    Option<[u8; 32]>,
+    Option<[u8; 32]>,
+    Option<[u8; 32]>,
+);
+
+/// Persisted cross-repo contract batch header (`contract_batches`, `KERNEL_V17_DDL`, `RFC-B`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractBatchRow {
+    pub batch_id: [u8; 16],
+    pub idempotency_key: [u8; 16],
+    pub project_id: [u8; 16],
+    pub contract_tx_id: [u8; 16],
+    pub target_kind: ContractTargetKind,
+    pub stage: ContractStage,
+    pub state: ContractBatchState,
+    pub summary: String,
+    pub skew_ok: bool,
+    pub revert_verified: bool,
+    pub manifest_cas_blake3: [u8; 32],
+    pub traceparent: String,
+    pub audit_event_id: Option<[u8; 16]>,
+    pub created_ns: i64,
+    pub updated_ns: i64,
+}
+
+/// Persisted per-repository entry inside a contract batch (`contract_batch_repos`, `KERNEL_V17_DDL`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractBatchRepoRow {
+    pub batch_id: [u8; 16],
+    pub repo_id: String,
+    pub repo_rel_path: String,
+    pub target_branch: String,
+    pub stage: ContractStage,
+    pub state: ContractRepoState,
+    pub staging_ref: String,
+    pub oid_algo: u8,
+    pub expected_tip_oid: Option<[u8; 32]>,
+    pub revert_commit_oid: Option<[u8; 32]>,
+    pub verifier_digest: Option<[u8; 32]>,
+    pub depends_on: Vec<String>,
+    pub updated_ns: i64,
+}
 
 /// Persisted proof-carrying metadata row (`review_unit_proofs`, `KERNEL_V16_DDL`, `RFC-A`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -794,10 +847,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\n{KERNEL_V15_DDL}\n{KERNEL_V16_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\n{KERNEL_V15_DDL}\n{KERNEL_V16_DDL}\nPRAGMA user_version = {KERNEL_V16_USER_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v15 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v16 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -813,6 +866,9 @@ impl KernelStore {
                         }
                     }
                     Err(e) => return restore_backup(conn, backup_path_created, e),
+                }
+                if let Err(e) = apply_v17_migration(&conn, None, now_ns) {
+                    return restore_backup(conn, backup_path_created, e);
                 }
             } else {
                 // Apply one transaction per version bump (`specs/kernel.md` Section 3.10).
@@ -1878,6 +1934,11 @@ impl KernelStore {
                     }
                     Err(e) => return restore_backup(conn, backup_path_created, e),
                 }
+            }
+            if current_ver < KERNEL_V17_USER_VERSION
+                && let Err(e) = apply_v17_migration(&conn, backup_path_created.as_deref(), now_ns)
+            {
+                return restore_backup(conn, backup_path_created, e);
             }
         }
         // Idempotent additive column upgrade for pre-existing `diff_annotations` tables.
@@ -11609,6 +11670,7 @@ impl KernelStore {
                 "CAS mismatch: proof_bundle_cas_blake3 changed".to_owned(),
             ));
         }
+        let mut narrow_contract_ext: Option<ContractExtV1> = None;
         let (disp_reason, expires_ns) = match disposition {
             ReviewDisposition::FixCode | ReviewDisposition::BatchApprove => (None, None),
             ReviewDisposition::AcceptRisk { reason, expires_ns } => {
@@ -11627,6 +11689,56 @@ impl KernelStore {
                         "disposition_reason exceeds MAX_DISPOSITION_REASON_BYTES".to_owned(),
                     ));
                 }
+                (Some(scrubbed), None)
+            }
+            ReviewDisposition::NarrowPrecondition {
+                contract_batch_id,
+                reason,
+                precondition_digest,
+            } => {
+                let batch = query_contract_batch_tx(&tx, contract_batch_id)?.ok_or_else(|| {
+                    KernelError::Storage("contract_batch not found for NarrowPrecondition".to_owned())
+                })?;
+                if !matches!(
+                    batch.state,
+                    ContractBatchState::Draft | ContractBatchState::Verified
+                ) {
+                    return Err(KernelError::Storage(format!(
+                        "NarrowPrecondition requires Draft or Verified batch, found {}",
+                        batch.state.as_str()
+                    )));
+                }
+                let repo_count: i64 = tx
+                    .query_row(
+                        "SELECT COUNT(*) FROM contract_batch_repos WHERE batch_id = ?1",
+                        params![contract_batch_id.as_slice()],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| {
+                        KernelError::Storage(format!("count contract_batch_repos: {e}"))
+                    })?;
+                let scrubbed = LinearSecretMatcher::default().redact(reason).0;
+                if scrubbed.len() > MAX_DISPOSITION_REASON_BYTES {
+                    return Err(KernelError::Storage(
+                        "disposition_reason exceeds MAX_DISPOSITION_REASON_BYTES".to_owned(),
+                    ));
+                }
+                narrow_contract_ext = Some(ContractExtV1 {
+                    schema_ver: CONTRACT_EXT_SCHEMA_VER,
+                    batch_id: Uuid::from_bytes(batch.batch_id).to_string(),
+                    contract_tx_id: Uuid::from_bytes(batch.contract_tx_id).to_string(),
+                    traceparent: batch.traceparent,
+                    target_kind: batch.target_kind.as_str().to_owned(),
+                    stage: batch.stage.as_str().to_owned(),
+                    state: batch.state.as_str().to_owned(),
+                    action: "narrow_precondition".to_owned(),
+                    repo_count: repo_count.clamp(0, i64::from(u16::MAX)) as u16,
+                    skew_ok: batch.skew_ok,
+                    revert_verified: batch.revert_verified,
+                    manifest_cas_blake3: hex_lower(&batch.manifest_cas_blake3),
+                    precondition_digest: Some(hex_lower(precondition_digest)),
+                    reason: Some(scrubbed.clone()),
+                });
                 (Some(scrubbed), None)
             }
         };
@@ -11667,7 +11779,10 @@ impl KernelStore {
             proof_bundle_blake3: Some(hex_lower(&current.proof_bundle_cas_blake3)),
             expires_ns,
         };
-        let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        let mut payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        if let Some(contract_ext) = narrow_contract_ext {
+            payload_jcs = contract_ext.merge_into_ext_jcs(&payload_jcs)?;
+        }
         tx.execute(
             "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
              VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -11774,6 +11889,575 @@ impl KernelStore {
             }
         }
         Ok(out)
+    }
+
+    /// Creates a cross-repo contract batch idempotently (`KERNEL_V17_DDL`, `RFC-B`).
+    ///
+    /// Returns `(batch, repos, inserted_new)`. Reusing an existing `idempotency_key` returns
+    /// the stored batch with `inserted_new = false`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_contract_batch_idempotent(
+        &self,
+        idempotency_key: &[u8; 16],
+        project_id: &[u8; 16],
+        target_kind: ContractTargetKind,
+        summary: &str,
+        repos: &[ContractRepoDraft],
+        manifest_cas_blake3: &[u8; 32],
+        traceparent: &str,
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<(ContractBatchRow, Vec<ContractBatchRepoRow>, bool), KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::Storage("now_ns must be > 0".to_owned()));
+        }
+        if *idempotency_key == [0u8; 16] || *project_id == [0u8; 16] {
+            return Err(KernelError::Storage(
+                "idempotency_key and project_id must be non-zero".to_owned(),
+            ));
+        }
+        validate_id_128("actor", actor)?;
+        validate_w3c_traceparent(traceparent).map_err(|m| KernelError::Storage(m.to_owned()))?;
+        require_clean_text("summary", summary)?;
+        let scrubbed_summary = LinearSecretMatcher::default().redact(summary).0;
+        if scrubbed_summary.len() > 512 {
+            return Err(KernelError::Storage(
+                "contract batch summary exceeds 512 bytes".to_owned(),
+            ));
+        }
+        if repos.is_empty() || repos.len() > 16 {
+            return Err(KernelError::Storage(
+                "contract batch repos must contain 1..=16 entries".to_owned(),
+            ));
+        }
+        for repo in repos {
+            repo.validate()
+                .map_err(|m| KernelError::Storage(m.to_owned()))?;
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin create_contract_batch tx: {e}")))?;
+        if let Some(existing_id) = tx
+            .query_row(
+                "SELECT batch_id FROM contract_batches WHERE idempotency_key = ?1",
+                params![idempotency_key.as_slice()],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("lookup contract batch idempotency: {e}")))?
+        {
+            let batch_id = blob16(&existing_id, "batch_id")?;
+            let batch = query_contract_batch_tx(&tx, &batch_id)?.ok_or_else(|| {
+                KernelError::Storage("contract batch vanished during idempotent read".to_owned())
+            })?;
+            let repo_rows = query_contract_batch_repos_tx(&tx, &batch_id)?;
+            tx.commit()
+                .map_err(|e| KernelError::Storage(format!("commit contract idempotent tx: {e}")))?;
+            return Ok((batch, repo_rows, false));
+        }
+
+        let batch_id = *Uuid::now_v7().as_bytes();
+        let contract_tx_id = *Uuid::now_v7().as_bytes();
+        let event_id = Uuid::now_v7();
+        let initial_stage = repos[0].stage;
+        let staging_ref = format!(
+            "refs/heads/srx-contract/{}",
+            Uuid::from_bytes(batch_id)
+        );
+        validate_contract_staging_ref(&staging_ref)
+            .map_err(|m| KernelError::Storage(m.to_owned()))?;
+
+        tx.execute(
+            "INSERT INTO contract_batches (
+                batch_id, idempotency_key, project_id, contract_tx_id, target_kind,
+                stage, state, summary, skew_ok, revert_verified, manifest_cas_blake3,
+                traceparent, audit_event_id, created_ns, updated_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 0, ?9, ?10, ?11, ?12, ?12)",
+            params![
+                batch_id.as_slice(),
+                idempotency_key.as_slice(),
+                project_id.as_slice(),
+                contract_tx_id.as_slice(),
+                target_kind.as_str(),
+                initial_stage.as_str(),
+                ContractBatchState::Draft.as_str(),
+                scrubbed_summary,
+                manifest_cas_blake3.as_slice(),
+                traceparent,
+                event_id.as_bytes().as_slice(),
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert contract_batches: {e}")))?;
+
+        for repo in repos {
+            let deps_json = serde_json::to_string(&repo.depends_on)
+                .map_err(|e| KernelError::Storage(format!("encode depends_on_json: {e}")))?;
+            tx.execute(
+                "INSERT INTO contract_batch_repos (
+                    batch_id, repo_id, repo_rel_path, target_branch, stage, state,
+                    staging_ref, oid_algo, expected_tip_oid, revert_commit_oid,
+                    verifier_digest, depends_on_json, updated_ns
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, NULL, NULL, ?9, ?10)",
+                params![
+                    batch_id.as_slice(),
+                    repo.repo_id,
+                    repo.repo_rel_path,
+                    repo.target_branch,
+                    repo.stage.as_str(),
+                    ContractRepoState::Pending.as_str(),
+                    staging_ref,
+                    i64::from(repo.oid_algo),
+                    deps_json,
+                    now_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("insert contract_batch_repos: {e}")))?;
+        }
+
+        tx.execute(
+            "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                manifest_cas_blake3.as_slice(),
+                CONTRACT_BATCH_CAS_OWNER_KIND,
+                batch_id.as_slice(),
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("pin contract manifest cas: {e}")))?;
+
+        let ext = ContractExtV1 {
+            schema_ver: CONTRACT_EXT_SCHEMA_VER,
+            batch_id: Uuid::from_bytes(batch_id).to_string(),
+            contract_tx_id: Uuid::from_bytes(contract_tx_id).to_string(),
+            traceparent: traceparent.to_owned(),
+            target_kind: target_kind.as_str().to_owned(),
+            stage: initial_stage.as_str().to_owned(),
+            state: ContractBatchState::Draft.as_str().to_owned(),
+            action: "create".to_owned(),
+            repo_count: repos.len() as u16,
+            skew_ok: false,
+            revert_verified: false,
+            manifest_cas_blake3: hex_lower(manifest_cas_blake3),
+            precondition_digest: None,
+            reason: None,
+        };
+        let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        tx.execute(
+            "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                event_id.as_bytes().as_slice(),
+                audit_category_name(AuditCategory::PolicyDecision),
+                actor,
+                payload_jcs,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("enqueue contract create audit_outbox: {e}")))?;
+
+        let batch = query_contract_batch_tx(&tx, &batch_id)?.ok_or_else(|| {
+            KernelError::Storage("inserted contract batch missing".to_owned())
+        })?;
+        let repo_rows = query_contract_batch_repos_tx(&tx, &batch_id)?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit create_contract_batch tx: {e}")))?;
+        Ok((batch, repo_rows, true))
+    }
+
+    /// Reads one contract batch and its repository entries (`RFC-B`).
+    pub fn get_contract_batch(
+        &self,
+        batch_id: &[u8; 16],
+    ) -> Result<Option<(ContractBatchRow, Vec<ContractBatchRepoRow>)>, KernelError> {
+        let conn = self.lock()?;
+        let Some(batch) = query_contract_batch_conn(&conn, batch_id)? else {
+            return Ok(None);
+        };
+        let repos = query_contract_batch_repos_conn(&conn, batch_id)?;
+        Ok(Some((batch, repos)))
+    }
+
+    /// Lists contract batches filtered by optional `project_id` and `stage` (`RFC-B`).
+    pub fn list_contract_batches(
+        &self,
+        project_id: Option<&[u8; 16]>,
+        stage: Option<ContractStage>,
+        limit: u32,
+    ) -> Result<Vec<ContractBatchRow>, KernelError> {
+        let cap = i64::from(limit.clamp(1, 256));
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT batch_id, idempotency_key, project_id, contract_tx_id, target_kind,
+                        stage, state, summary, skew_ok, revert_verified, manifest_cas_blake3,
+                        traceparent, audit_event_id, created_ns, updated_ns
+                 FROM contract_batches
+                 WHERE (?1 IS NULL OR project_id = ?1)
+                   AND (?2 IS NULL OR stage = ?2)
+                 ORDER BY updated_ns DESC, batch_id DESC
+                 LIMIT ?3",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_contract_batches: {e}")))?;
+        let rows = stmt
+            .query_map(
+                params![
+                    project_id.map(|p| p.as_slice()),
+                    stage.map(|s| s.as_str()),
+                    cap,
+                ],
+                map_contract_batch_row,
+            )
+            .map_err(|e| KernelError::Storage(format!("query list_contract_batches: {e}")))?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(decode_contract_batch_row(item.map_err(|e| {
+                KernelError::Storage(format!("row list_contract_batches: {e}"))
+            })?)?);
+        }
+        Ok(out)
+    }
+
+    /// Records verification outcome for a contract batch under manifest CAS (`RFC-B`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_contract_batch_verify_cas(
+        &self,
+        batch_id: &[u8; 16],
+        expected_manifest_blake3: &[u8; 32],
+        new_manifest_blake3: &[u8; 32],
+        skew_ok: bool,
+        revert_verified: bool,
+        repo_updates: &[ContractRepoVerifyUpdate],
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<(ContractBatchRow, Uuid), KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::Storage("now_ns must be > 0".to_owned()));
+        }
+        validate_id_128("actor", actor)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin contract verify tx: {e}")))?;
+        let current = query_contract_batch_tx(&tx, batch_id)?
+            .ok_or_else(|| KernelError::Storage("contract batch not found".to_owned()))?;
+        if &current.manifest_cas_blake3 != expected_manifest_blake3 {
+            return Err(KernelError::Storage(
+                "CAS mismatch: manifest_cas_blake3 changed".to_owned(),
+            ));
+        }
+        let next_state = if skew_ok && revert_verified {
+            ContractBatchState::Verified
+        } else {
+            ContractBatchState::Blocked
+        };
+        let event_id = Uuid::now_v7();
+        tx.execute(
+            "UPDATE contract_batches
+             SET state = ?1, skew_ok = ?2, revert_verified = ?3,
+                 manifest_cas_blake3 = ?4, audit_event_id = ?5, updated_ns = ?6
+             WHERE batch_id = ?7",
+            params![
+                next_state.as_str(),
+                i64::from(u8::from(skew_ok)),
+                i64::from(u8::from(revert_verified)),
+                new_manifest_blake3.as_slice(),
+                event_id.as_bytes().as_slice(),
+                now_ns,
+                batch_id.as_slice(),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("update contract_batches verify: {e}")))?;
+
+        for (repo_id, repo_state, tip_oid, revert_oid, verifier_digest) in repo_updates {
+            tx.execute(
+                "UPDATE contract_batch_repos
+                 SET state = ?1,
+                     expected_tip_oid = COALESCE(?2, expected_tip_oid),
+                     revert_commit_oid = COALESCE(?3, revert_commit_oid),
+                     verifier_digest = COALESCE(?4, verifier_digest),
+                     updated_ns = ?5
+                 WHERE batch_id = ?6 AND repo_id = ?7",
+                params![
+                    repo_state.as_str(),
+                    tip_oid.as_ref().map(|b| b.as_slice()),
+                    revert_oid.as_ref().map(|b| b.as_slice()),
+                    verifier_digest.as_ref().map(|b| b.as_slice()),
+                    now_ns,
+                    batch_id.as_slice(),
+                    repo_id,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("update contract_batch_repos verify: {e}")))?;
+        }
+
+        if new_manifest_blake3 != expected_manifest_blake3 {
+            tx.execute(
+                "INSERT OR IGNORE INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    new_manifest_blake3.as_slice(),
+                    CONTRACT_BATCH_CAS_OWNER_KIND,
+                    batch_id.as_slice(),
+                    now_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("pin new contract manifest cas: {e}")))?;
+        }
+
+        let repo_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM contract_batch_repos WHERE batch_id = ?1",
+                params![batch_id.as_slice()],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("count contract_batch_repos: {e}")))?;
+        let ext = ContractExtV1 {
+            schema_ver: CONTRACT_EXT_SCHEMA_VER,
+            batch_id: Uuid::from_bytes(*batch_id).to_string(),
+            contract_tx_id: Uuid::from_bytes(current.contract_tx_id).to_string(),
+            traceparent: current.traceparent,
+            target_kind: current.target_kind.as_str().to_owned(),
+            stage: current.stage.as_str().to_owned(),
+            state: next_state.as_str().to_owned(),
+            action: "verify".to_owned(),
+            repo_count: repo_count.clamp(0, i64::from(u16::MAX)) as u16,
+            skew_ok,
+            revert_verified,
+            manifest_cas_blake3: hex_lower(new_manifest_blake3),
+            precondition_digest: None,
+            reason: None,
+        };
+        let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        tx.execute(
+            "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                event_id.as_bytes().as_slice(),
+                audit_category_name(AuditCategory::PolicyDecision),
+                actor,
+                payload_jcs,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("enqueue contract verify audit_outbox: {e}")))?;
+
+        let updated = query_contract_batch_tx(&tx, batch_id)?.ok_or_else(|| {
+            KernelError::Storage("contract batch missing after verify".to_owned())
+        })?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit contract verify tx: {e}")))?;
+        Ok((updated, event_id))
+    }
+
+    /// Advances a contract batch across `Expand -> Migrate -> Contract` under CAS (`RFC-B`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn advance_contract_batch_cas(
+        &self,
+        batch_id: &[u8; 16],
+        target_stage: ContractStage,
+        expected_state: ContractBatchState,
+        expected_manifest_blake3: &[u8; 32],
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<(ContractBatchRow, Uuid), KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::Storage("now_ns must be > 0".to_owned()));
+        }
+        validate_id_128("actor", actor)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin contract advance tx: {e}")))?;
+        let current = query_contract_batch_tx(&tx, batch_id)?
+            .ok_or_else(|| KernelError::Storage("contract batch not found".to_owned()))?;
+        if current.state != expected_state {
+            return Err(KernelError::Storage(format!(
+                "CAS mismatch: expected state {}, found {}",
+                expected_state.as_str(),
+                current.state.as_str()
+            )));
+        }
+        if &current.manifest_cas_blake3 != expected_manifest_blake3 {
+            return Err(KernelError::Storage(
+                "CAS mismatch: manifest_cas_blake3 changed".to_owned(),
+            ));
+        }
+        if !current.skew_ok || !current.revert_verified {
+            return Err(KernelError::Storage(
+                "cannot advance contract batch without skew_ok and revert_verified".to_owned(),
+            ));
+        }
+        let next_state = match target_stage {
+            ContractStage::Expand => ContractBatchState::Expanding,
+            ContractStage::Migrate => ContractBatchState::Migrating,
+            ContractStage::Contract => ContractBatchState::Contracting,
+        };
+        let event_id = Uuid::now_v7();
+        tx.execute(
+            "UPDATE contract_batches
+             SET stage = ?1, state = ?2, audit_event_id = ?3, updated_ns = ?4
+             WHERE batch_id = ?5",
+            params![
+                target_stage.as_str(),
+                next_state.as_str(),
+                event_id.as_bytes().as_slice(),
+                now_ns,
+                batch_id.as_slice(),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("update contract_batches advance: {e}")))?;
+        let repo_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM contract_batch_repos WHERE batch_id = ?1",
+                params![batch_id.as_slice()],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("count contract_batch_repos: {e}")))?;
+        let ext = ContractExtV1 {
+            schema_ver: CONTRACT_EXT_SCHEMA_VER,
+            batch_id: Uuid::from_bytes(*batch_id).to_string(),
+            contract_tx_id: Uuid::from_bytes(current.contract_tx_id).to_string(),
+            traceparent: current.traceparent,
+            target_kind: current.target_kind.as_str().to_owned(),
+            stage: target_stage.as_str().to_owned(),
+            state: next_state.as_str().to_owned(),
+            action: "advance".to_owned(),
+            repo_count: repo_count.clamp(0, i64::from(u16::MAX)) as u16,
+            skew_ok: current.skew_ok,
+            revert_verified: current.revert_verified,
+            manifest_cas_blake3: hex_lower(&current.manifest_cas_blake3),
+            precondition_digest: None,
+            reason: None,
+        };
+        let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        tx.execute(
+            "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                event_id.as_bytes().as_slice(),
+                audit_category_name(AuditCategory::PolicyDecision),
+                actor,
+                payload_jcs,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("enqueue contract advance audit_outbox: {e}")))?;
+        let updated = query_contract_batch_tx(&tx, batch_id)?.ok_or_else(|| {
+            KernelError::Storage("contract batch missing after advance".to_owned())
+        })?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit contract advance tx: {e}")))?;
+        Ok((updated, event_id))
+    }
+
+    /// Previews or commits a compensating revert transition for a contract batch (`RFC-B`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn revert_contract_batch_cas(
+        &self,
+        batch_id: &[u8; 16],
+        expected_state: ContractBatchState,
+        plan_only: bool,
+        reason: &str,
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<(ContractBatchRow, Vec<ContractBatchRepoRow>, Uuid), KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::Storage("now_ns must be > 0".to_owned()));
+        }
+        validate_id_128("actor", actor)?;
+        require_clean_text("reason", reason)?;
+        let scrubbed_reason = LinearSecretMatcher::default().redact(reason).0;
+        if scrubbed_reason.len() > 1024 {
+            return Err(KernelError::Storage(
+                "revert reason exceeds 1024 bytes".to_owned(),
+            ));
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin contract revert tx: {e}")))?;
+        let current = query_contract_batch_tx(&tx, batch_id)?
+            .ok_or_else(|| KernelError::Storage("contract batch not found".to_owned()))?;
+        if current.state != expected_state {
+            return Err(KernelError::Storage(format!(
+                "CAS mismatch: expected state {}, found {}",
+                expected_state.as_str(),
+                current.state.as_str()
+            )));
+        }
+        let repos = query_contract_batch_repos_tx(&tx, batch_id)?;
+        let has_landed = repos.iter().any(|r| r.state == ContractRepoState::Landed);
+        let event_id = Uuid::now_v7();
+        let next_state = if plan_only {
+            current.state
+        } else if has_landed {
+            ContractBatchState::Compensated
+        } else {
+            ContractBatchState::Reverted
+        };
+        if !plan_only {
+            let repo_next = if has_landed {
+                ContractRepoState::Compensated
+            } else {
+                ContractRepoState::Reverted
+            };
+            tx.execute(
+                "UPDATE contract_batches
+                 SET state = ?1, audit_event_id = ?2, updated_ns = ?3
+                 WHERE batch_id = ?4",
+                params![
+                    next_state.as_str(),
+                    event_id.as_bytes().as_slice(),
+                    now_ns,
+                    batch_id.as_slice(),
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("update contract_batches revert: {e}")))?;
+            tx.execute(
+                "UPDATE contract_batch_repos SET state = ?1, updated_ns = ?2 WHERE batch_id = ?3",
+                params![repo_next.as_str(), now_ns, batch_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("update contract_batch_repos revert: {e}")))?;
+        }
+        let ext = ContractExtV1 {
+            schema_ver: CONTRACT_EXT_SCHEMA_VER,
+            batch_id: Uuid::from_bytes(*batch_id).to_string(),
+            contract_tx_id: Uuid::from_bytes(current.contract_tx_id).to_string(),
+            traceparent: current.traceparent,
+            target_kind: current.target_kind.as_str().to_owned(),
+            stage: current.stage.as_str().to_owned(),
+            state: next_state.as_str().to_owned(),
+            action: "revert".to_owned(),
+            repo_count: repos.len() as u16,
+            skew_ok: current.skew_ok,
+            revert_verified: current.revert_verified,
+            manifest_cas_blake3: hex_lower(&current.manifest_cas_blake3),
+            precondition_digest: None,
+            reason: Some(scrubbed_reason),
+        };
+        let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        tx.execute(
+            "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                event_id.as_bytes().as_slice(),
+                audit_category_name(AuditCategory::OperatorOverride),
+                actor,
+                payload_jcs,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("enqueue contract revert audit_outbox: {e}")))?;
+        let updated = query_contract_batch_tx(&tx, batch_id)?.ok_or_else(|| {
+            KernelError::Storage("contract batch missing after revert".to_owned())
+        })?;
+        let updated_repos = query_contract_batch_repos_tx(&tx, batch_id)?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit contract revert tx: {e}")))?;
+        Ok((updated, updated_repos, event_id))
     }
 
     /// Inserts one dismissal record into `review_dismissed_feedback` (`ADR-0040`).
@@ -12388,6 +13072,318 @@ fn decode_eval_run_row(t: EvalRunTuple) -> Result<EvalRunRow, KernelError> {
         status,
         created_ns,
     })
+}
+
+/// Runs the `v16 -> v17` migration with `PRAGMA foreign_keys = OFF` outside the transaction.
+///
+/// Always restores `PRAGMA foreign_keys = ON` on both success and failure paths, and rejects
+/// commit if `PRAGMA foreign_key_check` reports any violation.
+fn apply_v17_migration(
+    conn: &Connection,
+    backup_path: Option<&Path>,
+    now_ns: i64,
+) -> Result<(), KernelError> {
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")
+        .map_err(|e| KernelError::Storage(format!("v17 disable foreign_keys failed: {e}")))?;
+    let outcome = (|| -> Result<(), KernelError> {
+        conn.execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|e| KernelError::Storage(format!("kernel v16->v17 begin failed: {e}")))?;
+        let inner = (|| -> Result<(), KernelError> {
+            let live_ver: u32 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .map_err(|e| KernelError::Storage(format!("read user_version failed: {e}")))?;
+            if live_ver > KERNEL_SCHEMA_VERSION {
+                return Err(KernelError::Storage(format!(
+                    "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                )));
+            }
+            if live_ver == KERNEL_V16_USER_VERSION {
+                conn.execute_batch(KERNEL_V17_DDL)
+                    .map_err(|e| KernelError::Storage(format!("kernel v16->v17 ddl failed: {e}")))?;
+                let mut fk_stmt = conn
+                    .prepare("PRAGMA foreign_key_check;")
+                    .map_err(|e| KernelError::Storage(format!("v17 foreign_key_check prepare: {e}")))?;
+                let mut fk_rows = fk_stmt
+                    .query([])
+                    .map_err(|e| KernelError::Storage(format!("v17 foreign_key_check query: {e}")))?;
+                if let Some(row) = fk_rows
+                    .next()
+                    .map_err(|e| KernelError::Storage(format!("v17 foreign_key_check row: {e}")))?
+                {
+                    let table: String = row.get(0).unwrap_or_default();
+                    return Err(KernelError::Storage(format!(
+                        "kernel v16->v17 foreign_key_check failed on table '{table}'"
+                    )));
+                }
+                drop(fk_rows);
+                drop(fk_stmt);
+                conn.execute_batch(&format!("PRAGMA user_version = {KERNEL_V17_USER_VERSION};"))
+                    .map_err(|e| {
+                        KernelError::Storage(format!("kernel v16->v17 set user_version: {e}"))
+                    })?;
+                if let Some(bpath) = backup_path {
+                    let bstr = bpath.to_string_lossy().into_owned();
+                    conn.execute(
+                        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                        params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                    )
+                    .map_err(|e| {
+                        KernelError::Storage(format!("store migration backup path: {e}"))
+                    })?;
+                    conn.execute(
+                        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                        params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                    )
+                    .map_err(|e| {
+                        KernelError::Storage(format!("store migration completed_ns: {e}"))
+                    })?;
+                }
+            }
+            Ok(())
+        })();
+        match inner {
+            Ok(()) => conn
+                .execute_batch("COMMIT;")
+                .map_err(|e| KernelError::Storage(format!("kernel v16->v17 commit failed: {e}"))),
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    })();
+    let restore_res = conn
+        .execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(|e| KernelError::Storage(format!("v17 restore foreign_keys failed: {e}")));
+    outcome?;
+    restore_res
+}
+
+fn blob16(raw: &[u8], label: &str) -> Result<[u8; 16], KernelError> {
+    <[u8; 16]>::try_from(raw)
+        .map_err(|_| KernelError::Storage(format!("corrupt {label} length: expected 16 bytes")))
+}
+
+type ContractBatchTuple = (
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    i64,
+    Vec<u8>,
+    String,
+    Option<Vec<u8>>,
+    i64,
+    i64,
+);
+
+fn map_contract_batch_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ContractBatchTuple> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+        r.get(8)?,
+        r.get(9)?,
+        r.get(10)?,
+        r.get(11)?,
+        r.get(12)?,
+        r.get(13)?,
+        r.get(14)?,
+    ))
+}
+
+fn decode_contract_batch_row(row: ContractBatchTuple) -> Result<ContractBatchRow, KernelError> {
+    let (
+        batch_id_v,
+        idem_v,
+        proj_v,
+        tx_v,
+        target_s,
+        stage_s,
+        state_s,
+        summary,
+        skew_i,
+        revert_i,
+        manifest_v,
+        traceparent,
+        audit_v,
+        created_ns,
+        updated_ns,
+    ) = row;
+    let target_kind = ContractTargetKind::parse_str(&target_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid contract target_kind: {target_s}")))?;
+    let stage = ContractStage::parse_str(&stage_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid contract stage: {stage_s}")))?;
+    let state = ContractBatchState::parse_str(&state_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid contract state: {state_s}")))?;
+    let audit_event_id = match audit_v {
+        Some(v) => Some(blob16(&v, "audit_event_id")?),
+        None => None,
+    };
+    Ok(ContractBatchRow {
+        batch_id: blob16(&batch_id_v, "batch_id")?,
+        idempotency_key: blob16(&idem_v, "idempotency_key")?,
+        project_id: blob16(&proj_v, "project_id")?,
+        contract_tx_id: blob16(&tx_v, "contract_tx_id")?,
+        target_kind,
+        stage,
+        state,
+        summary,
+        skew_ok: skew_i != 0,
+        revert_verified: revert_i != 0,
+        manifest_cas_blake3: bytes_to_32(&manifest_v)?,
+        traceparent,
+        audit_event_id,
+        created_ns,
+        updated_ns,
+    })
+}
+
+type ContractBatchRepoTuple = (
+    Vec<u8>,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    String,
+    i64,
+);
+
+fn map_contract_batch_repo_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ContractBatchRepoTuple> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+        r.get(8)?,
+        r.get(9)?,
+        r.get(10)?,
+        r.get(11)?,
+        r.get(12)?,
+    ))
+}
+
+fn decode_contract_batch_repo_row(
+    row: ContractBatchRepoTuple,
+) -> Result<ContractBatchRepoRow, KernelError> {
+    let (
+        batch_id_v,
+        repo_id,
+        repo_rel_path,
+        target_branch,
+        stage_s,
+        state_s,
+        staging_ref,
+        oid_algo_i,
+        tip_v,
+        revert_v,
+        verifier_v,
+        deps_json,
+        updated_ns,
+    ) = row;
+    let stage = ContractStage::parse_str(&stage_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid contract repo stage: {stage_s}")))?;
+    let state = ContractRepoState::parse_str(&state_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid contract repo state: {state_s}")))?;
+    let oid_algo = u8::try_from(oid_algo_i)
+        .map_err(|_| KernelError::Storage(format!("invalid oid_algo: {oid_algo_i}")))?;
+    let expected_tip_oid = tip_v.as_deref().map(bytes_to_32).transpose()?;
+    let revert_commit_oid = revert_v.as_deref().map(bytes_to_32).transpose()?;
+    let verifier_digest = verifier_v.as_deref().map(bytes_to_32).transpose()?;
+    let depends_on: Vec<String> = serde_json::from_str(&deps_json)
+        .map_err(|e| KernelError::Storage(format!("corrupt depends_on_json: {e}")))?;
+    Ok(ContractBatchRepoRow {
+        batch_id: blob16(&batch_id_v, "batch_id")?,
+        repo_id,
+        repo_rel_path,
+        target_branch,
+        stage,
+        state,
+        staging_ref,
+        oid_algo,
+        expected_tip_oid,
+        revert_commit_oid,
+        verifier_digest,
+        depends_on,
+        updated_ns,
+    })
+}
+
+fn query_contract_batch_conn(
+    conn: &Connection,
+    batch_id: &[u8; 16],
+) -> Result<Option<ContractBatchRow>, KernelError> {
+    conn.query_row(
+        "SELECT batch_id, idempotency_key, project_id, contract_tx_id, target_kind,
+                stage, state, summary, skew_ok, revert_verified, manifest_cas_blake3,
+                traceparent, audit_event_id, created_ns, updated_ns
+         FROM contract_batches WHERE batch_id = ?1",
+        params![batch_id.as_slice()],
+        map_contract_batch_row,
+    )
+    .optional()
+    .map_err(|e| KernelError::Storage(format!("query contract_batches: {e}")))?
+    .map(decode_contract_batch_row)
+    .transpose()
+}
+
+fn query_contract_batch_tx(
+    tx: &rusqlite::Transaction<'_>,
+    batch_id: &[u8; 16],
+) -> Result<Option<ContractBatchRow>, KernelError> {
+    query_contract_batch_conn(tx, batch_id)
+}
+
+fn query_contract_batch_repos_conn(
+    conn: &Connection,
+    batch_id: &[u8; 16],
+) -> Result<Vec<ContractBatchRepoRow>, KernelError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT batch_id, repo_id, repo_rel_path, target_branch, stage, state,
+                    staging_ref, oid_algo, expected_tip_oid, revert_commit_oid,
+                    verifier_digest, depends_on_json, updated_ns
+             FROM contract_batch_repos
+             WHERE batch_id = ?1
+             ORDER BY repo_id ASC",
+        )
+        .map_err(|e| KernelError::Storage(format!("prepare query contract_batch_repos: {e}")))?;
+    let iter = stmt
+        .query_map(params![batch_id.as_slice()], map_contract_batch_repo_row)
+        .map_err(|e| KernelError::Storage(format!("query contract_batch_repos: {e}")))?;
+    let mut out = Vec::new();
+    for item in iter {
+        out.push(decode_contract_batch_repo_row(item.map_err(|e| {
+            KernelError::Storage(format!("row contract_batch_repos: {e}"))
+        })?)?);
+    }
+    Ok(out)
+}
+
+fn query_contract_batch_repos_tx(
+    tx: &rusqlite::Transaction<'_>,
+    batch_id: &[u8; 16],
+) -> Result<Vec<ContractBatchRepoRow>, KernelError> {
+    query_contract_batch_repos_conn(tx, batch_id)
 }
 
 #[cfg(test)]
