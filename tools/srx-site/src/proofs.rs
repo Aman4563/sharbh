@@ -1245,6 +1245,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Generates sharbh:core host bindings from WIT (9f728e779), drops serde in srx-icons enforcing 20 KiB static token budget (c322c880a), ships Wave 5X editor case/sort/unwrap/selection dispatch (4a1aa0781, 8497020db), OpenCode Wave 24 inline session move (c1d7e72ca), targeted remote and WASI 0.3 extension controls (4c9b19dc6, 2a6a137ef), safe atomic outliner delete (f41f15593), M3b Batch 9 cross-surface Prangri widget parity (7c2aa8a34, a7f5367e4, 8e90f0994), and release gate checks (8bc50d7f2, 9f252d238).",
         local_cmd: "cargo test -p srx-wit --lib",
     },
+    Act1ProofAnchor {
+        title: "Wave 25 Cyber Slice (124-Game Quartet), PBR v18 TRON Optics, & 1,166 Dossiers",
+        commit_ref: "e875f70e4",
+        anchor_rel: "tools/srx-site/Cargo.toml",
+        boundary: "Ships Wave 25 Cyber Slice and Kata 31 completing 124-game and 124-kata quartet parity (e875f70e4), upgrades flagship rendering to PBR v18 Wave 4 TRON table and arena cinema optics (6c0320883), registers Wave 115 pure-Rust devtools and Sigstore dossiers reaching 1,166 total dossiers (7c7f60a71), adds dialog roles to Appearance and Cedar proof popovers (12d7240f3), and labels outliner and search inputs (0a88d0671).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "500 Verified Research Papers (288 Peer-Reviewed, 620 Claims) & Multi-Repo Flow",
+        commit_ref: "7136c61c6",
+        anchor_rel: "research/catalog.yaml",
+        boundary: "Admits 12 peer-reviewed T1 counterpoint DOIs reaching 500 verified research papers, 288 peer-reviewed entries, and 620 claims with strict floors >=38 papers, >=23 peer-reviewed, >=24 recent, and >=7 counterpoint per domain (7136c61c6), adds multi-repo srx-flow config, split locks, disk report, and orphan cleanup (b98d130e0), runs cargo-deny in provenance CI (9c8611a16), and validates sweep dates, order, and count range (2016bf5b5).",
+        local_cmd: "cargo xtask research check",
+    },
+    Act1ProofAnchor {
+        title: "Zero-Dependency srx-icons Leaf, 11-Pillar LSP BiDi, & Grapheme/CRLF Editing",
+        commit_ref: "9e64bcead",
+        anchor_rel: "crates/srx-icons/src/lib.rs",
+        boundary: "Drops serde for a zero-dependency srx-icons leaf crate (9e64bcead), adds LSP BiDi quick-fix, completion, and 11-pillar conformance check (9a125ed3f), deletes whole CRLF or grapheme clusters on Backspace/Delete (ff41c9146), preserves desktop outliner folds across edits (5ec780df4), opens notes with spaces or special chars in web UI (01972ad8d), and updates undo toast hints (ddb569d04).",
+        local_cmd: "cargo test -p srx-icons --lib",
+    },
+    Act1ProofAnchor {
+        title: "SARIF URI Fingerprints, Safe Undo Conflict Guard, JSON CLI, & Boot Hardening",
+        commit_ref: "7ec967497",
+        anchor_rel: "crates/srx-verify/src/lib.rs",
+        boundary: "Includes the artifact URI in every SARIF fingerprint (7ec967497), refuses an undo conflict that would overwrite later edits (f627bc076), honors --output-format json in doctor/scan/config show (82f69de9a), reports real srxd boot failures (a58e0a26f), lets cargo start in confined quick check (2177e30d5), reports short safe rejection reasons (f1ec8f57b), retries srxd-boot.lock O_CREAT race (c34fada51), applies default proxy body cap (b6a56ca2f), and uses Invalid Request for non-request JSON (edabf70b5, 8ce826d41).",
+        local_cmd: "cargo test -p srx-verify --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1291,7 +1319,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 176);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 180);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1517,6 +1545,16 @@ mod tests {
             "sharbh:core",
             "Wave 5X",
             "OpenCode Wave 24",
+            "Cyber Slice",
+            "PBR v18",
+            "1,166",
+            "500",
+            "288",
+            "srx-flow",
+            "zero-dependency srx-icons",
+            "11-pillar",
+            "artifact URI in every SARIF fingerprint",
+            "undo conflict",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
