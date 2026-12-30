@@ -142,6 +142,217 @@ fn emit_cuj1_text_delta(runtime: &DaemonRuntime, session_id: &str, turn_id: &str
     }
 }
 
+fn emit_cuj1_approval_required(
+    runtime: &DaemonRuntime,
+    session_id: &str,
+    turn_id: &str,
+    approval_id: &str,
+    summary: &str,
+) {
+    let ev = srx_proto::ChatStreamEvent {
+        seq: 0,
+        session_id: session_id.to_owned(),
+        turn_id: turn_id.to_owned(),
+        trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+        kind: srx_proto::ChatStreamEventKind::ApprovalRequired {
+            approval_id: approval_id.to_owned(),
+            summary: summary.to_owned(),
+        },
+    };
+    if let Ok(json) = serde_json::to_string(&ev) {
+        let _ = runtime.publish_daemon_event("chat", json);
+    }
+}
+
+const MAX_CUJ1_APPROVAL_REQ_BYTES: u64 = 32 * 1024;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cuj1ApprovalReqWire {
+    request_seq: u64,
+    tool_name: String,
+    action: String,
+    resource_type: String,
+    resource_id: String,
+    action_risk: String,
+    #[allow(dead_code)]
+    reason: String,
+    command_preview: String,
+    #[allow(dead_code)]
+    tainted: bool,
+}
+
+struct Cuj1ApprovalBridge {
+    approval_dir: PathBuf,
+    in_flight: Option<(u64, String)>,
+}
+
+impl Cuj1ApprovalBridge {
+    fn new(approval_dir: PathBuf) -> Self {
+        Self {
+            approval_dir,
+            in_flight: None,
+        }
+    }
+
+    fn dir(&self) -> &Path {
+        &self.approval_dir
+    }
+
+    fn prepare_dir(&self) -> Result<(), DaemonError> {
+        match fs::symlink_metadata(&self.approval_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(DaemonError::Io(format!(
+                        "refusing symlinked approval dir {}",
+                        self.approval_dir.display()
+                    )));
+                }
+                if !meta.file_type().is_dir() {
+                    return Err(DaemonError::Io(format!(
+                        "approval path is not a directory: {}",
+                        self.approval_dir.display()
+                    )));
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(&self.approval_dir)
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+            }
+            Err(err) => return Err(DaemonError::Io(err.to_string())),
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.approval_dir, fs::Permissions::from_mode(0o700));
+        }
+        if let Ok(entries) = fs::read_dir(&self.approval_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if !meta.file_type().is_file() {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if (name.starts_with("req-") || name.starts_with("res-"))
+                    && (name.ends_with(".json") || name.ends_with(".json.tmp"))
+                {
+                    let _ = srx_sys::remove_regular_file_nofollow(&path, "cuj1 approval");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn write_decision(&self, seq: u64, decision: &str) {
+        let path = self.approval_dir.join(format!("res-{seq}.json"));
+        let Ok(bytes) = serde_json::to_vec(&serde_json::json!({ "decision": decision })) else {
+            return;
+        };
+        if write_regular_atomic(&path, &bytes, "cuj1 approval").is_ok() {
+            #[cfg(unix)]
+            let _ = srx_sys::harden_regular_file_mode_0600(&path, "cuj1-approval-res");
+        }
+    }
+
+    fn poll(&mut self, runtime: &DaemonRuntime, session_id: &str, turn_id: &str) {
+        if let Some((seq, approval_id)) = self.in_flight.clone() {
+            let Ok(list) = runtime.orch.approval_list() else {
+                return;
+            };
+            match list
+                .iter()
+                .find(|rec| rec.id == approval_id)
+                .map(|rec| rec.status.as_str())
+            {
+                Some("pending") => {}
+                Some("allowed") => {
+                    self.write_decision(seq, "allow_once");
+                    self.in_flight = None;
+                }
+                Some(_) | None => {
+                    self.write_decision(seq, "deny");
+                    self.in_flight = None;
+                }
+            }
+            return;
+        }
+        let Ok(entries) = fs::read_dir(&self.approval_dir) else {
+            return;
+        };
+        let mut next: Option<(u64, PathBuf)> = None;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.file_type().is_file() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let Some(seq_str) = name
+                .strip_prefix("req-")
+                .and_then(|s| s.strip_suffix(".json"))
+            else {
+                continue;
+            };
+            let Ok(seq) = seq_str.parse::<u64>() else {
+                continue;
+            };
+            if next.as_ref().is_none_or(|(best, _)| seq < *best) {
+                next = Some((seq, path));
+            }
+        }
+        let Some((_seq, req_path)) = next else {
+            return;
+        };
+        let Ok(bytes) = srx_sys::read_regular_file_capped(
+            &req_path,
+            MAX_CUJ1_APPROVAL_REQ_BYTES,
+            "cuj1-approval-req",
+        ) else {
+            return;
+        };
+        let Ok(req) = serde_json::from_slice::<Cuj1ApprovalReqWire>(&bytes) else {
+            return;
+        };
+        let matcher = srx_policy::LinearSecretMatcher::new();
+        let (title, _) = matcher.redact(&format!("{}: {}", req.tool_name, req.command_preview));
+        let (scope, _) = matcher.redact(&format!(
+            "{}:{}:{}",
+            req.action, req.resource_type, req.resource_id
+        ));
+        if let Ok(rec) = runtime.orch.approval_create_bound(
+            Some(session_id),
+            Some(turn_id),
+            &title,
+            &scope,
+            None,
+            Some(&req.action_risk),
+        ) {
+            emit_cuj1_approval_required(runtime, session_id, turn_id, &rec.id, &title);
+            self.in_flight = Some((req.request_seq, rec.id));
+        }
+    }
+
+    fn cleanup_pending(&mut self, runtime: &DaemonRuntime) {
+        if let Some((seq, approval_id)) = self.in_flight.take() {
+            let _ = runtime.orch.approval_decide(&srx_proto::ApprovalDecideReq {
+                approval_id,
+                allow: false,
+                actor: "srxd-cuj1".to_owned(),
+                note: Some("turn ended before approval".to_owned()),
+                payload_blake3: None,
+            });
+            self.write_decision(seq, "deny");
+        }
+    }
+}
+
 fn publish_stream_deltas(
     runtime: &DaemonRuntime,
     session_id: &str,
@@ -1044,6 +1255,8 @@ impl DaemonRuntime {
         let steer_path = dir.join("steer.txt");
         let cancel_path = dir.join("cancel");
         let stream_path = dir.join("stream.txt");
+        let mut approval_bridge = Cuj1ApprovalBridge::new(dir.join("approvals"));
+        approval_bridge.prepare_dir()?;
         let history_file = write_cuj1_history_file(&dir, history)?;
         let mut args = vec![
             "run".to_owned(),
@@ -1068,6 +1281,8 @@ impl DaemonRuntime {
             cancel_path.to_string_lossy().into_owned(),
             "--stream-file".to_owned(),
             stream_path.to_string_lossy().into_owned(),
+            "--approval-dir".to_owned(),
+            approval_bridge.dir().to_string_lossy().into_owned(),
         ];
         if let Some(hp) = history_file.as_ref() {
             args.push("--history-file".to_owned());
@@ -1103,6 +1318,7 @@ impl DaemonRuntime {
             let tail_stream_path = &stream_path;
             let tail_shown = &mut shown;
             let tail_first = &mut first_token_ms;
+            let tail_approval = &mut approval_bridge;
             let tailer = scope.spawn(move || {
                 while !tail_done.load(Ordering::Relaxed) {
                     publish_stream_deltas(
@@ -1114,6 +1330,7 @@ impl DaemonRuntime {
                         started_at,
                         tail_first,
                     );
+                    tail_approval.poll(self, session_id, turn_id);
                     std::thread::sleep(CUJ1_STREAM_POLL_INTERVAL);
                 }
             });
@@ -1128,6 +1345,7 @@ impl DaemonRuntime {
             let _ = tailer.join();
             out
         });
+        approval_bridge.cleanup_pending(self);
         publish_stream_deltas(
             self,
             session_id,
@@ -3356,6 +3574,125 @@ mod tests {
             "targets: {targets:?}"
         );
         assert!(!targets.iter().any(|t| t == "secret.env"), "secret leaked");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cuj1_approval_bridge_creates_orch_approval_and_writes_decision_files() {
+        let base = std::env::temp_dir().join(format!(
+            "srxd-cuj1-approval-bridge-{}",
+            uuid::Uuid::now_v7()
+        ));
+        let state = base.join("state");
+        let ws = base.join("ws");
+        fs::create_dir_all(&state).ok();
+        fs::create_dir_all(&ws).ok();
+        let rt = crate::DaemonRuntime::open(crate::DaemonConfig::zero_config(state, ws))
+            .unwrap_or_else(|e| panic!("runtime: {e}"));
+        let mut bridge = super::Cuj1ApprovalBridge::new(base.join("approvals"));
+        bridge
+            .prepare_dir()
+            .unwrap_or_else(|e| panic!("prepare_dir: {e}"));
+
+        let secret = format!("{}{}", "ghp_", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+        let approval_dir = bridge.dir().to_path_buf();
+        let write_req = |seq: u64, preview: &str| {
+            let body = serde_json::json!({
+                "request_seq": seq,
+                "tool_name": "run_command",
+                "action": "ExecCommand",
+                "resource_type": "Tool",
+                "resource_id": "echo",
+                "action_risk": "local_state_write",
+                "reason": "inv-3b-tainted-exec-or-install",
+                "command_preview": preview,
+                "tainted": true,
+            });
+            let path = approval_dir.join(format!("req-{seq}.json"));
+            fs::write(&path, serde_json::to_vec(&body).unwrap_or_default())
+                .unwrap_or_else(|e| panic!("write req-{seq}: {e}"));
+            path
+        };
+
+        // 1. Allow path writes res-1.json with {"decision":"allow_once"} and redacts secrets.
+        let req1 = write_req(1, &format!("echo {secret}"));
+        bridge.poll(&rt, "sess-1", "turn-1");
+        let list = rt
+            .orch
+            .approval_list()
+            .unwrap_or_else(|e| panic!("list: {e}"));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].status, "pending");
+        assert!(!list[0].title.contains("ghp_"), "secret leaked in title");
+        let id1 = list[0].id.clone();
+        rt.orch
+            .approval_decide(&srx_proto::ApprovalDecideReq {
+                approval_id: id1,
+                allow: true,
+                actor: "tester".to_owned(),
+                note: None,
+                payload_blake3: list[0].payload_blake3,
+            })
+            .unwrap_or_else(|e| panic!("decide allow: {e}"));
+        bridge.poll(&rt, "sess-1", "turn-1");
+        let res1 = fs::read_to_string(bridge.dir().join("res-1.json"))
+            .unwrap_or_else(|e| panic!("read res-1: {e}"));
+        assert!(res1.contains("\"allow_once\""), "unexpected res-1: {res1}");
+        let _ = fs::remove_file(&req1);
+
+        // 2. Deny path writes res-2.json with {"decision":"deny"}.
+        let req2 = write_req(2, "rm -rf build");
+        bridge.poll(&rt, "sess-1", "turn-1");
+        let list = rt
+            .orch
+            .approval_list()
+            .unwrap_or_else(|e| panic!("list: {e}"));
+        let rec2 = list
+            .iter()
+            .find(|r| r.status == "pending")
+            .cloned()
+            .unwrap_or_else(|| panic!("missing pending rec2"));
+        rt.orch
+            .approval_decide(&srx_proto::ApprovalDecideReq {
+                approval_id: rec2.id.clone(),
+                allow: false,
+                actor: "tester".to_owned(),
+                note: None,
+                payload_blake3: rec2.payload_blake3,
+            })
+            .unwrap_or_else(|e| panic!("decide deny: {e}"));
+        bridge.poll(&rt, "sess-1", "turn-1");
+        let res2 = fs::read_to_string(bridge.dir().join("res-2.json"))
+            .unwrap_or_else(|e| panic!("read res-2: {e}"));
+        assert!(res2.contains("\"deny\""), "unexpected res-2: {res2}");
+        let _ = fs::remove_file(&req2);
+
+        // 3. cleanup_pending marks lingering request denied in orch and writes res-3.json.
+        let _req3 = write_req(3, "echo lingering");
+        bridge.poll(&rt, "sess-1", "turn-1");
+        let list = rt
+            .orch
+            .approval_list()
+            .unwrap_or_else(|e| panic!("list: {e}"));
+        let rec3 = list
+            .iter()
+            .find(|r| r.status == "pending")
+            .cloned()
+            .unwrap_or_else(|| panic!("missing pending rec3"));
+        bridge.cleanup_pending(&rt);
+        let after = rt
+            .orch
+            .approval_list()
+            .unwrap_or_else(|e| panic!("list: {e}"));
+        let rec3_after = after
+            .iter()
+            .find(|r| r.id == rec3.id)
+            .unwrap_or_else(|| panic!("missing rec3 after cleanup"));
+        assert_eq!(rec3_after.status, "denied");
+        let res3 = fs::read_to_string(bridge.dir().join("res-3.json"))
+            .unwrap_or_else(|e| panic!("read res-3: {e}"));
+        assert!(res3.contains("\"deny\""), "unexpected res-3: {res3}");
+
         let _ = fs::remove_dir_all(&base);
     }
 }
