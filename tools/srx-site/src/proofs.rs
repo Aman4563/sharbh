@@ -1357,6 +1357,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Hardens OAuth refresh locking and token zeroization (3e40abf68), retains policy bundle digests past audit eviction (7e2c637d1), guards MCP loopback HTTP auth and token file TOCTOU/hardlinks (14c763da9), and hardens srx-agent HTTPS route checks and seed scrubbing (3f7bc4e36).",
         local_cmd: "cargo test -p srx-sandbox --test oauth_refresh",
     },
+    Act1ProofAnchor {
+        title: "512 Verified Research Papers, Canonical Quota Window, & Zone-0 Showcase",
+        commit_ref: "377495fd4",
+        anchor_rel: "research/catalog.yaml",
+        boundary: "Admits 12 peer-reviewed T1 adopt DOIs reaching 512 verified research papers (300 peer-reviewed, 632 claims, strict floors >=39 papers and >=11 adopt per domain, 377495fd4, e0050a123), unifies select_active_quota_window across GPUI, TUI, Web, TV, Apple, and Android surfaces (ccdea42d6, 653ac680f, fb8fcf369), and adds zero-JS pure-canvas Zone-0 showcases on /contain/ and /guides/minimal/ (47d276115).",
+        local_cmd: "cargo xtask research check",
+    },
+    Act1ProofAnchor {
+        title: "Wave 5Z Editor Transforms, srx edit -w Pipe, CSV/TSV Preview, & srx-site Hardening",
+        commit_ref: "e69fcca60",
+        anchor_rel: "crates/srx-editor/src/buffer.rs",
+        boundary: "Adds Wave 5Z quote/join/split lines, blake3/slug/regex/base64url codecs, unique/trim selections, cycle brackets, and cut bookmarked lines across srx-editor, srx-kit, UI, TUI, and Web (e69fcca60, 7813aabca), wires srx edit -w OS wait pipe 0x00B0-0x00B2 closing gap #1557 (e557db730, da609b08c), adds CSV/TSV table preview (84583d049), and hardens srx-site CLI validation, asset hashing, and atomic O_NOFOLLOW writes (697707b57).",
+        local_cmd: "cargo test -p srx-editor --lib",
+    },
+    Act1ProofAnchor {
+        title: "RFC-B srx-vcs Contract Saga & 15-Commit srx-verify Hardening Wave",
+        commit_ref: "3828e4db3",
+        anchor_rel: "crates/srx-verify/src/contracts.rs",
+        boundary: "Adds RFC-B srx-vcs contract saga and srx-verify skew checks (3828e4db3) plus 15-commit srx-verify hardening across cache digests, anti-cheat, duplicate release artifacts, in-toto bindings, constant-time Ed25519 keys, SBOM/formal/Miri/advisory/suppression/SARIF/diff-scope/TrustRoot SoD/disposition lattice/tape digest/SHA256SUMS/cvc5 guards (41c08e368-ed839d9e2).",
+        local_cmd: "cargo test -p srx-verify --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 30 Cyber Raid, OpenCode Wave 26, Outliner Macros, Orca TUI, & Port 443 SNI",
+        commit_ref: "d8062ee77",
+        anchor_rel: "crates/srx-relay/tests/deploy.rs",
+        boundary: "Ships Wave 30 Cyber Raid and Kata 36 (d516ed127), OpenCode Wave 26 push/create and web session JSON APIs (ce30454b0), declarative outliner macros/video/renderer spans (a1998c79e), srx-kit M30 bounded UI text parity (f0227aa2c), Orca /wt-list and /run-{stop,resume,complete} (79c8ccd4f), persistent P-256 relay device pins (62b0ba0bb, 193e5b775), and unprivileged blind-TLS SNI fallback on port 443 (d8062ee77).",
+        local_cmd: "cargo test -p srx-relay --test deploy",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1403,7 +1431,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 192);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 196);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1656,6 +1684,10 @@ mod tests {
             "SpendReservationSink",
             "M3b Batch 12",
             "OAuth refresh locking",
+            "512 verified research papers",
+            "Wave 5Z",
+            "contract saga",
+            "Cyber Raid",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
