@@ -409,7 +409,7 @@ pub(crate) fn write_regular_atomic(
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW);
+        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
         if mode_0600 {
             opts.mode(0o600);
         }
@@ -419,6 +419,19 @@ pub(crate) fn write_regular_atomic(
     let mut file = opts
         .open(&tmp)
         .map_err(|e| format!("failed to create temp file {}: {e}", tmp.display()))?;
+    let tmp_meta = match file.metadata() {
+        Ok(meta) => meta,
+        Err(e) => {
+            drop(file);
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("failed to stat temp file {}: {e}", tmp.display()));
+        }
+    };
+    if !tmp_meta.file_type().is_file() {
+        drop(file);
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("refusing non-regular temp file {}", tmp.display()));
+    }
     if let Err(e) = file
         .write_all(content.as_bytes())
         .and_then(|()| file.sync_all())
@@ -428,6 +441,15 @@ pub(crate) fn write_regular_atomic(
         return Err(format!("failed to write temp file {}: {e}", tmp.display()));
     }
     drop(file);
+    if let Ok(m) = fs::symlink_metadata(path)
+        && (m.file_type().is_symlink() || !m.file_type().is_file())
+    {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
+            "refusing to overwrite symlink or non-regular file {}",
+            path.display()
+        ));
+    }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("failed to replace {}: {e}", path.display())
@@ -1113,5 +1135,53 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn write_regular_atomic_writes_0600_and_refuses_symlinks() {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("srx-dossier-atomic-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let target = dir.join("facts.json");
+        write_regular_atomic(&target, "{\"ok\":true}\n", true)
+            .unwrap_or_else(|e| panic!("write_regular_atomic: {e}"));
+        let got = fs::read_to_string(&target).unwrap_or_else(|e| panic!("read: {e}"));
+        assert_eq!(got, "{\"ok\":true}\n");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = fs::symlink_metadata(&target).unwrap_or_else(|e| panic!("stat: {e}"));
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+
+            let sym_dest = dir.join("sym-dest.json");
+            std::os::unix::fs::symlink(&target, &sym_dest)
+                .unwrap_or_else(|e| panic!("symlink dest: {e}"));
+            assert!(write_regular_atomic(&sym_dest, "overwrite", true).is_err());
+            assert_eq!(
+                fs::read_to_string(&target).unwrap_or_else(|e| panic!("read target: {e}")),
+                "{\"ok\":true}\n"
+            );
+
+            let real_parent = dir.join("real-parent");
+            fs::create_dir_all(&real_parent).unwrap_or_else(|e| panic!("mkdir real: {e}"));
+            let sym_parent = dir.join("sym-parent");
+            std::os::unix::fs::symlink(&real_parent, &sym_parent)
+                .unwrap_or_else(|e| panic!("symlink parent: {e}"));
+            assert!(write_regular_atomic(&sym_parent.join("out.json"), "x", true).is_err());
+
+            let leftovers: Vec<_> = fs::read_dir(&dir)
+                .unwrap_or_else(|e| panic!("read_dir: {e}"))
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+                .collect();
+            assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

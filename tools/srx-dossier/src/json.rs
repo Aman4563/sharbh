@@ -285,12 +285,18 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_hex4(&mut self) -> Result<u16, String> {
-        if self.pos + 4 > self.bytes.len() {
+        let Some(end) = self.pos.checked_add(4) else {
+            return Err("truncated \\u escape".to_owned());
+        };
+        if end > self.bytes.len() {
             return Err("truncated \\u escape".to_owned());
         }
-        let slice = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4])
-            .map_err(|_| "invalid hex escape".to_owned())?;
-        self.pos += 4;
+        let raw = &self.bytes[self.pos..end];
+        if !raw.iter().all(u8::is_ascii_hexdigit) {
+            return Err("invalid hex escape".to_owned());
+        }
+        let slice = std::str::from_utf8(raw).map_err(|_| "invalid hex escape".to_owned())?;
+        self.pos = end;
         u16::from_str_radix(slice, 16).map_err(|_| format!("invalid hex escape: {slice}"))
     }
 
@@ -299,15 +305,30 @@ impl<'a> Parser<'a> {
         if self.peek() == Some(b'-') {
             self.pos += 1;
         }
-        while let Some(b'0'..=b'9') = self.peek() {
-            self.pos += 1;
+        match self.peek() {
+            Some(b'0') => {
+                self.pos += 1;
+                if matches!(self.peek(), Some(b'0'..=b'9')) {
+                    return Err("leading zero in JSON number".to_owned());
+                }
+            }
+            Some(b'1'..=b'9') => {
+                while let Some(b'0'..=b'9') = self.peek() {
+                    self.pos += 1;
+                }
+            }
+            _ => return Err("invalid JSON number".to_owned()),
         }
         let mut is_float = false;
         if self.peek() == Some(b'.') {
             is_float = true;
             self.pos += 1;
+            let frac_start = self.pos;
             while let Some(b'0'..=b'9') = self.peek() {
                 self.pos += 1;
+            }
+            if self.pos == frac_start {
+                return Err("trailing decimal point in JSON number".to_owned());
             }
         }
         if matches!(self.peek(), Some(b'e' | b'E')) {
@@ -316,8 +337,12 @@ impl<'a> Parser<'a> {
             if matches!(self.peek(), Some(b'+' | b'-')) {
                 self.pos += 1;
             }
+            let exp_start = self.pos;
             while let Some(b'0'..=b'9') = self.peek() {
                 self.pos += 1;
+            }
+            if self.pos == exp_start {
+                return Err("missing exponent digits in JSON number".to_owned());
             }
         }
         let text = std::str::from_utf8(&self.bytes[start..self.pos])
@@ -478,4 +503,39 @@ fn write_escaped_string(s: &str, out: &mut String) {
         }
     }
     out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_accepts_valid_rfc8259_escapes_and_numbers() {
+        assert_eq!(
+            JsonValue::parse(r#""\u0041""#).ok(),
+            Some(JsonValue::String("A".to_owned()))
+        );
+        assert_eq!(JsonValue::parse("0").ok(), Some(JsonValue::Int(0)));
+        assert_eq!(JsonValue::parse("-0").ok(), Some(JsonValue::Int(0)));
+        assert_eq!(JsonValue::parse("42").ok(), Some(JsonValue::Int(42)));
+        assert!(matches!(JsonValue::parse("0.5"), Ok(JsonValue::Number(v)) if v == 0.5));
+        assert!(matches!(
+            JsonValue::parse("-12.34e+5"),
+            Ok(JsonValue::Number(v)) if (v - (-1_234_000.0)).abs() < 1e-6
+        ));
+    }
+
+    #[test]
+    fn parse_rejects_invalid_hex_escapes() {
+        for bad in [r#""\u+041""#, r#""\u-001""#, r#""\u12""#, r#""\u00GG""#] {
+            assert!(JsonValue::parse(bad).is_err(), "expected error for {bad}");
+        }
+    }
+
+    #[test]
+    fn parse_rejects_invalid_rfc8259_numbers() {
+        for bad in ["01", "-01", "00", "-", "1.", "1.e2", "1e", "1e+", "1e-"] {
+            assert!(JsonValue::parse(bad).is_err(), "expected error for {bad}");
+        }
+    }
 }
