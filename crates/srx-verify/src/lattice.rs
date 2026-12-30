@@ -1,6 +1,7 @@
 //! Epistemic subordination, bucket capping, transient classification, and disposition lattice.
 
 use crate::VerifyReport;
+use srx_policy::release;
 use srx_proto::{
     AssuranceRank, Bucket, Disposition, EvidenceTier, UnknownReason, Verdict, VerificationEnvelope,
     VerificationStatus,
@@ -59,7 +60,20 @@ pub const fn is_transient_unknown(status: &VerificationStatus) -> bool {
 /// - [`AssuranceRank::ExperimentalPrototype`] entries are quarantined and ignored.
 /// - Any `Bucket::Deterministic` failure, inert detector, tree mutation, or `Block` forces `Block`.
 /// - `Bucket::NonDeterministic` reports alone never exceed [`Disposition::Hold`].
+/// - The result never exceeds [`release::disposition_ceiling`] (no `Ship` before `0F`).
 pub fn compute_disposition(reports: &[VerifyReport]) -> Disposition {
+    release::cap_disposition(lattice_disposition(reports))
+}
+
+/// True only when the evidence alone justifies `Ship`, whatever the release tier permits.
+///
+/// Use this for a precondition that must not widen under the `0F` cap. It returns no
+/// [`Disposition`], so it cannot emit `Ship`.
+pub fn is_ship_grade(reports: &[VerifyReport]) -> bool {
+    lattice_disposition(reports) == Disposition::Ship
+}
+
+fn lattice_disposition(reports: &[VerifyReport]) -> Disposition {
     let mut saw_active = false;
     let mut saw_deterministic_pass = false;
     let mut acc = Disposition::Ship;

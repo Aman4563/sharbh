@@ -115,6 +115,12 @@ fn invariant_2_dark_factory_tier3_requires_override() {
         Err(e) => panic!("eval failed: {e}"),
     };
     assert!(matches!(denied.verdict, PolicyVerdict::Forbid { .. }));
+    let has_inv_2 = |d: &PolicyDecision| {
+        d.determining_policy_ids
+            .iter()
+            .any(|id| id == "inv-2-dark-factory-tier3")
+    };
+    assert!(has_inv_2(&denied));
 
     ctx.has_verified_tier3_override = true;
     let req2 = PolicyRequest {
@@ -125,7 +131,14 @@ fn invariant_2_dark_factory_tier3_requires_override() {
         Ok(d) => d,
         Err(e) => panic!("eval failed: {e}"),
     };
-    assert_eq!(allowed.verdict, PolicyVerdict::Permit);
+    // The override clears Invariant 2 only. The checkpoint `0F` release gate still refuses.
+    assert!(!has_inv_2(&allowed));
+    assert_eq!(
+        allowed.verdict,
+        PolicyVerdict::Forbid {
+            rule_id: release::AUTONOMY_GATE_RULE_ID.to_owned()
+        }
+    );
 }
 
 #[test]

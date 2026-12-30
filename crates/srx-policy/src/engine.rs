@@ -1,6 +1,7 @@
 //! `Cedar` policy evaluator, `@advice("require_approval")` middleware, and receipt verification.
 
 use crate::paths::{is_blob_pointer_path, is_protected_path};
+use crate::release;
 use cedar_policy::{
     Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid,
     PolicySet, Request, RestrictedExpression, Schema,
@@ -1751,6 +1752,23 @@ impl CedarPolicyEngine {
         determining_policy_ids.sort();
         forbid_rule_ids.sort();
         let forbid_rule_id = forbid_rule_ids.into_iter().next();
+
+        // Release gate: refuse before every permit, approval, or declassification path.
+        // Cedar ids stay in the decision so that audit output keeps both reasons.
+        if !release::permits_autonomy(request.context.autonomy_mode) {
+            determining_policy_ids.push(release::AUTONOMY_GATE_RULE_ID.to_owned());
+            determining_policy_ids.sort();
+            return Ok(PolicyDecision {
+                verdict: PolicyVerdict::Forbid {
+                    rule_id: release::AUTONOMY_GATE_RULE_ID.to_owned(),
+                },
+                cedar_allow: false,
+                cedar_forbid: true,
+                advice_tags,
+                determining_policy_ids,
+                deny_reason: Some(release::AUTONOMY_LOCKED_MESSAGE.to_owned()),
+            });
+        }
 
         if !diag_errors.is_empty() {
             return Ok(PolicyDecision {

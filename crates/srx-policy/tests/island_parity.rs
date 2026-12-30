@@ -379,7 +379,10 @@ fn studio_micro_evaluator_matches_cedar_policy_engine_exactly() {
         let cedar_forbids: BTreeSet<String> = cedar
             .determining_policy_ids
             .iter()
-            .filter(|id| id.starts_with("inv-") && *id != "inv-5-egress-require-approval")
+            .filter(|id| {
+                (id.starts_with("inv-") && *id != "inv-5-egress-require-approval")
+                    || *id == srx_policy::release::AUTONOMY_GATE_RULE_ID
+            })
             .cloned()
             .collect();
         assert_eq!(

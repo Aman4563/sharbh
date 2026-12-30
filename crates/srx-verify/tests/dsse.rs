@@ -564,3 +564,25 @@ fn v_inv_21_rejects_short_secret_prefix_sk_in_metadata() {
         Err(SupplyChainError::SignatureInvalid(_))
     ));
 }
+
+#[test]
+fn offline_proof_bundle_never_attests_ship_before_checkpoint_0f() -> Result<(), SupplyChainError> {
+    let mut report = make_report(BTreeMap::new());
+    report.disposition = Disposition::Ship;
+    let (sk, entry) = make_signer(7, "ci-key", "ci-bot");
+    let bundle = export_offline_proof_bundle(
+        &report,
+        "srx.tar",
+        [8u8; 32],
+        "nonce-0f",
+        make_trust_root(1, 1, vec![entry]),
+        &[("ci-key", &sk)],
+    )?;
+    let payload = decode_base64_strict(&bundle.envelope.payload)?;
+    let statement: serde_json::Value = serde_json::from_slice(&payload)
+        .map_err(|e| SupplyChainError::SignatureInvalid(e.to_string()))?;
+    let expected = serde_json::to_value(Disposition::ShipEligible)
+        .map_err(|e| SupplyChainError::SignatureInvalid(e.to_string()))?;
+    assert_eq!(statement["predicate"]["disposition"], expected);
+    Ok(())
+}

@@ -2409,6 +2409,12 @@ impl ConfigResolver for DefaultConfigResolver {
                 apply_layer(&mut axes, mdm_raw, LayerMode::OrgMdmTightenOnly)?;
             }
         }
+        // Checked on the resolved axes, so an `OrgMdm` clamp still applies first.
+        if !srx_policy::release::permits_autonomy(axes.autonomy) {
+            return Err(KernelError::ConfigWeakenDenied(
+                srx_policy::release::AUTONOMY_LOCKED_MESSAGE.to_owned(),
+            ));
+        }
         Ok(axes)
     }
 

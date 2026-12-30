@@ -804,3 +804,62 @@ fn hardening_worker_custody_binding_and_foreign_receipt_mirror() {
     let _ = store;
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Returns one passing report per `(bucket, disposition)` pair.
+struct MixedVerifier(Vec<(Bucket, Disposition)>);
+
+impl DeterministicVerifier for MixedVerifier {
+    fn verify(&mut self, proposal: &CandidateProposal) -> Result<Vec<VerifyReport>, DreamError> {
+        Ok(self
+            .0
+            .iter()
+            .map(|&(bucket, disposition)| {
+                let mut report =
+                    make_report(proposal.tree_sha384, bucket, VerificationStatus::Verified);
+                report.disposition = disposition;
+                report
+            })
+            .collect())
+    }
+}
+
+#[test]
+fn evidence_short_of_ship_never_reaches_the_oracle() {
+    // The checkpoint `0F` cap must not widen what the dream loop sends to the oracle.
+    let cases = [
+        (
+            "deterministic-ship-eligible",
+            vec![(Bucket::Deterministic, Disposition::ShipEligible)],
+        ),
+        (
+            "ship-beside-non-deterministic-pass",
+            vec![
+                (Bucket::Deterministic, Disposition::Ship),
+                (Bucket::NonDeterministic, Disposition::ShipEligible),
+            ],
+        ),
+    ];
+    for (label, reports) in cases {
+        let dir = temp_dir(label);
+        let (_ws, tree, store, barrier) = setup_oracle(&dir, 2, ProbeMode::Pass);
+        let mut worker = DreamWorker::new(
+            SeqProposer {
+                items: vec![base_proposal("c-1", tree, 900, 100, 10)],
+                idx: 0,
+            },
+            MixedVerifier(reports),
+            barrier,
+            None,
+        );
+        let summary = worker
+            .run(&base_config(DreamBudget::default()))
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert!(summary.admitted_candidate_id.is_none(), "{label}");
+        assert_eq!(summary.oracle_probes_used, 0, "{label}");
+        let (consumed, _max) = store
+            .budget_status("suite-a")
+            .unwrap_or_else(|e| panic!("{label}: budget status: {e}"));
+        assert_eq!(consumed, 0, "{label}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

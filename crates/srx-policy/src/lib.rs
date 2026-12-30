@@ -13,6 +13,7 @@ pub mod local_rules;
 mod paths;
 pub mod quorum;
 pub mod relay;
+pub mod release;
 pub mod report;
 pub mod roam;
 pub mod scrub;

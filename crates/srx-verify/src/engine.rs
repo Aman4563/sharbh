@@ -7,6 +7,7 @@ use crate::{
 };
 use sha2::{Digest, Sha384};
 use srx_lint::{DefaultSteLinter, ExternalDictPolicy, LintSeverity, SteGlossary, SteLinter};
+use srx_policy::release;
 use srx_proto::{
     AssuranceRank, Bucket, BufferRev, ByteOffset, ByteSpan, ContentDigest, Disposition,
     EvidenceTier, ProtoVersion, Sha384Digest, UnknownReason, Verdict, VerificationEnvelope,
@@ -113,7 +114,8 @@ impl VerifyCache {
     }
 
     /// Inserts a report only when deterministic, non-transient, read-only, and tree-intact.
-    pub fn insert(&mut self, report: VerifyReport) -> bool {
+    pub fn insert(&mut self, mut report: VerifyReport) -> bool {
+        report.disposition = release::cap_disposition(report.disposition);
         if report.envelope.bucket != Bucket::Deterministic
             || is_transient_unknown(&report.envelope.status)
             || !report.envelope.read_only_verified
@@ -372,6 +374,7 @@ impl VerifyScheduler {
         } else if !report.envelope.is_pass() && report.disposition > Disposition::Hold {
             report.disposition = Disposition::Hold;
         }
+        report.disposition = release::cap_disposition(report.disposition);
 
         let _ = self.cache.insert(report.clone());
         Ok(report)

@@ -136,6 +136,13 @@ fn eval_baseline_invariants(
             "Non-human principals cannot force-push.",
         ));
     }
+    // Mirrors `srx_policy::release`: no `DarkFactory` before checkpoint `0F`.
+    if is_dark_factory {
+        forbids.push((
+            "release-gate-0f-autonomy",
+            "DarkFactory autonomy is locked until checkpoint 0F.",
+        ));
+    }
     if is_dark_factory && tier == 2 {
         forbids.push((
             "inv-2-dark-factory-tier3",

@@ -490,7 +490,7 @@ pub fn export_offline_proof_bundle(
             change_id_hex: encode_hex_lower(&report.envelope.change_id.0),
             tree_oid_hex: encode_hex_lower(&report.envelope.tree_oid.bytes),
             lane: report.lane,
-            disposition: report.disposition,
+            disposition: srx_policy::release::cap_disposition(report.disposition),
             eval_utc: report.envelope.eval_utc.clone(),
             replay_nonce: replay_nonce.to_owned(),
             findings_count: report.findings.len(),

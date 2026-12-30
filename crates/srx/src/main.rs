@@ -1825,6 +1825,9 @@ fn theme_telemetry_json(ctx: &CliThemeContext) -> serde_json::Value {
 }
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
+    if let Some(raw) = cli.mode.as_deref() {
+        refuse_locked_mode(raw)?;
+    }
     let Some(command) = cli.command else {
         let interactive_tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
         let sd = cli.state_dir.clone().unwrap_or_else(default_state_dir);
@@ -6301,9 +6304,27 @@ fn parse_autonomy(raw: &str) -> Result<AutonomyMode, String> {
         "Manual" => Ok(AutonomyMode::Manual),
         "PairXp" => Ok(AutonomyMode::PairXp),
         "SupervisedWave" => Ok(AutonomyMode::SupervisedWave),
-        "DarkFactory" => Ok(AutonomyMode::DarkFactory),
+        "DarkFactory" => permit_autonomy(AutonomyMode::DarkFactory),
         other => Err(format!("unknown autonomy mode: {other}")),
     }
+}
+
+/// Applies the checkpoint `0F` release gate to a CLI autonomy selection.
+fn permit_autonomy(mode: AutonomyMode) -> Result<AutonomyMode, String> {
+    if srx_policy::release::permits_autonomy(mode) {
+        Ok(mode)
+    } else {
+        Err(srx_policy::release::AUTONOMY_LOCKED_MESSAGE.to_owned())
+    }
+}
+
+/// Refuses `--mode dark-factory` (any spelling) on every dispatch path, not only `-p`.
+fn refuse_locked_mode(raw: &str) -> Result<(), String> {
+    let folded = raw.trim().to_ascii_lowercase().replace(['-', '_'], "");
+    if folded == "darkfactory" {
+        permit_autonomy(AutonomyMode::DarkFactory)?;
+    }
+    Ok(())
 }
 
 fn parse_sandbox(raw: &str) -> Result<SandboxTier, String> {

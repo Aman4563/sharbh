@@ -81,7 +81,8 @@ pub use lanes::{
     scan_disallowed_method_allows, strip_comments_and_strings, validate_lean4_proof_source,
 };
 pub use lattice::{
-    compute_disposition, enforce_bucket_cap, is_transient_unknown, verify_override_allowed,
+    compute_disposition, enforce_bucket_cap, is_ship_grade, is_transient_unknown,
+    verify_override_allowed,
 };
 #[cfg(feature = "pqc-archive")]
 pub use pqc::{ArchiveMlDsa65Verifier, ArchiveSlhDsaShake192sVerifier};

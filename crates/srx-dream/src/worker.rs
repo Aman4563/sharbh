@@ -6,7 +6,7 @@ use crate::redact::{CandidateProposal, sanitize_proposal_for_admission};
 use srx_oracle::{AuthorView, EvalUtc, OracleBarrier, OracleError};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{Bucket, Disposition, Sha256Digest, TrustRank, Verdict};
-use srx_verify::{VerifyReport, compute_disposition};
+use srx_verify::{VerifyReport, compute_disposition, is_ship_grade};
 use std::collections::BTreeSet;
 
 const MAX_CONFIG_ID_BYTES: usize = 128;
@@ -289,7 +289,9 @@ where
                 });
             last_disposition = Some(disposition);
 
-            if disposition != Disposition::Ship || !has_det_pass {
+            // `disposition` is capped before checkpoint `0F`, so the oracle precondition
+            // reads the evidence grade. No `Ship` disposition is recorded.
+            if !is_ship_grade(&reports) || !has_det_pass {
                 let stop_opt = tracker.record_score(proposal.score_milli);
                 let rec = DreamJournalRecord {
                     round,

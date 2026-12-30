@@ -281,8 +281,10 @@ impl SqliteVerifyCache {
                 params![now_ns, digest.as_slice()],
             )
             .map_err(|e| VerifyError::Io(format!("update verify_cache last_hit_ns: {e}")))?;
-        let report: VerifyReport = serde_json::from_str(&json)
+        let mut report: VerifyReport = serde_json::from_str(&json)
             .map_err(|e| VerifyError::InvalidInput(format!("corrupt verify_cache entry: {e}")))?;
+        // A stored row from another build, or an edited row, cannot restore `Ship`.
+        report.disposition = srx_policy::release::cap_disposition(report.disposition);
         Ok(Some(report))
     }
 

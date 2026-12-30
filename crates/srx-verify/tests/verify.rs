@@ -931,3 +931,27 @@ fn cache_hit_binds_the_report_to_the_current_request() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn scheduler_never_returns_ship_before_checkpoint_0f() {
+    let dir = std::env::temp_dir().join(format!("srx-verify-0f-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    std::fs::write(dir.join("a.md"), "Run tests.\n").unwrap_or_else(|e| panic!("write: {e}"));
+    let backend = MockBackend {
+        id: "ship-mock",
+        bucket: Bucket::Deterministic,
+        clean_ok: true,
+        planted_ok: true,
+        status: VerificationStatus::Verified,
+        disposition: Disposition::Ship,
+        mutate_file: None,
+        calls: AtomicU32::new(0),
+    };
+    let mut sched = VerifyScheduler::new();
+    let req = sample_request(&dir.display().to_string(), vec!["a.md".to_owned()]);
+    let report = sched
+        .run_backend(&backend, &req, [1u8; 32], [2u8; 32], 10)
+        .unwrap_or_else(|e| panic!("run: {e}"));
+    assert_eq!(report.disposition, Disposition::ShipEligible);
+    let _ = std::fs::remove_dir_all(&dir);
+}
