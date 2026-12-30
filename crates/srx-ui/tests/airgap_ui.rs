@@ -588,3 +588,49 @@ fn desktop_shell_sanitizes_proximity_badges_and_fails_closed_on_invalid_posture(
     assert!(shell.proximity_disclosures().is_empty());
     assert_eq!(shell.dtn_spool_summary(), None);
 }
+
+#[test]
+fn desktop_shell_normalizes_inactive_proximity_and_single_line_sanitizes_disclosures() {
+    let mut shell = DesktopShell::new(
+        Box::new(HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+
+    let mut spoofed = ProximitySurfaceView::disabled();
+    spoofed.posture = srx_proto::ProximityPosture::PairedTeamDtn;
+    spoofed.ttl_remaining_secs = 600;
+    spoofed.badge_label = "BLE:SPOOF".to_owned();
+    spoofed.pairing_sheet = Some(srx_kit::ProximityPairingSheetView {
+        peer_short_fingerprint: "ABCD-1234".to_owned(),
+        session_ttl_secs: 600,
+        foreground_manual_only: true,
+    });
+    shell.set_proximity_view(spoofed);
+    assert_eq!(shell.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut multiline = ProximitySurfaceView::active(600, None);
+    multiline.badge_label = "\x1b[31mBLE:\nACTIVE\r\t\u{202E}".to_owned();
+    multiline.hostname_exposure_warning = "0x2A00\nwarn\r\t\u{202E}".to_owned();
+    multiline.controller_power_disclosure = "ctrl\npower\r\t".to_owned();
+    multiline.oversize_fallback_hint = "srx\nbundle\r\t".to_owned();
+    shell.set_proximity_view(multiline);
+    assert_eq!(shell.proximity_view.badge_label, "BLE:ACTIVE");
+    assert_eq!(shell.proximity_view.hostname_exposure_warning, "0x2A00warn");
+    assert_eq!(
+        shell.proximity_view.controller_power_disclosure,
+        "ctrlpower"
+    );
+    assert_eq!(shell.proximity_view.oversize_fallback_hint, "srxbundle");
+
+    let mut emptied_badge = ProximitySurfaceView::active(600, None);
+    emptied_badge.badge_label = "\x1b[31m\n\r\t\u{202E}".to_owned();
+    shell.set_proximity_view(emptied_badge);
+    assert_eq!(shell.proximity_view, ProximitySurfaceView::disabled());
+
+    let mut emptied_disclosure = ProximitySurfaceView::active(600, None);
+    emptied_disclosure.hostname_exposure_warning = "\x1b[31m\n\r\t".to_owned();
+    shell.set_proximity_view(emptied_disclosure);
+    assert_eq!(shell.proximity_view, ProximitySurfaceView::disabled());
+}
