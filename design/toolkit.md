@@ -386,6 +386,7 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `f3d7e93aa` | Added and wired M3b Batch 12 `RadialGaugeStrip`, `BentoGrid`, `ComparisonMatrix`, `IslandCtaCard`, and `PipelineFlowDiagram` presenters in `srx-tui`. |
 | `Tantrh/sharbh` | `1c3a1ce10` | Added and wired zero-JS M3b Batch 12 HTML presenters with safe links and closed evidence hiding in `srx-web`. |
 | `Tantrh/sharbh` | `1c72b1b50` | Added and wired M3b Batch 12 companion snapshots in `srx-mobile`, completing 78/78 full four-surface parity. |
+| `Tantrh/sharbh` | `f0227aa2c` | Bounded `srx-kit` UI text scans, blocked control-split secret leaks, and added M30 hostile-input tests (`b047ba1e`/`b1476aaa`). |
 
 ---
 
