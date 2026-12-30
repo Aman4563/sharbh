@@ -6468,6 +6468,73 @@ pub fn render_antigravity_workbench_html(
         ),
         3,
     );
+    let ade_policy_collapsible_html = crate::widgets::render_collapsible_section_html(
+        "ade-policy-collapsible",
+        &srx_kit::CollapsibleSectionModel::new(
+            1,
+            "Policy Posture",
+            vec![
+                format!("files: {files_mode}"),
+                format!("net: {net_mode}"),
+                format!("work_mode: {work_mode}"),
+            ],
+            true,
+        ),
+        4,
+    );
+    let ade_subagent_meter_html = crate::widgets::render_meter_gauge_html(
+        "ade-subagent-meter",
+        &srx_kit::MeterGaugeModel::new(
+            1,
+            "Subagent Load",
+            0,
+            16,
+            i64::try_from(daemon.subagent_count).unwrap_or(16),
+        )
+        .with_unit(" agents")
+        .with_thresholds(8, 12, 0),
+    );
+    let browser_tag_items: Vec<String> = browser_allow_csv
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let ade_browser_tags_html = crate::widgets::render_tag_input_html(
+        "ade-browser-tags",
+        &srx_kit::TagInputModel::new(1, "Browser Allowlist", browser_tag_items)
+            .with_disabled(!is_operator),
+    );
+    let ade_timeline_events: Vec<srx_kit::TimelineEvent> = if daemon.subagents.is_empty() {
+        vec![srx_kit::TimelineEvent::new(
+            1,
+            srx_kit::ToastSeverity::Pass,
+            "now",
+            "daemon",
+            format!("{} schedules active", daemon.schedule_count),
+        )]
+    } else {
+        daemon
+            .subagents
+            .iter()
+            .take(4)
+            .enumerate()
+            .map(|(idx, sa)| {
+                srx_kit::TimelineEvent::new(
+                    (idx + 1) as u64,
+                    srx_kit::ToastSeverity::Info,
+                    &sa.state,
+                    &sa.type_name,
+                    &sa.role,
+                )
+            })
+            .collect()
+    };
+    let ade_timeline_html = crate::widgets::render_timeline_feed_html(
+        "ade-activity-timeline",
+        &srx_kit::TimelineFeedModel::new(1, "Activity Timeline", ade_timeline_events),
+        4,
+    );
     let ade_drawer_html = crate::widgets::render_drawer_sheet_html(
         "ade-aux-drawer",
         &srx_kit::DrawerSheetModel::new(
@@ -6525,6 +6592,10 @@ pub fn render_antigravity_workbench_html(
 {ade_skeleton_html}\
 {ade_drop_zone_html}\
 {ade_markdown_html}\
+{ade_policy_collapsible_html}\
+{ade_subagent_meter_html}\
+{ade_browser_tags_html}\
+{ade_timeline_html}\
 {ade_kanban_html}\
 {ade_drawer_html}\
 {ade_quick_menu}\
@@ -7088,6 +7159,7 @@ pub fn render_opencode_hub_live(
 {oc_quick_actions}\
 {oc_shortcut_sheet}\
 {oc_palette_hotkey}\
+{oc_command_bar}\
 {oc_terminal_pane}\
 <table class=\"code-table\"><tbody>{slash_rows}</tbody></table>\
 </details>\
@@ -7187,6 +7259,19 @@ pub fn render_opencode_hub_live(
                 1,
                 "Command Palette",
                 Some(srx_kit::KeyBinding::new(true, false, true, false, "P")),
+            ),
+        ),
+        oc_command_bar = crate::widgets::render_command_bar_html(
+            "opencode-command-bar",
+            &srx_kit::CommandBarModel::new(
+                1,
+                "Hub Commands",
+                vec![
+                    srx_kit::CommandBarItem::button(1, "Palette").with_shortcut("Ctrl+Shift+P"),
+                    srx_kit::CommandBarItem::separator(2),
+                    srx_kit::CommandBarItem::toggle(3, "Operator", is_operator)
+                        .with_shortcut("Alt+K"),
+                ],
             ),
         ),
         oc_env_segmented = crate::widgets::render_segmented_control_html(
@@ -11159,5 +11244,25 @@ mod issue_1291_ui_tests {
         assert!(ade.contains("data-widget-id=\"ade-workbench-markdown\""));
         assert!(!ade.contains("<script"));
         assert!(!ade.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch10_presenters_zero_js() {
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-policy-collapsible\""));
+        assert!(ade.contains("data-widget-id=\"ade-subagent-meter\""));
+        assert!(ade.contains("data-widget-id=\"ade-browser-tags\""));
+        assert!(ade.contains("data-widget-id=\"ade-activity-timeline\""));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
+
+        let hub = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
+        assert!(hub.contains("data-widget-id=\"opencode-command-bar\""));
+        assert!(!hub.to_ascii_lowercase().contains("ctrl+p"));
+        assert!(!hub.contains("<script"));
+        assert!(!hub.contains("style="));
     }
 }
