@@ -8,6 +8,8 @@
 * **Owned Crates:** `srxd`, `srx-kernel`, `srx-store`, `srx-sys`
 * **Frozen ADRs:** [ADR-0002](../adr/0002-crdt.md), [ADR-0003](../adr/0003-search.md), [ADR-0006](../adr/0006-transport.md), [ADR-0007](../adr/0007-sandbox.md), [ADR-0008](../adr/0008-microvm.md)
 * **Cross-References:** [Workspace Rules](../AGENTS.md) | [Sharbh Brief](../design/sharbh.md) | [ADE Landscape Matrix](../design/landscape.md) | [ADR Index](../adr/README.md) | [Orchestration Spec](../features/orchestration.md) | [Plan Spec](../features/plan.md) | [Defaults Spec](../features/defaults.md) | [Security Spec](../features/security.md) | [VCS Spec](../features/vcs.md) | [Verification Spec](../features/verification.md) | [Compute Spec](../features/compute.md) | [Frontier Spec](../features/frontier.md) | [Workloads Spec](../features/workloads.md) | [Orchestration Research](../research/orchestration.md) | [Verification Research](../research/verification.md) | [Memory Research](../research/memory.md) | [Security Research](../research/security.md)
+* **Planned, not in `Cargo.lock`:** `async-nats`, `cedar-policy-symcc`, `k8s-openapi`, `kube`, `mistral.rs`, `ort`.
+* **Excluded, not in `Cargo.lock`:** `opencode-ai`.
 
 This specification defines the normative contracts for `srxd`, `srx-kernel`, and `srx-store`. It locks types, traits, SQL schemas, state machines, invariants, and fault-injection gates.
 
@@ -113,7 +115,7 @@ flowchart TD
 | `Principal` | Authenticates socket callers and inbox senders | OS peer creds plus FD token | `SPIFFE` SVID |
 | `LocalIpcTransport` | Orders frames and passes FDs across sockets | Unix domain sockets plus `SCM_RIGHTS` | Not exported |
 | `WorkflowRunner` | Submits and tracks Task DAG IR nodes | SQLite WAL `srx-kernel.db` | `Argo` or `Tekton` |
-| `PolicyEngine` | Evaluates inbox and mutation policy gates | In-process `cedar-policy` | `srx-verify` `cedar-policy-symcc` + `cvc5` proofs |
+| `PolicyEngine` | Evaluates inbox and mutation policy gates | In-process `cedar-policy` | `srx-verify` `cedar_smt` + `cvc5` proofs (`cedar-policy-symcc` planned) |
 | `ArtifactSigner` | Signs attestations and checkpoint receipts | Offline Ed25519 / `sigstore` | Keyless Fulcio/Rekor/TUF |
 | `DbBranchProvider` | Creates and removes database branch snapshots | Local SQLite snapshot | `Dolt`, `DoltgreSQL`, or `Neon` |
 | `TelemetrySink` | Emits typed `AdeSpanEvent` spans | Rotated local JSONL | Opt-in `OTLP` |

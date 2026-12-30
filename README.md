@@ -307,7 +307,7 @@ A host **Resource Lease Broker** tracks CPU RSS, GPU VRAM, codec slots, and prio
 | `srx-ui` | `<= 180 MiB` PSS | `v0.2.0` | `gpui` desktop (`<= 250 MiB` `VmRSS`). |
 | `srx-verify` | `<40 MB` | `v0.1.0` | `VerifyLane 0/1/2` + `cvc5`. |
 | `srx-oracle`, `srx-index` | `<30 MB` / `<30 MB` | `v0.2.0` | Hidden holdouts; LRU LSP pool. |
-| `srx-collab`, `srx-dream` | `<40 MB` / Lazy | `v0.2.0` | `loro`, `iroh`; dream consolidation. |
+| `srx-collab`, `srx-dream` | `<40 MB` / Lazy | `v0.2.0` | `LocalCrdtStore`, `iroh`; dream consolidation. |
 | `srx-relay`, `srx-mobile` | `<25 MB` (`0 MB` idle) / `<80–140 MB` | `v0.3.0` | Lazy `srx-relay bridge` + push; iOS/Android `libsrx_mobile.{a,so}`. |
 | `srx-web` | `<= 2.0 MiB` gzip | `v0.3.0` | Loopback SSR and public relay. |
 | `srx-webview`, `srx-bots`, `srx-design` | Lazy (`0 MB`) / `<30 MB` / Lazy | `v0.4.0` | Out-of-process browser/PDF; self-hosted webhooks. |
@@ -317,6 +317,9 @@ A host **Resource Lease Broker** tracks CPU RSS, GPU VRAM, codec slots, and prio
 Full budget details live in [design/architecture.md](./design/architecture.md).
 
 </details>
+
+* **Planned, not in `Cargo.lock`:** `agent-client-protocol-schema`, `lsp-types`.
+* **Excluded, not in `Cargo.lock`:** `librqbit`, `rmcp`. Decision records name them as excluded or retired.
 
 <!-- srx:sync:start:readme_adr_drawer -->
 <details>

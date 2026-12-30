@@ -1,6 +1,6 @@
 use srx_xtask::{
-    airgap, arcade, arch, backlog, bench, capture_cargo_stdout, dispatch, enterprise, flagship,
-    gui, hook, island, journeys, learn, morph, package, pqc, release, site, sn, tdd,
+    airgap, arcade, arch, backlog, bench, capture_cargo_stdout, claims, dispatch, enterprise,
+    flagship, gui, hook, island, journeys, learn, morph, package, pqc, release, site, sn, tdd,
     tree_contains_crate, validate,
 };
 use std::env;
@@ -199,7 +199,12 @@ fn run() -> Result<ExitCode, String> {
             if rest.first().map(String::as_str) == Some("install-hooks") {
                 hook::install_hooks(&repo_root)
             } else {
-                dispatch::run_tool(&repo_root, "srx-docgen", "tools/srx-docgen", rest)
+                dispatch::run_tool(&repo_root, "srx-docgen", "tools/srx-docgen", rest).and_then(
+                    |()| match rest.first().map(String::as_str) {
+                        Some("check") => claims::check(&repo_root),
+                        _ => Ok(()),
+                    },
+                )
             }
         }
         "track" => dispatch::run_tool(&repo_root, "srx-track", "tools/srx-track", rest),

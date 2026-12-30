@@ -8,6 +8,8 @@
 * **Owned Crates:** `srx-proto`, `srx-proto-sys`, `srx-wit`
 * **Frozen ADRs:** [ADR-0004: Text Buffer Line](../adr/0004-buffer.md) | [ADR-0006: Agent Runtime and Transport](../adr/0006-transport.md) | [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0011: Local-First Hybrid LLM Inference](../adr/0011-inference.md) | [ADR-0029: Pure-Rust PTC (Code Mode)](../adr/0029-ptc.md) | [ADR-0035: Live Multi-Protocol Runtime](../adr/0035-protocols.md)
 * **Cross-References:** [ADR Index](../adr/README.md) | [Sharbh Concept Brief](../design/sharbh.md) | [Compute Spec](../features/compute.md) | [Defaults Spec](../features/defaults.md) | [Security Spec](../features/security.md) | [Terminal Spec](../features/terminal.md) | [VCS Spec](../features/vcs.md) | [Verification Spec](../features/verification.md) | [WASM/WASI Dossier](../dossiers/wasm-wasi/README.md)
+* **Planned, not in `Cargo.lock`:** `ast-grep-core`, `async-nats`, `harper-core`, `k8s-openapi`, `kube`, `sqlite-vec`.
+* **Excluded, not in `Cargo.lock`:** `opencode-ai`.
 
 This document defines the wire protocol, typed contracts, peer authentication, and `WASI 0.3` WIT interfaces for `srx-proto` and `srx-wit`.
 

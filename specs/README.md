@@ -6,6 +6,8 @@
 * **Status:** Normative (Pre-Code Freeze)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [README](../README.md) | [Core Principles](../principles/README.md) | [Master Design](../design/architecture.md) | [Five-Layer Rings](../design/rings.md) | [ADR-0034](../adr/0034-rings.md) | [Feature Specs](../features/README.md) | [ADR Index](../adr/README.md) | [Design Index](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
+* **Planned, not in `Cargo.lock`:** `async-nats`, `harper-core`, `k8s-openapi`, `kube`, `loqui-g2p`, `ort`, `russh`.
+* **Excluded, not in `Cargo.lock`:** `loro`.
 
 <!-- srx:sync:start:specs_index_summary -->
 * **Version:** `0.0.1` | **Normative Specs:** 10 | **Planned Crates:** `44` (`21 + 8 + 5 + 10 = 44`) | **Workspace Members:** 44
@@ -23,11 +25,11 @@ This folder holds ten normative specifications (nine Track A pure-Rust crate spe
 | [kernel.md](./kernel.md) | `srxd`, `srx-kernel`, `srx-store`, `srx-sys` | `ADR-0002`, `ADR-0003`, `ADR-0006`, `ADR-0007`, `ADR-0034` | `<50 MiB` kernel, Task DAG IR, `srx-kernel.db` + `srx-audit.db` DDL, `ConfigLayer`, leases, `HolisticCheckpoint`, 5 breakers, broker, inbox. |
 | [sandbox.md](./sandbox.md) | `srx-sandbox`, `srx-sandbox-sys`, `srx-policy`, `srx-wasm` (`v0.4.0`) | `ADR-0007`, `ADR-0034` | Three control axes, `Cedar` (4 presets, 8 invariants), `srx-jail`, OS confinement, `ScopedReverseProxy`, flat `PreviewProxy`, deferred `WASI 0.3`. |
 | [pty.md](./pty.md) | `srx-pty`, `srx-pty-sys`, `srx-oracle` | `ADR-0005`, `ADR-0007`, `ADR-0034` | Persistent mux, clean-room `srx-pty-sys`, `VtBackendFactory`, hardened `OSC`, two-stage `srx-oracle`. |
-| [compute.md](./compute.md) | `srx-remote`, `srx-cluster`, `srx-telemetry`, `srx-mcp` | `ADR-0006`, `ADR-0007`, `ADR-0035` | `russh` SSH pools, TTL VMs, slim `K8sJobTarget`, pure-Rust Two-Class telemetry, pure-Rust `srx-mcp` (`MCP 2025-11-25`). |
-| [agent.md](./agent.md) | `srx-agent`, `srx-llm`, `srx-index`, `srx-index-sys`, `srx-onnx`, `srx-dream`, `srx-debug`, `srx-bots` (`v0.2.0`) | `ADR-0003`, `ADR-0006`, `ADR-0007`, `ADR-0034`, `ADR-0035` | Agent loop, 3-tier BYO CLI interop, `FencedSessionPivot`, two-tier `srx-proxy`, pure CQRS `srx-index.db`, `srx-onnx` (`ort = "=2.0.0-rc.15"`), staged `/taste`, opt-in `/debug`, pure-Rust `srx-bots`. |
-| [collab.md](./collab.md) | `srx-vcs`, `srx-collab` (`v0.2.0`), `srx-voice` (`v0.4.0`), `srx-relay` (`v0.3.0`) | `ADR-0001`, `ADR-0002`, `ADR-0003`, `ADR-0016` | Git 3.0 (`gix 0.90/0.91` `default-features = false`), Windows ReFS CoW, lazy `srx-relay bridge` + push, `loro 1.20` (`MIT`), per-peer COBs, `iroh 1.7` + `iroh-blobs 0.105` + opt-in `blob-bt` (`BEP 52`), `srx-vad`/`srx-speech`, `loqui-g2p`. |
+| [compute.md](./compute.md) | `srx-remote`, `srx-cluster`, `srx-telemetry`, `srx-mcp` | `ADR-0006`, `ADR-0007`, `ADR-0035` | SSH pools (planned `russh`), TTL VMs, slim `K8sJobTarget`, pure-Rust Two-Class telemetry, pure-Rust `srx-mcp` (`MCP 2025-11-25`). |
+| [agent.md](./agent.md) | `srx-agent`, `srx-llm`, `srx-index`, `srx-index-sys`, `srx-onnx`, `srx-dream`, `srx-debug`, `srx-bots` (`v0.2.0`) | `ADR-0003`, `ADR-0006`, `ADR-0007`, `ADR-0034`, `ADR-0035` | Agent loop, 3-tier BYO CLI interop, `FencedSessionPivot`, two-tier `srx-proxy`, pure CQRS `srx-index.db`, `srx-onnx` (planned `ort = "=2.0.0-rc.15"`), staged `/taste`, opt-in `/debug`, pure-Rust `srx-bots`. |
+| [collab.md](./collab.md) | `srx-vcs`, `srx-collab` (`v0.2.0`), `srx-voice` (`v0.4.0`), `srx-relay` (`v0.3.0`) | `ADR-0001`, `ADR-0002`, `ADR-0003`, `ADR-0016` | Git 3.0 (`gix 0.90/0.91` `default-features = false`), Windows ReFS CoW, lazy `srx-relay bridge` + push, clean-room `LocalCrdtStore` ([ADR-0040](../adr/0040-convergence.md)), per-peer COBs, `iroh 1.7` + `iroh-blobs 0.105` + opt-in `blob-bt` (`BEP 52`), `srx-vad`/`srx-speech`, planned `loqui-g2p`. |
 | [surfaces.md](./surfaces.md) | `srx`, `srx-tui`, `srx-ui` (`v0.2.0`), `srx-kit`, `srx-drive` (`v0.4.0`), `srx-editor`, `srx-mobile` (`v0.3.0`), `srx-webview` (`v0.4.0`), `srx-design` (`v0.4.0`), `srx-web` (`v0.3.0`), `srx-computer` (`v0.4.0`), `srx-icons` | `ADR-0001`, `ADR-0002`, `ADR-0004`, `ADR-0005`, `ADR-0007`, `ADR-0034` | Six surfaces via unified `srx-mobile` + `srx-kit::{breakpoints,tv}`, `v0.1.0` CLI/TUI, `v0.2.0` desktop, `v0.3.0` mobile/web/TV, lazy `srx-webview`, `srx-computer` AX/UIAutomation/AT-SPI, DOM+Canvas2D `srx-web`, `gpui`, `Ratatui`, `Apache-2.0` vector IR (`srx-icons`). |
-| [verify.md](./verify.md) | `srx-verify`, `srx-lint`, CI gates | `ADR-0003`, `ADR-0004`, `ADR-0007`, `ADR-0034` | `VerifyLane 0/1/2`, `Bucket D`/`N`, `AssuranceRank`, `harper-core` STE-100 lint, `DEFERRED.md`, SBOM, `sigstore`. |
+| [verify.md](./verify.md) | `srx-verify`, `srx-lint`, CI gates | `ADR-0003`, `ADR-0004`, `ADR-0007`, `ADR-0034` | `VerifyLane 0/1/2`, `Bucket D`/`N`, `AssuranceRank`, STE-100 lint (planned `harper-core`), `DEFERRED.md`, SBOM, `sigstore`. |
 | [sn.md](./sn.md) | `srx-sn` (excluded Track B) | `ADR-0009` | Wave 0 `.sn` grammar subset, typed SSA IR, strict ISO C11 lowering, `ModuleSeam`, harness-side `edit-CAS` YAML/JSONL, CLI contract, and `OQ-1`–`OQ-4` resolutions. |
 
 ---
@@ -45,15 +47,15 @@ flowchart TD
     Wasm["srx-wasm (v0.4.0 WASI 0.3 AOT)"]
     Pty["srx-pty, srx-pty-sys, srx-oracle (OS Peers)"]
     Vcs["srx-vcs (gix 0.90/0.91 default-features=false + Git 3.0)"]
-    Collab["srx-collab (iroh 1.7, iroh-blobs 0.105, loro 1.20 MIT, opt-in blob-bt)"]
-    Relay["srx-relay (iroh-relay 1.4.2, v0.4.0 blind mailboxes)"]
+    Collab["srx-collab (iroh 1.7, iroh-blobs 0.105, LocalCrdtStore, opt-in blob-bt)"]
+    Relay["srx-relay (blind-TLS relay, iroh mesh planned, v0.4.0 blind mailboxes)"]
     Voice["srx-voice (v0.4.0 srx-vad + disposable srx-speech)"]
     Mcp["srx-mcp (pure-Rust MCP 2025-11-25)"]
-    Onnx["srx-onnx (single ort =2.0.0-rc.15 pin)"]
+    Onnx["srx-onnx (planned single ort =2.0.0-rc.15 pin)"]
     Agent["srx-agent, srx-dream, srx-debug, srx-bots (v0.2.0)"]
     IndexLlm["srx-index, srx-index-sys, srx-llm"]
     Compute["srx-remote, srx-cluster (K8s Wall), srx-telemetry"]
-    Lint["srx-lint (pure leaf, harper-core)"]
+    Lint["srx-lint (pure leaf, harper-core planned)"]
     Verify["srx-verify (Lane 0, 1, 2 + cvc5)"]
     Webview["srx-webview (v0.2.0 out-of-process browser wall)"]
     Computer["srx-computer (v0.4.0 3-OS AX/UIAutomation/AT-SPI)"]

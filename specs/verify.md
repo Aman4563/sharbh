@@ -9,6 +9,8 @@
 * **Owned Crates:** `srx-verify`, `srx-lint`, and supply-chain CI gates
 * **Frozen ADRs:** [ADR Index](../adr/README.md) | [ADR-0003: Search](../adr/0003-search.md) | [ADR-0004: Buffer](../adr/0004-buffer.md) | [ADR-0007: Sandbox](../adr/0007-sandbox.md)
 * **Cross-References:** [Protocol Spec](./proto.md) | [Kernel Spec](./kernel.md) | [Workspace Rules](../AGENTS.md) | [Concept Brief](../design/sharbh.md) | [Landscape Matrix](../design/landscape.md) | [Verification Feature](../features/verification.md) | [Security Feature](../features/security.md) | [Defaults Feature](../features/defaults.md) | [Harper Core](../dossiers/harper-core/README.md) | [ASD-STE100 Linters](../dossiers/asd-ste100-linters/README.md) | [ast-grep-core](../dossiers/ast-grep-core/README.md) | [bolero/turmoil](../dossiers/bolero-turmoil/README.md) | [Tear](../dossiers/tear/README.md) | [Miri](../dossiers/miri/README.md) | [Z3](../dossiers/z3-smt-solver/README.md) | [Kani](../dossiers/kani/README.md) | [Verus](../dossiers/verus/README.md) | [Lean 4](../dossiers/lean-4/README.md) | [Visa VVAH](../dossiers/visa-vvah/README.md) | [Strix](../dossiers/strix/README.md) | [sigstore](../dossiers/sigstore/README.md) | [ADEMark](../dossiers/ademark/README.md) | [ADE-bench](../dossiers/ade-bench/README.md) | [adebench](../dossiers/adebench-memory/README.md) | [Verification Research](../research/verification.md) | [Fuzzing Research](../research/fuzzing.md)
+* **Planned, not in `Cargo.lock`:** `ast-grep-core`, `async-nats`, `cedar-policy-symcc`, `harper-core`, `k8s-openapi`, `kube`, `loqui-g2p`, `ort`, `sqlite-vec`.
+* **Excluded, not in `Cargo.lock`:** `sherpa-onnx`.
 
 This document specifies `srx-verify`, `srx-lint`, and supply-chain CI gates for Sharbh. All core code stays clean-room `Apache-2.0` under [AGENTS.md](../AGENTS.md). Sharbh copies zero source code, prompts, templates, or schemas from incompatible, source-available, copyleft, or proprietary repositories (including omo).
 
@@ -20,7 +22,7 @@ This document specifies `srx-verify`, `srx-lint`, and supply-chain CI gates for 
 
 `srx-verify` runs as a lazy, disposable worker process supervised by `srxd`. It stays under `40 MB` idle RSS and exits when idle leases expire. `srx-verify` never links into `srxd`, so `srxd` stays under `50 MB` idle RSS.
 
-`srx-lint` compiles as a pure-Rust library crate and CLI subcommand. Both `srx-verify` (`VerifyLane::Lane0` checks) and `srx-editor` (inline diagnostics) link `srx-lint` directly. `srx-lint` uses `harper-core` (`Apache-2.0`) behind an internal trait.
+`srx-lint` compiles as a pure-Rust library crate and CLI subcommand. Both `srx-verify` (`VerifyLane::Lane0` checks) and `srx-editor` (inline diagnostics) link `srx-lint` directly. `srx-lint` runs first-party rules. `harper-core` (`Apache-2.0`) behind an internal trait is planned.
 
 Supply-chain CI gates run as automated workspace checks outside `srxd`. They enforce Cargo allowlists, non-Cargo SBOM records, external binary manifests, and attestation verification.
 
@@ -46,8 +48,8 @@ flowchart LR
 
 | `VerifyLane` | Budget | Mode | Tools and Linkage | Verdict Class |
 | :--- | :--- | :--- | :--- | :--- |
-| `Lane0` | `<200 ms` | Sync per edit | `cargo check --message-format=json`, `ast-grep-core` (`0.51.x`, `MIT`), `srx-lint` (`harper-core`, `Apache-2.0`), targeted `cargo-nextest` (`Interop`), applicable `Rattle` (`Interop`) | `Foundation` / `Supersede` / `Interop` |
-| `Lane1` | Seconds | Sync pre-Refinery | `proptest` (`1.12.0`), `bolero` (`0.13.x`), `turmoil`, `tear` (`tear-pbt`), `Miri` (`Interop` CLI), `cedar-policy-symcc` (`0.8.0+`, `Apache-2.0`) + external `cvc5` (`BSD-3-Clause`, `Interop` CLI), `Kani` (optional user `Interop` CLI) | `Foundation` / `Interop` |
+| `Lane0` | `<200 ms` | Sync per edit | `cargo check --message-format=json`, `ast-grep-core` (`0.51.x`, `MIT`), `srx-lint` (planned `harper-core`, `Apache-2.0`), targeted `cargo-nextest` (`Interop`), applicable `Rattle` (`Interop`) | `Foundation` / `Supersede` / `Interop` |
+| `Lane1` | Seconds | Sync pre-Refinery | `proptest` (`1.12.0`), `bolero` (`0.13.x`), `turmoil`, `tear` (`tear-pbt`), `Miri` (`Interop` CLI), `srx-verify` SMT-LIB2 emission (planned `cedar-policy-symcc` `0.8.0+`) + external `cvc5` (`BSD-3-Clause`, `Interop` CLI), `Kani` (optional user `Interop` CLI) | `Foundation` / `Interop` |
 | `Lane2` | Minutes+ | Async merge or `srx-cluster` burst | `Verus` (`Interop` CLI), `Lean 4` / `Pantograph` (`Interop` LSP/REPL), `VVAH` (`Interop` CLI), `Strix` (`Interop` CLI), `cargo-fuzz` (`Foundation` dev) | `Foundation` / `Interop` |
 
 The lane scheduler follows these rules:
@@ -55,7 +57,7 @@ The lane scheduler follows these rules:
 1. `VerifyLane::Lane0` runs on every agent edit before review. `srx-verify` caches deterministic `Verified`, `Violated`, `CounterexampleFound`, and non-transient `Unknown` results by `(tree_hash, tool_version, rule_pack_hash, lane_config_hash)`. It excludes transient `Unknown` statuses from permanent `verify_cache`.
 2. `VerifyLane::Lane1` runs before Refinery enqueue. `proptest` checks pure data invariants. `turmoil` checks Tokio TCP and filesystem faults (with trait-wrapped UDS shims). `tear` checks SSE/provider model sequences and emits compact `tpbt1_` or `tpbt2_` replay tokens.
 3. `Miri` runs out-of-process via `cargo +nightly miri` on `unsafe` leaf crates only. It executes Stacked Borrows as the default check and records `-Zmiri-tree-borrows` as advisory output.
-4. `cedar-policy-symcc 0.8.0+` runs inside `srx-verify` `VerifyLane::Lane1` against external **`cvc5` (`1.3.1+`, `BSD-3-Clause`, `Interop`)**, not `z3`. Any optional `Z3` check runs out-of-process behind a feature flag. Offline profiles forbid `gh-release`.
+4. `srx-verify` `cedar_smt` emits SMT-LIB2 and runs inside `VerifyLane::Lane1`. `cedar-policy-symcc 0.8.0+` is planned. The solver is external **`cvc5` (`1.3.1+`, `BSD-3-Clause`, `Interop`)**, not `z3`. Any optional `Z3` check runs out-of-process behind a feature flag. Offline profiles forbid `gh-release`.
 5. `Kani` runs as a user-installed external CLI only. Sharbh never links `bolero-kani` or redistributes `BSD-4-Clause` `CBMC`.
 6. `VerifyLane::Lane2` runs asynchronously under Resource Lease Broker budgets. `Verus` checks synchronous Rust leaf crates in isolated `rust-toolchain.toml` directories (compare VeruSteer [`2610.29755v1`](https://arxiv.org/abs/2610.29755v1)). `Lean 4` and `Pantograph` run out-of-process over stdio/LSP pipes. Model-checker tests adopt hardened cross-checks (compare [`2612.06013v1`](https://arxiv.org/abs/2612.06013v1)).
 7. `VVAH` runs with `--stop-after s9` or `--mode report-only` inside a sandbox. `Strix` runs inside a `SandboxTier 1` microVM or `SandboxTier 2` namespace sandbox with `AirgapLocal` egress.
@@ -755,7 +757,7 @@ CI generates Apache-2.0 `NOTICE` bundles via `cargo-about`. It also emits a Cycl
 | `libghostty-vt` | Zig `0.17+` + C ABI | Deferred optional; audit bundled `simdutf`, Highway, Wuffs |
 | `webrtc-sys-build` | `libwebrtc` + BoringSSL | Isolated `srx-av-livekit` binary (`v0.4.0`); `LK_CUSTOM_WEBRTC` with `proprietary_codecs=false` (zero static `LGPL-2.1` FFmpeg) |
 | `loqui-g2p` + symbol scan | Pure Rust G2P | Replaces `espeak-ng` and default `sherpa-onnx`; `nm`/`otool`/`readelf` scan checks zero `espeak-ng` linkage |
-| `onnxruntime` | Prebuilt / linked lib | Single `ort = "=2.0.0-rc.15"` workspace pin (`srx-onnx`) |
+| `onnxruntime` | Prebuilt / linked lib | Planned single `ort = "=2.0.0-rc.15"` workspace pin (`srx-onnx`) |
 | `cvc5` | External SMT solver | `BSD-3-Clause` `Interop` binary invoked by `cedar-policy-symcc` inside `srx-verify` |
 
 #### Gate 3: External Binary, Weight, and Attestation Policy

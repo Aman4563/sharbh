@@ -8,6 +8,7 @@
 * **Owned Crates:** `srx-sandbox`, `srx-sandbox-sys`, `srx-policy`, `srx-wasm`
 * **Frozen ADRs:** [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md) | [ADR-0008: Cross-Platform MicroVM Interop](../adr/0008-microvm.md) | [ADR-0029: Pure-Rust PTC (Code Mode)](../adr/0029-ptc.md) | [ADR Index](../adr/README.md)
 * **Cross-References:** [Security Feature Spec](../features/security.md) | [Sensible Defaults](../features/defaults.md) | [Compute Fabric](../features/compute.md) | [Factory Workloads](../features/workloads.md) | [Sharbh Concept Brief](../design/sharbh.md) | [Security Research](../research/security.md) | [Workspace Rules](../AGENTS.md) | [`cedar-policy`](../dossiers/cedar-policy/README.md) | [`OPA`](../dossiers/opa/README.md) | [`Z3`](../dossiers/z3-smt-solver/README.md) | [`Landlock` + `seccompiler`](../dossiers/linux-landlock-seccompiler/README.md) | [`bubblewrap`](../dossiers/bubblewrap/README.md) | [`Seatbelt`](../dossiers/macos-seatbelt/README.md) | [`Firecracker`](../dossiers/firecracker/README.md) | [`apple/containerization`](../dossiers/apple-containerization/README.md) | [`WASI 0.3`](../dossiers/wasm-wasi/README.md) | [`psychoscript`](../dossiers/psychoscript/README.md) | [`agentgateway`](../dossiers/agentgateway/README.md) | [`kgateway`](../dossiers/kgateway/README.md) | [`sigstore`](../dossiers/sigstore/README.md) | [`wasmCloud`](../dossiers/wasmcloud/README.md)
+* **Planned, not in `Cargo.lock`:** `cedar-policy-symcc`, `k8s-openapi`, `kube`.
 
 This specification defines the normative contracts for `srx-policy`, `srx-sandbox`, and `srx-wasm`. All implementations target stable Rust Edition `2024`, Cargo resolver `3`, compiler `1.100.x`, and rolling MSRV `1.92.0+`.
 
@@ -38,7 +39,7 @@ flowchart TD
     Sandbox --> Kdf["Argon2id Helper (64 MiB+, exits after zeroize)"]
     Daemon --> Wasm["srx-wasm Worker (WASI 0.3, CAS FD)"]
     Daemon --> Ptc["srx-wasm PTC Worker (0G pure-Rust srx-ptc, invoked by srx-agent over IPC)"]
-    Policy --> Verify["Offline srx-verify (cedar-policy-symcc + cvc5)"]
+    Policy --> Verify["Offline srx-verify (cedar_smt + cvc5, cedar-policy-symcc planned)"]
 ```
 
 ### 1.2 Single-Hop `AgentPolicyGate` Pipeline

@@ -10,6 +10,8 @@
 * **Owned Crates:** `srx`, `srx-tui`, `srx-ui`, `srx-kit`, `srx-drive`, `srx-editor`, `srx-web`, `srx-mobile`, `srx-webview`, `srx-design`, `srx-computer`, `srx-icons` (Tablet and TV shells reuse `srx-kit::breakpoints`, `srx-kit::tv`, unified `srx-mobile`, `srx-ui --kiosk-tv`, and `srx-web?mode=tv`)
 * **Frozen ADRs:** [ADR-0001: GPU UI Framework](../adr/0001-ui.md), [ADR-0002: CRDT Engine](../adr/0002-crdt.md), [ADR-0004: Text Buffer Line](../adr/0004-buffer.md), [ADR-0005: VT Parser Backend](../adr/0005-vt.md), [ADR-0007: PTC and Extension Boundary](../adr/0007-sandbox.md), [ADR-0029: Pure-Rust PTC (Code Mode)](../adr/0029-ptc.md), [ADR Index](../adr/README.md)
 * **Cross-References:** [Surfaces Feature Spec](../features/surfaces.md) | [Plan Spec](../features/plan.md) | [Editor Feature Spec](../features/editor.md) | [Sensible Defaults](../features/defaults.md) | [Frontier Capabilities](../features/frontier.md) | [Security Spec](../features/security.md) | [Feature Matrix](../features/matrix.md) | [Iconography Spec](../brand/ICONOGRAPHY.md) | [Editor Research Brief](../research/editor.md) | [AccessKit Dossier](../dossiers/accesskit/README.md) | [RSCode Dossier](../dossiers/rscode/README.md) | [Zed Dossier](../dossiers/zed/README.md) | [Sublime Text Dossier](../dossiers/sublime-text/README.md) | [Neovim Dossier](../dossiers/neovim/README.md) | [LazyVim Dossier](../dossiers/lazyvim/README.md) | [Doom Emacs Dossier](../dossiers/doom-emacs/README.md) | [OpenCode Mobile Dossier](../dossiers/opencode-mobile/README.md) | [Canario Dossier](../dossiers/canario/README.md) | [OpenChamber Dossier](../dossiers/openchamber/README.md) | [OpenDesign Dossier](../dossiers/opendesign/README.md) | [DESIGN.md Dossier](../dossiers/design-md/README.md) | [ADEMark Dossier](../dossiers/ademark/README.md) | [MCP Dossier](../dossiers/mcp/README.md) | [Storybook MCP Dossier](../dossiers/storybook-mcp/README.md) | [Cedar Policy Dossier](../dossiers/cedar-policy/README.md) | [iroh Dossier](../dossiers/iroh/README.md) | [Packaging Scripts](../scripts/README.md) | [Workspace Rules](../AGENTS.md)
+* **Planned, not in `Cargo.lock`:** `ast-grep-core`.
+* **Excluded, not in `Cargo.lock`:** `loro`.
 
 This specification defines normative contracts for six Sharbh user interfaces, `srx-kit`, `srx-drive`, `srx-editor`, `srx-webview`, `srx-design`, `srx-computer`, and `srx-icons`. All twelve owned crates compile as pure Rust under the clean-room `Apache-2.0` boundary in [AGENTS.md](../AGENTS.md). They copy zero code, prompts, or schemas from incompatible, source-available, copyleft, or proprietary repositories (including omo).
 
@@ -42,7 +44,7 @@ Every surface consumes one `srx-proto` contract, one `ICONOGRAPHY` token registr
 
 ```mermaid
 flowchart TD
-    Daemon["srxd Daemon (srx-proto RPC, loro CRDT, Cedar Policy)"]
+    Daemon["srxd Daemon (srx-proto RPC, CRDT, Cedar Policy)"]
     Icons["srx-icons (Apache-2.0 Vector IR, 734 Icons, BMP, ASCII)"]
     Editor["srx-editor (TextBuffer over ropey 1.6.x, Typed Offsets)"]
     Kit["srx-kit (Headless Models, LayoutTree, OverlayDispatcher, wasm32)"]
@@ -1007,7 +1009,7 @@ Packaging follows [scripts/README.md](../scripts/README.md):
 | `cargo xtask package --target windows` | `.msi` (`sharbh.wxs`), `.msix`, `.zip`, `winget` v1.6.0 manifest (DirectX) | `15` `v0.1.0` binaries at `0G` (`16` at `0I`; `17` in `v0.2.0`) across 3 isolated passes (includes `srx-wasm`, excludes `srx-drive`) |
 | `cargo xtask package --target web` | `sharbh-web-v<VERSION>.tar.gz`, OCI `Containerfile` | `srx-web` (`wasm32-unknown-unknown`, `<= 2.0 MiB` gzip payload cap) |
 | `cargo xtask package --target mobile` | `SrxMobile.xcframework` zip (`libsrx_mobile.a` + sim + headers), Android `cdylib` `16 KB` ELF tar | Unified `srx-mobile` for Universal iOS/iPadOS and Adaptive Android Phone/Tablet |
-| `cargo xtask package --target relay` | `sharbh-relay-v<VERSION>.tar.gz`, `Containerfile.relay` | `srx-relay` (`iroh-relay 1.4.2`, optional blind mailboxes in `v0.4.0`) |
+| `cargo xtask package --target relay` | `sharbh-relay-v<VERSION>.tar.gz`, `Containerfile.relay` | `srx-relay` (blind-TLS; the `iroh-mesh` feature is empty; optional blind mailboxes in `v0.4.0`) |
 | `cargo xtask package --target tv` | Kiosk `.tar.gz` (`srx-ui --kiosk-tv` + `wasm32` `srx-web`), Android TV Leanback, gated tvOS (`rustc >= 1.95.0`) | `srx-mobile`, `srx-ui`, `srx-web` |
 
 **Release Packaging Rule:** Desktop scripts bundle `15` `v0.1.0` desktop runtime binaries at `0G` (`16` at `0I` with `srx-voice`; `17` in `v0.2.0`) via three isolated Cargo build passes (keeping `srx-sandbox --bins --features proxy,jail` separate from `srxd`). Release installers and CLI archives (`V01_CLI_BINS = 10`) include `srx-wasm` for `srx-ptc` `Code Mode` ([ADR-0029](../adr/0029-ptc.md)) and exclude `srx-drive`. In `v0.2.0`, `srx-kit::ptc_trace::PtcTraceViewModel` drives Desktop, TUI, read-only Web shares, Mobile `MobileApprovalCard`, and read-only TV `StatusBar` pills (`INV-SURF-10`, [ADR-0032](../adr/0032-codemode.md)).

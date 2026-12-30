@@ -8,6 +8,8 @@
 * **Owned Crates:** `srx-agent`, `srx-llm`, `srx-index`, `srx-index-sys`, `srx-onnx`, `srx-dream`, `srx-debug`, `srx-bots`
 * **Frozen ADRs:** [ADR-0003](../adr/0003-search.md), [ADR-0006](../adr/0006-transport.md), [ADR-0007](../adr/0007-sandbox.md), [ADR-0011](../adr/0011-inference.md)
 * **Cross-References:** [Proto Spec](./proto.md) | [Kernel Spec](./kernel.md) | [Sandbox Spec](./sandbox.md) | [Verify Spec](./verify.md) | [ADR Index](../adr/README.md) | [Token Optimization](../features/tokens.md) | [Auth Rotation](../features/auth.md) | [Compute Fabric](../features/compute.md) | [Frontier Parity](../features/frontier.md) | [Sensible Defaults](../features/defaults.md) | [Security Gate](../features/security.md) | [Orchestration](../features/orchestration.md) | [Sharbh Concept Brief](../design/sharbh.md) | [`opencode-ai` Dossier](../dossiers/opencode-ai/README.md) | [OpenCode Dossier](../dossiers/opencode/README.md) | [`rmcp` Dossier](../dossiers/rmcp/README.md) | [ACP Dossier](../dossiers/acp/README.md) | [`adebench` Dossier](../dossiers/adebench-memory/README.md) | [Command Code Dossier](../dossiers/command-code/README.md) | [Zed Delta Dossier](../dossiers/zed-delta/README.md) | [Constrained Decoding Research](../research/decoding.md) | [Memory Research](../research/memory.md) | [Workspace Rules](../AGENTS.md)
+* **Planned, not in `Cargo.lock`:** `mistralrs`, `mistralrs-core`, `ort`, `sqlite-vec`.
+* **Excluded, not in `Cargo.lock`:** `fastembed-rs`, `opencode-ai`, `rmcp`, `sherpa-onnx`.
 
 This document defines normative contracts for eight pure-Rust worker crates inside Sharbh. All crates target Rust Edition `2024`, Cargo resolver `3`, stable `1.100.x`, and rolling MSRV `1.92.0+`.
 
@@ -26,7 +28,7 @@ This specification declares these Technical Names:
 * `DeclassificationReceipt`: Signed record that authorizes taint-scoped data release.
 * `HashAnchoredEdit`: Line mutation checked against a short content hash before write.
 * `Lead-Worker`: Dual-model route that pairs a frontier planner with a fast executor.
-* `LlmTransport`: First-party trait that isolates the pinned `opencode-ai` backend.
+* `LlmTransport`: First-party trait that isolates the `srx-llm` wire codecs.
 * `PtcRuntime`: `v0.1.0` `0G` pure-Rust `srx-ptc` (`PtcVmRunner`) inside a disposable `srx-wasm` worker called over `srx-proto::ptc` binary `postcard` IPC ([ADR-0029](../adr/0029-ptc.md), `psychoscript` cut).
 * `QuarantineState`: Account health state inside the credential rotation machine.
 * `ResourceLeaseBroker`: `srxd` service that governs VRAM, RAM, and worker idle budgets.
@@ -43,7 +45,8 @@ No crate links `openssl-sys`, `native-tls`, or `aws-lc-rs`. Network clients use 
 
 ### 1.2.1 Normative `srx-onnx` Specification (`ort = "=2.0.0-rc.15"`)
 
-* **Single workspace pin:** `srx-onnx` holds the sole `ort = "=2.0.0-rc.15"` dependency (`default-features = false`, `load-dynamic`, `api-24`). Drop `fastembed-rs` and `parakeet-rs` to prevent `links = "onnxruntime"` collisions.
+* **Status:** Planned. `srx-onnx` has no `ort` dependency. Its `ort-dynamic` feature is empty.
+* **Single workspace pin:** `srx-onnx` will hold the sole `ort = "=2.0.0-rc.15"` dependency (`default-features = false`, `load-dynamic`, `api-24`). Drop `fastembed-rs` and `parakeet-rs` to prevent `links = "onnxruntime"` collisions.
 * **Direct model execution:** Run `BAAI/bge-small-en-v1.5` INT8 (`enable_cpu_mem_arena(false)`, `<= 120 MB`), `Silero VAD`, `Parakeet TDT 0.6B INT8`, and `Kokoro-82M INT8` directly over `srx-onnx`. Degrade to FTS5 when embedding weights are absent.
 * **Integrity check:** Ignore untrusted `ORT_DYLIB_PATH`; verify SHA-256 of `libonnxruntime` and companion `.onnx.data` files via `O_NOFOLLOW` descriptor before load.
 
@@ -51,7 +54,7 @@ No crate links `openssl-sys`, `native-tls`, or `aws-lc-rs`. Network clients use 
 
 | Crate | Primary Role | Idle RSS Budget | Lazy Spawn Rule | Primary Backend |
 | :--- | :--- | :--- | :--- | :--- |
-| `srx-agent` | Agent loop, prompt budget, `CAS` pipeline, `MCP` and `ACP` adapters | `<40 MB` | Start on first session turn | First-party Rust + `rmcp 3.15.x` + `ACP v2` |
+| `srx-agent` | Agent loop, prompt budget, `CAS` pipeline, `MCP` and `ACP` adapters | `<40 MB` | Start on first session turn | First-party Rust + `srx-mcp` + `ACP v2` |
 | `srx-llm` | Unified transport, account pool, fallback ladder, local engines | `<25 MiB` + VRAM lease | Start on first model call | Phase 1 `Interop` (`hyper 1.x`); Phase 2 `srx-llm-local` (`candle-core`, `candle-nn`, `gqa.rs`, `kv.rs`, `llguidance`) |
 | `srx-index` | Hybrid search, `Codemap`, `Auto-Wiki`, LRU LSP pool | `<30 MB` (LSP separate) | Start on first search or symbol query | Bundled SQLite FTS5 + `sqlite-vec` + `Tree-sitter` + `SCIP` |
 | `srx-dream` | Sleep-time consolidation and `.srx/taste.md` extraction | `0 MB` idle (`Batch`) | Start only when host is idle | First-party Rust over `srx-index` and `srx-vcs` |
@@ -70,7 +73,7 @@ flowchart TD
     Agent -->|"LlmTransport RPC"| Llm
     Agent -->|"SearchIndex RPC"| Index
     Agent -->|"srx-proto::ptc postcard (0x0330..=0x0339)"| Wasm["srx-wasm (0G pure-Rust srx-ptc)"]
-    Agent -->|"srx-mcp (rmcp 3.15.x)"| Gate["AgentPolicyGate (Cedar)"]
+    Agent -->|"srx-mcp"| Gate["AgentPolicyGate (Cedar)"]
     Gate --> Sandbox["srx-sandbox (Landlock / Seatbelt / microVM)"]
     Llm -->|".no_auth() local CA"| Proxy["Host Credential Proxy (OS Keyring)"]
     Proxy --> Cloud["39 Offline Catalog Providers"]
@@ -139,13 +142,13 @@ File mutations default to `HashAnchoredEdit`. Each target line includes a short 
 
 Cross-agent discovery scans `.srx/agents`, `.claude/agents`, `.codex/agents`, and `.cursor/agents`. Every discovered profile enters with explicit `TrustRank` metadata and read-only default capabilities. External definitions cannot widen sandbox tiers, egress tiers, or tool allowlists.
 
-`srx-agent` isolates `rmcp 3.15.x` (`Apache-2.0`) behind an internal `srx-mcp` crate boundary. It enforces per-mode and per-session `McpScopePolicy` allowlists, lazy `mcp_search` lookup, and `prompts/list` plus `resources/read` alongside `tools/call` (`U-05`). Every MCP call crosses `AgentPolicyGate`. It exposes outbound UI events through `ACP v2` (`Apache-2.0`), with stable `v1` session calls separated from `v2` background-subagent draft types. External CLI agents invoked over `ACP` act strictly as optional `Interop` BYO-subscription escape hatches.
+`srx-agent` isolates the Model Context Protocol behind the clean-room `srx-mcp` crate boundary ([ADR-0035](../adr/0035-protocols.md)). It enforces per-mode and per-session `McpScopePolicy` allowlists, lazy `mcp_search` lookup, and `prompts/list` plus `resources/read` alongside `tools/call` (`U-05`). Every MCP call crosses `AgentPolicyGate`. It exposes outbound UI events through `ACP v2` (`Apache-2.0`), with stable `v1` session calls separated from `v2` background-subagent draft types. External CLI agents invoked over `ACP` act strictly as optional `Interop` BYO-subscription escape hatches.
 
 `srx-ptc` (`PtcVmRunner`) runs inside a disposable `srx-wasm` worker process under 3-OS `srx-jail`, never in-process inside `srx-agent` ([ADR-0029](../adr/0029-ptc.md)). `srx-agent` invokes `srxd` over `srx-proto::ptc` binary `postcard` frames (`0x0330`, `0x0332`, `0x0333`, `0x0339`) and wraps outputs in `ToolOutputEnvelope` (`4 KiB` inline cap + `CAS` spill). `LoopThrashGuard` falls back to direct core tools after `2` consecutive syntax/static/unknown-tool errors. Read-only workspace tools delegate to `srx_sys::workspace_ro`. See [sandbox.md](./sandbox.md) for fuel, heap, and step caps.
 
 ### 1.5 `srx-llm` Execution Model
 
-`srx-llm` wraps `opencode-ai` (`MIT`, `packages/ai-rs/`) as the single `LlmTransport` backend per [ADR-0006](../adr/0006-transport.md). It enables only requested provider features from the 39-provider offline catalog (`verda` added).
+`srx-llm` owns every `LlmTransport` codec per [ADR-0035](../adr/0035-protocols.md). It does not depend on `opencode-ai`, which [ADR-0006](../adr/0006-transport.md) named first. It enables only requested provider features from the 39-provider offline catalog (`verda` added).
 
 `srx-llm` invokes `.no_auth()` on every remote transport client. Traffic routes solely through the host scoped credential-injecting reverse proxy (or opt-in local-CA mode). Worker processes never call `.from_env()` for provider secrets.
 
@@ -194,7 +197,7 @@ Merkle SHA-256 directory hashes skip unchanged subtrees on branch switches and w
 
 `Auto-Wiki` generates deterministic Markdown pages backed by Git refs under `refs/sharbh/wiki/<branch-slug>`. Every generated symbol link binds to a `ChangeId` and `SCIP` symbol ID.
 
-`srx-index` runs `BAAI/bge-small-en-v1.5` (`MIT`, 384 dimensions) directly over the single workspace `srx-onnx` pin (`ort = "=2.0.0-rc.15"`, `default-features = false`, `api-24`, `load-dynamic`). Models load from an operator-owned `0700` offline cache directory verified with `O_NOFOLLOW` SHA-256. Ignore untrusted `ORT_DYLIB_PATH`. Do not use `fastembed-rs`, `parakeet-rs`, or `sherpa-onnx`. `srx-voice` (`v0.4.0`) executes audio models over the same `srx-onnx` boundary.
+The embed stage is planned. `srx-index` will run `BAAI/bge-small-en-v1.5` (`MIT`, 384 dimensions) directly over the single workspace `srx-onnx` pin (`ort = "=2.0.0-rc.15"`, `default-features = false`, `api-24`, `load-dynamic`). Models load from an operator-owned `0700` offline cache directory verified with `O_NOFOLLOW` SHA-256. Ignore untrusted `ORT_DYLIB_PATH`. Do not use `fastembed-rs`, `parakeet-rs`, or `sherpa-onnx`. `srx-voice` (`v0.4.0`) executes audio models over the same `srx-onnx` boundary.
 
 ### `v0.1.0` BYO CLI Interop, `FencedSessionPivot`, and `v0.2.0` `srx-bots`
 
@@ -416,7 +419,7 @@ pub trait CasStore: Send + Sync + 'static {
     ) -> Result<Vec<u8>, AgentError>;
 }
 
-/// Isolation trait wrapping rmcp 3.15.x behind AgentPolicyGate (U-05).
+/// Isolation trait wrapping srx-mcp behind AgentPolicyGate (U-05).
 #[async_trait]
 pub trait McpBridge: Send + Sync + 'static {
     async fn list_tool_stubs(&self, server_id: &str) -> Result<Vec<ToolStub>, AgentError>;
@@ -548,7 +551,7 @@ pub struct EditPrediction {
     pub cancelled: bool,
 }
 
-/// Single transport trait wrapping pinned opencode-ai in .no_auth() mode.
+/// Single transport trait over the first-party srx-llm wire codecs (ADR-0035).
 #[async_trait]
 pub trait LlmTransport: Send + Sync + 'static {
     async fn complete(
@@ -869,7 +872,7 @@ Mutable agent tables (`session_inbox`, `instruction_blob`, `instruction_state`, 
 | Channel | Protocol / Framing | Key Fields / Methods | Policy Rule |
 | :--- | :--- | :--- | :--- |
 | UI to `srx-agent` | `ACP v2` (JSON-RPC 2.0 over UDS or stdio) | `initialize`, `session/new`, `session/prompt`, `session/update`, `session/tree`, `session/fork`, `session/btw` | Approval prompts pass through `srxd` kernel check |
-| `srx-agent` to tools | `MCP` via `rmcp 3.15.x` (`stdio` or Streamable HTTP) | `tools/list` (stub mode), `mcp_search`, `prompts/list`, `resources/read`, `tools/call` | `McpScopePolicy` allowlist + one `AgentPolicyGate` hop; tag `srx.policy_applied=true` |
+| `srx-agent` to tools | `MCP` via `srx-mcp` (`stdio` or Streamable HTTP) | `tools/list` (stub mode), `mcp_search`, `prompts/list`, `resources/read`, `tools/call` | `McpScopePolicy` allowlist + one `AgentPolicyGate` hop; tag `srx.policy_applied=true` |
 | `srx-agent` to `srx-llm` | `srx-proto` framed `postcard` over UDS | `session`, `prefix_hash`, `intent`, `cacheRetention: "none" \| "default"` | Transient compaction and `/btw` send `cacheRetention: "none"` |
 | `srx-agent` to `srx-wasm` (via `srxd`) | `srx-proto::ptc` binary `postcard` over anonymous handle | `CMD_PTC_RUN` (`0x0330`), `CMD_PTC_RESUME` (`0x0331`), `CMD_PTC_CANCEL` (`0x0332`), `CMD_PTC_STATUS` (`0x0333`), `CMD_MCP_SEARCH` (`0x0339`), `0x033A..=0x033C` | Disposable 3-OS `srx-jail` `srx-ptc` worker (`0G` [ADR-0029](../adr/0029-ptc.md); `v0.2.0` `PTC_V2` resume, opt-in BYO MCP, and `ptc_grammar.lark` [ADR-0032](../adr/0032-codemode.md)) |
 | `srx-llm` to proxy | HTTP/2 or WebSocket via `rustls` (`.no_auth()`) | `x-srx-account-handle`, `x-srx-prefix-hash`, `Retry-After`, `x-ratelimit-reset-*` | Host proxy injects bearer token only for pinned `(scheme, host, path_prefix)` |
@@ -971,14 +974,14 @@ Precedence follows the four canonical `ConfigLayer` values in [kernel.md](./kern
 | `V-AGT-11` | `srx-agent` | Policy test (`U-05`) | Out-of-scope server on `mcp_search`, `prompts/list`, `resources/read`, and `tools/call` | Allowlist blocks out-of-scope server; allowed calls cross `AgentPolicyGate` once |
 | `V-AGT-12` | `srx-agent` | Fault injection (`U-06`) | Context nears provider `HTTP 400` ceiling with repeated trigger | `PreCompress` snapshots invariants; guard clamps trigger; breaker stops compaction spiral |
 | `V-LLM-01` | `srx-llm` | `turmoil` simulation | 16 parallel workers hit HTTP `401` | Exactly 1 single-flight OAuth refresh executes |
-| `V-LLM-02` | `srx-llm` | `opencode-ai-replay` + `tear-pbt` | HTTP `429` with `Retry-After` and HTTP `529` | Account enters `Cooldown`; rotates with jitter |
+| `V-LLM-02` | `srx-llm` | codec replay + `tear-pbt` | HTTP `429` with `Retry-After` and HTTP `529` | Account enters `Cooldown`; rotates with jitter |
 | `V-LLM-03` | `srx-llm` | Integration | HTTP `402` billing cap | Account enters `Quarantined` immediately; zero `429` retry loop |
 | `V-LLM-04` | `srx-llm` | Cache affinity test | 20 healthy turns on same `prefix_hash` | `sticky-cache` pins identical `AccountHandle` for all 20 turns |
 | `V-LLM-05` | `srx-llm` | Fault injection | VRAM broker revokes lease; worker stalls `6 s` | Waits `2 s` soft unload grace and finishes forced reap inside `5 s` |
 | `V-LLM-06` | `srx-llm` | Security CI (`cargo tree` + grep) | Inspect dependency tree and child `/proc/<pid>/environ` | Zero `openssl-sys`, zero `.from_env()`, zero plaintext keys |
 | `V-LLM-07` | `srx-llm` | Local decode benchmark | Malformed partial tokens under `llguidance` | `100%` schema-valid JSON or explicit `GrammarRejected` |
 | `V-LLM-08` | `srx-llm` | Airgap test | `EgressTier::AirgapLocal` active with cloud key configured | Remote calls return `AirgapBlocked`; falls back to `LocalPrivate` |
-| `V-IDX-01` | `srx-index` | `adebench` (out-of-process) | Door, Updates, Time, Abstention suites | `55/55` target; zero stale fact leaks; abstains on unknown entities |
+| `V-IDX-01` | `srx-index` | `adebench` (out-of-process) | Door, Updates, Time, Abstention suites | `55/55` target (no published receipt); zero stale fact leaks; abstains on unknown entities |
 | `V-IDX-02` | `srx-index` | Fault injection | Bump `sqlite_vec_version` stamp and truncate file | Drops and rebuilds `srx-index.db` with zero `SIGBUS` |
 | `V-IDX-03` | `srx-index` | Stress test | Spawn LSPs above `lsp_max_rss_mb` | LRU idle server stops until total RSS falls below ceiling |
 | `V-IDX-04` | `srx-index` | Integration | Generate `Auto-Wiki` and `Codemap` | Writes to `refs/sharbh/wiki/<branch-slug>` only; working tree stays clean |
@@ -997,7 +1000,7 @@ Precedence follows the four canonical `ConfigLayer` values in [kernel.md](./kern
 | `V-AGT-18` | `srx-agent` | CLI test | Pipe `git diff` into `srx -p` and run `srx run --json --schema` | Emits schema-valid output with deterministic exit codes `0..5` |
 | `V-AGT-19` | `srx-agent` | Policy test | Attempt DAP expression mutation via `srx-debug` without approval | Blocked by `AgentPolicyGate`; `cross_agent_discovery` defaults `false` |
 | `V-AGT-20` | `srx-agent` | Crash test | Kill agent mid-tool with open `tool_exec_journal` row | Recovery reconciles `dispatched` state without duplicate side effects |
-| `V-LLM-09` | `srx-llm` | Security test | Call patched `opencode-ai` `.no_auth()` on Bedrock, Azure, and Vertex | Zero ambient env reads; zero unproxied metadata GET; 39-provider `models.dev` snapshot active |
+| `V-LLM-09` | `srx-llm` | Security test | Call the `srx-llm` codecs with no credential on Bedrock, Azure, and Vertex | Zero ambient env reads; zero unproxied metadata GET; 39-provider `models.dev` snapshot active |
 | `V-LLM-10` | `srx-llm` | Broker DST | Race 8 sessions on rotating OAuth refresh token via `srx-proxy --broker` | Single OS-keyring holder (`oo7` Linux) serializes refresh with `token_epoch` (RFC 9700) |
 | `V-LLM-11` | `srx-llm` | Stream cancel | Cancel active `LlmTransport::stream(..., cancel)` mid-token | Stream aborts cleanly; `idempotency_key` prevents duplicate billing |
 | `V-LLM-12` | `srx-llm` | 16 GB residency | Request `14B Q4` on simulated `16 GB` unified-memory host | Denied cleanly; enforces `Q8_0` KV and Two-Tier Residency with `30 s` hysteresis |
