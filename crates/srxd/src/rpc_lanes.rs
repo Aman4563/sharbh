@@ -15,14 +15,16 @@ use srx_proto::rpc_kind::{
     SWARM_LOOP_START, SWARM_WORK_DISPATCH,
 };
 use srx_proto::{
-    CMD_CHAT_BACKEND_LIST, CMD_CHAT_WORKER_EVENT, CMD_CHAT_WORKER_REGISTER, CMD_COLLAB_FOLLOW,
-    CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE,
-    CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS,
-    CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
-    CMD_GRAPH_STATUS, CMD_MCP_CALL, CMD_MCP_PROBE, CMD_PING, CMD_SESSION_LIST, CMD_SESSION_READ,
-    CMD_SESSION_READ_V2, CMD_SESSION_RESIZE, CMD_SESSION_WRITE, CMD_SHUTDOWN, CMD_SRS_DUE_LIST,
-    CMD_SRS_RECORD_REVIEW, CMD_USAGE_SUMMARY, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
-    CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_STATUS,
+    CMD_APPROVAL_DECIDE, CMD_APPROVAL_DECIDE_SIGNED, CMD_APPROVAL_LIST, CMD_CHAT_BACKEND_LIST,
+    CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_LIST,
+    CMD_CHAT_WORKER_EVENT, CMD_CHAT_WORKER_REGISTER, CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN,
+    CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE, CMD_GRAPH_BACKLINKS,
+    CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST,
+    CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_MCP_CALL,
+    CMD_MCP_PROBE, CMD_PING, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_READ_V2,
+    CMD_SESSION_RESIZE, CMD_SESSION_WRITE, CMD_SHUTDOWN, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW,
+    CMD_USAGE_SUMMARY, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY,
+    CMD_WORKTREE_STATUS,
 };
 use std::sync::Arc;
 #[cfg(any(unix, test))]
@@ -55,6 +57,10 @@ const SANDBOX_LANE_PERMITS: u16 = 2;
 const REVIEW_LANE_PERMITS: u16 = 2;
 /// Concurrent two-way SDLC connector RPCs isolated from `Serial` (`ADR-0040`).
 const SDLC_LANE_PERMITS: u16 = 2;
+/// Concurrent approval and interrupt RPCs isolated from blocking chat turns.
+const SAFETY_LANE_PERMITS: u16 = 4;
+/// Concurrent chat prompt and session query RPCs isolated from `Serial`.
+const CHAT_LANE_PERMITS: u16 = 8;
 
 /// The lane that admits one RPC kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +103,10 @@ pub enum Lane {
     Review,
     /// Concurrent two-way SDLC connector RPCs isolated from `Serial` (`ADR-0040`).
     Sdlc,
+    /// Concurrent approval and interrupt RPCs isolated from `Chat` and `Serial`.
+    Safety,
+    /// Concurrent chat prompt and session query RPCs isolated from `Serial`.
+    Chat,
 }
 
 impl Lane {
@@ -161,6 +171,11 @@ impl Lane {
             | CMD_SRS_DUE_LIST
             | CMD_SRS_RECORD_REVIEW
             | CMD_GRAPH_FORCE_LAYOUT => Self::Index,
+            CMD_APPROVAL_LIST
+            | CMD_APPROVAL_DECIDE
+            | CMD_APPROVAL_DECIDE_SIGNED
+            | CMD_CHAT_INTERRUPT => Self::Safety,
+            CMD_CHAT_PROMPT | CMD_CHAT_SESSION_LIST | CMD_CHAT_SESSION_GET => Self::Chat,
             _ => Self::Serial,
         }
     }
@@ -184,6 +199,8 @@ pub struct RpcLanes {
     sandbox: Arc<Semaphore>,
     review: Arc<Semaphore>,
     sdlc: Arc<Semaphore>,
+    safety: Arc<Semaphore>,
+    chat: Arc<Semaphore>,
 }
 
 impl Default for RpcLanes {
@@ -211,6 +228,8 @@ impl RpcLanes {
             sandbox: Arc::new(Semaphore::new(usize::from(SANDBOX_LANE_PERMITS))),
             review: Arc::new(Semaphore::new(usize::from(REVIEW_LANE_PERMITS))),
             sdlc: Arc::new(Semaphore::new(usize::from(SDLC_LANE_PERMITS))),
+            safety: Arc::new(Semaphore::new(usize::from(SAFETY_LANE_PERMITS))),
+            chat: Arc::new(Semaphore::new(usize::from(CHAT_LANE_PERMITS))),
         }
     }
 
@@ -232,6 +251,8 @@ impl RpcLanes {
             Lane::Sandbox => &self.sandbox,
             Lane::Review => &self.review,
             Lane::Sdlc => &self.sdlc,
+            Lane::Safety => &self.safety,
+            Lane::Chat => &self.chat,
         }
     }
 
@@ -256,6 +277,8 @@ impl RpcLanes {
             (&self.sandbox, SANDBOX_LANE_PERMITS),
             (&self.review, REVIEW_LANE_PERMITS),
             (&self.sdlc, SDLC_LANE_PERMITS),
+            (&self.safety, SAFETY_LANE_PERMITS),
+            (&self.chat, CHAT_LANE_PERMITS),
         ];
         let mut held = Vec::with_capacity(lanes.len());
         let _ = tokio::time::timeout(budget, async {
@@ -335,6 +358,13 @@ mod tests {
             (SDLC_RANGE_START, Lane::Sdlc),
             (SDLC_RANGE_END, Lane::Sdlc),
             (CMD_PTC_RESUME, Lane::Routine),
+            (CMD_APPROVAL_LIST, Lane::Safety),
+            (CMD_APPROVAL_DECIDE, Lane::Safety),
+            (CMD_APPROVAL_DECIDE_SIGNED, Lane::Safety),
+            (CMD_CHAT_INTERRUPT, Lane::Safety),
+            (CMD_CHAT_PROMPT, Lane::Chat),
+            (CMD_CHAT_SESSION_LIST, Lane::Chat),
+            (CMD_CHAT_SESSION_GET, Lane::Chat),
             (srx_proto::CMD_OUTLINER_PATCH_FILE, Lane::Serial),
             (srx_proto::CMD_OUTLINER_RENAME_PAGE, Lane::Serial),
             (srx_proto::CMD_OUTLINER_DELETE_PAGE, Lane::Serial),
@@ -415,6 +445,8 @@ mod tests {
         assert!(lanes.semaphore(Lane::Sandbox).is_closed());
         assert!(lanes.semaphore(Lane::Review).is_closed());
         assert!(lanes.semaphore(Lane::Sdlc).is_closed());
+        assert!(lanes.semaphore(Lane::Safety).is_closed());
+        assert!(lanes.semaphore(Lane::Chat).is_closed());
     }
 
     #[test]
@@ -460,5 +492,45 @@ mod tests {
             .try_acquire()
             .unwrap_or_else(|e| panic!("serial while routine full: {e}"));
         drop((r1, r2));
+    }
+
+    #[test]
+    fn safety_and_chat_lanes_do_not_deadlock_each_other_or_serial() {
+        let lanes = RpcLanes::new();
+        let mut chat_permits = Vec::new();
+        for i in 0..CHAT_LANE_PERMITS {
+            chat_permits.push(
+                lanes
+                    .semaphore(Lane::Chat)
+                    .try_acquire()
+                    .unwrap_or_else(|e| panic!("chat permit {i}: {e}")),
+            );
+        }
+        assert!(
+            lanes.semaphore(Lane::Chat).try_acquire().is_err(),
+            "expected chat lane permit cap"
+        );
+        // Full Chat lane must not block Safety (interrupt/approval) or Serial.
+        let safety_permit = lanes
+            .semaphore(Lane::Safety)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("safety blocked by chat: {e}"));
+        let serial_permit = lanes
+            .semaphore(Lane::Serial)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("serial blocked by chat: {e}"));
+        drop(chat_permits);
+        drop(safety_permit);
+
+        // Holding Serial must not block Chat or Safety.
+        let _chat_again = lanes
+            .semaphore(Lane::Chat)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("chat blocked by serial: {e}"));
+        let _safety_again = lanes
+            .semaphore(Lane::Safety)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("safety blocked by serial: {e}"));
+        drop(serial_permit);
     }
 }
