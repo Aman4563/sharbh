@@ -288,23 +288,11 @@ pub fn save_default_mode(state_dir: &Path, mode: InferenceMode) -> Result<PathBu
         mode.as_str(),
         mode.user_egress_tier()
     );
-    let mut opts = OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o600);
-        opts.custom_flags(crate::audit::unix_o_nofollow());
-    }
-    let mut file = opts
-        .open(&target)
-        .map_err(|e| format!("failed to open onboarding-mode.toml: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
-    }
-    file.write_all(content.as_bytes())
+    use srx_sys::OsFs;
+    let confined = srx_sys::ConfinedDir::open(state_dir)
+        .map_err(|e| format!("failed to open state directory: {e}"))?;
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, "onboarding-mode.toml", content.as_bytes())
         .map_err(|e| format!("failed to write onboarding-mode.toml: {e}"))?;
     Ok(target)
 }

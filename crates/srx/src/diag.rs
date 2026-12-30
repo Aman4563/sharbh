@@ -586,7 +586,8 @@ pub fn collect_incident_bundle(
         if meta.file_type().is_symlink() || !meta.file_type().is_file() {
             return serde_json::json!({ "status": "CasEvicted", "digest": digest_hex });
         }
-        let Ok(bytes) = fs::read(&path) else {
+        let Ok(bytes) = srx_sys::read_regular_file_capped(&path, 16 * 1024 * 1024, "review CAS")
+        else {
             return serde_json::json!({ "status": "CasEvicted", "digest": digest_hex });
         };
         if *blake3::hash(&bytes).as_bytes() != *digest {

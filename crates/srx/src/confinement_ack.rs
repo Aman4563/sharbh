@@ -68,7 +68,9 @@ pub fn current_host_id() -> String {
         {
             return clean;
         }
-        if let Ok(raw) = fs::read_to_string("/etc/hostname")
+        if let Ok(canonical) = fs::canonicalize("/etc/hostname")
+            && let Ok(bytes) = srx_sys::read_regular_file_capped(&canonical, 1024, "hostname")
+            && let Ok(raw) = String::from_utf8(bytes)
             && let Some(clean) = sanitize_host_id(&raw)
         {
             return clean;

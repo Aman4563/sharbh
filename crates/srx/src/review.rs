@@ -138,7 +138,8 @@ pub fn load_counterexample_card_offline(
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err("walkthrough CAS path must be a regular non-symlink file".to_owned());
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("read walkthrough CAS failed: {e}"))?;
+    let bytes = srx_sys::read_regular_file_capped(&path, 16 * 1024 * 1024, "walkthrough CAS")
+        .map_err(|e| format!("read walkthrough CAS failed: {e}"))?;
     if *blake3::hash(&bytes).as_bytes() != digest {
         return Err("walkthrough CAS BLAKE3 integrity mismatch".to_owned());
     }
@@ -850,9 +851,8 @@ pub fn cmd_review(action: ReviewAction, global_json: bool, verbose: bool) -> Res
                 disposition.trim().to_ascii_lowercase().as_str(),
                 "narrow-precondition" | "narrow_precondition"
             ) {
-                let batch_raw = contract_batch.ok_or_else(|| {
-                    "narrow-precondition requires --contract-batch".to_owned()
-                })?;
+                let batch_raw = contract_batch
+                    .ok_or_else(|| "narrow-precondition requires --contract-batch".to_owned())?;
                 let dig_raw = precondition_digest.ok_or_else(|| {
                     "narrow-precondition requires --precondition-digest".to_owned()
                 })?;

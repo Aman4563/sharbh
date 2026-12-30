@@ -1093,10 +1093,13 @@ fn run_sarif_check() -> Result<serde_json::Value, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let dir = std::env::temp_dir().join(format!("srx-sarif-check-{}-{stamp}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = srx_sys::remove_dir_all_nofollow(&dir, "sarif check dir");
     let result = (|| -> Result<serde_json::Value, String> {
-        std::fs::create_dir_all(dir.join("src")).map_err(|e| format!("mkdir src: {e}"))?;
-        std::fs::write(dir.join("src/lib.rs"), b"pub fn ok() {}\n")
+        let src_dir = srx_sys::ensure_clean_dir(&dir.join("src"), "sarif check src")
+            .map_err(|e| format!("mkdir src: {e}"))?;
+        use srx_sys::OsFs;
+        srx_sys::NativeFs
+            .write_atomic_under(&src_dir, "lib.rs", b"pub fn ok() {}\n")
             .map_err(|e| format!("write src/lib.rs: {e}"))?;
         let root =
             srx_sys::ConfinedDir::open(&dir).map_err(|e| format!("open confined dir: {e}"))?;
@@ -1177,7 +1180,7 @@ fn run_sarif_check() -> Result<serde_json::Value, String> {
             "traversal_blocked": true,
         }))
     })();
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = srx_sys::remove_dir_all_nofollow(&dir, "sarif check dir");
     result
 }
 
