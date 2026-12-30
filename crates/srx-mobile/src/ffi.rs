@@ -1455,6 +1455,70 @@ pub unsafe extern "C" fn srx_mobile_free_buf(ptr: *mut u8, len: usize) {
     }));
 }
 
+fn is_roam_opcode(op: u16) -> bool {
+    use srx_proto::rpc_kind;
+    matches!(
+        op,
+        rpc_kind::CMD_ROAM_PLACE_LIST
+            | rpc_kind::CMD_ROAM_PLACE_UPSERT
+            | rpc_kind::CMD_ROAM_THING_UPSERT
+            | rpc_kind::CMD_ROAM_ROLE_SET
+            | rpc_kind::CMD_ROAM_INVITE_LIST
+            | rpc_kind::CMD_ROAM_INVITE_CREATE
+            | rpc_kind::CMD_ROAM_INVITE_REVOKE
+            | rpc_kind::CMD_ROAM_PRESENCE_SYNC
+            | rpc_kind::CMD_ROAM_READ_MARK
+            | rpc_kind::CMD_ROAM_INBOX_LIST
+            | rpc_kind::CMD_ROAM_INBOX_RESPOND
+            | rpc_kind::CMD_ROAM_STEPS_INFO
+            | rpc_kind::CMD_ROAM_CANVAS_OP
+            | rpc_kind::CMD_ROAM_HANDOFF_RESET
+            | rpc_kind::CMD_ROAM_SEARCH_MESSAGES
+            | rpc_kind::CMD_ROAM_ONBOARDING_SYNC
+            | rpc_kind::CMD_ROAM_PLUGIN_LIST
+            | rpc_kind::CMD_ROAM_PLUGIN_TOGGLE
+            | rpc_kind::CMD_ROAM_PLUGIN_APPLY
+            | rpc_kind::CMD_ROAM_DOCS_READ
+            | rpc_kind::CMD_ROAM_PLACE_MOVE
+            | rpc_kind::CMD_ROAM_PLACE_ARCHIVE
+    )
+}
+
+fn is_roam_kiosk_readonly_frame(op: u16, parsed: &serde_json::Value) -> bool {
+    use srx_proto::rpc_kind;
+    match op {
+        rpc_kind::CMD_ROAM_PLACE_LIST
+        | rpc_kind::CMD_ROAM_INBOX_LIST
+        | rpc_kind::CMD_ROAM_STEPS_INFO
+        | rpc_kind::CMD_ROAM_SEARCH_MESSAGES
+        | rpc_kind::CMD_ROAM_PLUGIN_LIST
+        | rpc_kind::CMD_ROAM_DOCS_READ => true,
+        rpc_kind::CMD_ROAM_PRESENCE_SYNC => {
+            parsed.get("member").is_none_or(serde_json::Value::is_null)
+        }
+        rpc_kind::CMD_ROAM_CANVAS_OP => parsed
+            .get("action")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|a| a.trim().eq_ignore_ascii_case("list")),
+        _ => false,
+    }
+}
+
+fn payload_indicates_kiosk(parsed: &serde_json::Value) -> bool {
+    let Some(obj) = parsed.as_object() else {
+        return false;
+    };
+    if obj.get("is_tv_kiosk").and_then(serde_json::Value::as_bool) == Some(true) {
+        return true;
+    }
+    obj.get("surface")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| {
+            let l = s.trim().to_ascii_lowercase();
+            l.contains("kiosk") || l == "tv" || l.starts_with("tv_") || l.starts_with("tv-")
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3577,68 +3641,4 @@ mod tests {
         assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())
     }
-}
-
-fn is_roam_opcode(op: u16) -> bool {
-    use srx_proto::rpc_kind;
-    matches!(
-        op,
-        rpc_kind::CMD_ROAM_PLACE_LIST
-            | rpc_kind::CMD_ROAM_PLACE_UPSERT
-            | rpc_kind::CMD_ROAM_THING_UPSERT
-            | rpc_kind::CMD_ROAM_ROLE_SET
-            | rpc_kind::CMD_ROAM_INVITE_LIST
-            | rpc_kind::CMD_ROAM_INVITE_CREATE
-            | rpc_kind::CMD_ROAM_INVITE_REVOKE
-            | rpc_kind::CMD_ROAM_PRESENCE_SYNC
-            | rpc_kind::CMD_ROAM_READ_MARK
-            | rpc_kind::CMD_ROAM_INBOX_LIST
-            | rpc_kind::CMD_ROAM_INBOX_RESPOND
-            | rpc_kind::CMD_ROAM_STEPS_INFO
-            | rpc_kind::CMD_ROAM_CANVAS_OP
-            | rpc_kind::CMD_ROAM_HANDOFF_RESET
-            | rpc_kind::CMD_ROAM_SEARCH_MESSAGES
-            | rpc_kind::CMD_ROAM_ONBOARDING_SYNC
-            | rpc_kind::CMD_ROAM_PLUGIN_LIST
-            | rpc_kind::CMD_ROAM_PLUGIN_TOGGLE
-            | rpc_kind::CMD_ROAM_PLUGIN_APPLY
-            | rpc_kind::CMD_ROAM_DOCS_READ
-            | rpc_kind::CMD_ROAM_PLACE_MOVE
-            | rpc_kind::CMD_ROAM_PLACE_ARCHIVE
-    )
-}
-
-fn is_roam_kiosk_readonly_frame(op: u16, parsed: &serde_json::Value) -> bool {
-    use srx_proto::rpc_kind;
-    match op {
-        rpc_kind::CMD_ROAM_PLACE_LIST
-        | rpc_kind::CMD_ROAM_INBOX_LIST
-        | rpc_kind::CMD_ROAM_STEPS_INFO
-        | rpc_kind::CMD_ROAM_SEARCH_MESSAGES
-        | rpc_kind::CMD_ROAM_PLUGIN_LIST
-        | rpc_kind::CMD_ROAM_DOCS_READ => true,
-        rpc_kind::CMD_ROAM_PRESENCE_SYNC => {
-            parsed.get("member").is_none_or(serde_json::Value::is_null)
-        }
-        rpc_kind::CMD_ROAM_CANVAS_OP => parsed
-            .get("action")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|a| a.trim().eq_ignore_ascii_case("list")),
-        _ => false,
-    }
-}
-
-fn payload_indicates_kiosk(parsed: &serde_json::Value) -> bool {
-    let Some(obj) = parsed.as_object() else {
-        return false;
-    };
-    if obj.get("is_tv_kiosk").and_then(serde_json::Value::as_bool) == Some(true) {
-        return true;
-    }
-    obj.get("surface")
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|s| {
-            let l = s.trim().to_ascii_lowercase();
-            l.contains("kiosk") || l == "tv" || l.starts_with("tv_") || l.starts_with("tv-")
-        })
 }

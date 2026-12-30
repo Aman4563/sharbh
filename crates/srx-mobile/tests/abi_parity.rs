@@ -995,7 +995,11 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
     )
     .unwrap_or_else(|e| panic!("read Models.kt: {e}"));
 
-    for token in ["isWindowActivelyExhausted", "toProvider", "selectActiveWindow"] {
+    for token in [
+        "isWindowActivelyExhausted",
+        "toProvider",
+        "selectActiveWindow",
+    ] {
         assert!(
             models_swift.contains(token),
             "Models.swift missing quota parity token {token}"
@@ -2004,18 +2008,18 @@ fn native_shells_guard_kiosk_restricted_roam_invite_reads() {
     let root = repo_root();
     let swift_gw =
         std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
-            .expect("read Gateway.swift");
+            .unwrap_or_else(|e| panic!("read Gateway.swift: {e}"));
     let kt_gw = std::fs::read_to_string(
         root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
     )
-    .expect("read GatewayClient.kt");
+    .unwrap_or_else(|e| panic!("read GatewayClient.kt: {e}"));
     let store_swift =
         std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
-            .expect("read Store.swift");
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
     let sharbh_kt = std::fs::read_to_string(
         root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
     )
-    .expect("read SharbhApp.kt");
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
 
     for (label, src, sig) in [
         ("Gateway.swift", swift_gw.as_str(), "func fetchRoamInvites"),
@@ -2039,18 +2043,18 @@ fn native_shells_guard_kiosk_restricted_roam_invite_reads() {
 
     let swift_refresh_start = store_swift
         .find("public func refreshRoam()")
-        .expect("Store.swift missing refreshRoam()");
+        .unwrap_or_else(|| panic!("Store.swift missing refreshRoam()"));
     let swift_refresh_tail = &store_swift[swift_refresh_start..];
     let swift_refresh_end = swift_refresh_tail
         .find("public func toggleRoamPlugin(")
-        .expect("Store.swift missing toggleRoamPlugin(");
+        .unwrap_or_else(|| panic!("Store.swift missing toggleRoamPlugin("));
     let swift_refresh = &swift_refresh_tail[..swift_refresh_end];
     let swift_guard = swift_refresh
         .find("!client.tvKiosk")
-        .expect("Store.swift refreshRoam() missing !client.tvKiosk guard");
+        .unwrap_or_else(|| panic!("Store.swift refreshRoam() missing !client.tvKiosk guard"));
     let swift_fetch = swift_refresh
         .find("fetchRoamInvites()")
-        .expect("Store.swift refreshRoam() missing fetchRoamInvites()");
+        .unwrap_or_else(|| panic!("Store.swift refreshRoam() missing fetchRoamInvites()"));
     assert!(
         swift_guard < swift_fetch,
         "Store.swift refreshRoam() must check !client.tvKiosk before fetchRoamInvites()"
@@ -2066,7 +2070,7 @@ fn native_shells_guard_kiosk_restricted_roam_invite_reads() {
 
     let swift_select_start = store_swift
         .find("public func selectRoamPlace(")
-        .expect("Store.swift missing selectRoamPlace");
+        .unwrap_or_else(|| panic!("Store.swift missing selectRoamPlace"));
     let swift_select =
         &store_swift[swift_select_start..store_swift.len().min(swift_select_start + 260)];
     assert!(
@@ -2076,18 +2080,18 @@ fn native_shells_guard_kiosk_restricted_roam_invite_reads() {
 
     let kt_roam_start = sharbh_kt
         .find("fun RoamParitySheetScreen(")
-        .expect("SharbhApp.kt missing RoamParitySheetScreen");
+        .unwrap_or_else(|| panic!("SharbhApp.kt missing RoamParitySheetScreen"));
     let kt_roam_tail = &sharbh_kt[kt_roam_start..];
     let kt_roam_end = kt_roam_tail
         .find("\n    Column(")
-        .expect("SharbhApp.kt RoamParitySheetScreen missing Column(");
+        .unwrap_or_else(|| panic!("SharbhApp.kt RoamParitySheetScreen missing Column("));
     let kt_roam = &kt_roam_tail[..kt_roam_end];
-    let kt_guard = kt_roam
-        .find("!client.tvKiosk")
-        .expect("SharbhApp.kt RoamParitySheetScreen missing !client.tvKiosk guard");
+    let kt_guard = kt_roam.find("!client.tvKiosk").unwrap_or_else(|| {
+        panic!("SharbhApp.kt RoamParitySheetScreen missing !client.tvKiosk guard")
+    });
     let kt_fetch = kt_roam
         .find("fetchRoamInvites()")
-        .expect("SharbhApp.kt RoamParitySheetScreen missing fetchRoamInvites()");
+        .unwrap_or_else(|| panic!("SharbhApp.kt RoamParitySheetScreen missing fetchRoamInvites()"));
     assert!(
         kt_guard < kt_fetch,
         "SharbhApp.kt RoamParitySheetScreen must check !client.tvKiosk before fetchRoamInvites()"
