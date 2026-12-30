@@ -5091,6 +5091,9 @@ fn quota_rotation_divider_exhaustion_summary_and_override_scope() {
     kiosk.pause_rotated_account();
     assert!(kiosk.status_message.contains("Read-only TV kiosk"));
     assert!(kiosk.rotation_notice.as_ref().is_some_and(|n| !n.dismissed));
+    kiosk.status_message.clear();
+    kiosk.run_quota_pool_set_ring("openai", "fp1111111111", "org_zdr");
+    assert!(kiosk.status_message.contains("Read-only TV kiosk"));
 }
 
 #[test]

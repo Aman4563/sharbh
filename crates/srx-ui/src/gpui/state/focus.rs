@@ -1640,6 +1640,21 @@ impl SharbhDesktopView {
 
     /// Dispatches a credential pool action via `srxd` (`CMD_POOL_ACTION`, blocked in TV kiosk).
     pub fn run_quota_pool_action(&mut self, action: &str, provider: &str, account_fp: &str) {
+        self.dispatch_quota_pool_action(action, provider, account_fp, None);
+    }
+
+    /// Updates an account's Trust Ring via `srxd` (`CMD_POOL_ACTION set_ring`, blocked in TV kiosk).
+    pub fn run_quota_pool_set_ring(&mut self, provider: &str, account_fp: &str, trust_ring: &str) {
+        self.dispatch_quota_pool_action("set_ring", provider, account_fp, Some(trust_ring));
+    }
+
+    fn dispatch_quota_pool_action(
+        &mut self,
+        action: &str,
+        provider: &str,
+        account_fp: &str,
+        trust_ring: Option<&str>,
+    ) {
         if self.shell.is_kiosk_tv() {
             self.status_message = "Read-only TV kiosk blocks account pool mutations.".to_owned();
             return;
@@ -1648,7 +1663,7 @@ impl SharbhDesktopView {
             action: action.to_owned(),
             provider: provider.to_owned(),
             account_fp: account_fp.to_owned(),
-            trust_ring: None,
+            trust_ring: trust_ring.map(str::to_owned),
             expected_token_epoch: None,
             surface_kind: Some("desktop_gui".to_owned()),
         };

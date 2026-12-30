@@ -9792,6 +9792,9 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("Subscription Quota &amp; Account Pool"));
         assert!(html.contains("/workspace/daemon/pool/action"));
         assert!(html.contains("a1b2c3d4e5f6"));
+        assert!(html.contains("value=\"set_ring\""));
+        assert!(html.contains("name=\"trust_ring\""));
+        assert!(html.contains("Set Ring"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("style=\""));
     }
@@ -10516,6 +10519,17 @@ fn render_quota_pool_card(
             "Reset"
         };
         let actions = if is_operator {
+            let mut ring_options = String::new();
+            for candidate in ["local", "org_zdr", "personal", "mesh"] {
+                let selected = if acct.trust_ring == candidate {
+                    " selected"
+                } else {
+                    ""
+                };
+                ring_options.push_str(&format!(
+                    "<option value=\"{candidate}\"{selected}>{candidate}</option>"
+                ));
+            }
             format!(
                 "<form class=\"btn-row\" method=\"post\" action=\"/workspace/daemon/pool/action\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
@@ -10525,6 +10539,15 @@ fn render_quota_pool_card(
 <button class=\"btn\" type=\"submit\" name=\"action\" value=\"{drain_val}\">{drain_btn_lbl}</button>\
 <button class=\"btn\" type=\"submit\" name=\"action\" value=\"reset\">{reset_btn_lbl}</button>\
 <button class=\"btn\" type=\"submit\" name=\"action\" value=\"switch\">Switch</button>\
+</form>\
+<form class=\"btn-row\" method=\"post\" action=\"/workspace/daemon/pool/action\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"provider\" value=\"{prov}\">\
+<input type=\"hidden\" name=\"account_fp\" value=\"{fp}\">\
+<input type=\"hidden\" name=\"action\" value=\"set_ring\">\
+<select class=\"btn\" name=\"trust_ring\" aria-label=\"Trust Ring\">{ring_options}</select>\
+<button class=\"btn\" type=\"submit\">Set Ring</button>\
 </form>"
             )
         } else {

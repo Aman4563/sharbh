@@ -5751,6 +5751,40 @@ pub fn render_quota_popover(
                         .child(switch_label),
                 );
                 row = row.child(btns);
+                let mut ring_btns = div().flex().flex_row().gap_1();
+                for ring in ["local", "org_zdr", "personal", "mesh"] {
+                    let active_ring = acct.trust_ring == ring;
+                    let prov = acct.provider.clone();
+                    let fp = acct.account_fp.clone();
+                    ring_btns = ring_btns.child(
+                        div()
+                            .id(SharedString::from(format!("btn-pool-ring-{ring}-{idx}")))
+                            .px_1()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(if active_ring {
+                                chrome.accent_primary
+                            } else {
+                                chrome.bg_canvas
+                            }))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8(if active_ring {
+                                chrome.accent_on_primary
+                            } else {
+                                chrome.fg_secondary
+                            }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_quota_pool_set_ring(&prov, &fp, ring);
+                                cx.notify();
+                            }))
+                            .child(ring),
+                    );
+                }
+                row = row.child(ring_btns);
             }
             accounts_col = accounts_col.child(row);
         }

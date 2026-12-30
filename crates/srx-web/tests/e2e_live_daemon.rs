@@ -5991,6 +5991,54 @@ done\n",
             .and_then(|a| a["draining"].as_bool());
         assert_eq!(undrained_flag, Some(false), "{}", p_undrained.body);
 
+        // Operator updates trust_ring via zero-JS SSR form.
+        let ring_form = format!(
+            "session_token={op_tok}&action=set_ring&provider=openai&account_fp={work_fp}&trust_ring=personal"
+        );
+        let h = spawn_one_shot(Arc::clone(&server));
+        let ring_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/pool/action",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &ring_form,
+        );
+        let _ = h.join();
+        assert_eq!(ring_resp.status, 200, "{}", ring_resp.body);
+        assert!(ring_resp.body.contains("set_ring"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let p_ring = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/pool",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(p_ring.status, 200);
+        let p_ring_json: Value = serde_json::from_str(&p_ring.body).unwrap_or_default();
+        let ring_val = p_ring_json["accounts"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|a| a["account_fp"] == work_fp.as_str()))
+            .and_then(|a| a["trust_ring"].as_str());
+        assert_eq!(ring_val, Some("personal"), "{}", p_ring.body);
+
+        // Restore org_zdr before kiosk denial check.
+        let restore_ring = format!(
+            "session_token={op_tok}&action=set_ring&provider=openai&account_fp={work_fp}&trust_ring=org_zdr"
+        );
+        let h = spawn_one_shot(Arc::clone(&server));
+        let restore_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/pool/action",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &restore_ring,
+        );
+        let _ = h.join();
+        assert_eq!(restore_resp.status, 200, "{}", restore_resp.body);
+
         // KioskViewer cannot mutate pool state (403 SRX-WEB-E05) and draining remains false.
         let h = spawn_one_shot(Arc::clone(&server));
         let inv = send_http(
@@ -6027,6 +6075,21 @@ done\n",
         assert_eq!(kiosk_resp.status, 403, "{}", kiosk_resp.body);
         assert!(kiosk_resp.body.contains("SRX-WEB-E05"));
 
+        let kiosk_ring = format!(
+            "session_token={kiosk_tok}&action=set_ring&provider=openai&account_fp={work_fp}&trust_ring=personal"
+        );
+        let h = spawn_one_shot(Arc::clone(&server));
+        let kiosk_ring_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/pool/action",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &kiosk_ring,
+        );
+        let _ = h.join();
+        assert_eq!(kiosk_ring_resp.status, 403, "{}", kiosk_ring_resp.body);
+        assert!(kiosk_ring_resp.body.contains("SRX-WEB-E05"));
+
         let h = spawn_one_shot(Arc::clone(&server));
         let p_final = send_http(
             addr,
@@ -6043,6 +6106,11 @@ done\n",
             .and_then(|arr| arr.iter().find(|a| a["account_fp"] == work_fp.as_str()))
             .and_then(|a| a["draining"].as_bool());
         assert_eq!(final_flag, Some(false), "{}", p_final.body);
+        let final_ring = p_final_json["accounts"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|a| a["account_fp"] == work_fp.as_str()))
+            .and_then(|a| a["trust_ring"].as_str());
+        assert_eq!(final_ring, Some("org_zdr"), "{}", p_final.body);
 
         // Read-only /tv surfaces quota pill while telemetry is enabled, with zero forms/scripts/styles.
         let h = spawn_one_shot(Arc::clone(&server));
