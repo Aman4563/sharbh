@@ -827,7 +827,9 @@ impl Catalog {
         }
         for (field, date) in [("from", &window.from), ("to", &window.to)] {
             if !is_iso_calendar_date(date) {
-                return Err(format!("invalid sweep `{field}` date `{date}`; expected YYYY-MM-DD"));
+                return Err(format!(
+                    "invalid sweep `{field}` date `{date}`; expected YYYY-MM-DD"
+                ));
             }
         }
         if window.from > window.to {

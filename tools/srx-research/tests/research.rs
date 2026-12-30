@@ -491,10 +491,26 @@ fn admit_reject_and_record_sweep_enforce_invariants() {
         rejected: 1,
         notes: "Range check.".to_owned(),
     };
-    assert!(catalog.record_sweep(sweep_with("foo", "2026-12-20", 10)).is_err());
-    assert!(catalog.record_sweep(sweep_with("2026-02-30", "2026-12-20", 10)).is_err());
-    assert!(catalog.record_sweep(sweep_with("2026-12-31", "2026-01-01", 10)).is_err());
-    assert!(catalog.record_sweep(sweep_with("2026-11-01", "2026-12-20", u64::MAX)).is_err());
+    assert!(
+        catalog
+            .record_sweep(sweep_with("foo", "2026-12-20", 10))
+            .is_err()
+    );
+    assert!(
+        catalog
+            .record_sweep(sweep_with("2026-02-30", "2026-12-20", 10))
+            .is_err()
+    );
+    assert!(
+        catalog
+            .record_sweep(sweep_with("2026-12-31", "2026-01-01", 10))
+            .is_err()
+    );
+    assert!(
+        catalog
+            .record_sweep(sweep_with("2026-11-01", "2026-12-20", u64::MAX))
+            .is_err()
+    );
 
     // Valid `full` sweep with `all` expands to registered domains.
     let good_sweep = SweptWindow {

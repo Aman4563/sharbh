@@ -2869,7 +2869,11 @@ mod tests {
         let array = server.handle_line("[]");
         assert_eq!(array[0]["error"]["code"], JSONRPC_INVALID_REQUEST);
         // An unknown notification gets no reply; the same method with an id still does.
-        assert!(server.handle_line(r#"{"jsonrpc":"2.0","method":"$/foo"}"#).is_empty());
+        assert!(
+            server
+                .handle_line(r#"{"jsonrpc":"2.0","method":"$/foo"}"#)
+                .is_empty()
+        );
         let unknown = server.handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"$/foo"}"#);
         assert_eq!(unknown[0]["error"]["code"], JSONRPC_METHOD_NOT_FOUND);
     }

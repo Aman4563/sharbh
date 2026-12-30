@@ -486,9 +486,11 @@ mod tests {
         assert!(attrs.iter().any(|a| {
             a["key"] == "gen_ai.operation.name" && a["value"]["stringValue"] == "chat"
         }));
-        assert!(attrs.iter().any(|a| {
-            a["key"] == "gen_ai.usage.input_tokens" && a["value"]["intValue"] == "1"
-        }));
+        assert!(
+            attrs.iter().any(|a| {
+                a["key"] == "gen_ai.usage.input_tokens" && a["value"]["intValue"] == "1"
+            })
+        );
     }
 
     #[test]
