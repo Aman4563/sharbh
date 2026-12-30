@@ -15028,3 +15028,161 @@ fn ui_event_frames_drive_palette_summon_deep_link_confirm_and_kiosk_guard() {
     assert!(!kiosk.palette_open);
     assert!(kiosk.palette_query.is_empty());
 }
+
+#[test]
+fn gpui_sublime_wave6b_sorts_backtick_join_radix_ascii_csv_and_cursor_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave6b-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/s1.txt"), "b\nA\nc\n")?;
+    std::fs::write(dir.join("src/s2.txt"), "item2\nitem100\nitem10\n")?;
+    std::fs::write(dir.join("src/bt.txt"), "a\nb\n")?;
+    std::fs::write(dir.join("src/js.txt"), " one\n\n two \n")?;
+    std::fs::write(dir.join("src/dec.txt"), "255")?;
+    std::fs::write(dir.join("src/neg.txt"), "-16")?;
+    std::fs::write(dir.join("src/bin.txt"), "10")?;
+    std::fs::write(dir.join("src/af.txt"), "caf\u{00E9} \u{2014} ok\u{2026}")?;
+    std::fs::write(dir.join("src/csv.txt"), "a, \"b\"")?;
+    std::fs::write(dir.join("src/cur.txt"), "hello world")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/s1.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.sort_lines_desc_case_insensitive")?);
+    assert_eq!(active_text(&view), "c\nb\nA\n");
+
+    view.open_workspace_file("src/s2.txt")?;
+    assert!(
+        view.execute_palette_action("editor: sort lines natural desc")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "item100\nitem10\nitem2\n");
+
+    view.open_workspace_file("src/bt.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.quote_lines_backtick")?);
+    assert_eq!(active_text(&view), "`a`\n`b`\n");
+
+    view.open_workspace_file("src/js.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.join_lines_space")?);
+    assert_eq!(active_text(&view), "one two\n");
+
+    view.open_workspace_file("src/dec.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.dec_to_hex")?);
+    assert_eq!(active_text(&view), "0xff");
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.hex_to_dec")?);
+    assert_eq!(active_text(&view), "255");
+
+    view.open_workspace_file("src/neg.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.dec_to_hex")?);
+    assert_eq!(active_text(&view), "-0x10");
+
+    view.open_workspace_file("src/bin.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.dec_to_bin")?);
+    assert_eq!(active_text(&view), "0b1010");
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.bin_to_dec")?);
+    assert_eq!(active_text(&view), "10");
+
+    view.open_workspace_file("src/af.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.ascii_fold")?);
+    assert_eq!(active_text(&view), "cafe - ok...");
+
+    view.open_workspace_file("src/csv.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.execute_palette_action("editor: csv escape").is_ok());
+    assert_eq!(active_text(&view), "\"a, \"\"b\"\"\"");
+
+    view.open_workspace_file("src/cur.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(5),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(6),
+                head: srx_editor::CharOffset(11),
+                preferred_col: None,
+            },
+        ];
+        doc.cursors.primary = 0;
+    }
+    assert_eq!(view.shrink_selections(), 2);
+    assert_eq!(view.expand_selections(), 2);
+    assert!(view.dispatch_sublime_command_id("editor.keep_last_cursor")?);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_editor::CharOffset(6), srx_editor::CharOffset(11)))
+    );
+
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(6),
+                head: srx_editor::CharOffset(11),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(5),
+                preferred_col: None,
+            },
+        ];
+    }
+    assert!(view.dispatch_sublime_command_id("editor.keep_first_cursor")?);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_editor::CharOffset(0), srx_editor::CharOffset(5)))
+    );
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/bt.txt")?;
+    assert_eq!(
+        kiosk.sort_lines(srx_editor::LinePermuteOp::QuoteLinesBacktick),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.transform_text_codec(srx_editor::TextCodecOp::AsciiFold),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert!(!kiosk.keep_first_cursor());
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

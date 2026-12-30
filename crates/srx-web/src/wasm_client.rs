@@ -1419,6 +1419,28 @@ impl WebEditorIsland {
         Ok(count)
     }
 
+    /// Shrinks each selection of length `>= 2` by one char on each side.
+    pub fn shrink_selections(&mut self) -> usize {
+        self.session.cursors.shrink_selections_by_one()
+    }
+
+    /// Expands each selection by one char on each side within buffer bounds.
+    pub fn expand_selections(&mut self) -> usize {
+        self.session
+            .cursors
+            .expand_selections_by_one(&self.session.buffer)
+    }
+
+    /// Collapses multiple cursors to the earliest selection in document order.
+    pub fn keep_first_cursor(&mut self) -> bool {
+        self.session.cursors.collapse_to_first_cursor()
+    }
+
+    /// Collapses multiple cursors to the latest selection in document order.
+    pub fn keep_last_cursor(&mut self) -> bool {
+        self.session.cursors.collapse_to_last_cursor()
+    }
+
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
     pub fn column_box_select(
         &mut self,
@@ -3052,6 +3074,60 @@ mod issue_1291_tests {
         let mut w = WebEditorIsland::open_text("w.txt", "foo");
         assert_eq!(w.wrap_selections('{', '}')?, 1);
         assert_eq!(w.text(), "{foo}");
+        Ok(())
+    }
+
+    #[test]
+    fn wave6b_web_editor_island_sorts_backtick_join_radix_ascii_csv_and_cursor_bounds()
+    -> Result<(), WebError> {
+        let mut s1 = WebEditorIsland::open_text("s1.txt", "b\nA\nc\n");
+        s1.sort_lines(LinePermuteOp::SortDescIgnoreCase)?;
+        assert_eq!(s1.text(), "c\nb\nA\n");
+
+        let mut s2 = WebEditorIsland::open_text("s2.txt", "item2\nitem100\nitem10\n");
+        s2.sort_lines(LinePermuteOp::SortNaturalDesc)?;
+        assert_eq!(s2.text(), "item100\nitem10\nitem2\n");
+
+        let mut bt = WebEditorIsland::open_text("bt.txt", "a\nb\n");
+        bt.sort_lines(LinePermuteOp::QuoteLinesBacktick)?;
+        assert_eq!(bt.text(), "`a`\n`b`\n");
+
+        let mut js = WebEditorIsland::open_text("js.txt", " one\n\n two \n");
+        js.sort_lines(LinePermuteOp::JoinLinesSpace)?;
+        assert_eq!(js.text(), "one two\n");
+
+        let mut num = WebEditorIsland::open_text("n.txt", "255");
+        num.select_all();
+        assert!(num.transform_text_codec(TextCodecOp::DecToHex)?);
+        assert_eq!(num.text(), "0xff");
+        num.select_all();
+        assert!(num.transform_text_codec(TextCodecOp::HexToDec)?);
+        assert_eq!(num.text(), "255");
+
+        let mut af = WebEditorIsland::open_text("af.txt", "caf\u{00E9}");
+        assert!(af.transform_text_codec(TextCodecOp::AsciiFold)?);
+        assert_eq!(af.text(), "cafe");
+
+        let mut c = WebEditorIsland::open_text("c.txt", "hello world");
+        c.session.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(5),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(6),
+                head: srx_editor::CharOffset(11),
+                preferred_col: None,
+            },
+        ];
+        assert_eq!(c.shrink_selections(), 2);
+        assert_eq!(c.expand_selections(), 2);
+        assert!(c.keep_first_cursor());
+        assert_eq!(
+            c.session.cursors.selections[0].ordered(),
+            (srx_editor::CharOffset(0), srx_editor::CharOffset(5))
+        );
         Ok(())
     }
 }

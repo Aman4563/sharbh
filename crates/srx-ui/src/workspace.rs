@@ -2615,6 +2615,50 @@ impl EditorDocument {
         Ok(count)
     }
 
+    /// Shrinks each selection of length `>= 2` by one char on each side.
+    pub fn shrink_selections(&mut self) -> usize {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let modified = self.cursors.shrink_selections_by_one();
+        if modified > 0 {
+            self.sync_cursor_line_col_from_state();
+        }
+        modified
+    }
+
+    /// Expands each selection by one char on each side within buffer bounds.
+    pub fn expand_selections(&mut self) -> usize {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let modified = self.cursors.expand_selections_by_one(&self.buffer);
+        if modified > 0 {
+            self.sync_cursor_line_col_from_state();
+        }
+        modified
+    }
+
+    /// Collapses multiple cursors to the earliest selection in document order.
+    pub fn keep_first_cursor(&mut self) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self.cursors.collapse_to_first_cursor();
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        changed
+    }
+
+    /// Collapses multiple cursors to the latest selection in document order.
+    pub fn keep_last_cursor(&mut self) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self.cursors.collapse_to_last_cursor();
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        changed
+    }
+
     /// Toggles a trailing `suffix` character (for example `,` or `;`) on every non-blank
     /// touched line.
     pub fn toggle_line_suffix(

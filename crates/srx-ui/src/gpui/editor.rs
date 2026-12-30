@@ -730,6 +730,16 @@ impl SharbhDesktopView {
             srx_editor::LinePermuteOp::SplitOnWhitespace => "Split lines on whitespace.".to_owned(),
             srx_editor::LinePermuteOp::ToggleBulletList => "Toggled bullet list.".to_owned(),
             srx_editor::LinePermuteOp::ToggleTodoCheckbox => "Toggled todo checkbox.".to_owned(),
+            srx_editor::LinePermuteOp::SortDescIgnoreCase => {
+                "Sorted lines descending (case insensitive).".to_owned()
+            }
+            srx_editor::LinePermuteOp::SortNaturalDesc => {
+                "Sorted lines (natural descending).".to_owned()
+            }
+            srx_editor::LinePermuteOp::QuoteLinesBacktick => {
+                "Quoted lines with backticks.".to_owned()
+            }
+            srx_editor::LinePermuteOp::JoinLinesSpace => "Joined lines with space.".to_owned(),
         };
         Ok(())
     }
@@ -1791,6 +1801,62 @@ impl SharbhDesktopView {
             }
             "editor.wrap_with_backticks" => {
                 let _ = self.wrap_selections('`', '`')?;
+                Ok(true)
+            }
+            "editor.sort_lines_desc_case_insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortDescIgnoreCase)?;
+                Ok(true)
+            }
+            "editor.sort_lines_natural_desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNaturalDesc)?;
+                Ok(true)
+            }
+            "editor.quote_lines_backtick" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesBacktick)?;
+                Ok(true)
+            }
+            "editor.join_lines_space" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesSpace)?;
+                Ok(true)
+            }
+            "editor.dec_to_hex" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToHex)?;
+                Ok(true)
+            }
+            "editor.hex_to_dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexToDec)?;
+                Ok(true)
+            }
+            "editor.dec_to_bin" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToBin)?;
+                Ok(true)
+            }
+            "editor.bin_to_dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::BinToDec)?;
+                Ok(true)
+            }
+            "editor.ascii_fold" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::AsciiFold)?;
+                Ok(true)
+            }
+            "editor.csv_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::CsvEscape)?;
+                Ok(true)
+            }
+            "editor.shrink_selections" => {
+                let _ = self.shrink_selections();
+                Ok(true)
+            }
+            "editor.expand_selections" => {
+                let _ = self.expand_selections();
+                Ok(true)
+            }
+            "editor.keep_first_cursor" => {
+                let _ = self.keep_first_cursor();
+                Ok(true)
+            }
+            "editor.keep_last_cursor" => {
+                let _ = self.keep_last_cursor();
                 Ok(true)
             }
             _ => Ok(false),
@@ -4575,6 +4641,12 @@ impl SharbhDesktopView {
                 srx_editor::TextCodecOp::NormalizeWhitespace => "Normalized whitespace.",
                 srx_editor::TextCodecOp::QueryStringToJson => "Converted query string to JSON.",
                 srx_editor::TextCodecOp::JsonToQueryString => "Converted JSON to query string.",
+                srx_editor::TextCodecOp::DecToHex => "Converted decimal to hex.",
+                srx_editor::TextCodecOp::HexToDec => "Converted hex to decimal.",
+                srx_editor::TextCodecOp::DecToBin => "Converted decimal to binary.",
+                srx_editor::TextCodecOp::BinToDec => "Converted binary to decimal.",
+                srx_editor::TextCodecOp::AsciiFold => "Folded Unicode to ASCII.",
+                srx_editor::TextCodecOp::CsvEscape => "Escaped RFC 4180 CSV field.",
             }
             .to_owned()
         } else {
@@ -4998,6 +5070,62 @@ impl SharbhDesktopView {
         self.refresh_active_code_lenses();
         self.status_message = format!("Wrapped {count} selection(s) with {open}{close}.");
         Ok(count)
+    }
+
+    /// Shrinks each selection of length `>= 2` by one char on each side.
+    pub fn shrink_selections(&mut self) -> usize {
+        let modified = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.shrink_selections()
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Shrunk {modified} selection(s).");
+        modified
+    }
+
+    /// Expands each selection by one char on each side within buffer bounds.
+    pub fn expand_selections(&mut self) -> usize {
+        let modified = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.expand_selections()
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Expanded {modified} selection(s).");
+        modified
+    }
+
+    /// Collapses multiple cursors to the earliest selection in document order.
+    pub fn keep_first_cursor(&mut self) -> bool {
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.keep_first_cursor()
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Kept first cursor.".to_owned()
+        } else {
+            "Only one cursor active.".to_owned()
+        };
+        changed
+    }
+
+    /// Collapses multiple cursors to the latest selection in document order.
+    pub fn keep_last_cursor(&mut self) -> bool {
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.keep_last_cursor()
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Kept last cursor.".to_owned()
+        } else {
+            "Only one cursor active.".to_owned()
+        };
+        changed
     }
 
     /// Strips leading spaces and tabs from every line in the active document.

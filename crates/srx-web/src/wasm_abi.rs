@@ -135,6 +135,10 @@ pub const CMD_CUT_BOOKMARKED_LINES: u32 = 83;
 pub const CMD_DROP_EMPTY_SELECTIONS: u32 = 84;
 pub const CMD_ROTATE_SELECTIONS: u32 = 85;
 pub const CMD_WRAP_SELECTIONS: u32 = 86;
+pub const CMD_SHRINK_SELECTIONS: u32 = 87;
+pub const CMD_EXPAND_SELECTIONS: u32 = 88;
+pub const CMD_KEEP_FIRST_CURSOR: u32 = 89;
+pub const CMD_KEEP_LAST_CURSOR: u32 = 90;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1455,6 +1459,10 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     23 => LinePermuteOp::SplitOnWhitespace,
                     24 => LinePermuteOp::ToggleBulletList,
                     25 => LinePermuteOp::ToggleTodoCheckbox,
+                    26 => LinePermuteOp::SortDescIgnoreCase,
+                    27 => LinePermuteOp::SortNaturalDesc,
+                    28 => LinePermuteOp::QuoteLinesBacktick,
+                    29 => LinePermuteOp::JoinLinesSpace,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1741,6 +1749,12 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     25 => TextCodecOp::NormalizeWhitespace,
                     26 => TextCodecOp::QueryStringToJson,
                     27 => TextCodecOp::JsonToQueryString,
+                    28 => TextCodecOp::DecToHex,
+                    29 => TextCodecOp::HexToDec,
+                    30 => TextCodecOp::DecToBin,
+                    31 => TextCodecOp::BinToDec,
+                    32 => TextCodecOp::AsciiFold,
+                    33 => TextCodecOp::CsvEscape,
                     _ => return RC_OUT_OF_RANGE,
                 };
                 island
@@ -1905,6 +1919,22 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                         None
                     })
                     .map_err(|e| e.to_string())
+            }
+            CMD_SHRINK_SELECTIONS => {
+                host.last_count = u32::try_from(island.shrink_selections()).unwrap_or(u32::MAX);
+                Ok(None)
+            }
+            CMD_EXPAND_SELECTIONS => {
+                host.last_count = u32::try_from(island.expand_selections()).unwrap_or(u32::MAX);
+                Ok(None)
+            }
+            CMD_KEEP_FIRST_CURSOR => {
+                host.last_count = u32::from(island.keep_first_cursor());
+                Ok(None)
+            }
+            CMD_KEEP_LAST_CURSOR => {
+                host.last_count = u32::from(island.keep_last_cursor());
+                Ok(None)
             }
             _ => return RC_OUT_OF_RANGE,
         };
@@ -2790,6 +2820,26 @@ mod tests {
             srx_web_editor_exec_command(CMD_WRAP_SELECTIONS, 99),
             RC_OUT_OF_RANGE
         );
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave6b_wasm_abi_sorts_backtick_join_radix_ascii_csv_and_cursor_bounds() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let init = b"b.txt255";
+        assert_eq!(wasm_abi_write_input(init), RC_OK);
+        assert_eq!(srx_web_editor_open(5, (init.len() - 5) as u32), RC_OK);
+        for op in 26..=29 {
+            assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, op), RC_OK);
+        }
+        for op in 28..=33 {
+            assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, op), RC_OK);
+        }
+        assert_eq!(srx_web_editor_exec_command(CMD_SHRINK_SELECTIONS, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_EXPAND_SELECTIONS, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_KEEP_FIRST_CURSOR, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_KEEP_LAST_CURSOR, 0), RC_OK);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

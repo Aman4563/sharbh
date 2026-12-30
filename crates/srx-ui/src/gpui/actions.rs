@@ -461,6 +461,24 @@ impl SharbhDesktopView {
             ("Editor: Wrap with Braces", "Sublime", "code"),
             ("Editor: Wrap with Backticks", "Sublime", "code"),
             (
+                "Editor: Sort Lines Desc (Case Insensitive)",
+                "Sublime",
+                "list",
+            ),
+            ("Editor: Sort Lines (Natural Desc)", "Sublime", "list"),
+            ("Editor: Quote Lines (Backtick)", "Sublime", "code"),
+            ("Editor: Join Lines with Space", "Sublime", "code"),
+            ("Editor: Decimal to Hex", "Sublime", "code"),
+            ("Editor: Hex to Decimal", "Sublime", "code"),
+            ("Editor: Decimal to Binary", "Sublime", "code"),
+            ("Editor: Binary to Decimal", "Sublime", "code"),
+            ("Editor: ASCII Fold", "Sublime", "code"),
+            ("Editor: CSV Escape", "Sublime", "code"),
+            ("Editor: Shrink Selections", "Sublime", "chevron-left"),
+            ("Editor: Expand Selections", "Sublime", "chevron-right"),
+            ("Editor: Keep First Cursor", "Sublime", "list"),
+            ("Editor: Keep Last Cursor", "Sublime", "list"),
+            (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
                 "chevron-right",
@@ -1891,6 +1909,62 @@ impl SharbhDesktopView {
             }
             "Editor: Wrap with Backticks" => {
                 let res = self.execute_palette_action("editor: wrap with backticks");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines Desc (Case Insensitive)" => {
+                let res = self.execute_palette_action("editor: sort lines desc case insensitive");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines (Natural Desc)" => {
+                let res = self.execute_palette_action("editor: sort lines natural desc");
+                self.apply_action_status(res);
+            }
+            "Editor: Quote Lines (Backtick)" => {
+                let res = self.execute_palette_action("editor: quote lines backtick");
+                self.apply_action_status(res);
+            }
+            "Editor: Join Lines with Space" => {
+                let res = self.execute_palette_action("editor: join lines space");
+                self.apply_action_status(res);
+            }
+            "Editor: Decimal to Hex" => {
+                let res = self.execute_palette_action("editor: dec to hex");
+                self.apply_action_status(res);
+            }
+            "Editor: Hex to Decimal" => {
+                let res = self.execute_palette_action("editor: hex to dec");
+                self.apply_action_status(res);
+            }
+            "Editor: Decimal to Binary" => {
+                let res = self.execute_palette_action("editor: dec to bin");
+                self.apply_action_status(res);
+            }
+            "Editor: Binary to Decimal" => {
+                let res = self.execute_palette_action("editor: bin to dec");
+                self.apply_action_status(res);
+            }
+            "Editor: ASCII Fold" => {
+                let res = self.execute_palette_action("editor: ascii fold");
+                self.apply_action_status(res);
+            }
+            "Editor: CSV Escape" => {
+                let res = self.execute_palette_action("editor: csv escape");
+                self.apply_action_status(res);
+            }
+            "Editor: Shrink Selections" => {
+                let res = self.execute_palette_action("editor: shrink selections");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selections" => {
+                let res = self.execute_palette_action("editor: expand selections");
+                self.apply_action_status(res);
+            }
+            "Editor: Keep First Cursor" => {
+                let res = self.execute_palette_action("editor: keep first cursor");
+                self.apply_action_status(res);
+            }
+            "Editor: Keep Last Cursor" => {
+                let res = self.execute_palette_action("editor: keep last cursor");
                 self.apply_action_status(res);
             }
             "Editor: Delete Unbookmarked Lines" => {
@@ -3599,6 +3673,48 @@ impl SharbhDesktopView {
             }
             "editor: wrap with backticks" => {
                 let _ = self.wrap_selections('`', '`')?;
+            }
+            "editor: sort lines desc case insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortDescIgnoreCase)?;
+            }
+            "editor: sort lines natural desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNaturalDesc)?;
+            }
+            "editor: quote lines backtick" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesBacktick)?;
+            }
+            "editor: join lines space" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesSpace)?;
+            }
+            "editor: dec to hex" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToHex)?;
+            }
+            "editor: hex to dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexToDec)?;
+            }
+            "editor: dec to bin" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToBin)?;
+            }
+            "editor: bin to dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::BinToDec)?;
+            }
+            "editor: ascii fold" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::AsciiFold)?;
+            }
+            "editor: csv escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::CsvEscape)?;
+            }
+            "editor: shrink selections" => {
+                let _ = self.shrink_selections();
+            }
+            "editor: expand selections" => {
+                let _ = self.expand_selections();
+            }
+            "editor: keep first cursor" => {
+                let _ = self.keep_first_cursor();
+            }
+            "editor: keep last cursor" => {
+                let _ = self.keep_last_cursor();
             }
             "editor: unwrap delimiters" => {
                 let _ = self.unwrap_delimiters()?;

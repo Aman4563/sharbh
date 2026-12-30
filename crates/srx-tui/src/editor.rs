@@ -1606,6 +1606,45 @@ impl TuiEditorState {
         Ok(count)
     }
 
+    /// Shrinks each selection of length `>= 2` by one char on each side.
+    pub fn shrink_selections(&mut self) -> usize {
+        let modified = self.session.cursors.shrink_selections_by_one();
+        self.status_message = format!("Shrunk {modified} selection(s).");
+        modified
+    }
+
+    /// Expands each selection by one char on each side within buffer bounds.
+    pub fn expand_selections(&mut self) -> usize {
+        let modified = self
+            .session
+            .cursors
+            .expand_selections_by_one(&self.session.buffer);
+        self.status_message = format!("Expanded {modified} selection(s).");
+        modified
+    }
+
+    /// Collapses multiple cursors to the earliest selection in document order.
+    pub fn keep_first_cursor(&mut self) -> bool {
+        let changed = self.session.cursors.collapse_to_first_cursor();
+        self.status_message = if changed {
+            "Kept first cursor.".to_owned()
+        } else {
+            "Only one cursor active.".to_owned()
+        };
+        changed
+    }
+
+    /// Collapses multiple cursors to the latest selection in document order.
+    pub fn keep_last_cursor(&mut self) -> bool {
+        let changed = self.session.cursors.collapse_to_last_cursor();
+        self.status_message = if changed {
+            "Kept last cursor.".to_owned()
+        } else {
+            "Only one cursor active.".to_owned()
+        };
+        changed
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -3344,6 +3383,48 @@ impl TuiEditorState {
             "editor.wrap_with_backticks" => {
                 let _ = self.wrap_selections('`', '`')?;
             }
+            "editor.sort_lines_desc_case_insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortDescIgnoreCase)?;
+            }
+            "editor.sort_lines_natural_desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNaturalDesc)?;
+            }
+            "editor.quote_lines_backtick" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesBacktick)?;
+            }
+            "editor.join_lines_space" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesSpace)?;
+            }
+            "editor.dec_to_hex" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToHex)?;
+            }
+            "editor.hex_to_dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexToDec)?;
+            }
+            "editor.dec_to_bin" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToBin)?;
+            }
+            "editor.bin_to_dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::BinToDec)?;
+            }
+            "editor.ascii_fold" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::AsciiFold)?;
+            }
+            "editor.csv_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::CsvEscape)?;
+            }
+            "editor.shrink_selections" => {
+                let _ = self.shrink_selections();
+            }
+            "editor.expand_selections" => {
+                let _ = self.expand_selections();
+            }
+            "editor.keep_first_cursor" => {
+                let _ = self.keep_first_cursor();
+            }
+            "editor.keep_last_cursor" => {
+                let _ = self.keep_last_cursor();
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -4865,6 +4946,80 @@ ensure_newline_at_eof_on_save = true
             Some("editor.wrap_with_backticks".to_owned())
         );
         assert_eq!(km.text(), "(`foo`)");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave6b_sorts_backtick_join_radix_ascii_csv_and_cursor_bounds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s1 = TuiEditorState::open_text("s1.txt", "b\nA\nc\n");
+        s1.sort_lines(srx_editor::LinePermuteOp::SortDescIgnoreCase)?;
+        assert_eq!(s1.text(), "c\nb\nA\n");
+
+        let mut s2 = TuiEditorState::open_text("s2.txt", "item2\nitem100\nitem10\n");
+        s2.sort_lines(srx_editor::LinePermuteOp::SortNaturalDesc)?;
+        assert_eq!(s2.text(), "item100\nitem10\nitem2\n");
+
+        let mut bt = TuiEditorState::open_text("bt.txt", "a\nb\n");
+        bt.sort_lines(srx_editor::LinePermuteOp::QuoteLinesBacktick)?;
+        assert_eq!(bt.text(), "`a`\n`b`\n");
+
+        let mut js = TuiEditorState::open_text("js.txt", " one\n\n two \n");
+        js.sort_lines(srx_editor::LinePermuteOp::JoinLinesSpace)?;
+        assert_eq!(js.text(), "one two\n");
+
+        let mut num = TuiEditorState::open_text("n.txt", "-16");
+        num.select_all();
+        assert!(num.transform_text_codec(srx_editor::TextCodecOp::DecToHex)?);
+        assert_eq!(num.text(), "-0x10");
+        num.select_all();
+        assert!(num.transform_text_codec(srx_editor::TextCodecOp::HexToDec)?);
+        assert_eq!(num.text(), "-16");
+
+        let mut af = TuiEditorState::open_text("af.txt", "caf\u{00E9}");
+        assert!(af.transform_text_codec(srx_editor::TextCodecOp::AsciiFold)?);
+        assert_eq!(af.text(), "cafe");
+
+        let mut cur = TuiEditorState::open_text("c.txt", "hello world");
+        cur.session.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(5),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(6),
+                head: srx_editor::CharOffset(11),
+                preferred_col: None,
+            },
+        ];
+        assert_eq!(cur.shrink_selections(), 2);
+        assert_eq!(cur.expand_selections(), 2);
+        assert!(cur.keep_last_cursor());
+        assert_eq!(
+            cur.session.cursors.selections[0].ordered(),
+            (srx_editor::CharOffset(6), srx_editor::CharOffset(11))
+        );
+
+        let mut km = TuiEditorState::open_text("km.txt", "10");
+        km.import_sublime_keymap(
+            r#"[
+                { "keys": ["super+alt+b"], "command": "dec_to_bin" },
+                { "keys": ["super+alt+d"], "command": "bin_to_dec" }
+            ]"#,
+        )?;
+        km.select_all();
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+b")?,
+            Some("editor.dec_to_bin".to_owned())
+        );
+        assert_eq!(km.text(), "0b1010");
+        km.select_all();
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+d")?,
+            Some("editor.bin_to_dec".to_owned())
+        );
+        assert_eq!(km.text(), "10");
         Ok(())
     }
 }
