@@ -68,6 +68,7 @@ fn print_help() {
     println!(
         "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>] [--stub-engine]"
     );
+    println!("  srx-llm dialect-check [--json]");
     println!("  srx-llm --help");
     println!("  srx-llm --version");
 }
@@ -7434,6 +7435,7 @@ async fn main() -> ExitCode {
             }
         },
         "grammar-trace" => run_grammar_trace(rest),
+        "dialect-check" => run_dialect_check(rest),
         other => {
             eprintln!("error: unknown command '{other}'");
             print_help();
@@ -7551,6 +7553,151 @@ fn run_grammar_trace(args: &[String]) -> ExitCode {
     }
 }
 
+fn execute_dialect_check() -> Result<serde_json::Value, String> {
+    use srx_llm::sse::{WireProtocol, build_provider_request_body, parse_sse_event};
+    let req = LlmRequest {
+        session: SessionId([1u8; 16]),
+        idempotency_key: IdempotencyKey([2u8; 16]),
+        prefix_hash: BlobDigest(ContentDigest([0u8; 32])),
+        model_id: "gpt-5".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::None,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 128,
+        messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+        declassification_receipt_b64: None,
+        upstream_host: None,
+        upstream_scheme: None,
+        upstream_path: None,
+        wire_protocol: Some(WireProtocol::OpenAiResponses),
+        trace_ctx: None,
+    };
+    let protocols = [
+        WireProtocol::SrxLoopback,
+        WireProtocol::OpenAiChat,
+        WireProtocol::OpenAiResponses,
+        WireProtocol::AnthropicMessages,
+        WireProtocol::GoogleGemini,
+        WireProtocol::AwsBedrockConverse,
+    ];
+    let mut responses_store_false = false;
+    for protocol in protocols {
+        let body = build_provider_request_body(protocol, &req, true)
+            .map_err(|e| format!("build_provider_request_body({protocol:?}): {e}"))?;
+        if protocol == WireProtocol::OpenAiResponses {
+            let parsed: serde_json::Value =
+                serde_json::from_str(&body).map_err(|e| format!("responses JSON: {e}"))?;
+            responses_store_false = parsed.get("store").and_then(|v| v.as_bool()) == Some(false);
+        }
+    }
+    if !responses_store_false {
+        return Err("OpenAiResponses request body missing store=false".to_owned());
+    }
+    let added = parse_sse_event(
+        WireProtocol::OpenAiResponses,
+        Some("response.output_item.added"),
+        r#"{"type":"response.output_item.added","item":{"type":"function_call","call_id":"call_1","name":"search","arguments":""}}"#,
+    )
+    .map_err(|e| format!("responses SSE parse: {e}"))?;
+    if added.tool_call_delta.is_none() {
+        return Err("OpenAiResponses output_item.added missing tool_call_delta".to_owned());
+    }
+    let thinking = parse_sse_event(
+        WireProtocol::AnthropicMessages,
+        Some("content_block_delta"),
+        r#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"plan step"}}"#,
+    )
+    .map_err(|e| format!("anthropic thinking SSE parse: {e}"))?;
+    let sig = parse_sse_event(
+        WireProtocol::AnthropicMessages,
+        Some("content_block_delta"),
+        r#"{"type":"content_block_delta","delta":{"type":"signature_delta","signature":"sig-abc-123"}}"#,
+    )
+    .map_err(|e| format!("anthropic signature SSE parse: {e}"))?;
+    let anthropic_thinking_sig = thinking.reasoning_delta == "plan step"
+        && sig.thinking_signature.as_deref() == Some("sig-abc-123");
+    if !anthropic_thinking_sig {
+        return Err("Anthropic thinking/signature SSE mismatch".to_owned());
+    }
+    let chat_delta = parse_sse_event(
+        WireProtocol::OpenAiChat,
+        None,
+        r#"{"choices":[{"delta":{"content":"hi"}}]}"#,
+    )
+    .map_err(|e| format!("openai chat SSE parse: {e}"))?;
+    if chat_delta.text_delta != "hi" {
+        return Err("OpenAiChat delta text mismatch".to_owned());
+    }
+    let gemini_delta = parse_sse_event(
+        WireProtocol::GoogleGemini,
+        None,
+        r#"{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}"#,
+    )
+    .map_err(|e| format!("gemini SSE parse: {e}"))?;
+    if gemini_delta.text_delta != "ok" {
+        return Err("GoogleGemini delta text mismatch".to_owned());
+    }
+    let parent = [0x11u8; 24];
+    let tp = srx_llm::derive_child_traceparent(parent, 7);
+    let parsed_tp = srx_proto::TraceContext::parse_traceparent(&tp)
+        .map_err(|e| format!("parse derived traceparent '{tp}': {e}"))?;
+    let traceparent_derived = parsed_tp.trace_id.0 == parent[..16];
+    if !traceparent_derived {
+        return Err("derived traceparent did not preserve trace_id".to_owned());
+    }
+    let mut attrs = serde_json::Map::new();
+    attrs.insert("srx.policy_applied".to_owned(), serde_json::json!("spoof"));
+    attrs.insert("keep".to_owned(), serde_json::json!(true));
+    srx_llm::strip_untrusted_policy_attributes(&mut attrs);
+    let policy_attr_stripped =
+        !attrs.contains_key("srx.policy_applied") && attrs.contains_key("keep");
+    if !policy_attr_stripped {
+        return Err("strip_untrusted_policy_attributes failed".to_owned());
+    }
+    Ok(serde_json::json!({
+        "status": "ok",
+        "dialects": protocols.len(),
+        "responses_store_false": responses_store_false,
+        "anthropic_thinking_sig": anthropic_thinking_sig,
+        "traceparent_derived": traceparent_derived,
+        "policy_attr_stripped": policy_attr_stripped
+    }))
+}
+
+fn run_dialect_check(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    if let Some(bad) = args.iter().find(|a| a.as_str() != "--json") {
+        eprintln!("error: unknown flag '{bad}' for dialect-check");
+        return ExitCode::FAILURE;
+    }
+    match execute_dialect_check() {
+        Ok(report) => {
+            if as_json {
+                match serde_json::to_string(&report) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("error: serialize dialect-check report: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                println!(
+                    "srx-llm dialect-check: ok (dialects={} responses_store_false={} anthropic_thinking_sig={} traceparent_derived={})",
+                    report["dialects"],
+                    report["responses_store_false"],
+                    report["anthropic_thinking_sig"],
+                    report["traceparent_derived"]
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[cfg(test)]
 mod bench_rss_tests {
     use super::*;
@@ -7596,5 +7743,17 @@ mod bench_rss_tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dialect_check_verifies_all_six_wire_protocols_and_traceparent() -> Result<(), String> {
+        let report = execute_dialect_check()?;
+        assert_eq!(report["status"], "ok");
+        assert_eq!(report["dialects"], 6);
+        assert_eq!(report["responses_store_false"], true);
+        assert_eq!(report["anthropic_thinking_sig"], true);
+        assert_eq!(report["traceparent_derived"], true);
+        assert_eq!(report["policy_attr_stripped"], true);
+        Ok(())
     }
 }

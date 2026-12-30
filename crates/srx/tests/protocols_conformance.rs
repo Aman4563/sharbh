@@ -536,6 +536,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
         "srx-mcp",
         "srx-wasm",
         "srx-telemetry",
+        "srx-llm",
     ] {
         if require_sibling(bin)?.is_none() {
             return Ok(());
@@ -551,7 +552,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     let available = status["available"]
         .as_u64()
         .ok_or_else(|| "missing available count".to_owned())?;
-    assert!(available >= 8, "expected >=8 helpers, got {status}");
+    assert!(available >= 9, "expected >=9 helpers, got {status}");
 
     let check_out = Command::new(srx_bin())
         .args(["protocols", "check", "--json", "--require-all"])
@@ -565,7 +566,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     );
     let report: Value = serde_json::from_slice(&check_out.stdout).map_err(|e| e.to_string())?;
     assert_eq!(report["ok"], true);
-    assert_eq!(report["passed"], 12);
+    assert_eq!(report["passed"], 13);
     assert_eq!(report["failed"], 0);
     assert_eq!(report["missing"], 0);
     assert_eq!(report["checks"]["git3_reftable"]["status"], "pass");
@@ -576,6 +577,24 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     assert_eq!(report["checks"]["otlp"]["status"], "pass");
     assert_eq!(report["checks"]["lsp_scip"]["status"], "pass");
     assert_eq!(report["checks"]["mcp_2025"]["status"], "pass");
+    assert_eq!(report["checks"]["llm_dialects"]["status"], "pass");
+
+    let llm_out = Command::new(srx_bin())
+        .args(["protocols", "llm-check", "--json"])
+        .output()
+        .map_err(|e| format!("run llm-check: {e}"))?;
+    assert!(
+        llm_out.status.success(),
+        "llm-check failed: stderr={}",
+        String::from_utf8_lossy(&llm_out.stderr)
+    );
+    let llm_json: Value = serde_json::from_slice(&llm_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(llm_json["status"], "ok");
+    assert_eq!(llm_json["dialects"], 6);
+    assert_eq!(llm_json["responses_store_false"], true);
+    assert_eq!(llm_json["anthropic_thinking_sig"], true);
+    assert_eq!(llm_json["traceparent_derived"], true);
+    assert_eq!(llm_json["policy_attr_stripped"], true);
 
     let oauth_out = Command::new(srx_bin())
         .args(["protocols", "oauth-check", "--json"])
@@ -1239,6 +1258,8 @@ fn acp_stdio_pushes_ag_ui_events_into_protocol_surface_uds() -> Result<(), Strin
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_srv = Arc::clone(&stop);
+    let seen_traces = Arc::new(std::sync::Mutex::new(Vec::<([u8; 16], [u8; 8])>::new()));
+    let seen_traces_srv = Arc::clone(&seen_traces);
     let server = std::thread::spawn(move || -> Result<(), String> {
         let mut state = srx_proto::ProtocolSurfaceState::default();
         while !stop_srv.load(Ordering::Acquire) {
@@ -1289,6 +1310,17 @@ fn acp_stdio_pushes_ag_ui_events_into_protocol_surface_uds() -> Result<(), Strin
             };
             match req_env.kind {
                 srx_proto::CMD_PROTOCOL_SURFACE_INGEST => {
+                    if !req_env.ext_bytes.is_empty()
+                        && let Ok(tlvs) = srx_proto::decode_ext_tlv(
+                            &req_env.ext_bytes,
+                            &[srx_proto::EXT_TAG_TRACE_CTX],
+                        )
+                        && let Some(entry) = tlvs.first()
+                        && let Some(ctx) = srx_proto::TraceContext::from_ext_bytes(&entry.value)
+                        && let Ok(mut guard) = seen_traces_srv.lock()
+                    {
+                        guard.push((ctx.trace_id.0, ctx.span_id.0));
+                    }
                     let req: srx_proto::ProtocolSurfaceIngestReq =
                         serde_json::from_slice(&req_env.body_bytes)
                             .map_err(|e| format!("decode ingest: {e}"))?;
@@ -1360,7 +1392,10 @@ fn acp_stdio_pushes_ag_ui_events_into_protocol_surface_uds() -> Result<(), Strin
                 "method": "session/prompt",
                 "params": {
                     "sessionId": "acp-1",
-                    "prompt": format!("summarize secret={fake_secret}")
+                    "prompt": format!("summarize secret={fake_secret}"),
+                    "_meta": {
+                        "traceparent": "00-0102030405060708090a0b0c0d0e0f10-1112131415161718-01"
+                    }
                 }
             }),
         ],
@@ -1387,6 +1422,15 @@ fn acp_stdio_pushes_ag_ui_events_into_protocol_surface_uds() -> Result<(), Strin
     assert_eq!(events[0]["RunStarted"]["thread_id"], session_id);
     assert_eq!(events[1]["RunFinished"]["thread_id"], session_id);
     assert!(!snap.to_string().contains(&fake_secret));
+    let traces = seen_traces
+        .lock()
+        .map_err(|_| "seen_traces lock poisoned".to_owned())?
+        .clone();
+    assert_eq!(traces.len(), 2, "expected EXT_TAG_TRACE_CTX on both events");
+    for (tid, sid) in traces {
+        assert_eq!(tid, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(sid, [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18]);
+    }
 
     stop.store(true, Ordering::Release);
     let _ = UnixStream::connect(&sock_path);

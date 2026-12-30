@@ -229,17 +229,38 @@ pub const ACP_ERR_POLICY_DENIED: i32 = -32003;
 /// Official ACP error code: session busy.
 pub const ACP_ERR_SESSION_BUSY: i32 = -32004;
 
-fn push_acp_ag_ui_event(state_dir: &Path, event: srx_proto::AgUiSurfaceEvent) {
+fn extract_acp_trace_ext(params: &Value) -> Vec<u8> {
+    let Some(raw) = params
+        .get("_meta")
+        .and_then(|m| m.get("traceparent"))
+        .and_then(Value::as_str)
+    else {
+        return Vec::new();
+    };
+    let Ok(ctx) = srx_proto::TraceContext::parse_traceparent(raw) else {
+        return Vec::new();
+    };
+    let wire = ctx.to_ext_bytes();
+    srx_proto::encode_ext_tlv(&[srx_proto::ExtTlvEntry {
+        tag: srx_proto::EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: wire.to_vec(),
+    }])
+    .unwrap_or_default()
+}
+
+fn push_acp_ag_ui_event(state_dir: &Path, event: srx_proto::AgUiSurfaceEvent, ext_bytes: Vec<u8>) {
     let req = srx_proto::ProtocolSurfaceIngestReq {
         a2a_task: None,
         ag_ui_event: Some(event),
         lsp_diag: None,
     };
-    let _ = crate::client::rpc_call::<_, srx_proto::ProtocolSurfaceSnapshotResp>(
+    let _ = crate::client::rpc_call_with_ext::<_, srx_proto::ProtocolSurfaceSnapshotResp>(
         state_dir,
         srx_proto::SocketPlane::Client,
         srx_proto::CMD_PROTOCOL_SURFACE_INGEST,
         &req,
+        ext_bytes,
     );
 }
 
@@ -599,6 +620,7 @@ impl AcpServer {
                 sess.cancelled = false;
                 sess.turn_count = sess.turn_count.saturating_add(1);
                 let run_id = format!("acp-{sid}-t{}", sess.turn_count);
+                let trace_ext = extract_acp_trace_ext(&req.params);
                 if let Some(ref dir) = self.config.state_dir {
                     push_acp_ag_ui_event(
                         dir,
@@ -606,6 +628,7 @@ impl AcpServer {
                             thread_id: sid.to_owned(),
                             run_id: run_id.clone(),
                         },
+                        trace_ext.clone(),
                     );
                 }
                 let trimmed = prompt.trim();
@@ -643,6 +666,7 @@ impl AcpServer {
                                     message: "acp turn failed".to_owned(),
                                     code: Some("ACP_TURN_FAILED".to_owned()),
                                 },
+                                trace_ext.clone(),
                             );
                             return vec![Self::err_response(id, map_daemon_error_code(&e), e)];
                         }
@@ -806,6 +830,7 @@ impl AcpServer {
                             thread_id: sid.to_owned(),
                             run_id,
                         },
+                        trace_ext,
                     );
                 }
                 frames
@@ -2997,5 +3022,36 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn extract_acp_trace_ext_validates_and_encodes_w3c_traceparent() {
+        let valid = json!({
+            "_meta": {
+                "traceparent": "00-0102030405060708090a0b0c0d0e0f10-1112131415161718-01"
+            }
+        });
+        let encoded = extract_acp_trace_ext(&valid);
+        assert!(!encoded.is_empty());
+        let decoded = srx_proto::decode_ext_tlv(&encoded, &[srx_proto::EXT_TAG_TRACE_CTX])
+            .unwrap_or_else(|e| panic!("decode ext TLV: {e}"));
+        assert_eq!(decoded.len(), 1);
+        let Some(ctx) = srx_proto::TraceContext::from_ext_bytes(&decoded[0].value) else {
+            panic!("from_ext_bytes returned None");
+        };
+        assert_eq!(
+            ctx.trace_id.0,
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        );
+        assert_eq!(
+            ctx.span_id.0,
+            [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18]
+        );
+
+        let invalid = json!({
+            "_meta": { "traceparent": "00-00000000000000000000000000000000-1112131415161718-01" }
+        });
+        assert!(extract_acp_trace_ext(&invalid).is_empty());
+        assert!(extract_acp_trace_ext(&json!({})).is_empty());
     }
 }

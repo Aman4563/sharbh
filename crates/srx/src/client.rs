@@ -201,6 +201,18 @@ pub fn rpc_call<Req: Serialize, Resp: DeserializeOwned>(
     kind: u16,
     req: &Req,
 ) -> Result<Resp, String> {
+    rpc_call_with_ext(state_dir, plane, kind, req, Vec::new())
+}
+
+/// Sends a typed JSON RPC request with optional TLV extension bytes to `srxd`.
+#[cfg(unix)]
+pub fn rpc_call_with_ext<Req: Serialize, Resp: DeserializeOwned>(
+    state_dir: &Path,
+    plane: SocketPlane,
+    kind: u16,
+    req: &Req,
+    ext_bytes: Vec<u8>,
+) -> Result<Resp, String> {
     validate_state_dir_for_rpc(state_dir)?;
     let sock = match plane {
         SocketPlane::Admin => state_dir.join("admin.sock"),
@@ -213,7 +225,9 @@ pub fn rpc_call<Req: Serialize, Resp: DeserializeOwned>(
         )
     })?;
     let body = serde_json::to_vec(req).map_err(|e| e.to_string())?;
-    let resp_bytes = client.call_raw(kind, body).map_err(|e| e.to_string())?;
+    let resp_bytes = client
+        .call_raw_with_ext(kind, body, ext_bytes)
+        .map_err(|e| e.to_string())?;
     serde_json::from_slice(&resp_bytes).map_err(|e| format!("invalid srxd response JSON: {e}"))
 }
 
@@ -247,6 +261,17 @@ pub fn rpc_call<Req: Serialize, Resp: DeserializeOwned>(
     _plane: srx_proto::SocketPlane,
     _kind: u16,
     _req: &Req,
+) -> Result<Resp, String> {
+    Err("live Windows Named Pipe client lands in Phase 1B".to_owned())
+}
+
+#[cfg(not(unix))]
+pub fn rpc_call_with_ext<Req: Serialize, Resp: DeserializeOwned>(
+    _state_dir: &Path,
+    _plane: srx_proto::SocketPlane,
+    _kind: u16,
+    _req: &Req,
+    _ext_bytes: Vec<u8>,
 ) -> Result<Resp, String> {
     Err("live Windows Named Pipe client lands in Phase 1B".to_owned())
 }

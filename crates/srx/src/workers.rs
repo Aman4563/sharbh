@@ -328,6 +328,11 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify all 6 LLM WireProtocol codecs, SSE deltas, and traceparent derivation via srx-llm.
+    LlmCheck {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -339,6 +344,7 @@ const PROTOCOL_HELPER_BINS: &[&str] = &[
     "srx-mcp",
     "srx-wasm",
     "srx-telemetry",
+    "srx-llm",
 ];
 
 fn validate_cli_path_arg(path: &Path, label: &str) -> Result<String, String> {
@@ -1185,6 +1191,7 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
         ("otlp", "srx-telemetry", &["otlp-check", "--json"]),
         ("lsp_scip", "srx-index", &["lsp-check", "--json"]),
         ("mcp_2025", "srx-mcp", &["mcp-check", "--json"]),
+        ("llm_dialects", "srx-llm", &["dialect-check", "--json"]),
     ];
     let mut checks = serde_json::Map::new();
     let mut passed = 0usize;
@@ -1592,6 +1599,13 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
             );
             print_or_json(&val, json, &human)?;
             Ok(ExitCode::SUCCESS)
+        }
+        ProtocolsAction::LlmCheck { json } => {
+            let mut args = vec!["dialect-check".to_owned()];
+            if json {
+                args.push("--json".to_owned());
+            }
+            exec_sibling_helper("srx-llm", &args)
         }
     }
 }
