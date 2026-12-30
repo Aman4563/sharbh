@@ -681,3 +681,71 @@ fn tui_normalizes_inactive_proximity_and_single_line_sanitizes_disclosures() {
     app.set_proximity_view(emptied_disclosure);
     assert_eq!(app.proximity_view, ProximitySurfaceView::disabled());
 }
+
+#[test]
+fn tui_disclosures_and_header_fail_closed_on_direct_dtn_and_disclosure_mutation() {
+    let render_header = |app: &TuiApp| -> String {
+        let backend = TestBackend::new(140, 24);
+        let Ok(mut terminal) = Terminal::new(backend);
+        let Ok(_) = terminal.draw(|frame| render_app(frame, app));
+        let buf = terminal.backend().buffer();
+        let mut header = String::new();
+        for y in 0..3u16 {
+            for x in 0..140u16 {
+                header.push_str(buf[(x, y)].symbol());
+            }
+            header.push('\n');
+        }
+        header
+    };
+
+    let mut app = TuiApp::new();
+    app.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+
+    // 1. Direct mutation of transport_mode to an unknown value fails closed.
+    app.set_proximity_view(ProximitySurfaceView::active(600, None));
+    app.proximity_view.transport_mode = Some("mesh_spoof".to_owned());
+    assert_eq!(app.proximity_disclosure_line(), None);
+    assert!(!render_header(&app).contains("[BLE:ACTIVE]"));
+
+    // 2. Direct mutation of DTN counters to queued < control + bulk fails closed.
+    app.set_proximity_view(ProximitySurfaceView::active(600, None));
+    app.proximity_view.transport_mode = Some("gatt".to_owned());
+    app.proximity_view.spool_control = 2;
+    app.proximity_view.spool_bulk = 2;
+    app.proximity_view.spool_queued = 1;
+    assert_eq!(app.proximity_disclosure_line(), None);
+    assert!(!render_header(&app).contains("[BLE:ACTIVE]"));
+
+    // 3. Direct mutation emptying hostname_exposure_warning after sanitization fails closed.
+    app.set_proximity_view(ProximitySurfaceView::active(600, None));
+    app.proximity_view.hostname_exposure_warning = "\x1b[31m\n\r\t\u{202E}".to_owned();
+    assert_eq!(app.proximity_disclosure_line(), None);
+
+    // 4. Direct mutation of badge_label sanitizes single-line or omits when emptied.
+    app.set_proximity_view(ProximitySurfaceView::active(600, None));
+    app.proximity_view.badge_label = "\x1b[31mBLE:\nACTIVE\r\t\u{202E}".to_owned();
+    assert!(render_header(&app).contains("[BLE:ACTIVE]"));
+
+    app.proximity_view.badge_label = "\x1b[31m\n\r\t\u{202E}".to_owned();
+    let header_empty_badge = render_header(&app);
+    assert!(!header_empty_badge.contains("[BLE:ACTIVE]"));
+    assert!(!header_empty_badge.contains("[]"));
+
+    // 5. Direct mutation of disclosures with control/bidi chars yields a clean single line.
+    app.set_proximity_view(ProximitySurfaceView::active(600, None));
+    app.proximity_view.hostname_exposure_warning = "0x2A00\nwarn\r\t\u{202E}".to_owned();
+    app.proximity_view.controller_power_disclosure = "ctrl\npower\r\t\u{202E}".to_owned();
+    app.proximity_view.oversize_fallback_hint = "srx\nbundle\r\t\u{202E}".to_owned();
+    let line = app.proximity_disclosure_line();
+    assert!(line.is_some());
+    if let Some(text) = line {
+        assert!(!text.contains('\n'));
+        assert!(!text.contains('\r'));
+        assert!(!text.contains('\t'));
+        assert!(!text.contains('\u{202E}'));
+        assert!(text.contains("0x2A00warn"));
+        assert!(text.contains("ctrlpower"));
+        assert!(text.contains("srxbundle"));
+    }
+}

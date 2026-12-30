@@ -1710,7 +1710,7 @@ impl TuiApp {
         self.identity_detail = effective;
     }
 
-    fn sanitize_single_line_badge(raw: &str) -> String {
+    pub(crate) fn sanitize_single_line_badge(raw: &str) -> String {
         srx_kit::sanitize_lane_b_display(raw)
             .chars()
             .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
@@ -1764,15 +1764,20 @@ impl TuiApp {
     pub fn proximity_disclosure_line(&self) -> Option<String> {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
             || !self.proximity_view.is_active_posture_valid()
+            || !self.proximity_view.is_dtn_consistent()
         {
             return None;
         }
+        let warn = Self::sanitize_single_line_badge(&self.proximity_view.hostname_exposure_warning);
+        let power =
+            Self::sanitize_single_line_badge(&self.proximity_view.controller_power_disclosure);
+        let hint = Self::sanitize_single_line_badge(&self.proximity_view.oversize_fallback_hint);
+        if warn.is_empty() || power.is_empty() || hint.is_empty() {
+            return None;
+        }
         let base = format!(
-            "{} | {} | TTL: {}s | Fallback: {}",
-            self.proximity_view.hostname_exposure_warning,
-            self.proximity_view.controller_power_disclosure,
-            self.proximity_view.ttl_remaining_secs,
-            self.proximity_view.oversize_fallback_hint
+            "{warn} | {power} | TTL: {}s | Fallback: {hint}",
+            self.proximity_view.ttl_remaining_secs
         );
         let full = if self.proximity_view.transport_mode.is_some()
             && let Some(summary) = self.proximity_view.dtn_spool_summary()

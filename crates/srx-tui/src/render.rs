@@ -256,8 +256,9 @@ fn build_header_line<'a>(
     }
     if app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
         && app.proximity_view.is_active_posture_valid()
+        && app.proximity_view.is_dtn_consistent()
     {
-        let label = app.scrub_single_line(&app.proximity_view.badge_label);
+        let label = TuiApp::sanitize_single_line_badge(&app.proximity_view.badge_label);
         if !label.is_empty() {
             p2_warnings.push((
                 format!("[{label}]"),
@@ -593,7 +594,9 @@ fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         || app.cli_sandbox_override
         || app.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
         || (app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
-            && app.proximity_view.is_active_posture_valid())
+            && app.proximity_view.is_active_posture_valid()
+            && app.proximity_view.is_dtn_consistent()
+            && !TuiApp::sanitize_single_line_badge(&app.proximity_view.badge_label).is_empty())
         || app
             .optical_frontier
             .as_ref()
