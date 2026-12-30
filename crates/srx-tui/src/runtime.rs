@@ -2675,6 +2675,27 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/assets" => {
+            let Some(root) = workspace_root else {
+                app.push_chat_line("[assets] no workspace root");
+                return TuiLoopAction::Continue;
+            };
+            let assets = crate::outliner::list_vault_assets(root);
+            if assets.is_empty() {
+                app.push_chat_line("[assets] count=0 (none)");
+            } else {
+                let parts: Vec<String> = assets
+                    .iter()
+                    .map(|(n, sz)| format!("{} ({sz} B)", crate::outliner::scrub_tui_text(n)))
+                    .collect();
+                app.push_chat_line(&format!(
+                    "[assets] count={} {}",
+                    assets.len(),
+                    parts.join(", ")
+                ));
+            }
+            return TuiLoopAction::Continue;
+        }
         "/favorite" => {
             if let Some(root) = workspace_root {
                 match app.outliner.toggle_favorite_active_page(root) {

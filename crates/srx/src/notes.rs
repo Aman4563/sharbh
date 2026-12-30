@@ -297,6 +297,13 @@ pub enum NotesAction {
         #[command(subcommand)]
         action: NotesMacrosCliAction,
     },
+    /// List safe vault-local raster assets inside `<vault_root>/assets/`.
+    Assets {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Subcommands for `srx notes favorites`.
@@ -2727,6 +2734,29 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 Ok(ExitCode::SUCCESS)
             }
         },
+        NotesAction::Assets { vault, json } => {
+            let root = resolve_vault_root(vault)?;
+            let assets = list_cli_vault_assets(&root)?;
+            let items: Vec<serde_json::Value> = assets
+                .iter()
+                .map(|(name, bytes)| serde_json::json!({ "name": name, "bytes": bytes }))
+                .collect();
+            let payload = serde_json::json!({
+                "vault_root": root.to_string_lossy(),
+                "assets": items,
+            });
+            let human = if assets.is_empty() {
+                "assets: (none)".to_owned()
+            } else {
+                let parts: Vec<String> = assets
+                    .iter()
+                    .map(|(n, sz)| format!("{n} ({sz} B)"))
+                    .collect();
+                format!("assets: {}", parts.join(", "))
+            };
+            print_or_json(&payload, json || global_json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
         NotesAction::Macros { action } => match action {
             NotesMacrosCliAction::List { vault, json } => {
                 let root = resolve_vault_root(vault)?;
@@ -4352,4 +4382,107 @@ mod tests {
         assert!(cleared.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn cli_notes_assets_lists_valid_rasters_and_skips_svg_spoofs_and_symlinks() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-cli-assets-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let assets = dir.join("assets");
+        let _ = std::fs::create_dir_all(&assets);
+        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+        let _ = std::fs::write(assets.join("diagram.png"), png);
+        let _ = std::fs::write(assets.join("evil.svg"), b"<svg></svg>");
+        let _ = std::fs::write(assets.join("spoof.png"), b"<svg></svg>");
+        #[cfg(unix)]
+        {
+            let outside = dir.join("outside.png");
+            let _ = std::fs::write(&outside, png);
+            let _ = std::os::unix::fs::symlink(&outside, assets.join("link.png"));
+        }
+        let listed = list_cli_vault_assets(&dir).unwrap_or_else(|e| panic!("list assets: {e}"));
+        assert_eq!(listed, vec![("diagram.png".to_owned(), png.len() as u64)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+fn list_cli_vault_assets(vault_root: &Path) -> Result<Vec<(String, u64)>, String> {
+    const MAX_ASSET_BYTES: usize = 10 * 1024 * 1024;
+    let assets_dir = vault_root.join("assets");
+    match std::fs::symlink_metadata(&assets_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err("refusing symlink or non-directory assets path".to_owned());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("stat assets directory failed: {e}")),
+    }
+    let rd = std::fs::read_dir(&assets_dir).map_err(|e| format!("read assets dir failed: {e}"))?;
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        if out.len() >= 256 {
+            break;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.is_empty()
+            || name.len() > 120
+            || name.starts_with('.')
+            || name.contains('/')
+            || name.contains('\\')
+            || name.contains("..")
+            || name.chars().any(srx_proto::is_invisible_or_control)
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        let expected_png = lower.ends_with(".png");
+        let expected_jpg = lower.ends_with(".jpg") || lower.ends_with(".jpeg");
+        let expected_webp = lower.ends_with(".webp");
+        if !(expected_png || expected_jpg || expected_webp) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink()
+            || !meta.file_type().is_file()
+            || meta.len() > MAX_ASSET_BYTES as u64
+        {
+            continue;
+        }
+        let Ok(bytes) = read_regular_capped(&path, MAX_ASSET_BYTES, "vault asset") else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_ascii_lowercase();
+        if head.contains("<svg")
+            || head.contains("<!doctype")
+            || head.contains("<html")
+            || head.contains("<script")
+        {
+            continue;
+        }
+        let magic_ok = (expected_png && bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+            || (expected_jpg && bytes.starts_with(&[0xFF, 0xD8, 0xFF]))
+            || (expected_webp
+                && bytes.len() >= 12
+                && &bytes[0..4] == b"RIFF"
+                && &bytes[8..12] == b"WEBP");
+        if magic_ok {
+            out.push((name, meta.len()));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
 }

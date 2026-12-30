@@ -163,6 +163,7 @@ pub enum InlineSpan {
     Video(String),
     Renderer(String),
     Macro { name: String, args: Vec<String> },
+    Image { alt: String, path: String },
     Url(String),
     ExternalLink { label: String, url: String },
 }
@@ -617,6 +618,28 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
                 spans.push(InlineSpan::WikiLink(target.to_owned()));
                 i = i + 1 + mid + 4 + end_rel + 3;
                 continue;
+            }
+        }
+        // Markdown vault raster image embed: ![alt](../assets/img.png) or ![alt](assets/img.png)
+        if text[i..].starts_with("![")
+            && let Some(mid) = text[i + 2..].find("](")
+        {
+            let alt = &text[i + 2..i + 2 + mid];
+            if !alt.contains(']')
+                && !alt.contains('\n')
+                && alt.len() <= 256
+                && let Some(end_rel) = text[i + 2 + mid + 2..].find(')')
+            {
+                let raw_path = text[i + 2 + mid + 2..i + 2 + mid + 2 + end_rel].trim();
+                if let Some(norm_path) = normalize_vault_asset_rel_path(raw_path) {
+                    flush_plain(&mut plain, &mut spans);
+                    spans.push(InlineSpan::Image {
+                        alt: alt.to_owned(),
+                        path: norm_path,
+                    });
+                    i = i + 2 + mid + 2 + end_rel + 1;
+                    continue;
+                }
             }
         }
         // Markdown labeled external link: [label](https://...) or [label](http://...)
@@ -1310,6 +1333,11 @@ fn parse_org_inline(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
                     }
                     spans.push(InlineSpan::BlockRef(id_clean.to_owned()));
                 }
+            } else if let Some(asset_path) = normalize_vault_asset_rel_path(target_raw) {
+                spans.push(InlineSpan::Image {
+                    alt: label_opt.unwrap_or("").to_owned(),
+                    path: asset_path,
+                });
             } else if let Some(file_path) = target_raw.strip_prefix("file:") {
                 let slug = file_path
                     .trim()
@@ -5141,4 +5169,103 @@ mod tests {
         assert!(!is_safe_macro_template("<img src=x>"));
         Ok(())
     }
+
+    #[test]
+    fn vault_asset_images_parse_safely_in_md_and_org_and_reject_svg_remote_traversal() {
+        assert_eq!(
+            normalize_vault_asset_rel_path("../assets/ui.png").as_deref(),
+            Some("assets/ui.png")
+        );
+        assert_eq!(
+            normalize_vault_asset_rel_path("file:./assets/pic-1.webp").as_deref(),
+            Some("assets/pic-1.webp")
+        );
+        assert_eq!(
+            normalize_vault_asset_rel_path("assets/photo.JPEG").as_deref(),
+            Some("assets/photo.JPEG")
+        );
+        for bad in [
+            "assets/evil.svg",
+            "assets/evil.svgz",
+            "https://example.com/a.png",
+            "../../etc/passwd.png",
+            "assets/.hidden.png",
+            "assets/sub/a.png",
+            "assets/a.png\u{202e}",
+            "assets/a.html",
+        ] {
+            assert!(
+                normalize_vault_asset_rel_path(bad).is_none(),
+                "expected reject for {bad}"
+            );
+        }
+
+        let md = "- ![UI](../assets/ui.png) ![Bad](../assets/evil.svg) ![Remote](https://example.com/x.png)\n";
+        let md_tree = parse_outliner("pages/a.md", true, md);
+        let md_spans = &md_tree.blocks[0].spans;
+        assert!(md_spans.contains(&InlineSpan::Image {
+            alt: "UI".to_owned(),
+            path: "assets/ui.png".to_owned(),
+        }));
+        assert_eq!(
+            md_spans
+                .iter()
+                .filter(|s| matches!(s, InlineSpan::Image { .. }))
+                .count(),
+            1
+        );
+
+        let org = "* Heading\n  [[file:../assets/ui.png][Diagram]] [[../assets/evil.svg]]\n";
+        let org_tree = parse_org_outliner(org);
+        assert!(org_tree.blocks[0].spans.contains(&InlineSpan::Image {
+            alt: "Diagram".to_owned(),
+            path: "assets/ui.png".to_owned(),
+        }));
+        assert_eq!(
+            org_tree.blocks[0]
+                .spans
+                .iter()
+                .filter(|s| matches!(s, InlineSpan::Image { .. }))
+                .count(),
+            1
+        );
+    }
+}
+
+/// Validates and normalizes a vault-local raster asset path (`assets/<name>.(png|jpg|jpeg|webp)`).
+pub fn normalize_vault_asset_rel_path(raw: &str) -> Option<String> {
+    if raw.chars().any(srx_proto::is_invisible_or_control) {
+        return None;
+    }
+    let mut s = raw.trim();
+    if let Some(stripped) = s.strip_prefix("file:") {
+        s = stripped;
+    }
+    if let Some(stripped) = s.strip_prefix("./") {
+        s = stripped;
+    } else if let Some(stripped) = s.strip_prefix("../") {
+        s = stripped;
+    }
+    let rest = s.strip_prefix("assets/")?;
+    if rest.is_empty()
+        || rest.len() > 120
+        || rest.starts_with('.')
+        || rest.contains('/')
+        || rest.contains('\\')
+        || rest.contains("..")
+        || !rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        return None;
+    }
+    let lower = rest.to_ascii_lowercase();
+    if !(lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".webp"))
+    {
+        return None;
+    }
+    Some(format!("assets/{rest}"))
 }

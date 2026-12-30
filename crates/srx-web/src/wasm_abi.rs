@@ -688,6 +688,13 @@ pub extern "C" fn srx_web_outliner_render_spans(focused_block: u32, raw_mode: u3
                                     out.push_str(a);
                                 }
                             }
+                            srx_editor::outliner::InlineSpan::Image { alt, path } => {
+                                if alt.is_empty() {
+                                    out.push_str(path)
+                                } else {
+                                    out.push_str(alt)
+                                }
+                            }
                             srx_editor::outliner::InlineSpan::ExternalLink { label, .. } => {
                                 out.push_str(label)
                             }

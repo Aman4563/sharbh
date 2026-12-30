@@ -1363,6 +1363,24 @@ fn render_inline_spans_html_with_macros(
                     ));
                 }
             }
+            InlineSpan::Image { alt, path } => {
+                if let Some(norm) = srx_editor::outliner::normalize_vault_asset_rel_path(path)
+                    && let Some(file) = norm.strip_prefix("assets/")
+                {
+                    let caption = if alt.trim().is_empty() {
+                        file
+                    } else {
+                        alt.trim()
+                    };
+                    let esc_file = html_escape(file);
+                    let esc_cap = html_escape(caption);
+                    out.push_str(&format!(
+                        "<figure class=\"vault-asset\"><img src=\"/outliner/asset/{esc_file}\" alt=\"{esc_cap}\" loading=\"lazy\"><figcaption>{esc_cap}</figcaption></figure>"
+                    ));
+                } else {
+                    out.push_str(&html_escape(alt));
+                }
+            }
         }
     }
     out
@@ -2555,6 +2573,116 @@ pub fn validate_web_outliner_asset(rel_path: &str, bytes: &[u8]) -> Result<&'sta
     }
 }
 
+/// Safely reads and validates a vault-local raster asset from `<vault_root>/assets/<file_name>`.
+pub fn safe_read_vault_asset(
+    vault_root: &std::path::Path,
+    file_name: &str,
+) -> Result<Option<(&'static str, Vec<u8>)>, WebError> {
+    if file_name.is_empty()
+        || file_name.contains("..")
+        || file_name.contains('/')
+        || file_name.contains('\\')
+        || file_name.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err(WebError::Forbidden(
+            "Unsafe vault asset path rejected.".to_owned(),
+        ));
+    }
+    let Some(rel_path) =
+        srx_editor::outliner::normalize_vault_asset_rel_path(&format!("assets/{file_name}"))
+    else {
+        return Err(WebError::BadRequest(
+            "Invalid or unsupported vault asset name.".to_owned(),
+        ));
+    };
+    let assets_dir = vault_root.join("assets");
+    match std::fs::symlink_metadata(&assets_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(WebError::Forbidden(
+                    "Refusing symlink or non-directory assets path.".to_owned(),
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(WebError::BadRequest(format!(
+                "Failed to inspect assets directory: {e}"
+            )));
+        }
+    }
+    let full_path = vault_root.join(&rel_path);
+    match std::fs::symlink_metadata(&full_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(WebError::Forbidden(
+                    "Refusing symlink or non-regular vault asset.".to_owned(),
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(WebError::BadRequest(format!(
+                "Failed to inspect vault asset: {e}"
+            )));
+        }
+    }
+    let bytes = srx_sys::read_regular_file_capped(
+        &full_path,
+        MAX_WEB_OUTLINER_ASSET_BYTES as u64,
+        "vault asset",
+    )
+    .map_err(|e| {
+        let msg = e.to_string();
+        if msg.to_ascii_lowercase().contains("symlink") {
+            WebError::Forbidden(msg)
+        } else {
+            WebError::BadRequest(msg)
+        }
+    })?;
+    let mime = validate_web_outliner_asset(&rel_path, &bytes)?;
+    Ok(Some((mime, bytes)))
+}
+
+/// Lists safe regular raster asset files inside `<vault_root>/assets/` (sorted, capped at `256`).
+pub fn list_web_vault_assets(vault_root: &std::path::Path) -> Vec<(String, u64)> {
+    let assets_dir = vault_root.join("assets");
+    let Ok(meta) = std::fs::symlink_metadata(&assets_dir) else {
+        return Vec::new();
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Vec::new();
+    }
+    let Ok(rd) = std::fs::read_dir(&assets_dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        if out.len() >= 256 {
+            break;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if srx_editor::outliner::normalize_vault_asset_rel_path(&format!("assets/{name}")).is_none()
+        {
+            continue;
+        }
+        let Ok(fmeta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if fmeta.file_type().is_symlink()
+            || !fmeta.file_type().is_file()
+            || fmeta.len() > MAX_WEB_OUTLINER_ASSET_BYTES as u64
+        {
+            continue;
+        }
+        out.push((name, fmeta.len()));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3414,6 +3542,65 @@ mod tests {
         let cleared = upsert_web_vault_macro(&dir, "badge", None)
             .unwrap_or_else(|e| panic!("delete macro: {e}"));
         assert!(cleared.macros.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn web_vault_asset_image_renders_zero_js_and_reads_safely() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-web-asset-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let assets = dir.join("assets");
+        let _ = std::fs::create_dir_all(&assets);
+        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+        let _ = std::fs::write(assets.join("arch.png"), png);
+        let _ = std::fs::write(assets.join("evil.svg"), b"<svg></svg>");
+        let _ = std::fs::write(assets.join("spoof.png"), b"<svg></svg>");
+        #[cfg(unix)]
+        {
+            let outside = dir.join("outside.png");
+            let _ = std::fs::write(&outside, png);
+            let _ = std::os::unix::fs::symlink(&outside, assets.join("link.png"));
+        }
+
+        let html = render_outliner_blocks_html(
+            "pages/a.md",
+            "- ![Arch](../assets/arch.png) ![Bad](../assets/evil.svg) ![Remote](https://example.com/p.png)\n",
+            "00",
+            Some("op-tok"),
+            true,
+        );
+        assert_zero_js_zero_storage(&html);
+        assert!(html.contains("<img src=\"/outliner/asset/arch.png\" alt=\"Arch\""));
+        assert!(!html.contains("src=\"/outliner/asset/evil.svg\""));
+        assert!(!html.contains("src=\"https://example.com/p.png\""));
+
+        assert_eq!(
+            safe_read_vault_asset(&dir, "arch.png").ok().flatten(),
+            Some(("image/png", png.to_vec()))
+        );
+        assert!(
+            safe_read_vault_asset(&dir, "missing.png")
+                .ok()
+                .is_some_and(|v| v.is_none())
+        );
+        assert!(safe_read_vault_asset(&dir, "evil.svg").is_err());
+        assert!(safe_read_vault_asset(&dir, "spoof.png").is_err());
+        assert!(matches!(
+            safe_read_vault_asset(&dir, "../secret.png"),
+            Err(WebError::Forbidden(_))
+        ));
+        #[cfg(unix)]
+        assert!(matches!(
+            safe_read_vault_asset(&dir, "link.png"),
+            Err(WebError::Forbidden(_))
+        ));
+        let listed = list_web_vault_assets(&dir);
+        assert_eq!(listed.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

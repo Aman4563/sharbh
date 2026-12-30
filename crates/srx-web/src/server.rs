@@ -2127,6 +2127,41 @@ fn dispatch(
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
+        ("GET", path) if path.starts_with("/outliner/asset/") => {
+            let Some((_state_dir, workspace_dir, _vault_root, _role, _token)) =
+                authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Authentication required.".to_owned(),
+                ));
+            };
+            let raw_name = &path["/outliner/asset/".len()..];
+            match crate::outliner::safe_read_vault_asset(workspace_dir, raw_name) {
+                Ok(Some((mime, bytes))) => HttpResponse {
+                    status: 200,
+                    reason: "OK",
+                    content_type: mime,
+                    headers: vec![
+                        ("Content-Security-Policy", "sandbox".to_owned()),
+                        ("X-Content-Type-Options", "nosniff".to_owned()),
+                        ("X-Frame-Options", "DENY".to_owned()),
+                        ("Referrer-Policy", "no-referrer".to_owned()),
+                        ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+                        ("Cache-Control", "no-store".to_owned()),
+                        ("Content-Disposition", "inline".to_owned()),
+                    ],
+                    body: bytes,
+                },
+                Ok(None) => HttpResponse::json(
+                    404,
+                    json!({
+                        "error_code": "SRX-WEB-NOT-FOUND",
+                        "message": "Vault asset not found.",
+                    }),
+                ),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
         ("GET", "/agenda") => {
             let q = req
                 .query
@@ -27553,11 +27588,12 @@ fn handle_contracts_list_get(
         .unwrap_or_default(),
         None => Vec::new(),
     };
-    let html = crate::contract::render_contract_list_page(&crate::contract::ContractListPageModel {
-        batches,
-        notice: req.query.get("notice").cloned(),
-        read_only: session.role != "Operator",
-    });
+    let html =
+        crate::contract::render_contract_list_page(&crate::contract::ContractListPageModel {
+            batches,
+            notice: req.query.get("notice").cloned(),
+            read_only: session.role != "Operator",
+        });
     let mut headers = document_headers();
     if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
     {

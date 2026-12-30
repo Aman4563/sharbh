@@ -108,11 +108,12 @@ mod unix_web_outliner_live_e2e {
         stream
             .write_all(req.as_bytes())
             .unwrap_or_else(|e| panic!("write: {e}"));
-        let mut raw = String::new();
+        let mut raw_bytes = Vec::new();
         stream
-            .read_to_string(&mut raw)
+            .read_to_end(&mut raw_bytes)
             .unwrap_or_else(|e| panic!("read: {e}"));
-        let (head, body_part) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        let raw = String::from_utf8_lossy(&raw_bytes);
+        let (head, body_part) = raw.split_once("\r\n\r\n").unwrap_or((raw.as_ref(), ""));
         let status = head
             .lines()
             .next()
@@ -2878,6 +2879,78 @@ mod unix_web_outliner_live_e2e {
         );
         assert!(macro_page.body.contains("class=\"video-link\""));
         assert!(macro_page.body.contains("class=\"renderer-badge\""));
+
+        // Wave 36: safe inline vault raster assets and sandboxed /outliner/asset/* serving.
+        let assets_dir = vault.0.join("assets");
+        fs::create_dir_all(&assets_dir).unwrap_or_else(|e| panic!("mkdir assets: {e}"));
+        fs::write(
+            assets_dir.join("diagram.png"),
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+        )
+        .unwrap_or_else(|e| panic!("write diagram.png: {e}"));
+        fs::write(assets_dir.join("evil.svg"), b"<svg></svg>")
+            .unwrap_or_else(|e| panic!("write evil.svg: {e}"));
+        fs::write(
+            vault.0.join("pages/asset_e2e.md"),
+            "- ![Architecture](../assets/diagram.png) ![Bad](../assets/evil.svg) ![Remote](https://example.com/p.png)\n",
+        )
+        .unwrap_or_else(|e| panic!("write asset_e2e: {e}"));
+
+        let unauth_asset =
+            call_one_shot(&server, addr, "GET", "/outliner/asset/diagram.png", &[], "");
+        assert_eq!(unauth_asset.status, 401);
+        let ok_asset = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/asset/diagram.png",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_eq!(ok_asset.status, 200);
+        let head_lower = ok_asset.head.to_ascii_lowercase();
+        assert!(head_lower.contains("content-type: image/png"));
+        assert!(head_lower.contains("x-content-type-options: nosniff"));
+        assert!(head_lower.contains("content-security-policy: sandbox"));
+        assert!(ok_asset.body.contains("PNG"));
+        let svg_asset = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/asset/evil.svg",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_eq!(svg_asset.status, 400);
+        let missing_asset = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/asset/missing.png",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_eq!(missing_asset.status, 404);
+        let asset_page = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=pages/asset_e2e.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&asset_page, "GET /journal?path=pages/asset_e2e.md");
+        assert!(
+            asset_page
+                .body
+                .contains("<img src=\"/outliner/asset/diagram.png\" alt=\"Architecture\"")
+        );
+        assert!(!asset_page.body.contains("src=\"/outliner/asset/evil.svg\""));
+        assert!(
+            !asset_page
+                .body
+                .contains("src=\"https://example.com/p.png\"")
+        );
     }
 
     // ---- Wave 9: a save after a refused save must not mix note versions ----

@@ -700,6 +700,49 @@ impl DesktopOutlinerState {
         self.sync_vault_settings();
         Ok(read_configured_vault_settings(Some(&vault_root)))
     }
+
+    /// Lists safe regular raster asset files inside `<vault_root>/assets/` (sorted, capped at `256`).
+    pub fn list_vault_assets(&self) -> Vec<(String, u64)> {
+        let Some(root) = self.vault_root.as_deref() else {
+            return Vec::new();
+        };
+        let assets_dir = root.join("assets");
+        let Ok(meta) = std::fs::symlink_metadata(&assets_dir) else {
+            return Vec::new();
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Vec::new();
+        }
+        let Ok(rd) = std::fs::read_dir(&assets_dir) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in rd.flatten() {
+            if out.len() >= 256 {
+                break;
+            }
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if srx_editor::outliner::normalize_vault_asset_rel_path(&format!("assets/{name}"))
+                .is_none()
+            {
+                continue;
+            }
+            let Ok(fmeta) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if fmeta.file_type().is_symlink()
+                || !fmeta.file_type().is_file()
+                || fmeta.len() > 10 * 1024 * 1024
+            {
+                continue;
+            }
+            out.push((name, fmeta.len()));
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
 }
 
 #[allow(dead_code)]
@@ -2476,6 +2519,16 @@ fn render_spans_plain(spans: &[InlineSpan], macros: &BTreeMap<String, String>) -
                     out.push_str("}}");
                 }
             }
+            InlineSpan::Image { alt, path } => {
+                let label = if alt.trim().is_empty() {
+                    path.as_str()
+                } else {
+                    alt.trim()
+                };
+                out.push_str("[image: ");
+                out.push_str(label);
+                out.push(']');
+            }
         }
     }
     out
@@ -4151,6 +4204,24 @@ fn render_inline_spans(
                         .child(label),
                 );
             }
+            InlineSpan::Image { alt, path } => {
+                let label = if alt.trim().is_empty() {
+                    path.strip_prefix("assets/").unwrap_or(path.as_str())
+                } else {
+                    alt.trim()
+                };
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("[image: {label}]")),
+                );
+            }
         }
     }
     row
@@ -5407,6 +5478,41 @@ favorites = ["Architecture", "../escape", "Roadmap"]
             .unwrap_or_else(|e| panic!("gpui delete macro: {e}"));
         assert!(cleared.macros.is_empty());
         assert!(st.macros.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gpui_vault_assets_image_span_lists_and_ignores_svg_and_symlinks() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-gpui-assets-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let assets = dir.join("assets");
+        let _ = std::fs::create_dir_all(&assets);
+        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+        let _ = std::fs::write(assets.join("diagram.png"), png);
+        let _ = std::fs::write(assets.join("evil.svg"), b"<svg></svg>");
+        #[cfg(unix)]
+        {
+            let outside = dir.join("outside.png");
+            let _ = std::fs::write(&outside, png);
+            let _ = std::os::unix::fs::symlink(&outside, assets.join("link.png"));
+        }
+        let mut st = DesktopOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
+        st.load_document_from_disk("pages/a.md", "- ![Arch](../assets/diagram.png)\n", true);
+        assert!(
+            render_spans_plain(&st.block_tree.blocks[0].spans, &st.macros)
+                .contains("[image: Arch]")
+        );
+        let listed = st.list_vault_assets();
+        assert_eq!(listed, vec![("diagram.png".to_owned(), png.len() as u64)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

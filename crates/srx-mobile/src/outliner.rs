@@ -1987,4 +1987,116 @@ mod tests {
         assert!(store.upsert_macro("badge", None).is_ok());
         assert!(store.expand_macro("badge", &["MVP", "Ready"]).is_none());
     }
+
+    #[test]
+    fn mobile_asset_paths_normalize_extract_and_reject_svg_remote_traversal() {
+        assert_eq!(
+            normalize_mobile_vault_asset_path("../assets/ui.png").as_deref(),
+            Some("assets/ui.png")
+        );
+        assert_eq!(
+            normalize_mobile_vault_asset_path("file:./assets/pic.webp").as_deref(),
+            Some("assets/pic.webp")
+        );
+        for bad in [
+            "assets/evil.svg",
+            "assets/evil.svgz",
+            "https://example.com/a.png",
+            "../../etc/passwd.png",
+            "assets/.hidden.png",
+            "assets/sub/a.png",
+            "assets/a.png\u{202e}",
+        ] {
+            assert!(normalize_mobile_vault_asset_path(bad).is_none());
+        }
+        let block = "![One](../assets/one.png) ![Bad](../assets/evil.svg) [[file:../assets/two.jpg][Two]] [[assets/one.png]]";
+        assert_eq!(
+            extract_block_asset_paths(block),
+            vec!["assets/one.png".to_owned(), "assets/two.jpg".to_owned()]
+        );
+    }
+}
+
+/// Validates and normalizes a vault-local raster asset path (`assets/<name>.(png|jpg|jpeg|webp)`).
+pub fn normalize_mobile_vault_asset_path(raw: &str) -> Option<String> {
+    if raw.chars().any(srx_proto::is_invisible_or_control) {
+        return None;
+    }
+    let mut s = raw.trim();
+    if let Some(stripped) = s.strip_prefix("file:") {
+        s = stripped;
+    }
+    if let Some(stripped) = s.strip_prefix("./") {
+        s = stripped;
+    } else if let Some(stripped) = s.strip_prefix("../") {
+        s = stripped;
+    }
+    let rest = s.strip_prefix("assets/")?;
+    if rest.is_empty()
+        || rest.len() > 120
+        || rest.starts_with('.')
+        || rest.contains('/')
+        || rest.contains('\\')
+        || rest.contains("..")
+        || !rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        return None;
+    }
+    let lower = rest.to_ascii_lowercase();
+    if !(lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".webp"))
+    {
+        return None;
+    }
+    Some(format!("assets/{rest}"))
+}
+
+/// Extracts deduplicated safe vault raster asset paths from Markdown/Org block text (cap `16`).
+pub fn extract_block_asset_paths(block: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = block;
+    while out.len() < 16 {
+        let Some(pos) = rest.find("![") else {
+            break;
+        };
+        let after_bang = rest.get(pos.saturating_add(2)..).unwrap_or("");
+        let Some(mid) = after_bang.find("](") else {
+            rest = after_bang;
+            continue;
+        };
+        let after_mid = after_bang.get(mid.saturating_add(2)..).unwrap_or("");
+        let Some(end) = after_mid.find(')') else {
+            break;
+        };
+        let target = after_mid.get(..end).unwrap_or("");
+        if let Some(norm) = normalize_mobile_vault_asset_path(target)
+            && !out.contains(&norm)
+        {
+            out.push(norm);
+        }
+        rest = after_mid.get(end.saturating_add(1)..).unwrap_or("");
+    }
+    let mut org_rest = block;
+    while out.len() < 16 {
+        let Some(pos) = org_rest.find("[[") else {
+            break;
+        };
+        let after = org_rest.get(pos.saturating_add(2)..).unwrap_or("");
+        let Some(end) = after.find("]]") else {
+            break;
+        };
+        let inner = after.get(..end).unwrap_or("");
+        let target = inner.split("][").next().unwrap_or("");
+        if let Some(norm) = normalize_mobile_vault_asset_path(target)
+            && !out.contains(&norm)
+        {
+            out.push(norm);
+        }
+        org_rest = after.get(end.saturating_add(2)..).unwrap_or("");
+    }
+    out
 }
