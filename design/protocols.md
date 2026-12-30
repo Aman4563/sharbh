@@ -180,6 +180,7 @@ flowchart TD
 * `srx protocols` adds `acp-probe` (`srx-agent` to `srx acp`), `sarif-check`, and an 8-pillar `srx protocols check` gate.
 * `srx-telemetry` adds `otlp-check` for `srx protocols check` (`9` pillars) plus live `srx-debug-worker --stdio-ipc` conformance.
 * `SharbhLspServer` adds BiDi quick-fix `codeAction` and `completion`. `srx protocols check` verifies 11 pillars across all 8 protocol helper binaries.
+* `srx protocols` adds `oauth-check` (`12` pillars) and live `srx mcp listen` StreamableHTTP conformance tests.
 * Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), [specs/compute.md](../specs/compute.md), [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), [design/roadmap.md](./roadmap.md), [design/settings.md](./settings.md), and `.agents/rules/sharbh.md` (rendered to [AGENTS.md](../AGENTS.md)).
 * Aligned core protocol dossiers (`a2a`, `acp`, `lsp-dap`, `mcp`, `scip`, `wasm-wasi`), refreshed `features/ledger.yaml`, and exposed unified `srx protocols`, `srx index`, and `srx relay` CLI commands.
 

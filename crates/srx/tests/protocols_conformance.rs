@@ -565,16 +565,34 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     );
     let report: Value = serde_json::from_slice(&check_out.stdout).map_err(|e| e.to_string())?;
     assert_eq!(report["ok"], true);
-    assert_eq!(report["passed"], 11);
+    assert_eq!(report["passed"], 12);
     assert_eq!(report["failed"], 0);
     assert_eq!(report["missing"], 0);
     assert_eq!(report["checks"]["git3_reftable"]["status"], "pass");
     assert_eq!(report["checks"]["wasi_03"]["status"], "pass");
     assert_eq!(report["checks"]["acp_bidir"]["status"], "pass");
     assert_eq!(report["checks"]["sarif_21"]["status"], "pass");
+    assert_eq!(report["checks"]["oauth_21"]["status"], "pass");
     assert_eq!(report["checks"]["otlp"]["status"], "pass");
     assert_eq!(report["checks"]["lsp_scip"]["status"], "pass");
     assert_eq!(report["checks"]["mcp_2025"]["status"], "pass");
+
+    let oauth_out = Command::new(srx_bin())
+        .args(["protocols", "oauth-check", "--json"])
+        .output()
+        .map_err(|e| format!("run oauth-check: {e}"))?;
+    assert!(
+        oauth_out.status.success(),
+        "oauth-check failed: stderr={}",
+        String::from_utf8_lossy(&oauth_out.stderr)
+    );
+    let oauth_json: Value = serde_json::from_slice(&oauth_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(oauth_json["status"], "ok");
+    assert_eq!(oauth_json["pkce_method"], "S256");
+    assert_eq!(oauth_json["airgap_blocked"], true);
+    assert_eq!(oauth_json["ssrf_blocked"], true);
+    assert_eq!(oauth_json["rfc9728_valid"], true);
+    assert_eq!(oauth_json["audience_bound"], true);
 
     let lsp_out = Command::new(srx_bin())
         .args(["protocols", "lsp-check", "--json"])
@@ -1667,5 +1685,349 @@ fn dap_stdio_ipc_worker_enforces_fail_closed_session_and_eval_guards() -> Result
         serde_json::from_slice(&replies[1].body_bytes).map_err(|e| e.to_string())?;
     assert_eq!(stop_resp.session_id, "no-such-session");
     assert!(stop_resp.stopped);
+    Ok(())
+}
+
+#[cfg(unix)]
+struct KillOnDrop(std::process::Child);
+
+#[cfg(unix)]
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(unix)]
+fn post_mcp_http(
+    addr: &str,
+    host: &str,
+    origin: Option<&str>,
+    bearer: Option<&str>,
+    session_id: Option<&str>,
+    body: &str,
+) -> Result<(u16, std::collections::BTreeMap<String, String>, String), String> {
+    use std::net::TcpStream;
+    let mut stream = TcpStream::connect(addr).map_err(|e| format!("connect {addr}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(3)));
+    let mut req = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2025-11-25\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    );
+    if let Some(o) = origin {
+        req.push_str(&format!("Origin: {o}\r\n"));
+    }
+    if let Some(tok) = bearer {
+        req.push_str(&format!("Authorization: Bearer {tok}\r\n"));
+    }
+    if let Some(sid) = session_id {
+        req.push_str(&format!("Mcp-Session-Id: {sid}\r\n"));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("write HTTP request: {e}"))?;
+    stream.flush().map_err(|e| e.to_string())?;
+    let mut raw = String::new();
+    stream
+        .read_to_string(&mut raw)
+        .map_err(|e| format!("read HTTP response: {e}"))?;
+    let (head, resp_body) = raw
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| format!("malformed HTTP response: {raw:?}"))?;
+    let mut lines = head.lines();
+    let status_line = lines
+        .next()
+        .ok_or_else(|| "missing HTTP status line".to_owned())?;
+    let status: u16 = status_line
+        .split_whitespace()
+        .nth(1)
+        .ok_or_else(|| format!("bad HTTP status line: {status_line}"))?
+        .parse()
+        .map_err(|e| format!("bad HTTP status code: {e}"))?;
+    let mut headers = std::collections::BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+        }
+    }
+    Ok((status, headers, resp_body.to_owned()))
+}
+
+#[cfg(unix)]
+#[test]
+fn mcp_listen_streamable_http_enforces_auth_dns_rebinding_and_projects_surface()
+-> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    if require_sibling("srx-mcp")?.is_none() {
+        return Ok(());
+    }
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("sxh{}-{}", std::process::id(), stamp % 100_000));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("chmod state dir: {e}"))?;
+    let sock_path = dir.join("client.sock");
+    let listener = UnixListener::bind(&sock_path).map_err(|e| format!("bind client.sock: {e}"))?;
+    fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("chmod client.sock: {e}"))?;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_srv = Arc::clone(&stop);
+    let server = std::thread::spawn(move || -> Result<(), String> {
+        let mut state = srx_proto::ProtocolSurfaceState::default();
+        state.a2a_tasks.push(srx_proto::A2aTaskSummary {
+            id: "http-task-1".to_owned(),
+            context_id: "ctx-http".to_owned(),
+            status: srx_proto::A2aTaskStatus::Working,
+            trust_rank: srx_proto::TrustRank::UntrustedExternal,
+            summary: "live streamable http".to_owned(),
+        });
+        state.lsp_diags.push(srx_proto::LspDiagSummary {
+            uri: "file:///http.rs".to_owned(),
+            line: 0,
+            character: 0,
+            severity: 1,
+            code: Some("BIDI".to_owned()),
+            message: "bidi diag".to_owned(),
+        });
+        while !stop_srv.load(Ordering::Acquire) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            if stop_srv.load(Ordering::Acquire) {
+                break;
+            }
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+            let mut recv_seq = srx_proto::StreamSeqTracker::new();
+            if srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                continue;
+            }
+            let sh = srx_proto::ServerHello {
+                negotiated: srx_proto::ProtoVersion::CURRENT,
+                daemon_nonce: [0x71; 32],
+                requires_reconnect_mac: false,
+                session_caps: 0,
+            };
+            let sh_body =
+                postcard::to_allocvec(&sh).map_err(|e| format!("encode ServerHello: {e}"))?;
+            let sh_env = srx_proto::RpcEnvelope {
+                proto_version: srx_proto::ProtoVersion::CURRENT,
+                kind: srx_proto::ipc::KIND_SERVER_HELLO,
+                body_bytes: sh_body,
+                ext_bytes: Vec::new(),
+            };
+            if srx_proto::ipc::write_wire_frame(
+                &mut stream,
+                srx_proto::SocketPlane::Client,
+                srx_proto::FrameFlags::empty(),
+                0,
+                &sh_env,
+                true,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            if srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                continue;
+            }
+            let Ok((_hdr, req_env)) =
+                srx_proto::ipc::read_wire_frame(&mut stream, false, &mut recv_seq)
+            else {
+                continue;
+            };
+            if req_env.kind != srx_proto::CMD_PROTOCOL_SURFACE_GET {
+                let err_env = srx_proto::RpcEnvelope {
+                    proto_version: srx_proto::ProtoVersion::CURRENT,
+                    kind: req_env.kind,
+                    body_bytes: b"unsupported in mock".to_vec(),
+                    ext_bytes: Vec::new(),
+                };
+                let _ = srx_proto::ipc::write_wire_frame(
+                    &mut stream,
+                    srx_proto::SocketPlane::Client,
+                    srx_proto::FrameFlags::ERROR,
+                    1,
+                    &err_env,
+                    false,
+                );
+                continue;
+            }
+            let resp = srx_proto::ProtocolSurfaceSnapshotResp {
+                state: state.clone(),
+            };
+            let body = serde_json::to_vec(&resp).map_err(|e| format!("encode resp: {e}"))?;
+            let resp_env = srx_proto::RpcEnvelope {
+                proto_version: srx_proto::ProtoVersion::CURRENT,
+                kind: req_env.kind,
+                body_bytes: body,
+                ext_bytes: Vec::new(),
+            };
+            let _ = srx_proto::ipc::write_wire_frame(
+                &mut stream,
+                srx_proto::SocketPlane::Client,
+                srx_proto::FrameFlags::empty(),
+                1,
+                &resp_env,
+                false,
+            );
+        }
+        Ok(())
+    });
+
+    let token_path = dir.join("mcp.token");
+    let mut child = KillOnDrop(
+        Command::new(srx_bin())
+            .args([
+                "mcp",
+                "listen",
+                "--state-dir",
+                &dir.to_string_lossy(),
+                "--egress",
+                "lan",
+                "--allow-tool",
+                "srx.protocols.surface",
+                "--http",
+                "127.0.0.1:0",
+                "--token-file",
+                &token_path.to_string_lossy(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("spawn srx mcp listen: {e}"))?,
+    );
+    let stderr = child
+        .0
+        .stderr
+        .take()
+        .ok_or_else(|| "missing srx mcp listen stderr".to_owned())?;
+    let mut banner = String::new();
+    BufReader::new(stderr)
+        .read_line(&mut banner)
+        .map_err(|e| format!("read listen banner: {e}"))?;
+    let addr = banner
+        .split_whitespace()
+        .find_map(|tok| tok.strip_prefix("http://")?.strip_suffix("/mcp"))
+        .ok_or_else(|| format!("unexpected listen banner: {banner:?}"))?
+        .to_owned();
+    let token = fs::read_to_string(&token_path)
+        .map_err(|e| format!("read token file: {e}"))?
+        .trim()
+        .to_owned();
+    assert_eq!(token.len(), 64, "expected 64-char hex bearer token");
+
+    let init_body = serde_json::to_string(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "conformance", "version": "1" }
+        }
+    }))
+    .map_err(|e| e.to_string())?;
+
+    let (st_unauth, _, _) = post_mcp_http(&addr, &addr, None, None, None, &init_body)?;
+    assert_eq!(st_unauth, 401, "missing bearer must return 401");
+
+    let (st_bad_host, _, _) = post_mcp_http(
+        &addr,
+        "evil.example:9999",
+        None,
+        Some(&token),
+        None,
+        &init_body,
+    )?;
+    assert_eq!(st_bad_host, 403, "spoofed Host must return 403");
+
+    let (st_bad_origin, _, _) = post_mcp_http(
+        &addr,
+        &addr,
+        Some("https://evil.example"),
+        Some(&token),
+        None,
+        &init_body,
+    )?;
+    assert_eq!(st_bad_origin, 403, "spoofed Origin must return 403");
+
+    let (st_init, init_hdrs, init_resp) =
+        post_mcp_http(&addr, &addr, None, Some(&token), None, &init_body)?;
+    assert_eq!(st_init, 200, "initialize failed: {init_resp}");
+    let session_id = init_hdrs
+        .get("mcp-session-id")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("missing Mcp-Session-Id header in {init_hdrs:?}"))?
+        .clone();
+
+    let surface_body = serde_json::to_string(&json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": { "name": "srx.protocols.surface", "arguments": {} }
+    }))
+    .map_err(|e| e.to_string())?;
+    let (st_surf, _, surf_resp) = post_mcp_http(
+        &addr,
+        &addr,
+        None,
+        Some(&token),
+        Some(&session_id),
+        &surface_body,
+    )?;
+    assert_eq!(st_surf, 200, "surface call HTTP failed: {surf_resp}");
+    let surf_json: Value = serde_json::from_str(&surf_resp).map_err(|e| e.to_string())?;
+    assert!(
+        surf_json["error"].is_null(),
+        "surface call returned RPC error: {surf_json}"
+    );
+    assert!(
+        surf_resp.contains("http-task-1") && surf_resp.contains("file:///http.rs"),
+        "expected projected surface entries in {surf_resp}"
+    );
+
+    let denied_body = serde_json::to_string(&json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": { "name": "srx.session.list", "arguments": {} }
+    }))
+    .map_err(|e| e.to_string())?;
+    let (st_denied, _, denied_resp) = post_mcp_http(
+        &addr,
+        &addr,
+        None,
+        Some(&token),
+        Some(&session_id),
+        &denied_body,
+    )?;
+    assert_eq!(st_denied, 200, "denied call HTTP failed: {denied_resp}");
+    let denied_json: Value = serde_json::from_str(&denied_resp).map_err(|e| e.to_string())?;
+    assert_eq!(
+        denied_json["error"]["code"],
+        json!(-32001),
+        "ungranted tool must fail closed with -32001: {denied_json}"
+    );
+
+    drop(child);
+    stop.store(true, Ordering::Release);
+    let _ = UnixStream::connect(&sock_path);
+    server
+        .join()
+        .map_err(|_| "mock UDS server panicked".to_owned())??;
+    let _ = fs::remove_dir_all(&dir);
     Ok(())
 }

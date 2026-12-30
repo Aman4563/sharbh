@@ -323,6 +323,11 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify OAuth 2.1 PKCE S256, RFC 9728 metadata, and RFC 8707 audience binding via srx-sandbox.
+    OauthCheck {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -952,6 +957,131 @@ fn build_acp_probe_args(
     Ok(out)
 }
 
+fn run_oauth_check() -> Result<serde_json::Value, String> {
+    let pkce = srx_sandbox::PkceChallenge::generate().map_err(|e| e.to_string())?;
+    if pkce.method() != srx_sandbox::PKCE_METHOD_S256 {
+        return Err("PKCE method must be S256".to_owned());
+    }
+    if !srx_sandbox::verify_pkce_s256(pkce.verifier(), pkce.challenge()) {
+        return Err("PKCE S256 valid verifier failed verification".to_owned());
+    }
+    let wrong_verifier = "a".repeat(43);
+    if srx_sandbox::verify_pkce_s256(&wrong_verifier, pkce.challenge()) {
+        return Err("PKCE S256 accepted wrong verifier".to_owned());
+    }
+
+    let valid_meta = br#"{"resource":"https://mcp.example.com/mcp","authorization_servers":["https://auth.example.com"]}"#;
+    let allowed_issuers = vec!["https://auth.example.com".to_owned()];
+    if srx_sandbox::parse_and_validate_rfc9728_metadata(
+        valid_meta,
+        "https://mcp.example.com",
+        &allowed_issuers,
+        srx_proto::EgressTier::AirgapLocal,
+    )
+    .is_ok()
+    {
+        return Err("RFC 9728 metadata validation did not block AirgapLocal".to_owned());
+    }
+    let ssrf_meta = br#"{"resource":"https://mcp.example.com/mcp","authorization_servers":["http://127.0.0.1:8080"]}"#;
+    if srx_sandbox::parse_and_validate_rfc9728_metadata(
+        ssrf_meta,
+        "https://mcp.example.com",
+        &allowed_issuers,
+        srx_proto::EgressTier::InternetRelay,
+    )
+    .is_ok()
+    {
+        return Err("RFC 9728 metadata validation did not block loopback SSRF issuer".to_owned());
+    }
+    let parsed_meta = srx_sandbox::parse_and_validate_rfc9728_metadata(
+        valid_meta,
+        "https://mcp.example.com",
+        &allowed_issuers,
+        srx_proto::EgressTier::InternetRelay,
+    )
+    .map_err(|e| format!("valid RFC 9728 metadata rejected: {e}"))?;
+    if parsed_meta.authorization_servers != allowed_issuers {
+        return Err("RFC 9728 authorization_servers mismatch".to_owned());
+    }
+
+    let auth_url = srx_sandbox::build_oauth_authorize_url(
+        "https://auth.example.com/authorize",
+        "srx-cli",
+        "http://127.0.0.1:43123/cb",
+        "https://mcp.example.com/mcp",
+        "mcp:read",
+        &pkce,
+    )
+    .map_err(|e| format!("valid OAuth authorize URL rejected: {e}"))?;
+    if !auth_url.contains("code_challenge_method=S256") || !auth_url.contains("resource=") {
+        return Err("OAuth authorize URL missing S256 challenge or RFC 8707 resource".to_owned());
+    }
+    if srx_sandbox::build_oauth_authorize_url(
+        "https://auth.example.com/authorize",
+        "srx-cli",
+        "http://127.0.0.1:43123/cb",
+        "https://mcp.example.com/mcp?leak=1",
+        "mcp:read",
+        &pkce,
+    )
+    .is_ok()
+    {
+        return Err("OAuth authorize URL did not reject query-smuggled resource".to_owned());
+    }
+
+    let mut vault = srx_sandbox::OAuthTokenVault::new();
+    let token = srx_sandbox::BoundAccessToken::new(
+        "tok-batch27",
+        "https://mcp.example.com",
+        "https://auth.example.com",
+        "mcp:read",
+        1_000,
+    )
+    .map_err(|e| format!("bound token rejected: {e}"))?;
+    vault
+        .store_token(token)
+        .map_err(|e| format!("store bound token failed: {e}"))?;
+    let _ = vault
+        .resolve_for_request(
+            "https://mcp.example.com",
+            "https://auth.example.com",
+            "mcp:read",
+            500,
+        )
+        .map_err(|e| format!("expected bound token resolution: {e}"))?;
+    if vault
+        .resolve_for_request(
+            "https://evil.example.com",
+            "https://auth.example.com",
+            "mcp:read",
+            500,
+        )
+        .is_ok()
+    {
+        return Err("RFC 8707 vault allowed cross-audience replay".to_owned());
+    }
+    if vault
+        .resolve_for_request(
+            "https://mcp.example.com",
+            "https://auth.example.com",
+            "mcp:read",
+            2_000,
+        )
+        .is_ok()
+    {
+        return Err("RFC 8707 vault allowed expired token".to_owned());
+    }
+
+    Ok(serde_json::json!({
+        "status": "ok",
+        "pkce_method": srx_sandbox::PKCE_METHOD_S256,
+        "airgap_blocked": true,
+        "ssrf_blocked": true,
+        "rfc9728_valid": true,
+        "audience_bound": true
+    }))
+}
+
 fn run_sarif_check() -> Result<serde_json::Value, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1145,6 +1275,28 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
             ok = false;
             checks.insert(
                 "sarif_21".to_owned(),
+                serde_json::json!({
+                    "status": "fail",
+                    "helper": "in-process",
+                    "detail": sanitize_probe_line(err.as_bytes()),
+                }),
+            );
+        }
+    }
+
+    match run_oauth_check() {
+        Ok(_) => {
+            passed = passed.saturating_add(1);
+            checks.insert(
+                "oauth_21".to_owned(),
+                serde_json::json!({ "status": "pass", "helper": "in-process" }),
+            );
+        }
+        Err(err) => {
+            failed = failed.saturating_add(1);
+            ok = false;
+            checks.insert(
+                "oauth_21".to_owned(),
                 serde_json::json!({
                     "status": "fail",
                     "helper": "in-process",
@@ -1427,6 +1579,19 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
                 args.push("--json".to_owned());
             }
             exec_sibling_helper("srx-mcp", &args)
+        }
+        ProtocolsAction::OauthCheck { json } => {
+            let val = run_oauth_check()?;
+            let human = format!(
+                "srx protocols oauth-check: status={} pkce={} airgap_blocked={} ssrf_blocked={} audience_bound={}",
+                val["status"].as_str().unwrap_or("unknown"),
+                val["pkce_method"].as_str().unwrap_or("unknown"),
+                val["airgap_blocked"].as_bool().unwrap_or(false),
+                val["ssrf_blocked"].as_bool().unwrap_or(false),
+                val["audience_bound"].as_bool().unwrap_or(false),
+            );
+            print_or_json(&val, json, &human)?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
@@ -2576,6 +2741,18 @@ mod tests {
         assert_eq!(sr["schema"], "2.1.0");
         assert_eq!(sr["findings"], 1);
         assert_eq!(sr["traversal_blocked"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn oauth_21_in_process_check_passes() -> Result<(), String> {
+        let oa = run_oauth_check()?;
+        assert_eq!(oa["status"], "ok");
+        assert_eq!(oa["pkce_method"], "S256");
+        assert_eq!(oa["airgap_blocked"], true);
+        assert_eq!(oa["ssrf_blocked"], true);
+        assert_eq!(oa["rfc9728_valid"], true);
+        assert_eq!(oa["audience_bound"], true);
         Ok(())
     }
 }
