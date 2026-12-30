@@ -17,6 +17,19 @@ use tokio::task::JoinHandle;
 const SPEND_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 /// Lifetime of a row that no close call reaches.
 const DAEMON_LEG_TTL_NS: i64 = 3_600_000_000_000;
+const MAX_SPEND_LABEL_BYTES: usize = 256;
+
+fn check_spend_label(field: &str, raw: &str) -> Result<(), LlmError> {
+    if raw.is_empty()
+        || raw.len() > MAX_SPEND_LABEL_BYTES
+        || raw
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err(store_failed(format!("invalid {field}")));
+    }
+    Ok(())
+}
 
 /// Daemon connection that carries spend transitions.
 #[derive(Clone)]
@@ -79,6 +92,11 @@ impl DaemonSpendLeg {
         session_id: Option<[u8; 16]>,
         reserved_micro_usd: u64,
     ) -> Result<Self, LlmError> {
+        check_spend_label("request_id", &request_id)?;
+        check_spend_label("target_id", &target_id)?;
+        if i64::try_from(reserved_micro_usd).is_err() {
+            return Err(store_failed("reserved amount out of range".to_owned()));
+        }
         let now_ns = system_now_ns();
         let leg_id = spend_leg_id(&request_id, 0, now_ns);
         let req = LlmSpendRequest::Reserve {
@@ -139,7 +157,7 @@ impl DaemonSpendLeg {
         let req = if self.produced_output {
             LlmSpendRequest::Settle {
                 leg_id,
-                settled_micro_usd,
+                settled_micro_usd: settled_micro_usd.min(i64::MAX as u64),
                 settled_estimated,
             }
         } else {
@@ -164,4 +182,32 @@ impl Drop for DaemonSpendLeg {
 
 fn store_failed(detail: String) -> LlmError {
     LlmError::SpendLeaseStoreFailed { detail }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reserve_rejects_invalid_labels_and_amount_without_connecting() {
+        let sock = PathBuf::from("/nonexistent/srxd-admin.sock");
+        let huge = "a".repeat(MAX_SPEND_LABEL_BYTES + 1);
+        for (req_id, target_id, amount) in [
+            ("", "llm:local", 0),
+            ("req-1", "", 0),
+            ("req-1", "llm:\u{202e}bad", 0),
+            (huge.as_str(), "llm:local", 0),
+            ("req-1", "llm:local", u64::MAX),
+        ] {
+            let res = DaemonSpendLeg::reserve(
+                SpendChannel::Admin(sock.clone()),
+                req_id.to_owned(),
+                target_id.to_owned(),
+                None,
+                amount,
+            )
+            .await;
+            assert!(matches!(res, Err(LlmError::SpendLeaseStoreFailed { .. })));
+        }
+    }
 }

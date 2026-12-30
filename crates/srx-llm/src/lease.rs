@@ -12,9 +12,32 @@ use std::sync::{Arc, Mutex};
 ///
 /// `leg_id` is the primary key of `spend_reservations`.
 pub(crate) fn spend_leg_id(request_id_hex: &str, attempt: u8, now_ns: i64) -> String {
+    const MAX_PREFIX_BYTES: usize = 80;
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{request_id_hex}:{attempt}:{now_ns:x}-{seq:x}")
+    let mut prefix = String::with_capacity(request_id_hex.len().min(MAX_PREFIX_BYTES));
+    for ch in request_id_hex.chars() {
+        let safe = if ch.is_whitespace() || ch.is_control() || srx_proto::is_invisible_format(ch) {
+            '_'
+        } else {
+            ch
+        };
+        if prefix.len().saturating_add(safe.len_utf8()) > MAX_PREFIX_BYTES {
+            break;
+        }
+        prefix.push(safe);
+    }
+    if prefix.is_empty() {
+        prefix.push_str("req");
+    }
+    format!("{prefix}:{attempt}:{now_ns:x}-{seq:x}")
+}
+
+fn is_unsafe_spend_text(raw: &str, max_bytes: usize) -> bool {
+    raw.len() > max_bytes
+        || raw
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
 }
 
 /// Permitted clock-skew window for `SpendLeaseV1.issued_ns` (`60 s`).
@@ -95,6 +118,17 @@ impl SpendReservationSink for MemorySpendReservationSink {
         expires_ns: i64,
         now_ns: i64,
     ) -> Result<(), String> {
+        if leg_id.is_empty()
+            || is_unsafe_spend_text(leg_id, 128)
+            || is_unsafe_spend_text(lease_id, 256)
+            || is_unsafe_spend_text(request_id, 256)
+            || is_unsafe_spend_text(target_id, 256)
+        {
+            return Err("invalid spend reservation text".to_owned());
+        }
+        if expires_ns <= 0 || i64::try_from(reserved_micro_usd).is_err() {
+            return Err("spend reservation value out of range".to_owned());
+        }
         let mut st = self
             .state
             .lock()
@@ -1557,5 +1591,25 @@ mod tests {
         assert_eq!(err_recs.len(), 1);
         assert_eq!(err_recs[0].state, SpendReservationState::Released);
         Ok(())
+    }
+
+    #[test]
+    fn spend_leg_id_bounds_and_sanitizes_and_sink_validates_inputs() {
+        let dirty = format!("req\n\u{202e}{}", "a".repeat(200));
+        let leg = spend_leg_id(&dirty, 1, 1_000);
+        assert!(leg.len() <= 128, "len={}", leg.len());
+        assert!(
+            !leg.chars()
+                .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+        );
+        assert!(spend_leg_id("", 0, 1).starts_with("req:0:"));
+
+        let sink = MemorySpendReservationSink::new();
+        assert!(sink.reserve("", "l", "r", "t", 1, 10, 1).is_err());
+        assert!(sink.reserve("ok", "l", "r\u{202e}", "t", 1, 10, 1).is_err());
+        assert!(sink.reserve("ok", "l", "r", "t\n", 1, 10, 1).is_err());
+        assert!(sink.reserve("ok", "l", "r", "t", u64::MAX, 10, 1).is_err());
+        assert!(sink.reserve("ok", "l", "r", "t", 1, 0, 1).is_err());
+        assert!(sink.reserve("ok", "l", "r", "t", 1, 10, 1).is_ok());
     }
 }
