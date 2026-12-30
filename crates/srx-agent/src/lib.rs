@@ -86,8 +86,9 @@ pub use ingress::{
 pub use ipc::{AgentIpcClient, default_worker_sock};
 pub use keys::{KeychainCheckpointKeys, os_checkpoint_keys};
 pub use loop_exec::{
-    AgentLoopConfig, AgentLoopRunner, AgentRunOutcome, AgentToolCall, AgentTurnEvent,
-    BuiltinWorkspaceTools, OsCommandRunner, extract_tool_calls,
+    AgentLoopConfig, AgentLoopRunner, AgentRunOutcome, AgentToolCall, AgentTurnEvent, ApprovalGate,
+    ApprovalGateDecision, ApprovalGateRequest, BuiltinWorkspaceTools, FileApprovalGate,
+    OsCommandRunner, extract_tool_calls,
 };
 pub use orchestrator::{
     AskQuestionAnswer, AskQuestionBatch, AskQuestionItem, ForkLineage, ForkTarget,

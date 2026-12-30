@@ -388,7 +388,7 @@ fn print_help() {
         "  srx-agent mode-check <build|plan|general|explore> <tool_name> [--path <rel>] [--tainted] [--json]"
     );
     println!(
-        "  srx-agent run --workspace <dir> --model <m> --prompt <text> (--port <p> [--host 127.0.0.1] [--upstream-host <host>] [--receipt-stdin] | --provider anthropic|openai|openrouter|--base-url https://... --credential keychain://service/account --egress airgap-local|lan-vpn-mesh|internet-relay [--proxy-bin <path>]) [--protocol openai|anthropic|srx] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--daemon-state-dir <path>] [--max-turns 8] [--json] [--state-dir <path>] [--ephemeral-checkpoints]"
+        "  srx-agent run --workspace <dir> --model <m> --prompt <text> (--port <p> [--host 127.0.0.1] [--upstream-host <host>] [--receipt-stdin] | --provider anthropic|openai|openrouter|--base-url https://... --credential keychain://service/account --egress airgap-local|lan-vpn-mesh|internet-relay [--proxy-bin <path>]) [--protocol openai|anthropic|srx] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--approval-dir <path>] [--daemon-state-dir <path>] [--max-turns 8] [--json] [--state-dir <path>] [--ephemeral-checkpoints]"
     );
     println!(
         "  srx-agent undo [turn_id] [--workspace <dir>] [--state-dir <path>] [--force] [--json]"
@@ -890,6 +890,7 @@ const RUN_VALUE_FLAGS: &[&str] = &[
     "--steer-file",
     "--cancel-file",
     "--stream-file",
+    "--approval-dir",
     "--daemon-state-dir",
     "--state-dir",
     "--max-turns",
@@ -951,6 +952,7 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let steer_file = parse_flag(args, "--steer-file")?.map(PathBuf::from);
     let cancel_file = parse_flag(args, "--cancel-file")?.map(PathBuf::from);
     let stream_file = parse_flag(args, "--stream-file")?.map(PathBuf::from);
+    let approval_dir = parse_flag(args, "--approval-dir")?.map(PathBuf::from);
     let daemon_state_dir = parse_flag(args, "--daemon-state-dir")?
         .map(validate_daemon_state_dir)
         .transpose()?;
@@ -965,6 +967,12 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let mut runner = AgentLoopRunner::new(transport, cfg)
         .map_err(|e| e.to_string())?
         .with_command_runner(std::sync::Arc::new(srx_agent::OsCommandRunner));
+    if let Some(dir) = approval_dir {
+        runner = runner.with_approval_gate(std::sync::Arc::new(srx_agent::FileApprovalGate::new(
+            dir,
+            cancel_file.clone(),
+        )));
+    }
     if let Some(path) = history_file.as_deref() {
         let history = load_history_file(path)?;
         let _ = runner.seed_history(&history);
@@ -2004,6 +2012,8 @@ mod run_flag_tests {
             "--explain this flag",
             "--max-turns",
             "3",
+            "--approval-dir",
+            "/tmp/approvals",
             "--receipt-stdin",
             "--json",
         ]);

@@ -66,7 +66,273 @@ const DEFAULT_CMD_TIMEOUT: Duration = Duration::from_secs(30);
 const LANE_C_STUB_PREFIX: &str = "[taint=LaneC ";
 const MAX_WEBFETCH_URL_BYTES: usize = 2_048;
 const MAX_TODO_JSON_BYTES: usize = 256 * 1024;
+const MAX_APPROVAL_RESPONSE_BYTES: u64 = 16 * 1024;
+const MAX_COMMAND_PREVIEW_CHARS: usize = 240;
+const DEFAULT_APPROVAL_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const DEFAULT_APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
+const HUMAN_APPROVABLE_FORBID_RULES: &[&str] = &[
+    "inv-3-tainted-egress-and-tools",
+    "inv-3b-tainted-exec-or-install",
+    "inv-3c-protected-path-write",
+    "inv-12d-blob-protected-pointer",
+];
 static EPHEMERAL_KEY_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Human-facing request emitted when a tool call requires interactive approval.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalGateRequest {
+    pub request_seq: u64,
+    pub tool_name: String,
+    pub action: String,
+    pub resource_type: String,
+    pub resource_id: String,
+    pub action_risk: String,
+    pub reason: String,
+    pub command_preview: String,
+    pub tainted: bool,
+}
+
+/// Interactive decision returned by an [`ApprovalGate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalGateDecision {
+    AllowOnce,
+    AllowForSession,
+    Deny,
+}
+
+/// Pauses tool execution until a human approves or denies a gated action.
+pub trait ApprovalGate: Send + Sync {
+    fn request_approval(
+        &self,
+        req: &ApprovalGateRequest,
+        cancel: &CancelToken,
+    ) -> Result<ApprovalGateDecision, String>;
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileApprovalResponse {
+    decision: ApprovalGateDecision,
+}
+
+/// File-backed [`ApprovalGate`] exchanging redacted `req-<seq>.json` / `res-<seq>.json` pairs.
+#[derive(Clone, Debug)]
+pub struct FileApprovalGate {
+    dir: PathBuf,
+    cancel_file: Option<PathBuf>,
+    poll_interval: Duration,
+    timeout: Duration,
+}
+
+impl FileApprovalGate {
+    /// Creates a gate polling every `50 ms` with a `300 s` timeout.
+    pub fn new(dir: PathBuf, cancel_file: Option<PathBuf>) -> Self {
+        Self {
+            dir,
+            cancel_file,
+            poll_interval: DEFAULT_APPROVAL_POLL_INTERVAL,
+            timeout: DEFAULT_APPROVAL_TIMEOUT,
+        }
+    }
+
+    /// Overrides the poll interval and timeout for tests or custom callers.
+    pub fn with_timings(mut self, poll_interval: Duration, timeout: Duration) -> Self {
+        self.poll_interval = poll_interval;
+        self.timeout = timeout;
+        self
+    }
+
+    fn ensure_dir(&self) -> Result<(), String> {
+        match std::fs::symlink_metadata(&self.dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(format!(
+                        "refusing symlinked approval dir {}",
+                        self.dir.display()
+                    ));
+                }
+                if !meta.file_type().is_dir() {
+                    return Err(format!(
+                        "approval path is not a directory: {}",
+                        self.dir.display()
+                    ));
+                }
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                std::fs::create_dir_all(&self.dir)
+                    .map_err(|e| format!("create approval dir {}: {e}", self.dir.display()))?;
+            }
+            Err(err) => {
+                return Err(format!("stat approval dir {}: {err}", self.dir.display()));
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
+        }
+        Ok(())
+    }
+
+    fn redacted_request(req: &ApprovalGateRequest) -> ApprovalGateRequest {
+        let m = cached_secret_matcher();
+        ApprovalGateRequest {
+            request_seq: req.request_seq,
+            tool_name: m.redact(&req.tool_name).0,
+            action: m.redact(&req.action).0,
+            resource_type: m.redact(&req.resource_type).0,
+            resource_id: m.redact(&req.resource_id).0,
+            action_risk: m.redact(&req.action_risk).0,
+            reason: m.redact(&req.reason).0,
+            command_preview: m.redact(&req.command_preview).0,
+            tainted: req.tainted,
+        }
+    }
+}
+
+impl ApprovalGate for FileApprovalGate {
+    fn request_approval(
+        &self,
+        req: &ApprovalGateRequest,
+        cancel: &CancelToken,
+    ) -> Result<ApprovalGateDecision, String> {
+        use std::io::Write;
+        self.ensure_dir()?;
+        let req_path = self.dir.join(format!("req-{}.json", req.request_seq));
+        let tmp_path = self.dir.join(format!("req-{}.json.tmp", req.request_seq));
+        let res_path = self.dir.join(format!("res-{}.json", req.request_seq));
+        let payload = serde_json::to_vec(&Self::redacted_request(req))
+            .map_err(|e| format!("serialize approval request: {e}"))?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut tmp_file = opts
+            .open(&tmp_path)
+            .map_err(|e| format!("create approval tmp {}: {e}", tmp_path.display()))?;
+        #[cfg(unix)]
+        let _ = srx_sys::harden_regular_file_mode_0600(&tmp_path, "approval-req");
+        let write_res = tmp_file
+            .write_all(&payload)
+            .and_then(|()| tmp_file.sync_all());
+        drop(tmp_file);
+        if let Err(e) = write_res {
+            let _ = srx_sys::remove_regular_file_nofollow(&tmp_path, "approval-req-tmp");
+            return Err(format!("write approval tmp {}: {e}", tmp_path.display()));
+        }
+        std::fs::rename(&tmp_path, &req_path).map_err(|e| {
+            let _ = srx_sys::remove_regular_file_nofollow(&tmp_path, "approval-req-tmp");
+            format!("publish approval request {}: {e}", req_path.display())
+        })?;
+
+        let deadline = std::time::Instant::now() + self.timeout;
+        loop {
+            if cancel.is_cancelled() || self.cancel_file.as_ref().is_some_and(|p| p.is_file()) {
+                let _ = srx_sys::remove_regular_file_nofollow(&req_path, "approval-req");
+                return Err("approval cancelled".to_owned());
+            }
+            if let Ok(meta) = std::fs::symlink_metadata(&res_path) {
+                if !meta.file_type().is_file() {
+                    let _ = srx_sys::remove_regular_file_nofollow(&req_path, "approval-req");
+                    return Err("refusing non-regular approval response file".to_owned());
+                }
+                let bytes = srx_sys::read_regular_file_capped(
+                    &res_path,
+                    MAX_APPROVAL_RESPONSE_BYTES,
+                    "approval-res",
+                )
+                .map_err(|e| {
+                    let _ = srx_sys::remove_regular_file_nofollow(&req_path, "approval-req");
+                    format!("read approval response: {e}")
+                })?;
+                let parsed: FileApprovalResponse = serde_json::from_slice(&bytes).map_err(|e| {
+                    let _ = srx_sys::remove_regular_file_nofollow(&req_path, "approval-req");
+                    let _ = srx_sys::remove_regular_file_nofollow(&res_path, "approval-res");
+                    format!("parse approval response: {e}")
+                })?;
+                let _ = srx_sys::remove_regular_file_nofollow(&req_path, "approval-req");
+                let _ = srx_sys::remove_regular_file_nofollow(&res_path, "approval-res");
+                return Ok(parsed.decision);
+            }
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                let _ = srx_sys::remove_regular_file_nofollow(&req_path, "approval-req");
+                return Err("approval timed out".to_owned());
+            }
+            let sleep_for = self
+                .poll_interval
+                .min(deadline.saturating_duration_since(now));
+            std::thread::sleep(sleep_for);
+        }
+    }
+}
+
+fn action_risk_label(risk: srx_policy::ActionRisk) -> &'static str {
+    match risk {
+        srx_policy::ActionRisk::ReadOnly => "read_only",
+        srx_policy::ActionRisk::LocalReversible => "local_reversible",
+        srx_policy::ActionRisk::LocalStateWrite => "local_state_write",
+        srx_policy::ActionRisk::NetworkRead => "network_read",
+        srx_policy::ActionRisk::ExternalMutation => "external_mutation",
+        srx_policy::ActionRisk::DestructiveOrPrivilege => "destructive",
+    }
+}
+
+fn build_command_preview(call: &AgentToolCall) -> String {
+    let raw = match call.name.as_str() {
+        "run_command" => {
+            let program = call
+                .arguments
+                .get("program")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("cmd");
+            let args: Vec<&str> = call
+                .arguments
+                .get("args")
+                .and_then(serde_json::Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if args.is_empty() {
+                program.to_owned()
+            } else {
+                format!("{program} {}", args.join(" "))
+            }
+        }
+        "read_file" | "list_dir" | "glob_files" | "grep_files" | "grep_search" | "edit_file"
+        | "write_file" | "apply_patch" => {
+            let path = call
+                .arguments
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(".");
+            format!("{} {path}", call.name)
+        }
+        other => other.to_owned(),
+    };
+    let (redacted, _) = cached_secret_matcher().redact(&raw);
+    let truncated: String = redacted.chars().take(MAX_COMMAND_PREVIEW_CHARS).collect();
+    truncated
+}
+
+enum ToolPolicyOutcome {
+    Permit,
+    Deny(String),
+    RequireApproval {
+        request: Box<ApprovalGateRequest>,
+        scope_key: String,
+        advice_reason: String,
+        session_scope_eligible: bool,
+    },
+}
 
 fn derive_ephemeral_verifying_key() -> [u8; 32] {
     let mut seed = [0u8; 28];
@@ -2093,6 +2359,9 @@ pub struct AgentLoopRunner<T: LlmTransport> {
     btw_seq: AtomicU64,
     explicit_verifying_key: bool,
     hard_abort: HardAbortController,
+    approval_gate: Option<Arc<dyn ApprovalGate>>,
+    approval_seq: u64,
+    session_approved_scopes: BTreeSet<String>,
 }
 
 impl<T: LlmTransport> AgentLoopRunner<T> {
@@ -2153,6 +2422,9 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             btw_seq: AtomicU64::new(0),
             explicit_verifying_key: false,
             hard_abort: HardAbortController::new(),
+            approval_gate: None,
+            approval_seq: 0,
+            session_approved_scopes: BTreeSet::new(),
         })
     }
 
@@ -2266,6 +2538,12 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
     /// Attaches an audit ledger for mode transitions and `/goal` halt records.
     pub fn with_audit_ledger(mut self, ledger: Arc<dyn AuditLedger>) -> Self {
         self.audit_ledger = Some(ledger);
+        self
+    }
+
+    /// Attaches an [`ApprovalGate`] used to pause and resume human-approvable tool calls.
+    pub fn with_approval_gate(mut self, gate: Arc<dyn ApprovalGate>) -> Self {
+        self.approval_gate = Some(gate);
         self
     }
 
@@ -3826,7 +4104,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             on_event(&req_ev);
             events.push(req_ev);
 
-            if let Err(reason) = self.evaluate_tool_policy(&call) {
+            if let Err(reason) = self.resolve_tool_policy(&call, &cancel).await {
                 let (safe_reason, _) = cached_secret_matcher().redact(&reason);
                 let deny_ev = AgentTurnEvent::ToolDenied {
                     turn,
@@ -4470,7 +4748,82 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         ingested
     }
 
+    #[allow(dead_code)]
     fn evaluate_tool_policy(&self, call: &AgentToolCall) -> Result<(), String> {
+        match self.evaluate_tool_policy_with_approval(call, false) {
+            ToolPolicyOutcome::Permit => Ok(()),
+            ToolPolicyOutcome::Deny(reason) => Err(reason),
+            ToolPolicyOutcome::RequireApproval { advice_reason, .. } => Err(advice_reason),
+        }
+    }
+
+    async fn resolve_tool_policy(
+        &mut self,
+        call: &AgentToolCall,
+        cancel: &CancelToken,
+    ) -> Result<(), String> {
+        match self.evaluate_tool_policy_with_approval(call, false) {
+            ToolPolicyOutcome::Permit => Ok(()),
+            ToolPolicyOutcome::Deny(reason) => Err(reason),
+            ToolPolicyOutcome::RequireApproval {
+                mut request,
+                scope_key,
+                advice_reason,
+                session_scope_eligible,
+            } => {
+                if session_scope_eligible && self.session_approved_scopes.contains(&scope_key) {
+                    return match self.evaluate_tool_policy_with_approval(call, true) {
+                        ToolPolicyOutcome::Permit => Ok(()),
+                        ToolPolicyOutcome::Deny(reason) => Err(reason),
+                        ToolPolicyOutcome::RequireApproval { advice_reason, .. } => {
+                            Err(advice_reason)
+                        }
+                    };
+                }
+                let Some(gate) = self.approval_gate.clone() else {
+                    return Err(advice_reason);
+                };
+                self.approval_seq = self.approval_seq.saturating_add(1);
+                request.request_seq = self.approval_seq;
+                let cancel_clone = cancel.clone();
+                let decision = tokio::task::spawn_blocking(move || {
+                    gate.request_approval(&request, &cancel_clone)
+                })
+                .await
+                .map_err(|e| format!("approval gate task failed: {e}"))??;
+                match decision {
+                    ApprovalGateDecision::Deny => Err(format!("approval denied: {advice_reason}")),
+                    ApprovalGateDecision::AllowOnce => {
+                        match self.evaluate_tool_policy_with_approval(call, true) {
+                            ToolPolicyOutcome::Permit => Ok(()),
+                            ToolPolicyOutcome::Deny(reason) => Err(reason),
+                            ToolPolicyOutcome::RequireApproval { advice_reason, .. } => {
+                                Err(advice_reason)
+                            }
+                        }
+                    }
+                    ApprovalGateDecision::AllowForSession => {
+                        if session_scope_eligible {
+                            self.session_approved_scopes.insert(scope_key);
+                        }
+                        match self.evaluate_tool_policy_with_approval(call, true) {
+                            ToolPolicyOutcome::Permit => Ok(()),
+                            ToolPolicyOutcome::Deny(reason) => Err(reason),
+                            ToolPolicyOutcome::RequireApproval { advice_reason, .. } => {
+                                Err(advice_reason)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn evaluate_tool_policy_with_approval(
+        &self,
+        call: &AgentToolCall,
+        human_approved: bool,
+    ) -> ToolPolicyOutcome {
         let (action, resource_type, action_risk) = classify_agent_tool(&call.name, None, false);
         let resource_id = match call.name.as_str() {
             "read_file" | "list_dir" | "glob_files" | "grep_files" | "grep_search" => {
@@ -4486,11 +4839,12 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                         Ok((_, rel)) => rel,
                         Err(err) if err.starts_with("cannot access ") => {
                             // Allow missing-file errors to reach tool execution for LoopThrashGuard.
-                            self.tools
-                                .confine_path_with_rel(raw_path, false, false)
-                                .map(|(_, rel)| rel)?
+                            match self.tools.confine_path_with_rel(raw_path, false, false) {
+                                Ok((_, rel)) => rel,
+                                Err(e) => return ToolPolicyOutcome::Deny(e),
+                            }
                         }
-                        Err(err) => return Err(err),
+                        Err(err) => return ToolPolicyOutcome::Deny(err),
                     }
                 }
             }
@@ -4507,8 +4861,10 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                     .get("path")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or(".");
-                let (_, rel_canon) = self.tools.confine_path_with_rel(raw_path, true, false)?;
-                rel_canon
+                match self.tools.confine_path_with_rel(raw_path, true, false) {
+                    Ok((_, rel_canon)) => rel_canon,
+                    Err(e) => return ToolPolicyOutcome::Deny(e),
+                }
             }
             "run_command" => call
                 .arguments
@@ -4535,7 +4891,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             principal_id: "srx-agent".to_owned(),
             action: action.to_owned(),
             resource_type: resource_type.to_owned(),
-            resource_id,
+            resource_id: resource_id.clone(),
             context: PolicyContext {
                 session_id: self.config.session_id,
                 autonomy_mode: self.config.autonomy,
@@ -4547,7 +4903,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                 target_is_pinned_llm_provider: false,
                 source_trust_rank: self.taint.min_rank(),
                 action_risk,
-                human_approved: false,
+                human_approved,
                 hardware_biometric_verified: false,
                 voice_confirmed: false,
                 has_verified_tier3_override: false,
@@ -4565,22 +4921,55 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                 declassification: None,
             },
         };
-        let decision = self
-            .policy
-            .evaluate(&req, current_unix_ns())
-            .map_err(|e| format!("policy evaluation failed: {e}"))?;
+        let decision = match self.policy.evaluate(&req, current_unix_ns()) {
+            Ok(d) => d,
+            Err(e) => return ToolPolicyOutcome::Deny(format!("policy evaluation failed: {e}")),
+        };
+        let make_req = |reason: String, session_scope_eligible: bool| {
+            let scope_key = format!("{action}:{resource_type}:{resource_id}");
+            ToolPolicyOutcome::RequireApproval {
+                request: Box::new(ApprovalGateRequest {
+                    request_seq: 0,
+                    tool_name: call.name.clone(),
+                    action: action.to_owned(),
+                    resource_type: resource_type.to_owned(),
+                    resource_id: resource_id.clone(),
+                    action_risk: action_risk_label(action_risk).to_owned(),
+                    reason: reason.clone(),
+                    command_preview: build_command_preview(call),
+                    tainted: untrusted,
+                }),
+                scope_key,
+                advice_reason: reason,
+                session_scope_eligible,
+            }
+        };
         match decision.verdict {
             PolicyVerdict::Permit => {
                 if Self::is_read_only_mode(self.config.agent_mode)
                     && !READ_ONLY_TOOLS.contains(&call.name.as_str())
                 {
-                    return Err("inv-9-plan-explore-readonly".to_owned());
+                    return ToolPolicyOutcome::Deny("inv-9-plan-explore-readonly".to_owned());
                 }
-                Ok(())
+                if !human_approved
+                    && self.config.autonomy == AutonomyMode::Manual
+                    && action_risk > srx_policy::ActionRisk::ReadOnly
+                {
+                    return make_req("manual_autonomy_requires_approval".to_owned(), !untrusted);
+                }
+                ToolPolicyOutcome::Permit
             }
-            PolicyVerdict::Forbid { rule_id } => Err(rule_id),
-            PolicyVerdict::RequireApproval { advice_reason } => Err(advice_reason),
-            PolicyVerdict::RequireDeclassification { rule_id, .. } => Err(rule_id),
+            PolicyVerdict::Forbid { rule_id } => {
+                if !human_approved && HUMAN_APPROVABLE_FORBID_RULES.contains(&rule_id.as_str()) {
+                    let eligible = !untrusted && rule_id != "inv-12d-blob-protected-pointer";
+                    return make_req(rule_id, eligible);
+                }
+                ToolPolicyOutcome::Deny(rule_id)
+            }
+            PolicyVerdict::RequireApproval { advice_reason } => make_req(advice_reason, !untrusted),
+            PolicyVerdict::RequireDeclassification { rule_id, .. } => {
+                ToolPolicyOutcome::Deny(rule_id)
+            }
         }
     }
 }
@@ -5703,6 +6092,246 @@ mod batch_ag_tests {
             collected.contains(marker),
             "model could not reach the spilled tail marker"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn resolve_tool_policy_pauses_and_resumes_with_approval_gate() {
+        use std::sync::{Arc, Mutex};
+
+        struct DummyTransport;
+        #[async_trait::async_trait]
+        impl LlmTransport for DummyTransport {
+            async fn complete(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+            ) -> Result<(String, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "unused".to_owned(),
+                })
+            }
+
+            async fn stream(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+                _cancel: CancelToken,
+            ) -> Result<(Vec<crate::StreamChunk>, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "unused".to_owned(),
+                })
+            }
+
+            async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), crate::LlmError> {
+                Ok(())
+            }
+        }
+
+        struct ScriptedGate {
+            decisions: Mutex<std::collections::VecDeque<ApprovalGateDecision>>,
+            calls: Mutex<Vec<ApprovalGateRequest>>,
+        }
+        impl ApprovalGate for ScriptedGate {
+            fn request_approval(
+                &self,
+                req: &ApprovalGateRequest,
+                _cancel: &CancelToken,
+            ) -> Result<ApprovalGateDecision, String> {
+                self.calls
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(req.clone());
+                self.decisions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .pop_front()
+                    .ok_or_else(|| "no scripted decision".to_owned())
+            }
+        }
+
+        let root = temp_dir("approval-gate");
+        let cancel = CancelToken::new();
+        let cmd_call = AgentToolCall {
+            id: "c1".to_owned(),
+            name: "run_command".to_owned(),
+            arguments: serde_json::json!({ "program": "echo", "args": ["hi"] }),
+        };
+        let write_call = AgentToolCall {
+            id: "w1".to_owned(),
+            name: "write_file".to_owned(),
+            arguments: serde_json::json!({ "path": "notes.txt", "content": "ok" }),
+        };
+
+        // 1. Tainted run_command (inv-3b) fails closed without gate.
+        let mut runner = AgentLoopRunner::new(
+            DummyTransport,
+            AgentLoopConfig::for_workspace(root.clone(), "test-model"),
+        )
+        .unwrap_or_else(|e| panic!("runner init: {e}"));
+        runner.taint.observe(TrustRank::UntrustedExternal);
+        assert_eq!(
+            runner.resolve_tool_policy(&cmd_call, &cancel).await,
+            Err("inv-3b-tainted-exec-or-install".to_owned())
+        );
+
+        // 2. With gate: Deny -> AllowOnce (re-prompts) -> AllowForSession while tainted (never cached).
+        let gate = Arc::new(ScriptedGate {
+            decisions: Mutex::new(std::collections::VecDeque::from([
+                ApprovalGateDecision::Deny,
+                ApprovalGateDecision::AllowOnce,
+                ApprovalGateDecision::AllowForSession,
+                ApprovalGateDecision::Deny,
+            ])),
+            calls: Mutex::new(Vec::new()),
+        });
+        runner = runner.with_approval_gate(gate.clone());
+        let deny_err = runner
+            .resolve_tool_policy(&cmd_call, &cancel)
+            .await
+            .err()
+            .unwrap_or_default();
+        assert!(
+            deny_err.contains("approval denied"),
+            "unexpected err: {deny_err}"
+        );
+        assert_eq!(runner.resolve_tool_policy(&cmd_call, &cancel).await, Ok(()));
+        assert_eq!(runner.resolve_tool_policy(&cmd_call, &cancel).await, Ok(()));
+        // Still tainted, so AllowForSession must NOT cache the scope.
+        assert!(
+            runner
+                .resolve_tool_policy(&cmd_call, &cancel)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            gate.calls.lock().unwrap_or_else(|e| e.into_inner()).len(),
+            4,
+            "expected all 4 tainted calls to prompt"
+        );
+
+        // 3. Untainted write_file in AutonomyMode::Manual caches AllowForSession.
+        let mut manual_cfg = AgentLoopConfig::for_workspace(root.clone(), "test-model");
+        manual_cfg.autonomy = AutonomyMode::Manual;
+        let mut manual = AgentLoopRunner::new(DummyTransport, manual_cfg)
+            .unwrap_or_else(|e| panic!("manual runner init: {e}"));
+        assert_eq!(
+            manual.resolve_tool_policy(&write_call, &cancel).await,
+            Err("manual_autonomy_requires_approval".to_owned())
+        );
+        let manual_gate = Arc::new(ScriptedGate {
+            decisions: Mutex::new(std::collections::VecDeque::from([
+                ApprovalGateDecision::AllowForSession,
+            ])),
+            calls: Mutex::new(Vec::new()),
+        });
+        manual = manual.with_approval_gate(manual_gate.clone());
+        assert_eq!(
+            manual.resolve_tool_policy(&write_call, &cancel).await,
+            Ok(())
+        );
+        assert_eq!(
+            manual.resolve_tool_policy(&write_call, &cancel).await,
+            Ok(())
+        );
+        assert_eq!(
+            manual_gate
+                .calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .len(),
+            1,
+            "expected untainted AllowForSession to cache scope"
+        );
+
+        // 4. Hard forbid in Plan mode (inv-9) is never bypassed by approval gate.
+        let mut plan_cfg = AgentLoopConfig::for_workspace(root.clone(), "test-model");
+        plan_cfg.agent_mode = AgentMode::Plan;
+        let plan_gate = Arc::new(ScriptedGate {
+            decisions: Mutex::new(std::collections::VecDeque::from([
+                ApprovalGateDecision::AllowOnce,
+            ])),
+            calls: Mutex::new(Vec::new()),
+        });
+        let mut plan = AgentLoopRunner::new(DummyTransport, plan_cfg)
+            .unwrap_or_else(|e| panic!("plan runner init: {e}"))
+            .with_approval_gate(plan_gate.clone());
+        assert_eq!(
+            plan.resolve_tool_policy(&write_call, &cancel).await,
+            Err("inv-9-plan-explore-readonly".to_owned())
+        );
+        assert_eq!(
+            plan_gate
+                .calls
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .len(),
+            0
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn file_approval_gate_roundtrips_redacted_request_and_honors_cancel() {
+        let root = temp_dir("file-approval-gate");
+        let dir = root.join("approvals");
+        let gate = FileApprovalGate::new(dir.clone(), None)
+            .with_timings(Duration::from_millis(10), Duration::from_secs(2));
+        let secret = format!("{}{}", "ghp_", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+        let req = ApprovalGateRequest {
+            request_seq: 1,
+            tool_name: "run_command".to_owned(),
+            action: "ExecCommand".to_owned(),
+            resource_type: "Tool".to_owned(),
+            resource_id: "echo".to_owned(),
+            action_risk: "local_state_write".to_owned(),
+            reason: "inv-3b-tainted-exec-or-install".to_owned(),
+            command_preview: format!("echo {secret}"),
+            tainted: true,
+        };
+        let cancel = CancelToken::new();
+        let req_path = dir.join("req-1.json");
+        let res_path = dir.join("res-1.json");
+        let dir_clone = dir.clone();
+        let req_path_clone = req_path.clone();
+        let res_path_clone = res_path.clone();
+        let responder = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while std::time::Instant::now() < deadline {
+                if let Ok(bytes) = std::fs::read(&req_path_clone) {
+                    let text = String::from_utf8_lossy(&bytes).into_owned();
+                    let _ = std::fs::write(
+                        dir_clone.join("res-1.json.tmp"),
+                        br#"{"decision":"allow_once"}"#,
+                    );
+                    let _ = std::fs::rename(dir_clone.join("res-1.json.tmp"), &res_path_clone);
+                    return text;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            String::new()
+        });
+        let decision = gate.request_approval(&req, &cancel);
+        let seen_req = responder.join().unwrap_or_default();
+        assert_eq!(decision, Ok(ApprovalGateDecision::AllowOnce));
+        assert!(!seen_req.is_empty(), "expected req-1.json to be published");
+        assert!(!seen_req.contains("ghp_"), "secret leaked: {seen_req}");
+        assert!(!req_path.exists(), "expected req-1.json cleanup");
+        assert!(!res_path.exists(), "expected res-1.json cleanup");
+
+        // Cancel stops polling immediately.
+        let cancelled = CancelToken::new();
+        cancelled.cancel();
+        let req2 = ApprovalGateRequest {
+            request_seq: 2,
+            ..req
+        };
+        assert_eq!(
+            gate.request_approval(&req2, &cancelled),
+            Err("approval cancelled".to_owned())
+        );
+        assert!(!dir.join("req-2.json").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
