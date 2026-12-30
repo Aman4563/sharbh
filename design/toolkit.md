@@ -373,6 +373,16 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `3c13d45c8` | Added and wired M3b Batch 10 `CollapsibleSection`, `MeterGauge`, `TagInput`, `CommandBar`, and `TimelineFeed` presenters in `srx-tui`. |
 | `Tantrh/sharbh` | `c86ffb236` | Added and wired zero-JS M3b Batch 10 HTML presenters for `CollapsibleSection`, `MeterGauge`, `TagInput`, `CommandBar`, and `TimelineFeed` in `srx-web`. |
 | `Tantrh/sharbh` | `6b6bc5714` | Added and wired M3b Batch 10 `CollapsibleSection`, `MeterGauge`, `TagInput`, `CommandBar`, and `TimelineFeed` snapshots in `srx-mobile` with frozen C-ABI intact. |
+| `Tantrh/sharbh` | `eefea65b3` | Wired Interactive Prangri Settings Wave 1 (7 widgets) in `srx-ui` and added `ActionListModel::activate_index`. |
+| `Tantrh/sharbh` | `a48f71c15` | Wired Interactive Prangri Settings Wave 2 (8 widgets) and hardened `TextFieldModel` focus and masking invariants. |
+| `Tantrh/sharbh` | `8b58e7619` | Wired Interactive Prangri Settings Wave 3 (8 widgets) in `srx-ui` with headless E2E coverage. |
+| `Tantrh/sharbh` | `5b0712815` | Wired Interactive Prangri Settings Wave 4 (8 widgets) via `prangri_widgets_extra.rs` in `srx-ui`. |
+| `Tantrh/sharbh` | `9fc7318fc` | Wired Interactive Prangri Settings Wave 5 (8 widgets) in `srx-ui` with headless E2E coverage. |
+| `Tantrh/sharbh` | `374348eb5` | Wired Interactive Prangri Settings Wave 6 (10 widgets) to complete all 49 stateful Settings widgets. |
+| `Tantrh/sharbh` | `10bb07df9` | Aligned `srx-proto` and `srx-kit` Unicode `Cf` invisible-format ranges with Prangri `PN-ASSURE-03`. |
+| `Tantrh/sharbh` | `5f8234e49` | Added and wired M3b Batch 11 `CopyableCodeChip`, `DualRangeSlider`, `LinkButton`, `JsonTreeInspector`, and `TransferList` presenters in `srx-tui`. |
+| `Tantrh/sharbh` | `65aa8e25b` | Added and wired zero-JS M3b Batch 11 HTML presenters with secret masking and safe link checks in `srx-web`. |
+| `Tantrh/sharbh` | `cf6b08c0c` | Added and wired M3b Batch 11 companion widget snapshots in `srx-mobile` with frozen C-ABI intact. |
 
 ---
 
