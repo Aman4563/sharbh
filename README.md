@@ -596,7 +596,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/convergence.md](./design/convergence.md) — Sharbh Vyuha `v0.1.0` `44`-crate convergence architecture (`ADR-0040`).
 * [design/reality.md](./design/reality.md) — Closed-loop reality-to-proof ADE architecture brief.
 * [design/review.md](./design/review.md) — Review units with proof metadata (`RFC-A` / `B3-Review`).
-* [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, checker lifecycle, and future-cost badges (`RFC-H1`).
+* [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, `Lane 0` `Checkers-First`, and future-cost badges (`RFC-H1`).
 * [design/storage.md](./design/storage.md) — Lean disk-bounded developer workflow across the four repositories.
 * [design/switchblade.md](./design/switchblade.md) — Deep-link ingress and fast palette summon.
 * [design/contracts.md](./design/contracts.md) — Cross-repo contracts and expand-migrate-contract DAGs.
