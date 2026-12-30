@@ -1251,6 +1251,22 @@ class GatewayAndThemeTest {
         )
         assertEquals(null, hidden.alertBadge)
         assertEquals(null, hidden.line)
+
+        val expiredSummary = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
+            org.json.JSONObject(
+                """{"quota_revision":4,"active_provider":"openai","active_account_fp":"fp1","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"fp1","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":100,"remaining_requests":0,"limit_tokens":null,"remaining_tokens":null,"reset_at_ns":100,"staleness_ms":0,"updated_ns":100}]}""",
+            ),
+        )
+        assertTrue(dev.sharbh.app.net.QuotaFormatting.isWindowExpired(expiredSummary.windows[0], nowNs))
+        val resetLine = dev.sharbh.app.net.QuotaFormatting.tvWallboardQuotaLine(
+            summary = expiredSummary,
+            pool = null,
+            connected = true,
+            showTelemetry = true,
+            nowNs = nowNs,
+        )
+        assertEquals(null, resetLine.alertBadge)
+        assertEquals("Quota: openai/work reset", resetLine.line)
     }
 
     @Test

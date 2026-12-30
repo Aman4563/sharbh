@@ -3087,7 +3087,11 @@ struct QuotaScreen: View {
                     Text("rev \(q.quotaRevision) · draining \(q.drainingAccounts) · quarantined \(q.quarantinedAccounts)")
                         .font(.caption.monospaced())
                     ForEach(Array(q.windows.enumerated()), id: \.offset) { _, w in
+                        let expired = QuotaFormatting.isWindowExpired(w, nowNs: nowNs)
                         let pctTxt: String = {
+                            if expired {
+                                return "reset (awaiting sync)"
+                            }
                             if let rem = w.remainingRequests, let lim = w.limitRequests, lim > 0 {
                                 return "\((rem &* 100) / lim)% (\(rem)/\(lim))"
                             }
@@ -3096,9 +3100,11 @@ struct QuotaScreen: View {
                             }
                             return "tracking"
                         }()
-                        let resetSuffix = w.resetAtNs
-                            .flatMap { QuotaFormatting.formatDurationRemaining(targetNs: $0, nowNs: nowNs) }
-                            .map { " · resets in \($0)" } ?? ""
+                        let resetSuffix = expired
+                            ? " · reset"
+                            : (w.resetAtNs
+                                .flatMap { QuotaFormatting.formatDurationRemaining(targetNs: $0, nowNs: nowNs) }
+                                .map { " · resets in \($0)" } ?? "")
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(w.provider) · \(w.handleLabel) (\(w.accountFp)) · \(pctTxt)")
                                 .font(.subheadline.bold())

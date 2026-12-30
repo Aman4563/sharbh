@@ -996,6 +996,7 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
     .unwrap_or_else(|e| panic!("read Models.kt: {e}"));
 
     for token in [
+        "isWindowExpired",
         "isWindowActivelyExhausted",
         "toProvider",
         "selectActiveWindow",
@@ -1009,6 +1010,14 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
             "Models.kt missing quota parity token {token}"
         );
     }
+    assert!(
+        screens_swift.contains("isWindowExpired"),
+        "Screens.swift missing isWindowExpired check"
+    );
+    assert!(
+        sharbh_kt.contains("isWindowExpired"),
+        "SharbhApp.kt missing isWindowExpired check"
+    );
 
     for token in [
         "refreshQuotaAndPool",

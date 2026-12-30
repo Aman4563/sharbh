@@ -5412,17 +5412,23 @@ private fun QuotaScreen(
                     "reconciled" -> "Reconciled"
                     else -> "Estimated"
                 }
+                val expired = dev.sharbh.app.net.QuotaFormatting.isWindowExpired(w, nowNs)
                 val pctTxt = when {
+                    expired -> "reset (awaiting sync)"
                     w.remainingRequests != null && w.limitRequests != null && w.limitRequests > 0L ->
                         "${(w.remainingRequests * 100L) / w.limitRequests}% (${w.remainingRequests}/${w.limitRequests})"
                     w.remainingTokens != null && w.limitTokens != null && w.limitTokens > 0L ->
                         "${(w.remainingTokens * 100L) / w.limitTokens}% tok"
                     else -> "tracking"
                 }
-                val resetSuffix = w.resetAtNs
-                    ?.let { dev.sharbh.app.net.QuotaFormatting.formatDurationRemaining(it, nowNs) }
-                    ?.let { " · resets in $it" }
-                    ?: ""
+                val resetSuffix = if (expired) {
+                    " · reset"
+                } else {
+                    w.resetAtNs
+                        ?.let { dev.sharbh.app.net.QuotaFormatting.formatDurationRemaining(it, nowNs) }
+                        ?.let { " · resets in $it" }
+                        ?: ""
+                }
                 Card(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("${w.provider} · ${w.handleLabel} (${w.accountFp}) · $pctTxt")

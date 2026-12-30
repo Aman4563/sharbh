@@ -2602,9 +2602,11 @@ object QuotaFormatting {
         return parts.joinToString(" · ")
     }
 
+    fun isWindowExpired(w: QuotaWindowDto, nowNs: Long): Boolean =
+        w.resetAtNs != null && w.resetAtNs <= nowNs
+
     fun isWindowActivelyExhausted(w: QuotaWindowDto, nowNs: Long): Boolean {
-        val reset = w.resetAtNs
-        if (reset != null && reset <= nowNs) return false
+        if (isWindowExpired(w, nowNs)) return false
         val reqEmpty = w.remainingRequests == 0L && (w.limitRequests ?: 0L) > 0L
         val tokEmpty = w.remainingTokens == 0L && (w.limitTokens ?: 0L) > 0L
         return reqEmpty || tokEmpty
@@ -2817,6 +2819,7 @@ object QuotaFormatting {
         }
         val activeWin = selectActiveWindow(q) ?: return TvWallboardQuotaStatus(alertBadge = null, line = null)
         val pctPart = when {
+            isWindowExpired(activeWin, nowNs) -> "reset"
             activeWin.remainingRequests != null && activeWin.limitRequests != null && activeWin.limitRequests > 0L ->
                 "${(activeWin.remainingRequests * 100L) / activeWin.limitRequests}% left"
             activeWin.remainingTokens != null && activeWin.limitTokens != null && activeWin.limitTokens > 0L ->

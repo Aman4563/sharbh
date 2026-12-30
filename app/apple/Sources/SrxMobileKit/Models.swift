@@ -2903,8 +2903,15 @@ public enum QuotaFormatting {
         return parts.joined(separator: " · ")
     }
 
+    public static func isWindowExpired(_ w: QuotaWindowDto, nowNs: Int64) -> Bool {
+        guard let reset = w.resetAtNs else {
+            return false
+        }
+        return reset <= nowNs
+    }
+
     public static func isWindowActivelyExhausted(_ w: QuotaWindowDto, nowNs: Int64) -> Bool {
-        if let reset = w.resetAtNs, reset <= nowNs {
+        if isWindowExpired(w, nowNs: nowNs) {
             return false
         }
         let reqEmpty = (w.remainingRequests == 0 && (w.limitRequests ?? 0) > 0)
@@ -3134,7 +3141,9 @@ public enum QuotaFormatting {
             return TvWallboardQuotaStatus(alertBadge: nil, line: nil)
         }
         let pctPart: String
-        if let rem = w.remainingRequests, let lim = w.limitRequests, lim > 0 {
+        if isWindowExpired(w, nowNs: nowNs) {
+            pctPart = "reset"
+        } else if let rem = w.remainingRequests, let lim = w.limitRequests, lim > 0 {
             pctPart = "\((rem &* 100) / lim)% left"
         } else if let rem = w.remainingTokens, let lim = w.limitTokens, lim > 0 {
             pctPart = "\((rem &* 100) / lim)% tok"

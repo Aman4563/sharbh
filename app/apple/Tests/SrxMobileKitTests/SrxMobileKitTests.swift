@@ -1462,6 +1462,21 @@ final class SrxMobileKitTests: XCTestCase {
         )
         XCTAssertNil(hidden.alertBadge)
         XCTAssertNil(hidden.line)
+
+        let expiredJson = Data(#"""
+        {"quota_revision":4,"active_provider":"openai","active_account_fp":"fp1","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"fp1","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":100,"remaining_requests":0,"limit_tokens":null,"remaining_tokens":null,"reset_at_ns":100,"staleness_ms":0,"updated_ns":100}]}
+        """#.utf8)
+        let expiredSummary = try JSONDecoder().decode(QuotaSummaryDto.self, from: expiredJson)
+        XCTAssertTrue(QuotaFormatting.isWindowExpired(expiredSummary.windows[0], nowNs: nowNs))
+        let resetLine = QuotaFormatting.tvWallboardQuotaLine(
+            summary: expiredSummary,
+            pool: nil,
+            connected: true,
+            showTelemetry: true,
+            nowNs: nowNs
+        )
+        XCTAssertNil(resetLine.alertBadge)
+        XCTAssertEqual(resetLine.line, "Quota: openai/work reset")
     }
 
     func testTailPostcardSseChunkAndTerminalGridPatchRoundTrip() throws {
