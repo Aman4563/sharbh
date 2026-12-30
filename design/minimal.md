@@ -345,6 +345,7 @@ All five phases and follow-up live-surface waves landed on `main` across `Tantrh
 * **Live `Tantrh/prangri` workbench (`a676237`):** Wired `ChromePosture` into `pn-shell` `PrangriWorkbench`, `srx-gui --chrome-posture`, and zero-allocation frame gates.
 * **Native Apple and Android apps (`4ccb70cb9`):** Added `ChromePolicy` parity, scroll-collapse, `>= 24 pt` back-swipe exclusion, and `Zone-0` collapse lock.
 * **Desktop, Track B, and TUI turn-0 hints (`433a63ed4`, `Tantrh/prangri` `c43452b`, and `b5924e934`):** Added dismissible cold-start shortcut cues with `Esc` immunity for active approvals.
+* **Public `sharbh.dev` showcase (`47d276115`):** Added `0 B` JS pure-canvas `Zone-0` proof steppers and IDE comparators to `/contain/` and `/guides/minimal/`.
 
 ---
 
