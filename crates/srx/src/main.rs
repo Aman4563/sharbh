@@ -11,6 +11,7 @@ mod blob;
 mod bots;
 mod browser;
 mod client;
+mod confinement_ack;
 mod diag;
 mod doctor;
 mod drill;
@@ -206,6 +207,9 @@ struct Cli {
     /// Persist selected inference mode (`--cloud` or `--offline`) to state dir.
     #[arg(long)]
     save_default: bool,
+    /// Record one-time UserGlobal acknowledgment for BestEffort OS confinement.
+    #[arg(long)]
+    acknowledge_best_effort: bool,
     #[command(subcommand)]
     command: Option<Box<Commands>>,
 }
@@ -1914,6 +1918,34 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
         }
         let _ = init::harvest_and_isolate_provider_keys(&sd);
+        if cli.acknowledge_best_effort
+            && !interactive_tty
+            && !cli.wait
+            && !cli.add
+            && !cli.new_window
+            && !cli.reuse
+            && !cli.foreground
+            && cli.diff.is_empty()
+            && cli.targets.is_empty()
+            && cli.prompt.is_none()
+            && !cli.smoke_render
+        {
+            let report = run_doctor_probes();
+            if report.egress_enforcement == srx_sandbox::EgressEnforcement::BestEffort {
+                let host_id = confinement_ack::current_host_id();
+                let row = confinement_ack::record_best_effort_ack(&sd, &report, &host_id)?;
+                println!(
+                    "best_effort_ack=recorded host={} os={} tier={} scope={}",
+                    row.host_id, row.os, row.egress_tier, row.scope
+                );
+            } else {
+                println!(
+                    "best_effort_ack=not_required os={} tier={:?}",
+                    report.os, report.egress_enforcement
+                );
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
         if cli.wait
             || cli.add
             || cli.new_window
@@ -2203,6 +2235,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
             let sd = cli.state_dir.clone().unwrap_or_else(default_state_dir);
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let report = run_doctor_probes();
+            let _ = confinement_ack::ensure_best_effort_acknowledged(
+                &sd,
+                &report,
+                true,
+                cli.acknowledge_best_effort,
+            )?;
             let _ = init::resolve_first_run_mode(cli.cloud, cli.offline, true, &sd)?;
             let _ = init::harvest_and_isolate_provider_keys(&sd);
             let _ = client::ensure_daemon_running_with_options(&sd, &cwd, cli.safe_mode);
@@ -2326,13 +2365,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 } else if args.verify_local {
                     Ok(cmd_doctor_verify_local(args.state_dir, json))
                 } else {
-                    let plugin_summary = plugin::doctor_plugin_summary(
-                        &args.state_dir.unwrap_or_else(default_state_dir),
-                        cli.safe_mode || cli.no_plugins,
-                    );
+                    let state_dir = args.state_dir.unwrap_or_else(default_state_dir);
+                    let plugin_summary =
+                        plugin::doctor_plugin_summary(&state_dir, cli.safe_mode || cli.no_plugins);
                     cmd_doctor(
                         json,
                         args.sarif,
+                        &state_dir,
                         &theme_ctx,
                         &plugin_summary,
                         fidelity_req,
@@ -4617,9 +4656,11 @@ fn resolve_requested_density(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cmd_doctor(
     json: bool,
     sarif: bool,
+    state_dir: &Path,
     theme_ctx: &CliThemeContext,
     plugin_summary: &plugin::DoctorPluginSummary,
     fidelity_req: &str,
@@ -4627,6 +4668,7 @@ fn cmd_doctor(
     density_diag: &ResolvedCliDensity,
 ) -> Result<(), String> {
     let report = run_doctor_probes();
+    let ack_status = confinement_ack::query_best_effort_status(state_dir, &report);
     let hw_probes = srx_sys::detect_host_probes();
     if sarif {
         let mut results = Vec::new();
@@ -4634,7 +4676,7 @@ fn cmd_doctor(
             results.push(serde_json::json!({
                 "ruleId": "SRX-DOCTOR-AIRGAP",
                 "level": "note",
-                "message": { "text": "Host backend uses BestEffort egress enforcement without a microVM." }
+                "message": { "text": format!("Host backend uses BestEffort egress enforcement without a microVM (acknowledged={}).", ack_status.acknowledged) }
             }));
         }
         if !report.cedar_schema_valid {
@@ -4668,6 +4710,10 @@ fn cmd_doctor(
     if json {
         let mut doc = serde_json::to_value(&report).map_err(|e| e.to_string())?;
         if let Some(obj) = doc.as_object_mut() {
+            obj.insert(
+                "best_effort_acknowledgment".to_owned(),
+                serde_json::to_value(&ack_status).map_err(|e| e.to_string())?,
+            );
             obj.insert("theme".to_owned(), theme_telemetry_json(theme_ctx));
             obj.insert(
                 "plugins".to_owned(),
@@ -4839,6 +4885,27 @@ fn cmd_doctor(
     println!("  recommended_tier:   {:?}", report.recommended_tier);
     println!("  egress_enforcement: {:?}", report.egress_enforcement);
     println!("  airgap_alone:       {}", report.can_enforce_airgap_alone);
+    match ack_status.acknowledged_ns {
+        Some(ts) => println!(
+            "  best_effort_ack:    acknowledged={} required={} scope={} host={} os={} tier={} acknowledged_ns={}",
+            ack_status.acknowledged,
+            ack_status.required,
+            ack_status.scope,
+            ack_status.host_id,
+            ack_status.os,
+            ack_status.egress_tier,
+            ts
+        ),
+        None => println!(
+            "  best_effort_ack:    acknowledged={} required={} scope={} host={} os={} tier={}",
+            ack_status.acknowledged,
+            ack_status.required,
+            ack_status.scope,
+            ack_status.host_id,
+            ack_status.os,
+            ack_status.egress_tier
+        ),
+    }
     println!("  cedar_schema_valid: {}", report.cedar_schema_valid);
     println!(
         "  ptc:                wasm_available={} self_test_ok={} jail_plan_ok={}",

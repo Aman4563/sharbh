@@ -99,13 +99,16 @@ fn wrap_dry_run_json_reports_scrubbed_names_without_leaking_values() {
 #[test]
 fn wrap_live_strips_ambient_provider_keys_and_writes_receipt() {
     let dir = temp_dir("live");
+    let state_dir = temp_dir("live-state");
     let receipt_path = dir.join("wrap-receipt.json");
     let out = Command::new(SRX_BIN)
         .env("OPENAI_API_KEY", SENTINEL_OPENAI)
         .env("ANTHROPIC_API_KEY", SENTINEL_ANTHROPIC)
         .args(["wrap", "--workdir"])
         .arg(&dir)
-        .args(["--quiet", "--receipt"])
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .args(["--acknowledge-best-effort", "--quiet", "--receipt"])
         .arg(&receipt_path)
         .args(["--", SRX_BIN, "scan", "--path"])
         .arg(&dir)
@@ -168,11 +171,13 @@ fn wrap_live_strips_ambient_provider_keys_and_writes_receipt() {
     }
 
     let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&state_dir);
 }
 
 #[test]
 fn wrap_propagates_nonzero_exit_code() {
     let dir = temp_dir("exit-code");
+    let state_dir = temp_dir("exit-code-state");
     let missing = dir.join("does-not-exist");
     let direct = Command::new(SRX_BIN)
         .args(["scan", "--path"])
@@ -184,7 +189,16 @@ fn wrap_propagates_nonzero_exit_code() {
     let wrapped = Command::new(SRX_BIN)
         .args(["wrap", "--workdir"])
         .arg(&dir)
-        .args(["--quiet", "--", SRX_BIN, "scan", "--path"])
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .args([
+            "--acknowledge-best-effort",
+            "--quiet",
+            "--",
+            SRX_BIN,
+            "scan",
+            "--path",
+        ])
         .arg(&missing)
         .output()
         .unwrap_or_else(|e| panic!("spawn wrapped scan failed: {e}"));
@@ -192,6 +206,7 @@ fn wrap_propagates_nonzero_exit_code() {
     assert_eq!(wrapped.status.code(), direct.status.code());
 
     let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&state_dir);
 }
 
 #[test]
@@ -235,4 +250,147 @@ fn wrap_rejects_symlink_workdir_and_blocked_allow_env() {
     }
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn wrap_best_effort_blocks_until_user_global_acknowledged_then_allows_later_runs() {
+    let dir = temp_dir("ack-gate");
+    let state_dir = temp_dir("ack-gate-state");
+
+    // 1. srx doctor is strictly non-destructive and reports unacknowledged state.
+    let doc_before = Command::new(SRX_BIN)
+        .args(["doctor", "--state-dir"])
+        .arg(&state_dir)
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("doctor before failed: {e}"));
+    assert!(doc_before.status.success());
+    assert!(
+        !state_dir.join("srx-kernel.db").exists(),
+        "srx doctor must not create srx-kernel.db"
+    );
+    let before_json: serde_json::Value = serde_json::from_slice(&doc_before.stdout)
+        .unwrap_or_else(|e| panic!("invalid doctor JSON: {e}"));
+    let ack_before = &before_json["best_effort_acknowledgment"];
+    assert_eq!(ack_before["acknowledged"], false);
+    assert_eq!(ack_before["scope"], "UserGlobal");
+
+    if ack_before["required"] == true {
+        // 2. First non-TTY BestEffort wrap without explicit flag fails closed.
+        let blocked = Command::new(SRX_BIN)
+            .args(["wrap", "--workdir"])
+            .arg(&dir)
+            .args(["--state-dir"])
+            .arg(&state_dir)
+            .args(["--quiet", "--", SRX_BIN, "--version"])
+            .output()
+            .unwrap_or_else(|e| panic!("blocked wrap spawn failed: {e}"));
+        assert!(
+            !blocked.status.success(),
+            "unacknowledged BestEffort wrap must block"
+        );
+        let stderr = String::from_utf8_lossy(&blocked.stderr);
+        assert!(
+            stderr.contains("BestEffort") && stderr.contains("UserGlobal"),
+            "unexpected block message: {stderr}"
+        );
+
+        // 3. Passing --acknowledge-best-effort records the UserGlobal row and succeeds.
+        let first_ok = Command::new(SRX_BIN)
+            .args(["wrap", "--workdir"])
+            .arg(&dir)
+            .args(["--state-dir"])
+            .arg(&state_dir)
+            .args([
+                "--acknowledge-best-effort",
+                "--quiet",
+                "--",
+                SRX_BIN,
+                "--version",
+            ])
+            .output()
+            .unwrap_or_else(|e| panic!("ack wrap spawn failed: {e}"));
+        assert!(
+            first_ok.status.success(),
+            "ack wrap failed: {}",
+            String::from_utf8_lossy(&first_ok.stderr)
+        );
+        assert!(state_dir.join("srx-kernel.db").exists());
+
+        // 4. srx doctor reports the persisted UserGlobal row.
+        let doc_after = Command::new(SRX_BIN)
+            .args(["doctor", "--state-dir"])
+            .arg(&state_dir)
+            .arg("--json")
+            .output()
+            .unwrap_or_else(|e| panic!("doctor after failed: {e}"));
+        assert!(doc_after.status.success());
+        let after_json: serde_json::Value = serde_json::from_slice(&doc_after.stdout)
+            .unwrap_or_else(|e| panic!("invalid doctor after JSON: {e}"));
+        let ack_after = &after_json["best_effort_acknowledgment"];
+        assert_eq!(ack_after["acknowledged"], true);
+        assert_eq!(ack_after["scope"], "UserGlobal");
+        assert_eq!(ack_after["egress_tier"], "BestEffort");
+        assert!(ack_after["acknowledged_ns"].as_i64().is_some());
+        assert!(ack_after["host_id"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(ack_after["os"].as_str().is_some_and(|s| !s.is_empty()));
+
+        // 5. Subsequent non-TTY run succeeds without passing --acknowledge-best-effort.
+        let later_ok = Command::new(SRX_BIN)
+            .args(["wrap", "--workdir"])
+            .arg(&dir)
+            .args(["--state-dir"])
+            .arg(&state_dir)
+            .args(["--quiet", "--", SRX_BIN, "--version"])
+            .output()
+            .unwrap_or_else(|e| panic!("later wrap spawn failed: {e}"));
+        assert!(
+            later_ok.status.success(),
+            "later wrap should not prompt or block: {}",
+            String::from_utf8_lossy(&later_ok.stderr)
+        );
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&state_dir);
+}
+
+#[test]
+fn doctor_displays_best_effort_acknowledgment_in_text_and_json() {
+    let state_dir = temp_dir("doctor-ack");
+
+    let ack = Command::new(SRX_BIN)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .arg("--acknowledge-best-effort")
+        .output()
+        .unwrap_or_else(|e| panic!("standalone ack failed: {e}"));
+    assert!(
+        ack.status.success(),
+        "standalone ack failed: {}",
+        String::from_utf8_lossy(&ack.stderr)
+    );
+
+    let text_out = Command::new(SRX_BIN)
+        .args(["doctor", "--state-dir"])
+        .arg(&state_dir)
+        .output()
+        .unwrap_or_else(|e| panic!("doctor text failed: {e}"));
+    assert!(text_out.status.success());
+    let text = String::from_utf8_lossy(&text_out.stdout);
+    assert!(text.contains("best_effort_ack:"), "missing line:\n{text}");
+    assert!(text.contains("scope=UserGlobal"), "missing scope:\n{text}");
+
+    let json_out = Command::new(SRX_BIN)
+        .args(["doctor", "--state-dir"])
+        .arg(&state_dir)
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("doctor json failed: {e}"));
+    assert!(json_out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&json_out.stdout)
+        .unwrap_or_else(|e| panic!("invalid doctor json: {e}"));
+    assert_eq!(json["best_effort_acknowledgment"]["scope"], "UserGlobal");
+
+    let _ = fs::remove_dir_all(&state_dir);
 }

@@ -431,8 +431,11 @@ pub const KERNEL_V16_USER_VERSION: u32 = 16;
 /// `srx-kernel.db` schema version for cross-repo contracts (`RFC-B`, `design/contracts.md`).
 pub const KERNEL_V17_USER_VERSION: u32 = 17;
 
-/// Active `srx-kernel.db` schema version (`user_version = 17`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V17_USER_VERSION;
+/// `srx-kernel.db` schema version for one-time `UserGlobal` `BestEffort` confinement acknowledgments (`S-05`, `Q3`).
+pub const KERNEL_V18_USER_VERSION: u32 = 18;
+
+/// Active `srx-kernel.db` schema version (`user_version = 18`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V18_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -481,6 +484,9 @@ pub const KERNEL_V16_TABLE_COUNT: usize = 85;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 17` (`85 + 2`).
 pub const KERNEL_V17_TABLE_COUNT: usize = 87;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 18` (`87 + 1`).
+pub const KERNEL_V18_TABLE_COUNT: usize = 88;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1217,6 +1223,19 @@ CREATE INDEX idx_review_unit_proofs_open
 
 CREATE INDEX idx_review_unit_proofs_recent
     ON review_unit_proofs(repo_id, updated_ns);
+"#;
+
+/// Additive `v17 -> v18` table storing one-time `UserGlobal` acknowledgments for `BestEffort` OS confinement (`S-05`, `Q3`).
+pub const KERNEL_V18_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS best_effort_acknowledgments (
+    host_id TEXT NOT NULL CHECK (length(host_id) > 0 AND length(host_id) <= 255),
+    os TEXT NOT NULL CHECK (length(os) > 0 AND length(os) <= 64),
+    egress_tier TEXT NOT NULL CHECK (egress_tier IN ('BestEffort')),
+    backend_id TEXT NOT NULL CHECK (length(backend_id) > 0 AND length(backend_id) <= 128),
+    acknowledged_ns INTEGER NOT NULL CHECK (acknowledged_ns > 0),
+    scope TEXT NOT NULL DEFAULT 'UserGlobal' CHECK (scope = 'UserGlobal'),
+    PRIMARY KEY (host_id, os, egress_tier)
+) STRICT;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

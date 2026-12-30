@@ -11,7 +11,7 @@ use crate::ddl::{
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
-    KERNEL_V17_USER_VERSION, apply_pragmas,
+    KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, apply_pragmas,
     is_invisible_format, open_db_nofollow, open_db_read_only_nofollow,
     prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
@@ -19,18 +19,18 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 use srx_kernel::{
     AuditCategory, AuditOutboxEntry, ByteOffset, CONTRACT_EXT_SCHEMA_VER, CampaignId, ChangeId,
-    CheckpointCoordinator, CheckpointId, CheckpointPhase, ConflictPolicy, ContentDigest,
-    ContractExtV1, DagEdge, DagNode, DagStore,
-    EdgeKind, EffectClass, GcReport, Generation, HolisticCheckpoint, IdempotencyKey,
-    IdempotencyOutcome, KernelError, LeaseId, LeaseOrigin, LeaseRecord, LeaseState,
-    MAX_SYNC_QUEUE_LIST_LIMIT, MicroUsd, NodeKind, NodeState, Oid, OutboxSeq, PluginFaultRecord,
-    PortLease, PortLeaseRegistry, PressureLevel, REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo,
-    ResourceGrant, ResourceLeaseBroker, ResourcePriority, ResourceRequest, ReviewProofExtV1,
-    ReworkPolicy, Sha256Digest, SlotDecision, SyncQueueEnqueueOutcome, SyncQueueEntry,
-    SyncQueueState, SyncQueueStore, TaskId, TaskLeaseStore, TaskSubmission, WORKER_ID_UI_EFFECTS,
-    WorkerHealth, WorkerId, WorkerState, advance_loop_generation, apply_plugin_fault,
-    apply_worker_crash, conflict_policy_as_str, has_cycle, parse_conflict_policy, to_jcs,
-    validate_plugin_transition, validate_sync_queue_entry, validate_workspace_env_ref,
+    CheckpointCoordinator, CheckpointId, CheckpointPhase, ConfigLayer, ConflictPolicy,
+    ContentDigest, ContractExtV1, DagEdge, DagNode, DagStore, EdgeKind, EffectClass, GcReport,
+    Generation, HolisticCheckpoint, IdempotencyKey, IdempotencyOutcome, KernelError, LeaseId,
+    LeaseOrigin, LeaseRecord, LeaseState, MAX_SYNC_QUEUE_LIST_LIMIT, MicroUsd, NodeKind, NodeState,
+    Oid, OutboxSeq, PluginFaultRecord, PortLease, PortLeaseRegistry, PressureLevel,
+    REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo, ResourceGrant, ResourceLeaseBroker,
+    ResourcePriority, ResourceRequest, ReviewProofExtV1, ReworkPolicy, Sha256Digest, SlotDecision,
+    SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore, TaskId,
+    TaskLeaseStore, TaskSubmission, WORKER_ID_UI_EFFECTS, WorkerHealth, WorkerId, WorkerState,
+    advance_loop_generation, apply_plugin_fault, apply_worker_crash, conflict_policy_as_str,
+    has_cycle, parse_conflict_policy, to_jcs, validate_plugin_transition,
+    validate_sync_queue_entry, validate_workspace_env_ref,
 };
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
@@ -868,6 +868,9 @@ impl KernelStore {
                     Err(e) => return restore_backup(conn, backup_path_created, e),
                 }
                 if let Err(e) = apply_v17_migration(&conn, None, now_ns) {
+                    return restore_backup(conn, backup_path_created, e);
+                }
+                if let Err(e) = apply_v18_migration(&conn, None, now_ns) {
                     return restore_backup(conn, backup_path_created, e);
                 }
             } else {
@@ -1937,6 +1940,11 @@ impl KernelStore {
             }
             if current_ver < KERNEL_V17_USER_VERSION
                 && let Err(e) = apply_v17_migration(&conn, backup_path_created.as_deref(), now_ns)
+            {
+                return restore_backup(conn, backup_path_created, e);
+            }
+            if current_ver < KERNEL_V18_USER_VERSION
+                && let Err(e) = apply_v18_migration(&conn, backup_path_created.as_deref(), now_ns)
             {
                 return restore_backup(conn, backup_path_created, e);
             }
@@ -11697,7 +11705,9 @@ impl KernelStore {
                 precondition_digest,
             } => {
                 let batch = query_contract_batch_tx(&tx, contract_batch_id)?.ok_or_else(|| {
-                    KernelError::Storage("contract_batch not found for NarrowPrecondition".to_owned())
+                    KernelError::Storage(
+                        "contract_batch not found for NarrowPrecondition".to_owned(),
+                    )
                 })?;
                 if !matches!(
                     batch.state,
@@ -11961,10 +11971,7 @@ impl KernelStore {
         let contract_tx_id = *Uuid::now_v7().as_bytes();
         let event_id = Uuid::now_v7();
         let initial_stage = repos[0].stage;
-        let staging_ref = format!(
-            "refs/heads/srx-contract/{}",
-            Uuid::from_bytes(batch_id)
-        );
+        let staging_ref = format!("refs/heads/srx-contract/{}", Uuid::from_bytes(batch_id));
         validate_contract_staging_ref(&staging_ref)
             .map_err(|m| KernelError::Storage(m.to_owned()))?;
 
@@ -12058,9 +12065,8 @@ impl KernelStore {
         )
         .map_err(|e| KernelError::Storage(format!("enqueue contract create audit_outbox: {e}")))?;
 
-        let batch = query_contract_batch_tx(&tx, &batch_id)?.ok_or_else(|| {
-            KernelError::Storage("inserted contract batch missing".to_owned())
-        })?;
+        let batch = query_contract_batch_tx(&tx, &batch_id)?
+            .ok_or_else(|| KernelError::Storage("inserted contract batch missing".to_owned()))?;
         let repo_rows = query_contract_batch_repos_tx(&tx, &batch_id)?;
         tx.commit()
             .map_err(|e| KernelError::Storage(format!("commit create_contract_batch tx: {e}")))?;
@@ -12190,7 +12196,9 @@ impl KernelStore {
                     repo_id,
                 ],
             )
-            .map_err(|e| KernelError::Storage(format!("update contract_batch_repos verify: {e}")))?;
+            .map_err(|e| {
+                KernelError::Storage(format!("update contract_batch_repos verify: {e}"))
+            })?;
         }
 
         if new_manifest_blake3 != expected_manifest_blake3 {
@@ -12420,7 +12428,9 @@ impl KernelStore {
                 "UPDATE contract_batch_repos SET state = ?1, updated_ns = ?2 WHERE batch_id = ?3",
                 params![repo_next.as_str(), now_ns, batch_id.as_slice()],
             )
-            .map_err(|e| KernelError::Storage(format!("update contract_batch_repos revert: {e}")))?;
+            .map_err(|e| {
+                KernelError::Storage(format!("update contract_batch_repos revert: {e}"))
+            })?;
         }
         let ext = ContractExtV1 {
             schema_ver: CONTRACT_EXT_SCHEMA_VER,
@@ -13098,14 +13108,15 @@ fn apply_v17_migration(
                 )));
             }
             if live_ver == KERNEL_V16_USER_VERSION {
-                conn.execute_batch(KERNEL_V17_DDL)
-                    .map_err(|e| KernelError::Storage(format!("kernel v16->v17 ddl failed: {e}")))?;
-                let mut fk_stmt = conn
-                    .prepare("PRAGMA foreign_key_check;")
-                    .map_err(|e| KernelError::Storage(format!("v17 foreign_key_check prepare: {e}")))?;
-                let mut fk_rows = fk_stmt
-                    .query([])
-                    .map_err(|e| KernelError::Storage(format!("v17 foreign_key_check query: {e}")))?;
+                conn.execute_batch(KERNEL_V17_DDL).map_err(|e| {
+                    KernelError::Storage(format!("kernel v16->v17 ddl failed: {e}"))
+                })?;
+                let mut fk_stmt = conn.prepare("PRAGMA foreign_key_check;").map_err(|e| {
+                    KernelError::Storage(format!("v17 foreign_key_check prepare: {e}"))
+                })?;
+                let mut fk_rows = fk_stmt.query([]).map_err(|e| {
+                    KernelError::Storage(format!("v17 foreign_key_check query: {e}"))
+                })?;
                 if let Some(row) = fk_rows
                     .next()
                     .map_err(|e| KernelError::Storage(format!("v17 foreign_key_check row: {e}")))?
@@ -13156,6 +13167,181 @@ fn apply_v17_migration(
         .map_err(|e| KernelError::Storage(format!("v17 restore foreign_keys failed: {e}")));
     outcome?;
     restore_res
+}
+
+/// Persisted one-time `UserGlobal` acknowledgment row for `BestEffort` OS confinement (`KERNEL_V18_DDL`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BestEffortAcknowledgment {
+    pub host_id: String,
+    pub os: String,
+    pub egress_tier: String,
+    pub backend_id: String,
+    pub acknowledged_ns: i64,
+    pub scope: String,
+}
+
+fn validate_ack_token(raw: &str, max_bytes: usize, label: &str) -> Result<(), KernelError> {
+    if raw.is_empty() || raw.len() > max_bytes {
+        return Err(KernelError::ConfigWeakenDenied(format!(
+            "{label} length must be 1..={max_bytes} bytes"
+        )));
+    }
+    if raw
+        .chars()
+        .any(|c| c.is_control() || is_invisible_format(c))
+    {
+        return Err(KernelError::ConfigWeakenDenied(format!(
+            "{label} contains control or invisible characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Runs the additive `v17 -> v18` migration (`best_effort_acknowledgments`).
+fn apply_v18_migration(
+    conn: &Connection,
+    backup_path: Option<&Path>,
+    now_ns: i64,
+) -> Result<(), KernelError> {
+    conn.execute_batch("BEGIN IMMEDIATE;")
+        .map_err(|e| KernelError::Storage(format!("kernel v17->v18 begin failed: {e}")))?;
+    let inner = (|| -> Result<(), KernelError> {
+        let live_ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read user_version failed: {e}")))?;
+        if live_ver > KERNEL_SCHEMA_VERSION {
+            return Err(KernelError::Storage(format!(
+                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+            )));
+        }
+        if live_ver == KERNEL_V17_USER_VERSION {
+            conn.execute_batch(KERNEL_V18_DDL)
+                .map_err(|e| KernelError::Storage(format!("kernel v17->v18 ddl failed: {e}")))?;
+            conn.execute_batch(&format!("PRAGMA user_version = {KERNEL_V18_USER_VERSION};"))
+                .map_err(|e| {
+                    KernelError::Storage(format!("kernel v17->v18 set user_version: {e}"))
+                })?;
+            if let Some(bpath) = backup_path {
+                let bstr = bpath.to_string_lossy().into_owned();
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration backup path: {e}")))?;
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration completed_ns: {e}")))?;
+            }
+        }
+        Ok(())
+    })();
+    match inner {
+        Ok(()) => conn
+            .execute_batch("COMMIT;")
+            .map_err(|e| KernelError::Storage(format!("kernel v17->v18 commit failed: {e}"))),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+impl KernelStore {
+    /// Records an idempotent one-time `UserGlobal` acknowledgment for `BestEffort` OS confinement.
+    ///
+    /// Rejects any layer other than [`ConfigLayer::UserGlobal`] with `ConfigWeakenDenied`.
+    pub fn record_best_effort_acknowledgment(
+        &self,
+        host_id: &str,
+        os: &str,
+        backend_id: &str,
+        acknowledged_ns: i64,
+        layer: ConfigLayer,
+    ) -> Result<BestEffortAcknowledgment, KernelError> {
+        if layer != ConfigLayer::UserGlobal {
+            return Err(KernelError::ConfigWeakenDenied(
+                "best_effort_acknowledgment requires ConfigLayer::UserGlobal".to_owned(),
+            ));
+        }
+        validate_ack_token(host_id, 255, "host_id")?;
+        validate_ack_token(os, 64, "os")?;
+        validate_ack_token(backend_id, 128, "backend_id")?;
+        if acknowledged_ns <= 0 {
+            return Err(KernelError::ConfigWeakenDenied(
+                "acknowledged_ns must be positive".to_owned(),
+            ));
+        }
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("kernel db mutex poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT OR IGNORE INTO best_effort_acknowledgments
+             (host_id, os, egress_tier, backend_id, acknowledged_ns, scope)
+             VALUES (?1, ?2, 'BestEffort', ?3, ?4, 'UserGlobal')",
+            params![host_id, os, backend_id, acknowledged_ns],
+        )
+        .map_err(|e| KernelError::Storage(format!("record best_effort_acknowledgment: {e}")))?;
+        conn.query_row(
+            "SELECT host_id, os, egress_tier, backend_id, acknowledged_ns, scope
+             FROM best_effort_acknowledgments
+             WHERE host_id = ?1 AND os = ?2 AND egress_tier = 'BestEffort' AND scope = 'UserGlobal'",
+            params![host_id, os],
+            |row| {
+                Ok(BestEffortAcknowledgment {
+                    host_id: row.get(0)?,
+                    os: row.get(1)?,
+                    egress_tier: row.get(2)?,
+                    backend_id: row.get(3)?,
+                    acknowledged_ns: row.get(4)?,
+                    scope: row.get(5)?,
+                })
+            },
+        )
+        .map_err(|e| KernelError::Storage(format!("read back best_effort_acknowledgment: {e}")))
+    }
+
+    /// Reads the `UserGlobal` `BestEffort` confinement acknowledgment for `(host_id, os)`.
+    ///
+    /// Returns `Ok(None)` cleanly on pre-`v18` databases opened read-only.
+    pub fn get_best_effort_acknowledgment(
+        &self,
+        host_id: &str,
+        os: &str,
+    ) -> Result<Option<BestEffortAcknowledgment>, KernelError> {
+        validate_ack_token(host_id, 255, "host_id")?;
+        validate_ack_token(os, 64, "os")?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("kernel db mutex poisoned".to_owned()))?;
+        let live_ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read user_version failed: {e}")))?;
+        if live_ver < KERNEL_V18_USER_VERSION {
+            return Ok(None);
+        }
+        conn.query_row(
+            "SELECT host_id, os, egress_tier, backend_id, acknowledged_ns, scope
+             FROM best_effort_acknowledgments
+             WHERE host_id = ?1 AND os = ?2 AND egress_tier = 'BestEffort' AND scope = 'UserGlobal'",
+            params![host_id, os],
+            |row| {
+                Ok(BestEffortAcknowledgment {
+                    host_id: row.get(0)?,
+                    os: row.get(1)?,
+                    egress_tier: row.get(2)?,
+                    backend_id: row.get(3)?,
+                    acknowledged_ns: row.get(4)?,
+                    scope: row.get(5)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("query best_effort_acknowledgment: {e}")))
+    }
 }
 
 fn blob16(raw: &[u8], label: &str) -> Result<[u8; 16], KernelError> {

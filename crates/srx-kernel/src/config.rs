@@ -1295,6 +1295,23 @@ pub fn repo_config_toml_to_jcs(raw_toml: &str) -> Result<String, KernelError> {
     let mut map = serde_json::Map::new();
     if let Some(root) = val.as_table() {
         for (k, v) in root {
+            if is_forbidden_repo_confinement_ack_key(k) {
+                return Err(KernelError::ConfigWeakenDenied(k.clone()));
+            }
+            if k == "sandbox"
+                && let Some(tbl) = v.as_table()
+            {
+                for sub_k in tbl.keys() {
+                    if matches!(
+                        sub_k.as_str(),
+                        "best_effort_acknowledged"
+                            | "best_effort_acknowledgment"
+                            | "acknowledge_best_effort"
+                    ) {
+                        return Err(KernelError::ConfigWeakenDenied(format!("sandbox.{sub_k}")));
+                    }
+                }
+            }
             if matches!(
                 k.as_str(),
                 "autonomy"
@@ -2463,6 +2480,21 @@ impl ConfigResolver for DefaultConfigResolver {
     }
 }
 
+fn is_forbidden_repo_confinement_ack_key(key: &str) -> bool {
+    matches!(
+        key,
+        "best_effort_acknowledgment"
+            | "best_effort_acknowledged"
+            | "acknowledge_best_effort"
+            | "confinement"
+            | "sandbox.best_effort_acknowledged"
+            | "sandbox.best_effort_acknowledgment"
+            | "sandbox.acknowledge_best_effort"
+    ) || key.starts_with("best_effort")
+        || key.starts_with("confinement.")
+        || key.starts_with("sandbox.best_effort")
+}
+
 fn apply_layer(
     axes: &mut SecurityAxes,
     raw_json: &str,
@@ -2483,6 +2515,7 @@ fn apply_layer(
                 || key.starts_with("fonts.")
                 || key.starts_with("surface.")
                 || key.starts_with("ui.")
+                || is_forbidden_repo_confinement_ack_key(key)
             {
                 return Err(KernelError::ConfigWeakenDenied(key.clone()));
             }
@@ -3392,6 +3425,44 @@ index_url = "https://hub.sharbh.dev/index.cbor.zst"
             assert!(
                 matches!(res, Err(KernelError::ConfigWeakenDenied(_))),
                 "expected ConfigWeakenDenied for: {forbidden_toml}, got: {res:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn repo_layer_cannot_write_best_effort_acknowledgment() -> Result<(), KernelError> {
+        let resolver = DefaultConfigResolver;
+        for forbidden_toml in [
+            "best_effort_acknowledged = true\n",
+            "best_effort_acknowledgment = \"accepted\"\n",
+            "acknowledge_best_effort = true\n",
+            "[confinement]\nbest_effort_acknowledged = true\n",
+            "\"confinement.best_effort_acknowledged\" = true\n",
+            "[sandbox]\nbest_effort_acknowledged = true\n",
+            "\"sandbox.acknowledge_best_effort\" = true\n",
+            "\"sandbox.best_effort_acknowledgment\" = true\n",
+        ] {
+            let err = repo_config_toml_to_jcs(forbidden_toml);
+            assert!(
+                matches!(err, Err(KernelError::ConfigWeakenDenied(_))),
+                "repo_config_toml_to_jcs must reject: {forbidden_toml}, got: {err:?}"
+            );
+        }
+
+        for forbidden_jcs in [
+            r#"{"best_effort_acknowledged":true}"#,
+            r#"{"best_effort_acknowledgment":{"host":"x"}}"#,
+            r#"{"acknowledge_best_effort":true}"#,
+            r#"{"confinement":{"best_effort_acknowledged":true}}"#,
+            r#"{"confinement.best_effort_acknowledged":true}"#,
+            r#"{"sandbox.best_effort_acknowledged":true}"#,
+            r#"{"sandbox.acknowledge_best_effort":true}"#,
+        ] {
+            let res = resolver.resolve(None, None, Some(forbidden_jcs), None, true);
+            assert!(
+                matches!(res, Err(KernelError::ConfigWeakenDenied(_))),
+                "resolve(repo_trusted=true) must reject: {forbidden_jcs}, got: {res:?}"
             );
         }
         Ok(())

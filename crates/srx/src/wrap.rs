@@ -18,7 +18,7 @@ use srx_sandbox::{EgressEnforcement, LocalSandboxProvider, SandboxProvider, Sand
 use srx_sandbox_sys::{is_blocked_env_key, scrub_child_env};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -92,6 +92,12 @@ pub struct WrapArgs {
     /// Optional directory holding sibling `srx-jail` binary (used on Linux when present).
     #[arg(long)]
     pub bin_dir: Option<PathBuf>,
+    /// Override daemon state directory storing UserGlobal confinement acknowledgments.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
+    /// Record one-time UserGlobal acknowledgment for BestEffort OS confinement.
+    #[arg(long)]
+    pub acknowledge_best_effort: bool,
     /// Print the containment plan and exit 0 without spawning the target command.
     #[arg(long)]
     pub dry_run: bool,
@@ -128,6 +134,7 @@ pub struct WrapReceipt {
     pub egress_tier: String,
     pub egress_enforcement: String,
     pub can_enforce_airgap_alone: bool,
+    pub best_effort_acknowledged: bool,
     pub strict_airgap: bool,
     pub via_jail_helper: bool,
     pub workdir: String,
@@ -602,6 +609,10 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
     let provider = LocalSandboxProvider::new(args.strict_airgap);
     let caps = provider.probe_capabilities();
     let doctor = provider.doctor_report();
+    let state_dir = args
+        .state_dir
+        .clone()
+        .unwrap_or_else(crate::default_state_dir);
     let egress_tier = if args.allow_net {
         EgressTier::InternetRelay
     } else {
@@ -648,6 +659,7 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
     };
 
     if args.dry_run {
+        let ack_status = crate::confinement_ack::query_best_effort_status(&state_dir, &doctor);
         let receipt = WrapReceipt {
             schema: WRAP_SCHEMA,
             mode: "dry_run",
@@ -658,6 +670,7 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
             egress_tier: egress_label.to_owned(),
             egress_enforcement: egress_enforcement_str(caps.egress_enforcement).to_owned(),
             can_enforce_airgap_alone: caps.can_enforce_airgap_alone,
+            best_effort_acknowledged: ack_status.acknowledged,
             strict_airgap: args.strict_airgap,
             via_jail_helper: false,
             workdir: safe_workdir,
@@ -682,6 +695,18 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+
+    let interactive_tty = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let ack_outcome = crate::confinement_ack::ensure_best_effort_acknowledged(
+        &state_dir,
+        &doctor,
+        interactive_tty,
+        args.acknowledge_best_effort,
+    )?;
+    let best_effort_acknowledged = !matches!(
+        ack_outcome,
+        crate::confinement_ack::BestEffortGateOutcome::NotRequired
+    );
 
     if !args.quiet {
         eprintln!(
@@ -793,6 +818,7 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
         egress_tier: egress_label.to_owned(),
         egress_enforcement: egress_enforcement_str(caps.egress_enforcement).to_owned(),
         can_enforce_airgap_alone: caps.can_enforce_airgap_alone,
+        best_effort_acknowledged,
         strict_airgap: args.strict_airgap,
         via_jail_helper,
         workdir: safe_workdir,

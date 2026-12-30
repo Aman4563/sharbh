@@ -14,12 +14,12 @@ use srx_proto::{
     ReviewUnitSummary,
 };
 use srx_store::{
-    AuditStore, CONTRACT_BATCH_CAS_OWNER_KIND, KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL,
-    KERNEL_V2_DDL, KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V3_DDL, KERNEL_V4_DDL,
-    KERNEL_V5_DDL, KERNEL_V6_DDL, KERNEL_V7_DDL, KERNEL_V8_DDL, KERNEL_V9_DDL, KERNEL_V10_DDL,
-    KERNEL_V11_DDL, KERNEL_V12_DDL, KERNEL_V13_DDL, KERNEL_V14_DDL, KERNEL_V15_DDL,
-    KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_TABLE_COUNT, KERNEL_V17_USER_VERSION,
-    KernelStore, ReviewUnitProofRow, SqliteOutboxRelay, migration_backup_path_for,
+    AuditStore, CONTRACT_BATCH_CAS_OWNER_KIND, KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V2_DDL,
+    KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V3_DDL, KERNEL_V4_DDL, KERNEL_V5_DDL,
+    KERNEL_V6_DDL, KERNEL_V7_DDL, KERNEL_V8_DDL, KERNEL_V9_DDL, KERNEL_V10_DDL, KERNEL_V11_DDL,
+    KERNEL_V12_DDL, KERNEL_V13_DDL, KERNEL_V14_DDL, KERNEL_V15_DDL, KERNEL_V16_DDL,
+    KERNEL_V16_USER_VERSION, KERNEL_V18_TABLE_COUNT, KERNEL_V18_USER_VERSION, KernelStore,
+    ReviewUnitProofRow, SqliteOutboxRelay, migration_backup_path_for,
 };
 use std::fs;
 use uuid::Uuid;
@@ -76,10 +76,10 @@ fn sample_proof_row(review_id: [u8; 16], updated_ns: i64) -> ReviewUnitProofRow 
 
 #[test]
 fn v16_to_v17_migration_preserves_review_rows_and_swaps_check() -> TestResult {
-    assert_eq!(KERNEL_SCHEMA_VERSION, KERNEL_V17_USER_VERSION);
+    assert_eq!(KERNEL_SCHEMA_VERSION, KERNEL_V18_USER_VERSION);
     let mem = KernelStore::open_in_memory()?;
-    assert_eq!(mem.user_version()?, KERNEL_V17_USER_VERSION);
-    assert_eq!(mem.table_count()?, KERNEL_V17_TABLE_COUNT);
+    assert_eq!(mem.user_version()?, KERNEL_V18_USER_VERSION);
+    assert_eq!(mem.table_count()?, KERNEL_V18_TABLE_COUNT);
 
     let dir = std::env::temp_dir().join(format!("srx-store-v17-mig-{}", Uuid::now_v7()));
     fs::create_dir_all(&dir)?;
@@ -110,9 +110,9 @@ fn v16_to_v17_migration_preserves_review_rows_and_swaps_check() -> TestResult {
     }
 
     let store = KernelStore::open(&db_path)?;
-    assert_eq!(store.user_version()?, KERNEL_V17_USER_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V17_TABLE_COUNT);
-    assert!(migration_backup_path_for(&db_path, KERNEL_V17_USER_VERSION).exists());
+    assert_eq!(store.user_version()?, KERNEL_V18_USER_VERSION);
+    assert_eq!(store.table_count()?, KERNEL_V18_TABLE_COUNT);
+    assert!(migration_backup_path_for(&db_path, KERNEL_V18_USER_VERSION).exists());
     drop(store);
 
     // Confirm foreign_key_check is empty and indexes recreated.
@@ -243,11 +243,7 @@ fn contract_crud_narrow_precondition_and_dual_ext_jcs_audit_drain() -> TestResul
     )?;
     assert!(!created_dup);
     assert_eq!(dup.batch_id, batch.batch_id);
-    assert!(
-        kernel
-            .list_active_cas_pin_digests()?
-            .contains(&[0x11; 32])
-    );
+    assert!(kernel.list_active_cas_pin_digests()?.contains(&[0x11; 32]));
     let _ = CONTRACT_BATCH_CAS_OWNER_KIND;
 
     let (verified, _) = kernel.record_contract_batch_verify_cas(
@@ -332,7 +328,10 @@ fn contract_crud_narrow_precondition_and_dual_ext_jcs_audit_drain() -> TestResul
     let cext = ContractExtV1::extract_from_ext_jcs(&ext_json)?
         .ok_or("missing srx_contract_v1 in ext_jcs")?;
     assert_eq!(cext.action, "narrow_precondition");
-    assert_eq!(cext.precondition_digest.as_deref(), Some(&"55".repeat(32)[..]));
+    assert_eq!(
+        cext.precondition_digest.as_deref(),
+        Some(&"55".repeat(32)[..])
+    );
 
     drop(aconn);
     let _ = fs::remove_dir_all(&dir);
