@@ -1,10 +1,7 @@
 use crate::config::{
     HostFlowConfig, default_host_config_in_memory, effective_repo_id, load_host_config,
 };
-use crate::disk::{
-    DiskReport, collect_disk_report, collect_disk_report_fast, format_bytes,
-    format_disk_report_human,
-};
+use crate::disk::{DiskReport, collect_disk_report_fast, format_bytes, format_disk_report_human};
 use crate::lock::{reject_if_symlink_or_nonfile, unix_o_nofollow, unix_o_nonblock};
 use crate::worktree::{
     BUILD_VERIFY_TIMEOUT, MAX_CMD_STDERR_BYTES, MAX_CMD_STDOUT_BYTES, dir_size_bytes, git_output,
@@ -327,13 +324,23 @@ fn prune_deps_dir(deps_dir: &Path) -> u64 {
     reclaimed
 }
 
-/// Remove linked test/example executables from `debug/deps` and `dev-full/deps` while
-/// preserving `.rlib`, `.rmeta`, and build-script artifacts.
+/// Remove linked test/example executables and incremental caches from `debug` and `dev-full`
+/// while preserving `.rlib`, `.rmeta`, and build-script artifacts.
 pub fn prune_slot_executables(target_dir: &Path) -> u64 {
     let mut reclaimed = 0u64;
     for profile in ["debug", "dev-full"] {
-        reclaimed =
-            reclaimed.saturating_add(prune_deps_dir(&target_dir.join(profile).join("deps")));
+        let profile_dir = target_dir.join(profile);
+        reclaimed = reclaimed.saturating_add(prune_deps_dir(&profile_dir.join("deps")));
+        let incremental = profile_dir.join("incremental");
+        if let Ok(meta) = fs::symlink_metadata(&incremental)
+            && !meta.file_type().is_symlink()
+            && meta.file_type().is_dir()
+        {
+            let sz = dir_size_bytes(&incremental);
+            if fs::remove_dir_all(&incremental).is_ok() {
+                reclaimed = reclaimed.saturating_add(sz);
+            }
+        }
     }
     reclaimed
 }
@@ -345,34 +352,55 @@ fn dir_mtime(path: &Path) -> SystemTime {
 }
 
 pub(crate) fn prune_unlocked_slot_executables(host_cfg: &HostFlowConfig) -> u64 {
-    let slots_root = host_cfg.state_root.join("slots");
-    let Ok(repos) = fs::read_dir(&slots_root) else {
-        return 0;
-    };
     let mut reclaimed = 0u64;
-    for repo_entry in repos.flatten() {
-        let repo_dir = repo_entry.path();
-        if fs::symlink_metadata(&repo_dir).is_err_and(|_| true)
-            || fs::symlink_metadata(&repo_dir)
-                .is_ok_and(|m| m.file_type().is_symlink() || !m.file_type().is_dir())
-        {
-            continue;
-        }
-        let Ok(items) = fs::read_dir(&repo_dir) else {
-            continue;
-        };
-        for item in items.flatten() {
-            let p = item.path();
-            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+    let slots_root = host_cfg.state_root.join("slots");
+    if let Ok(repos) = fs::read_dir(&slots_root) {
+        for repo_entry in repos.flatten() {
+            let repo_dir = repo_entry.path();
+            if !fs::symlink_metadata(&repo_dir)
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+            {
+                continue;
+            }
+            let Ok(items) = fs::read_dir(&repo_dir) else {
                 continue;
             };
-            if let Some(idx_str) = name.strip_prefix("slot-") {
-                let lock_path = repo_dir.join(format!("slot-{idx_str}.lock"));
-                if let Ok(lock_file) = open_lock_file_nofollow(&lock_path)
-                    && lock_file.try_lock().is_ok()
+            for item in items.flatten() {
+                let p = item.path();
+                if !fs::symlink_metadata(&p)
+                    .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
                 {
-                    reclaimed = reclaimed.saturating_add(prune_slot_executables(&p.join("target")));
+                    continue;
                 }
+                let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if let Some(idx_str) = name.strip_prefix("slot-")
+                    && idx_str.parse::<usize>().is_ok()
+                {
+                    let lock_path = repo_dir.join(format!("slot-{idx_str}.lock"));
+                    if let Ok(lock_file) = open_lock_file_nofollow(&lock_path)
+                        && lock_file.try_lock().is_ok()
+                    {
+                        reclaimed =
+                            reclaimed.saturating_add(prune_slot_executables(&p.join("target")));
+                    }
+                }
+            }
+        }
+    }
+
+    let tools_root = host_cfg.state_root.join("tools-target");
+    if let Ok(entries) = fs::read_dir(&tools_root) {
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if !fs::symlink_metadata(&dir)
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+            {
+                continue;
+            }
+            if !crate::worktree::is_cargo_target_locked(&dir) {
+                reclaimed = reclaimed.saturating_add(prune_slot_executables(&dir));
             }
         }
     }
@@ -456,7 +484,7 @@ pub fn enforce_disk_gate(host_cfg: &HostFlowConfig) -> Result<DiskReport, String
     }
 
     let _ = evict_idle_secondary_slots_and_ra(host_cfg);
-    let final_report = collect_disk_report(host_cfg)?;
+    let final_report = collect_disk_report_fast(host_cfg)?;
     if final_report.free_bytes < final_report.free_floor_bytes
         || final_report.managed_total_bytes > final_report.budget_bytes
     {
@@ -468,13 +496,17 @@ pub fn enforce_disk_gate(host_cfg: &HostFlowConfig) -> Result<DiskReport, String
             format_bytes(final_report.free_floor_bytes),
             format_disk_report_human(&final_report)
         );
-        if !final_report.unmanaged_worktrees.is_empty() {
+        let unmanaged = crate::reaper::count_unmanaged_worktrees(host_cfg);
+        if unmanaged > 0 {
             msg.push_str(&format!(
-                "\nWARN: {} unmanaged external worktree(s) hold {} (read-only).",
-                final_report.unmanaged_worktrees.len(),
-                format_bytes(final_report.buckets.unmanaged_worktrees_bytes)
+                "\nWARN: {unmanaged} unmanaged external worktree dir(s) under {} (read-only; run `srx-flow disk report` for sizes).",
+                host_cfg.worktree_root.display()
             ));
         }
+        #[cfg(target_os = "macos")]
+        msg.push_str(
+            "\nHINT: check APFS local snapshots with `tmutil listlocalsnapshots /` if free space did not rise.",
+        );
         return Err(msg);
     }
     Ok(final_report)
@@ -851,6 +883,64 @@ mod tests {
         assert!(keep_dylib.exists());
         assert!(keep_bs.exists());
 
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn prune_unlocked_skips_lockfiles_and_prunes_unlocked_tools_target() -> Result<(), String> {
+        let dir = unique_tmp_dir("prune-tools");
+        let cfg = test_host_cfg(dir.clone());
+        let repo_slots = dir.join("slots/sharbh");
+        fs::create_dir_all(&repo_slots).map_err(|e| e.to_string())?;
+        fs::write(repo_slots.join("slot-0.lock"), b"").map_err(|e| e.to_string())?;
+
+        // Unlocked tools-target with incremental cache and test executable.
+        let unlocked_tool = dir.join("tools-target/prangri");
+        let unlocked_inc = unlocked_tool.join("debug/incremental/crate-abc");
+        let unlocked_deps = unlocked_tool.join("debug/deps");
+        fs::create_dir_all(&unlocked_inc).map_err(|e| e.to_string())?;
+        fs::create_dir_all(&unlocked_deps).map_err(|e| e.to_string())?;
+        fs::write(unlocked_inc.join("dep-graph.bin"), vec![0u8; 256]).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o755)
+                .open(unlocked_deps.join("pn_core-0123456789abcdef"))
+                .map_err(|e| e.to_string())?;
+            std::io::Write::write_all(&mut f, &[0u8; 128]).map_err(|e| e.to_string())?;
+        }
+        #[cfg(windows)]
+        fs::write(
+            unlocked_deps.join("pn_core-0123456789abcdef.exe"),
+            vec![0u8; 128],
+        )
+        .map_err(|e| e.to_string())?;
+
+        // Locked tools-target must not be touched while .cargo-lock is held.
+        let locked_tool = dir.join("tools-target/shulni");
+        let locked_inc = locked_tool.join("debug/incremental/crate-xyz");
+        fs::create_dir_all(&locked_inc).map_err(|e| e.to_string())?;
+        fs::write(locked_inc.join("dep-graph.bin"), vec![0u8; 256]).map_err(|e| e.to_string())?;
+        let lock_file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(locked_tool.join(".cargo-lock"))
+            .map_err(|e| e.to_string())?;
+        lock_file.try_lock().map_err(|e| e.to_string())?;
+
+        let reclaimed = prune_unlocked_slot_executables(&cfg);
+        assert!(reclaimed >= 384);
+        assert!(!repo_slots.join("slot-0.lock.lock").exists());
+        assert!(!unlocked_tool.join("debug/incremental").exists());
+        assert!(locked_inc.join("dep-graph.bin").exists());
+
+        drop(lock_file);
         let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
