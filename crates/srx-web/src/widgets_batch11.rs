@@ -6,6 +6,47 @@ use srx_kit::{
     RangeThumb, TransferListModel, TransferSide,
 };
 
+const MAX_JSON_ROWS: usize = 128;
+const MAX_TRANSFER_ITEMS: usize = 128;
+
+fn escape_clean_html(input: &str) -> String {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    escape_html(&cleaned)
+}
+
 fn dual_range_track_ascii(low_bps: u16, high_bps: u16) -> String {
     const CELLS: usize = 12;
     let lo = (usize::from(low_bps.min(10_000)) * CELLS) / 10_000;
@@ -40,9 +81,9 @@ pub fn render_copyable_code_chip_html(id: &str, model: &CopyableCodeChipModel) -
     format!(
         "<div class=\"srx-widget srx-widget-code-chip\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <span class=\"srx-widget-muted\">{label}:</span> <code>{val}</code>{tags}</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        val = escape_html(&model.display_value()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        val = escape_clean_html(&model.display_value()),
     )
 }
 
@@ -53,7 +94,7 @@ pub fn render_dual_range_slider_html(id: &str, model: &DualRangeSliderModel) -> 
     let unit_suffix = if model.unit().is_empty() {
         String::new()
     } else {
-        format!(" {}", escape_html(model.unit()))
+        format!(" {}", escape_clean_html(model.unit()))
     };
     let thumb_tag = match model.active_thumb() {
         RangeThumb::Low => "[LO]",
@@ -74,12 +115,12 @@ pub fn render_dual_range_slider_html(id: &str, model: &DualRangeSliderModel) -> 
 data-min=\"{min}\" data-max=\"{max}\" data-low=\"{low}\" data-high=\"{high}\" \
 aria-label=\"{label}\"><span class=\"srx-widget-muted\">{label}:</span> \
 <code>[{track}]</code> <span class=\"badge\">{low}..={high}{unit_suffix} {thumb_tag}</span>{disabled_tag}</div>",
-        id = escape_html(id),
+        id = escape_clean_html(id),
         min = model.min(),
         max = model.max(),
         low = model.low(),
         high = model.high(),
-        label = escape_html(model.label()),
+        label = escape_clean_html(model.label()),
     )
 }
 
@@ -87,20 +128,24 @@ aria-label=\"{label}\"><span class=\"srx-widget-muted\">{label}:</span> \
 #[must_use]
 pub fn render_link_button_html(id: &str, model: &LinkButtonModel) -> String {
     let visited = if model.is_visited() { " [visited]" } else { "" };
-    if model.is_valid()
-        && !model.is_disabled()
-        && let Some(href) = model.href()
+    let safe_href = if model.is_valid() {
+        model.href().and_then(srx_kit::validate_safe_href)
+    } else {
+        None
+    };
+    if !model.is_disabled()
+        && let Some(href) = safe_href.as_deref()
     {
         return format!(
             "<a class=\"srx-widget srx-widget-link\" data-widget-id=\"{id}\" href=\"{href}\" \
 rel=\"noopener noreferrer\">{tag} {label}{visited}</a>",
-            id = escape_html(id),
-            href = escape_html(href),
-            tag = escape_html(model.kind().tag()),
-            label = escape_html(model.label()),
+            id = escape_clean_html(id),
+            href = escape_clean_html(href),
+            tag = escape_clean_html(model.kind().tag()),
+            label = escape_clean_html(model.label()),
         );
     }
-    let reason = if !model.is_valid() {
+    let reason = if safe_href.is_none() {
         " [invalid]"
     } else {
         " [disabled]"
@@ -108,9 +153,9 @@ rel=\"noopener noreferrer\">{tag} {label}{visited}</a>",
     format!(
         "<span class=\"srx-widget srx-widget-link srx-widget-muted\" data-widget-id=\"{id}\">\
 {tag} {label}{visited}{reason}</span>",
-        id = escape_html(id),
-        tag = escape_html(model.kind().tag()),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        tag = escape_clean_html(model.kind().tag()),
+        label = escape_clean_html(model.label()),
     )
 }
 
@@ -124,11 +169,11 @@ pub fn render_json_tree_inspector_html(
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-json-tree\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div class=\"srx-widget-muted\">{label} ({total} nodes)</div><ul class=\"srx-json-tree\">",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
         total = model.nodes().len(),
     );
-    let visible = model.visible_nodes(max_rows.max(1));
+    let visible = model.visible_nodes(max_rows.clamp(1, MAX_JSON_ROWS));
     let indices = model.visible_indices();
     let start = model.scroll_row().min(indices.len());
     for (offset, node) in visible.into_iter().enumerate() {
@@ -139,7 +184,7 @@ pub fn render_json_tree_inspector_html(
         };
         out.push_str(&format!(
             "<li{active_attr}><code>{}</code></li>",
-            escape_html(&node.format_row())
+            escape_clean_html(&node.format_row())
         ));
     }
     out.push_str("</ul></section>");
@@ -149,7 +194,7 @@ pub fn render_json_tree_inspector_html(
 /// Renders a [`TransferListModel`] as zero-JS two-column semantic HTML.
 #[must_use]
 pub fn render_transfer_list_html(id: &str, model: &TransferListModel, max_rows: usize) -> String {
-    let limit = max_rows.max(1);
+    let limit = max_rows.clamp(1, MAX_TRANSFER_ITEMS);
     let disabled_tag = if model.is_disabled() {
         " [disabled]"
     } else {
@@ -158,8 +203,8 @@ pub fn render_transfer_list_html(id: &str, model: &TransferListModel, max_rows: 
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-transfer\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div class=\"srx-widget-muted\">{label} (avail={avail} sel={sel}){disabled_tag}</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
         avail = model.available().len(),
         sel = model.selected().len(),
     );
@@ -193,7 +238,10 @@ pub fn render_transfer_list_html(id: &str, model: &TransferListModel, max_rows: 
             } else {
                 ""
             };
-            out.push_str(&format!("<li{row_attr}>{}</li>", escape_html(&item.label)));
+            out.push_str(&format!(
+                "<li{row_attr}>{}</li>",
+                escape_clean_html(&item.label)
+            ));
         }
         out.push_str("</ul></div>");
     }
@@ -269,5 +317,44 @@ mod tests {
             assert!(!html.contains("style="));
             assert!(!html.contains("onclick=\"x\""));
         }
+    }
+
+    #[test]
+    fn batch11_html_presenters_strip_ansi_bidi_validate_href_and_cap_rows() {
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}<script>alert(1)</script>";
+        let bad_link =
+            LinkButtonModel::new(10, hostile, "javascript:alert(1)", LinkTargetKind::External);
+        let bad_html = render_link_button_html(hostile, &bad_link);
+        assert!(bad_html.contains("<span "));
+        assert!(bad_html.contains("[invalid]"));
+        assert!(!bad_html.contains('\x1b'));
+        assert!(!bad_html.contains('\u{202E}'));
+        assert!(!bad_html.contains('\u{200B}'));
+        assert!(!bad_html.contains("<script"));
+        assert!(!bad_html.contains("javascript:"));
+
+        let ok_link =
+            LinkButtonModel::new(11, hostile, "https://docs.sharbh.dev", LinkTargetKind::Docs);
+        let ok_html = render_link_button_html(hostile, &ok_link);
+        assert!(ok_html.contains("<a class=\"srx-widget srx-widget-link\""));
+        assert!(ok_html.contains("rel=\"noopener noreferrer\""));
+        assert!(!ok_html.contains('\u{202E}'));
+
+        let nodes: Vec<JsonTreeNode> = (0..150u64)
+            .map(|i| JsonTreeNode::leaf(i + 1, None, 0, "k", JsonValueKind::String, "v"))
+            .collect();
+        let tree = JsonTreeInspectorModel::new(12, hostile, nodes);
+        let tree_html = render_json_tree_inspector_html(hostile, &tree, 500);
+        assert_eq!(tree_html.matches("<li").count(), MAX_JSON_ROWS);
+        assert!(!tree_html.contains('\x1b'));
+
+        let avail: Vec<TransferItem> = (0..64u64)
+            .map(|i| TransferItem::new(i + 1, format!("cap-{i}")))
+            .collect();
+        let xfer = TransferListModel::new(13, hostile, avail, Vec::new());
+        let xfer_html = render_transfer_list_html(hostile, &xfer, 500);
+        assert!(xfer_html.matches("<li>").count() <= MAX_TRANSFER_ITEMS);
+        let xfer_min = render_transfer_list_html(hostile, &xfer, 0);
+        assert_eq!(xfer_min.matches("<li").count(), 1);
     }
 }

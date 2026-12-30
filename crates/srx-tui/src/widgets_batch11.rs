@@ -8,6 +8,47 @@ use srx_kit::{
     RangeThumb, TransferListModel, TransferSide,
 };
 
+const MAX_JSON_ROWS: usize = 128;
+const MAX_TRANSFER_ITEMS: usize = 128;
+
+fn sanitize_tui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn dual_range_track_ascii(low_bps: u16, high_bps: u16) -> String {
     const CELLS: usize = 12;
     let lo = (usize::from(low_bps.min(10_000)) * CELLS) / 10_000;
@@ -35,9 +76,12 @@ pub fn render_copyable_code_chip_line(
         theme.fg
     };
     let mut spans = vec![
-        Span::styled(format!("{}: ", model.label()), label_style),
         Span::styled(
-            format!("[{}]", model.display_value()),
+            format!("{}: ", sanitize_tui_text(model.label())),
+            label_style,
+        ),
+        Span::styled(
+            format!("[{}]", sanitize_tui_text(&model.display_value())),
             if model.is_disabled() {
                 theme.muted
             } else {
@@ -72,7 +116,7 @@ pub fn render_dual_range_slider_line(
     let unit_suffix = if model.unit().is_empty() {
         String::new()
     } else {
-        format!(" {}", model.unit())
+        format!(" {}", sanitize_tui_text(model.unit()))
     };
     let thumb_tag = match model.active_thumb() {
         RangeThumb::Low => "[LO]",
@@ -86,7 +130,7 @@ pub fn render_dual_range_slider_line(
         theme.fg
     };
     let mut spans = vec![
-        Span::styled(format!("{}: ", model.label()), theme.fg),
+        Span::styled(format!("{}: ", sanitize_tui_text(model.label())), theme.fg),
         Span::styled(format!("[{track}]"), track_style),
         Span::styled(
             format!(
@@ -113,12 +157,23 @@ pub fn render_link_button_line(model: &LinkButtonModel, theme: &TuiWidgetTheme) 
     } else {
         theme.accent
     };
+    let safe_href = if model.is_valid() {
+        model.href().and_then(srx_kit::validate_safe_href)
+    } else {
+        None
+    };
     let mut spans = vec![
-        Span::styled(format!("{} ", model.kind().tag()), theme.muted),
-        Span::styled(model.label().to_owned(), label_style),
+        Span::styled(
+            format!("{} ", sanitize_tui_text(model.kind().tag())),
+            theme.muted,
+        ),
+        Span::styled(sanitize_tui_text(model.label()), label_style),
     ];
-    if let Some(href) = model.href() {
-        spans.push(Span::styled(format!(" ({href})"), theme.muted));
+    if let Some(href) = safe_href {
+        spans.push(Span::styled(
+            format!(" ({})", sanitize_tui_text(&href)),
+            theme.muted,
+        ));
     } else {
         spans.push(Span::styled(" [invalid]", theme.fail));
     }
@@ -138,9 +193,10 @@ pub fn render_json_tree_inspector_lines(
     max_rows: usize,
     theme: &TuiWidgetTheme,
 ) -> Vec<Line<'static>> {
+    let limit = max_rows.clamp(1, MAX_JSON_ROWS);
     let mut lines = vec![Line::from(vec![
         Span::styled(
-            model.label().to_owned(),
+            sanitize_tui_text(model.label()),
             if model.is_focused() {
                 theme.accent.add_modifier(Modifier::BOLD)
             } else {
@@ -149,7 +205,7 @@ pub fn render_json_tree_inspector_lines(
         ),
         Span::styled(format!(" ({} nodes)", model.nodes().len()), theme.muted),
     ])];
-    let visible = model.visible_nodes(max_rows.max(1));
+    let visible = model.visible_nodes(limit);
     if visible.is_empty() {
         lines.push(Line::from(Span::styled("  (empty json)", theme.muted)));
         return lines;
@@ -165,7 +221,7 @@ pub fn render_json_tree_inspector_lines(
             theme.fg
         };
         lines.push(Line::from(Span::styled(
-            format!("{marker}{}", node.format_row()),
+            format!("{marker}{}", sanitize_tui_text(&node.format_row())),
             style,
         )));
     }
@@ -179,10 +235,10 @@ pub fn render_transfer_list_lines(
     max_rows: usize,
     theme: &TuiWidgetTheme,
 ) -> Vec<Line<'static>> {
-    let limit = max_rows.max(1);
+    let limit = max_rows.clamp(1, MAX_TRANSFER_ITEMS);
     let mut header = vec![
         Span::styled(
-            model.label().to_owned(),
+            sanitize_tui_text(model.label()),
             if model.is_focused() {
                 theme.accent.add_modifier(Modifier::BOLD)
             } else {
@@ -227,7 +283,7 @@ pub fn render_transfer_list_lines(
                 theme.fg
             };
             lines.push(Line::from(Span::styled(
-                format!("{prefix}{}", item.label),
+                format!("{prefix}{}", sanitize_tui_text(&item.label)),
                 style,
             )));
         }
@@ -311,5 +367,45 @@ mod tests {
                 .any(|l| l.to_string().contains("* Selected (1)"))
         );
         assert!(xfer_lines.iter().any(|l| l.to_string().contains("  > git")));
+    }
+
+    #[test]
+    fn batch11_tui_presenters_strip_ansi_bidi_validate_href_and_cap_rows() {
+        let theme = test_theme();
+        let hostile = "\x1b[31mSafe\x1b]0;title\x07\u{202E}\u{200B}\x00Tag";
+        assert_eq!(sanitize_tui_text(hostile), "SafeTag");
+
+        let chip = CopyableCodeChipModel::new(10, hostile, "RAW-SECRET").with_masked(true);
+        let chip_line = render_copyable_code_chip_line(&chip, &theme).to_string();
+        assert!(!chip_line.contains("RAW-SECRET"));
+        assert!(!chip_line.contains('\x1b'));
+        assert!(!chip_line.contains('\u{202E}'));
+        assert!(!chip_line.contains('\u{200B}'));
+
+        let bad_link =
+            LinkButtonModel::new(11, hostile, "javascript:alert(1)", LinkTargetKind::External);
+        let bad_line = render_link_button_line(&bad_link, &theme).to_string();
+        assert!(bad_line.contains("[invalid]"));
+        assert!(!bad_line.contains("javascript:"));
+        assert!(!bad_line.contains('\x1b'));
+
+        let nodes: Vec<JsonTreeNode> = (0..150u64)
+            .map(|i| JsonTreeNode::leaf(i + 1, None, 0, "k", JsonValueKind::String, "v"))
+            .collect();
+        let tree = JsonTreeInspectorModel::new(12, hostile, nodes);
+        let tree_lines = render_json_tree_inspector_lines(&tree, 500, &theme);
+        // Header + 128 capped rows.
+        assert_eq!(tree_lines.len(), 1 + MAX_JSON_ROWS);
+        assert!(!tree_lines[0].to_string().contains('\u{202E}'));
+
+        let avail: Vec<TransferItem> = (0..64u64)
+            .map(|i| TransferItem::new(i + 1, format!("item-{i}")))
+            .collect();
+        let xfer = TransferListModel::new(13, hostile, avail, Vec::new());
+        let xfer_max = render_transfer_list_lines(&xfer, 500, &theme);
+        assert!(xfer_max.len() <= 3 + MAX_TRANSFER_ITEMS);
+        let xfer_min = render_transfer_list_lines(&xfer, 0, &theme);
+        // Header + Available heading + 1 clamped row + Selected heading.
+        assert_eq!(xfer_min.len(), 4);
     }
 }

@@ -7,6 +7,47 @@ use srx_kit::{
     LinkButtonModel, LinkTargetKind, RangeThumb, TransferListModel, TransferSide,
 };
 
+const MAX_JSON_ROWS: usize = 128;
+const MAX_TRANSFER_ITEMS: usize = 128;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn thumb_name(thumb: RangeThumb) -> &'static str {
     match thumb {
         RangeThumb::Low => "low",
@@ -64,9 +105,9 @@ impl MobileCopyableCodeChipView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            display_value: model.display_value(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            display_value: sanitize_mobile_text(&model.display_value()),
             masked: model.is_masked(),
             revealed: model.is_revealed(),
             copied: model.is_copied(),
@@ -106,9 +147,9 @@ impl MobileDualRangeSliderView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            unit: model.unit().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            unit: sanitize_mobile_text(model.unit()),
             min: model.min(),
             max: model.max(),
             low: model.low(),
@@ -148,17 +189,21 @@ impl MobileLinkButtonView {
         model: &LinkButtonModel,
         form: MobileSurfaceForm,
     ) -> Self {
-        let valid = model.is_valid();
+        let safe_href = if model.is_valid() {
+            model
+                .href()
+                .and_then(srx_kit::validate_safe_href)
+                .map(|h| sanitize_mobile_text(&h))
+        } else {
+            None
+        };
+        let valid = safe_href.is_some();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            href: if valid {
-                model.href().map(str::to_owned)
-            } else {
-                None
-            },
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            href: safe_href,
             kind: link_kind_name(model.kind()).to_owned(),
-            kind_tag: model.kind().tag().to_owned(),
+            kind_tag: sanitize_mobile_text(model.kind().tag()),
             valid,
             visited: model.is_visited(),
             disabled: model.is_disabled() || form.is_read_only(),
@@ -206,7 +251,7 @@ impl MobileJsonTreeInspectorView {
         max_rows: usize,
         form: MobileSurfaceForm,
     ) -> Self {
-        let visible = model.visible_nodes(max_rows.max(1));
+        let visible = model.visible_nodes(max_rows.clamp(1, MAX_JSON_ROWS));
         let indices = model.visible_indices();
         let start = model.scroll_row().min(indices.len());
         let rows = visible
@@ -215,18 +260,18 @@ impl MobileJsonTreeInspectorView {
             .map(|(offset, node)| MobileJsonTreeNodeView {
                 id: node.id,
                 depth: node.depth,
-                key: node.key.clone(),
+                key: sanitize_mobile_text(&node.key),
                 kind: json_kind_name(node.kind).to_owned(),
-                kind_tag: node.kind.tag().to_owned(),
-                value: node.value.clone(),
+                kind_tag: sanitize_mobile_text(node.kind.tag()),
+                value: sanitize_mobile_text(&node.value),
                 expanded: node.expanded,
-                formatted_row: node.format_row(),
+                formatted_row: sanitize_mobile_text(&node.format_row()),
                 active: indices.get(start + offset).copied() == Some(model.active_index()),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             rows,
             total_nodes: model.nodes().len(),
             active_index: model.active_index(),
@@ -269,22 +314,24 @@ impl MobileTransferListView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             available: model
                 .available()
                 .iter()
+                .take(MAX_TRANSFER_ITEMS)
                 .map(|i| MobileTransferItemView {
                     id: i.id,
-                    label: i.label.clone(),
+                    label: sanitize_mobile_text(&i.label),
                 })
                 .collect(),
             selected: model
                 .selected()
                 .iter()
+                .take(MAX_TRANSFER_ITEMS)
                 .map(|i| MobileTransferItemView {
                     id: i.id,
-                    label: i.label.clone(),
+                    label: sanitize_mobile_text(&i.label),
                 })
                 .collect(),
             active_side: transfer_side_name(model.active_side()).to_owned(),
@@ -354,5 +401,49 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&xfer_view).unwrap_or_default())
                 .unwrap_or_else(|e| panic!("roundtrip failed: {e}"));
         assert_eq!(roundtrip, xfer_view);
+    }
+
+    #[test]
+    fn batch11_mobile_snapshots_strip_ansi_bidi_validate_href_and_cap_items() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}Item";
+        assert_eq!(sanitize_mobile_text(hostile), "Item");
+
+        let chip = CopyableCodeChipModel::new(10, hostile, "RAW-SECRET").with_masked(true);
+        let chip_view = MobileCopyableCodeChipView::from_model(hostile, &chip, phone);
+        assert_eq!(chip_view.id, "Item");
+        assert_eq!(chip_view.label, "Item");
+        assert_eq!(chip_view.display_value, "********");
+
+        let slider = DualRangeSliderModel::new(11, hostile, 0, 100, 10, 50, 5).with_unit(hostile);
+        let slider_view = MobileDualRangeSliderView::from_model(hostile, &slider, phone);
+        assert_eq!(slider_view.id, "Item");
+        assert_eq!(slider_view.unit, "Item");
+
+        let bad_link =
+            LinkButtonModel::new(12, hostile, "javascript:alert(1)", LinkTargetKind::External);
+        let bad_view = MobileLinkButtonView::from_model(hostile, &bad_link, phone);
+        assert!(!bad_view.valid);
+        assert!(bad_view.href.is_none());
+        assert_eq!(bad_view.id, "Item");
+
+        let nodes: Vec<JsonTreeNode> = (0..150u64)
+            .map(|i| JsonTreeNode::leaf(i + 1, None, 0, hostile, JsonValueKind::String, hostile))
+            .collect();
+        let tree = JsonTreeInspectorModel::new(13, hostile, nodes);
+        let tree_view = MobileJsonTreeInspectorView::from_model(hostile, &tree, 500, phone);
+        assert_eq!(tree_view.rows.len(), MAX_JSON_ROWS);
+        assert_eq!(tree_view.id, "Item");
+        assert_eq!(tree_view.rows[0].key, "Item");
+        assert!(!tree_view.rows[0].formatted_row.contains('\u{202E}'));
+
+        let avail: Vec<TransferItem> = (0..64u64)
+            .map(|i| TransferItem::new(i + 1, hostile))
+            .collect();
+        let xfer = TransferListModel::new(14, hostile, avail, Vec::new());
+        let xfer_view = MobileTransferListView::from_model(hostile, &xfer, phone);
+        assert_eq!(xfer_view.id, "Item");
+        assert!(xfer_view.available.len() <= MAX_TRANSFER_ITEMS);
+        assert_eq!(xfer_view.available[0].label, "Item");
     }
 }
