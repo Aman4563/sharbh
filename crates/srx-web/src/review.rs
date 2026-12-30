@@ -90,7 +90,25 @@ pub struct ReviewDetailPageModel {
 
 fn render_page_shell(title: &str, body_html: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title><link rel=\"stylesheet\" href=\"/app.css\"></head><body><main class=\"srx-review-page\">{body_html}</main></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<title>{} · Sharbh</title>\
+<link rel=\"stylesheet\" href=\"/assets/app.css\">\
+<link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\">\
+</head><body>\
+<header class=\"site-header\"><div class=\"header-inner\">\
+<a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH WEB <span class=\"badge badge-ok\">0 B JS</span></a>\
+<nav class=\"nav-primary\" aria-label=\"Review navigation\">\
+<a href=\"/\">Workspace</a>\
+<a href=\"/review\">Review</a>\
+<a href=\"/contracts\">Contracts</a>\
+<a href=\"/browser\">Browser</a>\
+<a href=\"/spaces\">Spaces</a>\
+<a href=\"/frontier\">Frontier</a>\
+</nav></div></header>\
+<main class=\"wrap srx-prose srx-review-page\">{body_html}</main>\
+<footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Web Storage &middot; 0 B JS</footer>\
+</body></html>",
         escape_review_html(title)
     )
 }

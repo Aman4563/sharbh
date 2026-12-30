@@ -943,3 +943,120 @@ fn roam_and_outliner_routes_render_sharbh_dark_theme_shell_zero_js() {
         );
     }
 }
+
+#[test]
+fn review_and_contract_renderers_use_unified_sharbh_dark_theme_shell() {
+    use srx_proto::{
+        ContractBatchGetResp, ContractBatchState, ContractBatchSummary, ContractStage,
+        ContractTargetKind, ReviewQueueStatusResp, ReviewReceiptCard, ReviewTier,
+    };
+    use srx_web::{
+        ContractDetailPageModel, ContractListPageModel, ReviewDetailPageModel,
+        ReviewQueuePageModel, render_contract_detail_page, render_contract_list_page,
+        render_review_detail_page, render_review_queue_page,
+    };
+
+    let review_queue = render_review_queue_page(&ReviewQueuePageModel {
+        status: ReviewQueueStatusResp {
+            repo_id: "sharbh".to_owned(),
+            pending_human_count: 0,
+            max_pending_human: 5,
+            dispatch_paused: false,
+            global_epoch: 1,
+            repo_epoch: 1,
+            effective_frozen: false,
+            auto_merge_allowed: false,
+        },
+        items: Vec::new(),
+        csrf_token: "a".repeat(64),
+        notice: None,
+        read_only: true,
+    });
+    let review_detail = render_review_detail_page(&ReviewDetailPageModel {
+        receipt: ReviewReceiptCard {
+            review_id: [0x11; 16],
+            tier: ReviewTier::StandardReview,
+            trigger_sentence: "Manual review required.".to_owned(),
+            claim_proven: "Checks passed.".to_owned(),
+            unverified_assumptions: Vec::new(),
+            batch_approval_required: false,
+            policy_epoch: 1,
+            effective_frozen: false,
+        },
+        obligations: Vec::new(),
+        walkthrough: None,
+        global_epoch: 1,
+        repo_epoch: 1,
+        proof_bundle_blake3: [0x22; 32],
+        wave_digest: [0x33; 32],
+        active_step: 0,
+        csrf_token: "b".repeat(64),
+        notice: None,
+        read_only: true,
+    });
+    let contract_list = render_contract_list_page(&ContractListPageModel {
+        batches: Vec::new(),
+        notice: None,
+        read_only: true,
+    });
+    let contract_detail = render_contract_detail_page(&ContractDetailPageModel {
+        detail: ContractBatchGetResp {
+            summary: ContractBatchSummary {
+                batch_id: [0x44; 16],
+                project_id: [0x55; 16],
+                contract_tx_id: [0x66; 16],
+                target_kind: ContractTargetKind::OpenApi,
+                stage: ContractStage::Expand,
+                state: ContractBatchState::Draft,
+                repo_count: 1,
+                skew_ok: false,
+                revert_verified: false,
+                manifest_cas_blake3: [0x77; 32],
+                updated_ns: 1_000,
+            },
+            repos: Vec::new(),
+            skew_matrix: Vec::new(),
+            traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01".to_owned(),
+        },
+        csrf_token: "c".repeat(64),
+        notice: None,
+        read_only: false,
+    });
+
+    for (label, html) in [
+        ("review_queue", review_queue),
+        ("review_detail", review_detail),
+        ("contract_list", contract_list),
+        ("contract_detail", contract_detail),
+    ] {
+        let lower = html.to_ascii_lowercase();
+        assert!(
+            html.contains("href=\"/assets/app.css\""),
+            "missing /assets/app.css on {label}"
+        );
+        assert!(
+            !html.contains("href=\"/app.css\""),
+            "broken /app.css href on {label}"
+        );
+        assert!(
+            html.contains("href=\"/assets/theme/sharbh/dark/std.css\""),
+            "missing dark theme css on {label}"
+        );
+        assert!(
+            html.contains(
+                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            ),
+            "missing viewport meta on {label}"
+        );
+        assert!(
+            html.contains("class=\"site-header\""),
+            "missing site-header on {label}"
+        );
+        assert!(
+            html.contains("class=\"footer\""),
+            "missing footer on {label}"
+        );
+        assert!(!lower.contains("<script"), "unexpected <script> on {label}");
+        assert!(!lower.contains("style="), "unexpected style= on {label}");
+    }
+}
