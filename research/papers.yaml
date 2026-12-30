@@ -833,6 +833,31 @@
   relation: counterpoint
   sharbh_components: "srx-agent, srx-ui"
   summary: "This randomized controlled trial tests early-2025 AI coding tools with experienced open-source maintainers on mature repositories. Developers expected a speedup, but task completion took 19% longer."
+- id: 10.1145/3728963
+  canonical_id: doi:10.1145/3728963
+  channel: doi
+  title: Can LLMs Replace Human Evaluators? An Empirical Study of LLM-as-a-Judge in Software Engineering
+  authors:
+    - Ruiqi Wang
+    - Jiyu Guo
+    - Cuiyun Gao
+    - Guodong Fan
+    - Chun Yong Chong
+    - Xin Xia
+  published: 2025-06-22
+  venue: Proceedings of the ACM on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3728963
+  pdf_url: null
+  doi: 10.1145/3728963
+  domain: agents
+  subdomain: llm-judge-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-agent, srx-oracle"
+  summary: "This PACMSE 2025 study tests nine LLM-as-a-judge methods against human scores across code translation, generation, and summarization."
 - id: 2507.00014v1
   canonical_id: arxiv:2507.00014
   channel: arxiv
@@ -1864,6 +1889,28 @@
   relation: validate
   sharbh_components: srx-kernel
   summary: HASE matches concurrent inference tasks to heterogeneous GPU nodes through real-time hardware telemetry to cut co-location interference and total makespan.
+- id: 10.18653/2026.aacl-long.44
+  canonical_id: doi:10.18653/2026.aacl-long.44
+  channel: doi
+  title: "AgentArch: A Benchmark for Evaluating Agent Architectures in Enterprise Workflows"
+  authors:
+    - Tara Bogavelli
+    - Hari Subramani
+    - Roshnee Sharma
+  published: 2026-01-01
+  venue: "Proceedings of the 15th International Joint Conference on Natural Language Processing and the 5th Conference of the Asia-Pacific Chapter of the Association for Computational Linguistics (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.aacl-long.44
+  pdf_url: null
+  doi: 10.18653/2026.aacl-long.44
+  domain: orchestration
+  subdomain: workflow-architecture-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-flow, srx-kernel"
+  summary: "This IJCNLP-AACL 2026 benchmark evaluates 18 agent configurations across orchestration, tool style, memory, and reasoning tools."
 - id: 10.18653/2026.emnlp-demos.37
   canonical_id: doi:10.18653/2026.emnlp-demos.37
   channel: doi
@@ -3093,6 +3140,27 @@
   relation: validate
   sharbh_components: srx-sandbox
   summary: Dandelion splits pure compute functions from HTTP communication nodes in DAGs to launch OS-free isolated sandboxes in hundreds of microseconds.
+- id: 10.1145/3736169
+  canonical_id: doi:10.1145/3736169
+  channel: doi
+  title: Benchmarking WebAssembly for Embedded Systems
+  authors:
+    - Konrad Moron
+    - Stefan Wallentowitz
+  published: 2025-09-30
+  venue: ACM Transactions on Architecture and Code Optimization
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3736169
+  pdf_url: null
+  doi: 10.1145/3736169
+  domain: security
+  subdomain: wasm-embedded-benchmark-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-sandbox, srx-wasm"
+  summary: "This ACM TACO 2025 study measures WebAssembly CPU and memory overhead against native code, Lua, and MicroPython on microcontrollers."
 - id: 2509.24032v2
   canonical_id: arxiv:2509.24032
   channel: arxiv
@@ -4411,6 +4479,34 @@
   relation: counterpoint
   sharbh_components: srx-verify
   summary: This CAV 2025 paper uses differential analysis to isolate unstable quantifiers inside SMT-based program verifiers.
+- id: 10.52202/085713-3857
+  canonical_id: doi:10.52202/085713-3857
+  channel: doi
+  title: "CLEVER: A Curated Benchmark for Formally Verified Code Generation"
+  authors:
+    - Amitayush Thakur
+    - Jasper Lee
+    - George Tsoukalas
+    - Meghana Sistla
+    - Matthew Zhao
+    - Stefan Zetzsche
+    - Greg Durrett
+    - Yisong Yue
+    - Swarat Chaudhuri
+  published: 2025-01-01
+  venue: Advances in Neural Information Processing Systems 38
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.52202/085713-3857
+  pdf_url: null
+  doi: 10.52202/085713-3857
+  domain: verification
+  subdomain: lean-end-to-end-proof-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-verify, srx-oracle"
+  summary: "This NeurIPS 2025 benchmark curates 161 Lean specification, implementation, and proof tasks without test-case leaks."
 - id: 2303.05491v2
   canonical_id: arxiv:2303.05491
   channel: arxiv
@@ -5163,6 +5259,31 @@
   relation: baseline
   sharbh_components: "srx-index, srx-dream, adebench"
   summary: "CoIR evaluates code information retrieval across ten curated datasets, eight fine-grained tasks, fourteen languages, and more than two million documents."
+- id: 10.18653/v1/2025.findings-acl.989
+  canonical_id: doi:10.18653/v1/2025.findings-acl.989
+  channel: doi
+  title: "MemBench: Towards More Comprehensive Evaluation on the Memory of LLM-based Agents"
+  authors:
+    - Haoran Tan
+    - Zeyu Zhang
+    - Chen Ma
+    - Xu Chen
+    - Quanyu Dai
+    - Zhenhua Dong
+  published: 2025-01-01
+  venue: "Findings of the Association for Computational Linguistics: ACL 2025"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2025.findings-acl.989
+  pdf_url: null
+  doi: 10.18653/v1/2025.findings-acl.989
+  domain: memory
+  subdomain: memory-tier-benchmark-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-memory, srx-kernel"
+  summary: This Findings ACL 2025 benchmark tests factual and reflective agent memory across participation and observation scenarios.
 - id: 10.18653/v1/2025.findings-naacl.176
   canonical_id: doi:10.18653/v1/2025.findings-naacl.176
   channel: doi
@@ -5947,6 +6068,39 @@
   relation: threat
   sharbh_components: "srx-llm, srx-sandbox"
   summary: This work shows grammar-constrained decoding can jailbreak LLMs into producing syntactically valid malicious code.
+- id: 10.1145/3767295.3769315
+  canonical_id: doi:10.1145/3767295.3769315
+  channel: doi
+  title: "AdaServe: Accelerating Multi-SLO LLM Serving with SLO-Customized Speculative Decoding"
+  authors:
+    - Zikun Li
+    - Zhuofu Chen
+    - Remi Delacourt
+    - Gabriele Oliaro
+    - Zeyu Wang
+    - Qinghan Chen
+    - Shuhuai Lin
+    - April Yang
+    - Zhihao Zhang
+    - Zhuoming Chen
+    - Yi-Hsiang Lai
+    - Xinhao Cheng
+    - Xupeng Miao
+    - Zhihao Jia
+  published: 2026-04-27
+  venue: Proceedings of the 21st European Conference on Computer Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3767295.3769315
+  pdf_url: null
+  doi: 10.1145/3767295.3769315
+  domain: decoding
+  subdomain: multi-slo-speculative-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-llm, srx-agent"
+  summary: This EuroSys 2026 paper customizes speculative token trees per request latency target inside multi-SLO LLM serving.
 - id: 10.1145/3779212.3790246
   canonical_id: doi:10.1145/3779212.3790246
   channel: doi
@@ -6879,6 +7033,29 @@
   relation: adopt
   sharbh_components: "srx-collab, srx-store"
   summary: Defines five Lean 4 verified combinators for operation-based CRDTs that preserve convergence by construction when developers compose nested data types.
+- id: 10.1145/3839522
+  canonical_id: doi:10.1145/3839522
+  channel: doi
+  title: "PRDTs: Composable Design and Verification of Consensus Protocols using Replicated Data Types"
+  authors:
+    - Julian Haas
+    - Ragnar Mogk
+    - Annette Bieniusa
+    - Mira Mezini
+  published: 2026-10-01
+  venue: Proceedings of the ACM on Programming Languages
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3839522
+  pdf_url: null
+  doi: 10.1145/3839522
+  domain: crdt
+  subdomain: prdt-consensus-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-collab, srx-verify"
+  summary: This PACMPL 2026 paper models consensus protocols with composable replicated data types and proves safety automatically.
 - id: 2609.18886v2
   canonical_id: arxiv:2609.18886
   channel: arxiv
@@ -8239,6 +8416,30 @@
   relation: threat
   sharbh_components: srx-verify
   summary: SPCA exploits stream-parse discrepancies between HTTP/2 inspection firewalls and backend servers to smuggle uninspected payloads past defenses.
+- id: 10.1145/3793302.3793358
+  canonical_id: doi:10.1145/3793302.3793358
+  channel: doi
+  title: Does Programming Language Matter? An Empirical Study of Fuzzing Bug Detection
+  authors:
+    - Tatsuya Shirai
+    - Olivier Nourry
+    - Yutaro Kashiwa
+    - Kenji Fujiwara
+    - Hajimu Iida
+  published: 2026-04-13
+  venue: Proceedings of the 23rd International Conference on Mining Software Repositories
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3793302.3793358
+  pdf_url: null
+  doi: 10.1145/3793302.3793358
+  domain: fuzzing
+  subdomain: oss-fuzz-language-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-verify, srx-oracle"
+  summary: "This MSR 2026 study analyzes 61,444 OSS-Fuzz bugs and 999,248 builds across 559 projects in six languages including Rust."
 - id: 10.1145/3732936
   canonical_id: doi:10.1145/3732936
   channel: doi
@@ -9091,6 +9292,28 @@
   relation: counterpoint
   sharbh_components: "srx-edit, srx-verify"
   summary: This MSR 2026 Distinguished Paper uses difference-in-differences and panel GMM estimation to measure project-level Cursor AI adoption outcomes.
+- id: 10.1145/3786583.3786870
+  canonical_id: doi:10.1145/3786583.3786870
+  channel: doi
+  title: Developers’ Experience with Generative AI - First Insights from an Empirical Mixed-Methods Field Study
+  authors:
+    - Charlotte Brandebusemeyer
+    - Tobias Schimmer
+    - Bert Arnrich
+  published: 2026-04-12
+  venue: "Proceedings of the IEEE/ACM 48th International Conference on Software Engineering: Software Engineering in Practice"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3786583.3786870
+  pdf_url: null
+  doi: 10.1145/3786583.3786870
+  domain: editor
+  subdomain: ide-cognitive-load-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-editor, srx-ui"
+  summary: "This ICSE-SEIP 2026 field study tracks developer efficiency, accuracy, and cognitive load across inline suggestions and chat modes."
 - id: 2601.20223v1
   canonical_id: arxiv:2601.20223
   channel: arxiv
@@ -10337,6 +10560,43 @@
   relation: threat
   sharbh_components: "srx-pty, srx-sandbox"
   summary: "This EMNLP 2026 Findings paper introduces AdvCLI, a multi-host MITRE ATT&CK benchmark with 140 tasks and deterministic OS-state verifiers for CLI agents."
+- id: 10.18653/v1/2026.findings-acl.1497
+  canonical_id: doi:10.18653/v1/2026.findings-acl.1497
+  channel: doi
+  title: "LongCLI-Bench: A Preliminary Benchmark and Study for Long-horizon Agentic Programming in Command-Line Interfaces"
+  authors:
+    - Yukang Feng
+    - Jianwen Sun
+    - Zelai Yang
+    - Jiaxin Ai
+    - Chuanhao Li
+    - Zizhen Li
+    - Fanrui Zhang
+    - Kang He
+    - Rui Ma
+    - Jifan Lin
+    - Jie Sun
+    - Yang Xiao
+    - Sizhuo Zhou
+    - Wenxiao Wu
+    - Yiming Liu
+    - Pengfei Liu
+    - Shenglin Zhang
+    - Kaipeng Zhang
+  published: 2026-01-01
+  venue: "Findings of the Association for Computational Linguistics: ACL 2026"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2026.findings-acl.1497
+  pdf_url: null
+  doi: 10.18653/v1/2026.findings-acl.1497
+  domain: terminal
+  subdomain: long-horizon-cli-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-pty, srx-agent"
+  summary: "This Findings ACL 2026 benchmark evaluates 20 long-horizon CLI coding tasks with dual fail-to-pass, pass-to-pass, and step-level checks."
 - id: 10.52202/087202-0599
   canonical_id: doi:10.52202/087202-0599
   channel: doi
@@ -11177,6 +11437,33 @@
   relation: counterpoint
   sharbh_components: "srx-proto, srx-relay"
   summary: This PACMNET 2026 paper addresses encrypted transport loss recovery on lossy links with Rateless IBLT reconciliation and receiver-aware SACK delays.
+- id: 10.1145/3805646
+  canonical_id: doi:10.1145/3805646
+  channel: doi
+  title: "PEMI: Transparent Performance Enhancements for QUIC"
+  authors:
+    - Jie Zhang
+    - Lei Zhang
+    - Ziyi Wang
+    - Chenxiang Sun
+    - Yuming Hu
+    - Xiaohui Xie
+    - Zeqi Lai
+    - Yong Cui
+  published: 2026-05-29
+  venue: Proceedings of the ACM on Measurement and Analysis of Computing Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3805646
+  pdf_url: null
+  doi: 10.1145/3805646
+  domain: transport
+  subdomain: quic-proxy-jitter-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: "srx-relay, srx-proto"
+  summary: "This POMACS 2026 study evaluates PEMI, a transparent QUIC middlebox that estimates RTT and loss without plaintext ACK headers."
 - id: 10.1145/3786293
   canonical_id: doi:10.1145/3786293
   channel: doi
@@ -11880,6 +12167,28 @@
   relation: baseline
   sharbh_components: srx-voice
   summary: Next-Turn trains stream endpoint detectors to predict time-to-next-speech-onset directly from raw audio timestamps without manual labels.
+- id: 10.21437/interspeech.2026-1273
+  canonical_id: doi:10.21437/interspeech.2026-1273
+  channel: doi
+  title: "CodecMOS-Accent: A MOS Benchmark of Resynthesized and TTS Speech from Neural Codecs Across English Accents"
+  authors:
+    - Wen-Chin Huang
+    - Nicholas Sanders
+    - Erica Cooper
+  published: 2026-09-27
+  venue: Interspeech 2026
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.21437/interspeech.2026-1273
+  pdf_url: null
+  doi: 10.21437/interspeech.2026-1273
+  domain: voice
+  subdomain: codec-accent-mos-validation
+  trust_tier: T1
+  grade_confidence: high
+  relation: validate
+  sharbh_components: srx-voice
+  summary: "This Interspeech 2026 benchmark collects 19,600 human ratings across 24 neural codec and TTS systems over 10 English accents."
 - id: 10.21437/interspeech.2026-2009
   canonical_id: doi:10.21437/interspeech.2026-2009
   channel: doi

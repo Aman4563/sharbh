@@ -1283,3 +1283,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`10.18653/2026.findings-emnlp.411`](https://doi.org/10.18653/2026.findings-emnlp.411) | `counterpoint` | [memory](../research/memory.md) | RAG still hallucinates when attention escapes retrieved facts; trim distractor tokens in `srx-index`. |
 | [`10.52202/085713-3553`](https://doi.org/10.52202/085713-3553) | `adopt` | [agents](../research/agents.md) | Agent distillation lets 0.5B–3B models match 1.5B–7B CoT baselines; adopt tool-grounded traces in `srx-agent`. |
 | [`10.1145/3832146`](https://doi.org/10.1145/3832146) | `adopt` | [decoding](../research/decoding.md) | LAVE lookahead checks block grammar dead ends in diffusion LLMs; check prefix validity in `srx-llm`. |
+| [`10.1145/3728963`](https://doi.org/10.1145/3728963) | `validate` | [agents](../research/agents.md) | Output-based LLM judges correlate 81.32 with human translation scores; pair rubrics with tests in `srx-agent`. |
+| [`10.1145/3767295.3769315`](https://doi.org/10.1145/3767295.3769315) | `validate` | [decoding](../research/decoding.md) | AdaServe cuts SLO violations up to 4.3x (1.9x goodput); test latency tiers in `srx-llm`. |
