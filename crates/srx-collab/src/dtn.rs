@@ -2234,8 +2234,10 @@ impl ProximityDtnSpool {
             tombstone_keys: self.tombstone_keys.iter().map(|(k, v)| (*k, *v)).collect(),
             tombstone_order: self.tombstone_order.iter().copied().collect(),
         };
-        let encoded = postcard::to_allocvec(&snapshot)
-            .map_err(|e| CollabError::Transport(format!("encode DTN spool: {e}")))?;
+        let encoded = Zeroizing::new(
+            postcard::to_allocvec(&snapshot)
+                .map_err(|e| CollabError::Transport(format!("encode DTN spool: {e}")))?,
+        );
         if encoded.len() > PROXIMITY_SPOOL_MAX_DISK_BYTES {
             return Err(CollabError::Transport(format!(
                 "encoded DTN spool {} bytes exceeds {PROXIMITY_SPOOL_MAX_DISK_BYTES}",
@@ -2264,7 +2266,9 @@ impl ProximityDtnSpool {
         let mut file = opts
             .open(&tmp_path)
             .map_err(|e| CollabError::Transport(format!("create temp DTN spool: {e}")))?;
-        let write_res = file.write_all(&encoded).and_then(|()| file.sync_all());
+        let write_res = file
+            .write_all(encoded.as_slice())
+            .and_then(|()| file.sync_all());
         drop(file);
         if let Err(e) = write_res {
             let _ = std::fs::remove_file(&tmp_path);
@@ -2304,14 +2308,7 @@ impl ProximityDtnSpool {
                 "DTN spool load now_ns must be positive".to_owned(),
             ));
         }
-        if dir
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-        {
-            return Err(CollabError::Transport(
-                "DTN spool directory must not contain '..' traversal".to_owned(),
-            ));
-        }
+        validate_spool_dir_path(dir)?;
         match std::fs::symlink_metadata(dir) {
             Ok(meta) => {
                 if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
@@ -2447,22 +2444,39 @@ impl ProximityDtnSpool {
                     "DTN spool contains zero tombstone bundle_id".to_owned(),
                 ));
             }
-            if spool.tombstoned_ids.insert(id) {
-                spool.tombstone_order.push_back(id);
+            if !spool.tombstoned_ids.insert(id) {
+                return Err(CollabError::Transport(
+                    "DTN spool contains duplicate tombstone bundle_id".to_owned(),
+                ));
             }
+            spool.tombstone_order.push_back(id);
         }
+        let mut seen_tombstone_key_ids = BTreeSet::new();
         for (bundle_id, vk) in snapshot.tombstone_keys {
             if bundle_id == [0u8; 32] || !is_valid_ed25519_vk(&vk) {
                 return Err(CollabError::Transport(
                     "DTN spool contains invalid tombstone verifying key".to_owned(),
                 ));
             }
+            if !seen_tombstone_key_ids.insert(bundle_id) {
+                return Err(CollabError::Transport(
+                    "DTN spool contains duplicate tombstone verifying key".to_owned(),
+                ));
+            }
             spool.register_tombstone_key(bundle_id, vk);
         }
-        if snapshot.seen_order.contains(&[0u8; 32]) {
-            return Err(CollabError::Transport(
-                "DTN spool contains zero seen bundle_id".to_owned(),
-            ));
+        let mut seen_order_ids = BTreeSet::new();
+        for id in &snapshot.seen_order {
+            if *id == [0u8; 32] {
+                return Err(CollabError::Transport(
+                    "DTN spool contains zero seen bundle_id".to_owned(),
+                ));
+            }
+            if !seen_order_ids.insert(*id) {
+                return Err(CollabError::Transport(
+                    "DTN spool contains duplicate seen bundle_id".to_owned(),
+                ));
+            }
         }
 
         let mut seen_entry_ids = BTreeSet::new();
@@ -2546,7 +2560,28 @@ struct PersistedDtnSpool {
     tombstone_order: Vec<[u8; 32]>,
 }
 
-fn ensure_private_spool_dir(dir: &std::path::Path) -> Result<(), CollabError> {
+const MAX_DTN_SPOOL_DIR_BYTES: usize = 4096;
+
+fn validate_spool_dir_path(dir: &std::path::Path) -> Result<(), CollabError> {
+    if dir.as_os_str().is_empty() {
+        return Err(CollabError::Transport(
+            "DTN spool directory path must not be empty".to_owned(),
+        ));
+    }
+    if dir.as_os_str().len() > MAX_DTN_SPOOL_DIR_BYTES {
+        return Err(CollabError::Transport(
+            "DTN spool directory path exceeds maximum length".to_owned(),
+        ));
+    }
+    if dir
+        .to_string_lossy()
+        .chars()
+        .any(srx_proto::is_invisible_or_control)
+    {
+        return Err(CollabError::Transport(
+            "DTN spool directory path contains control or invisible characters".to_owned(),
+        ));
+    }
     if dir
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -2555,6 +2590,11 @@ fn ensure_private_spool_dir(dir: &std::path::Path) -> Result<(), CollabError> {
             "DTN spool directory must not contain '..' traversal".to_owned(),
         ));
     }
+    Ok(())
+}
+
+fn ensure_private_spool_dir(dir: &std::path::Path) -> Result<(), CollabError> {
+    validate_spool_dir_path(dir)?;
     match std::fs::symlink_metadata(dir) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
@@ -3939,6 +3979,75 @@ mod tests {
             1_000,
         )?);
         drop(spool);
+        Ok(())
+    }
+
+    #[test]
+    fn dtn_spool_rejects_unsafe_dir_paths_and_duplicate_persisted_ids() -> Result<(), CollabError> {
+        let spool = ProximityDtnSpool::new();
+        let oversize = std::path::PathBuf::from("a".repeat(MAX_DTN_SPOOL_DIR_BYTES + 1));
+        for bad_dir in [
+            std::path::PathBuf::from(""),
+            oversize,
+            std::path::PathBuf::from("spool\u{202E}dir"),
+            std::path::PathBuf::from("spool\x1bdir"),
+            std::path::PathBuf::from("../escape"),
+        ] {
+            assert!(
+                spool.save_to_dir(&bad_dir).is_err(),
+                "save_to_dir should reject {bad_dir:?}"
+            );
+            assert!(
+                ProximityDtnSpool::load_from_dir(&bad_dir, 1_000).is_err(),
+                "load_from_dir should reject {bad_dir:?}"
+            );
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "srx-dtn-wave48-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| CollabError::Transport(format!("create temp dir: {e}")))?;
+
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let vk_bytes = sk.verifying_key().to_bytes();
+        let id = [0x11u8; 32];
+        let cases = [
+            PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: Vec::new(),
+                seen_order: Vec::new(),
+                tombstone_keys: Vec::new(),
+                tombstone_order: vec![id, id],
+            },
+            PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: Vec::new(),
+                seen_order: Vec::new(),
+                tombstone_keys: vec![(id, vk_bytes), (id, vk_bytes)],
+                tombstone_order: Vec::new(),
+            },
+            PersistedDtnSpool {
+                version: PROXIMITY_SPOOL_FORMAT_VERSION,
+                entries: Vec::new(),
+                seen_order: vec![id, id],
+                tombstone_keys: Vec::new(),
+                tombstone_order: Vec::new(),
+            },
+        ];
+        for bad in cases {
+            let encoded = postcard::to_stdvec(&bad)
+                .map_err(|e| CollabError::Transport(format!("encode persisted spool: {e}")))?;
+            std::fs::write(dir.join(PROXIMITY_SPOOL_FILE_NAME), encoded)
+                .map_err(|e| CollabError::Transport(format!("write spool file: {e}")))?;
+            assert!(ProximityDtnSpool::load_from_dir(&dir, 1_000).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }
