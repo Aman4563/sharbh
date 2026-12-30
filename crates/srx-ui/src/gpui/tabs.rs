@@ -656,7 +656,7 @@ pub fn render_integrated_top_bar(
         .child(drawer_toggles)
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "gpui-headless")))]
 pub(crate) fn default_user_surface_config_path() -> Option<std::path::PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
         && !xdg.is_empty()

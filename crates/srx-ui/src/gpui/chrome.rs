@@ -1532,6 +1532,7 @@ pub fn render_canvas_drag_strip(
 
     div()
         .id("canvas-drag-strip")
+        .debug_selector(|| "canvas-drag-strip".to_owned())
         .w_full()
         .h(px(28.0))
         .pl(px(left_pad))

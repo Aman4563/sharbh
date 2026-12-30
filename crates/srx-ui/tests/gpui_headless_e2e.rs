@@ -63,6 +63,7 @@ fn open_test_view(
         let handle = cx.focus_handle();
         let mut view =
             SharbhDesktopView::with_workspace(None, workspace, false, ThemeId::SharbhDark, false);
+        let _ = view.set_chrome_posture(srx_kit::ChromePosture::Pinned);
         view.set_focus_handle(handle.clone());
         window.focus(&handle, cx);
         view
@@ -1251,6 +1252,7 @@ fn wave4_rail_sessions_frame0_lru_switch_pin_and_pair_headless_e2e() {
             ThemeId::SharbhDark,
             false,
         );
+        let _ = v.set_chrome_posture(srx_kit::ChromePosture::Pinned);
         v.set_focus_handle(handle.clone());
         window.focus(&handle, cx);
         v
@@ -7090,4 +7092,60 @@ fn wave24_session_bar_inline_move_composer_and_kiosk_headless_e2e() {
         assert!(v.oc_open_move_composer().is_err());
         assert!(!v.oc_submit_session_move());
     });
+}
+
+#[test]
+fn pure_canvas_default_hides_chrome_and_peeks_status_bar() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut view =
+            SharbhDesktopView::with_workspace(None, None, false, ThemeId::SharbhDark, false);
+        view.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        view
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.workbench_surface_cfg.chrome_posture,
+            srx_kit::ChromePosture::Canvas
+        );
+    });
+    assert!(vcx.debug_bounds("canvas-drag-strip").is_some());
+    assert!(vcx.debug_bounds("status-bar").is_none());
+    assert!(vcx.debug_bounds("titlebar").is_none());
+
+    let center_before = must_some(vcx.debug_bounds("center-stage"), "center-stage before peek");
+    view.update(vcx, |v, cx| {
+        v.toggle_status_bar_peek();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("status-bar").is_some());
+    let center_after = must_some(vcx.debug_bounds("center-stage"), "center-stage after peek");
+    assert_eq!(center_before.origin.x, center_after.origin.x);
+    assert_eq!(center_before.origin.y, center_after.origin.y);
+    assert_eq!(center_before.size.width, center_after.size.width);
+    assert_eq!(center_before.size.height, center_after.size.height);
+
+    view.update(vcx, |v, cx| {
+        let _ = v.set_chrome_posture(srx_kit::ChromePosture::Pinned);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("status-bar").is_some());
+
+    view.update(vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("titlebar").is_some());
 }

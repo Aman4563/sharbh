@@ -85,6 +85,9 @@ fn open_view(
         let handle = cx.focus_handle();
         let mut view =
             SharbhDesktopView::with_workspace(None, None, kiosk_tv, ThemeId::SharbhDark, false);
+        if !kiosk_tv {
+            let _ = view.set_chrome_posture(srx_kit::ChromePosture::Pinned);
+        }
         view.set_focus_handle(handle.clone());
         window.focus(&handle, cx);
         view

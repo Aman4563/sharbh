@@ -545,7 +545,7 @@ impl SharbhDesktopView {
 
         let daemon_wakeup = std::sync::Arc::new(WakeupFlag::default());
         let bg_ipc = BgIpcDispatcher::new(std::sync::Arc::clone(&daemon_wakeup));
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "gpui-headless")))]
         let (user_surface_config_path, workbench_surface_cfg) = {
             let path = crate::gpui::tabs::default_user_surface_config_path();
             let cfg = path
@@ -554,7 +554,7 @@ impl SharbhDesktopView {
                 .unwrap_or_default();
             (path, cfg)
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "gpui-headless"))]
         let (user_surface_config_path, workbench_surface_cfg) =
             (None, crate::state::UserSurfaceConfig::default());
         let mut minimal_shell = srx_kit::MinimalShellState::new();
