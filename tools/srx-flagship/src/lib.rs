@@ -1472,4 +1472,35 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===30"));
     }
+
+    #[test]
+    fn cyber_slice_initializes_carves_mutates_and_renders() {
+        use crate::core::protocol::{GAME_ID_SLICE, IN_BOARD, IN_JUMP};
+        use crate::core::slice::SliceGame;
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_SLICE, 20_815, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("slice init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = SliceGame::new(SharbhWorld, 20_815, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_JUMP | IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.claimed_pct() > 0);
+        assert!(g.sparx_count() >= 1);
+        assert!(g.is_drawing());
+        assert!(g.mutator_active());
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===31"));
+    }
 }

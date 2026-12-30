@@ -4,8 +4,8 @@ use crate::core::sim::{
     BlitzMutator, BomberMutator, BowlMutator, BreakerMutator, ClimbMutator, CrossMutator,
     CycleMutator, DefendMutator, DigMutator, DriftMutator, GolfMutator, HockeyMutator, HopMutator,
     InvadeMutator, JoustMutator, LanderMutator, Match3Mutator, MazeMutator, MeteorMutator,
-    MissileMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator, StackMutator,
-    StarMutator, TankMutator, TowerMutator, ViperMutator, VortexMutator, WorldPack,
+    MissileMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator, SliceMutator,
+    StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator, VortexMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -133,6 +133,10 @@ impl WorldPack for SharbhWorld {
         "CYBER BLITZ"
     }
 
+    fn slice_title(self) -> &'static str {
+        "CYBER SLICE"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -251,6 +255,10 @@ impl WorldPack for SharbhWorld {
 
     fn blitz_mutator(self) -> BlitzMutator {
         BlitzMutator::CedarNova
+    }
+
+    fn slice_mutator(self) -> SliceMutator {
+        SliceMutator::CedarFreeze
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -442,6 +450,10 @@ impl WorldPack for SharbhWorld {
 
     fn blitz_caption_start(self) -> &'static str {
         "WASD/Arrows move and aim, Space/click fires plasma, B triggers Cedar Nova."
+    }
+
+    fn slice_caption_start(self) -> &'static str {
+        "WASD/Arrows carve territory, Space toggles 2x slow-draw, B triggers Cedar Freeze."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

@@ -60,3 +60,5 @@ kata: 29-girder-slope-height|developer|beginner|rustc_test|main.rs|computes_gird
 hint: 29-girder-slope-height|Validate half_span_mm and slope_dir, clamp x_mm with clamp(-half_span_mm, half_span_mm), and use i32::try_from.
 kata: 30-arena-rescue-chain|developer|beginner|rustc_test|main.rs|scores_arena_rescue_chain_with_cap|Score Arena Rescue Chain|Return 0, 500, 1000, 1500, or 2000 for ally rescue count 0, 1, 2, 3, or 4+.
 hint: 30-arena-rescue-chain|Match rescued_count on 0, 1, 2, 3, and _ => 2_000.
+kata: 31-claim-coverage-pct|developer|beginner|rustc_test|main.rs|computes_claimed_coverage_percent|Compute Claimed Coverage Percentage|Return None if total == 0, else floor((min(claimed, total) * 100) / total) using u64.
+hint: 31-claim-coverage-pct|Guard total == 0, clamp claimed with claimed.min(total), and multiply by 100 in u64.
