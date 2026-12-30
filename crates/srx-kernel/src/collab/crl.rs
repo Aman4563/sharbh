@@ -59,9 +59,40 @@ pub struct PluginCrlGossipEnvelope {
     pub sshsig_armor: String,
 }
 
+fn is_windows_reserved_stem(raw: &str) -> bool {
+    let stem = raw.split('.').next().unwrap_or(raw);
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 fn validate_tap_id(tap_id: &str) -> Result<(), CollabError> {
     if tap_id.is_empty()
         || tap_id.len() > 64
+        || !(tap_id.as_bytes()[0].is_ascii_lowercase() || tap_id.as_bytes()[0].is_ascii_digit())
+        || is_windows_reserved_stem(tap_id)
         || !tap_id
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
@@ -241,12 +272,17 @@ impl PluginCrlGossipCache {
             });
         };
         verify_plugin_crl_gossip(&env, trusted_pubkey, now_ns)?;
-        if let Some(existing) = self.envelopes.get(&env.tap_id)
-            && env.epoch <= existing.epoch
-        {
-            return Err(CollabError::Transport(
-                "crl epoch rollback rejected".to_owned(),
-            ));
+        if let Some(existing) = self.envelopes.get(&env.tap_id) {
+            if env.epoch <= existing.epoch {
+                return Err(CollabError::Transport(
+                    "crl epoch rollback rejected".to_owned(),
+                ));
+            }
+            if env.issued_ns < existing.issued_ns {
+                return Err(CollabError::Transport(
+                    "crl issued_ns rollback rejected".to_owned(),
+                ));
+            }
         }
         self.envelopes.insert(env.tap_id.clone(), env);
         Ok(true)
@@ -266,7 +302,7 @@ impl PluginCrlGossipCache {
         now_ns: i64,
     ) -> bool {
         if now_ns <= 0 {
-            return false;
+            return !self.envelopes.is_empty();
         }
         for env in self.envelopes.values() {
             if now_ns > env.expires_ns
@@ -502,6 +538,53 @@ mod tests {
             sshsig_armor: String::new(),
         };
         assert!(sign_plugin_crl_gossip(&mut ws, &key).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_leading_dash_reserved_tap_ids_issued_rollback_and_nonpositive_clock()
+    -> Result<(), CollabError> {
+        let key = test_key(11);
+        let pubkey = key.verifying_key().to_bytes();
+        let mut cache = PluginCrlGossipCache::new();
+        for bad_tap in ["-hub", "_hub", "con", "nul", "com1", "lpt9"] {
+            assert!(
+                cache.register_trusted_tap(bad_tap, pubkey).is_err(),
+                "expected tap_id rejection for {bad_tap:?}"
+            );
+        }
+
+        // Empty cache returns false on non-positive clock.
+        assert!(!cache.is_revoked("acme/any", None, None, 0));
+        assert!(!cache.is_revoked("acme/any", None, None, -5));
+
+        cache.register_trusted_tap("hub", pubkey)?;
+        let e1 = signed_env(
+            1,
+            BASE_NOW_NS + 100,
+            BASE_NOW_NS + ONE_HOUR_NS,
+            vec!["acme/bad"],
+            vec![],
+            vec![],
+            &key,
+        )?;
+        assert!(cache.ingest(e1, BASE_NOW_NS + 200)?);
+
+        // Higher epoch with rolled-back issued_ns must fail closed.
+        let bad_issued = signed_env(
+            2,
+            BASE_NOW_NS + 99,
+            BASE_NOW_NS + ONE_HOUR_NS,
+            vec![],
+            vec![],
+            vec![],
+            &key,
+        )?;
+        assert!(cache.ingest(bad_issued, BASE_NOW_NS + 200).is_err());
+
+        // Populated cache fails closed on non-positive clock.
+        assert!(cache.is_revoked("acme/any", None, None, 0));
+        assert!(cache.is_revoked("acme/any", None, None, -1));
         Ok(())
     }
 }
