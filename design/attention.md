@@ -1,209 +1,232 @@
-# Sharbh Lexicographic HAVO, Checker Lifecycle, and Safe Speculation (`RFC-H1`)
+# Sharbh Lexicographic HAVO, Checker Lifecycle, and Future-Cost Badges (`RFC-H1`)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
 * **Status:** Draft
-* **Date:** `2026-12-29`
+* **Date:** `2026-12-30`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Design Index](./README.md) | [Sharbh Concept](./sharbh.md) | [Convergence](./convergence.md) | [Frontier Architecture](./frontier.md) | [Reality-to-Proof ADE](./reality.md) | [Review Units](./review.md) | [Five-Layer Architecture](./rings.md) | [Core Principles](../principles/README.md) | [ADR-0007](../adr/0007-sandbox.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0028](../adr/0028-testing.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0038](../adr/0038-frontier.md) | [ADR-0040](../adr/0040-convergence.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [Design Index](./README.md) | [Sharbh Concept](./sharbh.md) | [Convergence](./convergence.md) | [Frontier Architecture](./frontier.md) | [Reality-to-Proof ADE](./reality.md) | [Review Units](./review.md) | [Five-Layer Architecture](./rings.md) | [Core Principles](../principles/README.md) | [Feature Wishlist](../features/wishlist.md) | [ADR-0007](../adr/0007-sandbox.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0028](../adr/0028-testing.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0038](../adr/0038-frontier.md) | [ADR-0040](../adr/0040-convergence.md) | [Workspace Rules](../AGENTS.md)
 
---------------------------------------------------------------------------------
+---
 
 ## Overview
 
-This document defines **`RFC-H1`**, the first net-new Track A `v0.2.0` RFC under the **Sharbh Vyuha** multi-horizon umbrella. Implementation of `RFC-H1` starts only after `H0` completes: finishing `RFC-A` (`design/review.md`) proof wiring and `Lane::Control`/`Lane::Serial` routing, unifying `replay.rs` and `replay_tape.rs`, wiring `MandrhRpcSandbox` for accurate `probe_capabilities()`, publishing signed `CUJ 1` `ADEMark` and `cagebench` Track B receipts, and promoting `ADR-0038` to `Accepted`.
+This document defines **`RFC-H1`**, the first Track A `v0.2.0` RFC. Implementation starts after the three open `H0` prerequisites close.
 
-`RFC-H1` groups six cohesive Track A capabilities that reduce active human review effort without relaxing security, hardware limits, or deterministic verification:
+`RFC-H1` delivers three cohesive Track A pillars that reduce active human review effort without weaker security, hardware limits, or checks:
 
-1. **Lexicographic `HAVO` fact spine, reversibility-first prompting, and deterministic taste priors:** Record raw active attention counters, apply easily reversible defaults silently with visible provenance, and reserve upfront prompts for high-uncertainty, hard-to-reverse decisions plus mandatory `P-03` approvals.
-2. **Checker lifecycle telemetry and quarantine-first pruning:** Separate Scratch Exploration from Verified Delivery, keep `Lane 0` (`< 200 ms`) pure-Rust AST checks only, run `srx_eval_v1` linear-memory MVP `.wasm` checkers in `Lane 1`, auto-quarantine noisy checkers with append-only tombstones, and require a human `ApprovalReceipt` to retire an active checker.
-3. **Empirical future-cost badges:** Emit unweighted physical signals (`SCIP` fan-out delta, `ADEMark` RSS and binary deltas, and `30`-day churn and revert counts) into `RFC-A`'s `EvidenceRef` seam for `Review Bundle` triage.
-4. **Self-hosting `N-1` signed bootstrap verifier guard (`Checkpoint 0C` and later):** Prevent dirty worktrees from self-certifying edits to kernel, policy, or verifier crates by running an immutable human-signed `N-1` verifier binary outside the worktree.
-5. **Opt-in AC-only `Speculative Drafts`:** Run idle, airgapped pre-builds for `OperatorSigned` `plan/` items inside lazy `srx-dream`, isolated completely from `shadow_outbox`, battery power, and `git status`.
-6. **Contention-gated symbol-level leases:** Reuse `ADR-0040` `Tier 0/1/2` conflict checks first and enable `srxd`-brokered `symbol_edit_leases` only for `GraphCompleteness == Exact` leaf modules under measured contention.
+1. **Lexicographic `HAVO` (Human Attention per Verified Outcome), reversibility-first prompt gate, and deterministic taste priors:** Record active attention metrics, apply reversible defaults with provenance, and ask upfront only for hard-to-reverse decisions and mandatory `P-03` approvals.
+2. **Checker lifecycle metrics and quarantine-first rules:** Separate Scratch Exploration from Verified Delivery. Keep `Lane 0` (`< 200 ms`) pure-Rust AST checks only. Run `srx_eval_v1` linear-memory MVP `.wasm` checkers in `Lane 1`. Quarantine noisy checkers with `srx-audit.db` tombstones. Require a human `ApprovalReceipt` to retire an active checker.
+3. **Unweighted future-cost badges:** Emit unweighted runtime and repository metrics (`SCIP` fan-out, `ADEMark` idle RSS delta, and `30`-day churn and revert counts) into `RFC-A` `EvidenceRef` blobs for `Review Bundle` triage.
 
-All workspace invariants stay intact:
+**Scope boundaries:** `RFC-H1` targets `KERNEL_V19_DDL`, strictly after `RFC-B` (`KERNEL_V17_DDL`) and `RFC-C1` (`KERNEL_V18_DDL`) in [reality.md](./reality.md). Three earlier ideas stay outside `RFC-H1`. First, `N-1` self-host bootstrap verification moves to a standalone `Checkpoint 0C` security RFC/ADR. Second, `Speculative Drafts` (`speculative_prebuilds`, `SpeculatePlanItem`) defer to `RFC-H1B` after `srx-dream` becomes a supervised worker daemon. Third, `symbol_edit_leases` and the `llm_prefix_pins` additions are removed (only `Tier 0/1` contention counters remain).
 
-* Principles `P-01` through `P-15` remain unchanged.
+**Strategic framework scope:** Repo-wide SWOT, STRIDE, TCO, JTBD, FMEA, and GTM analyses live in [sharbh.md](./sharbh.md) and [reality.md](./reality.md). `RFC-H1` specifies only delta architecture, contracts, risks, and implementation steps.
+
+### Key Terms and Acronyms
+
+| Term | Definition |
+| :--- | :--- |
+| `HAVO` | Human Attention per Verified Outcome. Lexicographic metric placing safety floors above active review time and cost. |
+| `TrustRank` | Five-level origin trust score (`0..=4`) defined in [principles/README.md](../principles/README.md). Ranks `0` and `1` cannot mutate `taste_priors`. |
+| `Checkpoint 0C` | Self-hosting security gate where Sharbh changes touch protected Track A crates and require external verification. |
+| `ADEMark` | Deterministic benchmark harness in `crates/srx-verify/src/bench.rs` measuring startup, idle RSS, and task metrics. |
+| `cagebench` | Track B sandbox confinement suite proving isolation probes and canary-leak bounds. |
+| `SCIP` | Source Code Intelligence Protocol index inside `crates/srx-index/src/scip.rs` providing symbol references and completeness status. |
+| `DSSE` | Dead Simple Signing Envelope verified by `ed25519_dalek` in `crates/srx-verify/src/dsse.rs`. |
+| `CAS` | Content-addressed blob store keyed by `BLAKE3` digest and pinned via `cas_pins`. |
+
+All workspace invariants remain intact:
+
+* Principles `P-01` through `P-15` in [principles/README.md](../principles/README.md) remain unchanged.
 * Track A stays at `44` pure-Rust crates (`L0` to `L4`, zero upward Cargo edges).
 * `srxd` (`L0`) stays under `50 MiB` idle RSS and under `150 ms` cold start on `16 GiB` laptops.
-* `srx-audit.db` stays frozen at `user_version = 1` with `< 4 KiB` RFC 8785 `ext_jcs` pointers to `BLAKE3` CAS blobs.
-* Additive kernel storage targets `KERNEL_V17_DDL` (on top of live `v16` with `85` `STRICT` tables), with zero primary `u64` `CapFlags` bits consumed (UTF-8 tokens in `EXT_TAG_CAP_EXT_V2 = 0x0009` only).
-* Default user surfaces expose the six plain-English primitives (`Restore Point`, `Task`, `Session`, `Permission Scope`, `Proof Receipt`, `Review Bundle`), distinguish `Deterministic Check` from `Probabilistic Heuristic`, and ship `srx --safe-mode`.
+* `srx-audit.db` stays frozen at `user_version = 1` with `64 KiB` DB cap on `audit_events.ext_jcs` (`< 4 KiB` `RFC-H1` convention) and `4 KiB` hard cap on `verify_receipts.ext_jcs`.
+* `RFC-H1` adds four `STRICT` tables in `KERNEL_V19_DDL` (`havo_attention_rollups`, `taste_priors`, `assumption_approvals`, `checker_library_stats`) and uses zero primary `u64` `CapFlags` bits.
+* Default user surfaces keep the six plain-English primitives (`Restore Point`, `Task`, `Session`, `Permission Scope`, `Proof Receipt`, `Review Bundle`), separate `Deterministic Check` from `Probabilistic Heuristic`, and ship `srx --safe-mode`.
 
 ## The Problem
 
-Four developer and operational gaps prevent Sharbh from cutting review load safely as task parallelism increases:
+Three operational gaps prevent Sharbh from safe review-load reduction as parallel tasks grow:
 
-1. **Unmeasured active human attention and inverted interruptions:**
-   Existing `compute_receipts.human_wait_ms` records calendar idle delay while waiting for a human (including overnight pauses), not active review effort. Meanwhile, prompting upfront on easily reversible choices wastes human attention. Optimizing a single scalar attention number creates pressure to rubber-stamp assumptions (`P-03`) and weaken checks (`P-04`).
+1. **Unmeasured active review effort and inverted prompts:**
+   Current `compute_receipts.human_wait_ms` records calendar wait time (which covers overnight pauses), not active review duration. Upfront prompts on reversible choices waste attention. One scalar attention number invites unsafe approval habits (`P-03`) and weaker checks (`P-04`).
 
-2. **Unpruned checker libraries and binary exploration friction:**
-   Without per-checker run, catch, false-positive, and latency records, growing libraries either slow down edit loops or get silently silenced. Requiring strict checkers before scratch prototyping slows exploration, whereas skipping them on bugfixes or protected roots leaks regressions. Auto-deleting noisy checkers allows faulty runs to induce flakes and evict real checks.
+2. **Unmeasured checker health and binary exploration friction:**
+   Without per-checker run, catch, false-positive, and flake counts, large checker suites slow edit loops or turn noisy. Strict Checkers-First rules before scratch prototypes slow exploration, while skipped checks on protected paths leak defects. Silent auto-deletion lets faulty runs evict real checks.
 
-3. **Missing maintenance visibility and recursive self-hosting hazard:**
-   During `Review Bundle` triage, humans see pass/fail status and diff size but lack unweighted indicators of future maintenance load (fan-out blast radius, RSS or binary growth, and recent churn). When Sharbh builds itself (`Checkpoint 0C` and later), a faulty or reward-hacking edit inside a dirty worktree can weaken the very verifier checking that edit.
-
-4. **Unsafe speculation and merge contention friction:**
-   Idle pre-builds risk draining laptop batteries, exceeding `16 GiB` RAM limits, corrupting `shadow_outbox`'s non-reversible outbound call trap, or executing untrusted `plan/` files without user invocation. On parallel branches, leaf-module edits can still trigger avoidable merge retries, yet naive cross-layer symbol locking violates the `L1 -> L2` Cargo boundary and burns LLM tokens on retry storms.
+3. **Absent maintenance visibility during review:**
+   In `Review Bundle` triage, developers see pass or fail results and diff size. They lack unweighted indicators of blast radius, idle RSS delta, and recent churn or reverts.
 
 ## Goals
 
-* **Lexicographic `HAVO` improvement with hard safety floors:** Reduce median `human_active_review_ms` and `human_prompt_interrupts` per deduplicated verified `task_id` by `>= 15%` in paired A/B tests on held-out issues, while keeping `0` `P-03` consent bypasses, `0` probabilistic heuristic overrides of deterministic checks, and `0` P0/P1 silent regressions over a `30`-day / `>= 500`-item cohort soak.
-* **Bounded verification latency:** Keep `Lane 0` under `200 ms` using pure-Rust deterministic AST and `srx-lint` rules only. Run `srx_eval_v1` linear-memory MVP `.wasm` checkers in `Lane 1` via symbol-cone activation (`O(changed_symbols)`) without silent deletion.
-* **Verified trajectory and CAS pin integrity:** Capture `>= 500` clean `Trusted` (`TrustRank >= 3`) scrubbed CAS trajectories from self-hosting with `0` leaked secret bytes, `0` `cas_pins` orphan-GC misses, `100%` `AuditStore::export_verified` pass rate, and `>= 25` passing offline `/branch` deterministic replays.
-* **Laptop resource and kill-switch discipline:** Keep `srxd` under `50 MiB` idle RSS (freeze new additions at `> 45 MiB`), keep `8 h` hostile soak aggregate RAM `<= 12 GiB` (`>= 10/12` DAG tasks merged, `<= 2` active compile leases), and enforce `< 5 s` zero-restart emergency freezes on `Lane::Control` (`4` permits).
-* **Safe, opt-in speculation:** Keep speculative pre-build discard rate `<= 60%`, idle CPU overhead `<= 15%`, default speculative cloud spend at `$0.00`, and `0` speculative entries inside `shadow_outbox`.
-* **Two-Vocabulary clarity and safe recovery:** Present all default controls through the six plain-English primitives, display one-line provenance on every taste-derived default (`[Pin as repo rule]` and `[Forget]`), and provide `srx --safe-mode` to disable taste defaults, speculative drafts, and probabilistic heuristics immediately.
+* **Lexicographic `HAVO` improvement with hard safety floors:** Cut median `human_active_review_ms` and `human_prompt_interrupts` per logical verified `task_id` by `>= 15%` in paired A/B tests on held-out issues. Hold `0` `P-03` consent bypasses, `0` probabilistic heuristic overrides of deterministic checks, and `0` P0/P1 silent regressions over a `30`-day / `>= 500`-item cohort soak.
+* **Metric bands and halt trigger:** Treat `>= 15%` median reduction as target pass, `10%–14.9%` as hold and investigate, and `< 10%` as halt for rule-based taste automation.
+* **Bounded check latency:** Keep `Lane 0` under `200 ms` with pure-Rust AST and `srx-lint` rules only. Run `srx_eval_v1` linear-memory MVP `.wasm` checkers in `Lane 1` with symbol-cone selection (`O(changed_symbols)`).
+* **Deterministic taste safety:** Enforce canonical `decision_key` capture, `TrustRank >= 2` write checks, `[UndoToast]` rejection feedback, and `reset_epoch` isolation without audit history deletion.
+* **Laptop resource limits:** Keep `srxd` under `50 MiB` idle RSS (freeze new `RFC-H1` additions at `> 45 MiB`). Keep `8 h` hostile soak RAM `<= 12 GiB` (`>= 10/12` DAG tasks merged, `<= 2` active compile leases). Keep emergency freezes on `Lane::Control` under `5 s` without restart.
+* **Surface parity and safe recovery:** Show unweighted badges, `[Pin as repo rule]`, `[Forget]`, and `Partial code index` across CLI and `Web 0 B JS` (`/review`), and ship `srx --safe-mode` to disable taste defaults and probabilistic heuristics immediately.
 
 ## Non-Goals
 
-* Enabling `WASI 0.3` Component Model or `Shulni` effect rows on Day-1 Track A (deferred until after `Shulni` gate `G10` per `ADR-0007`, `ADR-0009`, and `ADR-0040`).
-* Defining `DelegatedPolicyEnvelopeV1`, autonomous dev/prod loops, company-as-a-compiler workflows, or cross-company A2A negotiation (`RFC-H2`).
-* Training nightly per-repo LoRA adapters, code world models, partial-change value rankers, or evolving agent populations (`RFC-H3`, `v0.4.0+`, `>= 64 GiB` GPU).
-* Replacing Git/POSIX as Track A's source of truth with a primary content-addressed semantic graph (`RFC-H4`, `shulni` post-`G10`).
-* Building trustless compute markets, zero-knowledge settlement, crypto wallets, or an embedded 3D/XR spatial canvas inside Sharbh core (external `Interop` quarantine in `DEFERRED.md`).
-* Sharing disk/mmap KV tensors across parallel CoW worktrees on `16 GiB` laptops.
-* Running an `srx-onnx` embedding model on the interactive prompt path for Day-1 taste estimation.
-* Emitting a composite numeric future-cost or review-budget score for merge gating.
-* Adding new Track A crates (including `srx-mesh`), modifying `srx-audit.db` `user_version = 1`, or spending primary `u64` `CapFlags` bits.
+* Move `N-1` self-host bootstrap verification out of `RFC-H1` to a standalone `Checkpoint 0C` security RFC/ADR.
+* Defer `Speculative Drafts` (`speculative_prebuilds`, `SpeculatePlanItem`, `PowerSourceProbe` gate) until `srx-dream` ships as a supervised worker daemon (`RFC-H1B`).
+* Omit `symbol_edit_leases`, `0x0BE9`, `"symbol_occ_v1"`, the six `llm_prefix_pins` columns, and the `kv_prefix_leases >= 85%` gate.
+* Defer `WASI 0.3` Component Model and `Shulni` effect rows on Track A (post-`G10` per [ADR-0007](../adr/0007-sandbox.md), [ADR-0009](../adr/0009-shulini.md), and [ADR-0040](../adr/0040-convergence.md)).
+* Defer `DelegatedPolicyEnvelopeV1`, autonomous dev/prod loops, and cross-company A2A negotiation to `RFC-H2`.
+* Defer nightly per-repo LoRA adapters, code world models, and agent populations to `RFC-H3` (`v0.4.0+`, `>= 64 GiB` GPU).
+* Keep Git/POSIX as Track A source of truth; defer a primary semantic graph to `RFC-H4` (`shulni` post-`G10`).
+* Exclude compute markets, zero-knowledge settlement, crypto wallets, and XR canvases from Sharbh core (see Section 5 `Anti-Features Developers Reject` of [features/wishlist.md](../features/wishlist.md)).
+* Keep `crates/srx-verify/src/replay_tape.rs` intact (`ADR-0040` and `ADR-0038` replay formats remain separate per [review.md](./review.md)).
+* Omit binary-size deltas from `FutureCostBadgesV1` until `AdemarkSample::binary_size_bytes` lands. Omit composite numeric scores, new Track A crates, and primary `u64` `CapFlags` bits.
 
 ## Open Questions
 
-None. Author resolved `OQ-1` (include `symbol_edit_leases` in `KERNEL_V17` disabled by default behind contention threshold), `OQ-2` (two-stage opt-in `Speculative Drafts`: Phase 1A read-only warm-up, Phase 1B airgapped `SpeculatePlanItem` CoW edits once idle overhead `<= 15%`), and `OQ-3` (materialized `taste_priors` table updated in the same `srxd` transaction).
+None. The 5-stage Goldfish review narrowed `RFC-H1` to three cohesive pillars on `KERNEL_V19_DDL`. Deferred items sit in `## Future Improvements`.
 
 ## Critical User Journeys (CUJs)
 
-### H1-CUJ-1: Reversibility-First Prompting and Visible Taste Provenance
+### H1-CUJ-1: Reversibility-First Prompt Gate and Taste Provenance
 
-* **Given:** A developer starts a `Task` inside a trusted repository with prior accepted and rejected edits recorded in `taste_diff_events` and `decision_gates`.
-* **When:** The agent encounters both an easily reversible formatting/layout choice and a hard-to-reverse public API or data-migration choice.
-* **Then:** The agent applies the reversible choice silently with a `Restore Point`, an `UndoToast`, and a one-line provenance label offering `[Pin as repo rule]` and `[Forget]`. The agent interrupts upfront only for the hard-to-reverse choice (at most `5` bullets tagged by reversibility) plus any mandatory `P-03` approval. Running `srx taste show` displays active priors, `srx taste reset` clears them, and `srx --safe-mode` disables taste defaults immediately.
+* **Given:** A developer starts a `Task` in a trusted repo with `taste_priors` rows created through `CMD_TASTE_EVENT_RECORD` (`TrustRank >= 2`).
+* **When:** The agent meets one `Reversible` format choice and one `HardToReverse` public API or protected-path choice.
+* **Then:** The agent applies the `Reversible` choice silently when `accept_count >= 3`, `reject_count == 0`, and `forgotten_ns IS NULL`. It attaches a `Restore Point`, an `UndoToast`, and provenance actions `[Pin as repo rule]` and `[Forget]`. A click on `[UndoToast]` increments `reject_count`. The agent sends `AskQuestionBatch` (at most `5` bullets tagged by reversibility) for the `HardToReverse` choice and shows mandatory `P-03` approvals separately. `srx taste show` lists active priors, `srx taste reset` zeros counts and increments `reset_epoch`, and `srx --safe-mode` disables taste defaults immediately.
 
-### H1-CUJ-2: Scratch Exploration vs. Verified Delivery and Checker Quarantine
+### H1-CUJ-2: Scratch Exploration, Verified Delivery, and Checker Quarantine
 
-* **Given:** A developer switches between a Scratch Exploration `Session` and a Verified Delivery `Task` touching a bugfix or protected root, with both pure-Rust AST checks (`Lane 0`) and `srx_eval_v1` linear-memory `.wasm` checkers (`Lane 1`) registered.
-* **When:** Edits run in both modes, and one `Lane 1` checker begins producing repeated false positives or flakes across clean runs.
-* **Then:** Scratch Exploration treats new checkers as advisory. Verified Delivery requires Checkers-First before editing code, executes `Lane 0` in `< 200 ms` with zero Wasm, and runs only symbol-cone-selected `Lane 1` checkers. The noisy checker transitions automatically to `Quarantined` (never silently deleted), raises a `WalkthroughRequired` alert in the `Review Bundle`, writes an append-only tombstone in `srx-audit.db` v1, and cannot be permanently retired without a human `ApprovalReceipt`.
+* **Given:** A developer runs a `Session` (`sessions.agent_mode = 'Explore'`) or a `Task` (`'Build'`, `'Plan'`, or `'General'`). Both `Lane 0` AST checks and `Lane 1` `.wasm` checkers are registered.
+* **When:** Edits run and one `Lane 1` checker meets quarantine thresholds (`runs >= 20` in `14` days, and `flakes / runs >= 0.10` or `false_positives / runs >= 0.20`).
+* **Then:** Scratch Exploration treats new checkers as advisory. Verified Delivery requires Checkers-First before edits on bugfixes, regressions, and `is_review_protected_path` targets. `Lane 0` finishes in `< 200 ms` with zero Wasm. `Lane 1` runs symbol-cone checkers (or crate/full active suite when `GraphCompleteness != Exact`). The noisy checker moves automatically to `Quarantined`, triggers `WalkthroughRequired`, and appends a tombstone in `srx-audit.db::tombstones`. Retirement to `Retired` requires a human `ApprovalReceipt` verified in `srx-audit.db`.
 
-### H1-CUJ-3: Empirical Future-Cost Badges in `Review Bundle`
+### H1-CUJ-3: Unweighted Future-Cost Badges in `Review Bundle`
 
-* **Given:** A `Task` finishes verification with `srx-index` active and `ADEMark` baseline metrics recorded for the target branch.
-* **When:** The developer opens the `Review Bundle` (`srx review`).
-* **Then:** The bundle displays unweighted physical telemetry badges stored inside `EvidenceRef` CAS blobs (`SCIP` reverse fan-out count, `ADEMark` idle RSS and binary size deltas, and `30`-day file churn and revert counts) alongside `RFC-A`'s discrete tier (`AutoVerified`, `StandardReview`, `WalkthroughRequired`). No composite numeric risk or cost score is computed or used for merge gating.
-
-### H1-CUJ-4: Self-Hosted Kernel Edit Gated by Immutable `N-1` Bootstrap Verifier
-
-* **Given:** A Sharbh agent executes a `Task` (`Checkpoint 0C` or later) that edits files under `is_protected_path` (`crates/srx-verify`, `crates/srx-policy`, `crates/srx-sandbox`, `srxd`, `Cargo.toml`, `deny.toml`, or `.githooks/`).
-* **When:** Verification runs for the candidate worktree.
-* **Then:** The harness refuses to certify the change using a verifier compiled from the dirty worktree. It executes the immutable, human-signed `N-1` bootstrap verifier binary outside the worktree to emit `ADEMark` and `cagebench` `Proof Receipt` records, forces `WalkthroughRequired` in the `Review Bundle`, and requires a human SSH-signed commit to promote through `refinery/verified`.
-
-### H1-CUJ-5: Opt-In AC-Only `Speculative Drafts` and Emergency Freeze
-
-* **Given:** A developer enables `Speculative Drafts` on a laptop plugged into AC power with an `OperatorSigned` `plan/` item, zero active foreground sessions, and `srx-sys::PowerSourceProbe` reporting AC online.
-* **When:** Idle hysteresis expires, `srx-dream` begins an airgapped `SpeculatePlanItem` CoW build under `ResourcePriority::BackgroundIo (0)` (`<= 2` compile leases, `$0.00` cloud spend). Mid-build, the user unplugs AC power or presses a key, or an operator invokes `CMD_SPECULATE_FREEZE`.
-* **Then:** Draft artifacts stay invisible in `git status` until opened and never touch `shadow_outbox` (which still traps outbound tool calls). Input or AC loss pauses or discards work in `< 50 ms`; `HEAD` drift discards stale drafts silently; and `CMD_SPECULATE_FREEZE` executes on `Lane::Control` (`4` permits) to halt speculation across the daemon in `< 5 s` without a restart.
+* **Given:** A `Task` completes verification with `srx-index` available and `ADEMark` baseline metrics stored for the target branch.
+* **When:** The developer opens the `Review Bundle` via `srx review` or `Web 0 B JS` (`GET /review`).
+* **Then:** Both surfaces show unweighted runtime and repository metrics from a scrubbed `EvidenceRef` CAS blob. Metrics cover `SCIP` reverse fan-out, `ADEMark` idle RSS delta, and `30`-day churn and revert counts beside the `RFC-A` tier. When `GraphCompleteness != Exact`, the UI displays a `Partial code index` badge. No composite numeric score gates merges.
 
 ## Technical Plan (Architecture)
 
 ### 1. Runtime Topology and `L0`–`L4` Layer Isolation
 
-Arrows below show **runtime IPC and storage data flow**, not Cargo dependencies. Track A stays at `44` crates with zero upward Cargo edges (`L1` `srx-vcs` and `srx-verify` never import `L2` `srx-index`, `L2` `srx-dream`, or `L4` `srx-wasm`). `srxd` never holds the `kernel_db` mutex across worker IPC, and every worker timeout fails closed.
+Arrows below show **runtime IPC and storage flow**, not Cargo dependencies. Track A stays at `44` crates with zero upward Cargo edges (`L1` `srx-verify` never imports `L2` `srx-index` or `L4` `srx-wasm`). `srxd` never holds the `kernel_db` mutex across worker IPC, and every worker timeout fails closed.
 
 ```mermaid
 flowchart TD
-    AGENT["L1 srx-agent: UncertaintyGate and Scratch/Verified mode"]
-    VERIFY["L1 srx-verify: Lane 0 AST, ReplayTapeV2, FutureCostProxy, N-1 bootstrap"]
-    VCS["L1 srx-vcs: LocalRefineryQueue and CoW worktrees"]
-    INDEX["L2 srx-index: SCIP fan-out and GraphCompleteness"]
-    DREAM["L2 srx-dream: PowerSourceProbe gate, Speculative Drafts, checker stats"]
-    WASM["L4 srx-wasm: Lazy Lane 1 srx_eval_v1 MVP runner"]
-    SRXD["L0 srxd: Sole DB writer, lease broker, Lane Control freezes"]
-    KERNEL["L0 srx-kernel.db: KERNEL_V17_DDL (91 STRICT tables)"]
+    AGENT["L1 srx-agent: UncertaintyGate and Explore or Build mode"]
+    VERIFY["L1 srx-verify: Lane 0 AST and FutureCostProxyEvaluator"]
+    VCS["L1 srx-vcs: gix_reader churn and Tier 0/1 conflict counters"]
+    INDEX["L2 srx-index: SCIP reverse reachability and GraphCompleteness"]
+    WASM["L4 srx-wasm: Lazy Lane 1 EvalV1TimedOutcome runner"]
+    WEB["L2 srx-web and L1 srx CLI: Review Bundle and taste controls"]
+    SRXD["L0 srxd: Sole DB writer, IPC assembler, Lane Review and Serial"]
+    KERNEL["L0 srx-kernel.db: KERNEL_V19_DDL (4 new STRICT tables)"]
     CAS["BLAKE3 CAS: scrubbed blobs plus cas_pins"]
-    AUDIT["Frozen srx-audit.db v1: ext_jcs pointers under 4 KiB"]
+    AUDIT["Frozen srx-audit.db v1: tombstones and HavoExtV1 pointers"]
 
     AGENT --> SRXD
     VERIFY --> SRXD
     VCS --> SRXD
     INDEX --> SRXD
-    DREAM --> SRXD
     WASM --> SRXD
-    SRXD --> CAS
-    CAS --> KERNEL
-    KERNEL --> AUDIT
+    WEB --> SRXD
+    SRXD -- "1. write blob" --> CAS
+    SRXD -- "2. txn and cas_pins" --> KERNEL
+    SRXD -- "3. append pointer" --> AUDIT
 ```
 
-### 2. `H0` Entry Gate Prerequisites
+### 2. `H0` Entry Gate Prerequisites (3 Open Items)
 
-`KERNEL_V17` migrations and `RFC-H1` implementation do not start until all four `H0` items land:
+These prerequisites already exist on `origin/main` and need no re-implementation:
 
-1. **Finish `RFC-A` (`design/review.md`) live seams:** Create `crates/srx-verify/src/review_proof.rs`, add `srxd/src/review.rs` handlers for `0x0DD9..=0x0DDB` and `0x0DDD`, and fix `crates/srxd/src/rpc_lanes.rs` so `CMD_REVIEW_DECIDE` (`0x0DDA`) routes to `Lane::Serial` and `CMD_REVIEW_FREEZE_AUTOCLEAR` (`0x0DDB`) routes to `Lane::Control` (`4` permits).
-2. **Unify duplicate replay modules:** Merge `srx-verify/src/replay.rs` (`ReplayLedgerTapeV2`) and `srx-verify/src/replay_tape.rs` (`ReplayTapeV2`) into one canonical scrubbed CAS format carrying `TrustRank`, `WorkspaceTrustDecision`, `env_canon_sha256`, `parent_turn_id`, pre-injection `LinearSecretMatcher` scrub status, and per-session crypto-shredding envelope key IDs.
-3. **Honest sandbox capabilities:** Wire `MandrhRpcSandbox` inside `crates/srx-sandbox/src/provider.rs` so `probe_capabilities()` matches runtime behavior without returning `PlatformMismatch` on advertised `Tier1MicroVm`.
-4. **Publish baseline receipts and ratify `ADR-0038`:** Publish signed `CUJ 1` `ADEMark` (`srxd < 50 MiB` idle RSS, `< 150 ms` cold start, `0` leaked CoW worktrees post-`SIGKILL`) and `cagebench` Track B receipts (`24/24` probes, `0` canary leaks, `<= 2%` benign abort), and promote `ADR-0038` from `Proposed` to `Accepted` (`9/9` `Tier 1` tests green).
+* Review and schema: `crates/srx-verify/src/review_proof.rs` (`563` LOC), `crates/srxd/src/review.rs` (`1,335` LOC, `0x0DD9..=0x0DDB`, `0x0DDD`), `crates/srxd/src/rpc_lanes.rs` (`0x0DDB => Lane::Control`, `0x0DDA => Lane::Serial`), `KERNEL_V16_DDL` (`85` tables), and `srx-audit.db::tombstones`.
+* Hardware, policy, and index: `crates/srx-sandbox/src/provider.rs` (omits `Tier1MicroVm` without a driver), `crates/srx-sys/src/hardware.rs` (`RawPowerState`), `crates/srx-policy/src/local_rules.rs` (`TwoHalvesLivenessReceipt`), and `crates/srx-index/src/scip.rs` (`ReverseQueryLimits`, `query_reverse_protected_reachability_in_graph`, `map_index_completeness_to_proto`).
+* Surfaces: `crates/srx-web/src/review.rs` (`316` LOC), `crates/srx/src/review.rs`, and `crates/srx/src/diag.rs`.
+
+`KERNEL_V19_DDL` implementation waits for these three open `H0` items:
+
+1. **Publish baseline receipts:** Record signed `CUJ 1` `ADEMark` (`srxd < 50 MiB` idle RSS, `< 150 ms` cold start, `0` leaked CoW worktrees post-`SIGKILL`). Record `cagebench` Track B receipts (`24/24` probes, `0` canary leaks, `<= 2%` benign abort).
+2. **Promote `ADR-0038`:** Move [adr/0038-frontier.md](../adr/0038-frontier.md) from `Proposed` to `Accepted` after all `9` `Tier 1` tests pass.
+3. **Decide `MandrhRpcSandbox` dispatch wiring:** Finalize dispatch wiring in `crates/srxd/src/mandrh_rpc.rs` so advertised capabilities match live daemon behavior.
 
 ### 3. Wire Contract (`crates/srx-proto/src/version.rs` and `crates/srxd/src/rpc_lanes.rs`)
 
-Zero primary `u64` `CapFlags` bits are allocated (`50` of `64` bits are already used). Negotiate new capabilities strictly via UTF-8 tokens inside `EXT_TAG_CAP_EXT_V2 = 0x0009`:
+Zero primary `u64` `CapFlags` bits are spent (`50` of `64` bits are in use). Peers negotiate two UTF-8 tokens inside `EXT_TAG_CAP_EXT_V2 = 0x0009`:
 
 * `"havo_v1"`
 * `"checker_lib_v1"`
-* `"speculate_v1"`
-* `"symbol_occ_v1"`
 
-Allocate `10` opcodes inside the unused `DREAM_START` band (`0x0BE0..=0x0BFF`), leaving `0x0BEA..=0x0BFF` free and leaving `REVIEW`, `FRONTIER`, `SDLC`, `MANDRH`, and `0x0DF0..=0x0DFF` untouched:
+`RFC-H1` allocates nine opcodes in the unused `DREAM_START` band (`0x0BE0..=0x0BE8`), so `0x0BE9..=0x0BFF` stay free. All routine read RPCs run on `Lane::Review` (`2` permits) so polling never starves `Lane::Control` (`4` permits for `CMD_PING`, `CMD_SHUTDOWN`, and `0x0DDB`). All write RPCs run on `Lane::Serial`.
 
-| Opcode | Constant | Admission Lane | Purpose |
-| :--- | :--- | :--- | :--- |
-| `0x0BE0` | `CMD_HAVO_SUMMARY_GET` | `Lane::Control` | Read lexicographic `HAVO` rollups and safety-floor status |
-| `0x0BE1` | `CMD_TASTE_PRIOR_LIST` | `Lane::Control` | Read active `taste_priors` rows for `srx taste show` |
-| `0x0BE2` | `CMD_TASTE_PRIOR_MUTATE` | `Lane::Serial` | Pin rule, mark `[Forget]`, or execute `srx taste reset` |
-| `0x0BE3` | `CMD_ASSUMPTION_DECIDE` | `Lane::Serial` | Record human disposition on an `assumption_approvals` item |
-| `0x0BE4` | `CMD_CHECKER_STATS_LIST` | `Lane::Control` | Read `checker_library_stats` health and quarantine status |
-| `0x0BE5` | `CMD_CHECKER_LIFECYCLE_DECIDE` | `Lane::Serial` | Promote, restore from quarantine, or retire (requires `ApprovalReceipt`) |
-| `0x0BE6` | `CMD_SPECULATE_STATUS` | `Lane::Control` | Inspect `speculative_prebuilds`, phase, discard rate, and AC status |
-| `0x0BE7` | `CMD_SPECULATE_DISCARD` | `Lane::Serial` | Discard one or all speculative drafts and release CoW leases |
-| `0x0BE8` | `CMD_SPECULATE_FREEZE` | `Lane::Control` | Zero-restart `< 5 s` emergency freeze backed by `org_policy_state` |
-| `0x0BE9` | `CMD_SYMBOL_LEASE_STATUS` | `Lane::Control` | Inspect active `symbol_edit_leases` and contention metrics |
+| Opcode | Constant | Admission Lane | `SocketPlane` | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x0BE0` | `CMD_HAVO_SUMMARY_GET` | `Lane::Review` | `Client \| Admin` | Read `HAVO` rollups and safety-floor status |
+| `0x0BE1` | `CMD_HAVO_SAMPLE_REPORT` | `Lane::Serial` | `Client \| Admin` | Report `human_active_review_ms`, `human_prompt_interrupts`, or escape incident link |
+| `0x0BE2` | `CMD_TASTE_PRIOR_LIST` | `Lane::Review` | `Client \| Admin` | Read active `taste_priors` rows for `srx taste show` |
+| `0x0BE3` | `CMD_TASTE_EVENT_RECORD` | `Lane::Serial` | `Client \| Admin \| Worker` (`TrustRank >= 2`) | Atomically record taste event and update `taste_priors` |
+| `0x0BE4` | `CMD_TASTE_PRIOR_MUTATE` | `Lane::Serial` | `Client \| Admin` | Pin rule, set `[Forget]`, or run `srx taste reset` |
+| `0x0BE5` | `CMD_ASSUMPTION_LIST` | `Lane::Review` | `Client \| Admin` | List `assumption_approvals` rows for a task |
+| `0x0BE6` | `CMD_ASSUMPTION_DECIDE` | `Lane::Serial` | `Client \| Admin` | Record disposition on an assumption |
+| `0x0BE7` | `CMD_CHECKER_STATS_LIST` | `Lane::Review` | `Client \| Admin` | Read `checker_library_stats` health and quarantine status |
+| `0x0BE8` | `CMD_CHECKER_LIFECYCLE_DECIDE` | `Lane::Serial` | `Client \| Admin` | Promote, quarantine, restore, or retire checker |
 
-All new DTOs live in `#![no_std]`-compatible `srx-proto` with `#[serde(deny_unknown_fields)]`, explicit `*V1` versioning, `as_str()`/`parse_str()` matching SQLite `CHECK` labels, and bounded `MAX_*` decode constants.
+**Downgrade rules (`N-1` / `N-4`):** Peers without `"havo_v1"` omit `HAVO` badges, skip `taste_priors` silent defaults, and prompt explicitly on `HardToReverse` items. Peers without `"checker_lib_v1"` skip quarantine UI actions and fail closed to `WalkthroughRequired` on unknown checker states.
 
-### 4. Storage Contract (`KERNEL_V17_DDL` in `crates/srx-store/src/ddl.rs`)
+**DTO contracts (`crates/srx-proto/src/havo.rs`, `#![no_std]`-compatible, `#[serde(deny_unknown_fields)]`):**
 
-Live `srx-kernel.db` sits at `KERNEL_V16_USER_VERSION = 16` (`85` `STRICT` tables). `RFC-H1` advances `KERNEL_SCHEMA_VERSION` to `KERNEL_V17_USER_VERSION = 17` (`91` `STRICT` tables: `6` additive tables, `6` additive columns on `llm_prefix_pins`, and `1` monotonic trigger).
+| DTO | Key Fields | Bounds / Constants |
+| :--- | :--- | :--- |
+| `HavoSummaryReq` / `HavoSummaryResp` | `repo_id`, `window_days`, `median_active_review_ms`, `unmeasured_web_count`, `median_interrupts`, `policy_approvals_shown`, `p0_p1_escapes` | `MAX_REPO_ID_BYTES = 128`, `window_days <= 90` |
+| `HavoSampleReportReq` / `HavoSampleReportResp` | `task_id`, `change_id`, `session_id`, `review_id`, `active_review_ms`, `surface_measured`, `prompt_interrupts`, `policy_approvals_shown`, `escape_incident_id` | `active_review_ms <= 86_400_000`, `prompt_interrupts <= 100` |
+| `TastePriorListReq` / `TastePriorListResp` | `repo_root_hash`, `include_forgotten`, `limit`, `items: Vec<TastePriorV1>` | `MAX_TASTE_LIST = 128`, `MAX_DECISION_KEY_BYTES = 128` |
+| `TasteEventRecordReq` / `TasteEventRecordResp` | `repo_root_hash`, `decision_key`, `reversibility`, `outcome` (`Accept` \| `Reject` \| `UndoToast`), `trust_rank`, `source_event_id` | Rejects `trust_rank < 2`; ASCII `[a-z0-9:_-]` |
+| `TastePriorMutateReq` / `TastePriorMutateResp` | `repo_root_hash`, `action` (`PinRule` \| `Forget` \| `ResetAll`), `decision_key`, `pinned_rule_id` | `MAX_RULE_ID_BYTES = 96` |
+| `AssumptionListReq` / `AssumptionListResp` | `task_id`, `items: Vec<AssumptionItemV1>` | `MAX_ASSUMPTIONS_PER_TASK = 32` |
+| `AssumptionDecideReq` / `AssumptionDecideResp` | `approval_id`, `disposition` (`Approved` \| `Overridden` \| `AutoAppliedReversible`), `provenance_key` | `MAX_PROVENANCE_KEY_BYTES = 128` |
+| `CheckerStatsListReq` / `CheckerStatsListResp` | `state_filter`, `limit`, `items: Vec<CheckerStatsV1>` | `MAX_CHECKER_LIST = 256`, `MAX_CHECKER_ID_BYTES = 96` |
+| `CheckerLifecycleDecideReq` / `CheckerLifecycleDecideResp` | `checker_id`, `target_state`, `liveness_receipt_cas`, `retire_approval_event_id` | `Active` needs receipt CAS; `Retired` needs audit ID |
+| `FutureCostInputV1` / `FutureCostBadgesV1` | `reverse_fan_out`, `graph_completeness`, `idle_rss_delta_kib`, `churn_30d`, `reverts_30d` | No binary-size field; no composite score |
+
+### 4. Storage Contract (`KERNEL_V19_DDL` in `crates/srx-store/src/ddl.rs`)
+
+Live `srx-kernel.db` sits at `KERNEL_V16_USER_VERSION = 16` (`85` `STRICT` tables). [reality.md](./reality.md) reserves `KERNEL_V17_DDL` for `RFC-B` and `KERNEL_V18_DDL` for `RFC-C1`. `RFC-H1` targets `KERNEL_V19_USER_VERSION = 19` and adds exactly four `STRICT` tables. All `*_ns` columns store Unix epoch nanoseconds.
 
 ```sql
--- 1. Raw atomic HAVO facts (UNIQUE prevents micro-commit splitting)
+-- 1. Raw HAVO facts (UNIQUE deduplicates retries per pair; rollups aggregate by task_id and RFC-A symbol-cone union)
 CREATE TABLE havo_attention_rollups (
     rollup_id BLOB PRIMARY KEY CHECK (length(rollup_id) = 16),
     task_id BLOB NOT NULL CHECK (length(task_id) = 16),
     change_id BLOB NOT NULL CHECK (length(change_id) = 16),
     session_id BLOB NOT NULL CHECK (length(session_id) = 16),
     review_id BLOB NULL CHECK (review_id IS NULL OR length(review_id) = 16),
-    repo_id TEXT NOT NULL,
+    repo_id TEXT NOT NULL CHECK (length(repo_id) <= 128),
+    obligation_kind TEXT NOT NULL CHECK (length(obligation_kind) <= 64),
+    tier TEXT NOT NULL CHECK (tier IN ('AutoVerified','StandardReview','WalkthroughRequired')),
     human_active_review_ms INTEGER NOT NULL DEFAULT 0 CHECK (human_active_review_ms >= 0),
+    surface_measured INTEGER NOT NULL DEFAULT 1 CHECK (surface_measured IN (0, 1)),
     human_wait_ms INTEGER NOT NULL DEFAULT 0 CHECK (human_wait_ms >= 0),
     human_prompt_interrupts INTEGER NOT NULL DEFAULT 0 CHECK (human_prompt_interrupts >= 0),
+    policy_approvals_shown INTEGER NOT NULL DEFAULT 0 CHECK (policy_approvals_shown >= 0),
     assumptions_shown INTEGER NOT NULL DEFAULT 0 CHECK (assumptions_shown >= 0),
     assumptions_overridden INTEGER NOT NULL DEFAULT 0 CHECK (assumptions_overridden >= 0),
-    override_kind TEXT NULL,
+    override_kind TEXT NULL CHECK (override_kind IS NULL OR override_kind IN ('ReversibleUndo','HardToReverseOverride','PolicyReject','SafeModeBypass')),
     cost_micro_usd INTEGER NOT NULL DEFAULT 0 CHECK (cost_micro_usd >= 0),
     verified_outcome_digest BLOB NULL CHECK (verified_outcome_digest IS NULL OR length(verified_outcome_digest) = 32),
     p0_p1_escape INTEGER NOT NULL DEFAULT 0 CHECK (p0_p1_escape IN (0, 1)),
+    escape_incident_id BLOB NULL CHECK (escape_incident_id IS NULL OR length(escape_incident_id) = 16),
     audit_event_id BLOB NULL CHECK (audit_event_id IS NULL OR length(audit_event_id) = 16),
+    created_ns INTEGER NOT NULL,
     updated_ns INTEGER NOT NULL,
     UNIQUE (task_id, change_id)
 ) STRICT;
 
--- 2. Materialized deterministic taste priors (OQ-3; sole-writer srxd txn)
+-- 2. Materialized deterministic taste priors (updated atomically via CMD_TASTE_EVENT_RECORD)
 CREATE TABLE taste_priors (
     repo_root_hash BLOB NOT NULL CHECK (length(repo_root_hash) = 32),
     decision_key TEXT NOT NULL CHECK (length(decision_key) <= 128),
     reversibility TEXT NOT NULL CHECK (reversibility IN ('Reversible','HardToReverse')),
     accept_count INTEGER NOT NULL DEFAULT 0 CHECK (accept_count >= 0),
     reject_count INTEGER NOT NULL DEFAULT 0 CHECK (reject_count >= 0),
-    pinned_rule_id TEXT NULL,
+    pinned_rule_id TEXT NULL CHECK (pinned_rule_id IS NULL OR length(pinned_rule_id) <= 96),
     forgotten_ns INTEGER NULL,
     reset_epoch INTEGER NOT NULL DEFAULT 0 CHECK (reset_epoch >= 0),
     last_event_id BLOB NULL CHECK (last_event_id IS NULL OR length(last_event_id) = 16),
@@ -218,13 +241,13 @@ CREATE TABLE assumption_approvals (
     assumption_hash BLOB NOT NULL CHECK (length(assumption_hash) = 32),
     reversibility TEXT NOT NULL CHECK (reversibility IN ('Reversible','HardToReverse')),
     disposition TEXT NOT NULL CHECK (disposition IN ('Pending','Approved','Overridden','AutoAppliedReversible')),
-    provenance_key TEXT NULL,
+    provenance_key TEXT NULL CHECK (provenance_key IS NULL OR length(provenance_key) <= 128),
     audit_event_id BLOB NULL CHECK (audit_event_id IS NULL OR length(audit_event_id) = 16),
     updated_ns INTEGER NOT NULL,
     UNIQUE (task_id, assumption_hash)
 ) STRICT;
 
--- 4. Checker lifecycle stats (DB CHECK enforces P-03 human receipt on Retire)
+-- 4. Checker lifecycle stats (Active needs liveness receipt; Retired needs verified audit ID)
 CREATE TABLE checker_library_stats (
     checker_id TEXT PRIMARY KEY CHECK (length(checker_id) <= 96),
     checker_kind TEXT NOT NULL CHECK (checker_kind IN ('Lane0Ast','Lane1WasmEvalV1')),
@@ -235,278 +258,229 @@ CREATE TABLE checker_library_stats (
     false_positives INTEGER NOT NULL DEFAULT 0 CHECK (false_positives >= 0),
     flakes INTEGER NOT NULL DEFAULT 0 CHECK (flakes >= 0),
     p95_ms INTEGER NOT NULL DEFAULT 0 CHECK (p95_ms >= 0),
+    window_start_ns INTEGER NOT NULL,
     last_caught_ns INTEGER NULL,
     liveness_receipt_cas BLOB NULL CHECK (liveness_receipt_cas IS NULL OR length(liveness_receipt_cas) = 32),
     retire_approval_event_id BLOB NULL CHECK (retire_approval_event_id IS NULL OR length(retire_approval_event_id) = 16),
     updated_ns INTEGER NOT NULL,
+    CHECK (state <> 'Active' OR liveness_receipt_cas IS NOT NULL),
     CHECK (state <> 'Retired' OR retire_approval_event_id IS NOT NULL)
 ) STRICT;
-
--- 5. Two-stage opt-in Speculative Drafts (OQ-2; isolated from shadow_outbox)
-CREATE TABLE speculative_prebuilds (
-    prebuild_id BLOB PRIMARY KEY CHECK (length(prebuild_id) = 16),
-    phase TEXT NOT NULL CHECK (phase IN ('WarmupReadOnly','PlanItemCow')),
-    plan_item_id TEXT NULL,
-    plan_digest_blake3 BLOB NULL CHECK (plan_digest_blake3 IS NULL OR length(plan_digest_blake3) = 32),
-    operator_sig_verified INTEGER NOT NULL DEFAULT 0 CHECK (operator_sig_verified IN (0, 1)),
-    base_head_oid BLOB NOT NULL CHECK (length(base_head_oid) = 32),
-    worktree_lease_id BLOB NULL CHECK (worktree_lease_id IS NULL OR length(worktree_lease_id) = 16),
-    ghost_commit_oid BLOB NULL CHECK (ghost_commit_oid IS NULL OR length(ghost_commit_oid) = 32),
-    receipt_cas_blake3 BLOB NULL CHECK (receipt_cas_blake3 IS NULL OR length(receipt_cas_blake3) = 32),
-    ac_power_verified INTEGER NOT NULL CHECK (ac_power_verified = 1),
-    cloud_spend_micro_usd INTEGER NOT NULL DEFAULT 0 CHECK (cloud_spend_micro_usd = 0),
-    state TEXT NOT NULL CHECK (state IN ('Running','Ready','Yielded','Discarded','Opened')),
-    created_ns INTEGER NOT NULL,
-    updated_ns INTEGER NOT NULL,
-    CHECK (phase <> 'PlanItemCow' OR (operator_sig_verified = 1 AND plan_digest_blake3 IS NOT NULL))
-) STRICT;
-
--- 6. Contention-gated symbol-level leases (OQ-1; disabled by default)
-CREATE TABLE symbol_edit_leases (
-    lease_id BLOB PRIMARY KEY CHECK (length(lease_id) = 16),
-    repo_id TEXT NOT NULL,
-    worktree_id BLOB NOT NULL CHECK (length(worktree_id) = 16),
-    symbol_id TEXT NOT NULL CHECK (length(symbol_id) <= 256),
-    base_export_blake3 BLOB NOT NULL CHECK (length(base_export_blake3) = 32),
-    graph_completeness TEXT NOT NULL CHECK (graph_completeness = 'Exact'),
-    retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count BETWEEN 0 AND 2),
-    state TEXT NOT NULL CHECK (state IN ('Active','Committed','AbortedConflict','Expired')),
-    expires_ns INTEGER NOT NULL,
-    updated_ns INTEGER NOT NULL
-) STRICT;
-
-CREATE UNIQUE INDEX idx_symbol_edit_leases_active
-    ON symbol_edit_leases(repo_id, symbol_id)
-    WHERE state = 'Active';
-
--- 7. Additive columns on llm_prefix_pins (TrustRank 0 blocked from shared leases)
-ALTER TABLE llm_prefix_pins ADD COLUMN model_id TEXT NULL;
-ALTER TABLE llm_prefix_pins ADD COLUMN prefix_tokens INTEGER NOT NULL DEFAULT 0 CHECK (prefix_tokens >= 0);
-ALTER TABLE llm_prefix_pins ADD COLUMN trust_rank INTEGER NOT NULL DEFAULT 1 CHECK (trust_rank >= 1);
-ALTER TABLE llm_prefix_pins ADD COLUMN trust_ring TEXT NULL;
-ALTER TABLE llm_prefix_pins ADD COLUMN isolated_cache_key TEXT NULL;
-ALTER TABLE llm_prefix_pins ADD COLUMN read_only INTEGER NOT NULL DEFAULT 1 CHECK (read_only = 1);
-
--- 8. Monotonic freeze epoch trigger for zero-restart Speculative Drafts halt
-CREATE TRIGGER trg_org_policy_state_speculate_monotonic
-BEFORE UPDATE ON org_policy_state
-WHEN OLD.org_scope LIKE 'speculate:%'
- AND (NEW.policy_epoch < OLD.policy_epoch OR NEW.freeze_epoch < OLD.freeze_epoch)
-BEGIN
-    SELECT RAISE(ABORT, 'srx-kernel.db org_policy_state speculate epochs are monotonic');
-END;
 ```
 
-Every write referencing `*_cas_blake3` obeys the strict 3-step commit order: (a) write the scrubbed `BLAKE3` CAS blob first, (b) commit the `srx-kernel.db` row and `cas_pins(digest, owner_kind, owner_id)` inside one SQLite transaction second, and (c) append a `< 4 KiB` RFC 8785 JCS pointer carrying `"schema_ver": 1` to frozen `srx-audit.db` v1 `audit_events.ext_jcs` third.
+**Three-step CAS commit order:** Every write with `*_cas_blake3` runs three direct `srxd` steps. First, write the scrubbed `BLAKE3` blob to CAS. Second, commit the `srx-kernel.db` row and `cas_pins` entry inside one SQLite transaction. Third, append a typed `HavoExtV1` (`"srx_havo_v1"`, `< 4 KiB` convention inside `audit_events.ext_jcs`'s `64 KiB` DB cap) pointer to frozen `srx-audit.db` v1. `verify_receipts.ext_jcs` keeps its `4 KiB` cap. Checker quarantine and retirement records write directly to `srx-audit.db::tombstones`.
 
-### 5. Lexicographic `HAVO`, Reversibility-First Prompt Gate, and Deterministic Taste Engine
+### 5. Lexicographic `HAVO`, Reversibility-First Gate, and Taste Capture Rules
 
-* **Lexicographic evaluation:** Evaluation compares **Rank 1** hard safety floors first (`0` `P-03` bypasses, `0` probabilistic heuristic overrides of deterministic checks, `0` P0/P1 silent regressions over `30` days / `>= 500` items). Only ties on Rank 1 compare **Rank 2** (median `human_active_review_ms` and `human_prompt_interrupts` per deduplicated verified `task_id`), followed by **Rank 3** (`cost_micro_usd` and token count).
-* **Reversibility-first `UncertaintyGate` (`srx-agent`):** Each decision is classified as `Reversible` (formatting, local naming, non-breaking local refactor) or `HardToReverse` (public API, schema or wire change, dependency change, protected root, or any `P-03` action).
-  * `Reversible` choices consult `taste_priors` (`< 1 ms` `O(1)` lookup by `(repo_root_hash, decision_key)`). When `accept_count >= 3`, `reject_count == 0`, and `forgotten_ns IS NULL`, the choice applies silently with a `Restore Point`, an `UndoToast`, and a one-line provenance label offering `[Pin as repo rule]` and `[Forget]`.
-  * `HardToReverse` choices emit `AskQuestionBatch` capped at `<= 5` bullets tagged by reversibility, plus mandatory `P-03` approvals.
-* **Atomic `srxd` updates:** `srxd` updates `taste_priors` inside the same transaction as `taste_diff_events`, `decision_gates`, and `review_dismissed_feedback`. `srx taste show` lists priors, `srx taste reset` increments `reset_epoch` without erasing audit history, and `srx --safe-mode` disables taste defaults, speculative drafts, and probabilistic heuristics immediately.
+* **Operational metric definitions:**
+  * `human_active_review_ms`: focused interactive session duration with a `30 s` idle cutoff on CLI, TUI, and Desktop. On `Web 0 B JS` (`script-src 'none'`), rows set `surface_measured = 0` and are excluded from median focus rollups.
+  * `human_prompt_interrupts`: `1` per `AskQuestionBatch`. Mandatory `P-03` approvals increment `policy_approvals_shown` separately. `UndoToast` does not increment `human_prompt_interrupts`.
+* **Lexicographic evaluation:** Rank 1 compares hard safety floors (`0` `P-03` bypasses, `0` probabilistic overrides of deterministic checks, `0` P0/P1 escapes across `30` days / `>= 500` items). Ties on Rank 1 compare Rank 2 (median `human_active_review_ms` and `human_prompt_interrupts` per logical `task_id` plus `RFC-A` symbol-cone union), then Rank 3 (`cost_micro_usd`).
+* **Escape backfill:** `record_review_escape_incident` (or `escape_incident_id` on `CMD_HAVO_SAMPLE_REPORT`) sets `p0_p1_escape = 1` on linked rows.
+* **Canonical `decision_key` and capture path:** Legacy `taste_diff_events`, `decision_gates`, and `review_dismissed_feedback` lack `repo_root_hash`, `decision_key`, and `reversibility`. `RFC-H1` leaves those tables intact and routes new taste signals through `CMD_TASTE_EVENT_RECORD`. Keys follow `"<category>:<normalized_slug>"` with ASCII `[a-z0-9:_-]`, length `<= 128` bytes. `srxd` rejects `TrustRank 0` and `TrustRank 1` writes (`TrustRank >= 2` required).
+* **Deterministic static reversibility classifier (`crates/srx-agent/src/decision.rs`):** Maps known format, comment, and private-local refactor categories to `Reversible`. Maps public API, schema, wire, dependency, policy, and any `is_review_protected_path` hit to `HardToReverse`. Unknown categories fail closed to `HardToReverse`.
+* **Prompt gate and reset semantics:** `Reversible` decisions look up `taste_priors` (`< 1 ms` `O(1)` by `(repo_root_hash, decision_key)`). Silent default application requires `accept_count >= 3`, `reject_count == 0`, and `forgotten_ns IS NULL`. It attaches a `Restore Point`, `UndoToast` (a click calls `CMD_TASTE_EVENT_RECORD` with `UndoToast` to increment `reject_count`), and provenance actions `[Pin as repo rule]` and `[Forget]`. `srx taste reset` zeros `accept_count` and `reject_count` and increments `reset_epoch`. It preserves `srx-audit.db` history. `srx --safe-mode` disables taste defaults and probabilistic heuristics on every call.
 
-### 6. Checker Lifecycle (`Lane 0` vs. `Lane 1`), `FutureCostProxyEvaluator`, and `N-1` Bootstrap Guard
+### 6. Checker Lifecycle (`Lane 0` vs. `Lane 1`) and Unweighted Future-Cost Badges
 
-* **Scratch Exploration vs. Verified Delivery:** Scratch sessions treat new checkers as advisory. Verified Delivery requires Checkers-First before editing code on bugfixes, regressions, and `is_protected_path` targets.
-* **Execution lanes:** `Lane 0` (`< 200 ms`) executes pure-Rust deterministic AST and `srx-lint` rules only (zero Wasm). `Lane 1` executes `srx_eval_v1` linear-memory MVP `.wasm` checkers (zero host or WASI imports) in lazy `L4` `srx-wasm`, filtered by `srx-index` reverse symbol cone (`O(changed_symbols)`).
-* **Lifecycle state machine:** `Draft -> Active` requires a `TwoHalvesLivenessReceipt` (one clean control pass plus one planted defect catch). Crossing flake or false-positive thresholds transitions `Active -> Quarantined` automatically, raises `WalkthroughRequired` in the `Review Bundle`, and writes an append-only tombstone in `srx-audit.db` v1 (CAS blob stays pinned via `cas_pins` for one-command restore). `Active/Quarantined -> Retired` requires a human `ApprovalReceipt` enforced by SQLite `CHECK (state <> 'Retired' OR retire_approval_event_id IS NOT NULL)`.
-* **Empirical future-cost badges:** `FutureCostProxyEvaluator` (`srx-verify`) reads `scip_edges` fan-out, `gix_reader::scan_range_metrics` and `ai_blame_spans` `30`-day churn and reverts, and `evaluate_ademark` idle RSS and binary deltas. It writes unweighted fields into a scrubbed CAS `EvidenceRef` blob attached to `RFC-A`'s discrete tiers (`AutoVerified`, `StandardReview`, `WalkthroughRequired`), with zero composite numeric score.
-* **Self-hosting `N-1` bootstrap verifier (`Checkpoint 0C` and later):** Edits touching `is_protected_path` (`crates/srx-verify`, `crates/srx-policy`, `crates/srx-sandbox`, `srxd`, `Cargo.toml`, `deny.toml`, `.githooks/`) never certify against a verifier built from the dirty worktree. `srx-verify` validates the `SHA-256` digest and Ed25519/SSH signature of an external immutable `N-1` bootstrap verifier binary via `srx-verify::dsse`, runs it to emit `ADEMark` and `cagebench` `Proof Receipt` blobs, forces `WalkthroughRequired`, and lands solely through human SSH-signed promotion on `refinery/verified`.
-
-### 7. Two-Stage Opt-In `Speculative Drafts` (`OQ-2`) and Cedar `SpeculatePlanItem`
-
-* **`PowerSourceProbe` (`srx-sys`):** Adds `is_on_ac_power() -> Option<bool>` (fail-closed: `None` blocks speculation) wired into `srx-dream::rules::IdleResourceGate` alongside `active_foreground_sessions == 0`, idle hysteresis, and RAM headroom.
-* **Phase 1A (default upon opt-in):** Read-only base-invariant warm-up (`SCIP` export hash refresh, `cargo check` cache warming, `ReceiptBlobV1` verification) under `ResourcePriority::BackgroundIo (0)`, `<= 2` active compile leases, `<= 12 GiB` aggregate RAM, and `< 50 ms` yield on user input or AC loss.
-* **Phase 1B (explicit second opt-in after idle overhead measures `<= 15%`):** Airgapped disposable CoW `worktree_leases` and `ghost_commits` for `OperatorSigned` `plan/` digests only (`$0.00` cloud spend, invisible in `git status` until opened, silent discard on `HEAD` drift).
-* **Cedar isolation (`crates/srx-policy/policies/baseline.cedar`):** Add a distinct action `Srx::Action::"SpeculatePlanItem"` that unconditionally forbids `EgressHttp`, `InjectSecret`, `ForcePush`, and writes outside the leased CoW worktree while leaving `inv-3e-plan-dispatch-*` untouched. Any outbound tool call attempted during speculation traps into `shadow_outbox` fail-closed.
-
-### 8. Contention-Gated `symbol_edit_leases` (`OQ-1`)
-
-* Disabled by default at `v0.2.0` launch. `ADR-0040` `Tier 0` (`file_edit_intents` plus `git merge-tree`, `< 100 ms`) and `Tier 1` (`srxd`-brokered `SCIP` export hashes) run first and record leaf-module false-conflict metrics.
-* When enabled above the configured contention threshold, `L0` `srxd` brokers leases between `L2` `srx-index` (supplying `symbol_id`, `base_export_blake3`, and `GraphCompleteness`) and `L1` `srx-vcs` (`LocalRefineryQueue`), maintaining zero `L1 -> L2` Cargo edges.
-* Any `Partial`, `Truncated`, or `UnsupportedLang` graph result, proc-macro, blanket trait impl, or `Cargo.toml` edit refuses optimistic leasing, displays a `Partial code index` badge, and serializes directly through `Tier 2` `LocalRefineryQueue`. Conflicting leaf edits roll back and retry at most `2` times (`retry_count <= 2`, respecting `P-09`).
+* **Mode split:** Scratch Exploration maps to `sessions.agent_mode = 'Explore'` and treats new checkers as advisory. Verified Delivery maps to `'Build'`, `'Plan'`, or `'General'` and enforces Checkers-First before edits on bugfixes, regressions, and `is_review_protected_path` targets.
+* **Execution lanes:** `Lane 0` (`< 200 ms`) runs pure-Rust AST and `srx-lint` rules with zero Wasm. `Lane 1` runs `srx_eval_v1` linear-memory MVP `.wasm` checkers (zero host or WASI imports) in lazy `L4` `srx-wasm`. `crates/srx-wasm/src/eval_v1.rs` keeps `EvalV1Outcome` unchanged (`#[serde(deny_unknown_fields)]`) and adds peer struct `EvalV1TimedOutcome` plus `EvalExitClass`.
+* **Cone fallback rule:** `Lane 1` filters checkers via `srx-index::scip::query_reverse_protected_reachability_in_graph` and `ReverseQueryLimits` (`DEFAULT_REVERSE_MAX_DEPTH = 16`, `DEFAULT_REVERSE_MAX_NODES = 4_096`, `DEFAULT_REVERSE_TIMEOUT_MS = 500`). When `GraphCompleteness != Exact`, `srxd` widens `Lane 1` selection to the crate or full active suite and displays `Partial code index`.
+* **Metric definitions and quarantine defaults:**
+  * `flake`: non-identical `EvalExitClass` across identical `(input_digest, checker_cas)`.
+  * `false_positive`: human override recorded on that checker result in `Review Bundle`.
+  * `catch`: defect blocked before merge.
+  * Defaults: `min_runs = 20` inside a `14`-day window. Auto-quarantine triggers when `flakes / runs >= 0.10` or `false_positives / runs >= 0.20`.
+* **State transitions:** Reuse `srx-policy::local_rules::TwoHalvesLivenessReceipt` for `Draft -> Active`. SQLite enforces `CHECK (state <> 'Active' OR liveness_receipt_cas IS NOT NULL)`. `Active -> Quarantined` writes to `srx-audit.db::tombstones`, keeps CAS blobs pinned, and forces `WalkthroughRequired` on every covered scope. `Active`/`Quarantined -> Retired` requires `srxd` to verify `retire_approval_event_id` exists in `srx-audit.db` before commit and writes a retirement tombstone.
+* **Unweighted future-cost badges:** `L0` `srxd` collects inputs via IPC from `srx-index` (`reverse_fan_out`, `graph_completeness`), `srx-vcs::gix_reader` / `ai_blame_spans` (`churn_30d`, `reverts_30d`), and `srx-verify::bench::AdemarkSample` (`idle_rss_delta_kib`). `srxd` passes `FutureCostInputV1` to `L1` `FutureCostProxyEvaluator` (`crates/srx-verify/src/future_cost.rs`), which outputs `FutureCostBadgesV1` into a scrubbed CAS `EvidenceRef` blob. Binary-size deltas are absent until `AdemarkSample::binary_size_bytes` lands.
 
 ## Alternatives Considered
 
-### Alternative A: Single Monolithic 18-Capability RFC and ADR
+### Alternative A: One Monolithic 18-Capability RFC
 
-* **Pros:** Keeps every horizon and cross-repository capability in one document.
-* **Cons:** Collides with `ADR-0007`, `ADR-0009`, `ADR-0038`, `ADR-0040`, and `RFC-A`. Risks exhausting primary `u64` `CapFlags` (`14` bits left) and contiguous `rpc_kind` opcodes (`16` untouched slots at `0x0DF0..=0x0DFF`). Stalls `v0.2.0` behind post-`G10` compiler work and `>= 64 GiB` GPU tracks.
-* **Reason for Rejection:** Rejected by author: decomposing into one non-normative umbrella map (`design/havo.md`), folding overlaps into live RFCs, and staging net-new work across `RFC-H1` through `RFC-H4` protects `v0.2.0` delivery and wire headroom.
+* **Pros:** Keeps every roadmap horizon inside one document.
+* **Cons:** Collides with [ADR-0007](../adr/0007-sandbox.md), [ADR-0009](../adr/0009-shulini.md), [ADR-0038](../adr/0038-frontier.md), [ADR-0040](../adr/0040-convergence.md), and `RFC-A`. Risks depletion of `CapFlags` (`14` bits left) and contiguous opcodes.
+* **Decision:** Rejected. Decompose net-new work across `RFC-H1`, `RFC-H1B`, `Checkpoint 0C` RFC, `RFC-H2`, `RFC-H3`, and `RFC-H4`. Keep a planned umbrella map separate (not yet created).
 
-### Alternative B: Scalar `HAVO` Metric and Upfront Questions on All Uncertain Choices
+### Alternative B: Bundle `N-1` Bootstrap Verification and `Speculative Drafts` in `RFC-H1`
 
-* **Pros:** Uses one headline number and collects explicit human input before every uncertain edit.
-* **Cons:** Optimizing one scalar invites Goodhart click-through fatigue on assumption lists (`P-03`), weakens verification rules (`P-04`), and misses regressions that surface after `7` days. Interrupting upfront on easily reversible defaults wastes human attention.
-* **Reason for Rejection:** Rejected by author: Lexicographic `HAVO` places hard safety floors (`0` `P-03` bypasses, `0` probabilistic overrides, `0` P0/P1 escapes over `30` days / `>= 500` items) strictly above active review time and cost, and reversibility-first prompting applies reversible defaults silently with `UndoToast` and visible provenance.
+* **Pros:** Delivers self-host checks and idle warm-up in one migration.
+* **Cons:** Mutable `crates/srx-verify` breaks the dirty-worktree threat model and conflates `ed25519_dalek` DSSE with OpenSSH `SSHSIG`. `srx-dream/src/main.rs` lacks a supervised daemon RPC loop, and Cedar `forbid` rules on one action miss side effects under `base-permit-safe-defaults`.
+* **Decision:** Rejected. Split `N-1` bootstrap to a standalone `Checkpoint 0C` security RFC/ADR and defer `Speculative Drafts` to `RFC-H1B`.
 
-### Alternative C: Day-1 `WASI 0.3` Component Model and `Shulni` Effect Rows in Track A
+### Alternative C: Scalar `HAVO` Metric and Upfront Prompts on All Choices
 
-* **Pros:** Expresses guest capability boundaries using WIT components on Day 1.
-* **Cons:** Contradicts accepted `ADR-0007`, `ADR-0009`, and `ADR-0040`. Live `crates/srx-wasm/Cargo.toml` omits `wasmtime-wasi` and `component-model` and links `wasmtime` only behind default-off `aot-wasmtime`. Adds build and supply-chain cost before `Shulni` passes `G10`.
-* **Reason for Rejection:** Rejected by author: Track A stays on linear-memory `srx_eval_v1` MVP `.wasm` (zero host or WASI imports) plus pure-Rust `srx-ptc` until `Shulni` passes `G10` (`10,000` differential fuzz tests).
+* **Pros:** Tracks one number and asks before every uncertain edit.
+* **Cons:** One scalar invites weak checks (`P-04`) and careless approvals (`P-03`). Upfront prompts on reversible defaults waste human attention.
+* **Decision:** Rejected. Use lexicographic `HAVO` with hard safety floors above active review time and cost.
 
-### Alternative D: Speculative Pre-Builds Inside `shadow_outbox` or Single-Switch Full Edits (`OQ-2`)
+### Alternative D: Day-1 `WASI 0.3` Component Model and `Shulni` Effect Rows
 
-* **Pros:** Reuses an existing `KERNEL_V14` table and exposes one user toggle for speculative builds.
-* **Cons:** `shadow_outbox` (`ADR-0038`) traps non-reversible outbound tool calls pre-credential-injection (`mcp_read_only_hint_ignored = 1`), so storing reversible build drafts there floods human approvals or weakens the trap. `baseline.cedar` `inv-3e` forbids non-human `DispatchPlanTask` calls. Enabling full CoW edits immediately risks tripping the `60%` discard stop-loss before idle overhead is measured.
-* **Reason for Rejection:** Rejected by author: keep `shadow_outbox` strictly for outbound calls, isolate drafts in `speculative_prebuilds` behind Cedar `SpeculatePlanItem`, and phase opt-in into Phase 1A (read-only warm-up) before Phase 1B (`OperatorSigned` CoW edits once idle overhead `<= 15%`).
+* **Pros:** Declares guest capability walls with WIT components immediately.
+* **Cons:** Contradicts accepted [ADR-0007](../adr/0007-sandbox.md), [ADR-0009](../adr/0009-shulini.md), and [ADR-0040](../adr/0040-convergence.md) before `Shulni` passes `G10`.
+* **Decision:** Rejected. Keep `srx_eval_v1` linear-memory MVP `.wasm` with zero host or WASI imports.
 
-### Alternative E: Disk or mmap Shared `kv_prefix_leases` Across CoW Worktrees on `16 GiB` Laptops
+### Alternative E: Shared Disk or mmap KV Caches on `16 GiB` Laptops
 
-* **Pros:** Attempts to avoid re-reading long repository prefixes across parallel local sandboxes.
-* **Cons:** Collides with `ADR-0038` in-memory `StickyCredentialPool` cloud routing leases, violates `P-13`'s single exclusive `<= 6.0 GB` Tier B accelerator slot, causes NVMe thrash against concurrent `rustc` builds, and leaks `TrustRank 0` context across worktrees.
-* **Reason for Rejection:** Rejected by author: keep `llm_prefix_pins` strictly as `TrustRank >= 1` partitioned routing leases (`read_only = 1`), and defer shared immutable KV forks to off-box `>= 64 GiB` GPU hosts (`RFC-H3`).
+* **Pros:** Attempts to reuse long repository prefixes across parallel sandboxes.
+* **Cons:** Conflicts with `ADR-0038` in-memory `StickyCredentialPool` leases and `P-13`'s `<= 6.0 GiB` Tier B accelerator slot, thrashes NVMe during `rustc` builds, and risks `TrustRank 0` leaks.
+* **Decision:** Rejected. Drop the six `llm_prefix_pins` columns from `RFC-H1` and defer shared KV forks to off-box `>= 64 GiB` GPU hosts (`RFC-H3`).
 
-### Alternative F: Always-On Symbol-Level OCC in `LocalRefineryQueue` or Deferring `symbol_edit_leases` Out of `KERNEL_V17` (`OQ-1`)
+### Alternative F: Always-On Symbol-Level OCC (`symbol_edit_leases`) in `KERNEL_V19_DDL`
 
-* **Pros:** Always-on OCC maximizes parallel leaf writes; deferring DDL keeps `KERNEL_V17` smaller.
-* **Cons:** Direct `L1` `srx-vcs` calls into `L2` `srx-index` violate `ADR-0034` (`0` upward edges). `srx-index::scip` is a 5-language line/brace scanner that falls back to `Partial` on proc-macros and blanket traits. Automatic LLM retries burn `3x` to `10x` tokens (`P-09`). Conversely, omitting `symbol_edit_leases` forces another schema migration if leaf contention appears in `v0.2.0`.
-* **Reason for Rejection:** Rejected by author: include `symbol_edit_leases` in `KERNEL_V17` disabled by default, brokered by `L0` `srxd` with zero `L1 -> L2` Cargo edges, restricted to `GraphCompleteness == Exact` leaf modules and max `2` retries.
+* **Pros:** Targets finer parallel writes inside leaf modules.
+* **Cons:** Direct `L1 -> L2` calls break [ADR-0034](../adr/0034-rings.md). `srx-index::scip` falls back to `Partial` on macros and blanket traits. Automatic retries waste tokens and break `P-09`. [frontier.md](./frontier.md) rejects lock managers before contention data proves the need.
+* **Decision:** Rejected. Delete `symbol_edit_leases` from `RFC-H1` and retain only `tier01_leaf_conflicts_total` counters.
 
-### Alternative G: Silent Auto-Pruning of High-Flake or High-False-Positive Checkers
+### Alternative G: Silent Auto-Deletion of Noisy Checkers
 
-* **Pros:** Keeps verification fast without interrupting humans to maintain the checker library.
-* **Cons:** Allows faulty or adversarial runs to induce flakes and silently evict active security or invariant checks.
-* **Reason for Rejection:** Rejected by author: noisy checkers transition automatically to `Quarantined` with a `WalkthroughRequired` alert and an append-only `srx-audit.db` tombstone, while `Retired` requires a human `ApprovalReceipt` enforced by SQLite `CHECK`.
+* **Pros:** Removes noisy checks without human maintenance steps.
+* **Cons:** Faulty or hostile runs can induce flakes and silently remove real invariant checks.
+* **Decision:** Rejected. Transition noisy checkers to `Quarantined` with `WalkthroughRequired` and require a verified human `ApprovalReceipt` for `Retired`.
 
-### Alternative H: Local `srx-onnx` Embedding Taste Classifier or On-Read Event Table Scanning (`OQ-3`)
+### Alternative H: On-Path `srx-onnx` Taste Classifier or Full Log Scans
 
-* **Pros:** Embeddings generalize across phrasing; on-read aggregation avoids one `KERNEL_V17` table.
-* **Cons:** Running `srx-onnx` on every interactive prompt puts `L2` ML inference on the `srxd` hot path and threatens `srxd < 50 MiB`. On-read scans over growing event logs slow interactive prompts and complicate per-key `[Forget]` tombstones and `srx taste reset`.
-* **Reason for Rejection:** Rejected by author: materialize deterministic `taste_priors` in `KERNEL_V17`, updated inside the same sole-writer `srxd` transaction as raw event tables for `< 1 ms` `O(1)` lookup and auditable reset.
+* **Pros:** Embeddings generalize phrasing variants; on-read scans drop one SQLite table.
+* **Cons:** On-path `srx-onnx` puts `L2` ML inference on the `srxd` hot path and threatens `< 50 MiB` RSS. Log scans slow prompts and complicate `[Forget]` and `reset_epoch`.
+* **Decision:** Rejected. Materialize deterministic `taste_priors` via sole-writer `CMD_TASTE_EVENT_RECORD` transactions.
 
-### Alternative I: Composite Numeric Future-Cost Score for Merge Gating
+### Alternative I: Composite Numeric Future-Cost Score
 
-* **Pros:** Compresses blast radius, churn, and resource growth into a single sortable number.
-* **Cons:** Re-introduces opaque review-budget scoring rejected in `RFC-A` (`design/review.md`) and invites split-commit gaming around arbitrary score cutoffs.
-* **Reason for Rejection:** Rejected by author: `FutureCostProxyEvaluator` emits unweighted physical telemetry badges (`SCIP` fan-out, `ADEMark` RSS and binary deltas, and `30`-day churn and reverts) into `EvidenceRef` alongside `RFC-A`'s discrete tiers.
+* **Pros:** Compresses multiple maintenance signals into one sortable integer.
+* **Cons:** Re-introduces opaque score-based gates rejected in [review.md](./review.md) and invites commit-split games.
+* **Decision:** Rejected. Emit unweighted runtime and repository metrics alongside `RFC-A` discrete tiers.
 
-### Alternative J: In-Tree `srx-mesh` Crate, `vyuha-manifest.yaml`, Hard 4-Item Cut, or Day-1 Wedge Only
+### Alternative J: Routine Read RPCs on `Lane::Control`
 
-* **Pros:** Adds a single named mesh crate, a shared cross-repo manifest, or shrinks planning scope immediately.
-* **Cons:** `srx-mesh` violates the `44`-crate cap (`ADR-0034`/`ADR-0040`). `vyuha-manifest.yaml` violates `design/vyuha.md` `NG1`. Dropping the four furthest-horizon capabilities or all `v0.3.0+` horizons breaks Day-1 one-way-door alignment (trajectory envelope fields, policy-epoch revocation anchors, and `shulni`/`mandrh` seams).
-* **Reason for Rejection:** Rejected by author: reuse `srx-remote`, `srx-cluster`, and `srx-llm`, record receipts in `features/ledger.yaml` and `srx-audit.db` v1, and retain all `18` capabilities in the umbrella map with staged RFCs and zero-footprint external `Interop` quarantine.
+* **Pros:** Avoids selection of a separate lane for `HAVO` list queries.
+* **Cons:** `CONTROL_LANE_PERMITS = 4` shares capacity with `CMD_PING`, `CMD_SHUTDOWN`, and emergency freeze `0x0DDB`. Read polling can starve emergency freezes.
+* **Decision:** Rejected. Route all `RFC-H1` reads to `Lane::Review` and all mutations to `Lane::Serial`.
+
+## Risks & Limits
+
+| Risk or Limit | Trigger / Exposure | Impact | Mitigation |
+| :--- | :--- | :--- | :--- |
+| Adversarial flake injection | Untrusted runs induce `>= 10%` `Lane 1` flakes | Could silence real checks if auto-deleted | Quarantine keeps CAS pinned, writes `tombstones`, and forces `WalkthroughRequired`. |
+| Taste-prior poisoning | Prompt injection or `TrustRank 0/1` input emits fake accepts | Silent bad defaults on reversible actions | `CMD_TASTE_EVENT_RECORD` rejects `TrustRank < 2`; unknown/protected keys stay `HardToReverse`; `[UndoToast]` and `--safe-mode` recover fast. |
+| `Web 0 B JS` focus-time gap | `script-src 'none'` prevents idle-cutoff JS timers | Missing `human_active_review_ms` on web reviews | Mark `surface_measured = 0` and exclude web rows from median focus rollups. |
+| `Lane::Review` contention | Heavy `HAVO`/checker polling shares `2` permits with `RFC-A` reads | Slower review UI loads | Bound `MAX_*` page sizes and keep `Lane::Control` strictly for emergency freezes and health probes. |
+| Unbounded table growth | Long-lived repos accumulate rollups and forgotten priors | Larger `srx-kernel.db` footprint | Retain bounded `90`-day hot query windows and archive aged `havo_attention_rollups` via existing retention policy. |
+| `KERNEL_V19_DDL` migration rollback | Disk full, symlink attack, or crash during schema bump | Corrupt or unreadable kernel DB | Take `.pre-v19.bak` via CoW clone or `sync_all()` non-symlink regular-copy fallback; hold `>= 24 h`. |
 
 ## Non-Functional Requirements
 
-* **Security and Privacy:** Preserve `P-01` through `P-05`. Block `TrustRank 0` from `llm_prefix_pins` and local rules. Scrub every trajectory blob via `LinearSecretMatcher` before writing CAS and wrap per-session blobs with crypto-shredding envelope keys for GDPR erasure. Enforce Cedar `SpeculatePlanItem` confinement, immutable `N-1` bootstrap signature verification, and SQLite-level `CHECK` enforcement for human `ApprovalReceipt` on checker retirement.
-* **Performance and Latency:** Keep `srxd` under `50 MiB` idle RSS (freeze new `RFC-H1` additions at `> 45 MiB`) and under `150 ms` cold start. Keep `Lane 0` under `200 ms` (zero Wasm), `taste_priors` lookup under `1 ms` (`O(1)`), speculative yield under `50 ms` on input or AC loss, active compile leases `<= 2`, `8 h` hostile soak RAM `<= 12 GiB`, and CAS LRU quota `<= 2 GiB`.
-* **Rollout, Migration, and Rollback:** Run `v16 -> v17` migration behind a CoW `.pre-v17.bak` backup (synced regular-copy fallback on ext4 and Windows, `>= 24 h` hold). Maintain `N-1` and `N-4` peer compatibility through `EXT_TAG_CAP_EXT_V2`. Keep emergency freezes (`0x0DDB`, `0x0BE8`) on `Lane::Control` (`< 5 s` zero-restart halt) and `srx --safe-mode` for instant client bypass. Trigger `H1 -> H2` stop-loss if zero-gradient rules cut `HAVO` by `< 10%`, speculative discard exceeds `60%`, or idle CPU overhead exceeds `15%`.
-* **3 AM SRE Observability:** Propagate `EXT_TAG_TRACE_CTX` (`TraceId(16) || SpanId(8)`) across `srx-index`, `srx-wasm`, `srx-dream`, `srx-verify`, and `Mandrh`. Emit `human_active_review_ms`, `human_prompt_interrupts`, `assumptions_overridden`, and `verified_outcomes_merged` on `AdeSpanEvent` and `audit_events.ext_jcs`. Expose read-only counters in `srx diag top` and `srx diag incident <id>`: `speculative_evictions_total`, `ac_power_skips_total`, `shadow_outbox_trapped_total`, `checker_pruned_total`, `kv_prefix_lease_hit_bp`, and `symbol_lease_conflicts_total`.
+* **Security and Privacy:** Keep `P-01` through `P-05`. Block `TrustRank 0` and `TrustRank 1` from `CMD_TASTE_EVENT_RECORD`. Scrub CAS blobs via `LinearSecretMatcher` before write. Enforce `SocketPlane` rules (`Worker` denied on all RPCs except `0x0BE3` with `TrustRank >= 2`), `srx-audit.db` verification of `retire_approval_event_id`, and `CHECK` constraints on `Active` and `Retired`.
+* **Performance and Latency:** Keep `srxd` `< 50 MiB` idle RSS (freeze new `RFC-H1` additions at `> 45 MiB`) and `< 150 ms` cold start. Keep `Lane 0 < 200 ms` (zero Wasm), `taste_priors` lookup `< 1 ms` (`O(1)`), `8 h` hostile soak RAM `<= 12 GiB`, `<= 2` active compile leases, and CAS LRU quota `<= 2 GiB`.
+* **Rollout, Migration, and Rollback:** Migrate strictly `v18 -> v19` after `RFC-B` (`v17`) and `RFC-C1` (`v18`) land. Take `.pre-v19.bak` before DDL (`>= 24 h` hold). Maintain `N-1` and `N-4` skew compatibility through `EXT_TAG_CAP_EXT_V2`. Keep `0x0DDB` on `Lane::Control` (`< 5 s` halt) and `srx --safe-mode` on clients. Halt taste automation if paired A/B reduction is `< 10%` (`10%–14.9%` holds for investigation; `>= 15%` passes).
+* **Observability and Diagnostics:** Propagate `EXT_TAG_TRACE_CTX` (`TraceId(16) || SpanId(8)`) across `srx-index`, `srx-wasm`, `srx-verify`, and `srxd`. Emit `human_active_review_ms`, `human_prompt_interrupts`, `policy_approvals_shown`, `assumptions_overridden`, and `verified_outcomes_merged` inside `AdeSpanEvent.attrs` keys (`SpanBucket` keeps all `9` variants unchanged) and `HavoExtV1`. Expose counters in `srx diag top` and `srx diag incident <id>`: `checker_quarantined_total`, `checker_retired_total`, and `tier01_leaf_conflicts_total`.
 
---------------------------------------------------------------------------------
+---
 
-### Additional Resources
+## Additional Resources
 
-* Architecture baselines: [convergence.md](./convergence.md) (`ADR-0040`), [frontier.md](./frontier.md) (`ADR-0038`), [review.md](./review.md) (`RFC-A`), [reality.md](./reality.md), [vyuha.md](./vyuha.md), and [principles/README.md](../principles/README.md) (`P-01` through `P-15`).
-* Live code references: `crates/srx-store/src/ddl.rs` (`KERNEL_V16_DDL`), `crates/srx-proto/src/version.rs`, `crates/srxd/src/rpc_lanes.rs`, `crates/srx-dream/src/rules.rs`, and `crates/srx-policy/policies/baseline.cedar`.
+* Design baselines: [convergence.md](./convergence.md) (`ADR-0040`), [frontier.md](./frontier.md) (`ADR-0038`), [review.md](./review.md) (`RFC-A`), [reality.md](./reality.md), [vyuha.md](./vyuha.md), [principles/README.md](../principles/README.md), and [features/wishlist.md](../features/wishlist.md).
+* Live code references: `crates/srx-store/src/ddl.rs`, `crates/srx-store/src/kernel_db.rs`, `crates/srx-store/src/audit_db.rs`, `crates/srx-kernel/src/audit.rs`, `crates/srx-proto/src/version.rs`, `crates/srxd/src/rpc_lanes.rs`, `crates/srx-policy/src/paths.rs`, `crates/srx-policy/src/local_rules.rs`, `crates/srx-policy/src/engine.rs`, `crates/srx-index/src/scip.rs`, and `crates/srx-wasm/src/eval_v1.rs`.
 
-### Future Improvements
+## Future Improvements
 
-* **`RFC-H2` (`v0.3.0+`):** Human-signed `DelegatedPolicyEnvelopeV1` (tighten-only, `Lane::Control` revocation via `org_policy_state`) and proposal-and-ratification workflows for dev/prod loops, company-as-a-compiler, and cross-company A2A contracts.
-* **`RFC-H3` (`v0.4.0+`, `>= 64 GiB` GPU):** Off-box nightly per-repo LoRA adapters, probabilistic code world and partial-change value rankers (`SearchUsdCap`), and non-policy-widening agent evolution (`cedar_smt` plus `Zone 0`/`Zone 1` immutability).
-* **`RFC-H4` (`shulni/design/`, post-`G10`):** Primary content-addressed semantic graph, proof-carrying `.sn` artifacts, deterministic `.sn`/Git export views, and `WASI 0.3` Component Model emission.
-* **External `Interop` quarantine (`DEFERRED.md`):** Out-of-process adapters for compute markets and zero-knowledge settlement (`Mandrh` core keeps `mn-attest` TEE/UKI attestation only) and external ambient spatial XR peer clients (core respects `P-06` §4).
+* **`Checkpoint 0C` bootstrap security RFC/ADR:** Specify an external immutable `N-1` launcher outside candidate worktrees. Bind it to `is_review_protected_path` (`crates/srx-policy/src/paths.rs`) with `ed25519_dalek` DSSE signatures only.
+* **`RFC-H1B` (`Speculative Drafts`, after `srx-dream` becomes a supervised worker daemon):** Gate Cedar `forbid` rules on `context.speculative` across all side-effect actions (`baseline.cedar` ends with `base-permit-safe-defaults`). Declare actions in `crates/srx-policy/schema/srx.cedarschema`, require `deny_network = true` sandbox rules, isolate `CARGO_TARGET_DIR`, and reuse `srx_sys::hardware::RawPowerState`. Add schema fields `started_on_ac_power`, `yield_reason`, `oid_algo`, and `worktree_lease_id IS NOT NULL` (plus fence token, TTL, and reaper if `symbol_edit_leases` reopens).
+* **`AdemarkSample::binary_size_bytes`:** Extend `crates/srx-verify/src/bench.rs` to add binary-size deltas to `FutureCostBadgesV1`.
+* **`RFC-H2` (`v0.3.0+`):** Human-signed `DelegatedPolicyEnvelopeV1` (tighten-only, `Lane::Control` revocation) and ratification workflows for dev/prod loops and cross-company A2A contracts.
+* **`RFC-H3` (`v0.4.0+`, `>= 64 GiB` GPU):** Off-box nightly LoRA adapters, code world models, partial-change rankers, and agent evolution that does not widen policy.
+* **`RFC-H4` (`shulni/design/`, post-`G10`):** Primary content-addressed semantic graph, proof-carrying `.sn` artifacts, and `WASI 0.3` Component Model output.
+* **Excluded / quarantined concepts ([features/wishlist.md](../features/wishlist.md) §5):** Compute markets, zero-knowledge settlement, and ambient XR clients stay outside Sharbh core (`Anti-Features Developers Reject`).
 
 ## Research Evidence Base
 
+*Relation labels:* `adopt` = use the published mechanism directly; `threat` = mitigate the documented failure mode; `validate` = align design thresholds with published empirical evidence.
+
 | Paper | Relation | Domain | Grounding in This Document |
 | :--- | :--- | :--- | :--- |
-| [`10.1145/224056.224075`](https://doi.org/10.1145/224056.224075) | `adopt` | [orchestration](../research/orchestration.md) | Minimal micro-kernel isolation grounds keeping `L0` `srxd` lean with lazy workers. |
-| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | `Cedar` deny-wins authorization enforces `SpeculatePlanItem` and checker retirement. |
-| [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | `CaMeL` separates trusted control flow from `TrustRank 0` inputs and prefix leases. |
-| [`2511.18397v1`](https://arxiv.org/abs/2511.18397v1) | `threat` | [security](../research/security.md) | Reward-hacking risks motivate `N-1` bootstrap verification and quarantine-first pruning. |
-| [`2403.19708v3`](https://arxiv.org/abs/2403.19708v3) | `adopt` | [decoding](../research/decoding.md) | `CachedAttention` grounds `TrustRank >= 1` partitioned `llm_prefix_pins`. |
+| [`10.1145/224056.224075`](https://doi.org/10.1145/224056.224075) | `adopt` | [orchestration](../research/orchestration.md) | Micro-kernel isolation keeps `L0` `srxd` lean with lazy workers. |
+| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | `Cedar` deny-wins policy governs checker retirement and permissions. |
+| [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | `CaMeL` separates trusted control flow from `TrustRank 0` inputs. |
+| [`2511.18397v1`](https://arxiv.org/abs/2511.18397v1) | `threat` | [security](../research/security.md) | Reward-hacking risks motivate quarantine-first checker lifecycle rules. |
 | [`2512.15374v3`](https://arxiv.org/abs/2512.15374v3) | `validate` | [memory](../research/memory.md) | `SCOPE` guides zero-gradient AST rule capture and deterministic taste priors. |
 
 ## Detailed Implementation Plan
 
-### Target Files to Create, Modify, or Delete
+All changes stay inside the `44` Track A crates with zero upward Cargo edges and zero sibling repository dependencies. Exact crate layers match `tools/srx-xtask/src/arch.rs`.
 
-All changes stay inside the existing `44` Track A crates with zero upward Cargo edges and zero sibling repository dependencies.
+### Phase 0: Open `H0` Prerequisites (Complete Before `KERNEL_V19_DDL`)
 
-#### Phase 0: `H0` Entry Gate Prerequisites (Complete Before `KERNEL_V17`)
+#### 1. `adr/0038-frontier.md` (`Modify`), `adr/README.md` (`Modify`), and `features/ledger.yaml` (`Modify`)
+* **Type / Scope:** Governance and baseline receipt records.
+* **Proposed Changes:** Record signed `CUJ 1` `ADEMark` and `cagebench` Track B receipts and promote `ADR-0038` from `Proposed` to `Accepted` after all `9` `Tier 1` tests pass. Update `features/ledger.yaml` `items[]` entries (`status`, `sharbh_spec`, `summary`, `decision_note`) for the accepted `RFC-H1` items.
 
-#### 1. `crates/srx-verify/src/review_proof.rs` (`Create`) and `crates/srx-verify/src/lib.rs` (`Modify`)
-* **Type / Scope:** `L1` verification library module.
-* **Proposed Changes:** Complete `RFC-A` (`design/review.md`) proof-bundle classification, discrete tier assignment (`AutoVerified`, `StandardReview`, `WalkthroughRequired`), and bounded walkthrough generation so `RFC-H1` empirical badges attach to a finished `EvidenceRef` pipeline.
+#### 2. `crates/srxd/src/mandrh_rpc.rs` (`Modify`)
+* **Type / Scope:** `L0` daemon sandbox dispatch wiring.
+* **Proposed Changes:** Confirm `MandrhRpcSandbox` dispatch wiring matches `crates/srx-sandbox/src/provider.rs` (`L0`), which already omits `Tier1MicroVm` when no driver is present.
 
-#### 2. `crates/srxd/src/review.rs` (`Modify`) and `crates/srxd/src/rpc_lanes.rs` (`Modify`)
-* **Type / Scope:** `L0` daemon RPC handler and lane admission table.
-* **Proposed Changes:** Implement handlers for `0x0DD9..=0x0DDB` and `0x0DDD`. Move `CMD_REVIEW_DECIDE` (`0x0DDA`) from `Lane::Review` to `Lane::Serial`, and move `CMD_REVIEW_FREEZE_AUTOCLEAR` (`0x0DDB`) from `Lane::Review` to `Lane::Control` (`4` permits) so saturated review queues cannot block emergency freezes.
+### Phase 1A: Storage `v19`, Wire, Policy, `srxd` Core, and `UncertaintyGate`
 
-#### 3. `crates/srx-verify/src/replay.rs` (`Modify`), `crates/srx-verify/src/replay_tape.rs` (`Delete`), and `crates/srx-verify/src/lib.rs` (`Modify`)
-* **Type / Scope:** `L1` deterministic replay tape consolidation.
-* **Proposed Changes:** Merge `ReplayLedgerTapeV2` and `ReplayTapeV2` into one canonical scrubbed CAS envelope carrying `TrustRank`, `WorkspaceTrustDecision`, `env_canon_sha256`, `parent_turn_id`, pre-injection `LinearSecretMatcher` scrub status, and per-session crypto-shredding envelope key IDs. Remove `replay_tape.rs` and re-export the unified API from `lib.rs`.
+#### 3. `crates/srx-proto/src/havo.rs` (`Create`), `crates/srx-proto/src/version.rs` (`Modify`), and `crates/srx-proto/src/lib.rs` (`Modify`)
+* **Type / Scope:** `L0` `#![no_std]`-compatible DTOs and opcode registry.
+* **Proposed Changes:** Add the `#[serde(deny_unknown_fields)]` `*Req`/`*Resp`/`*V1` structs, `FutureCostInputV1`, `FutureCostBadgesV1`, `MAX_*` decode caps, and `as_str()`/`parse_str()` helpers that match SQLite `CHECK` labels. Register `"havo_v1"` and `"checker_lib_v1"` in `EXT_TAG_CAP_EXT_V2 = 0x0009`. Allocate `0x0BE0..=0x0BE8` in `DREAM_START` (`0` primary `CapFlags` bits).
 
-#### 4. `crates/srx-sandbox/src/provider.rs` (`Modify`)
-* **Type / Scope:** `L1` sandbox provider discovery.
-* **Proposed Changes:** Wire `MandrhRpcSandbox` so `probe_capabilities()` reports `Tier1MicroVm` accurately without returning `PlatformMismatch` on advertised platforms.
+#### 4. `crates/srx-kernel/src/audit.rs` (`Modify`) and `crates/srx-kernel/src/lib.rs` (`Modify`)
+* **Type / Scope:** `L0` typed audit extension schema.
+* **Proposed Changes:** Define `HavoExtV1` keyed by `"srx_havo_v1"` (`schema_ver = 1`, bounded fields) to match `ReviewProofExtV1`, `FinOpsExtV1`, and `AssuranceExtV1`.
 
-#### 5. `adr/0038-frontier.md` (`Modify`), `adr/README.md` (`Modify`), and `features/ledger.yaml` (`Modify`)
-* **Type / Scope:** Architecture decision record and receipt ledger.
-* **Proposed Changes:** Record signed `CUJ 1` `ADEMark` and `cagebench` Track B confinement receipts and promote `ADR-0038` from `Proposed` to `Accepted` once all `9` `Tier 1` tests pass.
+#### 5. `crates/srx-policy/src/engine.rs` (`Modify`) and `crates/srx-policy/src/local_rules.rs` (`Modify`)
+* **Type / Scope:** `L0` policy context and local rule checks.
+* **Proposed Changes:** Add sidecar `HavoPolicyContext` in `engine.rs` (`srx.cedarschema` stays on `ValidationMode::Strict`). Reuse `TwoHalvesLivenessReceipt` and quarantine helpers in `local_rules.rs`. Reject `TrustRank 0` and `TrustRank 1` taste writes.
 
-#### Phase 1: `RFC-H1` Core Implementation (`v0.2.0`)
+#### 6. `crates/srx-store/src/ddl.rs` (`Modify`), `crates/srx-store/src/kernel_db.rs` (`Modify`), `crates/srx-store/src/audit_db.rs` (`Modify`), and `crates/srx-store/src/lib.rs` (`Modify`)
+* **Type / Scope:** `L0` SQLite persistence and audit adapters.
+* **Proposed Changes:** Advance `KERNEL_SCHEMA_VERSION` from `v18` (after `RFC-B` `v17` and `RFC-C1` `v18`) to `KERNEL_V19_USER_VERSION = 19` with the four `STRICT` tables above. Extend `try_cow_clone_pre_ddl_backup` for `.pre-v19.bak` with `sync_all()` plus a regular non-symlink copy fallback (`>= 24 h` hold). Export `v19` constants from `lib.rs`. Wire `HavoExtV1` validation inside `normalize_ext_jcs` (`audit_events.ext_jcs` `64 KiB` DB cap, `< 4 KiB` `RFC-H1` convention; `verify_receipts.ext_jcs` stays `4 KiB`). Write checker quarantine and retirement records to `srx-audit.db::tombstones`.
 
-#### 6. `crates/srx-proto/src/havo.rs` (`Create`), `crates/srx-proto/src/version.rs` (`Modify`), and `crates/srx-proto/src/lib.rs` (`Modify`)
-* **Type / Scope:** `L0` `#![no_std]`-compatible wire protocol DTOs and opcode registry.
-* **Proposed Changes:** Define `#[serde(deny_unknown_fields)]` `*V1` DTOs (`HavoSummaryV1`, `TastePriorV1`, `AssumptionDecisionV1`, `CheckerStatsV1`, `SpeculateStatusV1`, `SymbolLeaseStatusV1`), `MAX_*` decode caps, and `as_str()`/`parse_str()` helpers matching SQLite `CHECK` labels. Register UTF-8 tokens (`"havo_v1"`, `"checker_lib_v1"`, `"speculate_v1"`, `"symbol_occ_v1"`) in `EXT_TAG_CAP_EXT_V2 = 0x0009` and allocate `0x0BE0..=0x0BE9` in `DREAM_START` (`0` primary `CapFlags` bits).
+#### 7. `crates/srx-agent/src/decision.rs` (`Modify`) and `crates/srx-agent/src/prompt.rs` (`Modify`)
+* **Type / Scope:** `L1` agent prompt gate and reversibility classifier.
+* **Proposed Changes:** Add `UncertaintyGate` trait, deterministic static classifier (fails closed to `HardToReverse` on unknown categories or `is_review_protected_path` hits), `UndoToast`, `AskQuestionBatch` (`<= 5` bullets), and `--safe-mode` propagation. Map Scratch Exploration to `sessions.agent_mode = 'Explore'` and Verified Delivery to `'Build'`, `'Plan'`, or `'General'`.
 
-#### 7. `crates/srx-sys/src/hardware.rs` (`Modify`) and `crates/srx-sys/src/lib.rs` (`Modify`)
-* **Type / Scope:** `L0` cross-platform OS hardware probe.
-* **Proposed Changes:** Add `PowerSourceProbe` trait with macOS, Linux, and Windows AC-power probes (`is_on_ac_power() -> Option<bool>`). Return `None` when unknown so callers fail closed and block speculation.
+#### 8. `crates/srxd/src/havo.rs` (`Create`), `crates/srxd/src/rpc_lanes.rs` (`Modify`), `crates/srxd/src/server.rs` (`Modify`), and `crates/srxd/src/lib.rs` (`Modify`)
+* **Type / Scope:** `L0` daemon orchestration and IPC admission.
+* **Proposed Changes:** Implement handlers for `0x0BE0..=0x0BE8`. Route reads (`0x0BE0`, `0x0BE2`, `0x0BE5`, `0x0BE7`) to `Lane::Review` and mutations (`0x0BE1`, `0x0BE3`, `0x0BE4`, `0x0BE6`, `0x0BE8`) to `Lane::Serial`. Enforce `SocketPlane` checks (`Worker` denied except `0x0BE3` with `TrustRank >= 2`), atomic `taste_priors` updates, `record_review_escape_incident`, and `srx-audit.db` verification of `retire_approval_event_id`.
 
-#### 8. `crates/srx-policy/policies/baseline.cedar` (`Modify`), `crates/srx-policy/src/engine.rs` (`Modify`), and `crates/srx-policy/src/local_rules.rs` (`Modify`)
-* **Type / Scope:** `L0` Cedar authorization policy and rule gates.
-* **Proposed Changes:** Add `Srx::Action::"SpeculatePlanItem"` forbidding `EgressHttp`, `InjectSecret`, `ForcePush`, and writes outside the leased CoW worktree while leaving `inv-3e-plan-dispatch-*` untouched. Require human `ApprovalReceipt` for checker retirement and reject `TrustRank 0` on `llm_prefix_pins`.
+### Phase 1B: Checker Lifecycle, Future-Cost Badges, Surfaces, Telemetry, and Tests
 
-#### 9. `crates/srx-store/src/ddl.rs` (`Modify`), `crates/srx-store/src/kernel_db.rs` (`Modify`), and `crates/srx-store/src/audit_db.rs` (`Modify`)
-* **Type / Scope:** `L0` SQLite persistence and audit chain adapters.
-* **Proposed Changes:** Advance `KERNEL_SCHEMA_VERSION` from `16` (`85` tables) to `17` (`91` `STRICT` tables) with CoW `.pre-v17.bak` backup (and synced regular-copy fallback on ext4 and Windows, `>= 24 h` hold). Add `havo_attention_rollups`, `taste_priors`, `assumption_approvals`, `checker_library_stats`, `speculative_prebuilds`, `symbol_edit_leases`, six additive `llm_prefix_pins` columns, and `trg_org_policy_state_speculate_monotonic`. Enforce sole-writer transactional `taste_priors` updates and `cas_pins` registration. Keep `srx-audit.db` frozen at `user_version = 1` and allowlist `havo_v1` and `checker_tombstone_v1` keys inside `normalize_ext_jcs`.
-
-#### 10. `crates/srx-verify/src/future_cost.rs` (`Create`), `crates/srx-verify/src/bootstrap.rs` (`Create`), `crates/srx-verify/src/lanes.rs` (`Modify`), and `crates/srx-verify/src/lib.rs` (`Modify`)
-* **Type / Scope:** `L1` verification engine extensions.
-* **Proposed Changes:** Implement `FutureCostProxyEvaluator` emitting unweighted `SCIP` fan-out, `ADEMark` RSS and binary deltas, and `30`-day churn and revert counts into scrubbed `EvidenceRef` CAS blobs. Add external immutable `N-1` bootstrap verifier execution with `dsse` and `SHA-256` validation for `is_protected_path` edits (`WalkthroughRequired`). Enforce Scratch Exploration (advisory) vs. Verified Delivery (Checkers-First) and keep `Lane 0` (`< 200 ms`) pure-Rust AST only with zero Wasm.
-
-#### 11. `crates/srx-agent/src/decision.rs` (`Modify`) and `crates/srx-agent/src/prompt.rs` (`Modify`)
-* **Type / Scope:** `L1` agent prompt gating and reversibility classifier.
-* **Proposed Changes:** Implement reversibility-first `UncertaintyGate`. Apply `Reversible` choices silently when `taste_priors` meets thresholds (`accept_count >= 3`, `reject_count == 0`, `forgotten_ns IS NULL`) with a `Restore Point`, `UndoToast`, and one-line provenance (`[Pin as repo rule]`, `[Forget]`). Emit `AskQuestionBatch` (`<= 5` bullets tagged by reversibility) for `HardToReverse` choices plus mandatory `P-03` approvals. Bypass taste priors under `--safe-mode`.
-
-#### 12. `crates/srx-dream/src/rules.rs` (`Modify`), `crates/srx-dream/src/worker.rs` (`Modify`), and `crates/srx-dream/src/main.rs` (`Modify`)
-* **Type / Scope:** `L2` lazy background worker for speculation and checker lifecycle.
-* **Proposed Changes:** Wire `PowerSourceProbe` into `IdleResourceGate`. Implement Phase 1A read-only base-invariant warm-up and Phase 1B gated airgapped `SpeculatePlanItem` CoW pre-builds under `ResourcePriority::BackgroundIo (0)` (`<= 2` compile leases, `$0.00` cloud spend, `< 50 ms` input/AC yield, invisible in `git status`, silent discard on `HEAD` drift). Automate `Active -> Quarantined` checker transitions and replace the `--self-test`-only binary entry with supervised worker IPC.
-
-#### 13. `crates/srx-index/src/scip.rs` (`Modify`) and `crates/srx-vcs/src/refinery.rs` (`Modify`)
-* **Type / Scope:** `L2` symbol index and `L1` merge queue (zero `L1 -> L2` Cargo edge).
-* **Proposed Changes:** Expose reverse symbol-cone queries and `GraphCompleteness` metadata from `srx-index` for `srxd` IPC brokering. Persist `LocalRefineryQueue` leaf-module contention counters and accept `srxd`-issued `symbol_edit_leases` (`retry_count <= 2`, serializing `Partial`, macro, trait, and `Cargo.toml` edits immediately).
-
-#### 14. `crates/srx-wasm/src/eval_v1.rs` (`Modify`)
+#### 9. `crates/srx-wasm/src/eval_v1.rs` (`Modify`)
 * **Type / Scope:** `L4` linear-memory MVP `.wasm` checker host.
-* **Proposed Changes:** Record per-checker elapsed `ms` and deterministic exit class for `checker_library_stats` while keeping zero host or WASI imports (`WASI 0.3` remains deferred post-`G10`).
+* **Proposed Changes:** Keep `EvalV1Outcome` unchanged (`#[serde(deny_unknown_fields)]`). Add peer struct `EvalV1TimedOutcome` and `EvalExitClass` enum to report duration and exit class with zero host or WASI imports.
 
-#### 15. `crates/srxd/src/havo.rs` (`Create`), `crates/srxd/src/rpc_lanes.rs` (`Modify`), `crates/srxd/src/server.rs` (`Modify`), and `crates/srxd/src/lib.rs` (`Modify`)
-* **Type / Scope:** `L0` daemon orchestration, IPC routing, and emergency freeze control.
-* **Proposed Changes:** Implement handlers for `0x0BE0..=0x0BE9`, route read RPCs and `CMD_SPECULATE_FREEZE` (`0x0BE8`) onto `Lane::Control` (`4` permits), route mutating RPCs onto `Lane::Serial`, broker `symbol_edit_leases` between `srx-index` and `srx-vcs`, enforce `< 5 s` zero-restart `org_policy_state` freezes, and write append-only `srx-audit.db` tombstones on checker quarantine and retirement.
+#### 10. `crates/srx-verify/src/future_cost.rs` (`Create`), `crates/srx-verify/src/lanes.rs` (`Modify`), and `crates/srx-verify/src/lib.rs` (`Modify`)
+* **Type / Scope:** `L1` verification helpers.
+* **Proposed Changes:** Implement `FutureCostProxyEvaluator`. It accepts `FutureCostInputV1` from `srxd` and returns `FutureCostBadgesV1` for scrubbed `EvidenceRef` CAS blobs (zero `srx-index` or `srx-vcs` deps, zero binary-size field). Enforce Scratch Exploration vs. Verified Delivery Checkers-First rules and keep `Lane 0 < 200 ms` pure-Rust AST only.
 
-#### 16. `crates/srx-telemetry/src/otlp.rs` (`Modify`) and `crates/srx-telemetry/src/ring.rs` (`Modify`)
-* **Type / Scope:** `L4` observability and trace propagation.
-* **Proposed Changes:** Emit `human_active_review_ms`, `human_prompt_interrupts`, `assumptions_overridden`, and `verified_outcomes_merged` alongside the six SRE counters (`speculative_evictions_total`, `ac_power_skips_total`, `shadow_outbox_trapped_total`, `checker_pruned_total`, `kv_prefix_lease_hit_bp`, `symbol_lease_conflicts_total`) with `EXT_TAG_TRACE_CTX` propagated across workers and `Mandrh`.
+#### 11. `crates/srx-index/src/scip.rs` (`Modify`) and `crates/srx-vcs/src/refinery.rs` (`Modify`)
+* **Type / Scope:** `L2` symbol index and `L1` merge queue (zero `L1 -> L2` Cargo edge).
+* **Proposed Changes:** Reuse `ReverseQueryLimits` (`16`, `4_096`, `500 ms`), `query_reverse_protected_reachability_in_graph`, and `map_index_completeness_to_proto` to supply `srxd` IPC inputs and widen `Lane 1` selection when `GraphCompleteness != Exact`. Emit `tier01_leaf_conflicts_total` counters from `srx-vcs`.
 
-#### 17. `crates/srx/src/main.rs` (`Modify`), `crates/srx/src/havo.rs` (`Create`), `crates/srx/src/review.rs` (`Modify`), `crates/srx/src/diag.rs` (`Modify`), and `crates/srx-kit/src/controls.rs` (`Modify`)
-* **Type / Scope:** `L1` CLI commands and `L2` renderer-agnostic UI view models.
-* **Proposed Changes:** Add global `--safe-mode`, `srx taste show|reset`, unweighted future-cost badges and one-line provenance actions (`[Pin as repo rule]`, `[Forget]`, `Partial code index` badge) in `srx review`, SRE counters in `srx diag top` and `srx diag incident <id>`, and Two-Vocabulary labels (`Deterministic Check` vs. `Probabilistic Heuristic`) in `srx-kit`.
+#### 12. `crates/srx-telemetry/src/otlp.rs` (`Modify`) and `crates/srx-telemetry/src/ring.rs` (`Modify`)
+* **Type / Scope:** `L3` observability and trace propagation.
+* **Proposed Changes:** Leave 9-variant `SpanBucket` unchanged. Emit `human_active_review_ms`, `human_prompt_interrupts`, `policy_approvals_shown`, `assumptions_overridden`, and `verified_outcomes_merged` via `AdeSpanEvent.attrs` keys with `EXT_TAG_TRACE_CTX`. Export `checker_quarantined_total`, `checker_retired_total`, and `tier01_leaf_conflicts_total`.
 
-#### 18. `crates/srx-store/tests/kernel_v17.rs` (`Create`), `crates/srxd/tests/havo_rpc_e2e.rs` (`Create`), and `crates/srx-verify/tests/h1_bootstrap_and_cost.rs` (`Create`)
-* **Type / Scope:** Tier 1 integration and contract test suites.
-* **Proposed Changes:** Verify `v16 -> v17` migration with CoW and regular-copy backup/rollback, SQLite `CHECK` invariants (human `ApprovalReceipt` on `Retired`, `TrustRank >= 1` on `llm_prefix_pins`, `operator_sig_verified = 1` on `PlanItemCow`), `cas_pins` survival across orphan GC, `EXT_TAG_CAP_EXT_V2` `N-1`/`N-4` negotiation, `Lane::Control` freeze preemption under saturated `Lane::Review`, `PowerSourceProbe` fail-closed AC blocking, `shadow_outbox` isolation, immutable `N-1` bootstrap signature rejection on tampered binaries, and `Lane 0 < 200 ms` zero-Wasm timing.
+#### 13. `crates/srx/src/main.rs` (`Modify`), `crates/srx/src/havo.rs` (`Create`), `crates/srx/src/review.rs` (`Modify`), `crates/srx/src/diag.rs` (`Modify`), `crates/srx-kit/src/controls.rs` (`Modify`), and `crates/srx-web/src/review.rs` (`Modify`)
+* **Type / Scope:** `L1` CLI (`srx`), `L1` renderer-agnostic UI view models (`srx-kit`), and `L2` `Web 0 B JS` review surface (`srx-web`).
+* **Proposed Changes:** Add global `--safe-mode` and `srx taste show|reset`. Extend `srx/src/review.rs` and `srx/src/diag.rs` (`RFC-A` commands already present) with unweighted badges, `[Pin as repo rule]`, `[Forget]`, `Partial code index`, and new diagnostic counters. Add form-POST, CSRF, and `DOCUMENT_CSP` HTML output in `crates/srx-web/src/review.rs` for `Web 0 B JS` parity. Keep Two-Vocabulary labels in `srx-kit`.
 
-#### 19. `design/attention.md` (`Create`; keep `design/havo.md` reserved for the non-normative umbrella pointer), `design/README.md` (`Modify`), `adr/0041-attention.md` (`Create`), `adr/README.md` (`Modify`), `features/ledger.yaml` (`Modify`), and `design/landscape.md` (`Modify`)
-* **Type / Scope:** Documentation, ADR index, receipt ledger, and ASD-STE100 Technical Name registry.
-* **Proposed Changes:** Register the finalized design doc, ADR, `RFC-H1` receipts, and declared Technical Names in Section 20 of `design/landscape.md`, then run `cargo xtask docs sync`.
+#### 14. Test Suites (`Create` / `Modify`)
+* **Files:**
+  * `crates/srx-store/tests/kernel_v19.rs` (`Create`)
+  * `crates/srx-store/tests/schema_freeze.rs` (`Modify`)
+  * `crates/srx-store/tests/kernel_v16.rs` (`Modify` — keep historical `v15 -> v16` fixture valid)
+  * `crates/srxd/tests/havo_rpc_e2e.rs` (`Create`)
+  * `crates/srx-verify/tests/h1_future_cost.rs` (`Create`)
+  * `crates/srx-agent/tests/uncertainty_gate.rs` (`Create`)
+  * `crates/srx-policy/tests/havo_policy.rs` (`Create`)
+  * `crates/srx-wasm/tests/eval_v1_timed.rs` (`Create`)
+  * `crates/srx-web/tests/review_web_e2e.rs` (`Modify`)
+* **Coverage:** Test `v18 -> v19` migration, `.pre-v19.bak` CoW and regular-copy fallback, `CHECK` constraints (`Active` receipt, `Retired` audit ID, `override_kind`), `cas_pins` GC survival, `taste_priors` edge cases (`accept_count` `2` vs. `3`, `reject_count` `1`, `forgotten_ns`, `reset_epoch`, `[UndoToast]`, `TrustRank 0`/`1`), `--safe-mode`, `SocketPlane` denial for `Worker` except `0x0BE3`, `EXT_TAG_CAP_EXT_V2` `N-1`/`N-4` downgrade, `Lane::Review` vs. `Lane::Control` freeze headroom, `EvalV1TimedOutcome`, `FutureCostBadgesV1`, `TwoHalvesLivenessReceipt`, `GraphCompleteness != Exact` cone expansion, and `srx-web` CSRF/CSP HTML output.
+
+#### 15. `design/attention.md` (`Modify`), `design/README.md` (`Modify`), `adr/0041-attention.md` (`Create` — unassigned on `origin/main`), `adr/README.md` (`Modify`), and `design/landscape.md` (`Modify`)
+* **Type / Scope:** Documentation, ADR index, and ASD-STE100 Technical Name registry.
+* **Proposed Changes:** Keep `design/attention.md` aligned to landed code, create `adr/0041-attention.md`, register declared Technical Names in Section 20 of `design/landscape.md`, and run `cargo xtask docs sync`.
 
 ### Verification Plan
 
@@ -516,20 +490,23 @@ All changes stay inside the existing `44` Track A crates with zero upward Cargo 
   * `cargo deny check`
   * `cargo xtask arch check --strict` (`44` crates, `0` upward edges, `0` sibling dependencies)
   * `cargo xtask validate --all` (`K-INV-15` intact, `SRX_MOBILE_ABI_VERSION = 1`)
-  * `cargo xtask docs check && cargo xtask version check && cargo xtask flow agents check`
+  * `cargo xtask docs check && cargo xtask research check && cargo xtask version check && cargo xtask flow agents check`
 * **Unit and Integration Tests:**
-  * `cargo test -p srx-store --test kernel_v17 --test schema_freeze`
+  * `cargo test -p srx-store --test kernel_v19 --test kernel_v16 --test schema_freeze`
   * `cargo test -p srxd --test havo_rpc_e2e --test handshake_caps`
-  * `cargo test -p srx-verify --test h1_bootstrap_and_cost`
+  * `cargo test -p srx-verify --test h1_future_cost`
+  * `cargo test -p srx-agent --test uncertainty_gate`
+  * `cargo test -p srx-policy --test havo_policy`
+  * `cargo test -p srx-wasm --test eval_v1_timed`
+  * `cargo test -p srx-web --test review_web_e2e`
   * `cargo test --workspace`
-* **Benchmarks, Receipts, and Soak Gates (`H0 -> H1` and `H1 -> H2`):**
-  * `cargo xtask bench cuj1`: `srxd < 50 MiB` idle RSS (freeze new additions at `> 45 MiB`), `< 150 ms` cold start, `0` leaked CoW worktrees post-`SIGKILL`, `cagebench` Track B `24/24` probes, `0` canary leaks.
+* **Benchmarks and Cohort Gates:**
+  * `cargo xtask bench cuj1` (runs unchanged as a regression gate). Require `srxd < 50 MiB` idle RSS (freeze new `RFC-H1` additions at `> 45 MiB`), `< 150 ms` cold start, and `0` leaked CoW worktrees post-`SIGKILL`. Require `cagebench` Track B `24/24` probes, `0` canary leaks, and `<= 2%` benign abort.
   * `8 h` hostile soak: `>= 10/12` DAG tasks merged, `<= 12 GiB` aggregate RAM, `<= 2` active compile leases.
-  * Trajectory and replay gate: `>= 500` clean `Trusted` (`TrustRank >= 3`) scrubbed trajectories from self-hosting (`0` secret leaks, `0` `cas_pins` GC misses, `100%` `AuditStore::export_verified`), and `>= 25` passing offline `/branch` deterministic replays.
-  * Paired A/B and stop-loss gate: `>= 15%` median reduction in `human_active_review_ms` and `human_prompt_interrupts` per deduplicated verified `task_id` (`0` `P-03` bypasses, `0` probabilistic overrides, `0` P0/P1 escapes over `30` days / `>= 500` items), `kv_prefix_leases` hit rate `>= 85%`, speculative discard rate `<= 60%`, and idle CPU overhead `<= 15%`.
+  * Paired A/B cohort soak (`30` days / `>= 500` items): require `0` `P-03` bypasses, `0` probabilistic overrides, and `0` P0/P1 escapes. Median `human_active_review_ms` and `human_prompt_interrupts` reduction `>= 15%` passes. Band `10%–14.9%` holds for investigation, and `< 10%` halts taste defaults.
 
---------------------------------------------------------------------------------
+---
 
-<!-- Provenance: Indicates initial structural drafting via EGM. -->
+<!-- Provenance: Initial structural draft created with EGM. -->
 
 *Drafted with EGM*

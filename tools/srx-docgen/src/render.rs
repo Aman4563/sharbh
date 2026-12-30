@@ -168,7 +168,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/convergence.md](./design/convergence.md) — Sharbh Vyuha `v0.1.0` `44`-crate convergence architecture (`ADR-0040`).\n\
              * [design/reality.md](./design/reality.md) — Closed-loop reality-to-proof ADE architecture brief.\n\
              * [design/review.md](./design/review.md) — Review units with proof metadata (`RFC-A` / `B3-Review`).\n\
-             * [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, checker lifecycle, and safe speculation (`RFC-H1`).\n\
+             * [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, checker lifecycle, and future-cost badges (`RFC-H1`).\n\
              * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.\n\
              * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).\n\
              * [design/optics.md](./design/optics.md) — Flagship WebGL2 cinema optics overhaul (`TRON: Legacy` and `TRON: Ares` look-dev).\n\
@@ -284,7 +284,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Vyuha `v0.1.0` convergence (`ADR-0040`):** [design/convergence.md](./design/convergence.md)\n\
              * **Closed-loop reality-to-proof ADE:** [design/reality.md](./design/reality.md)\n\
              * **Review units with proof metadata:** [design/review.md](./design/review.md)\n\
-             * **Lexicographic `HAVO` and safe speculation (`RFC-H1`):** [design/attention.md](./design/attention.md)\n\
+             * **Lexicographic `HAVO` and checker lifecycle (`RFC-H1`):** [design/attention.md](./design/attention.md)\n\
              * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)\n\
              * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)\n\
              * **Flagship cinema optics overhaul:** [design/optics.md](./design/optics.md)\n\

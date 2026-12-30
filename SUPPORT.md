@@ -87,7 +87,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Vyuha `v0.1.0` convergence (`ADR-0040`):** [design/convergence.md](./design/convergence.md)
 * **Closed-loop reality-to-proof ADE:** [design/reality.md](./design/reality.md)
 * **Review units with proof metadata:** [design/review.md](./design/review.md)
-* **Lexicographic `HAVO` and safe speculation (`RFC-H1`):** [design/attention.md](./design/attention.md)
+* **Lexicographic `HAVO` and checker lifecycle (`RFC-H1`):** [design/attention.md](./design/attention.md)
 * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)
 * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)
 * **Flagship cinema optics overhaul:** [design/optics.md](./design/optics.md)

@@ -592,7 +592,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/convergence.md](./design/convergence.md) — Sharbh Vyuha `v0.1.0` `44`-crate convergence architecture (`ADR-0040`).
 * [design/reality.md](./design/reality.md) — Closed-loop reality-to-proof ADE architecture brief.
 * [design/review.md](./design/review.md) — Review units with proof metadata (`RFC-A` / `B3-Review`).
-* [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, checker lifecycle, and safe speculation (`RFC-H1`).
+* [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, checker lifecycle, and future-cost badges (`RFC-H1`).
 * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.
 * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).
 * [design/optics.md](./design/optics.md) — Flagship WebGL2 cinema optics overhaul (`TRON: Legacy` and `TRON: Ares` look-dev).
