@@ -411,6 +411,23 @@ impl DaemonBridge {
         &self.state_dir
     }
 
+    /// Normalizes a TUI mode label to a canonical daemon `agent_mode`.
+    pub(crate) fn normalize_tui_agent_mode(raw: &str) -> &'static str {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "plan" => "Plan",
+            "explore" => "Explore",
+            "general" | "fast" => "General",
+            _ => "Build",
+        }
+    }
+
+    /// Normalizes a TUI model label, returning `None` for empty or placeholder defaults.
+    pub(crate) fn normalize_tui_model_id(raw: Option<&str>) -> Option<String> {
+        raw.map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "local-default" && *s != "local")
+            .map(ToOwned::to_owned)
+    }
+
     /// Sends a live chat prompt (or read-only `/btw` side question) to `srxd` (`CMD_CHAT_PROMPT`).
     ///
     /// Targets `session_id` when given. Otherwise targets the first durable session, or creates one.
@@ -422,6 +439,25 @@ impl DaemonBridge {
         delivery: srx_proto::InboxDeliveryMode,
         btw: bool,
     ) -> Result<srx_proto::ChatPromptResp, String> {
+        self.send_chat_prompt_with_options(session_id, prompt, delivery, btw, "Build", None, None)
+    }
+
+    /// Sends a live chat prompt with explicit `agent_mode`, optional `model_id`, and `repo_id`.
+    #[cfg(unix)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_chat_prompt_with_options(
+        &self,
+        session_id: Option<&str>,
+        prompt: &str,
+        delivery: srx_proto::InboxDeliveryMode,
+        btw: bool,
+        agent_mode: &str,
+        model_id: Option<&str>,
+        repo_id: Option<&str>,
+    ) -> Result<srx_proto::ChatPromptResp, String> {
+        let daemon_mode = Self::normalize_tui_agent_mode(agent_mode);
+        let resolved_model = Self::normalize_tui_model_id(model_id);
+        let repo_opt = repo_id.map(str::trim).filter(|s| !s.is_empty());
         self.with_client(|client| {
             let session_id = match session_id {
                 Some(selected) => selected.to_owned(),
@@ -431,14 +467,22 @@ impl DaemonBridge {
                         .map_err(|e| e.to_string())?;
                     let sessions: Vec<srx_proto::ChatSessionRecord> =
                         serde_json::from_slice(&sessions_raw).map_err(|e| e.to_string())?;
-                    if let Some(first) = sessions.first() {
-                        first.session_id.clone()
+                    let matched = match repo_opt {
+                        Some(repo) => sessions.iter().find(|s| s.repo_id == repo),
+                        None => sessions.first(),
+                    };
+                    if let Some(existing) = matched {
+                        existing.session_id.clone()
                     } else {
+                        let create_req = srx_proto::ChatSessionCreateReq {
+                            repo_id: repo_opt.map(ToOwned::to_owned),
+                            agent_mode: Some(daemon_mode.to_owned()),
+                            ..Default::default()
+                        };
                         let create_raw = client
                             .call_raw(
                                 srx_proto::CMD_CHAT_SESSION_CREATE,
-                                serde_json::to_vec(&srx_proto::ChatSessionCreateReq::default())
-                                    .map_err(|e| e.to_string())?,
+                                serde_json::to_vec(&create_req).map_err(|e| e.to_string())?,
                             )
                             .map_err(|e| e.to_string())?;
                         let created: srx_proto::ChatSessionRecord =
@@ -451,8 +495,8 @@ impl DaemonBridge {
                 session_id,
                 prompt: prompt.to_owned(),
                 delivery,
-                agent_mode: "Build".to_owned(),
-                model_id: None,
+                agent_mode: daemon_mode.to_owned(),
+                model_id: resolved_model.clone(),
                 attachments: Vec::new(),
                 btw,
             };
@@ -473,6 +517,21 @@ impl DaemonBridge {
         _prompt: &str,
         _delivery: srx_proto::InboxDeliveryMode,
         _btw: bool,
+    ) -> Result<srx_proto::ChatPromptResp, String> {
+        Err("UDS daemon bridge is only available on Unix".to_owned())
+    }
+
+    #[cfg(not(unix))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_chat_prompt_with_options(
+        &self,
+        _session_id: Option<&str>,
+        _prompt: &str,
+        _delivery: srx_proto::InboxDeliveryMode,
+        _btw: bool,
+        _agent_mode: &str,
+        _model_id: Option<&str>,
+        _repo_id: Option<&str>,
     ) -> Result<srx_proto::ChatPromptResp, String> {
         Err("UDS daemon bridge is only available on Unix".to_owned())
     }
@@ -7143,5 +7202,27 @@ mod approval_binding_tests {
         assert_eq!(app.settings_model.work_mode, "focus ");
         settings.roam_start_app = "clean".to_owned();
         let _ = settings;
+    }
+
+    #[test]
+    fn normalize_tui_agent_mode_and_model_id_map_canonical_values() {
+        assert_eq!(DaemonBridge::normalize_tui_agent_mode("plan"), "Plan");
+        assert_eq!(DaemonBridge::normalize_tui_agent_mode("EXPLORE"), "Explore");
+        assert_eq!(DaemonBridge::normalize_tui_agent_mode("Fast"), "General");
+        assert_eq!(DaemonBridge::normalize_tui_agent_mode("general"), "General");
+        assert_eq!(DaemonBridge::normalize_tui_agent_mode("Build"), "Build");
+        assert_eq!(DaemonBridge::normalize_tui_agent_mode("unknown"), "Build");
+
+        assert_eq!(DaemonBridge::normalize_tui_model_id(None), None);
+        assert_eq!(DaemonBridge::normalize_tui_model_id(Some("  ")), None);
+        assert_eq!(
+            DaemonBridge::normalize_tui_model_id(Some("local-default")),
+            None
+        );
+        assert_eq!(DaemonBridge::normalize_tui_model_id(Some("local")), None);
+        assert_eq!(
+            DaemonBridge::normalize_tui_model_id(Some(" qwen3:8b ")),
+            Some("qwen3:8b".to_owned())
+        );
     }
 }
