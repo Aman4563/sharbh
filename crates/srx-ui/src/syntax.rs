@@ -55,7 +55,8 @@ impl SyntaxRole {
             1 => Some(Self::Comment),
             2 => Some(Self::Keyword),
             3 => Some(Self::String),
-            4 => Some(Self::Number),
+            // Grammar constants and booleans (10) use the number color.
+            4 | 10 => Some(Self::Number),
             5 => Some(Self::TypeName),
             6 => Some(Self::Function),
             8 => Some(Self::Operator),

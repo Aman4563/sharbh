@@ -23,6 +23,8 @@ pub enum FoldRegionKind {
     Delimiter,
     Indent,
     Manual,
+    /// Region from a parsed syntax tree.
+    Syntax,
 }
 
 /// One collapsible range of `0`-based buffer lines (`start_line` stays visible as header).
@@ -166,6 +168,37 @@ impl FoldIndex {
         });
         next.dedup_by_key(|r| r.start_line);
         self.ranges = next;
+        self.rebuild_hidden();
+    }
+
+    /// Replaces parsed ranges with syntax-tree `(start_line, end_line)` regions.
+    ///
+    /// Keeps manual folds and the collapsed state of surviving header lines.
+    pub fn apply_syntax_folds(&mut self, folds: &[(u64, u64)]) {
+        let prev_collapsed: BTreeSet<u64> = self
+            .ranges
+            .iter()
+            .filter(|r| r.collapsed)
+            .map(|r| r.start_line)
+            .collect();
+        self.ranges.retain(|r| r.kind == FoldRegionKind::Manual);
+        let syntax = folds
+            .iter()
+            .filter(|&&(start, end)| end > start && end - start <= MAX_FOLD_SPAN_LINES)
+            .take(MAX_FOLD_RANGES.saturating_sub(self.ranges.len()))
+            .map(|&(start_line, end_line)| FoldRegion {
+                start_line,
+                end_line,
+                kind: FoldRegionKind::Syntax,
+                collapsed: prev_collapsed.contains(&start_line),
+            });
+        self.ranges.extend(syntax);
+        self.ranges.sort_by(|a, b| {
+            a.start_line
+                .cmp(&b.start_line)
+                .then_with(|| b.end_line.cmp(&a.end_line))
+        });
+        self.ranges.dedup_by_key(|r| r.start_line);
         self.rebuild_hidden();
     }
 

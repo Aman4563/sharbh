@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 
+#[cfg(feature = "grammars")]
+use srx_editor::syntax::{Grammar, outline};
 use srx_index::OfflineEmbedder;
 use srx_index::{
     CodeGraphQueryKind, CodeGraphRequest, GitignoreMatcher, GraphCompleteness, SearchIndex,
-    SqliteSearchIndex,
+    SqliteSearchIndex, detect_language,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{MapRpcNode, MapRpcResponse, Oid, RepoHashAlgo, TrustRank};
@@ -173,10 +175,38 @@ fn parse_flag<'a>(args: &'a [String], flag: &str) -> Result<Option<&'a str>, Str
 }
 
 fn is_indexable_text(rel: &str) -> bool {
+    if detect_language(rel, None).is_some() {
+        return true;
+    }
     const EXTS: &[&str] = &[
         ".rs", ".md", ".toml", ".yaml", ".yml", ".json", ".ts", ".tsx", ".js", ".py", ".go",
     ];
     EXTS.iter().any(|ext| rel.ends_with(ext))
+}
+
+/// Definitions of one indexed file as `(name, 1-based line)`.
+///
+/// Uses the grammar outline; without the `grammars` feature only Rust and Markdown have symbols.
+fn file_symbols(rel_path: &str, content: &str) -> Vec<(String, u32)> {
+    let line_no = |idx: u64| u32::try_from(idx.saturating_add(1)).unwrap_or(u32::MAX);
+    #[cfg(feature = "grammars")]
+    if let Some(grammar) = Grammar::for_path(rel_path)
+        && let Ok(symbols) = outline(grammar, content)
+    {
+        return symbols
+            .into_iter()
+            .map(|symbol| (symbol.name, line_no(symbol.line)))
+            .collect();
+    }
+    let is_rust = rel_path.ends_with(".rs");
+    let is_md = rel_path.ends_with(".md");
+    content
+        .lines()
+        .zip(0u64..)
+        .filter_map(|(text, idx)| {
+            extract_symbol_name(text, is_rust, is_md).map(|name| (name, line_no(idx)))
+        })
+        .collect()
 }
 
 fn extract_symbol_name(line: &str, is_rust: bool, is_md: bool) -> Option<String> {
@@ -406,20 +436,16 @@ fn run_map(args: &[String]) -> Result<(), String> {
                 let _ = idx
                     .index_blob(rel_path, &content, TrustRank::RepoUnverified, ts)
                     .await;
-                let is_rust = rel_path.ends_with(".rs");
-                let is_md = rel_path.ends_with(".md");
-                for (line_idx, line_text) in content.lines().enumerate() {
-                    if let Some(name) = extract_symbol_name(line_text, is_rust, is_md) {
-                        let line_no = u32::try_from(line_idx.saturating_add(1)).unwrap_or(u32::MAX);
-                        let symbol_id = format!("{rel_path}::{name}");
-                        let _ = idx.add_scip_edge(rel_path, &symbol_id, "defines", 1.0);
-                        symbols.push(ScannedSymbol {
-                            file_path: rel_path.clone(),
-                            symbol_id: name,
-                            kind: if is_md { "heading" } else { "symbol" },
-                            line: line_no,
-                        });
-                    }
+                let is_md = rel_path.ends_with(".md") || rel_path.ends_with(".markdown");
+                for (name, line_no) in file_symbols(rel_path, &content) {
+                    let symbol_id = format!("{rel_path}::{name}");
+                    let _ = idx.add_scip_edge(rel_path, &symbol_id, "defines", 1.0);
+                    symbols.push(ScannedSymbol {
+                        file_path: rel_path.clone(),
+                        symbol_id: name,
+                        kind: if is_md { "heading" } else { "symbol" },
+                        line: line_no,
+                    });
                 }
             }
             let status = idx

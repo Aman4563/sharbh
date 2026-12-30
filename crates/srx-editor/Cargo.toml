@@ -11,6 +11,26 @@ description = "Headless pure-Rust rope editor core, typed ADR-0004 offsets, moda
 [features]
 default = ["native-ts"]
 native-ts = ["dep:tree-sitter"]
+# Native grammars for the 16-language registry (highlight, fold, outline).
+grammars = [
+  "native-ts",
+  "dep:tree-sitter-bash",
+  "dep:tree-sitter-c",
+  "dep:tree-sitter-cpp",
+  "dep:tree-sitter-css",
+  "dep:tree-sitter-go",
+  "dep:tree-sitter-html",
+  "dep:tree-sitter-javascript",
+  "dep:tree-sitter-json",
+  "dep:tree-sitter-md",
+  "dep:tree-sitter-python",
+  "dep:tree-sitter-rust",
+  "dep:tree-sitter-sequel",
+  "dep:tree-sitter-toml-ng",
+  "dep:tree-sitter-typescript",
+  "dep:tree-sitter-yaml",
+  "dep:tree-sitter-zig",
+]
 
 [lints]
 workspace = true
@@ -27,6 +47,22 @@ thiserror.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tree-sitter = { workspace = true, optional = true }
+tree-sitter-bash = { workspace = true, optional = true }
+tree-sitter-c = { workspace = true, optional = true }
+tree-sitter-cpp = { workspace = true, optional = true }
+tree-sitter-css = { workspace = true, optional = true }
+tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-html = { workspace = true, optional = true }
+tree-sitter-javascript = { workspace = true, optional = true }
+tree-sitter-json = { workspace = true, optional = true }
+tree-sitter-md = { workspace = true, optional = true }
+tree-sitter-python = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-sequel = { workspace = true, optional = true }
+tree-sitter-toml-ng = { workspace = true, optional = true }
+tree-sitter-typescript = { workspace = true, optional = true }
+tree-sitter-yaml = { workspace = true, optional = true }
+tree-sitter-zig = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true

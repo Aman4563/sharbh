@@ -54,6 +54,26 @@ Selective upstream attribution (clean-room / permissive ports):
 - pulldown-cmark 0.13.x (https://github.com/pulldown-cmark/pulldown-cmark,
   MIT): pure-Rust CommonMark parser used in crates/srx-ui with
   default-features = false for incremental thread Markdown rendering.
+- Tree-sitter grammars and their highlight queries (all MIT License), compiled
+  into crates/srx-editor behind the grammars feature:
+  - tree-sitter-bash, -c, -cpp, -css, -go, -html, -javascript, -json,
+    -python (https://github.com/tree-sitter): Copyright (c) 2014-2018
+    Max Brunsfeld.
+  - tree-sitter-typescript (https://github.com/tree-sitter/tree-sitter-typescript):
+    Copyright (c) 2017 Max Brunsfeld.
+  - tree-sitter-rust (https://github.com/tree-sitter/tree-sitter-rust):
+    Copyright (c) 2017 Maxim Sokolov.
+  - tree-sitter-sequel (https://github.com/derekstride/tree-sitter-sql):
+    Copyright (c) 2021 Derek Stride.
+  - tree-sitter-md (https://github.com/tree-sitter-grammars/tree-sitter-markdown):
+    Copyright (c) 2021 Matthias Deiml.
+  - tree-sitter-toml-ng (https://github.com/tree-sitter-grammars/tree-sitter-toml):
+    Copyright (c) Ika.
+  - tree-sitter-yaml (https://github.com/tree-sitter-grammars/tree-sitter-yaml):
+    Copyright (c) 2024 tree-sitter-grammars contributors,
+    Copyright (c) 2019-2021 Ika.
+  - tree-sitter-zig (https://github.com/tree-sitter-grammars/tree-sitter-zig):
+    Copyright (c) 2024 Amaan Qureshi.
 - Roboto v2.138 (https://github.com/googlefonts/roboto-2, commit
   ab4876f650a4aeb9b661c83fee47f908c739bb70, Apache-2.0, Copyright Google Inc.,
   designed by Christian Robertson): fetched at build/CI time with SHA-256

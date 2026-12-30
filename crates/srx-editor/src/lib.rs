@@ -28,6 +28,8 @@ pub mod outliner;
 pub mod paged;
 pub mod search;
 pub mod session;
+#[cfg(all(feature = "grammars", not(target_arch = "wasm32")))]
+pub mod syntax;
 pub mod tabular;
 pub mod test_explorer;
 pub mod tokens;

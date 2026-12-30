@@ -3,6 +3,7 @@
 use crate::security::{MAX_MARKDOWN_PREVIEW_BYTES, PreviewRenderOutput, PreviewRenderer};
 #[cfg(not(target_arch = "wasm32"))]
 use srx_editor::search_workspace_fs;
+use srx_editor::syntax::{Grammar, analyze};
 use srx_editor::{
     ByteOffset, CursorSelection, DeclarativeMacro, DefaultModalEngine, DeleteDir, DiffOp,
     EditorDiagnostic, EditorMacroOp, EditorSession, FoldIndex, GitIgnoreRules, IndentationStyle,
@@ -104,6 +105,8 @@ const MAX_ROOT_GITIGNORE_BYTES: u64 = 256 * 1024;
 pub const DEFAULT_EDITOR_PAGE_LINES: usize = 40;
 /// Maximum line count eagerly folded/diffed on `EditorDocument::open_confined` (Wave 3).
 pub const EAGER_DERIVED_MAX_LINES: usize = 200;
+/// Largest buffer that the UI thread parses with a grammar; a larger file keeps line highlighting.
+const SYNTAX_PARSE_MAX_BYTES: u64 = 256 * 1024;
 /// Maximum matches retained by [`EditorDocument::search`].
 const MAX_EDITOR_SEARCH_MATCHES: usize = 256;
 /// Maximum total matches retained by [`WorkspaceWorkbenchState::search_workspace`].
@@ -794,9 +797,41 @@ impl EditorDocument {
             doc.refresh_derived();
         } else {
             doc.derived_dirty = true;
-            doc.populate_token_store_window(EAGER_DERIVED_MAX_LINES);
+            if !doc.apply_grammar() {
+                doc.populate_token_store_window(EAGER_DERIVED_MAX_LINES);
+            }
         }
         Ok(doc)
+    }
+
+    /// Highlights and folds the buffer with the native grammar of its file type.
+    ///
+    /// Returns `false`, with no change, when no grammar applies or the buffer exceeds
+    /// [`SYNTAX_PARSE_MAX_BYTES`].
+    fn apply_grammar(&mut self) -> bool {
+        let len = self.buffer.len_bytes();
+        if len.0 > SYNTAX_PARSE_MAX_BYTES {
+            return false;
+        }
+        let Some(grammar) = Grammar::for_path(&self.rel_path) else {
+            return false;
+        };
+        let Ok(text) = self.buffer.slice_utf8(ByteOffset(0)..len) else {
+            return false;
+        };
+        let Ok(analysis) = analyze(grammar, &text) else {
+            return false;
+        };
+        let mut store = TokenStore::new();
+        store.apply_tokens(
+            self.buffer.rev(),
+            TokenQuality::TreeSitter,
+            &analysis.tokens,
+        );
+        self.token_store = store;
+        self.derived_token_lines = self.buffer.len_lines() as usize;
+        self.folds.apply_syntax_folds(&analysis.folds);
+        true
     }
 
     fn populate_token_store_window(&mut self, max_lines: usize) {
@@ -882,8 +917,10 @@ impl EditorDocument {
 
     /// Recomputes folds and incremental syntax highlight tokens for the active buffer.
     pub fn refresh_derived(&mut self) {
-        self.folds.recompute(&self.buffer);
-        self.populate_token_store_window(4_000);
+        if !self.apply_grammar() {
+            self.folds.recompute(&self.buffer);
+            self.populate_token_store_window(4_000);
+        }
         self.derived_dirty = false;
 
         let mut marks = BTreeMap::new();
@@ -5075,20 +5112,18 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
         let mut content = String::new();
         for idx in 0..350 {
-            content.push_str(&format!("pub fn item_{idx}() -> usize {{ {idx} }}\n"));
+            content.push_str(&format!("func item_{idx}() -> Int {{ return {idx} }}\n"));
         }
-        std::fs::write(dir.join("large.rs"), &content).unwrap_or_else(|e| panic!("write: {e}"));
+        std::fs::write(dir.join("large.swift"), &content).unwrap_or_else(|e| panic!("write: {e}"));
 
-        let mut doc = EditorDocument::open_confined(&dir, "large.rs")
-            .unwrap_or_else(|e| panic!("open large.rs: {e}"));
+        let mut doc = EditorDocument::open_confined(&dir, "large.swift")
+            .unwrap_or_else(|e| panic!("open large.swift: {e}"));
         assert!(doc.derived_dirty);
         assert_eq!(doc.derived_token_lines, EAGER_DERIVED_MAX_LINES);
-        let line0 = "pub fn item_0() -> usize { 0 }";
+        let line0 = "func item_0() -> Int { return 0 }";
         let cached = doc.cached_syntax_highlights_for_line(0, line0);
-        assert!(
-            cached.iter().any(|(r, role)| &line0[r.clone()] == "pub"
-                && *role == crate::syntax::SyntaxRole::Keyword)
-        );
+        assert!(cached.iter().any(|(r, role)| &line0[r.clone()] == "return"
+            && *role == crate::syntax::SyntaxRole::KeywordControl));
         assert!(doc.ensure_derived_fresh());
         assert!(!doc.derived_dirty);
         assert!(!doc.ensure_derived_fresh());
