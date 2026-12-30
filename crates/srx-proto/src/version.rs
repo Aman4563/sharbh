@@ -277,6 +277,9 @@ pub const EXT_CAP_REVIEW_PROOF_V1: &str = "review_proof_v1";
 /// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for cross-repo contracts (`RFC-B`).
 pub const EXT_CAP_CONTRACTS_V1: &str = "contracts_v1";
 
+/// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for incident reproducers (`RFC-C1`).
+pub const EXT_CAP_REPRO_V1: &str = "repro_v1";
+
 /// Maximum number of capability tokens inside one `EXT_TAG_CAP_EXT_V2` payload.
 pub const CAP_EXT_V2_MAX_TOKENS: usize = 64;
 
@@ -721,6 +724,11 @@ pub mod rpc_kind {
     pub const CMD_RULE_INSPECT: u16 = 0x0DB9;
     pub const CMD_RULE_PROMOTE: u16 = 0x0DBA;
     pub const CMD_RULE_QUARANTINE: u16 = 0x0DBB;
+    // Causal incident reproducers and counterfactual shadow-corpus replay (`RFC-C1`, `0x0DBC..=0x0DBF`).
+    pub const CMD_REPRO_BUNDLE_INGEST: u16 = 0x0DBC;
+    pub const CMD_REPRO_RUN_OFFLINE: u16 = 0x0DBD;
+    pub const CMD_REPRO_INSPECT: u16 = 0x0DBE;
+    pub const CMD_REPRO_SHADOW_REPLAY: u16 = 0x0DBF;
     pub const FRONTIER_RANGE_END: u16 = 0x0DBF;
     // Multi-principal team Spaces RPCs (`ADR-0036`, `CapFlags::TEAM_SPACES_V1 = 1 << 46`, `0x0DC0..=0x0DCF`).
     pub const TEAM_SPACES_RANGE_START: u16 = 0x0DC0;
@@ -951,6 +959,10 @@ mod mandrh_reservation_tests {
             rpc_kind::CMD_RULE_INSPECT,
             rpc_kind::CMD_RULE_PROMOTE,
             rpc_kind::CMD_RULE_QUARANTINE,
+            rpc_kind::CMD_REPRO_BUNDLE_INGEST,
+            rpc_kind::CMD_REPRO_RUN_OFFLINE,
+            rpc_kind::CMD_REPRO_INSPECT,
+            rpc_kind::CMD_REPRO_SHADOW_REPLAY,
         ];
         for (i, &op) in ops.iter().enumerate() {
             assert!((rpc_kind::FRONTIER_RANGE_START..=rpc_kind::FRONTIER_RANGE_END).contains(&op));

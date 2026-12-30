@@ -11,7 +11,8 @@ use crate::ddl::{
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
-    KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, apply_pragmas,
+    KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, KERNEL_V19_DDL,
+    KERNEL_V19_USER_VERSION, apply_pragmas,
     is_invisible_format, open_db_nofollow, open_db_read_only_nofollow,
     prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
@@ -27,8 +28,9 @@ use srx_kernel::{
     Oid, OutboxSeq, PluginFaultRecord, PortLease, PortLeaseRegistry, PressureLevel,
     REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo, ResourceGrant, ResourceLeaseBroker,
     ResourcePriority, ResourceRequest, ReviewProofExtV1, ReworkPolicy, Sha256Digest, SlotDecision,
-    SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore, TaskId,
-    TaskLeaseStore, TaskSubmission, WORKER_ID_UI_EFFECTS, WorkerHealth, WorkerId, WorkerState,
+    SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore, TWIN_EXT_SCHEMA_VER,
+    TaskId, TaskLeaseStore, TaskSubmission, TwinExtV1, WORKER_ID_UI_EFFECTS, WorkerHealth,
+    WorkerId, WorkerState,
     advance_loop_generation, apply_plugin_fault, apply_worker_crash, conflict_policy_as_str,
     has_cycle, parse_conflict_policy, to_jcs, validate_plugin_transition,
     validate_sync_queue_entry, validate_workspace_env_ref,
@@ -40,8 +42,9 @@ use srx_proto::{
     DismissedFeedbackRecord, EvalStatus, GraphCompleteness, MAX_DISPOSITION_REASON_BYTES,
     MAX_FREEZE_REASON_BYTES, MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId,
     PlanOverlayMismatch, PluginCrlState, PluginLifecycleState, PluginRevocationTargetKind,
-    ReplayExecMode, ReplayTurnRecordV2, ReviewDisposition, ReviewTier, ReviewUnitSummary,
-    SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank, is_bidi_override,
+    ReplayExecMode, ReplayTurnRecordV2, ReproOutcome, ReviewDisposition, ReviewTier,
+    ReviewUnitSummary, ScrubMode, SemanticConflict, ShadowOutboxEntry, ShadowOutboxState,
+    TrustRank, is_bidi_override,
     validate_contract_staging_ref, validate_w3c_traceparent,
 };
 use srx_sys::OsFs as _;
@@ -1949,6 +1952,11 @@ impl KernelStore {
             }
             if current_ver < KERNEL_V18_USER_VERSION
                 && let Err(e) = apply_v18_migration(&conn, backup_path_created.as_deref(), now_ns)
+            {
+                return restore_backup(conn, backup_path_created, e);
+            }
+            if current_ver < KERNEL_V19_USER_VERSION
+                && let Err(e) = apply_v19_migration(&conn, backup_path_created.as_deref(), now_ns)
             {
                 return restore_backup(conn, backup_path_created, e);
             }
@@ -14289,6 +14297,692 @@ fn query_contract_batch_repos_tx(
     batch_id: &[u8; 16],
 ) -> Result<Vec<ContractBatchRepoRow>, KernelError> {
     query_contract_batch_repos_conn(tx, batch_id)
+}
+
+/// Canonical `cas_pins.owner_kind` for sealed `RFC-C1` incident reproducer bundles and tapes.
+pub const REPRO_BUNDLE_CAS_OWNER_KIND: &str = "incident_reproducer";
+/// Canonical `cas_pins.owner_kind` for stratified Pillar 4 shadow-corpus replay tapes.
+pub const SHADOW_CORPUS_CAS_OWNER_KIND: &str = "shadow_corpus";
+/// Default TTL (`7 d`) for `cas_pins` entries owned by incident reproducer bundles.
+const REPRO_CAS_PIN_TTL_NS: i64 = 7 * 24 * 60 * 60 * 1_000_000_000;
+
+/// Persisted `incident_reproducers` row (`KERNEL_V19_DDL`, `RFC-C1`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncidentReproducerRow {
+    pub repro_id: [u8; 16],
+    pub repo_id: String,
+    pub trace_id: String,
+    pub linked_turn_id: [u8; 16],
+    pub review_id: Option<[u8; 16]>,
+    pub bundle_cas_blake3: [u8; 32],
+    pub tape_cas_blake3: [u8; 32],
+    pub env_canon_sha256: [u8; 32],
+    pub counterfactual_diff_digest: Option<[u8; 32]>,
+    pub scrub_mode: ScrubMode,
+    pub declassification_receipt_id: Option<[u8; 16]>,
+    pub trust_rank: TrustRank,
+    pub outcome: ReproOutcome,
+    pub divergence_span_key: Option<String>,
+    pub proof_decayed: bool,
+    pub audit_event_id: Option<[u8; 16]>,
+    pub created_ns: i64,
+    pub updated_ns: i64,
+}
+
+/// Input parameters for inserting a sealed `RFC-C1` reproducer atomically.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncidentReproducerInsert<'a> {
+    pub repro_id: [u8; 16],
+    pub repo_id: &'a str,
+    pub trace_id: &'a str,
+    pub linked_turn_id: [u8; 16],
+    pub review_id: Option<[u8; 16]>,
+    pub bundle_cas_blake3: [u8; 32],
+    pub tape_cas_blake3: [u8; 32],
+    pub env_canon_sha256: [u8; 32],
+    pub scrub_mode: ScrubMode,
+    pub declassification_receipt_id: Option<[u8; 16]>,
+    /// Optional `(receipt_id_str, manifest_commitment_sha384_hex96, issuer_key_id)` to consume atomically.
+    pub consumed_receipt: Option<(&'a str, &'a str, &'a str)>,
+    pub actor: &'a str,
+    pub now_ns: i64,
+}
+
+fn lower_hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn repro_blob_16(raw: &[u8], col: &str) -> Result<[u8; 16], KernelError> {
+    raw.try_into()
+        .map_err(|_| KernelError::Storage(format!("incident_reproducers.{col} must be 16 bytes")))
+}
+
+fn repro_blob_32(raw: &[u8], col: &str) -> Result<[u8; 32], KernelError> {
+    raw.try_into()
+        .map_err(|_| KernelError::Storage(format!("incident_reproducers.{col} must be 32 bytes")))
+}
+
+/// Runs the additive `v18 -> v19` migration (`incident_reproducers`, `RFC-C1`).
+fn apply_v19_migration(
+    conn: &Connection,
+    backup_path: Option<&Path>,
+    now_ns: i64,
+) -> Result<(), KernelError> {
+    conn.execute_batch("BEGIN IMMEDIATE;")
+        .map_err(|e| KernelError::Storage(format!("kernel v18->v19 begin failed: {e}")))?;
+    let inner = (|| -> Result<(), KernelError> {
+        let live_ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read user_version failed: {e}")))?;
+        if live_ver > KERNEL_SCHEMA_VERSION {
+            return Err(KernelError::Storage(format!(
+                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+            )));
+        }
+        if live_ver == KERNEL_V18_USER_VERSION {
+            conn.execute_batch(KERNEL_V19_DDL)
+                .map_err(|e| KernelError::Storage(format!("kernel v18->v19 ddl failed: {e}")))?;
+            conn.execute_batch(&format!("PRAGMA user_version = {KERNEL_V19_USER_VERSION};"))
+                .map_err(|e| {
+                    KernelError::Storage(format!("kernel v18->v19 set user_version: {e}"))
+                })?;
+            if let Some(bpath) = backup_path {
+                let bstr = bpath.to_string_lossy().into_owned();
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration backup path: {e}")))?;
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration completed_ns: {e}")))?;
+            }
+        }
+        Ok(())
+    })();
+    match inner {
+        Ok(()) => conn
+            .execute_batch("COMMIT;")
+            .map_err(|e| KernelError::Storage(format!("kernel v18->v19 commit failed: {e}"))),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+type RawIncidentReproducerRow = (
+    Vec<u8>,
+    String,
+    String,
+    Vec<u8>,
+    Option<Vec<u8>>,
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    Option<Vec<u8>>,
+    String,
+    Option<Vec<u8>>,
+    i64,
+    String,
+    Option<String>,
+    i64,
+    Option<Vec<u8>>,
+    i64,
+    i64,
+);
+
+fn map_incident_reproducer_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawIncidentReproducerRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+        row.get(7)?,
+        row.get(8)?,
+        row.get(9)?,
+        row.get(10)?,
+        row.get(11)?,
+        row.get(12)?,
+        row.get(13)?,
+        row.get(14)?,
+        row.get(15)?,
+        row.get(16)?,
+        row.get(17)?,
+    ))
+}
+
+fn decode_incident_reproducer_row(
+    raw: RawIncidentReproducerRow,
+) -> Result<IncidentReproducerRow, KernelError> {
+    let scrub_mode = ScrubMode::parse_str(&raw.9)
+        .ok_or_else(|| KernelError::Storage(format!("invalid scrub_mode '{}'", raw.9)))?;
+    let outcome = ReproOutcome::parse_str(&raw.12)
+        .ok_or_else(|| KernelError::Storage(format!("invalid repro outcome '{}'", raw.12)))?;
+    Ok(IncidentReproducerRow {
+        repro_id: repro_blob_16(&raw.0, "repro_id")?,
+        repo_id: raw.1,
+        trace_id: raw.2,
+        linked_turn_id: repro_blob_16(&raw.3, "linked_turn_id")?,
+        review_id: raw
+            .4
+            .as_deref()
+            .map(|b| repro_blob_16(b, "review_id"))
+            .transpose()?,
+        bundle_cas_blake3: repro_blob_32(&raw.5, "bundle_cas_blake3")?,
+        tape_cas_blake3: repro_blob_32(&raw.6, "tape_cas_blake3")?,
+        env_canon_sha256: repro_blob_32(&raw.7, "env_canon_sha256")?,
+        counterfactual_diff_digest: raw
+            .8
+            .as_deref()
+            .map(|b| repro_blob_32(b, "counterfactual_diff_digest"))
+            .transpose()?,
+        scrub_mode,
+        declassification_receipt_id: raw
+            .10
+            .as_deref()
+            .map(|b| repro_blob_16(b, "declassification_receipt_id"))
+            .transpose()?,
+        trust_rank: trust_rank_from_i64(raw.11)?,
+        outcome,
+        divergence_span_key: raw.13,
+        proof_decayed: raw.14 != 0,
+        audit_event_id: raw
+            .15
+            .as_deref()
+            .map(|b| repro_blob_16(b, "audit_event_id"))
+            .transpose()?,
+        created_ns: raw.16,
+        updated_ns: raw.17,
+    })
+}
+
+fn enqueue_twin_audit_tx(
+    tx: &rusqlite::Transaction<'_>,
+    event_id: Uuid,
+    category: AuditCategory,
+    actor: &str,
+    ext: &TwinExtV1,
+    now_ns: i64,
+) -> Result<(), KernelError> {
+    let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+    tx.execute(
+        "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            event_id.as_bytes().as_slice(),
+            audit_category_name(category),
+            actor,
+            payload_jcs,
+            now_ns,
+        ],
+    )
+    .map_err(|e| KernelError::Storage(format!("enqueue srx_twin_v1 audit_outbox: {e}")))?;
+    Ok(())
+}
+
+impl KernelStore {
+    /// Inserts one sealed `incident_reproducers` row, pins `CAS` blobs, optionally consumes a
+    /// `DeclassificationReceipt`, and enqueues `"srx_twin_v1"` in one `IMMEDIATE` transaction.
+    pub fn insert_incident_reproducer_and_enqueue_audit(
+        &self,
+        input: IncidentReproducerInsert<'_>,
+    ) -> Result<IncidentReproducerRow, KernelError> {
+        require_clean_text("repo_id", input.repo_id)?;
+        require_clean_text("trace_id", input.trace_id)?;
+        require_clean_text("actor", input.actor)?;
+        if input.trace_id.is_empty() || input.trace_id.len() > 128 {
+            return Err(KernelError::Storage(
+                "trace_id must be 1..=128 bytes".to_owned(),
+            ));
+        }
+        if input.scrub_mode == ScrubMode::DeclassifiedPinned
+            && (input.declassification_receipt_id.is_none() || input.consumed_receipt.is_none())
+        {
+            return Err(KernelError::Storage(
+                "DeclassifiedPinned requires declassification_receipt_id and consumed_receipt"
+                    .to_owned(),
+            ));
+        }
+
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin insert_repro tx: {e}")))?;
+
+        let receipt_id_str = if let Some((rec_id, commitment_hex, issuer_id)) =
+            input.consumed_receipt
+        {
+            let lower_commit = commitment_hex.to_ascii_lowercase();
+            if lower_commit.len() != 96
+                || !lower_commit.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(KernelError::Storage(
+                    "consumed_receipt manifest_commitment_hex must be 96 hex chars".to_owned(),
+                ));
+            }
+            tx.execute(
+                "INSERT INTO consumed_receipts (receipt_id, manifest_commitment_hex, issuer_key_id, consumed_unix_ns)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![rec_id, lower_commit, issuer_id, input.now_ns.max(1)],
+            )
+            .map_err(|e| KernelError::Storage(format!("consume repro declass receipt: {e}")))?;
+            Some(rec_id.to_owned())
+        } else {
+            None
+        };
+
+        let event_id = Uuid::now_v7();
+        tx.execute(
+            "INSERT INTO incident_reproducers (
+                repro_id, repo_id, trace_id, linked_turn_id, review_id,
+                bundle_cas_blake3, tape_cas_blake3, env_canon_sha256,
+                counterfactual_diff_digest, scrub_mode, declassification_receipt_id,
+                trust_rank, outcome, divergence_span_key, proof_decayed,
+                audit_event_id, created_ns, updated_ns
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5,
+                ?6, ?7, ?8,
+                NULL, ?9, ?10,
+                0, 'Pending', NULL, 0,
+                ?11, ?12, ?12
+            )",
+            params![
+                input.repro_id.as_slice(),
+                input.repo_id,
+                input.trace_id,
+                input.linked_turn_id.as_slice(),
+                input.review_id.as_ref().map(|b| b.as_slice()),
+                input.bundle_cas_blake3.as_slice(),
+                input.tape_cas_blake3.as_slice(),
+                input.env_canon_sha256.as_slice(),
+                input.scrub_mode.as_str(),
+                input
+                    .declassification_receipt_id
+                    .as_ref()
+                    .map(|b| b.as_slice()),
+                event_id.as_bytes().as_slice(),
+                input.now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert incident_reproducers: {e}")))?;
+
+        let pin_exp_ns = input.now_ns.saturating_add(REPRO_CAS_PIN_TTL_NS);
+        for digest in [input.bundle_cas_blake3, input.tape_cas_blake3] {
+            tx.execute(
+                "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+                params![
+                    digest.as_slice(),
+                    REPRO_BUNDLE_CAS_OWNER_KIND,
+                    input.repro_id.as_slice(),
+                    pin_exp_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("pin repro cas blob: {e}")))?;
+        }
+
+        let ext = TwinExtV1 {
+            schema_ver: TWIN_EXT_SCHEMA_VER,
+            action: "repro_ingest".to_owned(),
+            repro_id: Some(Uuid::from_bytes(input.repro_id).to_string()),
+            trace_id: Some(input.trace_id.to_owned()),
+            outcome: Some(ReproOutcome::Pending.as_str().to_owned()),
+            scrub_mode: Some(input.scrub_mode.as_str().to_owned()),
+            declassification_receipt_id: receipt_id_str,
+            bundle_blake3: Some(lower_hex(&input.bundle_cas_blake3)),
+            counterfactual_diff_digest: None,
+            assumption_id: None,
+        };
+        let cat = if input.scrub_mode == ScrubMode::DeclassifiedPinned {
+            AuditCategory::OperatorOverride
+        } else {
+            AuditCategory::PolicyDecision
+        };
+        enqueue_twin_audit_tx(&tx, event_id, cat, input.actor, &ext, input.now_ns)?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit insert_repro tx: {e}")))?;
+
+        Ok(IncidentReproducerRow {
+            repro_id: input.repro_id,
+            repo_id: input.repo_id.to_owned(),
+            trace_id: input.trace_id.to_owned(),
+            linked_turn_id: input.linked_turn_id,
+            review_id: input.review_id,
+            bundle_cas_blake3: input.bundle_cas_blake3,
+            tape_cas_blake3: input.tape_cas_blake3,
+            env_canon_sha256: input.env_canon_sha256,
+            counterfactual_diff_digest: None,
+            scrub_mode: input.scrub_mode,
+            declassification_receipt_id: input.declassification_receipt_id,
+            trust_rank: TrustRank::UntrustedExternal,
+            outcome: ReproOutcome::Pending,
+            divergence_span_key: None,
+            proof_decayed: false,
+            audit_event_id: Some(*event_id.as_bytes()),
+            created_ns: input.now_ns,
+            updated_ns: input.now_ns,
+        })
+    }
+
+    /// Reads one `incident_reproducers` row by `repro_id`.
+    pub fn get_incident_reproducer(
+        &self,
+        repro_id: &[u8; 16],
+    ) -> Result<Option<IncidentReproducerRow>, KernelError> {
+        let conn = self.lock()?;
+        let row = conn
+            .query_row(
+                "SELECT repro_id, repo_id, trace_id, linked_turn_id, review_id,
+                        bundle_cas_blake3, tape_cas_blake3, env_canon_sha256,
+                        counterfactual_diff_digest, scrub_mode, declassification_receipt_id,
+                        trust_rank, outcome, divergence_span_key, proof_decayed,
+                        audit_event_id, created_ns, updated_ns
+                 FROM incident_reproducers WHERE repro_id = ?1",
+                params![repro_id.as_slice()],
+                map_incident_reproducer_row,
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_incident_reproducer: {e}")))?;
+        row.map(decode_incident_reproducer_row).transpose()
+    }
+
+    /// Lists `incident_reproducers` rows for an optional `repo_id`, ordered newest first.
+    pub fn list_incident_reproducers(
+        &self,
+        repo_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<IncidentReproducerRow>, KernelError> {
+        let capped = limit.clamp(1, 200) as i64;
+        let conn = self.lock()?;
+        let mut out = Vec::new();
+        if let Some(repo) = repo_id {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT repro_id, repo_id, trace_id, linked_turn_id, review_id,
+                            bundle_cas_blake3, tape_cas_blake3, env_canon_sha256,
+                            counterfactual_diff_digest, scrub_mode, declassification_receipt_id,
+                            trust_rank, outcome, divergence_span_key, proof_decayed,
+                            audit_event_id, created_ns, updated_ns
+                     FROM incident_reproducers
+                     WHERE repo_id = ?1
+                     ORDER BY updated_ns DESC, repro_id ASC
+                     LIMIT ?2",
+                )
+                .map_err(|e| KernelError::Storage(format!("prepare list reproducers: {e}")))?;
+            let iter = stmt
+                .query_map(params![repo, capped], map_incident_reproducer_row)
+                .map_err(|e| KernelError::Storage(format!("query list reproducers: {e}")))?;
+            for item in iter {
+                out.push(decode_incident_reproducer_row(item.map_err(|e| {
+                    KernelError::Storage(format!("row list reproducers: {e}"))
+                })?)?);
+            }
+        } else {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT repro_id, repo_id, trace_id, linked_turn_id, review_id,
+                            bundle_cas_blake3, tape_cas_blake3, env_canon_sha256,
+                            counterfactual_diff_digest, scrub_mode, declassification_receipt_id,
+                            trust_rank, outcome, divergence_span_key, proof_decayed,
+                            audit_event_id, created_ns, updated_ns
+                     FROM incident_reproducers
+                     ORDER BY updated_ns DESC, repro_id ASC
+                     LIMIT ?1",
+                )
+                .map_err(|e| KernelError::Storage(format!("prepare list reproducers: {e}")))?;
+            let iter = stmt
+                .query_map(params![capped], map_incident_reproducer_row)
+                .map_err(|e| KernelError::Storage(format!("query list reproducers: {e}")))?;
+            for item in iter {
+                out.push(decode_incident_reproducer_row(item.map_err(|e| {
+                    KernelError::Storage(format!("row list reproducers: {e}"))
+                })?)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Updates reproducer outcome and divergence span key, enqueueing `"srx_twin_v1"`.
+    pub fn update_incident_reproducer_outcome_and_enqueue_audit(
+        &self,
+        repro_id: &[u8; 16],
+        outcome: ReproOutcome,
+        divergence_span_key: Option<&str>,
+        counterfactual_diff_digest: Option<[u8; 32]>,
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<IncidentReproducerRow, KernelError> {
+        require_clean_text("actor", actor)?;
+        if let Some(key) = divergence_span_key {
+            require_clean_text("divergence_span_key", key)?;
+            if key.len() > 256 {
+                return Err(KernelError::Storage(
+                    "divergence_span_key exceeds 256 bytes".to_owned(),
+                ));
+            }
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin update_repro tx: {e}")))?;
+        let current = tx
+            .query_row(
+                "SELECT repro_id, repo_id, trace_id, linked_turn_id, review_id,
+                        bundle_cas_blake3, tape_cas_blake3, env_canon_sha256,
+                        counterfactual_diff_digest, scrub_mode, declassification_receipt_id,
+                        trust_rank, outcome, divergence_span_key, proof_decayed,
+                        audit_event_id, created_ns, updated_ns
+                 FROM incident_reproducers WHERE repro_id = ?1",
+                params![repro_id.as_slice()],
+                map_incident_reproducer_row,
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("load repro for update: {e}")))?
+            .ok_or_else(|| KernelError::Storage("incident reproducer not found".to_owned()))?;
+        let mut row = decode_incident_reproducer_row(current)?;
+        let event_id = Uuid::now_v7();
+        let next_diff = counterfactual_diff_digest.or(row.counterfactual_diff_digest);
+        tx.execute(
+            "UPDATE incident_reproducers
+             SET outcome = ?1,
+                 divergence_span_key = ?2,
+                 counterfactual_diff_digest = ?3,
+                 audit_event_id = ?4,
+                 updated_ns = ?5
+             WHERE repro_id = ?6",
+            params![
+                outcome.as_str(),
+                divergence_span_key,
+                next_diff.as_ref().map(|b| b.as_slice()),
+                event_id.as_bytes().as_slice(),
+                now_ns,
+                repro_id.as_slice(),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("update incident_reproducers: {e}")))?;
+
+        let ext = TwinExtV1 {
+            schema_ver: TWIN_EXT_SCHEMA_VER,
+            action: "repro_run".to_owned(),
+            repro_id: Some(Uuid::from_bytes(*repro_id).to_string()),
+            trace_id: Some(row.trace_id.clone()),
+            outcome: Some(outcome.as_str().to_owned()),
+            scrub_mode: Some(row.scrub_mode.as_str().to_owned()),
+            declassification_receipt_id: None,
+            bundle_blake3: Some(lower_hex(&row.bundle_cas_blake3)),
+            counterfactual_diff_digest: next_diff.as_ref().map(|d| lower_hex(d)),
+            assumption_id: None,
+        };
+        enqueue_twin_audit_tx(
+            &tx,
+            event_id,
+            AuditCategory::PolicyDecision,
+            actor,
+            &ext,
+            now_ns,
+        )?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit update_repro tx: {e}")))?;
+
+        row.outcome = outcome;
+        row.divergence_span_key = divergence_span_key.map(str::to_owned);
+        row.counterfactual_diff_digest = next_diff;
+        row.audit_event_id = Some(*event_id.as_bytes());
+        row.updated_ns = now_ns;
+        Ok(row)
+    }
+
+    /// Marks one reproducer as `proof_decayed = 1` and enqueues a `"srx_twin_v1"` tombstone.
+    pub fn mark_repro_proof_decayed_and_enqueue_audit(
+        &self,
+        repro_id: &[u8; 16],
+        assumption_id: &str,
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        require_clean_text("assumption_id", assumption_id)?;
+        require_clean_text("actor", actor)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin proof_decayed tx: {e}")))?;
+        let trace_id: String = tx
+            .query_row(
+                "SELECT trace_id FROM incident_reproducers WHERE repro_id = ?1",
+                params![repro_id.as_slice()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("load repro trace_id: {e}")))?
+            .ok_or_else(|| KernelError::Storage("incident reproducer not found".to_owned()))?;
+        let event_id = Uuid::now_v7();
+        tx.execute(
+            "UPDATE incident_reproducers
+             SET proof_decayed = 1, audit_event_id = ?1, updated_ns = ?2
+             WHERE repro_id = ?3",
+            params![event_id.as_bytes().as_slice(), now_ns, repro_id.as_slice()],
+        )
+        .map_err(|e| KernelError::Storage(format!("mark proof_decayed: {e}")))?;
+        let ext = TwinExtV1 {
+            schema_ver: TWIN_EXT_SCHEMA_VER,
+            action: "proof_decayed".to_owned(),
+            repro_id: Some(Uuid::from_bytes(*repro_id).to_string()),
+            trace_id: Some(trace_id),
+            outcome: None,
+            scrub_mode: None,
+            declassification_receipt_id: None,
+            bundle_blake3: None,
+            counterfactual_diff_digest: None,
+            assumption_id: Some(assumption_id.to_owned()),
+        };
+        enqueue_twin_audit_tx(
+            &tx,
+            event_id,
+            AuditCategory::PolicyDecision,
+            actor,
+            &ext,
+            now_ns,
+        )?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit proof_decayed tx: {e}")))?;
+        Ok(())
+    }
+
+    /// Checks that every digest in `corpus_tape_digests` is pinned under `incident_reproducer`
+    /// or `shadow_corpus`, then enqueues a `"shadow_replay"` audit row with `counterfactual_diff_digest`.
+    pub fn record_shadow_replay_and_enqueue_audit(
+        &self,
+        corpus_tape_digests: &[[u8; 32]],
+        counterfactual_diff_digest: [u8; 32],
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<Uuid, KernelError> {
+        require_clean_text("actor", actor)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin shadow_replay tx: {e}")))?;
+        for digest in corpus_tape_digests {
+            let pinned: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM cas_pins
+                     WHERE digest = ?1 AND owner_kind IN (?2, ?3)
+                     LIMIT 1",
+                    params![
+                        digest.as_slice(),
+                        REPRO_BUNDLE_CAS_OWNER_KIND,
+                        SHADOW_CORPUS_CAS_OWNER_KIND,
+                    ],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| KernelError::Storage(format!("check shadow corpus cas_pin: {e}")))?;
+            if pinned.is_none() {
+                return Err(KernelError::Storage(
+                    "shadow corpus tape digest is not pinned in cas_pins".to_owned(),
+                ));
+            }
+        }
+        let event_id = Uuid::now_v7();
+        let ext = TwinExtV1 {
+            schema_ver: TWIN_EXT_SCHEMA_VER,
+            action: "shadow_replay".to_owned(),
+            repro_id: None,
+            trace_id: None,
+            outcome: None,
+            scrub_mode: None,
+            declassification_receipt_id: None,
+            bundle_blake3: None,
+            counterfactual_diff_digest: Some(lower_hex(&counterfactual_diff_digest)),
+            assumption_id: None,
+        };
+        enqueue_twin_audit_tx(
+            &tx,
+            event_id,
+            AuditCategory::PolicyDecision,
+            actor,
+            &ext,
+            now_ns,
+        )?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit shadow_replay tx: {e}")))?;
+        Ok(event_id)
+    }
+
+    /// Pins a stratified Pillar 4 shadow-corpus tape digest in `cas_pins`.
+    pub fn pin_shadow_corpus_tape(
+        &self,
+        digest: [u8; 32],
+        owner_id: [u8; 16],
+        expires_ns: i64,
+    ) -> Result<(), KernelError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+            params![
+                digest.as_slice(),
+                SHADOW_CORPUS_CAS_OWNER_KIND,
+                owner_id.as_slice(),
+                expires_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("pin shadow corpus tape: {e}")))?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

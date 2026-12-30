@@ -8,6 +8,318 @@ use serde::{Deserialize, Serialize};
 /// Default TTL matching 5-minute provider prompt-cache windows (`ADR-0038`).
 pub const DEFAULT_KV_PREFIX_LEASE_TTL_SECS: u32 = 300;
 
+/// Maximum UTF-8 byte length of a `trace_id` inside `RFC-C1` reproducer frames.
+pub const MAX_REPRO_TRACE_ID_BYTES: usize = 128;
+/// Maximum ephemeral raw slice payload byte length (`4 MiB`) accepted by `CMD_REPRO_BUNDLE_INGEST`.
+pub const MAX_REPRO_SLICE_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum pre-LLM distilled fault summary byte length (`4 KiB`).
+pub const MAX_REPRO_SUMMARY_BYTES: usize = 4 * 1024;
+/// Maximum number of stratified `ReplayTapeV2` digests inside one `CMD_REPRO_SHADOW_REPLAY` call.
+pub const MAX_SHADOW_CORPUS_TAPES: usize = 64;
+/// Maximum boundary entries inside one [`FidelityBadge`].
+pub const MAX_REPRO_BOUNDARY_ITEMS: usize = 32;
+/// Maximum UTF-8 byte length of bounded text fields inside [`DivergencePoint`].
+pub const MAX_REPRO_DIVERGENCE_TEXT_BYTES: usize = 256;
+/// Maximum repeat count accepted by [`ReproRunOfflineReq`].
+pub const MAX_REPRO_REPEAT_COUNT: u8 = 10;
+/// Maximum canary tokens carried in one [`ReproBundleIngestReq`].
+pub const MAX_REPRO_CANARY_TOKENS: usize = 32;
+/// Maximum UTF-8 byte length of one canary token.
+pub const MAX_REPRO_CANARY_TOKEN_BYTES: usize = 128;
+/// Maximum base64 length of an optional serialized [`crate::DeclassificationReceipt`].
+pub const MAX_REPRO_DECLASS_RECEIPT_B64_BYTES: usize = 4 * 1024;
+
+/// Canonical outcome classification for an offline `RFC-C1` incident reproducer run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReproOutcome {
+    Pending,
+    ReproducedRed,
+    FixedGreen,
+    TapeDiverged,
+    TwinInfraDiverged,
+    NonDeterministicFlaky,
+}
+
+impl ReproOutcome {
+    /// Returns the exact SQLite `CHECK` label for this outcome.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pending => "Pending",
+            Self::ReproducedRed => "ReproducedRed",
+            Self::FixedGreen => "FixedGreen",
+            Self::TapeDiverged => "TapeDiverged",
+            Self::TwinInfraDiverged => "TwinInfraDiverged",
+            Self::NonDeterministicFlaky => "NonDeterministicFlaky",
+        }
+    }
+
+    /// Parses an exact SQLite `CHECK` label into [`Self`].
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw {
+            "Pending" => Some(Self::Pending),
+            "ReproducedRed" => Some(Self::ReproducedRed),
+            "FixedGreen" => Some(Self::FixedGreen),
+            "TapeDiverged" => Some(Self::TapeDiverged),
+            "TwinInfraDiverged" => Some(Self::TwinInfraDiverged),
+            "NonDeterministicFlaky" => Some(Self::NonDeterministicFlaky),
+            _ => None,
+        }
+    }
+
+    /// Returns the default Developer Vocabulary label for six-surface UIs.
+    pub const fn dev_label(&self) -> &'static str {
+        match self {
+            Self::Pending => "waiting to run",
+            Self::ReproducedRed => "bug reproduced",
+            Self::FixedGreen => "fix verified",
+            Self::TapeDiverged => "replay mismatch",
+            Self::TwinInfraDiverged => "scrub error",
+            Self::NonDeterministicFlaky => "flaky replay",
+        }
+    }
+}
+
+/// Scrubbing posture chosen for one `IncidentBundleV1` (`RFC-C1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ScrubMode {
+    PseudonymizedEphemeral,
+    DeclassifiedPinned,
+}
+
+impl ScrubMode {
+    /// Returns the exact SQLite `CHECK` label for this scrub mode.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::PseudonymizedEphemeral => "PseudonymizedEphemeral",
+            Self::DeclassifiedPinned => "DeclassifiedPinned",
+        }
+    }
+
+    /// Parses an exact SQLite `CHECK` label into [`Self`].
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw {
+            "PseudonymizedEphemeral" => Some(Self::PseudonymizedEphemeral),
+            "DeclassifiedPinned" => Some(Self::DeclassifiedPinned),
+            _ => None,
+        }
+    }
+
+    /// Returns the default Developer Vocabulary label.
+    pub const fn dev_label(&self) -> &'static str {
+        match self {
+            Self::PseudonymizedEphemeral => "privacy scrub",
+            Self::DeclassifiedPinned => "approved raw slice",
+        }
+    }
+}
+
+/// Summary of captured vs. stubbed boundaries for one sealed reproducer bundle.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FidelityBadge {
+    pub captured_boundaries: Vec<String>,
+    pub stubbed_boundaries: Vec<String>,
+    pub dropped_fields: u32,
+    pub airgap_only: bool,
+}
+
+impl FidelityBadge {
+    /// Validates boundary counts and strips forbidden control/BiDi rejection checks.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.captured_boundaries.len() > MAX_REPRO_BOUNDARY_ITEMS {
+            return Err(alloc::format!(
+                "captured_boundaries exceeds {MAX_REPRO_BOUNDARY_ITEMS}"
+            ));
+        }
+        if self.stubbed_boundaries.len() > MAX_REPRO_BOUNDARY_ITEMS {
+            return Err(alloc::format!(
+                "stubbed_boundaries exceeds {MAX_REPRO_BOUNDARY_ITEMS}"
+            ));
+        }
+        for b in &self.captured_boundaries {
+            validate_repro_text(b, MAX_REPRO_DIVERGENCE_TEXT_BYTES, "captured_boundary")?;
+        }
+        for b in &self.stubbed_boundaries {
+            validate_repro_text(b, MAX_REPRO_DIVERGENCE_TEXT_BYTES, "stubbed_boundary")?;
+        }
+        Ok(())
+    }
+}
+
+/// First divergence point observed during offline `ReplayTapeV2` replay (*"Why Did It Not Fail?"*).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DivergencePoint {
+    pub turn_seq: u64,
+    pub span_key: String,
+    pub reason: String,
+}
+
+impl DivergencePoint {
+    /// Validates text bounds and rejects control or BiDi override characters.
+    pub fn validate(&self) -> Result<(), String> {
+        validate_repro_text(
+            &self.span_key,
+            MAX_REPRO_DIVERGENCE_TEXT_BYTES,
+            "divergence.span_key",
+        )?;
+        validate_repro_text(
+            &self.reason,
+            MAX_REPRO_DIVERGENCE_TEXT_BYTES,
+            "divergence.reason",
+        )?;
+        Ok(())
+    }
+}
+
+/// Ephemeral ingest request for `CMD_REPRO_BUNDLE_INGEST` (`0x0DBC`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReproBundleIngestReq {
+    pub trace_id: String,
+    pub repo_id: String,
+    pub session_id: [u8; 16],
+    pub turn_seq: u64,
+    pub raw_slice_bytes: Vec<u8>,
+    pub scrub_mode: ScrubMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declassification_receipt_b64: Option<String>,
+    #[serde(default)]
+    pub canary_tokens: Vec<String>,
+}
+
+impl ReproBundleIngestReq {
+    /// Validates field bounds before quarantine slicing runs.
+    pub fn validate(&self) -> Result<(), String> {
+        validate_repro_text(&self.trace_id, MAX_REPRO_TRACE_ID_BYTES, "trace_id")?;
+        validate_repro_text(&self.repo_id, MAX_REPRO_DIVERGENCE_TEXT_BYTES, "repo_id")?;
+        if self.raw_slice_bytes.is_empty() || self.raw_slice_bytes.len() > MAX_REPRO_SLICE_BYTES {
+            return Err(alloc::format!(
+                "raw_slice_bytes must be 1..={MAX_REPRO_SLICE_BYTES} bytes"
+            ));
+        }
+        if let Some(b64) = &self.declassification_receipt_b64
+            && (b64.is_empty() || b64.len() > MAX_REPRO_DECLASS_RECEIPT_B64_BYTES)
+        {
+            return Err(alloc::format!(
+                "declassification_receipt_b64 must be 1..={MAX_REPRO_DECLASS_RECEIPT_B64_BYTES} bytes"
+            ));
+        }
+        if self.scrub_mode == ScrubMode::DeclassifiedPinned
+            && self.declassification_receipt_b64.is_none()
+        {
+            return Err(String::from(
+                "DeclassifiedPinned requires declassification_receipt_b64",
+            ));
+        }
+        if self.canary_tokens.len() > MAX_REPRO_CANARY_TOKENS {
+            return Err(alloc::format!(
+                "canary_tokens exceeds {MAX_REPRO_CANARY_TOKENS}"
+            ));
+        }
+        for tok in &self.canary_tokens {
+            if tok.is_empty() || tok.len() > MAX_REPRO_CANARY_TOKEN_BYTES {
+                return Err(alloc::format!(
+                    "canary token must be 1..={MAX_REPRO_CANARY_TOKEN_BYTES} bytes"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Request payload for `CMD_REPRO_RUN_OFFLINE` (`0x0DBD`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReproRunOfflineReq {
+    pub repro_id: [u8; 16],
+    pub repeat_count: u8,
+}
+
+impl ReproRunOfflineReq {
+    /// Rejects `repeat_count == 0` or `> MAX_REPRO_REPEAT_COUNT` (`10`).
+    pub fn validate(&self) -> Result<(), String> {
+        if self.repeat_count == 0 || self.repeat_count > MAX_REPRO_REPEAT_COUNT {
+            return Err(alloc::format!(
+                "repeat_count must be 1..={MAX_REPRO_REPEAT_COUNT}"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Read response for `CMD_REPRO_INSPECT` (`0x0DBE`) and mutating repro commands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReproInspectResp {
+    pub repro_id: [u8; 16],
+    pub trace_id: String,
+    pub repo_id: String,
+    pub linked_turn_id: [u8; 16],
+    pub tape_cas_blake3: [u8; 32],
+    pub outcome: ReproOutcome,
+    pub scrub_mode: ScrubMode,
+    pub fidelity: FidelityBadge,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub divergence: Option<DivergencePoint>,
+    pub proof_decayed: bool,
+    pub created_ns: i64,
+}
+
+/// Request payload for `CMD_REPRO_SHADOW_REPLAY` (`0x0DBF`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReproShadowReplayReq {
+    pub review_id: [u8; 16],
+    pub repo_id: String,
+    pub base_oid: [u8; 32],
+    pub head_oid: [u8; 32],
+    pub corpus_tape_digests: Vec<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intentional_delta_mask: Option<[u8; 32]>,
+}
+
+impl ReproShadowReplayReq {
+    /// Rejects oversized shadow corpus batches (`> 64` tapes) or invalid `repo_id`.
+    pub fn validate(&self) -> Result<(), String> {
+        validate_repro_text(&self.repo_id, MAX_REPRO_DIVERGENCE_TEXT_BYTES, "repo_id")?;
+        if self.corpus_tape_digests.len() > MAX_SHADOW_CORPUS_TAPES {
+            return Err(alloc::format!(
+                "corpus_tape_digests exceeds {MAX_SHADOW_CORPUS_TAPES}"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Response payload for `CMD_REPRO_SHADOW_REPLAY` (`0x0DBF`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReproShadowReplayResp {
+    pub review_id: [u8; 16],
+    pub identical_count: u32,
+    pub diverged_count: u32,
+    pub infra_error_count: u32,
+    pub counterfactual_diff_digest: [u8; 32],
+    pub diverged_repro_ids: Vec<[u8; 16]>,
+}
+
+/// Validates bounded text fields in `RFC-C1` DTOs against control/BiDi/invisible chars.
+pub fn validate_repro_text(raw: &str, max_bytes: usize, field: &str) -> Result<(), String> {
+    if raw.is_empty() || raw.len() > max_bytes {
+        return Err(alloc::format!("{field} must be 1..={max_bytes} bytes"));
+    }
+    if raw
+        .chars()
+        .any(|c| c.is_control() || crate::is_invisible_format(c) || crate::is_bidi_override(c))
+    {
+        return Err(alloc::format!(
+            "{field} contains forbidden control, invisible, or BiDi characters"
+        ));
+    }
+    Ok(())
+}
+
 /// Execution provenance label for one recorded turn inside `replay_turns_v2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

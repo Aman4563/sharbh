@@ -434,8 +434,11 @@ pub const KERNEL_V17_USER_VERSION: u32 = 17;
 /// `srx-kernel.db` schema version for one-time `UserGlobal` `BestEffort` confinement acknowledgments (`S-05`, `Q3`).
 pub const KERNEL_V18_USER_VERSION: u32 = 18;
 
-/// Active `srx-kernel.db` schema version (`user_version = 18`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V18_USER_VERSION;
+/// `srx-kernel.db` schema version for causal incident reproducers (`RFC-C1`, `design/repro.md`).
+pub const KERNEL_V19_USER_VERSION: u32 = 19;
+
+/// Active `srx-kernel.db` schema version (`user_version = 19`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V19_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -487,6 +490,9 @@ pub const KERNEL_V17_TABLE_COUNT: usize = 87;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 18` (`87 + 1`).
 pub const KERNEL_V18_TABLE_COUNT: usize = 88;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 19` (`88 + 1`).
+pub const KERNEL_V19_TABLE_COUNT: usize = 89;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1236,6 +1242,52 @@ CREATE TABLE IF NOT EXISTS best_effort_acknowledgments (
     scope TEXT NOT NULL DEFAULT 'UserGlobal' CHECK (scope = 'UserGlobal'),
     PRIMARY KEY (host_id, os, egress_tier)
 ) STRICT;
+"#;
+
+/// Additive `v18 -> v19` table for causal incident reproducers (`RFC-C1`, `design/repro.md`).
+/// Intentionally omits `IF NOT EXISTS` so a corrupt pre-existing table fails the migration
+/// transaction and restores the `VACUUM INTO` backup intact.
+pub const KERNEL_V19_DDL: &str = r#"
+CREATE TABLE incident_reproducers (
+    repro_id BLOB PRIMARY KEY CHECK (length(repro_id) = 16),
+    repo_id TEXT NOT NULL,
+    trace_id TEXT NOT NULL CHECK (length(trace_id) > 0 AND length(trace_id) <= 128),
+    linked_turn_id BLOB NOT NULL CHECK (length(linked_turn_id) = 16)
+        REFERENCES replay_turns_v2(turn_id) ON DELETE RESTRICT,
+    review_id BLOB NULL CHECK (review_id IS NULL OR length(review_id) = 16)
+        REFERENCES review_units(review_id) ON DELETE SET NULL,
+    bundle_cas_blake3 BLOB NOT NULL CHECK (length(bundle_cas_blake3) = 32),
+    tape_cas_blake3 BLOB NOT NULL CHECK (length(tape_cas_blake3) = 32),
+    env_canon_sha256 BLOB NOT NULL CHECK (length(env_canon_sha256) = 32),
+    counterfactual_diff_digest BLOB NULL
+        CHECK (counterfactual_diff_digest IS NULL OR length(counterfactual_diff_digest) = 32),
+    scrub_mode TEXT NOT NULL CHECK (scrub_mode IN ('PseudonymizedEphemeral','DeclassifiedPinned')),
+    declassification_receipt_id BLOB NULL
+        CHECK (declassification_receipt_id IS NULL OR length(declassification_receipt_id) = 16),
+    trust_rank INTEGER NOT NULL DEFAULT 0 CHECK (trust_rank = 0),
+    outcome TEXT NOT NULL CHECK (outcome IN (
+        'Pending','ReproducedRed','FixedGreen','TapeDiverged',
+        'TwinInfraDiverged','NonDeterministicFlaky'
+    )),
+    divergence_span_key TEXT NULL CHECK (divergence_span_key IS NULL OR length(divergence_span_key) <= 256),
+    proof_decayed INTEGER NOT NULL DEFAULT 0 CHECK (proof_decayed IN (0, 1)),
+    audit_event_id BLOB NULL CHECK (audit_event_id IS NULL OR length(audit_event_id) = 16),
+    created_ns INTEGER NOT NULL,
+    updated_ns INTEGER NOT NULL,
+    CHECK (
+        scrub_mode <> 'DeclassifiedPinned'
+        OR declassification_receipt_id IS NOT NULL
+    )
+) STRICT;
+
+CREATE INDEX idx_incident_reproducers_repo_outcome
+    ON incident_reproducers(repo_id, outcome, updated_ns);
+
+CREATE INDEX idx_incident_reproducers_trace
+    ON incident_reproducers(trace_id);
+
+CREATE INDEX idx_incident_reproducers_turn
+    ON incident_reproducers(linked_turn_id);
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

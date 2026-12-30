@@ -850,6 +850,213 @@ impl ContractExtV1 {
     }
 }
 
+/// JSON namespace key for versioned incident reproducer and twin metadata inside `ext_jcs` (`RFC-C1`).
+pub const TWIN_EXT_JCS_KEY: &str = "srx_twin_v1";
+/// Supported schema version for [`TwinExtV1`].
+pub const TWIN_EXT_SCHEMA_VER: u32 = 1;
+/// Maximum serialized byte size of the `"srx_twin_v1"` entry (`16 KiB`).
+pub const MAX_TWIN_EXT_JCS_BYTES: usize = 16 * 1024;
+const MAX_TWIN_EXT_FIELD_BYTES: usize = 256;
+
+/// Versioned incident reproducer and shadow-corpus audit metadata stored under `audit_events.ext_jcs["srx_twin_v1"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwinExtV1 {
+    pub schema_ver: u32,
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repro_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scrub_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declassification_receipt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_blake3: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counterfactual_diff_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assumption_id: Option<String>,
+}
+
+fn validate_twin_opt_text(
+    val: Option<&str>,
+    max_bytes: usize,
+    label: &str,
+) -> Result<(), KernelError> {
+    if let Some(raw) = val {
+        if raw.trim().is_empty() || raw.len() > max_bytes {
+            return Err(KernelError::Storage(format!(
+                "srx_twin_v1 {label} must be 1..={max_bytes} bytes"
+            )));
+        }
+        if raw
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c) || crate::is_bidi_override(c))
+        {
+            return Err(KernelError::Storage(format!(
+                "srx_twin_v1 {label} contains forbidden control or invisible characters"
+            )));
+        }
+    }
+    Ok(())
+}
+
+impl TwinExtV1 {
+    /// Validates field bounds, lowercase UUID/BLAKE3 hex, and action/outcome enums.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.schema_ver != TWIN_EXT_SCHEMA_VER {
+            return Err(KernelError::Storage(format!(
+                "srx_twin_v1 schema_ver must equal {TWIN_EXT_SCHEMA_VER}"
+            )));
+        }
+        if !matches!(
+            self.action.as_str(),
+            "repro_ingest" | "repro_run" | "shadow_replay" | "proof_decayed"
+        ) {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_twin_v1 action '{}'",
+                self.action
+            )));
+        }
+        if let Some(id) = &self.repro_id
+            && !is_lower_uuid(id)
+        {
+            return Err(KernelError::Storage(
+                "srx_twin_v1 repro_id must be a lowercase canonical UUID".to_owned(),
+            ));
+        }
+        validate_twin_opt_text(self.trace_id.as_deref(), 128, "trace_id")?;
+        if let Some(outcome) = &self.outcome
+            && !matches!(
+                outcome.as_str(),
+                "Pending"
+                    | "ReproducedRed"
+                    | "FixedGreen"
+                    | "TapeDiverged"
+                    | "TwinInfraDiverged"
+                    | "NonDeterministicFlaky"
+            )
+        {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_twin_v1 outcome '{outcome}'"
+            )));
+        }
+        if let Some(scrub) = &self.scrub_mode
+            && !matches!(
+                scrub.as_str(),
+                "PseudonymizedEphemeral" | "DeclassifiedPinned"
+            )
+        {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_twin_v1 scrub_mode '{scrub}'"
+            )));
+        }
+        validate_twin_opt_text(
+            self.declassification_receipt_id.as_deref(),
+            128,
+            "declassification_receipt_id",
+        )?;
+        if let Some(hex) = &self.bundle_blake3
+            && !is_lower_hex_exact(hex, 64)
+        {
+            return Err(KernelError::Storage(
+                "srx_twin_v1 bundle_blake3 must be 64 lowercase hex chars".to_owned(),
+            ));
+        }
+        if let Some(hex) = &self.counterfactual_diff_digest
+            && !is_lower_hex_exact(hex, 64)
+        {
+            return Err(KernelError::Storage(
+                "srx_twin_v1 counterfactual_diff_digest must be 64 lowercase hex chars".to_owned(),
+            ));
+        }
+        validate_twin_opt_text(
+            self.assumption_id.as_deref(),
+            MAX_TWIN_EXT_FIELD_BYTES,
+            "assumption_id",
+        )?;
+        let encoded = crate::to_jcs(
+            &serde_json::to_value(self)
+                .map_err(|e| KernelError::Storage(format!("serialize srx_twin_v1: {e}")))?,
+        )?;
+        if encoded.len() > MAX_TWIN_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_twin_v1 exceeds {MAX_TWIN_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Merges `"srx_twin_v1"` into an existing `ext_jcs` JSON object and returns canonical JCS.
+    pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
+        self.validate()?;
+        let trimmed = existing_ext_jcs.trim();
+        let mut obj = if trimmed.is_empty() {
+            serde_json::Map::new()
+        } else {
+            let parsed: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+            match parsed {
+                serde_json::Value::Object(map) => map,
+                _ => {
+                    return Err(KernelError::Storage(
+                        "ext_jcs must be a JSON object".to_owned(),
+                    ));
+                }
+            }
+        };
+        let val = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_twin_v1: {e}")))?;
+        obj.insert(TWIN_EXT_JCS_KEY.to_owned(), val);
+        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
+        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(canonical)
+    }
+
+    /// Extracts and validates `"srx_twin_v1"` if present in an `ext_jcs` JSON object.
+    pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
+        let trimmed = ext_jcs.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let parsed: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+        let Some(map) = parsed.as_object() else {
+            return Err(KernelError::Storage(
+                "ext_jcs must be a JSON object".to_owned(),
+            ));
+        };
+        let Some(raw) = map.get(TWIN_EXT_JCS_KEY) else {
+            return Ok(None);
+        };
+        let ext: Self = serde_json::from_value(raw.clone())
+            .map_err(|e| KernelError::Storage(format!("invalid srx_twin_v1: {e}")))?;
+        ext.validate()?;
+        Ok(Some(ext))
+    }
+
+    /// Extracts `"srx_twin_v1"` from an `audit_outbox.payload_jcs` JSON object.
+    pub fn extract_from_payload_jcs(payload_jcs: &str) -> Result<Option<String>, KernelError> {
+        let Some(ext) = Self::extract_from_ext_jcs(payload_jcs)? else {
+            return Ok(None);
+        };
+        Ok(Some(ext.merge_into_ext_jcs("{}")?))
+    }
+}
+
 /// JSON namespace key for versioned assurance metadata inside `ext_jcs` (`SRX-ASSURE-08`).
 pub const ASSURANCE_EXT_JCS_KEY: &str = "srx_assure_v1";
 /// Supported schema version for [`AssuranceExtV1`].
@@ -1257,6 +1464,42 @@ mod assurance_tests {
         let mut bad_digest = contract_ext;
         bad_digest.manifest_cas_blake3 = "B".repeat(64);
         assert!(bad_digest.validate().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn twin_ext_merge_extract_and_rejects_bad_fields() -> Result<(), KernelError> {
+        let rid = Uuid::now_v7().to_string();
+        let ext = TwinExtV1 {
+            schema_ver: TWIN_EXT_SCHEMA_VER,
+            action: "repro_ingest".to_owned(),
+            repro_id: Some(rid),
+            trace_id: Some("trace-abc-123".to_owned()),
+            outcome: Some("ReproducedRed".to_owned()),
+            scrub_mode: Some("PseudonymizedEphemeral".to_owned()),
+            declassification_receipt_id: None,
+            bundle_blake3: Some("e".repeat(64)),
+            counterfactual_diff_digest: Some("f".repeat(64)),
+            assumption_id: None,
+        };
+        let merged = ext.merge_into_ext_jcs("{}")?;
+        assert_eq!(TwinExtV1::extract_from_ext_jcs(&merged)?, Some(ext.clone()));
+        assert_eq!(
+            TwinExtV1::extract_from_payload_jcs(&merged)?,
+            Some(merged.clone())
+        );
+
+        let mut bad_action = ext.clone();
+        bad_action.action = "raw_dump".to_owned();
+        assert!(bad_action.validate().is_err());
+
+        let mut bad_outcome = ext.clone();
+        bad_outcome.outcome = Some("SilentlyGreen".to_owned());
+        assert!(bad_outcome.validate().is_err());
+
+        let mut bad_hex = ext;
+        bad_hex.bundle_blake3 = Some("E".repeat(64));
+        assert!(bad_hex.validate().is_err());
         Ok(())
     }
 }

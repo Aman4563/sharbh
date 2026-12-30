@@ -373,6 +373,30 @@ pub fn match_approved_mirror_origin(url: &str, approved_prefix: &str) -> Result<
             .is_some_and(|tail| tail.starts_with('/')))
 }
 
+/// Sidecar causal incident reproducer attributes (`RFC-C1`, `design/repro.md`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReproPolicyContext {
+    pub trust_rank: i64,
+    pub has_heap_dump: bool,
+    pub airgap_only: bool,
+    pub has_declass_receipt: bool,
+}
+
+impl Default for ReproPolicyContext {
+    fn default() -> Self {
+        Self {
+            // Sentinel -1 means no reproducer telemetry attached; untrusted telemetry sets 0.
+            trust_rank: -1,
+            has_heap_dump: false,
+            airgap_only: true,
+            has_declass_receipt: false,
+        }
+    }
+}
+
 fn validate_browser_tier_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
     match raw {
         None | Some("") => Ok(""),
@@ -1401,6 +1425,7 @@ impl CedarPolicyEngine {
         browser: &BrowserTakeoverPolicyContext,
         review: &ReviewPolicyContext,
         contract: &ContractPolicyContext,
+        repro: &ReproPolicyContext,
         update_release: Option<&UpdateReleasePolicyContext>,
     ) -> Result<Context, PolicyError> {
         let active_slug =
@@ -1658,6 +1683,22 @@ impl CedarPolicyEngine {
                 "updateFromDir".to_owned(),
                 RestrictedExpression::new_bool(update_release.is_some_and(|u| u.update_from_dir)),
             ),
+            (
+                "reproTrustRank".to_owned(),
+                RestrictedExpression::new_long(repro.trust_rank),
+            ),
+            (
+                "reproHasHeapDump".to_owned(),
+                RestrictedExpression::new_bool(repro.has_heap_dump),
+            ),
+            (
+                "reproAirgapOnly".to_owned(),
+                RestrictedExpression::new_bool(repro.airgap_only),
+            ),
+            (
+                "reproHasDeclassReceipt".to_owned(),
+                RestrictedExpression::new_bool(repro.has_declass_receipt),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1686,6 +1727,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1712,6 +1754,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1738,6 +1781,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1767,6 +1811,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1793,6 +1838,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1819,6 +1865,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1845,6 +1892,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1871,6 +1919,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1897,6 +1946,7 @@ impl CedarPolicyEngine {
             browser,
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1923,6 +1973,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             review,
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             None,
             now_ns,
@@ -1949,6 +2000,33 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             contract,
+            &ReproPolicyContext::default(),
+            None,
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar incident reproducer attributes (`RFC-C1`).
+    pub fn evaluate_with_repro_attrs(
+        &self,
+        request: &PolicyRequest,
+        repro: &ReproPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
+            repro,
             None,
             None,
             now_ns,
@@ -1975,6 +2053,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             Some(deep_link),
             None,
             now_ns,
@@ -2001,6 +2080,7 @@ impl CedarPolicyEngine {
             &BrowserTakeoverPolicyContext::default(),
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
             None,
             Some(update_release),
             now_ns,
@@ -2022,6 +2102,7 @@ impl CedarPolicyEngine {
         browser: &BrowserTakeoverPolicyContext,
         review: &ReviewPolicyContext,
         contract: &ContractPolicyContext,
+        repro: &ReproPolicyContext,
         deep_link: Option<&DeepLinkEntityAttrs>,
         update_release: Option<&UpdateReleasePolicyContext>,
         now_ns: i64,
@@ -2063,6 +2144,7 @@ impl CedarPolicyEngine {
             browser,
             review,
             contract,
+            repro,
             update_release,
         )?;
 

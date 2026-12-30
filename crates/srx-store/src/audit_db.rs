@@ -2876,6 +2876,9 @@ fn normalize_ext_jcs(raw: &str) -> Result<String, KernelError> {
     if canonical.contains(srx_kernel::CONTRACT_EXT_JCS_KEY) {
         srx_kernel::ContractExtV1::extract_from_ext_jcs(&canonical)?;
     }
+    if canonical.contains(srx_kernel::TWIN_EXT_JCS_KEY) {
+        srx_kernel::TwinExtV1::extract_from_ext_jcs(&canonical)?;
+    }
     Ok(canonical)
 }
 
@@ -2931,6 +2934,9 @@ impl AuditLedger for AuditStore {
             srx_kernel::ContractExtV1::extract_from_ext_jcs(&entry.payload_jcs)?
         {
             merged = contract_ext.merge_into_ext_jcs(&merged)?;
+        }
+        if let Some(twin_ext) = srx_kernel::TwinExtV1::extract_from_ext_jcs(&entry.payload_jcs)? {
+            merged = twin_ext.merge_into_ext_jcs(&merged)?;
         }
         self.append_event_with_ext(entry, &merged)
     }

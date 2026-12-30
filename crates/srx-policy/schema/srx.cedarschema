@@ -59,6 +59,10 @@ namespace Srx {
         updateChannel: String,
         updateMirrorOrigin: String,
         updateFromDir: Bool,
+        reproTrustRank: Long,
+        reproHasHeapDump: Bool,
+        reproAirgapOnly: Bool,
+        reproHasDeclassReceipt: Bool,
     };
 
     entity User;
@@ -195,6 +199,12 @@ namespace Srx {
     };
 
     action CreateContractBatch, AdvanceContractBatch, RevertContractBatch, NarrowContractPrecondition appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [Repo, File],
+        context: SecurityContext
+    };
+
+    action IngestReproBundle, RunReproOffline, RunShadowReplay, DeclassifyRepro appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [Repo, File],
         context: SecurityContext

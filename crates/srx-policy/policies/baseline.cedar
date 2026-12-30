@@ -930,6 +930,72 @@ forbid (
     context.axes.egressTier == "AirgapLocal" && !context.updateFromDir
 };
 
+// RFC-C1 Invariant 1: Forbid raw heap, core, or DB dump ingestion onto developer laptops.
+@id("inv-repro-forbid-raw-dump")
+forbid (
+    principal,
+    action == Srx::Action::"IngestReproBundle",
+    resource
+) when {
+    context.reproHasHeapDump
+};
+
+// RFC-C1 Invariant 2: Forbid offline reproduction unless airgap_only is enforced.
+@id("inv-repro-forbid-non-airgap")
+forbid (
+    principal,
+    action == Srx::Action::"RunReproOffline",
+    resource
+) when {
+    !context.reproAirgapOnly
+};
+
+// RFC-C1 Invariant 3: Gate literal-secret declassification on a signed human-held receipt.
+@id("inv-repro-declass-receipt")
+forbid (
+    principal,
+    action == Srx::Action::"DeclassifyRepro",
+    resource
+) when {
+    !context.reproHasDeclassReceipt ||
+    principal is Srx::Agent ||
+    principal is Srx::Worker ||
+    principal is Srx::Plugin
+};
+
+// RFC-C1 Invariant 4: Keep untrusted reproducer telemetry quarantined from side-effect actions.
+@id("inv-repro-tainted-exec")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"ExecCommand",
+        Srx::Action::"WriteFile",
+        Srx::Action::"EgressHttp"
+    ],
+    resource
+) when {
+    context.reproTrustRank == 0 &&
+    !context.humanApproved &&
+    !context.declassified
+};
+
+// RFC-C1 Invariant 5: Deny reproducer mutations for TvKiosk, Observer, and KioskViewer roles.
+@id("inv-repro-kiosk-deny")
+forbid (
+    principal is Srx::Peer,
+    action in [
+        Srx::Action::"IngestReproBundle",
+        Srx::Action::"RunReproOffline",
+        Srx::Action::"RunShadowReplay",
+        Srx::Action::"DeclassifyRepro"
+    ],
+    resource
+) when {
+    principal.surfaceKind == "TvKiosk" ||
+    principal.role == "KioskViewer" ||
+    principal.role == "Observer"
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

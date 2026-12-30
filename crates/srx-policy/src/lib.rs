@@ -45,8 +45,9 @@ pub use engine::{
     MAX_CEDAR_POLICY_SOURCE_BYTES, MAX_COMBINED_OVERLAY_BYTES, MAX_STAGED_BUNDLES,
     MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs, PolicyAuditSink,
     PolicyBundleAudit, PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest,
-    PolicyVerdict, ReviewPolicyContext, SpacePolicyContext, UpdateReleasePolicyContext,
-    canonical_declassification_bytes, inspect_cedar_policies, match_approved_mirror_origin,
+    PolicyVerdict, ReproPolicyContext, ReviewPolicyContext, SpacePolicyContext,
+    UpdateReleasePolicyContext, canonical_declassification_bytes, inspect_cedar_policies,
+    match_approved_mirror_origin,
     verify_declassification_receipt, verify_session_tier_override,
 };
 pub use gate::{
