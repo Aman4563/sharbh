@@ -18,6 +18,7 @@ pub mod pqc;
 pub mod quality;
 pub mod replay;
 pub mod replay_tape;
+pub mod repro;
 pub mod review_proof;
 pub mod sarif;
 pub mod sbom;
@@ -145,6 +146,12 @@ pub use sbom::{
 pub use contracts::{
     CargoPatchOverlayGuard, ContractCommandBackend, MAX_ACTIVE_VERIFY_LEASES, OpenApiContractSpec,
     ProtoContractSpec, check_export_signature_skew, check_openapi_skew, check_protobuf_skew,
+};
+pub use repro::{
+    CandidateRunObservation, EphemeralFppKey, INCIDENT_BUNDLE_V1_MAGIC, IncidentBundleV1,
+    MAX_CAUSAL_SLICE_SPANS, ReproRunResult, SealedReproBundle, ShadowCaseResult, SliceTraceInput,
+    compute_shadow_corpus_diff, detect_raw_dump_magic, pseudonymize_value, run_repro_offline,
+    slice_causal_trace_bundle,
 };
 pub use types::{
     AssertionBalanceGate, AttestationRecord, CacheKey, DeferredEntry, DiffScopeCeiling,

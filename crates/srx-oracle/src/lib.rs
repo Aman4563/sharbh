@@ -47,7 +47,7 @@ pub use store::{MAX_RECEIPT_QUERY_LIMIT, ORACLE_V1_DDL, OracleStore};
 pub use types::{
     AuditorView, AuthorView, CustodyEntry, EvalUtc, HoldoutProbe, MAX_AUTHOR_VIEW_BYTES,
     OracleBarrier, OracleError, OracleReceipt, ProbeLiveness, ProbeRunOutcome,
-    decode_author_view_json,
+    ProofDecayedHoldout, ReproOracleRunner, decode_author_view_json,
 };
 
 #[cfg(test)]

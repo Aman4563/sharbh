@@ -225,6 +225,66 @@ pub trait OracleBarrier: Send + Sync + 'static {
     fn ack_receipts(&self, receipt_ids: &[[u8; 16]]) -> Result<(), OracleError>;
 }
 
+/// Deterministic blind holdout descriptor minted after a post-merge `ProofDecayed` event (`RFC-C1`).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProofDecayedHoldout {
+    pub suite_id: String,
+    pub repro_id: [u8; 16],
+    pub assumption_id: String,
+    pub tape_cas_blake3: [u8; 32],
+    pub airgap_only: bool,
+}
+
+/// Wrapper enforcing `AirgapLocal` isolation around any [`OracleBarrier`] for `RFC-C1` reproducers.
+pub struct ReproOracleRunner<B: OracleBarrier> {
+    barrier: B,
+    airgap_only: bool,
+}
+
+impl<B: OracleBarrier> ReproOracleRunner<B> {
+    /// Creates a new `RFC-C1` oracle runner enforcing `airgap_only = true`.
+    pub fn new(barrier: B, airgap_only: bool) -> Self {
+        Self {
+            barrier,
+            airgap_only,
+        }
+    }
+
+    /// Evaluates one candidate [`AuthorView`] inside the isolated barrier, rejecting non-airgap runs.
+    pub fn evaluate_airgap(&self, view: AuthorView) -> Result<AuditorView, OracleError> {
+        if !self.airgap_only {
+            return Err(OracleError::IsolationCheckFailed {
+                reason: "repro oracle runner requires airgap_only=true".to_owned(),
+            });
+        }
+        self.barrier.evaluate(view)
+    }
+
+    /// Mints a deterministic blind holdout descriptor for a decayed post-merge assumption.
+    pub fn mint_proof_decayed_holdout(
+        repro_id: [u8; 16],
+        assumption_id: &str,
+        tape_cas_blake3: [u8; 32],
+    ) -> Result<ProofDecayedHoldout, OracleError> {
+        if !is_valid_identifier(assumption_id) {
+            return Err(OracleError::BarrierSchemaViolation);
+        }
+        let mut short = String::with_capacity(16);
+        for b in &repro_id[..8] {
+            use std::fmt::Write;
+            let _ = write!(&mut short, "{b:02x}");
+        }
+        Ok(ProofDecayedHoldout {
+            suite_id: format!("decay-{short}"),
+            repro_id,
+            assumption_id: assumption_id.to_owned(),
+            tape_cas_blake3,
+            airgap_only: true,
+        })
+    }
+}
+
 /// Structured error codes returned by `srx-oracle`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Error)]
 #[serde(tag = "code", rename_all = "snake_case")]
