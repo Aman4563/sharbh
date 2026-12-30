@@ -389,6 +389,7 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `f0227aa2c` | Bounded `srx-kit` UI text scans, blocked control-split secret leaks, and added M30 hostile-input tests (`b047ba1e`/`b1476aaa`). |
 | `Tantrh/sharbh` | `c5cd99e93` | Hardened `srx-mobile` Batch 12 snapshots against ANSI, BiDi, unsafe links, and unbounded items. |
 | `Tantrh/sharbh` | `85e29d65e` | Added M31 hostile-input fuzz-smoke tests for eleven remaining composites in `srx-kit` (`18c7a8d1`). |
+| `Tantrh/sharbh` | `91bfb8653` | Extracted `gpui/stage.rs` to keep `gpui_app.rs` under `1,500` LOC and backed stage overlays with `srx-kit` models in `srx-ui`. |
 
 ---
 
