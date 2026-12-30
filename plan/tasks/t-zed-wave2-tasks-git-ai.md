@@ -23,9 +23,9 @@ spec = "features/freeze.md"
 
 ## Status Evidence
 
-The [Zed AI model](../../crates/srx-ui/src/zed_ai.rs) and [panel state](../../crates/srx-ui/src/subsystems.rs) do not establish live edit prediction and task runs. CLI flag verification remains open.
+The [Zed AI model](../../crates/srx-ui/src/zed_ai.rs) and [panel state](../../crates/srx-ui/src/subsystems.rs) do not establish live edit prediction and task runs. The [CLI open tests](../../crates/srx/tests/open_cli.rs) verify Zed CLI flag parity.
 
-Open gaps: [#1509](https://github.com/Tantrh/sharbh/issues/1509), [#1540](https://github.com/Tantrh/sharbh/issues/1540), [#1545](https://github.com/Tantrh/sharbh/issues/1545), [#1551](https://github.com/Tantrh/sharbh/issues/1551).
+Open gaps: [#1509](https://github.com/Tantrh/sharbh/issues/1509), [#1540](https://github.com/Tantrh/sharbh/issues/1540), [#1545](https://github.com/Tantrh/sharbh/issues/1545).
 
 ## Scope
 
@@ -42,5 +42,5 @@ Implement Wave 2 Zed parity across tasks, inline edit prediction, inline assista
 
 * Added `.srx/tasks.toml` parsing, passive Zed `tasks.json` JSONC import, `$ZED_*` typed `argv` expansion, and workspace trust gating in `srx-kernel`.
 * Added inline gutter diff hunks, single-hunk and single-line staging patches, hunk revert, SSH-signed commit draft validation, stash/blame types, and 5-provider HTTPS permalink normalization in `srx-vcs`.
-* Added Zed open CLI flags (`path[:line[:col]]`, `--wait`, `--diff`, `--add`, `--new`, stdin `-`, and validated `ssh://` URIs) in `srx`.
+* Added Zed open CLI flags (`path[:line[:col]]`, `--wait`, `--diff`, `--add`, `--new`, `-r`/`--reuse`, `--foreground`, `--user-data-dir`, `-v`/`--version`, stdin `-`, and validated `ssh://` URIs) in `srx`.
 * Added `EditPredictionController`, `InlineAssistantController`, and Cedar-gated `AgentPanelController` (`Write`/`Ask`/`Minimal`) in `srx-ui::zed_ai` with palette actions in `gpui_app.rs`.
