@@ -5953,6 +5953,86 @@ mod mobile_delta_tests {
             Some(("t1".to_owned(), "https://relay.example.org".to_owned()))
         );
     }
+
+    #[test]
+    fn mobile_delta_hub_roundtrips_snapshot_json_and_preserves_state()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw = serde_json::json!({
+            "active_worktree_id": "vwt-main",
+            "worktrees": [
+                {
+                    "id": "vwt-main",
+                    "name": "main",
+                    "base_op_id": 0,
+                    "head_op_id": 1,
+                    "parent_worktree_id": null,
+                    "thread_id": "thread-main",
+                    "active_files": ["src/lib.rs"],
+                    "materialized_git_branch": null
+                },
+                {
+                    "id": "vwt-2",
+                    "name": "exp-mobile",
+                    "base_op_id": 1,
+                    "head_op_id": 1,
+                    "parent_worktree_id": "vwt-main",
+                    "thread_id": "thread-main",
+                    "active_files": ["src/lib.rs"],
+                    "materialized_git_branch": null
+                }
+            ],
+            "ops": [
+                {
+                    "op_id": 1,
+                    "parent_op_ids": [],
+                    "thread_id": "thread-main",
+                    "turn_id": 1,
+                    "worktree_id": "vwt-main",
+                    "author_kind": "agent",
+                    "author_label": "srxd",
+                    "acp_source": "srx",
+                    "change_id_hex": "0123456789abcdef0123456789abcdef",
+                    "patch_hash_hex": "a".repeat(64),
+                    "prompt_digest_hex": "b".repeat(64),
+                    "file_path": "src/lib.rs",
+                    "line_start": 1,
+                    "line_end": 5,
+                    "line_delta": 2,
+                    "summary": "Mobile synced op",
+                    "timestamp_ns": 100
+                }
+            ],
+            "comments": [
+                {
+                    "id": 4,
+                    "thread_id": "thread-main",
+                    "file_path": "src/lib.rs",
+                    "line_1based": 3,
+                    "op_id": 1,
+                    "author": "reviewer",
+                    "body": "Resolved note",
+                    "resolved": true
+                }
+            ]
+        });
+        let snap: DeltaSnapshotResp = serde_json::from_value(raw)?;
+        let mut hub = MobileDeltaHubState::default();
+        hub.sync_snapshot(&snap);
+        assert_eq!(hub.active_worktree_id, "vwt-main");
+        assert_eq!(hub.worktrees.len(), 2);
+        assert!(hub.select_worktree("vwt-2"));
+        assert_eq!(hub.active_worktree_id, "vwt-2");
+        assert!(
+            hub.stage_comment_draft("src/lib.rs", 3, "draft", true)
+                .is_err()
+        );
+        assert_eq!(hub.stage_comment_draft("src/lib.rs", 3, "draft", false)?, 1);
+        assert!(hub.comments.iter().any(|c| c.id == 4 && c.resolved));
+        let encoded = serde_json::to_string(&hub)?;
+        let decoded: MobileDeltaHubState = serde_json::from_str(&encoded)?;
+        assert_eq!(decoded, hub);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

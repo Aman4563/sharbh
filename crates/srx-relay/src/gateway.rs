@@ -2589,6 +2589,9 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/mesh/disable") => Some((rpc_kind::CMD_MESH_DISABLE, Vec::new())),
         ("POST", "/api/v1/mesh/pause") => Some((rpc_kind::CMD_MESH_PAUSE, req.body.clone())),
         ("GET", "/api/v1/daemon/delta") => Some((srx_proto::CMD_DELTA_SNAPSHOT, Vec::new())),
+        ("POST", "/api/v1/daemon/delta/record") => {
+            Some((srx_proto::CMD_DELTA_RECORD_OP, req.body.clone()))
+        }
         ("POST", "/api/v1/daemon/delta/fork") => {
             Some((srx_proto::CMD_DELTA_WORKTREE_FORK, req.body.clone()))
         }
@@ -6000,6 +6003,11 @@ mod opencode_tests {
     fn route_rest_maps_delta_routes() {
         let cases = [
             ("GET", "/api/v1/daemon/delta", srx_proto::CMD_DELTA_SNAPSHOT),
+            (
+                "POST",
+                "/api/v1/daemon/delta/record",
+                srx_proto::CMD_DELTA_RECORD_OP,
+            ),
             (
                 "POST",
                 "/api/v1/daemon/delta/fork",

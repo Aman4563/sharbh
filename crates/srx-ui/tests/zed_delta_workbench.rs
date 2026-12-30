@@ -293,3 +293,148 @@ fn zed_delta_workbench_snapshot_keys_worktrees_by_scrubbed_id() -> Result<(), Su
     assert_eq!(wb.active_thread_id, "thread-padded");
     Ok(())
 }
+
+#[cfg(unix)]
+mod unix_ui_live_delta_tests {
+    use srx_ui::daemon::DesktopDaemonClient;
+    use srx_ui::zed_delta::ZedDeltaWorkbench;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::{Child, Command};
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    struct ChildGuard(Child);
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn find_srxd() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        exe.ancestors()
+            .map(|a| a.join("srxd"))
+            .find(|c| c.is_file())
+    }
+
+    #[test]
+    fn live_srxd_desktop_delta_write_through_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+        let Some(srxd_bin) = find_srxd() else {
+            panic!("missing sibling srxd binary (run `cargo build -p srxd` first)");
+        };
+        let seq = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let short = seq % 1_000_000;
+        let state_dir = std::env::temp_dir().join(format!("suds-{}-{short}", std::process::id()));
+        let work_dir = std::env::temp_dir().join(format!("sudw-{}-{short}", std::process::id()));
+        fs::create_dir_all(&state_dir)?;
+        fs::create_dir_all(&work_dir)?;
+
+        let child = Command::new(&srxd_bin)
+            .args([
+                "--state-dir",
+                &state_dir.to_string_lossy(),
+                "--workspace",
+                &work_dir.to_string_lossy(),
+            ])
+            .spawn()?;
+        let _guard = ChildGuard(child);
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !sock.exists() {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd did not bind client.sock");
+
+        let client = DesktopDaemonClient::new(state_dir.clone());
+        let op = client.delta_record_op(&srx_proto::DeltaRecordOpReq {
+            parent_op_ids: Vec::new(),
+            thread_id: "thread-main".to_owned(),
+            turn_id: 1,
+            worktree_id: "vwt-main".to_owned(),
+            author_kind: "agent".to_owned(),
+            author_label: "gpui-e2e".to_owned(),
+            acp_source: Some("srx".to_owned()),
+            change_id_hex: "0123456789abcdef0123456789abcdef".to_owned(),
+            diff_bytes_b64: "K2ZuIG1haW4oKSB7fQ==".to_owned(),
+            prompt_text: "desktop live op".to_owned(),
+            file_path: "src/lib.rs".to_owned(),
+            line_start: 1,
+            line_end: 6,
+            line_delta: 2,
+            summary: "GPUI live write-through op".to_owned(),
+            timestamp_ns: 2000,
+        })?;
+        assert!(op.op_id >= 1);
+
+        let forked = client.delta_fork_worktree(&srx_proto::DeltaForkReq {
+            name: "exp-ui".to_owned(),
+            from_op_id: op.op_id,
+            thread_id: "thread-main".to_owned(),
+        })?;
+        assert_ne!(forked.id, "vwt-main");
+
+        let switched = client.delta_switch_worktree(&srx_proto::DeltaSwitchReq {
+            worktree_id: "vwt-main".to_owned(),
+        })?;
+        assert_eq!(switched.id, "vwt-main");
+
+        let added = client.delta_comment(&srx_proto::DeltaCommentReq {
+            action: "add".to_owned(),
+            comment_id: None,
+            thread_id: "thread-main".to_owned(),
+            file_path: "src/lib.rs".to_owned(),
+            line_1based: 3,
+            op_id: op.op_id,
+            author: "reviewer".to_owned(),
+            body: "GPUI live comment".to_owned(),
+            resolved: false,
+        })?;
+        let resolved = client.delta_comment(&srx_proto::DeltaCommentReq {
+            action: "resolve".to_owned(),
+            comment_id: Some(added.id),
+            thread_id: String::new(),
+            file_path: String::new(),
+            line_1based: 0,
+            op_id: 0,
+            author: String::new(),
+            body: String::new(),
+            resolved: true,
+        })?;
+        assert!(resolved.resolved);
+
+        let rewound = client.delta_rewind(&srx_proto::DeltaRewindReq {
+            worktree_id: "vwt-main".to_owned(),
+            target_op_id: op.op_id,
+        })?;
+        assert_eq!(rewound.head_op_id, op.op_id);
+
+        let blame = client.delta_blame(&srx_proto::DeltaBlameReq {
+            file_path: "src/lib.rs".to_owned(),
+            line_1based: 3,
+        })?;
+        assert_eq!(blame.op.as_ref().map(|o| o.op_id), Some(op.op_id));
+
+        let share = client.delta_share(&srx_proto::DeltaShareReq {
+            thread_id: "thread-main".to_owned(),
+            relay_url: "https://relay.example.org".to_owned(),
+        })?;
+        assert!(share.link.starts_with("srx://thread/thread-main"));
+
+        let snap = client.delta_snapshot()?;
+        let mut wb = ZedDeltaWorkbench::default();
+        wb.apply_daemon_snapshot(&snap);
+        assert_eq!(wb.active_worktree_id, "vwt-main");
+        assert!(wb.worktrees().len() >= 2);
+        assert!(wb.worktrees().values().any(|w| w.name == "exp-ui"));
+        assert!(wb.ops().iter().any(|o| o.op_id == op.op_id));
+        assert!(wb.comments().iter().any(|c| c.id == added.id && c.resolved));
+
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+        Ok(())
+    }
+}
