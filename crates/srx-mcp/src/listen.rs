@@ -6,8 +6,8 @@ use srx_mcp::{
     MCP_HTTP_PATH, ServedToolGateConfig, generate_bearer_token,
 };
 use srx_proto::{EgressTier, SessionId};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs::OpenOptions;
+use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
@@ -93,8 +93,19 @@ fn parse_listen_flags(flags: &[String]) -> Result<ListenOpts, String> {
 /// Reuses the token in a private token file, or creates the file with mode `0600`.
 fn load_or_create_token(path: &Path) -> Result<String, String> {
     let fail = |what: &str| format!("token file '{}': {what}", path.display());
-    match fs::symlink_metadata(path) {
-        Ok(meta) => {
+    let mut read_opts = OpenOptions::new();
+    read_opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        read_opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+    }
+    match read_opts.open(path) {
+        Ok(file) => {
+            let meta = file.metadata().map_err(|e| fail(&e.to_string()))?;
+            if !meta.file_type().is_file() {
+                return Err(fail("it is not a regular file"));
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
@@ -106,18 +117,32 @@ fn load_or_create_token(path: &Path) -> Result<String, String> {
                 if meta.uid() != euid {
                     return Err(fail("another user owns it"));
                 }
+                if meta.nlink() != 1 {
+                    return Err(fail("hardlinked token files are refused"));
+                }
             }
-            if !meta.file_type().is_file() {
-                return Err(fail("it is not a regular file"));
+            if meta.len() > MAX_TOKEN_FILE_BYTES {
+                return Err(fail("it exceeds the maximum token file size"));
             }
-            let bytes =
-                srx_sys::read_regular_file_capped(path, MAX_TOKEN_FILE_BYTES, "mcp token file")
-                    .map_err(|e| fail(&e.to_string()))?;
+            let mut bytes = Vec::with_capacity(usize::try_from(MAX_TOKEN_FILE_BYTES).unwrap_or(65));
+            file.take(MAX_TOKEN_FILE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| fail(&e.to_string()))?;
+            if bytes.len() as u64 > MAX_TOKEN_FILE_BYTES {
+                bytes.fill(0);
+                std::hint::black_box(&bytes);
+                return Err(fail("it exceeds the maximum token file size"));
+            }
             let token = bytes.trim_ascii_end();
-            if token.len() != 64 || !token.iter().all(u8::is_ascii_hexdigit) {
-                return Err(fail("it does not hold a listener token"));
-            }
-            Ok(String::from_utf8_lossy(token).into_owned())
+            let valid = token.len() == 64 && token.iter().all(u8::is_ascii_hexdigit);
+            let out = if valid {
+                Some(String::from_utf8_lossy(token).into_owned())
+            } else {
+                None
+            };
+            bytes.fill(0);
+            std::hint::black_box(&bytes);
+            out.ok_or_else(|| fail("it does not hold a listener token"))
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let token = generate_bearer_token().map_err(|e| e.to_string())?;
@@ -126,7 +151,7 @@ fn load_or_create_token(path: &Path) -> Result<String, String> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
+                options.mode(0o600).custom_flags(srx_sys::UNIX_O_NOFOLLOW);
             }
             options
                 .open(path)

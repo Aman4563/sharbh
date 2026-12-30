@@ -45,12 +45,26 @@ pub fn generate_bearer_token() -> Result<String, McpError> {
     random_hex::<32>()
 }
 
+fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
+}
+
 fn random_hex<const N: usize>() -> Result<String, McpError> {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).map_err(|e| McpError::TransportFailed {
         detail: format!("OS random source failed: {e}"),
     })?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    let hex = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    bytes.fill(0);
+    std::hint::black_box(&bytes);
+    Ok(hex)
 }
 
 fn io_failed(context: &str, err: &std::io::Error) -> McpError {
@@ -142,7 +156,10 @@ fn parse_head(raw: &[u8]) -> Option<RequestHead> {
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_graphic()) {
             return None;
         }
-        if value.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f) {
+        if value
+            .bytes()
+            .any(|b| !(b == b'\t' || (0x20..=0x7e).contains(&b)))
+        {
             return None;
         }
         let name = name.to_ascii_lowercase();
@@ -165,18 +182,24 @@ fn parse_head(raw: &[u8]) -> Option<RequestHead> {
 
 /// Reads one chunk and appends it to `buf`. Returns the status to send on failure.
 fn read_more(stream: &mut TcpStream, buf: &mut Vec<u8>, deadline: Instant) -> Result<(), u16> {
-    if Instant::now() >= deadline {
-        return Err(408);
-    }
     let mut chunk = [0u8; READ_CHUNK_BYTES];
-    match stream.read(&mut chunk) {
-        Ok(0) => Err(400),
-        Ok(n) => {
-            buf.extend_from_slice(&chunk[..n]);
-            Ok(())
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        if remaining.is_zero() {
+            return Err(408);
         }
-        Err(_) => Err(408),
+        let timeout = remaining.min(IO_TIMEOUT).max(Duration::from_millis(1));
+        stream.set_read_timeout(Some(timeout)).map_err(|_| 500u16)?;
+        match stream.read(&mut chunk) {
+            Ok(0) => return Err(400),
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(408),
+        }
     }
+    Err(408)
 }
 
 /// Bound loopback listener that serves one JSON-RPC message per `POST`.
@@ -384,7 +407,7 @@ impl LoopbackHttpServer {
             .get("authorization")
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(|t| <[u8; 32]>::from(Sha256::digest(t.as_bytes())));
-        if presented != Some(self.token_sha256) {
+        if !presented.is_some_and(|digest| ct_eq_bytes(&digest, &self.token_sha256)) {
             return Err(Reply::status(401).with_header("WWW-Authenticate", "Bearer"));
         }
         Ok(())
@@ -445,9 +468,13 @@ impl LoopbackHttpServer {
     }
 
     fn has_session(&self, id: &str) -> bool {
-        self.sessions
-            .lock()
-            .is_ok_and(|sessions| sessions.iter().any(|s| s == id))
+        self.sessions.lock().is_ok_and(|sessions| {
+            let mut found = false;
+            for s in sessions.iter() {
+                found |= ct_eq_bytes(s.as_bytes(), id.as_bytes());
+            }
+            found
+        })
     }
 
     fn end_session(&self, session: Option<&str>) -> Reply {
@@ -458,7 +485,7 @@ impl LoopbackHttpServer {
             return Reply::status(500);
         };
         let before = sessions.len();
-        sessions.retain(|s| s != id);
+        sessions.retain(|s| !ct_eq_bytes(s.as_bytes(), id.as_bytes()));
         Reply::status(if sessions.len() < before { 200 } else { 404 })
     }
 }

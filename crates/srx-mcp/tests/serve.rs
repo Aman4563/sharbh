@@ -676,3 +676,54 @@ fn http_drops_a_stalled_unauthenticated_client_quickly() {
         started.elapsed()
     );
 }
+
+#[test]
+fn http_rejects_non_ascii_and_bidi_header_values() {
+    let (addr, token) = start_server();
+    let req = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nX-Note: bad\u{202e}hdr\r\n\r\n{{}}"
+    );
+    let reply = raw(addr, req.as_bytes());
+    assert_eq!(reply.status, 400);
+}
+
+#[cfg(unix)]
+#[test]
+fn binary_listen_rejects_symlink_and_hardlink_token_files() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let dir = temp_dir("links");
+    let orig = dir.join("orig-token");
+    let sym = dir.join("sym-token");
+    let hard = dir.join("hard-token");
+    let state = dir.to_string_lossy().into_owned();
+    let token = "a".repeat(64);
+    std::fs::write(&orig, format!("{token}\n")).unwrap_or_else(|e| panic!("write: {e}"));
+    std::fs::set_permissions(&orig, std::fs::Permissions::from_mode(0o600))
+        .unwrap_or_else(|e| panic!("chmod: {e}"));
+    symlink(&orig, &sym).unwrap_or_else(|e| panic!("symlink: {e}"));
+    std::fs::hard_link(&orig, &hard).unwrap_or_else(|e| panic!("hard_link: {e}"));
+
+    for path in [&sym, &hard] {
+        let out = Command::new(env!("CARGO_BIN_EXE_srx-mcp"))
+            .arg("listen")
+            .args([
+                "--state-dir",
+                &state,
+                "--http",
+                "127.0.0.1:0",
+                "--token-file",
+                &path.to_string_lossy(),
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap_or_else(|e| panic!("run: {e}"));
+        assert!(
+            !out.status.success(),
+            "expected failure for {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
