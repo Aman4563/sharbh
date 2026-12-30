@@ -11,6 +11,7 @@ pub mod opencode;
 pub mod outliner;
 pub mod render;
 pub mod report;
+pub mod review;
 pub mod runtime;
 pub mod theme;
 pub mod widgets;
@@ -55,6 +56,11 @@ pub use render::{
     smoke_render_summary,
 };
 pub use report::{ReportComposerModal, ReportField};
+pub use review::{
+    REVIEW_DISPOSITION_OPTIONS, ReviewKeyAction, TuiReviewRouteState, decide_review,
+    dispatch_review_key, fetch_review_proof, fetch_review_queue_status, fetch_review_units,
+    freeze_autoclear, refresh_review_state, walkthrough_step_count,
+};
 pub use runtime::{
     MAX_COMPOSER_BUF_BYTES, TuiLoopAction, TuiRunOptions, apply_kkp_attach, dispatch_blobs_command,
     dispatch_submitted_line, handle_key_event, handle_paste_event, read_masked_secret_line,

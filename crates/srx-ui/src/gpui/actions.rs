@@ -631,6 +631,14 @@ impl SharbhDesktopView {
             ("Orca: Send Mailbox Message", "Orca", "chat"),
             ("Orca: Create Task", "Orca", "play"),
             ("Orca: Create Decision Gate", "Orca", "shield"),
+            ("Review: Toggle Auto-Verified Drawer", "Review", "shield"),
+            ("Review: Batch Approve Auto-Verified", "Review", "check"),
+            ("Review: Next Walkthrough Step", "Review", "chevron-right"),
+            (
+                "Review: Previous Walkthrough Step",
+                "Review",
+                "chevron-left",
+            ),
         ];
         let mut out = Vec::new();
         for &(label, hint, glyph) in commands {
@@ -747,6 +755,27 @@ impl SharbhDesktopView {
                 self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Diff));
                 self.inspector_open = true;
                 let _ = self.load_selected_worktree_diff_via_daemon(false);
+            }
+            "Review: Toggle Auto-Verified Drawer" => {
+                self.inspector_open = true;
+                let expanded = self.toggle_auto_verified_drawer();
+                self.status_message = if expanded {
+                    "Auto-Verified drawer expanded.".to_owned()
+                } else {
+                    "Auto-Verified drawer collapsed.".to_owned()
+                };
+            }
+            "Review: Batch Approve Auto-Verified" => {
+                let res = self.batch_approve_auto_verified().map(|_| ());
+                self.apply_action_status(res);
+            }
+            "Review: Next Walkthrough Step" => {
+                let step = self.step_review_walkthrough(1);
+                self.status_message = format!("Walkthrough step {}.", step + 1);
+            }
+            "Review: Previous Walkthrough Step" => {
+                let step = self.step_review_walkthrough(-1);
+                self.status_message = format!("Walkthrough step {}.", step + 1);
             }
             "Open Plan & Board" => {
                 self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Plan));

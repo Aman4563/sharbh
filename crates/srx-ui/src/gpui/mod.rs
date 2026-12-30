@@ -24,6 +24,7 @@ pub mod palette;
 pub mod plugins;
 pub mod pty;
 pub mod rail;
+pub mod review;
 pub mod rpc;
 pub mod session;
 pub mod splits;

@@ -225,6 +225,8 @@ pub struct ReviewPolicyContext {
     pub evidence_bucket: String,
     #[serde(default)]
     pub graph_completeness: String,
+    #[serde(default)]
+    pub automerge_opt_in: bool,
 }
 
 fn validate_browser_tier_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
@@ -1403,6 +1405,10 @@ impl CedarPolicyEngine {
             (
                 "reviewGraphCompleteness".to_owned(),
                 RestrictedExpression::new_string(review.graph_completeness.clone()),
+            ),
+            (
+                "reviewAutomergeOptIn".to_owned(),
+                RestrictedExpression::new_bool(review.automerge_opt_in),
             ),
         ]);
 

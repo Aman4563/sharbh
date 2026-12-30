@@ -50,6 +50,7 @@ namespace Srx {
         reviewSoakPassed: Bool,
         reviewEvidenceBucket: String,
         reviewGraphCompleteness: String,
+        reviewAutomergeOptIn: Bool,
     };
 
     entity User;
@@ -170,7 +171,7 @@ namespace Srx {
         context: SecurityContext
     };
 
-    action AutoMergeReview, DecideReview, BreakGlassReview, FreezeAutoclear appliesTo {
+    action AutoMergeReview, DecideReview, BreakGlassReview, FreezeAutoclear, UnfreezeAutoclear appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [Repo, File],
         context: SecurityContext

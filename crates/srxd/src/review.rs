@@ -903,6 +903,7 @@ impl DaemonRuntime {
             soak_passed: false,
             evidence_bucket: "Deterministic".to_owned(),
             graph_completeness: graph_completeness.as_str().to_owned(),
+            automerge_opt_in: false,
         };
         let permitted = self.evaluate_review_cedar(
             "User",
@@ -984,6 +985,7 @@ impl DaemonRuntime {
             soak_passed: false,
             evidence_bucket: "Deterministic".to_owned(),
             graph_completeness: "Exact".to_owned(),
+            automerge_opt_in: false,
         };
         let repo_id = req
             .scope_id
@@ -1056,6 +1058,7 @@ impl DaemonRuntime {
             soak_passed: false,
             evidence_bucket: "Deterministic".to_owned(),
             graph_completeness: "Exact".to_owned(),
+            automerge_opt_in: false,
         };
         let auto_merge_allowed = self.evaluate_review_cedar(
             "User",

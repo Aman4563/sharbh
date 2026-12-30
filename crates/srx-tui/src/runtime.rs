@@ -536,6 +536,22 @@ pub fn handle_key_event(
         }
         return TuiLoopAction::Continue;
     }
+    if app.review_route.active
+        && app.composer.buffer.is_empty()
+        && !app.leader_hud.active
+        && app.overlay == crate::app::TuiOverlay::None
+        && app.approval_modal.as_ref().is_none_or(|m| !m.is_open())
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && !key.modifiers.contains(KeyModifiers::ALT)
+    {
+        let action = crate::review::dispatch_review_key(&mut app.review_route, key);
+        if action != crate::review::ReviewKeyAction::Ignored {
+            if let Some(status) = app.review_route.last_status.take() {
+                app.push_chat_line(&format!("[review] {status}"));
+            }
+            return TuiLoopAction::Continue;
+        }
+    }
     if app.outliner.active
         && app.composer.buffer.is_empty()
         && !app.leader_hud.active
@@ -3847,27 +3863,47 @@ pub fn dispatch_submitted_line(
                 return TuiLoopAction::Continue;
             };
             if rest.is_empty() {
-                match b.list_diff_comments(None) {
-                    Ok(rows) if rows.is_empty() => {
-                        app.push_chat_line("[review] No inline diff comments.");
-                    }
-                    Ok(rows) => {
-                        app.push_chat_line(&format!("[review] {} diff comment(s):", rows.len()));
-                        for c in rows.iter().take(16) {
-                            let res_tag = if c.resolved { " [resolved]" } else { "" };
-                            app.push_chat_line(&format!(
-                                "  {}:{}-{} [{}]{} {}",
-                                app.scrub_text(&c.file_path),
-                                c.line_start,
-                                c.line_end,
-                                app.scrub_text(&c.author),
-                                res_tag,
-                                app.scrub_text(&c.body)
-                            ));
+                app.review_route.active = true;
+                match crate::review::refresh_review_state(&mut app.review_route, b, "default", 50) {
+                    Ok(()) => {
+                        for line in app.review_route.summary_lines() {
+                            app.push_chat_line(&line);
                         }
                     }
-                    Err(e) => app.push_chat_line(&format!("[review] {e}")),
+                    Err(proof_err) => {
+                        app.review_route.active = false;
+                        match b.list_diff_comments(None) {
+                            Ok(rows) if rows.is_empty() => {
+                                app.push_chat_line(&format!(
+                                    "[review] No inline diff comments (proof view unavailable: {proof_err})."
+                                ));
+                            }
+                            Ok(rows) => {
+                                app.push_chat_line(&format!(
+                                    "[review] {} diff comment(s):",
+                                    rows.len()
+                                ));
+                                for c in rows.iter().take(16) {
+                                    let res_tag = if c.resolved { " [resolved]" } else { "" };
+                                    app.push_chat_line(&format!(
+                                        "  {}:{}-{} [{}]{} {}",
+                                        app.scrub_text(&c.file_path),
+                                        c.line_start,
+                                        c.line_end,
+                                        app.scrub_text(&c.author),
+                                        res_tag,
+                                        app.scrub_text(&c.body)
+                                    ));
+                                }
+                            }
+                            Err(e) => app.push_chat_line(&format!("[review] {e}")),
+                        }
+                    }
                 }
+            } else if matches!(rest.trim(), "close" | "off") {
+                app.review_route.active = false;
+                app.review_route.disposition_prompt_open = false;
+                app.push_chat_line("[review] Closed proof review view.");
             } else {
                 let mut parts = rest.splitn(2, char::is_whitespace);
                 let raw_path = parts.next().unwrap_or_default().trim();

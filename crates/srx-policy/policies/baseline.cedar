@@ -241,7 +241,8 @@ forbid (
         Srx::Action::"BundleExport",
         Srx::Action::"BundleImport",
         Srx::Action::"BundlePromote",
-        Srx::Action::"ProximitySync"
+        Srx::Action::"ProximitySync",
+        Srx::Action::"UnfreezeAutoclear"
     ],
     resource
 ) when {
@@ -742,22 +743,31 @@ forbid (
     (principal.surfaceKind == "TvKiosk" || principal.role == "KioskViewer")
 };
 
-// Invariant 20a (RFC-A Phase A1): Unconditionally forbid AutoMergeReview until post-soak Phase A2.
-@id("inv-review-1-forbid-automerge-phase-a1")
+// Invariant 20a (RFC-A Phase A2): Forbid AutoMergeReview unless opt-in and all 5 soundness guards hold.
+// Note: `context.sourceTrustRank == 4` matches `TrustRank::OperatorSigned` (`Long` in schema).
+@id("inv-review-1-automerge-optin-allowlist")
 forbid (
     principal,
     action == Srx::Action::"AutoMergeReview",
     resource
-);
+) when {
+    !(context.reviewAutomergeOptIn &&
+      !context.reviewFrozen &&
+      context.reviewSoakPassed &&
+      context.reviewEvidenceBucket == "Deterministic" &&
+      context.reviewGraphCompleteness == "Exact" &&
+      context.sourceTrustRank == 4)
+};
 
-// Invariant 20b (RFC-A Phase A1): Forbid non-human principals from mutating review state or freeze.
+// Invariant 20b (RFC-A Phase A1/A2): Forbid non-human principals from mutating review state or freeze.
 @id("inv-review-2-forbid-nonhuman-mutations")
 forbid (
     principal,
     action in [
         Srx::Action::"DecideReview",
         Srx::Action::"BreakGlassReview",
-        Srx::Action::"FreezeAutoclear"
+        Srx::Action::"FreezeAutoclear",
+        Srx::Action::"UnfreezeAutoclear"
     ],
     resource
 ) when {
@@ -766,14 +776,15 @@ forbid (
     principal is Srx::Plugin
 };
 
-// Invariant 20c (RFC-A Phase A1): Forbid read-only or kiosk peers from mutating review state or freeze.
+// Invariant 20c (RFC-A Phase A1/A2): Forbid read-only or kiosk peers from mutating review state or freeze.
 @id("inv-review-3-forbid-readonly-peer-mutations")
 forbid (
     principal is Srx::Peer,
     action in [
         Srx::Action::"DecideReview",
         Srx::Action::"BreakGlassReview",
-        Srx::Action::"FreezeAutoclear"
+        Srx::Action::"FreezeAutoclear",
+        Srx::Action::"UnfreezeAutoclear"
     ],
     resource
 ) when {

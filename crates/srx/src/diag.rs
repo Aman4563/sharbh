@@ -530,15 +530,45 @@ pub fn collect_incident_bundle(
         .map_err(|e| e.to_string())?;
     drop(kernel);
 
+    let review_uuid = uuid::Uuid::from_bytes(row.review_id);
+    let review_uuid_str = review_uuid.to_string();
     let audit_path = state_dir.join("srx-audit.db");
-    let escape_faults = match fs::symlink_metadata(&audit_path) {
+    let (escape_faults, audit_chain_ok, audit_event) = match fs::symlink_metadata(&audit_path) {
         Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
             let audit = AuditStore::open_read_only(&audit_path).map_err(|e| e.to_string())?;
-            audit
+            let faults = audit
                 .count_review_escape_faults(&format!("autoclear:{}", row.repo_id))
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            let chain_ok = audit.verify_all_chains().is_ok();
+            let target_event_id = row.audit_event_id.map(uuid::Uuid::from_bytes);
+            let matched = audit
+                .recent_events(srx_store::MAX_RECENT_AUDIT_EVENTS, None)
+                .ok()
+                .and_then(|events| {
+                    events.into_iter().rev().find(|ev| {
+                        target_event_id.is_some_and(|id| ev.event_id == id)
+                            || ev.payload_jcs.contains(&review_uuid_str)
+                    })
+                })
+                .map(|ev| {
+                    let mut hash_hex = String::with_capacity(64);
+                    for b in &ev.row_hash.0 {
+                        use std::fmt::Write as _;
+                        let _ = write!(hash_hex, "{b:02x}");
+                    }
+                    serde_json::json!({
+                        "seq": ev.seq,
+                        "event_id": ev.event_id.to_string(),
+                        "category": format!("{:?}", ev.category),
+                        "actor": ev.actor,
+                        "created_ns": ev.created_ns,
+                        "row_hash_hex": hash_hex,
+                        "payload_jcs": ev.payload_jcs,
+                    })
+                });
+            (faults, chain_ok, matched.unwrap_or(serde_json::Value::Null))
         }
-        _ => 0,
+        _ => (0, false, serde_json::Value::Null),
     };
 
     let read_cas_or_evicted = |digest: &[u8; 32]| -> serde_json::Value {
@@ -598,6 +628,8 @@ pub fn collect_incident_bundle(
             "effective_frozen": snap.effective_frozen,
         },
         "systemic_fault_streak_open": escape_faults,
+        "audit_chain_ok": audit_chain_ok,
+        "audit_event": audit_event,
     });
     let redacted = LinearSecretMatcher::default()
         .redact(&serde_json::to_string(&raw).map_err(|e| e.to_string())?)
@@ -845,6 +877,87 @@ mod diag_hardening_tests {
         let rendered = serde_json::to_string(&bundle).unwrap_or_default();
         assert!(!rendered.contains("ghp_0123456789abcdefghijklmnopqrstuvwxyz"));
         assert_eq!(bundle["proof_bundle"]["status"], "CasEvicted");
+        assert_eq!(bundle["audit_chain_ok"], false);
+        assert!(bundle["audit_event"].is_null());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collect_incident_bundle_includes_audit_event_and_chain_ok() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx_diag_incident_audit_{}-{}",
+            std::process::id(),
+            uuid::Uuid::now_v7()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok());
+        let review_id = [0x66; 16];
+        let review_uuid = uuid::Uuid::from_bytes(review_id);
+        let event_id = uuid::Uuid::now_v7();
+        let audit = AuditStore::open(
+            &dir.join("srx-audit.db"),
+            srx_kernel::BreakerConfig::default(),
+        )
+        .unwrap_or_else(|e| panic!("open audit: {e}"));
+        let payload = serde_json::json!({
+            "review_id": review_uuid.to_string(),
+            "action": "DecideReview",
+            "secret": "ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+        })
+        .to_string();
+        let entry = srx_kernel::AuditOutboxEntry {
+            outbox_seq: srx_kernel::OutboxSeq(1),
+            event_id,
+            category: srx_kernel::AuditCategory::PolicyDecision,
+            actor: "sarvex".to_owned(),
+            payload_jcs: payload,
+            created_ns: 1_000,
+        };
+        assert!(audit.append_event_with_ext(&entry, "{}").is_ok());
+        drop(audit);
+
+        let kernel = srx_store::KernelStore::open(&dir.join("srx-kernel.db"))
+            .unwrap_or_else(|e| panic!("open kernel: {e}"));
+        let unit = srx_proto::ReviewUnitSummary {
+            review_id,
+            task_id: [0x11; 16],
+            change_id: "chg-aud".to_owned(),
+            base_commit: [0x22; 32],
+            intent_groups_cas_blake3: [0x33; 32],
+            latest_receipt_blake3: None,
+            conflict_state: srx_proto::ConflictState::Clean,
+            graph_completeness: srx_proto::GraphCompleteness::Exact,
+            updated_ns: 1_000,
+        };
+        assert!(kernel.upsert_review_unit(&unit, None).is_ok());
+        let row = srx_store::ReviewUnitProofRow {
+            review_id,
+            repo_id: "sharbh".to_owned(),
+            obligation_kind: srx_proto::ObligationKind::DeterministicCheck,
+            tier: srx_proto::ReviewTier::WalkthroughRequired,
+            trigger_sentence: "Needs review.".to_owned(),
+            touches_protected_root: false,
+            graph_completeness: srx_proto::GraphCompleteness::Exact,
+            assertions_dropped: false,
+            proof_bundle_cas_blake3: [0x55; 32],
+            walkthrough_cas_blake3: None,
+            policy_epoch: 1,
+            disposition: None,
+            disposition_reason: None,
+            expires_ns: None,
+            actor_id: Some("sarvex".to_owned()),
+            audit_event_id: Some(*event_id.as_bytes()),
+            updated_ns: 1_000,
+        };
+        assert!(kernel.upsert_review_unit_proof(&row, None).is_ok());
+        drop(kernel);
+
+        let bundle = collect_incident_bundle(&dir, review_id)
+            .unwrap_or_else(|e| panic!("collect_incident_bundle: {e}"));
+        assert_eq!(bundle["audit_chain_ok"], true);
+        assert_eq!(bundle["audit_event"]["event_id"], event_id.to_string());
+        let rendered = serde_json::to_string(&bundle).unwrap_or_default();
+        assert!(!rendered.contains("ghp_0123456789abcdefghijklmnopqrstuvwxyz"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

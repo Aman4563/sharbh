@@ -838,6 +838,11 @@ enum HostCommands {
         #[command(subcommand)]
         action: Option<Box<review::ReviewAction>>,
     },
+    /// Save deterministic regression tests from review counterexamples (`RFC-A` Phase A2).
+    Test {
+        #[command(subcommand)]
+        action: Box<review::TestAction>,
+    },
     /// Run and compare deterministic replay evaluation suites.
     Eval {
         #[command(subcommand)]
@@ -2785,6 +2790,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         cli.verbose,
                     )?,
                 }
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Test { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                review::cmd_test(*action, use_json)?;
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Eval { action } => {
