@@ -576,7 +576,7 @@ pub fn render_learn_hub(
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ROUTE-SCOPED CSP AIRLOCK</div>\n\
 <h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool, Bowling, Air Hockey, Stacker, Neon Maze, Light-Cycles, Marble Sky-Run, Lane-Hopper, Tank Arena, Iso-Pyramid, Formation Invaders, Grid Bomber, Vector Meteor Field, Sky Shield, Lunar Lander, Fungal Viper, Web Vortex, Subterranean Dig, Horizon Defender, Sky Joust, Girder Climb, Arena Blitz, Territory Slice, Orb Burst, Gem Dash &amp; Ice Slide)</h2>\n\
 <p class=\"muted\">Clean-room WebGL2 PBR originals built on <code>srx-flagship</code> with GPU-baked textures, PCF shadows, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Maze (Maze) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cycle (Cycles) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Roll (Sky-Run) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cross (Lane-Hop) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Tank (Tank Arena) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Hop (Iso-Pyramid) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Invade (Invaders) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bomber (Grid Bomber) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Meteor (Meteor) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Missile (Missile) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Lander (Lander) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Viper (Viper) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vortex (Vortex) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dig (Dig) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Defend (Defender) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Joust (Joust) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Climb (Climb) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Blitz (Blitz) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slice (Slice) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Burst (Burst) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dash (Dash) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slide (Slide) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vial (Vial) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Raid (Raid) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Maze (Maze) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cycle (Cycles) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Roll (Sky-Run) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cross (Lane-Hop) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Tank (Tank Arena) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Hop (Iso-Pyramid) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Invade (Invaders) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bomber (Grid Bomber) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Meteor (Meteor) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Missile (Missile) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Lander (Lander) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Viper (Viper) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vortex (Vortex) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dig (Dig) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Defend (Defender) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Joust (Joust) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Climb (Climb) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Blitz (Blitz) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slice (Slice) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Burst (Burst) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dash (Dash) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slide (Slide) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vial (Vial) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Raid (Raid) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Lode (Lode) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
@@ -650,6 +650,8 @@ pub fn render_learn_hub(
         href("/learn/play/vial/"),
         icon("arrow-right"),
         href("/learn/play/raid/"),
+        icon("arrow-right"),
+        href("/learn/play/lode/"),
         icon("arrow-right"),
     ));
     html.push_str(&format!(
@@ -817,7 +819,7 @@ pub fn render_play_hub(
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ZERO ASSETS IN GIT</div>\n\
 <h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool, Bowling, Air Hockey, Stacker, Neon Maze, Light-Cycles, Marble Sky-Run, Lane-Hopper, Tank Arena, Iso-Pyramid, Formation Invaders, Grid Bomber, Vector Meteor Field, Sky Shield, Lunar Lander, Fungal Viper, Web Vortex, Subterranean Dig, Horizon Defender, Sky Joust, Girder Climb, Arena Blitz, Territory Slice, Orb Burst, Gem Dash &amp; Ice Slide)</h2>\n\
 <p class=\"muted\">Clean-room 60 FPS WebGL2 PBR games with GPU-baked textures, PCF shadows, RGBM fallback, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Maze (Maze) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cycle (Cycles) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Roll (Sky-Run) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cross (Lane-Hop) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Tank (Tank Arena) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Hop (Iso-Pyramid) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Invade (Invaders) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bomber (Grid Bomber) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Meteor (Meteor) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Missile (Missile) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Lander (Lander) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Viper (Viper) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vortex (Vortex) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dig (Dig) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Defend (Defender) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Joust (Joust) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Climb (Climb) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Blitz (Blitz) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slice (Slice) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Burst (Burst) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dash (Dash) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slide (Slide) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vial (Vial) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Raid (Raid) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Maze (Maze) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cycle (Cycles) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Roll (Sky-Run) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cross (Lane-Hop) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Tank (Tank Arena) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Hop (Iso-Pyramid) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Invade (Invaders) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bomber (Grid Bomber) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Meteor (Meteor) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Missile (Missile) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Lander (Lander) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Viper (Viper) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vortex (Vortex) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dig (Dig) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Defend (Defender) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Joust (Joust) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Climb (Climb) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Blitz (Blitz) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slice (Slice) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Burst (Burst) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Dash (Dash) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Slide (Slide) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vial (Vial) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Raid (Raid) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Lode (Lode) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
@@ -892,12 +894,14 @@ pub fn render_play_hub(
         icon("arrow-right"),
         href("/learn/play/raid/"),
         icon("arrow-right"),
+        href("/learn/play/lode/"),
+        icon("arrow-right"),
     );
     let tantrh_td_triad = format!(
         "<section class=\"card\" aria-label=\"Tantrh 3D Tower Defense Quartet\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
 <h2>Tantrh 3D Tower Defense Quartet</h2>\n\
-<p class=\"muted\">Explore thirty-six clean-room WebGL2 game genres (144 games) across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
+<p class=\"muted\">Explore thirty-seven clean-room WebGL2 game genres (148 games) across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
 <div class=\"eyebrow\">TANTRH 3D RUNNER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Metro Rail (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/forge/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Runner (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/skyrail/\" rel=\"noopener noreferrer\" target=\"_blank\">Skyrail (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/ridge/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Ridge (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">TANTRH 3D MATCH-3 QUARTET</div>\n\
@@ -970,6 +974,8 @@ pub fn render_play_hub(
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vial (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagvial/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Vial (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismvial/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Vial (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/vial/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Vial (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">TANTRH 3D CANYON RAID QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Raid (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagraid/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Raid (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismraid/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Raid (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/raid/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Raid (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">TANTRH 3D LODE RUN QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Lode (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slaglode/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Lode (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismlode/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Lode (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/lode/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Lode (Mandrh) {}</a></p>\n\
 </section>\n",
         href("/learn/play/metro/"),
         icon("arrow-right"),
@@ -1147,6 +1153,11 @@ pub fn render_play_hub(
         icon("arrow-right"),
         icon("arrow-right"),
         href("/learn/play/raid/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/lode/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
@@ -1965,6 +1976,29 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("vial", "Cyber Vial"),
             ],
         ),
+        "lode" => (
+            "Cyber Lode",
+            "3D neon brick-digging platformer with ladders, monkey bars, gold vaults, patrolling sentries, and Cedar Lock.",
+            "Neon Lode Run (3D)",
+            "Start Lode",
+            "A/D run, W/S climb ladders, Space digs brick pits, B triggers Cedar Lock.",
+            "Gold",
+            "Lives",
+            [
+                ("metro", "Metro Rail"),
+                ("vault", "Obsidian Vault"),
+                ("breaker", "Vault Breaker"),
+                ("bastion", "Cyber Bastion"),
+                ("pinball", "Cyber Pinball"),
+                ("drift", "Cyber Drift"),
+                ("vanguard", "Cyber Vanguard"),
+                ("green", "Cyber Green"),
+                ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
+                ("hockey", "Cyber Rink"),
+                ("raid", "Cyber Raid"),
+            ],
+        ),
         _ => (
             "Metro Rail",
             "Rain-soaked 3-lane Endless Runner with 12-bone exo-courier rig, Verlet scarf, hoverboard, and magnet.",
@@ -2055,6 +2089,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
         "slide" => ("34-ice-slide-stop", "Slide Ice Block Until Stop"),
         "vial" => ("35-vial-run-clear", "Find Four-Cell Vial Runs"),
         "raid" => ("36-canyon-bank-clamp", "Clamp Jet Inside Canyon Banks"),
+        "lode" => ("37-pit-dig-target", "Validate Diagonal Brick Dig Target"),
         _ => ("01-policy-tighten", "Enforce Tighten-Only Policy Merge"),
     };
     let uth_links = format!(

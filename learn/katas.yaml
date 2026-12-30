@@ -72,3 +72,5 @@ kata: 35-vial-run-clear|developer|beginner|rustc_test|main.rs|finds_horizontal_a
 hint: 35-vial-run-clear|Validate cols > 0 and cols * rows == cells.len(), mark matching horizontal and vertical runs of length >= 4 in a boolean mask, then collect set indices.
 kata: 36-canyon-bank-clamp|developer|beginner|rustc_test|main.rs|clamps_jet_x_and_flags_bank_collision|Clamp Jet Inside Canyon Banks|Clamp jet X to [left + margin, right - margin] and return whether either bank was clipped.
 hint: 36-canyon-bank-clamp|Reject negative margins, compute min_x and max_x with checked arithmetic, return None if min_x >= max_x, and test x <= min_x or x >= max_x.
+kata: 37-pit-dig-target|developer|beginner|rustc_test|main.rs|validates_diagonal_brick_dig_target|Validate Diagonal Brick Dig Target|Return (px + dir, py + 1) when dir is -1 or 1, the side cell is empty (0), and the cell below it is brick (1).
+hint: 37-pit-dig-target|Reject invalid dir, zero cols, or mismatched grid length, then apply checked_add_signed and check bounds before reading both cells.

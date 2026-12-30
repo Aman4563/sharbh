@@ -673,6 +673,7 @@ fn page_shell_with_meta(
         "/learn/play/slide/" => Some(34u32),
         "/learn/play/vial/" => Some(35u32),
         "/learn/play/raid/" => Some(36u32),
+        "/learn/play/lode/" => Some(37u32),
         _ => None,
     };
     let (flagship_css_link, flagship_script_tag) = if target == SiteTarget::Website
@@ -2054,6 +2055,10 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         (
             "/learn/play/raid/",
             "Cyber Raid — 3D Containment Lab (WebGL2 PBR)",
+        ),
+        (
+            "/learn/play/lode/",
+            "Cyber Lode — 3D Containment Lab (WebGL2 PBR)",
         ),
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
@@ -4345,6 +4350,12 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "Cyber Raid (Flagship Canyon Raid)",
         "Tier-2 WebGL2 PBR 3D vertical-scrolling canyon jet raid with banking channels, fuel depots, bridge runs, and Cedar Refuel.",
         &render_flagship_page("raid", &href_fn, flagship_on),
+    );
+    insert(
+        "/learn/play/lode/",
+        "Cyber Lode (Flagship Lode Run)",
+        "Tier-2 WebGL2 PBR 3D neon brick-digging platformer with ladders, monkey bars, gold vaults, sentries, and Cedar Lock.",
+        &render_flagship_page("lode", &href_fn, flagship_on),
     );
 
     let zed_body = render_zed_delta_page(resolver, &p, mode);
