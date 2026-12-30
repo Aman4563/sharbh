@@ -258,6 +258,19 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "align_on_equals" => Some("editor.align_on_equals"),
         "align_on_colon" => Some("editor.align_on_colon"),
         "copy_bookmarked_lines" => Some("editor.copy_bookmarked_lines"),
+        "quote_lines_double" => Some("editor.quote_lines_double"),
+        "quote_lines_single" => Some("editor.quote_lines_single"),
+        "join_lines_comma" => Some("editor.join_lines_comma"),
+        "split_lines_on_comma" => Some("editor.split_lines_on_comma"),
+        "blake3_hash" => Some("editor.blake3_hash"),
+        "slugify" => Some("editor.slugify"),
+        "regex_escape" => Some("editor.regex_escape"),
+        "encode_base64url" => Some("editor.encode_base64url"),
+        "decode_base64url" => Some("editor.decode_base64url"),
+        "unique_selections" => Some("editor.unique_selections"),
+        "cycle_brackets" => Some("editor.cycle_brackets"),
+        "trim_selections" => Some("editor.trim_selections"),
+        "cut_bookmarked_lines" => Some("editor.cut_bookmarked_lines"),
         _ => None,
     }
 }
@@ -489,6 +502,19 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.align_on_equals"
             | "editor.align_on_colon"
             | "editor.copy_bookmarked_lines"
+            | "editor.quote_lines_double"
+            | "editor.quote_lines_single"
+            | "editor.join_lines_comma"
+            | "editor.split_lines_on_comma"
+            | "editor.blake3_hash"
+            | "editor.slugify"
+            | "editor.regex_escape"
+            | "editor.encode_base64url"
+            | "editor.decode_base64url"
+            | "editor.unique_selections"
+            | "editor.cycle_brackets"
+            | "editor.trim_selections"
+            | "editor.cut_bookmarked_lines"
     )
 }
 
@@ -3040,6 +3066,39 @@ command = "editor.add_next_match"
             import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.json_pretty");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
+    }
+
+    #[test]
+    fn wave5z_quote_join_split_codecs_selections_brackets_and_cut_bookmarks_mappings() {
+        let cases = [
+            ("quote_lines_double", "editor.quote_lines_double"),
+            ("quote_lines_single", "editor.quote_lines_single"),
+            ("join_lines_comma", "editor.join_lines_comma"),
+            ("split_lines_on_comma", "editor.split_lines_on_comma"),
+            ("blake3_hash", "editor.blake3_hash"),
+            ("slugify", "editor.slugify"),
+            ("regex_escape", "editor.regex_escape"),
+            ("encode_base64url", "editor.encode_base64url"),
+            ("decode_base64url", "editor.decode_base64url"),
+            ("unique_selections", "editor.unique_selections"),
+            ("cycle_brackets", "editor.cycle_brackets"),
+            ("trim_selections", "editor.trim_selections"),
+            ("cut_bookmarked_lines", "editor.cut_bookmarked_lines"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "slugify" },
+            { "keys": ["escape"], "command": "cycle_brackets" },
+            { "keys": ["super+alt+s"], "command": "slugify" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.slugify");
         assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }

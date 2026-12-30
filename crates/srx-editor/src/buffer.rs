@@ -2708,8 +2708,8 @@ impl MultiCursorState {
     /// Applies a pure-Rust text codec across every selection (or word under caret when empty).
     ///
     /// For full-document formatting codecs (`JsonPretty`, `JsonMinify`, `JsonSortKeys`,
-    /// `StripAnsi`), empty carets fall back to the entire buffer. Invalid decode targets are
-    /// skipped without error or mutation.
+    /// `StripAnsi`, `Blake3Hex`), empty carets fall back to the entire buffer. Invalid decode
+    /// targets are skipped without error or mutation.
     pub fn build_text_codec_edits(
         &self,
         buf: &RopeBuffer,
@@ -2724,6 +2724,7 @@ impl MultiCursorState {
                     | TextCodecOp::JsonMinify
                     | TextCodecOp::JsonSortKeys
                     | TextCodecOp::StripAnsi
+                    | TextCodecOp::Blake3Hex
             );
         if full_buf_fallback {
             if total > 0 {
@@ -3280,6 +3281,134 @@ impl MultiCursorState {
         }
         let after = self.shift_selections(&shifts);
         Ok((edits, after))
+    }
+
+    /// Removes secondary cursors whose selected text duplicates an earlier selection.
+    ///
+    /// Returns the number of dropped cursors.
+    pub fn deduplicate_selections_by_text(
+        &mut self,
+        buf: &RopeBuffer,
+    ) -> Result<usize, BufferError> {
+        if self.selections.len() < 2 {
+            return Ok(0);
+        }
+        let before = self.selections.len();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut kept = Vec::with_capacity(before);
+        let mut new_primary = 0usize;
+        for (idx, sel) in self.selections.iter().copied().enumerate() {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let text = buf.slice_utf8(sb..eb)?;
+            if seen.insert(text) {
+                if idx == self.primary {
+                    new_primary = kept.len();
+                }
+                kept.push(sel);
+            }
+        }
+        let dropped = before.saturating_sub(kept.len());
+        if dropped > 0 {
+            self.primary = new_primary.min(kept.len().saturating_sub(1));
+            self.selections = kept;
+        }
+        Ok(dropped)
+    }
+
+    /// Cycles enclosing brackets (`()` -> `[]` -> `{}` -> `()`) for each selection or caret.
+    ///
+    /// All replacements are single-character ASCII swaps, so cursor offsets remain valid.
+    pub fn build_cycle_brackets_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let s = (sc.0 as usize).min(total);
+            let e = (ec.0 as usize).min(total);
+            let is_cycle_pair =
+                |o: char, c: char| matches!((o, c), ('(', ')') | ('[', ']') | ('{', '}'));
+            let found = if e.saturating_sub(s) >= 2
+                && is_cycle_pair(buf.rope.char(s), buf.rope.char(e - 1))
+            {
+                Some((s, e - 1))
+            } else if s > 0 && e < total && is_cycle_pair(buf.rope.char(s - 1), buf.rope.char(e)) {
+                Some((s - 1, e))
+            } else {
+                find_enclosing_bracket_chars(buf, s, e)
+            };
+            if let Some((o, c)) = found
+                && o < c
+            {
+                pairs.push((o, c));
+            }
+        }
+        if pairs.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        pairs.sort_unstable();
+        let mut repls = std::collections::BTreeMap::new();
+        for (o, c) in pairs {
+            if repls.contains_key(&o) || repls.contains_key(&c) {
+                continue;
+            }
+            let (no, nc) = match buf.rope.char(o) {
+                '(' => ('[', ']'),
+                '[' => ('{', '}'),
+                '{' => ('(', ')'),
+                _ => continue,
+            };
+            repls.insert(o, no);
+            repls.insert(c, nc);
+        }
+        let mut edits = Vec::with_capacity(repls.len());
+        for (idx, new_ch) in repls {
+            let sb = buf.char_to_byte(CharOffset(idx as u64))?;
+            let eb = buf.char_to_byte(CharOffset((idx + 1) as u64))?;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement: new_ch.to_string(),
+            });
+        }
+        Ok((edits, self.clone()))
+    }
+
+    /// Shrinks each non-empty selection to strip leading and trailing whitespace while preserving
+    /// selection direction. Returns the number of selections modified.
+    pub fn trim_selections_whitespace(&mut self, buf: &RopeBuffer) -> Result<usize, BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let mut trimmed = 0usize;
+        for sel in &mut self.selections {
+            let (sc_off, ec_off) = sel.ordered();
+            let sc = (sc_off.0 as usize).min(total);
+            let ec = (ec_off.0 as usize).min(total);
+            if sc == ec {
+                continue;
+            }
+            let mut ns = sc;
+            while ns < ec && buf.rope.char(ns).is_whitespace() {
+                ns += 1;
+            }
+            let mut ne = ec;
+            while ne > ns && buf.rope.char(ne - 1).is_whitespace() {
+                ne -= 1;
+            }
+            if (ns, ne) != (sc, ec) {
+                let forward = sel.head >= sel.anchor;
+                sel.anchor = CharOffset(if forward { ns } else { ne } as u64);
+                sel.head = CharOffset(if forward { ne } else { ns } as u64);
+                sel.preferred_col = None;
+                trimmed += 1;
+            }
+        }
+        if trimmed > 0 {
+            self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        }
+        Ok(trimmed)
     }
 
     /// Computes line, word, character, and byte counts across merged non-empty selections,
@@ -5728,6 +5857,10 @@ pub enum LinePermuteOp {
     TrimLines,
     NumberLines,
     StripLineNumbers,
+    QuoteLinesDouble,
+    QuoteLinesSingle,
+    JoinLinesComma,
+    SplitOnComma,
 }
 
 /// Pure-Rust text encoding/decoding operations supported by [`apply_text_codec`].
@@ -5751,6 +5884,11 @@ pub enum TextCodecOp {
     UnicodeEscape,
     UnicodeUnescape,
     StripAnsi,
+    Blake3Hex,
+    Slugify,
+    RegexEscape,
+    Base64UrlEncode,
+    Base64UrlDecode,
 }
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -6643,7 +6781,129 @@ pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
         TextCodecOp::UnicodeEscape => Some(encode_unicode_escapes(input)),
         TextCodecOp::UnicodeUnescape => Some(decode_unicode_escapes(input)),
         TextCodecOp::StripAnsi => Some(strip_ansi_escapes(input)),
+        TextCodecOp::Blake3Hex => Some(blake3::hash(input.as_bytes()).to_hex().to_string()),
+        TextCodecOp::Slugify => Some(slugify_str(input)),
+        TextCodecOp::RegexEscape => Some(regex::escape(input)),
+        TextCodecOp::Base64UrlEncode => Some(encode_base64url(input.as_bytes())),
+        TextCodecOp::Base64UrlDecode => decode_base64url_utf8(input),
     }
+}
+
+fn slugify_str(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars().flat_map(char::to_lowercase) {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+fn encode_base64url(bytes: &[u8]) -> String {
+    let mut s = encode_base64(bytes);
+    while s.ends_with('=') {
+        s.pop();
+    }
+    s.chars()
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            other => other,
+        })
+        .collect()
+}
+
+fn decode_base64url_utf8(input: &str) -> Option<String> {
+    let filtered: String = input.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    if filtered.is_empty() {
+        return Some(String::new());
+    }
+    if filtered.contains(['+', '/']) || filtered.len() % 4 == 1 {
+        return None;
+    }
+    let mut std_b64: String = filtered
+        .chars()
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            other => other,
+        })
+        .collect();
+    while !std_b64.len().is_multiple_of(4) {
+        std_b64.push('=');
+    }
+    decode_base64_utf8(&std_b64)
+}
+
+fn quote_line_preserving_cr(line: &str, q: char) -> String {
+    let has_cr = line.ends_with('\r');
+    let core = line.strip_suffix('\r').unwrap_or(line);
+    if core.trim().is_empty() {
+        return line.to_owned();
+    }
+    let mut out = String::with_capacity(core.len() + 4);
+    out.push(q);
+    for ch in core.chars() {
+        if ch == '\\' || ch == q {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push(q);
+    if has_cr {
+        out.push('\r');
+    }
+    out
+}
+
+fn split_line_on_unquoted_comma(line: &str) -> Vec<String> {
+    let core = line.strip_suffix('\r').unwrap_or(line);
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut in_quote: Option<char> = None;
+    let mut escaped = false;
+    let mut saw_comma = false;
+    for ch in core.chars() {
+        if escaped {
+            cur.push(ch);
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && in_quote.is_some() {
+            cur.push(ch);
+            escaped = true;
+            continue;
+        }
+        if let Some(q) = in_quote {
+            cur.push(ch);
+            if ch == q {
+                in_quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            cur.push(ch);
+            in_quote = Some(ch);
+            continue;
+        }
+        if ch == ',' {
+            saw_comma = true;
+            parts.push(cur.trim_matches(|c| c == ' ' || c == '\t').to_owned());
+            cur.clear();
+            continue;
+        }
+        cur.push(ch);
+    }
+    if !saw_comma {
+        return vec![core.to_owned()];
+    }
+    parts.push(cur.trim_matches(|c| c == ' ' || c == '\t').to_owned());
+    parts
 }
 
 fn splitmix64(state: &mut u64) -> u64 {
@@ -7126,6 +7386,63 @@ pub fn permute_lines_edits(
                 replacement: out,
             }]);
         }
+        LinePermuteOp::QuoteLinesDouble => {
+            let quoted: Vec<String> = body
+                .split('\n')
+                .map(|l| quote_line_preserving_cr(l, '"'))
+                .collect();
+            let mut out = quoted.join("\n");
+            if trailing_nl && !quoted.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
+        LinePermuteOp::QuoteLinesSingle => {
+            let quoted: Vec<String> = body
+                .split('\n')
+                .map(|l| quote_line_preserving_cr(l, '\''))
+                .collect();
+            let mut out = quoted.join("\n");
+            if trailing_nl && !quoted.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
+        LinePermuteOp::JoinLinesComma => {
+            let joined: Vec<&str> = body
+                .split('\n')
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let mut out = joined.join(", ");
+            if trailing_nl && !joined.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
+        LinePermuteOp::SplitOnComma => {
+            let split: Vec<String> = body
+                .split('\n')
+                .flat_map(split_line_on_unquoted_comma)
+                .collect();
+            let mut out = split.join("\n");
+            if trailing_nl && !split.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
         _ => {}
     }
     let mut lines: Vec<&str> = body.split('\n').collect();
@@ -7234,8 +7551,13 @@ pub fn permute_lines_edits(
         LinePermuteOp::UniqueAdjacent => {
             lines.dedup();
         }
-        LinePermuteOp::TrimLines | LinePermuteOp::NumberLines | LinePermuteOp::StripLineNumbers => {
-        }
+        LinePermuteOp::TrimLines
+        | LinePermuteOp::NumberLines
+        | LinePermuteOp::StripLineNumbers
+        | LinePermuteOp::QuoteLinesDouble
+        | LinePermuteOp::QuoteLinesSingle
+        | LinePermuteOp::JoinLinesComma
+        | LinePermuteOp::SplitOnComma => {}
     }
     let mut out = lines.join("\n");
     if trailing_nl && !lines.is_empty() {
@@ -9681,6 +10003,140 @@ mod wave5h_tests {
             build_extract_bookmarked_lines_text(&bbuf, &bm)?,
             ("l1\nl3".to_owned(), 2)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5z_quote_join_split_codecs_unique_brackets_trim_selections() -> Result<(), BufferError> {
+        // 1. Quote lines double / single, join comma, split comma (respecting quoted commas).
+        let mut qbuf = RopeBuffer::from_str("a\"b\\c\n\nd\n");
+        let qde = permute_lines_edits(
+            &qbuf,
+            ByteOffset(0)..qbuf.len_bytes(),
+            LinePermuteOp::QuoteLinesDouble,
+        )?;
+        qbuf.apply_batch(qbuf.rev(), &qde)?;
+        assert_eq!(
+            qbuf.slice_utf8(ByteOffset(0)..qbuf.len_bytes())?,
+            "\"a\\\"b\\\\c\"\n\n\"d\"\n"
+        );
+
+        let mut sbuf = RopeBuffer::from_str("it's\nok\n");
+        let sse = permute_lines_edits(
+            &sbuf,
+            ByteOffset(0)..sbuf.len_bytes(),
+            LinePermuteOp::QuoteLinesSingle,
+        )?;
+        sbuf.apply_batch(sbuf.rev(), &sse)?;
+        assert_eq!(
+            sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?,
+            "'it\\'s'\n'ok'\n"
+        );
+
+        let mut jbuf = RopeBuffer::from_str("a\n\nb\nc\n");
+        let je = permute_lines_edits(
+            &jbuf,
+            ByteOffset(0)..jbuf.len_bytes(),
+            LinePermuteOp::JoinLinesComma,
+        )?;
+        jbuf.apply_batch(jbuf.rev(), &je)?;
+        assert_eq!(
+            jbuf.slice_utf8(ByteOffset(0)..jbuf.len_bytes())?,
+            "a, b, c\n"
+        );
+
+        let mut spbuf = RopeBuffer::from_str("\"a, b\", c, d\n");
+        let spe = permute_lines_edits(
+            &spbuf,
+            ByteOffset(0)..spbuf.len_bytes(),
+            LinePermuteOp::SplitOnComma,
+        )?;
+        spbuf.apply_batch(spbuf.rev(), &spe)?;
+        assert_eq!(
+            spbuf.slice_utf8(ByteOffset(0)..spbuf.len_bytes())?,
+            "\"a, b\"\nc\nd\n"
+        );
+
+        // 2. BLAKE3 hex (full-buffer fallback), slugify, regex escape, base64url.
+        let mut hbuf = RopeBuffer::from_str("hello");
+        let hcur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (he, _) = hcur.build_text_codec_edits(&hbuf, TextCodecOp::Blake3Hex)?;
+        hbuf.apply_batch(hbuf.rev(), &he)?;
+        assert_eq!(
+            hbuf.slice_utf8(ByteOffset(0)..hbuf.len_bytes())?,
+            blake3::hash(b"hello").to_hex().as_str()
+        );
+        assert_eq!(
+            apply_text_codec("  Hello, World!! 2026 ", TextCodecOp::Slugify),
+            Some("hello-world-2026".to_owned())
+        );
+        assert_eq!(
+            apply_text_codec("a+b[0]?", TextCodecOp::RegexEscape),
+            Some(regex::escape("a+b[0]?"))
+        );
+        let raw_b64 = "\u{00FB}\u{00EF}\u{00FE}";
+        let enc = apply_text_codec(raw_b64, TextCodecOp::Base64UrlEncode).ok_or(
+            BufferError::OutOfBounds {
+                requested: 0,
+                len: 0,
+            },
+        )?;
+        assert!(!enc.contains(['=', '+', '/']));
+        assert_eq!(
+            apply_text_codec(&enc, TextCodecOp::Base64UrlDecode),
+            Some(raw_b64.to_owned())
+        );
+        assert_eq!(apply_text_codec("ab+c", TextCodecOp::Base64UrlDecode), None);
+
+        // 3. Deduplicate selections by text.
+        let dbuf = RopeBuffer::from_str("foo bar foo baz");
+        let mut dcur = MultiCursorState {
+            primary: 1,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(3),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(4),
+                    head: CharOffset(7),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(8),
+                    head: CharOffset(11),
+                    preferred_col: None,
+                },
+            ],
+        };
+        assert_eq!(dcur.deduplicate_selections_by_text(&dbuf)?, 1);
+        assert_eq!(dcur.selections.len(), 2);
+        assert_eq!(dcur.selections[dcur.primary].head, CharOffset(7));
+
+        // 4. Cycle brackets () -> [] -> {} -> ().
+        let mut bbuf = RopeBuffer::from_str("(a)");
+        let bcur = MultiCursorState::new(CursorSelection::caret(CharOffset(1)));
+        let (be1, bcur1) = bcur.build_cycle_brackets_edits(&bbuf)?;
+        bbuf.apply_batch(bbuf.rev(), &be1)?;
+        assert_eq!(bbuf.slice_utf8(ByteOffset(0)..bbuf.len_bytes())?, "[a]");
+        let (be2, bcur2) = bcur1.build_cycle_brackets_edits(&bbuf)?;
+        bbuf.apply_batch(bbuf.rev(), &be2)?;
+        assert_eq!(bbuf.slice_utf8(ByteOffset(0)..bbuf.len_bytes())?, "{a}");
+        let (be3, _) = bcur2.build_cycle_brackets_edits(&bbuf)?;
+        bbuf.apply_batch(bbuf.rev(), &be3)?;
+        assert_eq!(bbuf.slice_utf8(ByteOffset(0)..bbuf.len_bytes())?, "(a)");
+
+        // 5. Trim selections whitespace preserving direction.
+        let tbuf = RopeBuffer::from_str("  foo  ");
+        let mut tcur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(7),
+            head: CharOffset(0),
+            preferred_col: None,
+        });
+        assert_eq!(tcur.trim_selections_whitespace(&tbuf)?, 1);
+        assert_eq!(tcur.selections[0].anchor, CharOffset(5));
+        assert_eq!(tcur.selections[0].head, CharOffset(2));
         Ok(())
     }
 }
