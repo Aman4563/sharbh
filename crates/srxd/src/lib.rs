@@ -2146,6 +2146,30 @@ impl DaemonRuntime {
         }
     }
 
+    /// Stops an active proximity session that the current policy no longer permits.
+    ///
+    /// Call it after each engine change. A poisoned lock must not skip the check.
+    fn recheck_proximity_policy(&self) {
+        let mut sup = self
+            .proximity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let policy = self
+            .policy
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let audit = self
+            .audit_db
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = sup.on_policy_change(
+            &policy,
+            self.axes.egress,
+            OsClock::now_ns(&SystemClock),
+            Some(&audit),
+        );
+    }
+
     fn handle_org_mdm_reload(
         &self,
         req: &OrgMdmEnvelopeV2,
@@ -2203,6 +2227,7 @@ impl DaemonRuntime {
             *pol = candidate_engine;
         }
         drop(applied);
+        self.recheck_proximity_policy();
         if let Ok(mut states) = self.org_states.lock() {
             states.insert(next.org_scope.clone(), next.clone());
         }
@@ -3904,12 +3929,24 @@ impl DaemonRuntime {
                     .proximity
                     .lock()
                     .map_err(|_| DaemonError::Io("proximity lock poisoned".to_owned()))?;
+                // Lock order: proximity, then policy, then audit_db.
+                let policy = self
+                    .policy
+                    .read()
+                    .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
                 let audit = self
                     .audit_db
                     .lock()
                     .map_err(|_| DaemonError::Io("audit_db lock poisoned".to_owned()))?;
                 let resp = sup
-                    .enable(self.axes.egress, ttl_secs, now_mono, now_ns, Some(&audit))
+                    .enable(
+                        &policy,
+                        self.axes.egress,
+                        ttl_secs,
+                        now_mono,
+                        now_ns,
+                        Some(&audit),
+                    )
                     .map_err(DaemonError::BadRequest)?;
                 encode_json(&resp)
             }

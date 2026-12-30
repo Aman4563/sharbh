@@ -369,6 +369,7 @@ impl DaemonRuntime {
         // The file is written on each success, so that a retry repairs a failed save.
         let mut saved = Ok(());
         if result.is_ok() {
+            self.recheck_proximity_policy();
             if !applied.contains(&req.bundle) {
                 applied.push(req.bundle.clone());
             }

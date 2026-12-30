@@ -356,3 +356,63 @@ fn proximity_cli_pair_and_unpair_roundtrip_and_fail_closed() -> Result<(), Strin
     let _ = fs::remove_dir_all(&base);
     Ok(())
 }
+
+const OPERATOR_POLICY_FILES: [&str; 2] = ["org-overlays.json", "policy-bundles.json"];
+
+fn run_proximity(state: &PathBuf, args: &[&str]) -> Result<std::process::Output, String> {
+    Command::new(SRX_BIN)
+        .arg("proximity")
+        .args(args)
+        .arg("--state-dir")
+        .arg(state)
+        .output()
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn offline_enable_refuses_when_only_srxd_can_apply_operator_policy() -> Result<(), String> {
+    for file in OPERATOR_POLICY_FILES {
+        let state = temp_dir("offline-policy").join("state");
+        fs::create_dir_all(&state).map_err(|e| e.to_string())?;
+        fs::write(state.join(file), "{}").map_err(|e| e.to_string())?;
+
+        let out = run_proximity(&state, &["enable", "--egress", "lan"])?;
+
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{file}: enable must fail closed");
+        assert!(
+            stderr.contains(file) && stderr.contains("Start srxd"),
+            "{file}: {stderr}"
+        );
+        assert!(
+            !state.join("proximity-session.json").exists(),
+            "{file}: no session state"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_offline_session_is_inactive_after_operator_policy_appears() -> Result<(), String> {
+    for file in OPERATOR_POLICY_FILES {
+        let state = temp_dir("offline-stale").join("state");
+        let enabled = run_proximity(&state, &["enable", "--egress", "lan"])?;
+        assert!(enabled.status.success());
+        fs::write(state.join(file), "{}").map_err(|e| e.to_string())?;
+
+        let status = run_proximity(&state, &["status", "--json"])?;
+        let view: serde_json::Value =
+            serde_json::from_slice(&status.stdout).map_err(|e| e.to_string())?;
+        assert_eq!(view["active"], false, "{file}: {view}");
+
+        let payload = state.join("delta.bin");
+        fs::write(&payload, b"delta").map_err(|e| e.to_string())?;
+        let path = payload.to_string_lossy().into_owned();
+        let enqueue = run_proximity(&state, &["enqueue", &path])?;
+        assert!(
+            !enqueue.status.success(),
+            "{file}: enqueue must fail closed"
+        );
+    }
+    Ok(())
+}

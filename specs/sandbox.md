@@ -918,6 +918,8 @@ This subsection defines `srx-policy::quorum` verification and runtime enforcemen
   6. Apply the bundles again. `srx-audit.db` holds the digest of each bundle that `srxd` applied.
 * **Bundle removal:** Stop `srxd`, move the state file away, start `srxd`, and apply the bundles that you keep.
 * **Limit of the digest check:** The check finds damage and partial edits. A process with write access to `state_dir` can replace the file and its digests.
+* **Proximity decisions:** `srxd` evaluates `ProximitySync` against its active policy set: baseline, org overlays, and bundles. A policy change stops a session that the new set does not permit.
+* **Proximity without `srxd`:** If `state_dir` holds `org-overlays.json` or `policy-bundles.json`, `srx proximity enable` fails. A session that started before is inactive.
 * **Zero-entitlement boundary:** Keep `srx-policy` free of license checks, seat counters, and telemetry gates (`check_zero_entitlement_boundary`).
 
 ### 3.4 Anti-Spoof Boundary Headers

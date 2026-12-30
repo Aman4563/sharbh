@@ -4,6 +4,7 @@
 //! End-to-end `DaemonRuntime::handle_rpc` tests for `CMD_PROXIMITY_*` (`0x0A09..=0x0A0D`).
 
 use srx_kernel::{AuditCategory, BreakerConfig};
+use srx_policy::CedarPolicyEngine;
 use srx_proto::{ProtoVersion, ProximityPosture, RpcEnvelope, SocketPlane, rpc_kind};
 use srx_store::AuditStore;
 use srxd::{
@@ -370,9 +371,17 @@ fn proximity_supervisor_builds_network_denied_jail_and_supervises_child_lifecycl
     if let Some(bin_raw) = std::env::var_os("SRX_PROXIMITY_BIN") {
         let bin_path = PathBuf::from(bin_raw);
         let mut sup = ProximitySupervisor::new();
+        let baseline = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
         let now_mono = Instant::now();
         let now_wall = i64::try_from(nanos)?;
-        let status = sup.enable(EgressTier::LanVpnMesh, 60, now_mono, now_wall, None)?;
+        let status = sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            60,
+            now_mono,
+            now_wall,
+            None,
+        )?;
         assert!(status.active);
         let pid = sup.spawn_supervised_worker(&bin_path, &dir, &sock, "mock")?;
         assert!(pid > 0);
@@ -397,20 +406,42 @@ fn proximity_supervisor_hardening_ttl_paths_queue_caps_sync_and_audit()
     let dir = temp_dir("sup-hard")?;
     let audit = AuditStore::open(&dir.join("srx-audit.db"), BreakerConfig::default())?;
     let mut sup = ProximitySupervisor::new();
+    let baseline = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let wall0 = 1_000_000_000_000i64;
 
     // Non-positive wall-clock timestamp rejected on enable.
     assert!(
-        sup.enable(EgressTier::LanVpnMesh, 60, start, 0, Some(&audit))
-            .is_err()
+        sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            60,
+            start,
+            0,
+            Some(&audit)
+        )
+        .is_err()
     );
     assert!(
-        sup.enable(EgressTier::LanVpnMesh, 60, start, -10, Some(&audit))
-            .is_err()
+        sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            60,
+            start,
+            -10,
+            Some(&audit)
+        )
+        .is_err()
     );
 
-    let st = sup.enable(EgressTier::LanVpnMesh, 60, start, wall0, Some(&audit))?;
+    let st = sup.enable(
+        &baseline,
+        EgressTier::LanVpnMesh,
+        60,
+        start,
+        wall0,
+        Some(&audit),
+    )?;
     assert!(st.active);
     let sid = st
         .session_id
@@ -541,7 +572,14 @@ fn proximity_supervisor_hardening_ttl_paths_queue_caps_sync_and_audit()
 
     // Enqueue enforces cumulative byte cap (64 x 256 KiB = 16 MiB ok, 65th fails).
     let mut sup2 = ProximitySupervisor::new();
-    let _ = sup2.enable(EgressTier::LanVpnMesh, 60, start, wall0, Some(&audit))?;
+    let _ = sup2.enable(
+        &baseline,
+        EgressTier::LanVpnMesh,
+        60,
+        start,
+        wall0,
+        Some(&audit),
+    )?;
     for _ in 0..64 {
         let _ = sup2.enqueue(
             EgressTier::LanVpnMesh,

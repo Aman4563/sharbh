@@ -340,6 +340,63 @@ struct ActiveProximitySession {
     worker: Option<ChildProcessHandle>,
 }
 
+/// Permits `ProximitySync` for the operator only if the daemon's active policy set permits it.
+fn check_policy(
+    policy: &CedarPolicyEngine,
+    egress_tier: EgressTier,
+    now_wall_ns: i64,
+) -> Result<(), String> {
+    let ctx = PolicyContext {
+        session_id: SessionId([0u8; 16]),
+        autonomy_mode: AutonomyMode::PairXp,
+        sandbox_tier: SandboxTier::Tier2OsSandbox,
+        egress_tier,
+        agent_mode: AgentMode::Build,
+        tainted_by_untrusted_read: false,
+        action_consumes_tainted_input: false,
+        target_is_pinned_llm_provider: false,
+        source_trust_rank: TrustRank::VerifiedArtifact,
+        action_risk: ActionRisk::ExternalMutation,
+        human_approved: true,
+        hardware_biometric_verified: false,
+        voice_confirmed: false,
+        has_verified_tier3_override: false,
+        pinned_allowlist_match: false,
+        room_shared: false,
+        scrubbed_clean: true,
+        surface_kind: SurfaceKind::Cli,
+        peer_role: "operator".to_owned(),
+        peer_verified: true,
+        peer_revoked: false,
+        target_url_scheme: None,
+        target_url_host: None,
+        target_url_path: None,
+        expected_source_digest: None,
+        declassification: None,
+    };
+    let decision = policy
+        .evaluate_with_proximity_attrs(
+            &PolicyRequest {
+                principal_type: "User".to_owned(),
+                principal_id: "operator".to_owned(),
+                action: "ProximitySync".to_owned(),
+                resource_type: "Repo".to_owned(),
+                resource_id: "proximity-session".to_owned(),
+                context: ctx,
+            },
+            ProximityPosture::PairedTeamDtn,
+            now_wall_ns,
+        )
+        .map_err(|e| e.to_string())?;
+    if !matches!(decision.verdict, PolicyVerdict::Permit) {
+        return Err(format!(
+            "proximity session denied by policy: {:?}",
+            decision.verdict
+        ));
+    }
+    Ok(())
+}
+
 /// Resident supervisor managing at most one foreground `srx-proximity` session (`0 MiB` when disabled).
 #[derive(Default)]
 pub struct ProximitySupervisor {
@@ -362,9 +419,10 @@ impl ProximitySupervisor {
         Self { active: None }
     }
 
-    /// Enables a foreground `PairedTeamDtn` session after enforcing Cedar `inv-13d` and `inv-14a`.
+    /// Enables a foreground `PairedTeamDtn` session if `policy`, the daemon's active set, permits it.
     pub fn enable(
         &mut self,
+        policy: &CedarPolicyEngine,
         egress_tier: EgressTier,
         ttl_secs: u64,
         now_mono: Instant,
@@ -380,55 +438,7 @@ impl ProximitySupervisor {
             return Err("proximity enable requires positive wall-clock timestamp".to_owned());
         }
 
-        let policy = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
-        let ctx = PolicyContext {
-            session_id: SessionId([0u8; 16]),
-            autonomy_mode: AutonomyMode::PairXp,
-            sandbox_tier: SandboxTier::Tier2OsSandbox,
-            egress_tier,
-            agent_mode: AgentMode::Build,
-            tainted_by_untrusted_read: false,
-            action_consumes_tainted_input: false,
-            target_is_pinned_llm_provider: false,
-            source_trust_rank: TrustRank::VerifiedArtifact,
-            action_risk: ActionRisk::ExternalMutation,
-            human_approved: true,
-            hardware_biometric_verified: false,
-            voice_confirmed: false,
-            has_verified_tier3_override: false,
-            pinned_allowlist_match: false,
-            room_shared: false,
-            scrubbed_clean: true,
-            surface_kind: SurfaceKind::Cli,
-            peer_role: "operator".to_owned(),
-            peer_verified: true,
-            peer_revoked: false,
-            target_url_scheme: None,
-            target_url_host: None,
-            target_url_path: None,
-            expected_source_digest: None,
-            declassification: None,
-        };
-        let decision = policy
-            .evaluate_with_proximity_attrs(
-                &PolicyRequest {
-                    principal_type: "User".to_owned(),
-                    principal_id: "operator".to_owned(),
-                    action: "ProximitySync".to_owned(),
-                    resource_type: "Repo".to_owned(),
-                    resource_id: "proximity-session".to_owned(),
-                    context: ctx,
-                },
-                ProximityPosture::PairedTeamDtn,
-                now_wall_ns,
-            )
-            .map_err(|e| e.to_string())?;
-        if !matches!(decision.verdict, PolicyVerdict::Permit) {
-            return Err(format!(
-                "proximity session denied by policy: {:?}",
-                decision.verdict
-            ));
-        }
+        check_policy(policy, egress_tier, now_wall_ns)?;
 
         if self.active.is_some() {
             let _ = self.disable(now_wall_ns, "replaced", audit);
@@ -589,6 +599,21 @@ impl ProximitySupervisor {
     ) -> bool {
         if new_tier == EgressTier::AirgapLocal && self.active.is_some() {
             let _ = self.disable(now_wall_ns, "airgap_local_enforced", audit);
+            return true;
+        }
+        false
+    }
+
+    /// Stops an active session that a changed policy set no longer permits.
+    pub fn on_policy_change(
+        &mut self,
+        policy: &CedarPolicyEngine,
+        egress_tier: EgressTier,
+        now_wall_ns: i64,
+        audit: Option<&AuditStore>,
+    ) -> bool {
+        if self.active.is_some() && check_policy(policy, egress_tier, now_wall_ns).is_err() {
+            let _ = self.disable(now_wall_ns, "policy_denied", audit);
             return true;
         }
         false
@@ -922,20 +947,42 @@ mod tests {
         let audit = AuditStore::open(&dir.join("srx-audit.db"), BreakerConfig::default())?;
 
         let mut sup = ProximitySupervisor::new();
+        let baseline = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
         let start = Instant::now();
         let wall0 = 1_000_000_000_000i64;
 
         // AirgapLocal fails closed via inv-13d.
         assert!(
-            sup.enable(EgressTier::AirgapLocal, 60, start, wall0, Some(&audit))
-                .is_err()
+            sup.enable(
+                &baseline,
+                EgressTier::AirgapLocal,
+                60,
+                start,
+                wall0,
+                Some(&audit)
+            )
+            .is_err()
         );
         assert!(
-            sup.enable(EgressTier::LanVpnMesh, 86_401, start, wall0, Some(&audit))
-                .is_err()
+            sup.enable(
+                &baseline,
+                EgressTier::LanVpnMesh,
+                86_401,
+                start,
+                wall0,
+                Some(&audit)
+            )
+            .is_err()
         );
 
-        let active = sup.enable(EgressTier::LanVpnMesh, 60, start, wall0, Some(&audit))?;
+        let active = sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            60,
+            start,
+            wall0,
+            Some(&audit),
+        )?;
         assert!(active.active);
         assert_eq!(active.badge.as_deref(), Some("BLE:ACTIVE"));
         assert!(active.disclosure.contains("0x2A00"));
@@ -945,7 +992,14 @@ mod tests {
         assert!(!sup.status(start, wall0 + 1_000).active);
 
         // Wall-clock jump past TTL stops session (host suspend/wake guard).
-        let _ = sup.enable(EgressTier::InternetRelay, 60, start, wall0, Some(&audit))?;
+        let _ = sup.enable(
+            &baseline,
+            EgressTier::InternetRelay,
+            60,
+            start,
+            wall0,
+            Some(&audit),
+        )?;
         assert!(sup.poll_ttl(
             start + Duration::from_secs(2),
             wall0 + 61_000_000_000,
@@ -985,9 +1039,17 @@ mod tests {
     #[test]
     fn proximity_rejects_leading_dash_change_id_and_peer_fingerprint() -> Result<(), String> {
         let mut sup = ProximitySupervisor::new();
+        let baseline = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
         let now_mono = Instant::now();
         let now_wall = 1_700_000_000_000_000_000i64;
-        let _ = sup.enable(EgressTier::LanVpnMesh, 600, now_mono, now_wall, None)?;
+        let _ = sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            600,
+            now_mono,
+            now_wall,
+            None,
+        )?;
 
         let err = sup
             .enqueue(
@@ -1032,9 +1094,17 @@ mod tests {
     fn record_worker_sync_rejects_u32_spool_counter_overflow_without_mutating_session()
     -> Result<(), String> {
         let mut sup = ProximitySupervisor::new();
+        let baseline = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
         let now_mono = Instant::now();
         let now_wall = 1_700_000_000_000_000_000i64;
-        let enabled = sup.enable(EgressTier::LanVpnMesh, 600, now_mono, now_wall, None)?;
+        let enabled = sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            600,
+            now_mono,
+            now_wall,
+            None,
+        )?;
         let session_id = enabled
             .session_id
             .ok_or_else(|| "missing session_id".to_owned())?;
@@ -1095,9 +1165,17 @@ mod tests {
     #[test]
     fn enqueue_rejects_unsafe_and_reserved_change_id_on_normal_payloads() -> Result<(), String> {
         let mut sup = ProximitySupervisor::new();
+        let baseline = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
         let now_mono = Instant::now();
         let now_wall = 1_700_000_000_000_000_000i64;
-        let _ = sup.enable(EgressTier::LanVpnMesh, 600, now_mono, now_wall, None)?;
+        let _ = sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            600,
+            now_mono,
+            now_wall,
+            None,
+        )?;
 
         for bad in ["../etc", "-rf", "CON", "bad\x1b[31m"] {
             assert_eq!(
@@ -1142,9 +1220,17 @@ mod tests {
     fn record_worker_sync_rejects_underreported_spool_queued_and_expired_status_clears_metadata()
     -> Result<(), String> {
         let mut sup = ProximitySupervisor::new();
+        let baseline = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
         let now_mono = Instant::now();
         let now_wall = 1_700_000_000_000_000_000i64;
-        let enabled = sup.enable(EgressTier::LanVpnMesh, 60, now_mono, now_wall, None)?;
+        let enabled = sup.enable(
+            &baseline,
+            EgressTier::LanVpnMesh,
+            60,
+            now_mono,
+            now_wall,
+            None,
+        )?;
         let session_id = enabled
             .session_id
             .ok_or_else(|| "missing session_id".to_owned())?;

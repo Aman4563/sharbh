@@ -29,6 +29,8 @@ const PROXIMITY_MAX_TTL_SECS: u64 = 86_400;
 const HASH_CHUNK_BYTES: usize = 64 * 1024;
 const MAX_PROXIMITY_STATE_BYTES: u64 = 256 * 1024;
 const MAX_PAIRED_PEERS: usize = 256;
+/// Files in the state directory that hold operator policy. Only `srxd` verifies and applies them.
+const OPERATOR_POLICY_FILES: [&str; 2] = ["org-overlays.json", "policy-bundles.json"];
 const MAX_QUEUED_ITEMS: usize = 256;
 
 /// Required plain-English pre-session disclosure (`ADR-0018`).
@@ -362,7 +364,21 @@ fn load_state(state_dir: &Path) -> Result<PersistedProximityState, String> {
     let parsed: PersistedProximityState =
         serde_json::from_slice(&raw).map_err(|e| format!("parse proximity state: {e}"))?;
     validate_persisted_state(&parsed)?;
-    Ok(parsed)
+    // A session that started before the operator policy existed is not permitted by it.
+    Ok(PersistedProximityState {
+        active: parsed.active && operator_policy_file(state_dir).is_none(),
+        ..parsed
+    })
+}
+
+/// Returns the first operator policy file in `state_dir`. An unreadable path counts as present.
+fn operator_policy_file(state_dir: &Path) -> Option<&'static str> {
+    OPERATOR_POLICY_FILES.into_iter().find(|name| {
+        !matches!(
+            fs::symlink_metadata(state_dir.join(name)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        )
+    })
 }
 
 fn is_nonzero_hex_64(raw: &str) -> bool {
@@ -958,6 +974,14 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
                         ExitCode::FAILURE
                     }
                 };
+            }
+
+            if let Some(file) = operator_policy_file(&state_path) {
+                eprintln!(
+                    "error: {file} holds operator policy that only srxd applies. \
+                     Start srxd, then enable proximity again."
+                );
+                return ExitCode::FAILURE;
             }
 
             let mut state = match load_state(&state_path) {
