@@ -263,6 +263,7 @@ pub struct MobileOutlinerSettings {
     pub default_home: Option<String>,
     pub pages_dir: String,
     pub journals_dir: String,
+    pub macros: BTreeMap<String, String>,
 }
 
 impl Default for MobileOutlinerSettings {
@@ -273,8 +274,52 @@ impl Default for MobileOutlinerSettings {
             default_home: None,
             pages_dir: "pages".to_owned(),
             journals_dir: "journals".to_owned(),
+            macros: BTreeMap::new(),
         }
     }
+}
+
+fn is_valid_mobile_macro_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    if bytes.len() > 32
+        || !first.is_ascii_alphabetic()
+        || !bytes
+            .iter()
+            .skip(1)
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+    {
+        return false;
+    }
+    !matches!(
+        name.to_ascii_lowercase().as_str(),
+        "embed"
+            | "embed-code"
+            | "embed-thread"
+            | "embed-terminal"
+            | "cloze"
+            | "query"
+            | "video"
+            | "renderer"
+    )
+}
+
+fn is_safe_mobile_macro_template(tpl: &str) -> bool {
+    if tpl.is_empty() || tpl.len() > 256 {
+        return false;
+    }
+    if tpl.contains('\n')
+        || tpl.contains('\r')
+        || tpl.contains('<')
+        || tpl.contains('>')
+        || tpl.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return false;
+    }
+    let lower = tpl.to_ascii_lowercase();
+    !lower.contains("javascript:") && !lower.contains("data:")
 }
 
 /// Bounded in-memory mobile outliner state backing `MobileRequest::OutlinerFrame` and replay.
@@ -309,6 +354,91 @@ impl MobileOutlinerStore {
     /// Returns the current mobile outliner settings.
     pub fn settings(&self) -> &MobileOutlinerSettings {
         &self.settings
+    }
+
+    /// Validates and adds, updates, or removes a declarative macro on mobile (`zero srx-editor`).
+    pub fn upsert_macro(
+        &mut self,
+        name: &str,
+        template: Option<&str>,
+    ) -> Result<&MobileOutlinerSettings, MobileError> {
+        let trimmed_name = name.trim();
+        if !is_valid_mobile_macro_name(trimmed_name) {
+            return Err(MobileError::Codec(
+                "invalid or reserved macro name".to_owned(),
+            ));
+        }
+        let lower = trimmed_name.to_ascii_lowercase();
+        match template.map(str::trim).filter(|s| !s.is_empty()) {
+            None => {
+                self.settings.macros.remove(&lower);
+            }
+            Some(tpl) => {
+                if !is_safe_mobile_macro_template(tpl) {
+                    return Err(MobileError::Codec("unsafe macro template".to_owned()));
+                }
+                if matches!(
+                    self.secrets.scan(tpl.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                ) {
+                    return Err(MobileError::Codec(
+                        "secret detected in macro template".to_owned(),
+                    ));
+                }
+                if !self.settings.macros.contains_key(&lower) && self.settings.macros.len() >= 64 {
+                    return Err(MobileError::Codec("macros limit (64) reached".to_owned()));
+                }
+                self.settings.macros.insert(lower, tpl.to_owned());
+            }
+        }
+        Ok(&self.settings)
+    }
+
+    /// Expands a declarative macro once with `$1..$9` substitution (non-recursive, `<= 512` bytes).
+    pub fn expand_macro(&self, name: &str, args: &[&str]) -> Option<String> {
+        let lower = name.trim().to_ascii_lowercase();
+        let tpl = self
+            .settings
+            .macros
+            .get(name)
+            .or_else(|| self.settings.macros.get(&lower))?;
+        if !is_safe_mobile_macro_template(tpl) {
+            return None;
+        }
+        let mut out = String::new();
+        let bytes = tpl.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() && out.len() < 512 {
+            if bytes.get(i) == Some(&b'$')
+                && let Some(&d) = bytes.get(i.saturating_add(1))
+                && d.is_ascii_digit()
+                && d != b'0'
+            {
+                let idx = usize::from(d - b'1');
+                if let Some(arg) = args.get(idx) {
+                    for ch in arg.chars() {
+                        if srx_proto::is_invisible_or_control(ch) {
+                            continue;
+                        }
+                        if out.len().saturating_add(ch.len_utf8()) > 512 {
+                            break;
+                        }
+                        out.push(ch);
+                    }
+                }
+                i = i.saturating_add(2);
+                continue;
+            }
+            let Some(ch) = tpl.get(i..).and_then(|s| s.chars().next()) else {
+                break;
+            };
+            if out.len().saturating_add(ch.len_utf8()) > 512 {
+                break;
+            }
+            out.push(ch);
+            i = i.saturating_add(ch.len_utf8());
+        }
+        Some(out)
     }
 
     /// Validates and updates mobile outliner settings (blocks secrets and invalid segments).
@@ -1829,5 +1959,32 @@ mod tests {
         assert_eq!(broken, 1);
         assert!(store.page_blocks("old").is_none());
         assert!(store.settings().default_home.is_none());
+    }
+
+    #[test]
+    fn mobile_macros_upsert_expand_delete_and_block_unsafe() {
+        let mut store = MobileOutlinerStore::new();
+        assert!(store.upsert_macro("video", Some("$1")).is_err());
+        assert!(
+            store
+                .upsert_macro("bad", Some("<script>alert(1)</script>"))
+                .is_err()
+        );
+        assert!(
+            store
+                .upsert_macro("leak", Some("ghp_123456789012345678901234567890123456"))
+                .is_err()
+        );
+        assert!(store.upsert_macro("badge", Some("[$1] $2")).is_ok());
+        assert_eq!(
+            store.expand_macro("badge", &["MVP", "Ready"]),
+            Some("[MVP] Ready".to_owned())
+        );
+        assert_eq!(
+            store.expand_macro("badge", &["ok\u{202e}", "$1"]),
+            Some("[ok] $1".to_owned())
+        );
+        assert!(store.upsert_macro("badge", None).is_ok());
+        assert!(store.expand_macro("badge", &["MVP", "Ready"]).is_none());
     }
 }

@@ -21,6 +21,7 @@ pub struct WebVaultSettings {
     pub preferred_workflow_later: bool,
     pub favorites: Vec<String>,
     pub default_home: Option<String>,
+    pub macros: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for WebVaultSettings {
@@ -32,6 +33,7 @@ impl Default for WebVaultSettings {
             preferred_workflow_later: false,
             favorites: Vec::new(),
             default_home: None,
+            macros: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -153,6 +155,7 @@ pub fn read_web_vault_settings(vault_root: &std::path::Path) -> WebVaultSettings
         settings.pages_dir = "pages".to_owned();
         settings.journals_dir = "journals".to_owned();
     }
+    settings.macros = srx_editor::outliner::parse_outliner_macros_toml(&text);
     settings
 }
 
@@ -485,6 +488,128 @@ pub fn update_web_vault_settings(
     Ok(read_web_vault_settings(vault_root))
 }
 
+fn upsert_toml_outliner_macros(raw: &str, key: &str, value: Option<&str>) -> String {
+    let escape_val = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut seen_macros = false;
+    let mut in_macros = false;
+    let mut replaced = false;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            if in_macros && !replaced {
+                if let Some(val) = value {
+                    out_lines.push(format!("{key} = \"{}\"", escape_val(val)));
+                }
+                replaced = true;
+            }
+            in_macros = trimmed == "[outliner.macros]";
+            if in_macros {
+                seen_macros = true;
+            }
+            out_lines.push(line.to_owned());
+            continue;
+        }
+        if in_macros
+            && let Some((k, _)) = line.split_once('=')
+            && k.trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .eq_ignore_ascii_case(key)
+        {
+            if !replaced {
+                if let Some(val) = value {
+                    out_lines.push(format!("{key} = \"{}\"", escape_val(val)));
+                }
+                replaced = true;
+            }
+            continue;
+        }
+        out_lines.push(line.to_owned());
+    }
+    if in_macros
+        && !replaced
+        && let Some(val) = value
+    {
+        out_lines.push(format!("{key} = \"{}\"", escape_val(val)));
+    }
+    if !seen_macros && let Some(val) = value {
+        if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+            out_lines.push(String::new());
+        }
+        out_lines.push("[outliner.macros]".to_owned());
+        out_lines.push(format!("{key} = \"{}\"", escape_val(val)));
+    }
+    let mut rendered = out_lines.join("\n");
+    rendered.push('\n');
+    rendered
+}
+
+/// Atomically adds, updates, or removes a declarative macro inside `<vault_root>/.srx/logseq.toml`.
+pub fn upsert_web_vault_macro(
+    vault_root: &std::path::Path,
+    name: &str,
+    template: Option<&str>,
+) -> Result<WebVaultSettings, String> {
+    let trimmed_name = name.trim();
+    if !srx_editor::outliner::is_valid_macro_name(trimmed_name) {
+        return Err("invalid or reserved macro name".to_owned());
+    }
+    let lower = trimmed_name.to_ascii_lowercase();
+    let existing = read_web_vault_settings(vault_root);
+    let clean_tpl = match template.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(tpl) => {
+            if !srx_editor::outliner::is_safe_macro_template(tpl) {
+                return Err(
+                    "unsafe macro template (max 256 bytes, single-line, no HTML/script/BiDi)"
+                        .to_owned(),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    tpl.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                return Err("secret detected in macro template; blocked".to_owned());
+            }
+            if !existing.macros.contains_key(&lower) && existing.macros.len() >= 64 {
+                return Err("macros limit (64) reached".to_owned());
+            }
+            Some(tpl)
+        }
+    };
+
+    use srx_sys::OsFs;
+    let srx_dir = vault_root.join(".srx");
+    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+        .map_err(|e| format!("prepare .srx failed: {e}"))?;
+    let cfg_path = srx_dir.join("logseq.toml");
+    let raw = match std::fs::symlink_metadata(&cfg_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+            }
+            let bytes = srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+            String::from_utf8(bytes).map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+    };
+    let rendered = upsert_toml_outliner_macros(&raw, &lower, clean_tpl);
+    let file_name = cfg_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "invalid logseq.toml file name".to_owned())?;
+    srx_sys::NativeFs
+        .write_atomic_under(&root, file_name, rendered.as_bytes())
+        .map_err(|e| format!("write logseq.toml failed: {e}"))?;
+    Ok(read_web_vault_settings(vault_root))
+}
+
 /// Renders the `0 B JS` SSR `/outliner/settings` page (Operator-only mutation form).
 pub fn render_outliner_settings_page(
     settings: &WebVaultSettings,
@@ -509,7 +634,8 @@ pub fn render_outliner_settings_page(
 <dt>Default Home</dt><dd>{}</dd>\
 <dt>Pages Directory</dt><dd>{}</dd>\
 <dt>Journals Directory</dt><dd>{}</dd>\
-<dt>Favorites</dt><dd>{}</dd></dl>",
+<dt>Favorites</dt><dd>{}</dd>\
+<dt>Macros</dt><dd>{}</dd></dl>",
         html_escape(&settings.preferred_format),
         html_escape(wf_str),
         html_escape(if home_str.is_empty() {
@@ -519,8 +645,20 @@ pub fn render_outliner_settings_page(
         }),
         html_escape(&settings.pages_dir),
         html_escape(&settings.journals_dir),
-        settings.favorites.len()
+        settings.favorites.len(),
+        settings.macros.len()
     ));
+    if !settings.macros.is_empty() {
+        body.push_str("<h2>Macros</h2><ul class=\"macro-list\">");
+        for (k, v) in settings.macros.iter().take(64) {
+            body.push_str(&format!(
+                "<li><code>{}</code> = <code>{}</code></li>",
+                html_escape(k),
+                html_escape(v)
+            ));
+        }
+        body.push_str("</ul>");
+    }
     if let Some(tok) = session_token
         && is_operator
     {
@@ -552,11 +690,17 @@ pub fn render_outliner_settings_page(
 <label>Default Home <input type=\"text\" name=\"default_home\" value=\"{}\" placeholder=\"Page name (empty clears)\"></label>\
 <label>Pages Directory <input type=\"text\" name=\"pages_directory\" value=\"{}\"></label>\
 <label>Journals Directory <input type=\"text\" name=\"journals_directory\" value=\"{}\"></label>\
-<button type=\"submit\">Save Settings</button></form>",
+<button type=\"submit\">Save Settings</button></form>\
+<form method=\"post\" action=\"/outliner/macros\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<label>Macro Name <input type=\"text\" name=\"name\" placeholder=\"badge\"></label>\
+<label>Template <input type=\"text\" name=\"template\" placeholder=\"Template with $1..$9 (empty deletes)\"></label>\
+<button type=\"submit\">Save Macro</button></form>",
             html_escape(tok),
             html_escape(home_str),
             html_escape(&settings.pages_dir),
-            html_escape(&settings.journals_dir)
+            html_escape(&settings.journals_dir),
+            html_escape(tok)
         ));
     }
     ssr_shell("Outliner Settings", &body)
@@ -1056,7 +1200,10 @@ fn bytes_to_hex(bytes: &[u8; 32]) -> String {
     out
 }
 
-fn render_inline_spans_html(spans: &[srx_editor::outliner::InlineSpan]) -> String {
+fn render_inline_spans_html_with_macros(
+    spans: &[srx_editor::outliner::InlineSpan],
+    macros: &std::collections::BTreeMap<String, String>,
+) -> String {
     use srx_editor::outliner::InlineSpan;
     let mut out = String::new();
     for span in spans {
@@ -1177,6 +1324,45 @@ fn render_inline_spans_html(spans: &[srx_editor::outliner::InlineSpan]) -> Strin
                     out.push_str(&html_escape(label));
                 }
             }
+            InlineSpan::Video(url) => {
+                let trimmed = url.trim();
+                let lower = trimmed.to_ascii_lowercase();
+                if lower.starts_with("https://") || lower.starts_with("http://") {
+                    let esc = html_escape(trimmed);
+                    out.push_str(&format!(
+                        "<a class=\"video-link\" href=\"{esc}\" rel=\"noreferrer noopener\">▶ Video: {esc}</a>"
+                    ));
+                } else {
+                    out.push_str(&html_escape(trimmed));
+                }
+            }
+            InlineSpan::Renderer(spec) => {
+                out.push_str(&format!(
+                    "<span class=\"renderer-badge\">renderer: <code>{}</code></span>",
+                    html_escape(spec)
+                ));
+            }
+            InlineSpan::Macro { name, args } => {
+                if let Some(expanded) =
+                    srx_editor::outliner::expand_outliner_macro(name, args, macros)
+                {
+                    out.push_str(&format!(
+                        "<span class=\"macro-expanded\">{}</span>",
+                        html_escape(&expanded)
+                    ));
+                } else {
+                    let args_suffix = if args.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {}", args.join(", "))
+                    };
+                    out.push_str(&format!(
+                        "<code class=\"macro-unresolved\">{{{{{}{}}}}}</code>",
+                        html_escape(name),
+                        html_escape(&args_suffix)
+                    ));
+                }
+            }
         }
     }
     out
@@ -1201,6 +1387,26 @@ pub fn render_outliner_blocks_html(
     blake3_hex: &str,
     session_token: Option<&str>,
     is_operator: bool,
+) -> String {
+    let empty = std::collections::BTreeMap::new();
+    render_outliner_blocks_html_with_macros(
+        rel_path,
+        markdown,
+        blake3_hex,
+        session_token,
+        is_operator,
+        &empty,
+    )
+}
+
+/// Renders structured `0 B JS` outliner blocks with declarative macro expansion.
+pub fn render_outliner_blocks_html_with_macros(
+    rel_path: &str,
+    markdown: &str,
+    blake3_hex: &str,
+    session_token: Option<&str>,
+    is_operator: bool,
+    macros: &std::collections::BTreeMap<String, String>,
 ) -> String {
     let tree = srx_editor::outliner::parse_outliner(rel_path, true, markdown);
     let mut out = String::new();
@@ -1320,7 +1526,7 @@ pub fn render_outliner_blocks_html(
                 html_escape(marker.as_keyword())
             ));
         }
-        out.push_str(&render_inline_spans_html(&block.spans));
+        out.push_str(&render_inline_spans_html_with_macros(&block.spans, macros));
         if is_collapsed && hidden_count > 0 {
             out.push_str(&format!(
                 " <span class=\"collapsed-count\">(+{hidden_count} hidden)</span>"
@@ -1649,6 +1855,33 @@ pub fn render_journal_page_full(
     templates: &[String],
     is_favorite: bool,
 ) -> String {
+    let empty = std::collections::BTreeMap::new();
+    render_journal_page_full_with_macros(
+        rel_path,
+        markdown,
+        backlinks,
+        session_token,
+        notice,
+        is_operator,
+        templates,
+        is_favorite,
+        &empty,
+    )
+}
+
+/// Renders the `0 B JS` SSR `/journal` or `/notes/:slug` view with declarative macro expansion.
+#[allow(clippy::too_many_arguments)]
+pub fn render_journal_page_full_with_macros(
+    rel_path: &str,
+    markdown: &str,
+    backlinks: Option<&GraphBacklinksResp>,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+    templates: &[String],
+    is_favorite: bool,
+    macros: &std::collections::BTreeMap<String, String>,
+) -> String {
     let digest = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(markdown));
     let blake3_hex = bytes_to_hex(&digest);
     let mut body = format!("<h1>{}</h1>", html_escape(rel_path));
@@ -1750,12 +1983,13 @@ pub fn render_journal_page_full(
             body.push_str("</select><button type=\"submit\">Insert Template</button></form>");
         }
     }
-    body.push_str(&render_outliner_blocks_html(
+    body.push_str(&render_outliner_blocks_html_with_macros(
         rel_path,
         markdown,
         &blake3_hex,
         session_token,
         is_operator,
+        macros,
     ));
     body.push_str(&format!(
         "<details><summary>Raw Markdown</summary><pre>{}</pre></details>",
@@ -3130,6 +3364,56 @@ mod tests {
         let obs = render_outliner_settings_page(&updated, Some("obs-tok"), None, false);
         assert_zero_js_zero_storage(&obs);
         assert!(!obs.contains("action=\"/outliner/settings\""));
+        assert!(!obs.contains("action=\"/outliner/macros\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn web_macros_video_and_renderer_expand_persist_and_block_unsafe() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-web-macros-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        assert!(upsert_web_vault_macro(&dir, "video", Some("$1")).is_err());
+        assert!(upsert_web_vault_macro(&dir, "bad", Some("<script>alert(1)</script>")).is_err());
+        assert!(
+            upsert_web_vault_macro(
+                &dir,
+                "leak",
+                Some("ghp_123456789012345678901234567890123456")
+            )
+            .is_err()
+        );
+        let saved = upsert_web_vault_macro(&dir, "badge", Some("[$1] $2"))
+            .unwrap_or_else(|e| panic!("upsert macro: {e}"));
+        assert_eq!(
+            saved.macros.get("badge").map(String::as_str),
+            Some("[$1] $2")
+        );
+        let md = "- {{badge MVP, Ready}} {{unknown x}} {{video https://example.com/v.mp4}} {{renderer :toc}}\n";
+        let html = render_outliner_blocks_html_with_macros(
+            "pages/m.md",
+            md,
+            "00",
+            Some("op-tok"),
+            true,
+            &saved.macros,
+        );
+        assert_zero_js_zero_storage(&html);
+        assert!(html.contains("<span class=\"macro-expanded\">[MVP] Ready</span>"));
+        assert!(html.contains("<code class=\"macro-unresolved\">{{unknown x}}</code>"));
+        assert!(html.contains("class=\"video-link\""));
+        assert!(html.contains("class=\"renderer-badge\""));
+        let settings_html = render_outliner_settings_page(&saved, Some("op-tok"), None, true);
+        assert!(settings_html.contains("action=\"/outliner/macros\""));
+        assert!(settings_html.contains("<code>badge</code>"));
+        let cleared = upsert_web_vault_macro(&dir, "badge", None)
+            .unwrap_or_else(|e| panic!("delete macro: {e}"));
+        assert!(cleared.macros.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

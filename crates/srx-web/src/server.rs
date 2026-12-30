@@ -1983,13 +1983,14 @@ fn dispatch(
                         )
                         .ok();
                         let templates = crate::outliner::list_web_vault_templates(workspace_dir);
-                        let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                        let web_settings = crate::outliner::read_web_vault_settings(workspace_dir);
+                        let is_fav = web_settings
                             .favorites
                             .iter()
                             .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_full(
+                            crate::outliner::render_journal_page_full_with_macros(
                                 safe_path,
                                 &markdown,
                                 backlinks.as_ref(),
@@ -1998,6 +1999,7 @@ fn dispatch(
                                 role == "Operator",
                                 &templates,
                                 is_fav,
+                                &web_settings.macros,
                             ),
                         )
                     } else {
@@ -2050,13 +2052,14 @@ fn dispatch(
                         )
                         .ok();
                         let templates = crate::outliner::list_web_vault_templates(workspace_dir);
-                        let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                        let web_settings = crate::outliner::read_web_vault_settings(workspace_dir);
+                        let is_fav = web_settings
                             .favorites
                             .iter()
                             .any(|f| f.eq_ignore_ascii_case(safe_slug));
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_full(
+                            crate::outliner::render_journal_page_full_with_macros(
                                 &rel_path,
                                 &markdown,
                                 backlinks.as_ref(),
@@ -2065,6 +2068,7 @@ fn dispatch(
                                 role == "Operator",
                                 &templates,
                                 is_fav,
+                                &web_settings.macros,
                             ),
                         )
                     } else {
@@ -6592,6 +6596,84 @@ fn dispatch(
                             auth,
                             now_ns,
                             "outliner_settings",
+                            &session.role,
+                            ".srx/logseq.toml",
+                            "DENY",
+                        );
+                        WebError::Forbidden(msg)
+                    } else {
+                        WebError::BadRequest(msg)
+                    };
+                    HttpResponse::err_html(cfg.egress, &err)
+                }
+            }
+        }
+        ("POST", "/outliner/macros") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_macros",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can update outliner macros."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let Some(workspace_dir) = cfg.workspace_dir.as_deref() else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace unavailable.".to_owned()),
+                );
+            };
+            let name = form.get("name").map(String::as_str).unwrap_or("");
+            let tpl_opt = form
+                .get("template")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty());
+            match crate::outliner::upsert_web_vault_macro(workspace_dir, name, tpl_opt) {
+                Ok(updated) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_macros",
+                        &session.role,
+                        ".srx/logseq.toml",
+                        "ALLOW",
+                    );
+                    HttpResponse::html(
+                        200,
+                        crate::outliner::render_outliner_settings_page(
+                            &updated,
+                            Some(token),
+                            Some("Updated outliner macro."),
+                            true,
+                        ),
+                    )
+                }
+                Err(msg) => {
+                    let err = if msg.contains("secret") {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "outliner_macros",
                             &session.role,
                             ".srx/logseq.toml",
                             "DENY",

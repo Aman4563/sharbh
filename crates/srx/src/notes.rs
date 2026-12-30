@@ -292,6 +292,11 @@ pub enum NotesAction {
         #[command(subcommand)]
         action: NotesSettingsCliAction,
     },
+    /// List, add, update, or clear declarative `[outliner.macros]` entries.
+    Macros {
+        #[command(subcommand)]
+        action: NotesMacrosCliAction,
+    },
 }
 
 /// Subcommands for `srx notes favorites`.
@@ -338,6 +343,29 @@ pub enum NotesSettingsCliAction {
         pages_dir: Option<String>,
         #[arg(long)]
         journals_dir: Option<String>,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Subcommands for `srx notes macros`.
+#[derive(Debug, Subcommand)]
+pub enum NotesMacrosCliAction {
+    /// List declarative macros from `.srx/logseq.toml`.
+    List {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set or clear a declarative macro in `.srx/logseq.toml`.
+    Set {
+        name: String,
+        template: Option<String>,
+        #[arg(long)]
+        clear: bool,
         #[arg(long)]
         vault: Option<PathBuf>,
         #[arg(long)]
@@ -938,6 +966,207 @@ fn update_cli_vault_settings(
         .write_atomic_under(&root, file_name, rendered.as_bytes())
         .map_err(|e| format!("write logseq.toml failed: {e}"))?;
     Ok(read_cli_vault_settings(vault_root))
+}
+
+fn is_valid_cli_macro_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 32 {
+        return false;
+    }
+    if !bytes[0].is_ascii_alphabetic()
+        || !bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+    {
+        return false;
+    }
+    !matches!(
+        name.to_ascii_lowercase().as_str(),
+        "embed"
+            | "embed-code"
+            | "embed-thread"
+            | "embed-terminal"
+            | "cloze"
+            | "query"
+            | "video"
+            | "renderer"
+    )
+}
+
+fn is_safe_cli_macro_template(tpl: &str) -> bool {
+    if tpl.is_empty() || tpl.len() > 256 {
+        return false;
+    }
+    if tpl.contains('\n')
+        || tpl.contains('\r')
+        || tpl.contains('<')
+        || tpl.contains('>')
+        || tpl.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return false;
+    }
+    let lower = tpl.to_ascii_lowercase();
+    !lower.contains("javascript:") && !lower.contains("data:")
+}
+
+fn read_cli_vault_macros(vault_root: &Path) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let overlay = vault_root.join(".srx").join("logseq.toml");
+    let Ok(bytes) = read_regular_capped(&overlay, 64 * 1024, "logseq.toml") else {
+        return out;
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return out;
+    };
+    let mut in_macros = false;
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            in_macros = trimmed == "[outliner.macros]";
+            continue;
+        }
+        if !in_macros || out.len() >= 64 {
+            continue;
+        }
+        let Some((k, v)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = k.trim().trim_matches('"').trim_matches('\'');
+        let val_raw = v.trim();
+        let val = if let Some(inner) = val_raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+            inner.replace("\\\"", "\"").replace("\\\\", "\\")
+        } else if let Some(inner) = val_raw
+            .strip_prefix('\'')
+            .and_then(|s| s.strip_suffix('\''))
+        {
+            inner.to_owned()
+        } else {
+            continue;
+        };
+        if is_valid_cli_macro_name(key) && is_safe_cli_macro_template(&val) {
+            out.insert(key.to_ascii_lowercase(), val);
+        }
+    }
+    out
+}
+
+fn upsert_cli_vault_macro(
+    vault_root: &Path,
+    name: &str,
+    template: Option<&str>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let trimmed_name = name.trim();
+    if !is_valid_cli_macro_name(trimmed_name) {
+        return Err("invalid or reserved macro name".to_owned());
+    }
+    let lower = trimmed_name.to_ascii_lowercase();
+    let existing = read_cli_vault_macros(vault_root);
+    let clean_tpl = match template.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(tpl) => {
+            if !is_safe_cli_macro_template(tpl) {
+                return Err(
+                    "unsafe macro template (max 256 bytes, single-line, no HTML/script/BiDi)"
+                        .to_owned(),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    tpl.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                return Err("secret detected in macro template; blocked".to_owned());
+            }
+            if !existing.contains_key(&lower) && existing.len() >= 64 {
+                return Err("macros limit (64) reached".to_owned());
+            }
+            Some(tpl)
+        }
+    };
+
+    use srx_sys::OsFs;
+    let srx_dir = vault_root.join(".srx");
+    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+        .map_err(|e| format!("prepare .srx failed: {e}"))?;
+    let cfg_path = srx_dir.join("logseq.toml");
+    let raw = match std::fs::symlink_metadata(&cfg_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+            }
+            let bytes = read_regular_capped(&cfg_path, 64 * 1024, "logseq.toml")?;
+            String::from_utf8(bytes).map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+    };
+    let escape_val = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut seen_macros = false;
+    let mut in_macros = false;
+    let mut replaced = false;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            if in_macros && !replaced {
+                if let Some(val) = clean_tpl {
+                    out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+                }
+                replaced = true;
+            }
+            in_macros = trimmed == "[outliner.macros]";
+            if in_macros {
+                seen_macros = true;
+            }
+            out_lines.push(line.to_owned());
+            continue;
+        }
+        if in_macros
+            && let Some((k, _)) = line.split_once('=')
+            && k.trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .eq_ignore_ascii_case(&lower)
+        {
+            if !replaced {
+                if let Some(val) = clean_tpl {
+                    out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+                }
+                replaced = true;
+            }
+            continue;
+        }
+        out_lines.push(line.to_owned());
+    }
+    if in_macros
+        && !replaced
+        && let Some(val) = clean_tpl
+    {
+        out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+    }
+    if !seen_macros && let Some(val) = clean_tpl {
+        if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+            out_lines.push(String::new());
+        }
+        out_lines.push("[outliner.macros]".to_owned());
+        out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+    }
+    let mut rendered = out_lines.join("\n");
+    rendered.push('\n');
+
+    let file_name = cfg_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "invalid logseq.toml file name".to_owned())?;
+    srx_sys::NativeFs
+        .write_atomic_under(&root, file_name, rendered.as_bytes())
+        .map_err(|e| format!("write logseq.toml failed: {e}"))?;
+    Ok(read_cli_vault_macros(vault_root))
 }
 
 fn journal_rel_path_for_vault(
@@ -2498,6 +2727,50 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 Ok(ExitCode::SUCCESS)
             }
         },
+        NotesAction::Macros { action } => match action {
+            NotesMacrosCliAction::List { vault, json } => {
+                let root = resolve_vault_root(vault)?;
+                let macros = read_cli_vault_macros(&root);
+                let payload = serde_json::json!({
+                    "vault_root": root.to_string_lossy(),
+                    "macros": macros,
+                });
+                let human = if macros.is_empty() {
+                    "macros: (none)".to_owned()
+                } else {
+                    let parts: Vec<String> =
+                        macros.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                    format!("macros: {}", parts.join(", "))
+                };
+                print_or_json(&payload, json || global_json, &human)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            NotesMacrosCliAction::Set {
+                name,
+                template,
+                clear,
+                vault,
+                json,
+            } => {
+                let root = resolve_vault_root(vault)?;
+                let tpl_opt = if clear { None } else { template.as_deref() };
+                if !clear && tpl_opt.is_none_or(|t| t.trim().is_empty()) {
+                    return Err("provide a macro template or pass --clear".to_owned());
+                }
+                let macros = upsert_cli_vault_macro(&root, &name, tpl_opt)?;
+                let payload = serde_json::json!({
+                    "vault_root": root.to_string_lossy(),
+                    "macros": macros,
+                });
+                let human = format!(
+                    "macros updated: {} (total={})",
+                    name.trim().to_ascii_lowercase(),
+                    macros.len()
+                );
+                print_or_json(&payload, json || global_json, &human)?;
+                Ok(ExitCode::SUCCESS)
+            }
+        },
         NotesAction::Favorites { action } => match action {
             FavoritesCliAction::List { vault, json } => {
                 let root = resolve_vault_root(vault)?;
@@ -4043,6 +4316,40 @@ mod tests {
             .unwrap_or_else(|e| panic!("cli delete req: {e}"));
         assert_eq!(req.rel_path, "pages/note.md");
         assert_eq!(req.confirm_title, "Note");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_notes_macros_list_set_clear_and_block_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-cli-macros-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        assert!(upsert_cli_vault_macro(&dir, "video", Some("$1")).is_err());
+        assert!(upsert_cli_vault_macro(&dir, "bad", Some("<script>alert(1)</script>")).is_err());
+        assert!(
+            upsert_cli_vault_macro(
+                &dir,
+                "leak",
+                Some("ghp_123456789012345678901234567890123456")
+            )
+            .is_err()
+        );
+        let saved = upsert_cli_vault_macro(&dir, "badge", Some("[$1] $2"))
+            .unwrap_or_else(|e| panic!("cli upsert macro: {e}"));
+        assert_eq!(saved.get("badge").map(String::as_str), Some("[$1] $2"));
+        assert_eq!(
+            read_cli_vault_macros(&dir).get("badge").map(String::as_str),
+            Some("[$1] $2")
+        );
+        let cleared = upsert_cli_vault_macro(&dir, "badge", None)
+            .unwrap_or_else(|e| panic!("cli clear macro: {e}"));
+        assert!(cleared.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

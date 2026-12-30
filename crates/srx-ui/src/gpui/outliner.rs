@@ -100,6 +100,7 @@ pub struct DesktopOutlinerState {
     pub preferred_workflow_later: bool,
     pub favorites: Vec<String>,
     pub default_home: Option<String>,
+    pub macros: BTreeMap<String, String>,
     pub available_templates: Vec<String>,
     pub force_layout: Option<srx_proto::GraphForceLayoutResp>,
     pub selected_graph_node: Option<String>,
@@ -170,6 +171,7 @@ impl Default for DesktopOutlinerState {
             preferred_workflow_later: false,
             favorites: Vec::new(),
             default_home: None,
+            macros: BTreeMap::new(),
             available_templates: Vec::new(),
             force_layout: None,
             selected_graph_node: None,
@@ -216,6 +218,7 @@ pub struct VaultOutlinerSettings {
     pub preferred_workflow_later: bool,
     pub favorites: Vec<String>,
     pub default_home: Option<String>,
+    pub macros: BTreeMap<String, String>,
 }
 
 impl Default for VaultOutlinerSettings {
@@ -227,6 +230,7 @@ impl Default for VaultOutlinerSettings {
             preferred_workflow_later: false,
             favorites: Vec::new(),
             default_home: None,
+            macros: BTreeMap::new(),
         }
     }
 }
@@ -318,6 +322,7 @@ pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> Vault
             _ => {}
         }
     }
+    settings.macros = srx_editor::outliner::parse_outliner_macros_toml(&text);
     settings
 }
 
@@ -572,6 +577,129 @@ impl DesktopOutlinerState {
         self.sync_vault_settings();
         Ok(read_configured_vault_settings(Some(&vault_root)))
     }
+
+    /// Atomically adds, updates, or deletes a declarative macro in `<vault_root>/.srx/logseq.toml`.
+    pub fn upsert_vault_macro(
+        &mut self,
+        name: &str,
+        template: Option<&str>,
+    ) -> Result<VaultOutlinerSettings, String> {
+        let vault_root = self
+            .vault_root
+            .clone()
+            .ok_or_else(|| "no active vault root".to_owned())?;
+        let trimmed_name = name.trim();
+        if !srx_editor::outliner::is_valid_macro_name(trimmed_name) {
+            return Err("invalid or reserved macro name".to_owned());
+        }
+        let lower = trimmed_name.to_ascii_lowercase();
+        let existing = read_configured_vault_settings(Some(&vault_root));
+        let clean_tpl = match template.map(str::trim).filter(|s| !s.is_empty()) {
+            None => None,
+            Some(tpl) => {
+                if !srx_editor::outliner::is_safe_macro_template(tpl) {
+                    return Err(
+                        "unsafe macro template (max 256 bytes, single-line, no HTML/script/BiDi)"
+                            .to_owned(),
+                    );
+                }
+                if matches!(
+                    LinearSecretMatcher::default().scan(tpl.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                ) {
+                    return Err("secret detected in macro template; blocked".to_owned());
+                }
+                if !existing.macros.contains_key(&lower) && existing.macros.len() >= 64 {
+                    return Err("macros limit (64) reached".to_owned());
+                }
+                Some(tpl)
+            }
+        };
+
+        let srx_dir = vault_root.join(".srx");
+        if let Ok(meta) = std::fs::symlink_metadata(&srx_dir)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+        {
+            return Err("refusing non-directory or symlink .srx path".to_owned());
+        }
+        let confined = srx_sys::ensure_clean_dir(&srx_dir, "outliner config dir")
+            .map_err(|e| format!("prepare .srx failed: {e}"))?;
+        let cfg_path = srx_dir.join("logseq.toml");
+        let raw = match std::fs::symlink_metadata(&cfg_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+                }
+                let bytes =
+                    srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                        .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+                String::from_utf8(bytes)
+                    .map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+        };
+        let escape_val = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let mut out_lines: Vec<String> = Vec::new();
+        let mut seen_macros = false;
+        let mut in_macros = false;
+        let mut replaced = false;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                if in_macros && !replaced {
+                    if let Some(val) = clean_tpl {
+                        out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+                    }
+                    replaced = true;
+                }
+                in_macros = trimmed == "[outliner.macros]";
+                if in_macros {
+                    seen_macros = true;
+                }
+                out_lines.push(line.to_owned());
+                continue;
+            }
+            if in_macros
+                && let Some((k, _)) = line.split_once('=')
+                && k.trim()
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .eq_ignore_ascii_case(&lower)
+            {
+                if !replaced {
+                    if let Some(val) = clean_tpl {
+                        out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+                    }
+                    replaced = true;
+                }
+                continue;
+            }
+            out_lines.push(line.to_owned());
+        }
+        if in_macros
+            && !replaced
+            && let Some(val) = clean_tpl
+        {
+            out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+        }
+        if !seen_macros && let Some(val) = clean_tpl {
+            if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+                out_lines.push(String::new());
+            }
+            out_lines.push("[outliner.macros]".to_owned());
+            out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+        }
+        let mut rendered = out_lines.join("\n");
+        rendered.push('\n');
+
+        use srx_sys::OsFs;
+        srx_sys::NativeFs
+            .write_atomic_under(&confined, "logseq.toml", rendered.as_bytes())
+            .map_err(|e| format!("write logseq.toml failed: {e}"))?;
+        self.sync_vault_settings();
+        Ok(read_configured_vault_settings(Some(&vault_root)))
+    }
 }
 
 #[allow(dead_code)]
@@ -780,6 +908,7 @@ impl DesktopOutlinerState {
         let settings = read_configured_vault_settings(self.vault_root.as_deref());
         self.preferred_workflow_later = settings.preferred_workflow_later;
         self.default_home = settings.default_home;
+        self.macros = settings.macros;
         let has_overlay = self.vault_root.as_deref().is_some_and(|root| {
             std::fs::symlink_metadata(root.join(".srx").join("logseq.toml"))
                 .is_ok_and(|m| m.file_type().is_file())
@@ -2244,7 +2373,7 @@ impl DesktopOutlinerState {
 }
 
 /// Formats styled inline spans into compact plain text for Live-Preview display.
-fn render_spans_plain(spans: &[InlineSpan]) -> String {
+fn render_spans_plain(spans: &[InlineSpan], macros: &BTreeMap<String, String>) -> String {
     let mut out = String::new();
     for span in spans {
         match span {
@@ -2311,6 +2440,31 @@ fn render_spans_plain(spans: &[InlineSpan]) -> String {
                 out.push(']');
             }
             InlineSpan::ExternalLink { label, .. } => out.push_str(label),
+            InlineSpan::Video(u) => {
+                out.push_str("[video: ");
+                out.push_str(u);
+                out.push(']');
+            }
+            InlineSpan::Renderer(r) => {
+                out.push_str("[renderer: ");
+                out.push_str(r);
+                out.push(']');
+            }
+            InlineSpan::Macro { name, args } => {
+                if let Some(expanded) =
+                    srx_editor::outliner::expand_outliner_macro(name, args, macros)
+                {
+                    out.push_str(&expanded);
+                } else {
+                    out.push_str("{{");
+                    out.push_str(name);
+                    if !args.is_empty() {
+                        out.push(' ');
+                        out.push_str(&args.join(", "));
+                    }
+                    out.push_str("}}");
+                }
+            }
         }
     }
     out
@@ -2543,7 +2697,7 @@ pub fn render_outliner_stage(
                                 .block_tree
                                 .blocks
                                 .first()
-                                .map(|b| render_spans_plain(&b.spans))
+                                .map(|b| render_spans_plain(&b.spans, &this.outliner.macros))
                                 .unwrap_or_default();
                             this.outliner.push_block_stack(BlockStackRef {
                                 slug: title.clone(),
@@ -2908,7 +3062,7 @@ pub fn render_outliner_stage(
                 .blocks
                 .get(ci)
                 .map(|b| {
-                    let t = render_spans_plain(&b.spans);
+                    let t = render_spans_plain(&b.spans, &state.macros);
                     let short: String = t.chars().take(28).collect();
                     if short.is_empty() {
                         format!("Block {ci}")
@@ -3272,7 +3426,7 @@ pub fn render_outliner_stage(
             if focused && !kiosk {
                 let pin_uuid = block.explicit_uuid.clone();
                 let pin_ord = u32::try_from(idx).unwrap_or(0);
-                let pin_preview = render_spans_plain(&block.spans);
+                let pin_preview = render_spans_plain(&block.spans, &state.macros);
                 line = line.child(
                     div()
                         .flex()
@@ -3936,6 +4090,54 @@ fn render_inline_spans(
                         .text_xs()
                         .text_color(rgba8(chrome.accent_primary))
                         .child(format!("$${s}$$")),
+                );
+            }
+            InlineSpan::Video(u) => {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("[video: {u}]")),
+                );
+            }
+            InlineSpan::Renderer(r) => {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("[renderer: {r}]")),
+                );
+            }
+            InlineSpan::Macro { name, args } => {
+                let label =
+                    srx_editor::outliner::expand_outliner_macro(name, args, &view.outliner.macros)
+                        .unwrap_or_else(|| {
+                            if args.is_empty() {
+                                format!("{{{{{name}}}}}")
+                            } else {
+                                format!("{{{{{name} {}}}}}", args.join(", "))
+                            }
+                        });
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(label),
                 );
             }
         }
@@ -5041,8 +5243,8 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         let spans = &st.block_tree.blocks[0].spans;
         assert!(spans.contains(&InlineSpan::Math("x^2".to_owned())));
         assert!(spans.contains(&InlineSpan::DisplayMath("E=mc^2".to_owned())));
-        assert!(render_spans_plain(spans).contains("$x^2$"));
-        assert!(render_spans_plain(spans).contains("$$E=mc^2$$"));
+        assert!(render_spans_plain(spans, &BTreeMap::new()).contains("$x^2$"));
+        assert!(render_spans_plain(spans, &BTreeMap::new()).contains("$$E=mc^2$$"));
         assert!(
             st.set_page_property("tok", Some("ghp_123456789012345678901234567890123456"))
                 .is_err()
@@ -5118,5 +5320,61 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         assert_eq!(req.rel_path, "pages/temp.md");
         assert_eq!(req.confirm_title, "Temp");
         assert_eq!(req.expected_blake3, st.persisted_blake3);
+    }
+
+    #[test]
+    fn gpui_macros_video_and_renderer_expand_persist_and_block_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-gpui-macros-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let mut st = DesktopOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
+        assert!(st.upsert_vault_macro("video", Some("$1")).is_err());
+        assert!(
+            st.upsert_vault_macro("bad", Some("<script>alert(1)</script>"))
+                .is_err()
+        );
+        assert!(
+            st.upsert_vault_macro("leak", Some("ghp_123456789012345678901234567890123456"))
+                .is_err()
+        );
+        let saved = st
+            .upsert_vault_macro("badge", Some("[$1] $2"))
+            .unwrap_or_else(|e| panic!("gpui upsert macro: {e}"));
+        assert_eq!(
+            saved.macros.get("badge").map(String::as_str),
+            Some("[$1] $2")
+        );
+        assert_eq!(st.macros.get("badge").map(String::as_str), Some("[$1] $2"));
+
+        let mut reloaded = DesktopOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
+        reloaded.sync_vault_settings();
+        reloaded.load_document_from_disk(
+            "pages/m.md",
+            "- {{badge MVP, Ready}} {{video https://example.com/v.mp4}} {{renderer :toc}}\n",
+            true,
+        );
+        let plain = render_spans_plain(&reloaded.block_tree.blocks[0].spans, &reloaded.macros);
+        assert!(plain.contains("[MVP] Ready"));
+        assert!(plain.contains("[video: https://example.com/v.mp4]"));
+        assert!(plain.contains("[renderer: :toc]"));
+
+        let cleared = st
+            .upsert_vault_macro("badge", None)
+            .unwrap_or_else(|e| panic!("gpui delete macro: {e}"));
+        assert!(cleared.macros.is_empty());
+        assert!(st.macros.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

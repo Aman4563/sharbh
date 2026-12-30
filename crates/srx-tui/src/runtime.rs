@@ -2564,6 +2564,69 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/macro" => {
+            let Some(root) = workspace_root else {
+                app.push_chat_line("[macro] no workspace root");
+                return TuiLoopAction::Continue;
+            };
+            let trimmed = rest.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("list") {
+                app.outliner.sync_vault_settings(root);
+                let entries: Vec<String> = app
+                    .outliner
+                    .macros
+                    .iter()
+                    .map(|(k, v)| {
+                        format!(
+                            "{}={}",
+                            crate::outliner::scrub_tui_text(k),
+                            crate::outliner::scrub_tui_text(v)
+                        )
+                    })
+                    .collect();
+                let summary = if entries.is_empty() {
+                    "(none)".to_owned()
+                } else {
+                    entries.join(", ")
+                };
+                app.push_chat_line(&format!(
+                    "[macro] count={} {summary}",
+                    app.outliner.macros.len()
+                ));
+                return TuiLoopAction::Continue;
+            }
+            let mut parts = trimmed.splitn(2, char::is_whitespace);
+            let name = parts.next().unwrap_or("").trim();
+            let value = parts.next().unwrap_or("").trim();
+            if name.is_empty() || value.is_empty() {
+                app.push_chat_line("[macro] usage: /macro [list|<name> <template|clear>]");
+                return TuiLoopAction::Continue;
+            }
+            let tpl_opt = if value.eq_ignore_ascii_case("clear") {
+                None
+            } else {
+                Some(value)
+            };
+            match app.outliner.upsert_vault_macro(root, name, tpl_opt) {
+                Ok(s) => {
+                    let action = if tpl_opt.is_some() {
+                        "saved"
+                    } else {
+                        "cleared"
+                    };
+                    app.push_chat_line(&format!(
+                        "[macro] {action} {} (total={})",
+                        crate::outliner::scrub_tui_text(&name.to_ascii_lowercase()),
+                        s.macros.len()
+                    ));
+                }
+                Err(err) => app.push_chat_line(&format!(
+                    "[macro] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
         "/favorite" => {
             if let Some(root) = workspace_root {
                 match app.outliner.toggle_favorite_active_page(root) {

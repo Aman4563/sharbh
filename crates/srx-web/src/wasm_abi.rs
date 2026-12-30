@@ -675,7 +675,16 @@ pub extern "C" fn srx_web_outliner_render_spans(focused_block: u32, raw_mode: u3
                             | srx_editor::outliner::InlineSpan::EmbedPage(s)
                             | srx_editor::outliner::InlineSpan::EmbedBlock(s)
                             | srx_editor::outliner::InlineSpan::Math(s)
-                            | srx_editor::outliner::InlineSpan::DisplayMath(s) => out.push_str(s),
+                            | srx_editor::outliner::InlineSpan::DisplayMath(s)
+                            | srx_editor::outliner::InlineSpan::Video(s)
+                            | srx_editor::outliner::InlineSpan::Renderer(s) => out.push_str(s),
+                            srx_editor::outliner::InlineSpan::Macro { name, args } => {
+                                out.push_str(name);
+                                for a in args {
+                                    out.push(' ');
+                                    out.push_str(a);
+                                }
+                            }
                             srx_editor::outliner::InlineSpan::ExternalLink { label, .. } => {
                                 out.push_str(label)
                             }

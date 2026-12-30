@@ -2814,6 +2814,70 @@ mod unix_web_outliner_live_e2e {
         assert!(ok_del.body.contains("Page Deleted"));
         assert!(ok_del.body.contains("<strong>1</strong>"));
         assert!(!vault.0.join("pages/delete_e2e.md").exists());
+
+        // Wave 35: safe declarative macros, {{video}}, and {{renderer}} spans.
+        let obs_macro = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/macros",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&name=badge&template=%5B%241%5D%20%242",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_macro.status, 403);
+        let bad_macro = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/macros",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&name=xss&template={}",
+                percent_encode(&op_tok),
+                percent_encode("<script>alert(1)</script>")
+            ),
+        );
+        assert_eq!(bad_macro.status, 400);
+        let ok_macro = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/macros",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&name=badge&template={}",
+                percent_encode(&op_tok),
+                percent_encode("[$1] $2")
+            ),
+        );
+        assert_strict_zero_js_csp(&ok_macro, "POST /outliner/macros operator");
+        assert!(ok_macro.body.contains("Updated outliner macro."));
+        assert!(ok_macro.body.contains("badge"));
+
+        fs::write(
+            vault.0.join("pages/macro_e2e.md"),
+            "- {{badge MVP, Ready}} {{video https://example.com/demo.mp4}} {{renderer :toc}}\n",
+        )
+        .unwrap_or_else(|e| panic!("write macro_e2e: {e}"));
+        let macro_page = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=pages/macro_e2e.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&macro_page, "GET /journal?path=pages/macro_e2e.md");
+        assert!(
+            macro_page
+                .body
+                .contains("<span class=\"macro-expanded\">[MVP] Ready</span>")
+        );
+        assert!(macro_page.body.contains("class=\"video-link\""));
+        assert!(macro_page.body.contains("class=\"renderer-badge\""));
     }
 
     // ---- Wave 9: a save after a refused save must not mix note versions ----

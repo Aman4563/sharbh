@@ -45,6 +45,8 @@ pub struct LogseqImportOutcome {
     pub favorites: Vec<String>,
     #[serde(default)]
     pub default_home: Option<String>,
+    #[serde(default)]
+    pub macros: std::collections::BTreeMap<String, String>,
     pub shortcuts: Vec<KeybindingRule>,
     pub warnings: Vec<String>,
     pub report: ImportReport,
@@ -411,6 +413,7 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
     let mut favorites: Vec<String> = Vec::new();
     let mut default_home: Option<String> = None;
     let mut shortcuts = Vec::new();
+    let mut macros = std::collections::BTreeMap::new();
     let mut warnings = Vec::new();
     let mut report = ImportReport::default();
 
@@ -519,8 +522,63 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
                 report.skipped_commands.push(format!(":{k}"));
             }
             "macros" => {
-                warnings.push("stripped :macros (macro execution deferred)".to_owned());
-                report.skipped_commands.push(":macros".to_owned());
+                if let EdnValue::Map(entries) = val {
+                    for (mk, mv) in entries {
+                        if macros.len() >= 64 {
+                            warnings.push("capped :macros at 64 entries".to_owned());
+                            break;
+                        }
+                        let name = match mk {
+                            EdnValue::Keyword(s) | EdnValue::Str(s) => {
+                                s.trim().to_ascii_lowercase()
+                            }
+                            _ => continue,
+                        };
+                        let nbytes = name.as_bytes();
+                        let valid_name = !nbytes.is_empty()
+                            && nbytes.len() <= 32
+                            && nbytes[0].is_ascii_alphabetic()
+                            && nbytes[1..]
+                                .iter()
+                                .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+                            && !matches!(
+                                name.as_str(),
+                                "embed"
+                                    | "embed-code"
+                                    | "embed-thread"
+                                    | "embed-terminal"
+                                    | "cloze"
+                                    | "query"
+                                    | "video"
+                                    | "renderer"
+                            );
+                        let EdnValue::Str(tpl) = mv else {
+                            warnings.push(format!("stripped non-string :macros entry :{name}"));
+                            report.skipped_commands.push(format!(":macros/{name}"));
+                            continue;
+                        };
+                        let lower = tpl.to_ascii_lowercase();
+                        let safe_tpl = !tpl.is_empty()
+                            && tpl.len() <= 256
+                            && !tpl.contains('\n')
+                            && !tpl.contains('\r')
+                            && !tpl.contains('<')
+                            && !tpl.contains('>')
+                            && !tpl.chars().any(srx_proto::is_invisible_or_control)
+                            && !lower.contains("javascript:")
+                            && !lower.contains("data:");
+                        if !valid_name || !safe_tpl {
+                            warnings.push(format!("stripped unsafe :macros entry :{name}"));
+                            report.skipped_commands.push(format!(":macros/{name}"));
+                            continue;
+                        }
+                        macros.insert(name, tpl);
+                        report.imported_count = report.imported_count.saturating_add(1);
+                    }
+                } else {
+                    warnings.push("stripped malformed :macros (expected map)".to_owned());
+                    report.skipped_commands.push(":macros".to_owned());
+                }
             }
             "default-queries" => {
                 if contains_view_keyword(&val) {
@@ -606,6 +664,12 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
             .join(", ");
         rendered_toml.push_str(&format!("favorites = [{escaped_items}]\n"));
     }
+    if !macros.is_empty() {
+        rendered_toml.push_str("\n[outliner.macros]\n");
+        for (name, tpl) in &macros {
+            rendered_toml.push_str(&format!("{} = \"{}\"\n", name, escape_toml_basic(tpl)));
+        }
+    }
     if !shortcuts.is_empty() {
         rendered_toml.push_str("\n[[outliner.shortcuts]]\n");
         for (idx, rule) in shortcuts.iter().enumerate() {
@@ -627,6 +691,7 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
         preferred_workflow,
         favorites,
         default_home,
+        macros,
         shortcuts,
         warnings,
         report,
@@ -725,7 +790,7 @@ mod tests {
          :journals-directory "../escape"
          :custom.js "alert(1)"
          :custom.css "body { display: none; }"
-         :macros {:foo "bar"}
+         :macros {:badge "[$1] $2" :xss "<script>alert(1)</script>"}
          :default-queries {:journals [{:view (fn [] nil)}]}
          :shortcuts {:go/journals "mod+j"
                      :bad/override "alt+a"
@@ -747,6 +812,14 @@ mod tests {
         assert!(out.warnings.iter().any(|w| w.contains(":view")));
         assert!(out.rendered_toml.contains("[outliner]"));
         assert!(out.rendered_toml.contains("pages_directory = \"notes\""));
+        assert_eq!(out.macros.get("badge").map(String::as_str), Some("[$1] $2"));
+        assert!(!out.macros.contains_key("xss"));
+        assert!(out.rendered_toml.contains("[outliner.macros]"));
+        assert!(
+            out.warnings
+                .iter()
+                .any(|w| w.contains(":macros entry :xss"))
+        );
     }
 
     #[test]

@@ -25,7 +25,7 @@ use srx_proto::{
     GraphBacklinkHit, GraphPageSummary, GraphQueryRow, OutlinerPatchFileReq, OutlinerPatchOp,
     is_invisible_or_control,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -89,6 +89,7 @@ pub(crate) struct TuiVaultSettings {
     pub preferred_workflow_later: bool,
     pub favorites: Vec<String>,
     pub default_home: Option<String>,
+    pub macros: BTreeMap<String, String>,
 }
 
 impl Default for TuiVaultSettings {
@@ -100,6 +101,7 @@ impl Default for TuiVaultSettings {
             preferred_workflow_later: false,
             favorites: Vec::new(),
             default_home: None,
+            macros: BTreeMap::new(),
         }
     }
 }
@@ -192,6 +194,7 @@ pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> TuiVa
             _ => {}
         }
     }
+    settings.macros = srx_editor::outliner::parse_outliner_macros_toml(&text);
     settings
 }
 
@@ -269,6 +272,7 @@ pub struct TuiOutlinerState {
     pub preferred_workflow_later: bool,
     pub favorites: Vec<String>,
     pub default_home: Option<String>,
+    pub macros: BTreeMap<String, String>,
     pub page_list: Vec<GraphPageSummary>,
     pub block_tree: BlockTree,
     pub focused_block: usize,
@@ -312,6 +316,7 @@ impl Default for TuiOutlinerState {
             preferred_workflow_later: false,
             favorites: Vec::new(),
             default_home: None,
+            macros: BTreeMap::new(),
             page_list: Vec::new(),
             block_tree: parse_outliner("", false, ""),
             focused_block: 0,
@@ -349,6 +354,7 @@ impl TuiOutlinerState {
         self.preferred_workflow_later = settings.preferred_workflow_later;
         self.favorites = settings.favorites;
         self.default_home = settings.default_home;
+        self.macros = settings.macros;
     }
 
     /// Parses `YYYY_MM_DD` or `YYYY-MM-DD` from a journal relative path stem.
@@ -1899,6 +1905,137 @@ impl TuiOutlinerState {
         Ok(read_configured_vault_settings(Some(vault_root)))
     }
 
+    /// Atomically adds, updates, or deletes a declarative macro in `<vault_root>/.srx/logseq.toml`.
+    pub(crate) fn upsert_vault_macro(
+        &mut self,
+        vault_root: &Path,
+        name: &str,
+        template: Option<&str>,
+    ) -> Result<TuiVaultSettings, String> {
+        let trimmed_name = name.trim();
+        if !srx_editor::outliner::is_valid_macro_name(trimmed_name) {
+            return Err("invalid or reserved macro name".to_owned());
+        }
+        let lower = trimmed_name.to_ascii_lowercase();
+        let existing = read_configured_vault_settings(Some(vault_root));
+        let clean_tpl = match template.map(str::trim).filter(|s| !s.is_empty()) {
+            None => None,
+            Some(tpl) => {
+                if !srx_editor::outliner::is_safe_macro_template(tpl) {
+                    return Err(
+                        "unsafe macro template (max 256 bytes, single-line, no HTML/script/BiDi)"
+                            .to_owned(),
+                    );
+                }
+                if matches!(
+                    LinearSecretMatcher::default().scan(tpl.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                ) {
+                    return Err("secret detected in macro template; blocked".to_owned());
+                }
+                if !existing.macros.contains_key(&lower) && existing.macros.len() >= 64 {
+                    return Err("macros limit (64) reached".to_owned());
+                }
+                Some(tpl)
+            }
+        };
+
+        let srx_dir = vault_root.join(".srx");
+        match std::fs::symlink_metadata(&srx_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err("refusing non-directory or symlink .srx path".to_owned());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&srx_dir)
+                    .map_err(|err| format!("create .srx failed: {err}"))?;
+            }
+            Err(e) => return Err(format!("stat .srx failed: {e}")),
+        }
+        let cfg_path = srx_dir.join("logseq.toml");
+        let raw = match std::fs::symlink_metadata(&cfg_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+                }
+                let bytes =
+                    srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                        .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+                String::from_utf8(bytes)
+                    .map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+        };
+        let escape_val = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let mut out_lines: Vec<String> = Vec::new();
+        let mut seen_macros = false;
+        let mut in_macros = false;
+        let mut replaced = false;
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                if in_macros && !replaced {
+                    if let Some(val) = clean_tpl {
+                        out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+                    }
+                    replaced = true;
+                }
+                in_macros = trimmed == "[outliner.macros]";
+                if in_macros {
+                    seen_macros = true;
+                }
+                out_lines.push(line.to_owned());
+                continue;
+            }
+            if in_macros
+                && let Some((k, _)) = line.split_once('=')
+                && k.trim()
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .eq_ignore_ascii_case(&lower)
+            {
+                if !replaced {
+                    if let Some(val) = clean_tpl {
+                        out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+                    }
+                    replaced = true;
+                }
+                continue;
+            }
+            out_lines.push(line.to_owned());
+        }
+        if in_macros
+            && !replaced
+            && let Some(val) = clean_tpl
+        {
+            out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+        }
+        if !seen_macros && let Some(val) = clean_tpl {
+            if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+                out_lines.push(String::new());
+            }
+            out_lines.push("[outliner.macros]".to_owned());
+            out_lines.push(format!("{lower} = \"{}\"", escape_val(val)));
+        }
+        let mut rendered = out_lines.join("\n");
+        rendered.push('\n');
+
+        use srx_sys::OsFs;
+        let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+            .map_err(|e| format!("prepare .srx failed: {e}"))?;
+        let file_name = cfg_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| "invalid logseq.toml file name".to_owned())?;
+        srx_sys::NativeFs
+            .write_atomic_under(&root, file_name, rendered.as_bytes())
+            .map_err(|e| format!("write logseq.toml failed: {e}"))?;
+        self.sync_vault_settings(vault_root);
+        Ok(read_configured_vault_settings(Some(vault_root)))
+    }
+
     /// Scans the active buffer and configured `pages_dir` (`<= 128` files) for `template:: <name>`
     /// and inserts the expanded blocks after the focused block.
     pub fn apply_template_from_vault(
@@ -2173,7 +2310,13 @@ impl TuiOutlinerState {
     }
 }
 
+#[cfg(test)]
 fn spans_to_plain(spans: &[InlineSpan]) -> String {
+    let empty = BTreeMap::new();
+    spans_to_plain_with_macros(spans, &empty)
+}
+
+fn spans_to_plain_with_macros(spans: &[InlineSpan], macros: &BTreeMap<String, String>) -> String {
     let mut out = String::new();
     for span in spans {
         match span {
@@ -2208,6 +2351,19 @@ fn spans_to_plain(spans: &[InlineSpan]) -> String {
             InlineSpan::EmbedThread(s) => out.push_str(&format!("[embed-thread: {s}]")),
             InlineSpan::EmbedTerminal(s) => out.push_str(&format!("[embed-terminal: {s}]")),
             InlineSpan::ExternalLink { label, url } => out.push_str(&format!("{label} ({url})")),
+            InlineSpan::Video(u) => out.push_str(&format!("[video: {u}]")),
+            InlineSpan::Renderer(r) => out.push_str(&format!("[renderer: {r}]")),
+            InlineSpan::Macro { name, args } => {
+                if let Some(expanded) =
+                    srx_editor::outliner::expand_outliner_macro(name, args, macros)
+                {
+                    out.push_str(&expanded);
+                } else if args.is_empty() {
+                    out.push_str(&format!("{{{{{name}}}}}"));
+                } else {
+                    out.push_str(&format!("{{{{{name} {}}}}}", args.join(", ")));
+                }
+            }
         }
     }
     out
@@ -2485,7 +2641,9 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             } else {
                 match live_preview_for_block(&state.source_text, block, focused, state.raw_mode) {
                     BlockPreview::Raw(s) => s.to_owned(),
-                    BlockPreview::Rendered(spans) => spans_to_plain(spans),
+                    BlockPreview::Rendered(spans) => {
+                        spans_to_plain_with_macros(spans, &state.macros)
+                    }
                 }
             };
             let text = scrub_tui_text(&raw_body);
@@ -3694,5 +3852,54 @@ favorites = ["Arch", "Roadmap"]
         assert_eq!(req.rel_path, "pages/temp.md");
         assert_eq!(req.confirm_title, "Temp");
         assert_eq!(req.expected_blake3, st.persisted_blake3);
+    }
+
+    #[test]
+    fn tui_macros_video_and_renderer_expand_persist_and_block_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-tui-macros-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let mut st = TuiOutlinerState::default();
+        assert!(st.upsert_vault_macro(&dir, "video", Some("$1")).is_err());
+        assert!(
+            st.upsert_vault_macro(&dir, "bad", Some("<script>alert(1)</script>"))
+                .is_err()
+        );
+        assert!(
+            st.upsert_vault_macro(
+                &dir,
+                "leak",
+                Some("ghp_123456789012345678901234567890123456")
+            )
+            .is_err()
+        );
+        let saved = st
+            .upsert_vault_macro(&dir, "badge", Some("[$1] $2"))
+            .unwrap_or_else(|e| panic!("tui upsert macro: {e}"));
+        assert_eq!(
+            saved.macros.get("badge").map(String::as_str),
+            Some("[$1] $2")
+        );
+        assert_eq!(st.macros.get("badge").map(String::as_str), Some("[$1] $2"));
+        st.load_document_from_disk(
+            "pages/m.md",
+            "- {{badge MVP, Ready}} {{video https://example.com/v.mp4}} {{renderer :toc}}\n",
+        );
+        let plain = spans_to_plain_with_macros(&st.block_tree.blocks[0].spans, &st.macros);
+        assert!(plain.contains("[MVP] Ready"));
+        assert!(plain.contains("[video: https://example.com/v.mp4]"));
+        assert!(plain.contains("[renderer: :toc]"));
+        let cleared = st
+            .upsert_vault_macro(&dir, "badge", None)
+            .unwrap_or_else(|e| panic!("tui delete macro: {e}"));
+        assert!(cleared.macros.is_empty());
+        assert!(st.macros.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
