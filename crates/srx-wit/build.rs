@@ -17,7 +17,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for entry in fs::read_dir(root.join("wit"))? {
         let path = entry?.path();
         if path.extension().is_some_and(|ext| ext == "wit") {
-            let text = fs::read_to_string(&path)?;
+            let bytes = srx_sys::read_regular_file_capped(&path, 4 * 1024 * 1024, "wit source")?;
+            let text = String::from_utf8(bytes)?;
             sources.push((path.display().to_string(), text));
         }
     }
@@ -29,8 +30,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let expected = codegen::generate(&sources)?;
 
     let checked_in = root.join("src/bindings.rs");
-    let actual = match fs::read_to_string(&checked_in) {
-        Ok(text) => text,
+    let actual = match fs::symlink_metadata(&checked_in) {
+        Ok(_) => {
+            let bytes =
+                srx_sys::read_regular_file_capped(&checked_in, 16 * 1024 * 1024, "bindings.rs")?;
+            String::from_utf8(bytes)?
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.into()),
     };
@@ -38,7 +43,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     if env::var_os("SRX_WIT_BLESS").is_some() {
-        fs::write(checked_in, expected)?;
+        use srx_sys::OsFs;
+        let src_dir = srx_sys::ConfinedDir::open(&root.join("src"))?;
+        srx_sys::NativeFs.write_atomic_under(&src_dir, "bindings.rs", expected.as_bytes())?;
         return Ok(());
     }
     Err(

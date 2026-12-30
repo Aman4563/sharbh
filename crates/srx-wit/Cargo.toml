@@ -20,6 +20,7 @@ serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 
 [build-dependencies]
+srx-sys.workspace = true
 # Pure-Rust WIT parser (`Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`) for `codegen.rs`.
 # `0.254` shares `wasmparser` with `wasmtime` 48.
 wit-parser = { version = "0.254", default-features = false, features = ["std"] }

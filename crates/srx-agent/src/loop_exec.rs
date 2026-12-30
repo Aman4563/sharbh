@@ -1932,7 +1932,7 @@ impl EphemeralTempDir {
 
 impl Drop for EphemeralTempDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = srx_sys::remove_dir_all_nofollow(&self.0, "ephemeral command dir");
     }
 }
 

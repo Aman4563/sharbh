@@ -93,7 +93,8 @@ impl BenchCorpus {
     /// Reads a corpus file of at most 1 MiB.
     pub fn load(path: &Path) -> Result<Self, BenchError> {
         let mut text = String::new();
-        std::fs::File::open(path)?
+        srx_sys::open_regular_read_nofollow(path)
+            .map_err(|e| BenchError::Read(std::io::Error::other(e.to_string())))?
             .take(MAX_CORPUS_BYTES + 1)
             .read_to_string(&mut text)?;
         if text.len() as u64 > MAX_CORPUS_BYTES {

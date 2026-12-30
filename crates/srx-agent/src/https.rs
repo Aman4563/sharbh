@@ -286,15 +286,7 @@ impl PrivateConfig {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| invalid("config name generation failed"))?;
         let path = std::env::temp_dir().join(format!("srx-proxy-{}.json", hex(&nonce)));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600).custom_flags(srx_sys::UNIX_O_NOFOLLOW);
-        }
-        let mut file = options
-            .open(&path)
+        let mut file = srx_sys::open_new_private_file(&path, "proxy config")
             .map_err(|e| invalid(&format!("cannot create proxy config: {e}")))?;
         let config = Self(path);
         file.write_all(json.as_bytes())
@@ -305,7 +297,7 @@ impl PrivateConfig {
 
 impl Drop for PrivateConfig {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = srx_sys::remove_regular_file_nofollow(&self.0, "proxy config");
     }
 }
 

@@ -9,11 +9,10 @@ use srx_proto::{
     AssuranceRank, Bucket, BufferRev, ByteOffset, ByteSpan, ContentDigest, Disposition,
     EvidenceRef, EvidenceRefKind, EvidenceRefStatus, EvidenceTier, GraphCompleteness,
     MAX_CONTRACT_ARG_BYTES, MAX_CONTRACT_COMMAND_ARGS, MAX_CONTRACT_OVERLAY_TOML_BYTES,
-    ProtoVersion, Sha384Digest, SkewMatrixCell, Verdict, VerificationEnvelope,
-    VerificationStatus, VerifyLane,
+    ProtoVersion, Sha384Digest, SkewMatrixCell, Verdict, VerificationEnvelope, VerificationStatus,
+    VerifyLane,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -280,10 +279,13 @@ impl CargoPatchOverlayGuard {
         }
         acquire_verify_lease()?;
         let dir = scratch_parent.join(format!("srx-overlay-{}", uuid::Uuid::now_v7()));
-        if let Err(e) = fs::create_dir_all(&dir) {
-            release_verify_lease();
-            return Err(VerifyError::Io(format!("create overlay dir: {e}")));
-        }
+        let confined = match srx_sys::ensure_private_dir(&dir, "cargo patch overlay") {
+            Ok(c) => c,
+            Err(e) => {
+                release_verify_lease();
+                return Err(VerifyError::Io(format!("create overlay dir: {e}")));
+            }
+        };
         let mut toml = String::from("[patch.crates-io]\n");
         for (crate_name, target_path) in patches {
             if crate_name.is_empty()
@@ -291,7 +293,7 @@ impl CargoPatchOverlayGuard {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
             {
-                let _ = fs::remove_dir_all(&dir);
+                let _ = srx_sys::remove_dir_all_nofollow(&dir, "cargo patch overlay");
                 release_verify_lease();
                 return Err(VerifyError::InvalidInput(format!(
                     "invalid crate name '{crate_name}'"
@@ -299,7 +301,7 @@ impl CargoPatchOverlayGuard {
             }
             let rendered = target_path.to_string_lossy();
             if rendered.contains('\n') || rendered.contains('\r') || rendered.contains('"') {
-                let _ = fs::remove_dir_all(&dir);
+                let _ = srx_sys::remove_dir_all_nofollow(&dir, "cargo patch overlay");
                 release_verify_lease();
                 return Err(VerifyError::InvalidInput(
                     "patch target path contains unsafe TOML characters".to_owned(),
@@ -308,15 +310,18 @@ impl CargoPatchOverlayGuard {
             toml.push_str(&format!("{crate_name} = {{ path = \"{rendered}\" }}\n"));
         }
         if toml.len() > MAX_CONTRACT_OVERLAY_TOML_BYTES {
-            let _ = fs::remove_dir_all(&dir);
+            let _ = srx_sys::remove_dir_all_nofollow(&dir, "cargo patch overlay");
             release_verify_lease();
             return Err(VerifyError::InvalidInput(
                 "generated Cargo overlay exceeds MAX_CONTRACT_OVERLAY_TOML_BYTES".to_owned(),
             ));
         }
         let toml_path = dir.join("config.toml");
-        if let Err(e) = fs::write(&toml_path, toml.as_bytes()) {
-            let _ = fs::remove_dir_all(&dir);
+        use srx_sys::OsFs;
+        if let Err(e) =
+            srx_sys::NativeFs.write_atomic_under(&confined, "config.toml", toml.as_bytes())
+        {
+            let _ = srx_sys::remove_dir_all_nofollow(&dir, "cargo patch overlay");
             release_verify_lease();
             return Err(VerifyError::Io(format!("write overlay config.toml: {e}")));
         }
@@ -340,7 +345,7 @@ impl CargoPatchOverlayGuard {
 
 impl Drop for CargoPatchOverlayGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
+        let _ = srx_sys::remove_dir_all_nofollow(&self.dir, "cargo patch overlay");
         if !self.released_lease {
             release_verify_lease();
             self.released_lease = true;

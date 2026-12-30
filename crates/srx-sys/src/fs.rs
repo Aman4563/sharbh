@@ -991,6 +991,115 @@ pub fn remove_dir_all_nofollow(path: &Path, label: &str) -> Result<(), SysError>
     }
 }
 
+/// Flushes directory metadata to stable storage without following symlinks.
+pub fn sync_dir_nofollow(path: &Path, label: &str) -> Result<(), SysError> {
+    validate_clean_dir_path(path, label)?;
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, OFlags, fsync, openat};
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!("open {label} `{}` failed: {e}", path.display()))
+        })?;
+        fsync(&dir_fd)
+            .map_err(|e| SysError::Io(format!("fsync {label} `{}` failed: {e}", path.display())))
+    }
+    #[cfg(not(unix))]
+    {
+        let meta = std::fs::symlink_metadata(path)
+            .map_err(|e| SysError::Io(format!("stat {label} `{}` failed: {e}", path.display())))?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            return Err(SysError::PathTraversal(format!(
+                "{label} is not a regular directory: {}",
+                path.display()
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Opens or creates an owner-only (`0o600`) regular lock file without following symlinks.
+pub fn open_private_lock_file(path: &Path, label: &str) -> Result<std::fs::File, SysError> {
+    validate_clean_dir_path(path, label)?;
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(SysError::PathTraversal(format!(
+            "refusing symlink or non-regular {label}: {}",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, OFlags, fchmod, openat};
+        let parent = check_parent_dir_not_symlink(path)?;
+        let name = path.file_name().ok_or_else(|| {
+            SysError::PathTraversal(format!("missing file name for {label}: {}", path.display()))
+        })?;
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            &parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!(
+                "open parent `{}` for {label} failed: {e}",
+                parent.display()
+            ))
+        })?;
+        let fd = openat(
+            &dir_fd,
+            name,
+            OFlags::RDWR
+                | OFlags::CREATE
+                | OFlags::APPEND
+                | OFlags::NOFOLLOW
+                | OFlags::NONBLOCK
+                | OFlags::CLOEXEC,
+            Mode::from_bits_truncate(0o600),
+        )
+        .map_err(|e| SysError::Io(format!("open {label} `{}` failed: {e}", path.display())))?;
+        let file = std::fs::File::from(fd);
+        let fmeta = file
+            .metadata()
+            .map_err(|e| SysError::Io(format!("fstat {label} `{}` failed: {e}", path.display())))?;
+        if !fmeta.is_file() {
+            return Err(SysError::PathTraversal(format!(
+                "target {label} is not a regular file: {}",
+                path.display()
+            )));
+        }
+        fchmod(&file, Mode::from_bits_truncate(0o600))
+            .map_err(|e| SysError::Io(format!("chmod 0600 {label} failed: {e}")))?;
+        Ok(file)
+    }
+    #[cfg(not(unix))]
+    {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create(true).read(true).append(true);
+        #[allow(clippy::disallowed_methods)]
+        let file = opts
+            .open(path)
+            .map_err(|e| SysError::Io(format!("open {label} `{}` failed: {e}", path.display())))?;
+        let fmeta = file
+            .metadata()
+            .map_err(|e| SysError::Io(format!("fstat {label} `{}` failed: {e}", path.display())))?;
+        if !fmeta.is_file() {
+            return Err(SysError::PathTraversal(format!(
+                "target {label} is not a regular file: {}",
+                path.display()
+            )));
+        }
+        Ok(file)
+    }
+}
+
 #[cfg(unix)]
 fn remove_dir_contents_nofollow(
     dir_fd: &std::os::fd::OwnedFd,
@@ -1598,6 +1707,60 @@ mod fs_atomic_tests {
         assert!(matches!(err, Err(crate::SysError::PathTraversal(_))));
         assert!(real_dir.exists());
         assert_eq!(fs::read(&keep_file).ok(), Some(b"keep".to_vec()));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_dir_nofollow_accepts_regular_dir_and_rejects_symlink() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("srx-sys-syncdir-{}-{nanos}", std::process::id()));
+        let real_dir = base.join("real");
+        let link = base.join("link");
+        fs::create_dir_all(&real_dir).unwrap_or_else(|e| panic!("mkdir real: {e}"));
+        std::os::unix::fs::symlink(&real_dir, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+
+        assert!(super::sync_dir_nofollow(&real_dir, "real-dir").is_ok());
+        assert!(matches!(
+            super::sync_dir_nofollow(&link, "sym-dir"),
+            Err(crate::SysError::PathTraversal(_))
+        ));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_private_lock_file_creates_0600_file_and_rejects_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("srx-sys-lockfile-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&base).unwrap_or_else(|e| panic!("mkdir base: {e}"));
+        let lock_path = base.join("test.lock");
+        let file = super::open_private_lock_file(&lock_path, "test-lock")
+            .unwrap_or_else(|e| panic!("open lock: {e}"));
+        let mode = file
+            .metadata()
+            .unwrap_or_else(|e| panic!("stat lock: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+        drop(file);
+
+        let link = base.join("sym.lock");
+        std::os::unix::fs::symlink(&lock_path, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(matches!(
+            super::open_private_lock_file(&link, "sym-lock"),
+            Err(crate::SysError::PathTraversal(_))
+        ));
         let _ = fs::remove_dir_all(&base);
     }
 }

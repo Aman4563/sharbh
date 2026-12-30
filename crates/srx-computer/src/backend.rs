@@ -7,7 +7,6 @@ use crate::types::{
 };
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -280,7 +279,7 @@ struct TempFileGuard(PathBuf);
 
 impl Drop for TempFileGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = srx_sys::remove_regular_file_nofollow(&self.0, "capture temp file");
     }
 }
 
@@ -850,7 +849,7 @@ impl AccessibilityBackend for NativeOsAccessibilityBackend {
             )));
         }
         let bytes = if path.is_file() {
-            let file = File::open(&path).map_err(|e| {
+            let file = srx_sys::open_regular_read_nofollow(&path).map_err(|e| {
                 ComputerError::PlatformUnavailable(format!("failed to read capture file: {e}"))
             })?;
             let mut buf = Vec::new();

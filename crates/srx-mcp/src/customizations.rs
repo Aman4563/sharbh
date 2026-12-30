@@ -5,7 +5,7 @@ use crate::policy::{McpError, is_bidi_or_invisible_control};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -23,83 +23,6 @@ pub use srx_kernel::plugin::manifest::{
 pub const MAX_HOOK_COMMANDS: usize = 64;
 /// Maximum byte length of one lifecycle hook command.
 pub const MAX_HOOK_COMMAND_BYTES: usize = 4_096;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const fn unix_o_nofollow() -> i32 {
-    0x0100
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    any(target_arch = "aarch64", target_arch = "arm")
-))]
-const fn unix_o_nofollow() -> i32 {
-    0o100000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const fn unix_o_nofollow() -> i32 {
-    0o400000
-}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const fn unix_o_nonblock() -> i32 {
-    0x0004
-}
-
-#[cfg(target_os = "linux")]
-const fn unix_o_nonblock() -> i32 {
-    0o4000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const fn unix_o_nonblock() -> i32 {
-    0
-}
 
 /// Trigger mode controlling progressive disclosure for rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,14 +146,7 @@ fn read_bounded_utf8(path: &Path) -> Option<(String, String)> {
     if meta.len() > MAX_CUSTOMIZATION_MANIFEST_BYTES {
         return None;
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
-    }
-    let file = opts.open(path).ok()?;
+    let file = srx_sys::open_regular_read_nofollow(path).ok()?;
     let fmeta = file.metadata().ok()?;
     if !fmeta.file_type().is_file() || fmeta.len() > MAX_CUSTOMIZATION_MANIFEST_BYTES {
         return None;

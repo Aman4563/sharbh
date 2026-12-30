@@ -246,16 +246,7 @@ impl PinStore {
         srx_sys::ensure_private_dir(&self.dir, "p256-pin-dir").map_err(unavailable)?;
         let path = self.dir.join(LOCK_FILE);
         exists_as(&path, false)?;
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).read(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options
-                .custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK)
-                .mode(0o600);
-        }
-        let file = options.open(path).map_err(unavailable)?;
+        let file = srx_sys::open_private_lock_file(&path, "p256-pin-lock").map_err(unavailable)?;
         let meta = file.metadata().map_err(unavailable)?;
         if !meta.file_type().is_file() {
             return Err(unavailable("lock file is not a regular file"));
@@ -299,13 +290,7 @@ impl PinStore {
         // Make a newly created `pins` directory entry durable too.
         #[cfg(unix)]
         if let Some(parent) = self.dir.parent() {
-            use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(srx_sys::UNIX_O_NOFOLLOW)
-                .open(parent)
-                .and_then(|dir| dir.sync_all())
-                .map_err(unavailable)?;
+            srx_sys::sync_dir_nofollow(parent, "p256-pin-parent").map_err(unavailable)?;
         }
         Ok(())
     }
