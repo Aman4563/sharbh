@@ -24,28 +24,42 @@ const fn mode_name(mode: ComparisonMode) -> &'static str {
     }
 }
 
+const MAX_GAUGES: usize = 64;
+const MAX_CARDS: usize = 64;
+const MAX_ROWS: usize = 128;
+const MAX_BADGES: usize = 32;
+const MAX_STAGES: usize = 64;
+
+fn escape_clean_html(input: &str) -> String {
+    let cleaned: String = input
+        .chars()
+        .filter(|c| !c.is_control() && !srx_proto::is_invisible_format(*c))
+        .collect();
+    escape_html(&cleaned)
+}
+
 /// Renders a [`RadialGaugeStripModel`] as zero-JS semantic HTML with `<meter>` bars.
 #[must_use]
 pub fn render_radial_gauge_strip_html(id: &str, model: &RadialGaugeStripModel) -> String {
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-gauges\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div class=\"srx-widget-muted\">{label} ({count} gauges)</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        count = model.metrics().len(),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        count = model.metrics().len().min(MAX_GAUGES),
     );
-    for metric in model.metrics() {
+    for metric in model.metrics().iter().take(MAX_GAUGES) {
         let cls = tone_class(metric.tone);
+        let pct = metric.pct.min(100);
         out.push_str(&format!(
             "<div class=\"srx-gauge {cls}\" data-pct=\"{pct}\">\
 <span class=\"badge {cls}\">{tag}</span> <span>{label}</span> \
 <meter min=\"0\" max=\"100\" value=\"{pct}\" aria-label=\"{label}\">{pct}%</meter> \
 <strong>{value}</strong> <span class=\"srx-widget-muted\">{status}</span></div>",
-            pct = metric.pct,
-            tag = escape_html(metric.tone.tag()),
-            label = escape_html(&metric.label),
-            value = escape_html(&metric.value),
-            status = escape_html(&metric.status),
+            tag = escape_clean_html(metric.tone.tag()),
+            label = escape_clean_html(&metric.label),
+            value = escape_clean_html(&metric.value),
+            status = escape_clean_html(&metric.status),
         ));
     }
     out.push_str("</section>");
@@ -58,11 +72,16 @@ pub fn render_bento_grid_html(id: &str, model: &BentoGridModel, max_cards: usize
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-bento\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div class=\"srx-widget-muted\">{label} ({count} cards)</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        count = model.cards().len(),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        count = model.cards().len().min(MAX_CARDS),
     );
-    for (idx, card) in model.cards().iter().take(max_cards.max(1)).enumerate() {
+    for (idx, card) in model
+        .cards()
+        .iter()
+        .take(max_cards.clamp(1, MAX_CARDS))
+        .enumerate()
+    {
         let cls = tone_class(card.tone);
         let active_attr = if idx == model.active_index() {
             " data-active=\"true\""
@@ -75,17 +94,18 @@ pub fn render_bento_grid_html(id: &str, model: &BentoGridModel, max_cards: usize
             .map(|f| {
                 format!(
                     " <span class=\"srx-widget-muted\">{}</span>",
-                    escape_html(f)
+                    escape_clean_html(f)
                 )
             })
             .unwrap_or_default();
         let link_html = card
             .href
             .as_deref()
+            .and_then(srx_kit::validate_safe_href)
             .map(|href| {
                 format!(
                     " <a class=\"srx-widget-link\" href=\"{}\" rel=\"noopener noreferrer\">Open</a>",
-                    escape_html(href)
+                    escape_clean_html(&href)
                 )
             })
             .unwrap_or_default();
@@ -94,10 +114,10 @@ pub fn render_bento_grid_html(id: &str, model: &BentoGridModel, max_cards: usize
 <span class=\"badge {cls}\">{tag} {eyebrow}</span> <strong>{title}</strong> \
 <p>{body}</p>{foot_html}{link_html}</article>",
             span = card.span,
-            tag = escape_html(card.tone.tag()),
-            eyebrow = escape_html(&card.eyebrow),
-            title = escape_html(&card.title),
-            body = escape_html(&card.body),
+            tag = escape_clean_html(card.tone.tag()),
+            eyebrow = escape_clean_html(&card.eyebrow),
+            title = escape_clean_html(&card.title),
+            body = escape_clean_html(&card.body),
         ));
     }
     out.push_str("</section>");
@@ -115,38 +135,36 @@ pub fn render_comparison_matrix_html(
         "<section class=\"srx-widget srx-widget-comparison\" data-widget-id=\"{id}\" \
 data-mode=\"{mode}\" aria-label=\"{label}\">\
 <div class=\"srx-widget-muted\">{label} ({base} vs {native})</div><table><tbody>",
-        id = escape_html(id),
+        id = escape_clean_html(id),
         mode = mode_name(model.mode()),
-        label = escape_html(model.label()),
-        base = escape_html(model.baseline_name()),
-        native = escape_html(model.native_name()),
+        label = escape_clean_html(model.label()),
+        base = escape_clean_html(model.baseline_name()),
+        native = escape_clean_html(model.native_name()),
     );
-    for row in model.rows().iter().take(max_rows.max(1)) {
+    for row in model.rows().iter().take(max_rows.clamp(1, MAX_ROWS)) {
         let cls = tone_class(row.tone);
+        let baseline_pct = row.baseline_pct.min(100);
+        let native_pct = row.native_pct.min(100);
         let cells = match model.mode() {
             ComparisonMode::Split => format!(
-                "<td>{} ({}%)</td><td>{} ({}%)</td><td>{}</td>",
-                escape_html(&row.baseline_label),
-                row.baseline_pct,
-                escape_html(&row.native_label),
-                row.native_pct,
-                escape_html(&row.delta),
+                "<td>{} ({baseline_pct}%)</td><td>{} ({native_pct}%)</td><td>{}</td>",
+                escape_clean_html(&row.baseline_label),
+                escape_clean_html(&row.native_label),
+                escape_clean_html(&row.delta),
             ),
             ComparisonMode::Baseline => format!(
-                "<td>{} ({}%)</td>",
-                escape_html(&row.baseline_label),
-                row.baseline_pct
+                "<td>{} ({baseline_pct}%)</td>",
+                escape_clean_html(&row.baseline_label),
             ),
             ComparisonMode::Native => format!(
-                "<td>{} ({}%)</td>",
-                escape_html(&row.native_label),
-                row.native_pct
+                "<td>{} ({native_pct}%)</td>",
+                escape_clean_html(&row.native_label),
             ),
         };
         out.push_str(&format!(
             "<tr class=\"{cls}\"><th>{tag} {metric}</th>{cells}</tr>",
-            tag = escape_html(row.tone.tag()),
-            metric = escape_html(&row.metric),
+            tag = escape_clean_html(row.tone.tag()),
+            metric = escape_clean_html(&row.metric),
         ));
     }
     out.push_str("</tbody></table>");
@@ -159,14 +177,14 @@ data-mode=\"{mode}\" aria-label=\"{label}\">\
         let body_html = if model.is_evidence_open() {
             model
                 .evidence_body()
-                .map(|b| format!("<p>{}</p>", escape_html(b)))
+                .map(|b| format!("<p>{}</p>", escape_clean_html(b)))
                 .unwrap_or_default()
         } else {
             String::new()
         };
         out.push_str(&format!(
             "<details{open_attr}><summary>{}</summary>{body_html}</details>",
-            escape_html(summary)
+            escape_clean_html(summary)
         ));
     }
     out.push_str("</section>");
@@ -177,25 +195,25 @@ data-mode=\"{mode}\" aria-label=\"{label}\">\
 #[must_use]
 pub fn render_island_cta_card_html(id: &str, model: &IslandCtaCardModel) -> String {
     let mut badges_html = String::new();
-    for badge in model.badges() {
+    for badge in model.badges().iter().take(MAX_BADGES) {
         badges_html.push_str(&format!(
             "<span class=\"badge {cls}\">{tag} {label}</span> ",
             cls = tone_class(badge.tone),
-            tag = escape_html(badge.tone.tag()),
-            label = escape_html(&badge.label),
+            tag = escape_clean_html(badge.tone.tag()),
+            label = escape_clean_html(&badge.label),
         ));
     }
     let render_action = |label: &str, href: Option<&str>| -> String {
-        if let Some(safe_href) = href {
+        if let Some(safe_href) = href.and_then(srx_kit::validate_safe_href) {
             format!(
                 "<a class=\"srx-widget-link\" href=\"{}\" rel=\"noopener noreferrer\">{}</a>",
-                escape_html(safe_href),
-                escape_html(label)
+                escape_clean_html(&safe_href),
+                escape_clean_html(label)
             )
         } else {
             format!(
                 "<span class=\"srx-widget-link srx-widget-muted\">{} [invalid]</span>",
-                escape_html(label)
+                escape_clean_html(label)
             )
         }
     };
@@ -208,24 +226,24 @@ pub fn render_island_cta_card_html(id: &str, model: &IslandCtaCardModel) -> Stri
         "<section class=\"srx-widget srx-widget-island-cta\" data-widget-id=\"{id}\" aria-label=\"{title}\">\
 <div class=\"srx-widget-muted\">{eyebrow}</div><h4>{title}</h4><p>{body}</p>\
 <div>{badges_html}</div><div>{primary_html}{secondary_html}</div></section>",
-        id = escape_html(id),
-        eyebrow = escape_html(model.eyebrow()),
-        title = escape_html(model.title()),
-        body = escape_html(model.body()),
+        id = escape_clean_html(id),
+        eyebrow = escape_clean_html(model.eyebrow()),
+        title = escape_clean_html(model.title()),
+        body = escape_clean_html(model.body()),
     )
 }
 
 /// Renders a [`PipelineFlowDiagramModel`] as semantic ordered stage HTML.
 #[must_use]
 pub fn render_pipeline_flow_html(id: &str, model: &PipelineFlowDiagramModel) -> String {
+    let count = model.stages().len().min(MAX_STAGES);
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-pipeline\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div class=\"srx-widget-muted\">{label} ({count} stages)</div><ol>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        count = model.stages().len(),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for (idx, stage) in model.stages().iter().enumerate() {
+    for (idx, stage) in model.stages().iter().take(MAX_STAGES).enumerate() {
         let cls = tone_class(stage.tone);
         let active_attr = if idx == model.active_index() {
             " data-active=\"true\""
@@ -235,10 +253,10 @@ pub fn render_pipeline_flow_html(id: &str, model: &PipelineFlowDiagramModel) -> 
         out.push_str(&format!(
             "<li class=\"{cls}\"{active_attr}><span class=\"badge {cls}\">{tag} {eyebrow}</span> \
 <strong>{title}</strong> <span class=\"srx-widget-muted\">{subtitle}</span></li>",
-            tag = escape_html(stage.tone.tag()),
-            eyebrow = escape_html(&stage.eyebrow),
-            title = escape_html(&stage.title),
-            subtitle = escape_html(&stage.subtitle),
+            tag = escape_clean_html(stage.tone.tag()),
+            eyebrow = escape_clean_html(&stage.eyebrow),
+            title = escape_clean_html(&stage.title),
+            subtitle = escape_clean_html(&stage.subtitle),
         ));
     }
     out.push_str("</ol></section>");
@@ -328,5 +346,46 @@ mod tests {
             assert!(!html.contains("<button"));
             assert!(!html.contains("onclick=\"x\""));
         }
+    }
+
+    #[test]
+    fn batch12_html_presenters_strip_bidi_control_recheck_hrefs_clamp_pct_and_bound_items() {
+        let dirty = "ok\u{202e}\x1b\0text";
+        let metrics = (0..(MAX_GAUGES + 5))
+            .map(|i| GaugeMetric::new(i as u64, dirty, dirty, dirty, 250, GaugeTone::Ok))
+            .collect();
+        let strip = RadialGaugeStripModel::new(1, dirty, metrics);
+        let strip_html = render_radial_gauge_strip_html(dirty, &strip);
+        assert!(!strip_html.contains('\u{202e}'));
+        assert!(!strip_html.contains('\x1b'));
+        assert!(!strip_html.contains('\0'));
+        assert!(strip_html.contains("value=\"100\""));
+        let strip_count = strip.metrics().len().min(MAX_GAUGES);
+        assert!(strip_html.contains(&format!("({strip_count} gauges)")));
+        assert_eq!(
+            strip_html.matches("class=\"srx-gauge ").count(),
+            strip_count
+        );
+
+        let mut card = BentoCard::new(1, 6, dirty, dirty, dirty, GaugeTone::Info);
+        card.href = Some("javascript:alert(1)".to_owned());
+        let grid = BentoGridModel::new(2, dirty, vec![card]);
+        let grid_html = render_bento_grid_html(dirty, &grid, 999);
+        assert!(!grid_html.contains("javascript:"));
+        assert!(!grid_html.contains("<a "));
+        assert!(!grid_html.contains('\u{202e}'));
+
+        let badges = (0..(MAX_BADGES + 5))
+            .map(|_| CtaBadge::new(dirty, GaugeTone::Info))
+            .collect();
+        let cta = IslandCtaCardModel::new(3, dirty, dirty, dirty, dirty, "https://docs.sharbh.dev")
+            .with_badges(badges);
+        let cta_html = render_island_cta_card_html(dirty, &cta);
+        let badge_count = cta.badges().len().min(MAX_BADGES);
+        assert_eq!(
+            cta_html.matches("<span class=\"badge ").count(),
+            badge_count
+        );
+        assert!(!cta_html.contains('\u{202e}'));
     }
 }
