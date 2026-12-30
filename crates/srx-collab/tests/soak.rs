@@ -7,7 +7,13 @@ fn collab_soak_cycles_converge_and_preserve_audit_hash_chain() {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("srx-clb-soak-{}-{nanos}", std::process::id()));
+    let tmp = std::env::temp_dir();
+    // The macOS temp dir sits under the `/var` symlink, which the soak driver rejects.
+    #[cfg(unix)]
+    let tmp = tmp
+        .canonicalize()
+        .unwrap_or_else(|e| panic!("canonicalize temp dir: {e}"));
+    let dir = tmp.join(format!("srx-clb-soak-{}-{nanos}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
 
     let first = run_collab_soak_cycles(8, &dir)
