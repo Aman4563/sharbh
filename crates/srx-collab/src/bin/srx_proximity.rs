@@ -29,6 +29,36 @@ fn sanitize_for_stderr(raw: &str) -> String {
         .collect()
 }
 
+fn is_valid_cli_path(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 512
+        && !raw.starts_with('-')
+        && !raw
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+        && !Path::new(raw)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+}
+
+fn is_valid_cli_session_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 128
+        && raw.as_bytes()[0].is_ascii_alphanumeric()
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn parse_strict_ttl_secs(raw: &str) -> Option<u64> {
+    if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u64>()
+        .ok()
+        .filter(|v| (1..=PROXIMITY_MAX_TTL_SECS).contains(v))
+}
+
 fn print_help() {
     println!("srx-proximity - Isolated desktop BLE 5 GATT proximity worker");
     println!();
@@ -423,13 +453,9 @@ fn main() -> ExitCode {
                     eprintln!("error: missing value for --ttl");
                     return ExitCode::FAILURE;
                 };
-                if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
-                    eprintln!("error: --ttl must be ASCII digits in 1..={PROXIMITY_MAX_TTL_SECS}");
-                    return ExitCode::FAILURE;
-                }
-                match raw.parse::<u64>() {
-                    Ok(v) if (1..=PROXIMITY_MAX_TTL_SECS).contains(&v) => ttl_secs = v,
-                    _ => {
+                match parse_strict_ttl_secs(raw) {
+                    Some(v) => ttl_secs = v,
+                    None => {
                         eprintln!("error: --ttl must be 1..={PROXIMITY_MAX_TTL_SECS} seconds");
                         return ExitCode::FAILURE;
                     }
@@ -477,14 +503,26 @@ fn main() -> ExitCode {
                 i += 2;
             }
             "--self-test" => {
+                if self_test {
+                    eprintln!("error: duplicate --self-test flag");
+                    return ExitCode::FAILURE;
+                }
                 self_test = true;
                 i += 1;
             }
             "--probe" => {
+                if probe {
+                    eprintln!("error: duplicate --probe flag");
+                    return ExitCode::FAILURE;
+                }
                 probe = true;
                 i += 1;
             }
             "--sync-once" => {
+                if sync_once {
+                    eprintln!("error: duplicate --sync-once flag");
+                    return ExitCode::FAILURE;
+                }
                 sync_once = true;
                 i += 1;
             }
@@ -497,14 +535,9 @@ fn main() -> ExitCode {
                     eprintln!("error: missing value for --worker-sock");
                     return ExitCode::FAILURE;
                 };
-                if raw.is_empty()
-                    || raw.len() > 512
-                    || Path::new(raw)
-                        .components()
-                        .any(|c| matches!(c, Component::ParentDir))
-                {
+                if !is_valid_cli_path(raw) {
                     eprintln!(
-                        "error: --worker-sock must be 1..=512 bytes without parent traversal"
+                        "error: --worker-sock must be 1..=512 clean bytes without leading dash or parent traversal"
                     );
                     return ExitCode::FAILURE;
                 }
@@ -520,14 +553,9 @@ fn main() -> ExitCode {
                     eprintln!("error: missing value for --session-id");
                     return ExitCode::FAILURE;
                 };
-                if raw.is_empty()
-                    || raw.len() > 128
-                    || !raw
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                {
+                if !is_valid_cli_session_id(raw) {
                     eprintln!(
-                        "error: --session-id must be 1..=128 ASCII alphanumeric, '-', or '_' bytes"
+                        "error: --session-id must be 1..=128 ASCII alphanumeric, '-', or '_' bytes starting with alphanumeric"
                     );
                     return ExitCode::FAILURE;
                 }
@@ -543,19 +571,20 @@ fn main() -> ExitCode {
                     eprintln!("error: missing value for --spool-dir");
                     return ExitCode::FAILURE;
                 };
-                if raw.is_empty()
-                    || raw.len() > 512
-                    || Path::new(raw)
-                        .components()
-                        .any(|c| matches!(c, Component::ParentDir))
-                {
-                    eprintln!("error: --spool-dir must be 1..=512 bytes without parent traversal");
+                if !is_valid_cli_path(raw) {
+                    eprintln!(
+                        "error: --spool-dir must be 1..=512 clean bytes without leading dash or parent traversal"
+                    );
                     return ExitCode::FAILURE;
                 }
                 spool_dir = Some(raw.clone());
                 i += 2;
             }
             "--json" => {
+                if json {
+                    eprintln!("error: duplicate --json flag");
+                    return ExitCode::FAILURE;
+                }
                 json = true;
                 i += 1;
             }
@@ -948,5 +977,34 @@ mod tests {
             Ok(ProximityTransportMode::L2capCoc)
         );
         assert!(resolve_mock_transport_mode("classic").is_err());
+    }
+
+    #[test]
+    fn cli_validators_reject_leading_zero_ttl_controls_invisibles_and_leading_dash() {
+        assert_eq!(parse_strict_ttl_secs("1"), Some(1));
+        assert_eq!(parse_strict_ttl_secs("60"), Some(60));
+        assert_eq!(parse_strict_ttl_secs("86400"), Some(PROXIMITY_MAX_TTL_SECS));
+        for bad in ["", "0", "060", "+60", "-1", "86401"] {
+            assert_eq!(parse_strict_ttl_secs(bad), None, "ttl={bad:?}");
+        }
+
+        assert!(is_valid_cli_path("/tmp/srx.sock"));
+        assert!(is_valid_cli_path("spool/dir"));
+        for bad in [
+            "",
+            "-rf",
+            "../escape",
+            "/tmp/a\0b",
+            "/tmp/a\u{202E}b",
+            "/tmp/a\u{E0041}b",
+            "/tmp/a\x1bb",
+        ] {
+            assert!(!is_valid_cli_path(bad), "path={bad:?}");
+        }
+
+        assert!(is_valid_cli_session_id("sess-01_a"));
+        for bad in ["", "-sess", "_sess", "a/b", "a\u{202E}b"] {
+            assert!(!is_valid_cli_session_id(bad), "session_id={bad:?}");
+        }
     }
 }
