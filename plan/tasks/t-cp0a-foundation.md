@@ -22,9 +22,9 @@ spec = "specs/kernel.md"
 
 ## Status Evidence
 
-The [kernel store](../../crates/srx-store/src/kernel_db.rs) has a later schema than the checkpoint specifies. The [surface enums](../../crates/srx-proto/src/surfaces.rs) and [config tests](../../crates/srx-kernel/src/config.rs) also have open gaps.
+The [kernel store](../../crates/srx-store/src/kernel_db.rs) and [config tests](../../crates/srx-kernel/tests/mdm.rs) pass local gate ID checks. Cross-OS CI matrix verification remains open. Closed gaps: [#1491](https://github.com/Tantrh/sharbh/issues/1491), [#1492](https://github.com/Tantrh/sharbh/issues/1492), [#1473](https://github.com/Tantrh/sharbh/issues/1473).
 
-Open gaps: [#1491](https://github.com/Tantrh/sharbh/issues/1491), [#1492](https://github.com/Tantrh/sharbh/issues/1492), [#1493](https://github.com/Tantrh/sharbh/issues/1493), [#1473](https://github.com/Tantrh/sharbh/issues/1473).
+Open gaps: [#1493](https://github.com/Tantrh/sharbh/issues/1493).
 
 ## Scope
 
