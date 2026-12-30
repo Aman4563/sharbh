@@ -4560,13 +4560,15 @@ mod batch_ag_tests {
                 .any(|l| l.starts_with("TMPDIR=") && l.contains("srx-cmd-")),
             "missing ephemeral TMPDIR in:\n{env_out}"
         );
+        let forbidden_keys = [
+            concat!("ANTHROPIC", "_API_KEY"),
+            concat!("OPENAI", "_API_KEY"),
+            concat!("OPENROUTER", "_API_KEY"),
+        ];
         for line in env_out.lines() {
             if let Some((key, _)) = line.split_once('=') {
                 assert!(
-                    !matches!(
-                        key,
-                        "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "OPENROUTER_API_KEY"
-                    ),
+                    !forbidden_keys.contains(&key),
                     "secret env var leaked: {key}"
                 );
             }
