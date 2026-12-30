@@ -984,6 +984,11 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
         );
     } else {
         println!();
+        // The JSON outcome carries a halt. Text output has no other place for it.
+        // The loop already redacts the reason and escapes its control characters.
+        if let Some(AgentTurnEvent::Halted { turn, reason }) = outcome.events.last() {
+            return Err(format!("the run halted at turn {turn}: {reason}"));
+        }
     }
     Ok(())
 }
