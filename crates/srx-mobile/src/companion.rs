@@ -2484,6 +2484,10 @@ impl MobilePostureState {
 
     fn sanitize_airgap_view(mut view: AirgapSurfaceView) -> AirgapSurfaceView {
         view.badge_label = Self::sanitize_single_line_badge(&view.badge_label);
+        if view.badge_label.is_empty() {
+            view.badge_label =
+                AirgapSurfaceView::from_posture(view.egress_tier, view.radio_advisory).badge_label;
+        }
         if view
             .pending_receipt
             .as_ref()
@@ -2495,16 +2499,20 @@ impl MobilePostureState {
     }
 
     fn sanitize_proximity_view(mut view: ProximitySurfaceView) -> ProximitySurfaceView {
+        if !view.radio_active {
+            return ProximitySurfaceView::disabled();
+        }
         view.badge_label = Self::sanitize_single_line_badge(&view.badge_label);
-        view.hostname_exposure_warning = sanitize_lane_b_display(&view.hostname_exposure_warning);
+        view.hostname_exposure_warning =
+            Self::sanitize_single_line_badge(&view.hostname_exposure_warning);
         view.controller_power_disclosure =
-            sanitize_lane_b_display(&view.controller_power_disclosure);
-        view.oversize_fallback_hint = sanitize_lane_b_display(&view.oversize_fallback_hint);
-        if !view.radio_active
-            || view
-                .pairing_sheet
-                .as_ref()
-                .is_some_and(|s| s.validate().is_err())
+            Self::sanitize_single_line_badge(&view.controller_power_disclosure);
+        view.oversize_fallback_hint =
+            Self::sanitize_single_line_badge(&view.oversize_fallback_hint);
+        if view
+            .pairing_sheet
+            .as_ref()
+            .is_some_and(|s| s.validate().is_err())
         {
             view.pairing_sheet = None;
         }
@@ -2818,18 +2826,18 @@ impl MobilePostureState {
             return Vec::new();
         }
         let mut lines = vec![
-            sanitize_lane_b_display(&self.proximity.hostname_exposure_warning),
-            sanitize_lane_b_display(&self.proximity.controller_power_disclosure),
-            sanitize_lane_b_display(&format!(
+            Self::sanitize_single_line_badge(&self.proximity.hostname_exposure_warning),
+            Self::sanitize_single_line_badge(&self.proximity.controller_power_disclosure),
+            Self::sanitize_single_line_badge(&format!(
                 "TTL remaining: {}s",
                 self.proximity.ttl_remaining_secs
             )),
-            sanitize_lane_b_display(&self.proximity.oversize_fallback_hint),
+            Self::sanitize_single_line_badge(&self.proximity.oversize_fallback_hint),
         ];
         if self.proximity.transport_mode.is_some()
             && let Some(summary) = self.dtn_spool_summary()
         {
-            lines.push(sanitize_lane_b_display(&summary));
+            lines.push(Self::sanitize_single_line_badge(&summary));
         }
         lines
     }
@@ -2871,7 +2879,7 @@ impl MobilePostureState {
         if self.airgap.egress_tier == EgressTier::AirgapLocal {
             self.proximity = ProximitySurfaceView::for_airgap_override();
         } else {
-            self.proximity = updated;
+            self.proximity = Self::sanitize_proximity_view(updated);
         }
         Ok(())
     }
@@ -6413,6 +6421,87 @@ mod posture_tests {
                 .title,
             "Posture Hint"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn mobile_posture_restores_canonical_airgap_badge_and_normalizes_proximity_disclosures()
+    -> Result<(), MobileError> {
+        use srx_kit::ProximityPairingSheetView;
+
+        let mut posture = MobilePostureState::default();
+        for (tier, expected) in [
+            (EgressTier::AirgapLocal, "AIRGAP:LOCAL"),
+            (EgressTier::LanVpnMesh, "LAN:MESH"),
+            (EgressTier::InternetRelay, "EGRESS:RELAY"),
+        ] {
+            for raw_label in ["", "\x1b[31m\n\r\t\u{202E}"] {
+                let mut airgap = AirgapSurfaceView::from_posture(tier, HostRadioAdvisory::Clear);
+                airgap.badge_label = raw_label.to_owned();
+                posture.apply_airgap(airgap);
+                assert_eq!(posture.airgap.badge_label, expected);
+
+                let decoded = MobilePostureState::from_json_bytes(&posture.to_json_bytes()?)?;
+                assert_eq!(decoded.airgap.badge_label, expected);
+            }
+        }
+
+        posture.apply_airgap(AirgapSurfaceView::from_posture(
+            EgressTier::LanVpnMesh,
+            HostRadioAdvisory::Clear,
+        ));
+        let mut spoofed = ProximitySurfaceView::disabled();
+        spoofed.posture = srx_proto::ProximityPosture::PairedTeamDtn;
+        spoofed.ttl_remaining_secs = 600;
+        spoofed.badge_label = "BLE:SPOOF".to_owned();
+        spoofed.pairing_sheet = Some(ProximityPairingSheetView {
+            peer_short_fingerprint: "ABCD-1234".to_owned(),
+            session_ttl_secs: 600,
+            foreground_manual_only: true,
+        });
+        posture.apply_proximity(spoofed.clone());
+        assert_eq!(posture.proximity, ProximitySurfaceView::disabled());
+
+        let mut multiline = ProximitySurfaceView::active(600, None);
+        multiline.badge_label = "\x1b[31mBLE:\nACTIVE\r\t\u{202E}".to_owned();
+        multiline.hostname_exposure_warning = "0x2A00\nwarn\r\t\u{202E}".to_owned();
+        multiline.controller_power_disclosure = "ctrl\npower\r\t".to_owned();
+        multiline.oversize_fallback_hint = "srx\nbundle\r\t".to_owned();
+        posture.apply_proximity(multiline);
+        assert_eq!(posture.proximity.badge_label, "BLE:ACTIVE");
+        assert_eq!(posture.proximity.hostname_exposure_warning, "0x2A00warn");
+        assert_eq!(posture.proximity.controller_power_disclosure, "ctrlpower");
+        assert_eq!(posture.proximity.oversize_fallback_hint, "srxbundle");
+
+        let wire = [2u8, 5, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0];
+        posture.proximity.hostname_exposure_warning = "0x2A00\nwire\r\t\u{202E}".to_owned();
+        posture.apply_dtn_telemetry_wire(&wire)?;
+        assert_eq!(posture.proximity.hostname_exposure_warning, "0x2A00wire");
+
+        let disclosures = posture.proximity_disclosures();
+        assert_eq!(disclosures.len(), 5);
+        assert!(disclosures.iter().all(|d| !d.contains(['\n', '\r', '\t'])));
+
+        let mut emptied_badge = ProximitySurfaceView::active(600, None);
+        emptied_badge.badge_label = "\x1b[31m\n\r\t\u{202E}".to_owned();
+        posture.apply_proximity(emptied_badge);
+        assert_eq!(posture.proximity, ProximitySurfaceView::disabled());
+
+        let mut emptied_disclosure = ProximitySurfaceView::active(600, None);
+        emptied_disclosure.controller_power_disclosure = "\x1b[31m\n\r\t".to_owned();
+        posture.apply_proximity(emptied_disclosure);
+        assert_eq!(posture.proximity, ProximitySurfaceView::disabled());
+
+        let forged = MobilePostureState {
+            airgap: AirgapSurfaceView::from_posture(
+                EgressTier::LanVpnMesh,
+                HostRadioAdvisory::Clear,
+            ),
+            proximity: spoofed,
+            ..Default::default()
+        };
+        let decoded = MobilePostureState::from_json_bytes(&forged.to_json_bytes()?)?;
+        assert_eq!(decoded.proximity, ProximitySurfaceView::disabled());
         Ok(())
     }
 
