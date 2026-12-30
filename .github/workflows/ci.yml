@@ -949,4 +949,4 @@ jobs:
   provenance:
     uses: Tantrh/.github/.github/workflows/reusable-provenance.yml@ffc26e74fa6d570e52529342db88d10bce91585e # reusable-provenance
     with:
-      run_cargo_deny: false
+      run_cargo_deny: true
