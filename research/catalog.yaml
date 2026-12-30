@@ -1,5 +1,5 @@
 schema: sharbh.research-catalog/v1
-updated: 2026-12-29
+updated: 2026-12-30
 domains:
   - slug: agents
     title: Coding Agents and ADE Benchmarks
@@ -962,6 +962,27 @@ swept:
     admitted: 12
     rejected: 0
     notes: Batch 45 targeted peer-reviewed T1 threat DOI sweep across all 12 domains.
+  - from: 2018-01-01
+    to: 2026-12-30
+    run: 2026-12-30
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 203
+    admitted: 12
+    rejected: 0
+    notes: Batch 46 targeted peer-reviewed T1 counterpoint DOI sweep across all 12 domains (500-paper milestone).
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -23109,6 +23130,556 @@ papers:
         sharbh_implication: Require explicit device-bound confirmation rather than raw transcript text for consequential actions inside srx-voice.
         target_artifact: specs/collab.md
     limitations: The paper presents an authorization architecture primitive rather than large-scale adversarial field trials.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1109/tse.2026.3717765
+    pinned_id: 10.1109/tse.2026.3717765
+    channel: doi
+    title: "A Survey for LLM Agent Trajectory Analysis: From Failure Attribution to Enhancement"
+    authors:
+      - Junjie Wang
+      - Yawen Wang
+      - Mengzhuo Chen
+      - Xiaofei Xie
+      - Chunyang Chen
+      - Fangwen Mu
+      - Zhe Liu
+      - Qing Wang
+    published: 2026-11-01
+    venue: IEEE Transactions on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/tse.2026.3717765
+    pdf_url: null
+    doi: 10.1109/tse.2026.3717765
+    code_url: null
+    domain: agents
+    subdomain: trajectory-attribution-counterpoint
+    sharbh_components:
+      - srx-agent
+      - srx-oracle
+      - ADEMark
+    target_artifacts:
+      - specs/agent.md
+      - specs/pty.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This survey maps LLM agent trajectory analysis across failure taxonomies, root-cause attribution, trace tools, benchmarks, and repair limits."
+    claims:
+      - id: C1
+        claim: Step-level failure attribution on non-deterministic multi-step trajectories remains low in accuracy and limits automated self-repair claims.
+        evidence: "IEEE TSE 2026 survey reviews software engineering, AI, and HCI literature across five dimensions and highlights benchmark observability gaps."
+        sharbh_implication: Do not trust automated LLM self-blame alone; pair trace logs with deterministic replay and test gates in srx-agent.
+        target_artifact: specs/agent.md
+    limitations: The survey aggregates prior benchmarks rather than a new controlled experiment on Rust coding harnesses.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3709675
+    pinned_id: 10.1145/3709675
+    channel: doi
+    title: "CRDV: Conflict-free Replicated Data Views"
+    authors:
+      - Nuno Faria
+      - José Pereira
+    published: 2025-02-10
+    venue: Proceedings of the ACM on Management of Data
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3709675
+    pdf_url: null
+    doi: 10.1145/3709675
+    code_url: null
+    domain: crdt
+    subdomain: sql-view-crdt-counterpoint
+    sharbh_components:
+      - srx-collab
+      - loro
+      - DeltaDB
+    target_artifacts:
+      - specs/collab.md
+      - adr/0002-crdt.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: CRDV implements convergent replicated data types as two-layer SQL views so database optimizers can jointly tune queries and merges.
+    claims:
+      - id: C1
+        claim: "Opaque blob CRDT columns block SQL query optimizers from index use, whereas SQL-native views optimize queries and merges together."
+        evidence: PACMMOD 2025 evaluation compares two-layer SQL view semantics against opaque map and encapsulated column CRDT designs.
+        sharbh_implication: Keep structured relational metadata queryable in SQLite tables alongside opaque loro blobs inside srx-collab.
+        target_artifact: specs/collab.md
+    limitations: SQL view materialization trades view-maintenance complexity against raw blob merge speed for dense text streams.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2025.findings-acl.177
+    pinned_id: 10.18653/v1/2025.findings-acl.177
+    channel: doi
+    title: "GRAMMAR-LLM: Grammar-Constrained Natural Language Generation"
+    authors:
+      - Gabriele Tuccio
+      - Luana Bulla
+      - Maria Madonia
+      - Aldo Gangemi
+      - Misael Mongiovì
+    published: 2025-01-01
+    venue: "Findings of the Association for Computational Linguistics: ACL 2025"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.findings-acl.177
+    pdf_url: null
+    doi: 10.18653/v1/2025.findings-acl.177
+    code_url: null
+    domain: decoding
+    subdomain: grammar-expressiveness-counterpoint
+    sharbh_components:
+      - srx-llm
+      - llguidance
+    target_artifacts:
+      - specs/agent.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: GRAMMAR-LLM restricts constraints to LL(prefix) grammars equivalent to LL(1) so linear-time pushdown automata can enforce rules at decode time.
+    claims:
+      - id: C1
+        claim: "Unrestricted grammars complicate decode-time enforcement, whereas LL(prefix) rules preserve linear-time checks with higher task reliability."
+        evidence: "ACL 2025 experiments test LLaMA 3 and AMRBART on hierarchical classification, sign language translation, and semantic parse tasks."
+        sharbh_implication: Keep tool schemas within deterministic linear-time grammar subsets in srx-llm rather than arbitrary backtracking CFGs.
+        target_artifact: specs/agent.md
+    limitations: LL(1)-equivalent grammars exclude ambiguous natural-language constraints that require context-sensitive validation.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3803437.3805581
+    pinned_id: 10.1145/3803437.3805581
+    channel: doi
+    title: At What Cost? Software Developers’ Well-Being in the Age of GenAI
+    authors:
+      - Mariam Guizani
+      - Maduka Subasinghage
+      - Sherlock Licorish
+      - Sofia Ouhbi
+    published: 2026-07-05
+    venue: Proceedings of the 34th ACM International Conference on the Foundations of Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3803437.3805581
+    pdf_url: null
+    doi: 10.1145/3803437.3805581
+    code_url: null
+    domain: editor
+    subdomain: developer-wellbeing-counterpoint
+    sharbh_components:
+      - srx-editor
+      - srx-gui
+      - srx-tui
+    target_artifacts:
+      - specs/surfaces.md
+      - adr/0004-buffer.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This FSE 2026 position paper argues that speed-only AI coding metrics ignore oversight labor, cognitive load, skill atrophy, and burnout costs."
+    claims:
+      - id: C1
+        claim: Pure output speed gains can raise cognitive load and review fatigue when developers perform constant oversight labor over subtle AI bugs.
+        evidence: "FSE Companion 2026 synthesis connects sociology and psychology research on burnout, skill decay, and validation overhead."
+        sharbh_implication: "Optimize srx-editor review UIs for concise diffs, calm low-noise alerts, and verified evidence instead of raw generation volume."
+        target_artifact: specs/surfaces.md
+    limitations: This position paper proposes a research agenda rather than a controlled longitudinal productivity trial.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3719027.3765055
+    pinned_id: 10.1145/3719027.3765055
+    channel: doi
+    title: A Qualitative Analysis of Fuzzer Usability and Challenges
+    authors:
+      - Yunze Zhao
+      - Wentao Guo
+      - Harrison Goldstein
+      - Daniel Votipka
+      - Kelsey R. Fulton
+      - Michelle L. Mazurek
+    published: 2025-11-19
+    venue: Proceedings of the 2025 ACM SIGSAC Conference on Computer and Communications Security
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3719027.3765055
+    pdf_url: null
+    doi: 10.1145/3719027.3765055
+    code_url: null
+    domain: fuzzing
+    subdomain: fuzzer-usability-counterpoint
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This CCS 2025 interview study examines developer workflows, manual setup effort, and expectations around real-world fuzz tool usability."
+    claims:
+      - id: C1
+        claim: "Algorithm gains alone do not drive fuzz adoption because manual harness setup, configuration friction, and workflow mismatch block practitioners."
+        evidence: Qualitative developer interviews surface recurring setup frustrations and workflow gaps in current fuzz toolchains.
+        sharbh_implication: Ship zero-config default fuzz seeds and concise crash triage summaries inside srx-verify rather than raw engine flags.
+        target_artifact: specs/verify.md
+    limitations: Qualitative interview findings reflect participant reports and do not quantify bug-rate changes across tool designs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/2026.findings-emnlp.411
+    pinned_id: 10.18653/2026.findings-emnlp.411
+    channel: doi
+    title: "When Attention Escapes: Diagnosing and Mitigating Hallucination in Retrieval-Augmented Generation"
+    authors:
+      - Wencheng Su
+      - Qinglong Wang
+      - Zhongjie Ba
+      - Zhixuan Chu
+      - Zhenyu Zhong
+      - Liu Yan
+      - Kui Ren
+    published: 2026-01-01
+    venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.findings-emnlp.411
+    pdf_url: null
+    doi: 10.18653/2026.findings-emnlp.411
+    code_url: null
+    domain: memory
+    subdomain: rag-attention-escape-counterpoint
+    sharbh_components:
+      - srx-index
+      - srx-dream
+      - adebench
+    target_artifacts:
+      - specs/agent.md
+      - adr/0003-search.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This EMNLP 2026 study shows RAG still hallucinates when attention escapes retrieved facts and introduces the training-free AES diagnostic score.
+    claims:
+      - id: C1
+        claim: "Accurate document retrieval alone does not stop hallucinations when weak anchors, context distractors, or generation inertia divert attention."
+        evidence: Cross-model evaluations demonstrate that dynamic attention-escape metrics diagnose RAG failure better than static FFN conflict signals.
+        sharbh_implication: Trim distractor tokens and verify cited line spans in srx-index outputs instead of stuff-all context dumps.
+        target_artifact: specs/agent.md
+    limitations: Inference-time attention path pruning requires internal attention access absent from closed remote model APIs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2025.acl-long.421
+    pinned_id: 10.18653/v1/2025.acl-long.421
+    channel: doi
+    title: "MultiAgentBench : Evaluating the Collaboration and Competition of LLM agents"
+    authors:
+      - Kunlun Zhu
+      - Hongyi Du
+      - Zhaochen Hong
+      - Xiaocheng Yang
+      - Shuyi Guo
+      - Zhe Wang
+      - Zhenhailong Wang
+      - Cheng Qian
+      - Robert Tang
+      - Heng Ji
+      - Jiaxuan You
+    published: 2025-01-01
+    venue: "Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.acl-long.421
+    pdf_url: null
+    doi: 10.18653/v1/2025.acl-long.421
+    code_url: null
+    domain: orchestration
+    subdomain: topology-tradeoff-counterpoint
+    sharbh_components:
+      - srx-kernel
+      - Refinery
+      - EGM
+    target_artifacts:
+      - specs/kernel.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "MultiAgentBench compares star, chain, tree, and graph coordination topologies across collaborative and competitive tasks with milestone KPIs."
+    claims:
+      - id: C1
+        claim: "No single multi-agent topology dominates every task; milestone success shifts with coordination protocol, graph shape, and explicit plans."
+        evidence: "ACL 2025 MARBLE evaluation scores intermediate milestones across research, code, database, social, and game environments."
+        sharbh_implication: Select minimal DAG topologies per task class in srx-kernel rather than one default mesh for all work.
+        target_artifact: specs/kernel.md
+    limitations: Benchmark scenarios combine synthetic games and research tasks that differ from strict Git merge queue constraints.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3828161.3857858
+    pinned_id: 10.1145/3828161.3857858
+    channel: doi
+    title: "Laplace: Predictive Sandbox Orchestration for LLM Agents"
+    authors:
+      - Yihui Zhang
+      - Tianyu Wo
+      - Jinghao Wang
+      - Xiaoyang Sun
+      - Menghao Zhang
+      - Cangzhou Yuan
+      - Li Li
+      - Chunming Hu
+      - Albert Y. Zomaya
+      - Renyu Yang
+    published: 2026-11-18
+    venue: Proceedings of the 2026 ACM Symposium on Cloud Computing Volume 2
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3828161.3857858
+    pdf_url: null
+    doi: 10.1145/3828161.3857858
+    code_url: null
+    domain: security
+    subdomain: sandbox-latency-counterpoint
+    sharbh_components:
+      - srx-sandbox
+      - srx-policy
+      - AgentPolicyGate
+      - TrustRank
+    target_artifacts:
+      - specs/sandbox.md
+      - adr/0007-sandbox.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Laplace analyzes memory waste in warm sandboxes versus cold-start spikes in lazy sandboxes and overlaps preparation with LLM generation.
+    claims:
+      - id: C1
+        claim: Always-warm sandboxes waste memory at scale while lazy on-demand sandboxes incur heavy cold-start tail latency during agent turns.
+        evidence: SoCC 2026 evaluation demonstrates intent-aware prewarm and prefetch trade-offs under multi-tenant agent traffic.
+        sharbh_implication: Keep OS sandboxes zero-idle and selectively prewarm isolated workers in srx-sandbox only under active tool plans.
+        target_artifact: specs/sandbox.md
+    limitations: Speculative prewarm adds prediction complexity and can consume idle host RAM when forecasts miss.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/2026.emnlp-main.1011
+    pinned_id: 10.18653/2026.emnlp-main.1011
+    channel: doi
+    title: "How Coding Agents Fail Their Users: A Large-Scale Analysis of Developer-Agent Misalignment in 20,574 Real-World Sessions"
+    authors:
+      - Ningzhi Tang
+      - Chaoran Chen
+      - Gelei Xu
+      - Yiyu Shi
+      - Yu Huang
+      - Collin McMillan
+      - Tao Dong
+      - Toby Jia-Jun Li
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.1011
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.1011
+    code_url: null
+    domain: terminal
+    subdomain: cli-misalignment-counterpoint
+    sharbh_components:
+      - srx-pty
+      - srx-term
+    target_artifacts:
+      - specs/pty.md
+      - adr/0005-vt.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This EMNLP 2026 study analyzes 20,574 real coding-agent sessions across 1,639 repos and finds IDE versus CLI misalignment asymmetries."
+    claims:
+      - id: C1
+        claim: Effort and trust costs drive 90.50% of failures and 91.49% need manual user fixes; CLI sessions show higher rule-break rates than IDE sessions.
+        evidence: "Annotated multi-turn traces classify seven failure forms across form, cause, cost, and resolution in real developer repositories."
+        sharbh_implication: Enforce explicit rule gates and honest progress receipts in srx-pty CLI sessions rather than silent shell autonomy.
+        target_artifact: specs/pty.md
+    limitations: Detection relies on visible developer pushback and can miss silent bugs accepted without comment.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1016/j.comnet.2025.111957
+    pinned_id: 10.1016/j.comnet.2025.111957
+    channel: doi
+    title: Comparative analysis of post-quantum handshake performance in QUIC and TLS protocols
+    authors:
+      - José A. Montenegro
+      - Ruben Rios
+      - Javier Bonilla
+    published: 2026-02-01
+    venue: Computer Networks
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1016/j.comnet.2025.111957
+    pdf_url: null
+    doi: 10.1016/j.comnet.2025.111957
+    code_url: null
+    domain: transport
+    subdomain: pqc-handshake-counterpoint
+    sharbh_components:
+      - srx-proto
+      - srx-relay
+      - iroh
+    target_artifacts:
+      - specs/proto.md
+      - adr/0006-transport.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This study compares hybrid and pure post-quantum KEM handshake latency and packet overhead across TLS over TCP and QUIC over UDP.
+    claims:
+      - id: C1
+        claim: "Hybrid post-quantum key exchanges incur the highest handshake latency and bandwidth cost, though QUIC softens lossy-link penalties versus TCP."
+        evidence: Computer Networks 2026 benchmarks measure hybrid and pure PQC KEM suites across clean and packet-loss network paths.
+        sharbh_implication: Keep hybrid X25519MLKEM768 opt-in by transport budget in srx-proto and benchmark handshake size on lossy links.
+        target_artifact: specs/proto.md
+    limitations: Controlled lab emulation does not capture every middlebox UDP drop or enterprise firewall policy.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3759425.3763390
+    pinned_id: 10.1145/3759425.3763390
+    channel: doi
+    title: "Position: Vibe Coding Needs Vibe Reasoning: Improving Vibe Coding with Formal Verification"
+    authors:
+      - Jacqueline Mitchell
+      - Yasser Shaaban
+    published: 2025-10-09
+    venue: Proceedings of the 1st ACM SIGPLAN International Workshop on Language Models and Programming Languages
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3759425.3763390
+    pdf_url: null
+    doi: 10.1145/3759425.3763390
+    code_url: null
+    domain: verification
+    subdomain: vibe-coding-debt-counterpoint
+    sharbh_components:
+      - srx-verify
+      - Verus
+      - cvc5
+    target_artifacts:
+      - specs/verify.md
+      - adr/0007-sandbox.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This LMPL 2025 position paper argues rapid LLM code drafts accumulate debt and hidden bugs unless paired with formal specification checks.
+    claims:
+      - id: C1
+        claim: "Pattern-matched code generation accelerates prototypes yet drives long-term debt, churn, and logic bugs without formal check feedback."
+        evidence: LMPL 2025 position analysis proposes auto-formalized specs and solver-backed verification loops for human oversight.
+        sharbh_implication: Pair fast agent code edits with tiered cached verification checks inside srx-verify before merge promotion.
+        target_artifact: specs/verify.md
+    limitations: This workshop position paper proposes a framework without large-scale industrial deployment metrics.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.21437/interspeech.2026-3181
+    pinned_id: 10.21437/interspeech.2026-3181
+    channel: doi
+    title: Privacy-Preserving End-to-End Full-Duplex Speech Dialogue Models
+    authors:
+      - Nikita Kuzmin
+      - Tao Zhong
+      - Jiajun Deng
+      - Yingke Zhu
+      - Tristan Tsoi
+      - Tianxiang Cao
+      - Simon Lui
+      - Kong Aik Lee
+      - Eng Siong Chng
+    published: 2026-09-27
+    venue: Interspeech 2026
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.21437/interspeech.2026-3181
+    pdf_url: null
+    doi: 10.21437/interspeech.2026-3181
+    code_url: null
+    domain: voice
+    subdomain: e2e-duplex-privacy-counterpoint
+    sharbh_components:
+      - srx-voice
+      - srx-onnx
+    target_artifacts:
+      - specs/collab.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Interspeech 2026 study finds persistent speaker identity leaks in E2E full-duplex hidden states and tests streaming anonymization trade-offs.
+    claims:
+      - id: C1
+        claim: Always-on E2E full-duplex models leak speaker identity across transformer layers; anonymization raises EER from 11.2% to 41.0% with latency trade-offs.
+        evidence: VoicePrivacy 2024 attacks on SALM-Duplex and Moshi show Anon-W2W retains 78%-93% sBERT utility under 0.8 s first-response latency.
+        sharbh_implication: Prefer local cascaded ASR-text-TTS boundaries over remote raw-audio hidden states inside srx-voice for private sessions.
+        target_artifact: specs/collab.md
+    limitations: Anonymization adds waveform or feature-domain compute and trades small semantic similarity drops for identity privacy.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-30
