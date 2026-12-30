@@ -1359,6 +1359,53 @@ impl MobileIdeSummary {
         )
     }
 
+    /// Projects IDE quick commands onto a [`crate::widgets::MobileCommandBarView`].
+    #[must_use]
+    pub fn command_bar_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileCommandBarView {
+        let model = srx_kit::CommandBarModel::new(
+            1,
+            "IDE Commands",
+            vec![
+                srx_kit::CommandBarItem::button(1, "Problems"),
+                srx_kit::CommandBarItem::separator(2),
+                srx_kit::CommandBarItem::toggle(3, "Trusted", self.workspace_trusted),
+            ],
+        );
+        crate::widgets::MobileCommandBarView::from_model("ide-command-bar", &model, form)
+    }
+
+    /// Projects IDE diagnostics summary onto a [`crate::widgets::MobileCollapsibleSectionView`].
+    #[must_use]
+    pub fn collapsible_section_widget(
+        &self,
+        expanded: bool,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileCollapsibleSectionView {
+        let model = srx_kit::CollapsibleSectionModel::new(
+            1,
+            "Diagnostics Summary",
+            vec![
+                format!("errors: {}", self.problem_errors),
+                format!("warnings: {}", self.problem_warnings),
+                format!(
+                    "tests: {} pass / {} fail",
+                    self.tests_passed, self.tests_failed
+                ),
+            ],
+            expanded,
+        );
+        crate::widgets::MobileCollapsibleSectionView::from_model(
+            "ide-diagnostics-section",
+            &model,
+            max_rows,
+            form,
+        )
+    }
+
     /// Returns a fail-closed, sanitized copy with bounded labels and safe task policy.
     pub fn sanitized(&self) -> Self {
         let active_profile = sanitize_ide_label(&self.active_profile, "Default");
@@ -1720,6 +1767,20 @@ impl MobileMarketplaceCatalog {
             &model,
             form,
         )
+    }
+
+    /// Projects active shard tags onto a [`crate::widgets::MobileTagInputView`].
+    #[must_use]
+    pub fn tag_input_widget(
+        &self,
+        draft: &str,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTagInputView {
+        let mut model = srx_kit::TagInputModel::new(1, "Catalog Shards", self.shard_ids.clone());
+        if !draft.is_empty() {
+            model.set_draft(draft);
+        }
+        crate::widgets::MobileTagInputView::from_model("marketplace-shard-tags", &model, form)
     }
 
     /// Returns the verified snapshot version loaded into this catalog (`0` when empty).
@@ -3898,6 +3959,20 @@ impl MobileAmbientUsageState {
         crate::widgets::MobileMetricBarChartView::from_model("ambient-usage-chart", &model, form)
     }
 
+    /// Projects spend ratio against the task cap onto a [`crate::widgets::MobileMeterGaugeView`].
+    #[must_use]
+    pub fn meter_gauge_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileMeterGaugeView {
+        let cap = self.task_usd_cap_micros.max(1);
+        let pct = i64::try_from((self.total_usd_micros.min(cap) * 100) / cap).unwrap_or(100);
+        let model = srx_kit::MeterGaugeModel::new(1, "Budget Utilization", 0, 100, pct)
+            .with_unit("%")
+            .with_thresholds(60, 85, 0);
+        crate::widgets::MobileMeterGaugeView::from_model("ambient-budget-meter", &model, form)
+    }
+
     /// Formats a sanitized ambient usage state from raw telemetry values.
     #[must_use]
     pub fn from_usage(
@@ -5704,6 +5779,44 @@ impl MobileProtocolSurfaceState {
             self.state.a2a_tasks.len(),
             self.state.ag_ui_events.len(),
             self.state.lsp_diags.len()
+        )
+    }
+
+    /// Projects protocol entries onto a [`crate::widgets::MobileTimelineFeedView`].
+    #[must_use]
+    pub fn timeline_feed_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileTimelineFeedView {
+        let mut events = Vec::new();
+        let mut next_id = 1u64;
+        for task in &self.state.a2a_tasks {
+            events.push(srx_kit::TimelineEvent::new(
+                next_id,
+                srx_kit::ToastSeverity::Info,
+                task.status.as_label(),
+                "a2a",
+                &task.summary,
+            ));
+            next_id += 1;
+        }
+        for diag in &self.state.lsp_diags {
+            events.push(srx_kit::TimelineEvent::new(
+                next_id,
+                srx_kit::ToastSeverity::Warn,
+                format!("{}:{}", diag.line, diag.character),
+                "lsp",
+                &diag.message,
+            ));
+            next_id += 1;
+        }
+        let model = srx_kit::TimelineFeedModel::new(1, "Protocol Timeline", events);
+        crate::widgets::MobileTimelineFeedView::from_model(
+            "protocol-timeline-feed",
+            &model,
+            max_rows,
+            form,
         )
     }
 }
@@ -8083,5 +8196,35 @@ mod sse_and_escape_tests {
         let md_view = learn.markdown_viewer_widget(3, phone);
         assert_eq!(md_view.total_lines, 4);
         assert_eq!(md_view.lines.len(), 3);
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch10_widget_snapshots() {
+        let phone = crate::widgets::MobileSurfaceForm::Phone;
+        let tv = crate::widgets::MobileSurfaceForm::Tv10ft;
+
+        let usage = MobileAmbientUsageState::from_usage(100, 50, 75_000, 100_000, "closed");
+        let meter = usage.meter_gauge_widget(tv);
+        assert_eq!(meter.value, 75);
+        assert_eq!(meter.zone, "suboptimal");
+        assert!(meter.read_only);
+
+        let proto = MobileProtocolSurfaceState::new();
+        let timeline = proto.timeline_feed_widget(4, phone);
+        assert_eq!(timeline.total_events, 0);
+
+        let ide = MobileIdeSummary::default();
+        let cmd_bar = ide.command_bar_widget(phone);
+        assert_eq!(cmd_bar.items.len(), 3);
+        assert_eq!(cmd_bar.min_target_pt, 44);
+        let section_closed = ide.collapsible_section_widget(false, 2, phone);
+        assert!(section_closed.lines.is_empty());
+        let section_open = ide.collapsible_section_widget(true, 2, tv);
+        assert_eq!(section_open.lines.len(), 2);
+        assert!(section_open.disabled);
+
+        let catalog = MobileMarketplaceCatalog::default();
+        let tags = catalog.tag_input_widget("core", phone);
+        assert_eq!(tags.draft, "core");
     }
 }
