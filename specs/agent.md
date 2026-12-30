@@ -1285,3 +1285,5 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | [`10.1145/3832146`](https://doi.org/10.1145/3832146) | `adopt` | [decoding](../research/decoding.md) | LAVE lookahead checks block grammar dead ends in diffusion LLMs; check prefix validity in `srx-llm`. |
 | [`10.1145/3728963`](https://doi.org/10.1145/3728963) | `validate` | [agents](../research/agents.md) | Output-based LLM judges correlate 81.32 with human translation scores; pair rubrics with tests in `srx-agent`. |
 | [`10.1145/3767295.3769315`](https://doi.org/10.1145/3767295.3769315) | `validate` | [decoding](../research/decoding.md) | AdaServe cuts SLO violations up to 4.3x (1.9x goodput); test latency tiers in `srx-llm`. |
+| [`10.18653/v1/2026.acl-long.269`](https://doi.org/10.18653/v1/2026.acl-long.269) | `baseline` | [agents](../research/agents.md) | OctoBench checks 7,098 scaffold rules across 217 tasks; track rule compliance separately in `srx-agent`. |
+| [`10.1145/3769102.3770608`](https://doi.org/10.1145/3769102.3770608) | `baseline` | [decoding](../research/decoding.md) | SLED reaches 2.2x throughput and 2.6x–2.9x capacity; baseline split draft-verify pools in `srx-llm`. |

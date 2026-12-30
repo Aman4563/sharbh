@@ -1025,6 +1025,27 @@ swept:
     admitted: 12
     rejected: 288
     notes: Batch 48 targeted peer-reviewed T1 validate DOI sweep across all 12 domains.
+  - from: 2018-01-01
+    to: 2026-12-30
+    run: 2026-12-30
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 240
+    admitted: 12
+    rejected: 228
+    notes: Batch 49 targeted peer-reviewed T1 baseline DOI sweep across all 12 domains.
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -24779,6 +24800,548 @@ papers:
         sharbh_implication: Track naturalness separately from speaker similarity across accent slices during srx-voice codec evaluations.
         target_artifact: specs/surfaces.md
     limitations: Ratings cover English accents only and do not evaluate non-English voice command accuracy.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2026.acl-long.269
+    pinned_id: 10.18653/v1/2026.acl-long.269
+    channel: doi
+    title: "OctoBench: Benchmarking Scaffold-Aware Instruction Following in Repository-Grounded Agentic Coding"
+    authors:
+      - Deming Ding
+      - Shichun Liu
+      - Enhui Yang
+      - Jiahang Lin
+      - Ziying Chen
+      - Shihan Dou
+      - Honglin Guo
+      - Weiyu Cheng
+      - Pengyu Zhao
+      - Chengjun Xiao
+      - Qunhong Zeng
+      - Qi Zhang
+      - Xuanjing Huang
+      - Qidi Xu
+      - Tao Gui
+    published: 2026-01-01
+    venue: "Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2026.acl-long.269
+    pdf_url: null
+    doi: 10.18653/v1/2026.acl-long.269
+    code_url: null
+    domain: agents
+    subdomain: scaffold-instruction-baseline
+    sharbh_components:
+      - srx-agent
+      - srx-flow
+    target_artifacts:
+      - specs/agent.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ACL 2026 benchmark measures scaffold-aware rule compliance across 34 environments, 217 tasks, and 7,098 objective checklist items."
+    claims:
+      - id: C1
+        claim: Eight coding models show a systematic gap between task success and compliance with persistent scaffold rules and tool protocols.
+        evidence: "ACL 2026 runs automated trajectory checks across three coding scaffolds and 7,098 objective checklist items."
+        sharbh_implication: Track rule compliance separately from patch pass rates inside srx-agent evaluation baselines.
+        target_artifact: specs/agent.md
+    limitations: Evaluations test three scaffold designs and do not measure native Rust harness hooks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1109/ipdps65963.2026.00095
+    pinned_id: 10.1109/ipdps65963.2026.00095
+    channel: doi
+    title: "EdgeWeaver: Accelerating IoT Application Development Across Edge-Cloud Continuum"
+    authors:
+      - Pawissanutt Lertpongrujikorn
+      - Juahn Kwon
+      - Hai Duc Nguyen
+      - Mohsen Amini Salehi
+    published: 2026-05-25
+    venue: 2026 IEEE International Parallel and Distributed Processing Symposium (IPDPS)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/ipdps65963.2026.00095
+    pdf_url: null
+    doi: 10.1109/ipdps65963.2026.00095
+    code_url: null
+    domain: crdt
+    subdomain: distributed-object-consistency-baseline
+    sharbh_components:
+      - srx-collab
+      - srx-relay
+    target_artifacts:
+      - specs/collab.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IPDPS 2026 paper introduces distributed objects with declarative consistency and availability SLAs across volatile edge-cloud links.
+    claims:
+      - id: C1
+        claim: Declarative distributed objects raise developer productivity by 31 percent and reach nine nines availability with low runtime overhead.
+        evidence: IPDPS 2026 evaluates EdgeWeaver against manual edge-cloud state and placement integration baselines.
+        sharbh_implication: Set declarative consistency-availability baselines beside local-first Loro CRDT sync profiles in srx-collab.
+        target_artifact: specs/collab.md
+    limitations: Targets managed edge-cloud IoT clusters rather than offline peer-to-peer collaborative code editors.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3769102.3770608
+    pinned_id: 10.1145/3769102.3770608
+    channel: doi
+    title: "SLED: A Speculative LLM Decoding Framework for Efficient Edge Serving"
+    authors:
+      - Xiangchen Li
+      - Dimitrios Spatharakis
+      - Saeid Ghafouri
+      - Jiakun Fan
+      - Hans Vandierendonck
+      - Deepu John
+      - Bo Ji
+      - Dimitrios S. Nikolopoulos
+    published: 2025-12-03
+    venue: Proceedings of the Tenth ACM/IEEE Symposium on Edge Computing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3769102.3770608
+    pdf_url: null
+    doi: 10.1145/3769102.3770608
+    code_url: null
+    domain: decoding
+    subdomain: edge-speculative-baseline
+    sharbh_components:
+      - srx-llm
+      - srx-relay
+    target_artifacts:
+      - specs/agent.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM/IEEE SEC 2025 paper benchmarks collaborative edge drafting with batched target-model verification on a shared server.
+    claims:
+      - id: C1
+        claim: Edge drafting with shared server verification delivers 2.2x throughput and 2.6x to 2.9x device capacity without accuracy loss.
+        evidence: ACM/IEEE SEC 2025 evaluates Jetson Orin Nano and Raspberry Pi clients against GPU server baselines.
+        sharbh_implication: Use SLED throughput and concurrency figures as split draft-verify baselines for srx-llm remote pools.
+        target_artifact: specs/agent.md
+    limitations: Assumes a shared LAN edge server rather than air-gapped single-laptop inference.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1109/ase63991.2025.00304
+    pinned_id: 10.1109/ase63991.2025.00304
+    channel: doi
+    title: "RepoMasterEval: Evaluating Code Completion via Real-World Repositories"
+    authors:
+      - Qinyun Wu
+      - Chao Peng
+      - Pengfei Gao
+      - Ruida Hu
+      - Haoyu Gan
+      - Bo Jiang
+      - Jinhe Tang
+      - Zhiwen Deng
+      - Zhanming Guan
+      - Cuiyun Gao
+      - Xia Liu
+      - Ping Yang
+    published: 2025-11-16
+    venue: 2025 40th IEEE/ACM International Conference on Automated Software Engineering (ASE)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/ase63991.2025.00304
+    pdf_url: null
+    doi: 10.1109/ase63991.2025.00304
+    code_url: null
+    domain: editor
+    subdomain: repo-completion-mutation-baseline
+    sharbh_components:
+      - srx-editor
+      - srx-verify
+    target_artifacts:
+      - specs/surfaces.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ASE 2025 benchmark masks real Python and TypeScript repository spans and hardens tests with mutation checks.
+    claims:
+      - id: C1
+        claim: Mutation-hardened repository completion tests separate six frontier models and track production completion quality across a one-month deployment.
+        evidence: ASE 2025 validates RepoMasterEval inside an industrial team with augmented tests derived from mutation scores.
+        sharbh_implication: Anchor srx-editor inline completion benchmarks on mutation-checked tests rather than prompt-only snippets.
+        target_artifact: specs/surfaces.md
+    limitations: Covers Python and TypeScript repositories rather than Rust workspaces with borrow-checker diagnostics.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3797112
+    pinned_id: 10.1145/3797112
+    channel: doi
+    title: In Bugs We Trust? On Measuring the Randomness of a Fuzzer Benchmarking Outcome
+    authors:
+      - Ardi Madadi
+      - Seongmin Lee
+      - Cornelius Aschermann
+      - Marcel Böhme
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3797112
+    pdf_url: null
+    doi: 10.1145/3797112
+    code_url: null
+    domain: fuzzing
+    subdomain: fuzzer-randomness-baseline
+    sharbh_components:
+      - srx-verify
+      - srx-oracle
+    target_artifacts:
+      - specs/verify.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMSE 2026 study measures random variance in fuzzer benchmarks and compares coverage rankings against bug-based outcomes.
+    claims:
+      - id: C1
+        claim: Coverage-based FuzzBench evaluations show stronger agreement with bug outcomes than independent bug-based trials show with each other.
+        evidence: PACMSE 2026 quantifies ranking variance and signal-to-noise ratios across stochastic FuzzBench benchmark runs.
+        sharbh_implication: Report coverage trends with multi-trial variance bounds beside raw crash counts in srx-verify baselines.
+        target_artifact: specs/verify.md
+    limitations: Analysis centers on FuzzBench C and C++ targets rather than directed unsafe Rust fuzz suites.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2025.emnlp-main.1318
+    pinned_id: 10.18653/v1/2025.emnlp-main.1318
+    channel: doi
+    title: Memory OS of AI Agent
+    authors:
+      - Jiazheng Kang
+      - Mingming Ji
+      - Zhe Zhao
+      - Ting Bai
+    published: 2025-01-01
+    venue: Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.emnlp-main.1318
+    pdf_url: null
+    doi: 10.18653/v1/2025.emnlp-main.1318
+    code_url: null
+    domain: memory
+    subdomain: hierarchical-memory-os-baseline
+    sharbh_components:
+      - srx-memory
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This EMNLP 2025 oral paper organizes agent state into short-term, mid-term, and long-term paged memory tiers."
+    claims:
+      - id: C1
+        claim: Three-tier paged memory lifts GPT-4o-mini F1 by 49.11 percent and BLEU-1 by 46.18 percent on LoCoMo baselines.
+        evidence: EMNLP 2025 benchmarks FIFO dialogue updates and segmented page migration across long-horizon personal conversations.
+        sharbh_implication: Set three-tier retention metrics as reference baselines for SQLite and CAS memory tiers in srx-memory.
+        target_artifact: specs/kernel.md
+    limitations: LoCoMo tests personal chat histories rather than multi-branch software engineering sessions.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/2026.emnlp-main.659
+    pinned_id: 10.18653/2026.emnlp-main.659
+    channel: doi
+    title: "AgentJudgeBench: A Multi-Difficulty Benchmark for Evaluating LLM Judges on Agentic Tool-Calling"
+    authors:
+      - Abhigya Verma
+      - Amit Kumar Saha
+      - Seganrasan Subramanian
+      - Sai Harshitha Aluru
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.659
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.659
+    code_url: null
+    domain: orchestration
+    subdomain: dag-tool-judge-baseline
+    sharbh_components:
+      - srx-flow
+      - srx-oracle
+    target_artifacts:
+      - specs/kernel.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This EMNLP 2026 benchmark grades six LLM judges over 3,808 tool-calling DAG instances across six topologies and three difficulty tiers."
+    claims:
+      - id: C1
+        claim: "Hard DAG queries cap six LLM judges at 77 to 82 percent alignment without ground truth, and structured rubrics add up to 6.5 points."
+        evidence: EMNLP 2026 tests paired with- and without-reference conditions and notes 1.5x faster drop without references.
+        sharbh_implication: Record difficulty-stratified judge ceilings beside deterministic oracle checks inside srx-flow baselines.
+        target_artifact: specs/kernel.md
+    limitations: Tool-calling DAG instances model enterprise APIs rather than local Git worktree merges.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3714465
+    pinned_id: 10.1145/3714465
+    channel: doi
+    title: "Research on WebAssembly Runtimes: A Survey"
+    authors:
+      - Yixuan Zhang
+      - Mugeng Liu
+      - Haoyu Wang
+      - Yun Ma
+      - Gang Huang
+      - Xuanzhe Liu
+    published: 2025-11-30
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3714465
+    pdf_url: null
+    doi: 10.1145/3714465
+    code_url: null
+    domain: security
+    subdomain: wasm-runtime-taxonomy-baseline
+    sharbh_components:
+      - srx-sandbox
+      - srx-wasm
+    target_artifacts:
+      - specs/sandbox.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ACM TOSEM 2025 survey classifies about 100 WebAssembly runtime studies across internal design, tests, and external deployments."
+    claims:
+      - id: C1
+        claim: "Wasm runtime assurance spans compiler engines, differential tests, WASI host interfaces, and sandbox escape hardening across edge and cloud targets."
+        evidence: "ACM TOSEM 2025 maps roughly 98 to 103 primary studies across Wasmtime, WasmEdge, Wasmer, and WAMR ecosystems."
+        sharbh_implication: "Baseline srx-wasm test coverage against the internal design, testing, and WASI taxonomy categories."
+        target_artifact: specs/sandbox.md
+    limitations: A literature survey synthesizes prior papers without a new unified microbenchmark run.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3808102
+    pinned_id: 10.1145/3808102
+    channel: doi
+    title: "Bash-Commenter: Leveraging Syntax-Aware Preference Optimization to Reinforce Large Language Model for Bash Code Comment Generation"
+    authors:
+      - Lei Yu
+      - Jingyuan Zhang
+      - Xin Wang
+      - Li Yang
+      - Fengjun Zhang
+      - Peng Wang
+      - Jia Xu
+      - Jiajia Ma
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808102
+    pdf_url: null
+    doi: 10.1145/3808102
+    code_url: null
+    domain: terminal
+    subdomain: bash-ast-comprehension-baseline
+    sharbh_components:
+      - srx-pty
+      - srx-agent
+    target_artifacts:
+      - specs/pty.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMSE 2026 paper builds single-line and multi-line Bash benchmarks and trains syntax-aware preference pairs over AST edits.
+    claims:
+      - id: C1
+        claim: "AST-based preference pairs reach 33.40 BLEU-4 on 1,064 single-line commands and 22.15 BLEU-4 on 1,046 multi-line Bash scripts."
+        evidence: PACMSE 2026 reports 58.26 METEOR single-line and 43.89 METEOR multi-line scores over baseline models.
+        sharbh_implication: Set single-line and multi-line Bash summary metrics as comprehension baselines inside srx-pty command previews.
+        target_artifact: specs/pty.md
+    limitations: Measures shell comment generation rather than interactive command execution safety.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3730985
+    pinned_id: 10.1145/3730985
+    channel: doi
+    title: "QUIC Steps: Evaluating Pacing Strategies in QUIC Implementations"
+    authors:
+      - Marcel Kempf
+      - Simon Tietz
+      - Benedikt Jaeger
+      - Johannes Späth
+      - Georg Carle
+      - Johannes Zirngibl
+    published: 2025-06-08
+    venue: Proceedings of the ACM on Networking
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3730985
+    pdf_url: null
+    doi: 10.1145/3730985
+    code_url: null
+    domain: transport
+    subdomain: quic-pacing-stack-baseline
+    sharbh_components:
+      - srx-relay
+      - srx-proto
+    target_artifacts:
+      - specs/proto.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This PACMNET 2025 study compares default packet pacing, GSO batching, and Linux FQ or ETF qdiscs across quiche, picoquic, and ngtcp2."
+    claims:
+      - id: C1
+        claim: "Default QUIC stacks send roughly half of packets back-to-back, while FQ qdiscs and GSO packet pacing lower burst jitter."
+        evidence: "PACMNET 2025 measures inter-packet gap profiles across quiche, picoquic, and ngtcp2 under user-space and kernel pacing."
+        sharbh_implication: Record inter-packet gap bursts across srx-relay pacing modes as Linux and macOS transport baselines.
+        target_artifact: specs/proto.md
+    limitations: Qdisc offload results target Linux hosts rather than mobile UDP sockets or Windows stacks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3832783.3834619
+    pinned_id: 10.1145/3832783.3834619
+    channel: doi
+    title: "NL2VBench: A Benchmark for End-to-End Natural-Language to Verifiable Rust Generation"
+    authors:
+      - Lianhe Hu
+      - Cheng Wen
+      - Dugang Liu
+      - Zhiwu Xu
+      - Zhuohua Li
+      - Jie Su
+      - Bin Yu
+      - Shengchao Qin
+    published: 2026-10-07
+    venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832783.3834619
+    pdf_url: null
+    doi: 10.1145/3832783.3834619
+    code_url: null
+    domain: verification
+    subdomain: nl-to-verus-rust-baseline
+    sharbh_components:
+      - srx-verify
+      - srx-oracle
+    target_artifacts:
+      - specs/verify.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ASE 2026 benchmark curates 762 verifier-checked Verus Rust tasks from five public sources for end-to-end synthesis baselines.
+    claims:
+      - id: C1
+        claim: Five frontier LLMs achieve low verification success and lower strict semantic correctness on 762 curated natural-language-to-Verus Rust tasks.
+        evidence: "ASE 2026 filters, deduplicates, canonicalizes, and reviews 762 tasks paired with verified reference Rust solutions."
+        sharbh_implication: Track semantic correctness separately from verifier pass rates inside srx-verify proof synthesis baselines.
+        target_artifact: specs/verify.md
+    limitations: Focuses on standalone Verus functions rather than multi-crate asynchronous Rust daemons.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2025.acl-long.682
+    pinned_id: 10.18653/v1/2025.acl-long.682
+    channel: doi
+    title: "Recent Advances in Speech Language Models: A Survey"
+    authors:
+      - Wenqian Cui
+      - Dianzhi Yu
+      - Xiaoqi Jiao
+      - Ziqiao Meng
+      - Guangyan Zhang
+      - Qichao Wang
+      - Steven Y. Guo
+      - Irwin King
+    published: 2025-01-01
+    venue: "Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.acl-long.682
+    pdf_url: null
+    doi: 10.18653/v1/2025.acl-long.682
+    code_url: null
+    domain: voice
+    subdomain: speechlm-taxonomy-baseline
+    sharbh_components:
+      - srx-voice
+    target_artifacts:
+      - specs/surfaces.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ACL 2025 survey maps native speech language model architectures, training recipes, and metrics against cascaded ASR-LLM-TTS pipelines."
+    claims:
+      - id: C1
+        claim: "Cascaded ASR-LLM-TTS pipelines incur modality loss, stage delay, and error compounding that define baseline trade-offs for native speech models."
+        evidence: "ACL 2025 categorizes SpeechLM components, training stages, capabilities, and evaluation metrics across prior systems."
+        sharbh_implication: Benchmark local cascaded srx-voice turn latency and error rates against native SpeechLM baselines.
+        target_artifact: specs/surfaces.md
+    limitations: Survey synthesis does not report new controlled measurements on local laptop microphones.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-30

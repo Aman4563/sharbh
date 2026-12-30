@@ -1149,3 +1149,4 @@ CI enforces every row below before merging changes to `srx-policy`, `srx-sandbox
 | [`10.1145/3828161.3857858`](https://doi.org/10.1145/3828161.3857858) | `counterpoint` | [security](../research/security.md) | Warm sandboxes waste RAM while lazy ones add cold-start spikes; prewarm selectively under active plans in `srx-sandbox`. |
 | [`10.1145/3795882`](https://doi.org/10.1145/3795882) | `adopt` | [security](../research/security.md) | WaSC decouples WASI calls into an isolated daemon; enforce host-call broker walls in `srx-sandbox`. |
 | [`10.1145/3736169`](https://doi.org/10.1145/3736169) | `validate` | [security](../research/security.md) | Embedded Wasm stays competitive against Lua and MicroPython; validate Wasmtime memory caps in `srx-sandbox`. |
+| [`10.1145/3714465`](https://doi.org/10.1145/3714465) | `baseline` | [security](../research/security.md) | ACM TOSEM Wasm runtime survey maps internal tests and WASI gaps; baseline `srx-wasm` coverage. |
