@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1157 (7 manual source-level audits + 1150 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 697 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1165 (7 manual source-level audits + 1158 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 65 | `Interop`: 703 | `Disqualified`: 121
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 41 ADRs | 20 feature docs (16 subsystem) | 488 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1368,3 +1368,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | go-tuf | [go-tuf](./go-tuf/README.md) | Open-source, **Apache-2.0** *(Go TUF v2 updater reference library; pin >= v2.6.0, block v0.x)* | **Interop** |
 | Anchore Grant | [grant](./grant/README.md) | Open-source, **Apache-2.0** *(Syft-backed SBOM and OCI image license compliance CLI)* | **Interop** |
 | Sigstore Timestamp Authority | [timestamp-authority](./timestamp-authority/README.md) | Open-source, **Apache-2.0** *(RFC 3161 timestamping server and CLI; pin >= v2.1.0)* | **Interop** |
+| zizmor | [zizmor](./zizmor/README.md) | Open-source, **MIT** *(Pure-Rust GitHub Actions security scanner; alias woodruffw/zizmor; pin >= v1.28.0)* | **Interop** |
+| dprint | [dprint](./dprint/README.md) | Open-source, **MIT** *(Pure-Rust Wasm-sandboxed code formatter; alias dsherret/dprint)* | **Interop** |
+| cargo-binstall | [cargo-binstall](./cargo-binstall/README.md) | Copyleft, **GPL-3.0** *(Excluded prebuilt Cargo binary installer; 3 path-traversal GHSAs)* | **Disqualified** |
+| cargo-dist | [cargo-dist](./cargo-dist/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust release packaging and CI workflow generator)* | **Interop** |
+| cargo-semver-checks | [cargo-semver-checks](./cargo-semver-checks/README.md) | Open-source, **Apache-2.0** and **MIT** *(Trustfall rustdoc SemVer API violation linter)* | **Interop** |
+| cargo-llvm-cov | [cargo-llvm-cov](./cargo-llvm-cov/README.md) | Open-source, **Apache-2.0** and **MIT** *(LLVM source-based coverage wrapper for Cargo)* | **Interop** |
+| cargo-machete | [cargo-machete](./cargo-machete/README.md) | Open-source, **MIT** *(Zero-compile ripgrep unused Cargo dependency scanner)* | **Interop** |
+| sigstore-rs | [sigstore-rs](./sigstore-rs/README.md) | Open-source, **Apache-2.0** *(Pure-Rust OpenSSF Sigstore SDK; default-features = false, pin >= v0.16.0)* | **Foundation** |
