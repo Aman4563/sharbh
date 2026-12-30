@@ -1840,6 +1840,65 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 3,
                 &widget_theme,
             ));
+            let latency_budget = srx_kit::DualRangeSliderModel::new(
+                1,
+                "Latency Budget",
+                0,
+                200,
+                16,
+                64,
+                4,
+            )
+            .with_unit("ms");
+            lines.push(crate::widgets::render_dual_range_slider_line(
+                &latency_budget,
+                &widget_theme,
+            ));
+            let docs_link = srx_kit::LinkButtonModel::new(
+                1,
+                "Prangri Docs",
+                "https://docs.sharbh.dev/toolkit",
+                srx_kit::LinkTargetKind::Docs,
+            );
+            lines.push(crate::widgets::render_link_button_line(
+                &docs_link,
+                &widget_theme,
+            ));
+            let runtime_snapshot = srx_kit::JsonTreeInspectorModel::new(
+                1,
+                "Runtime Snapshot",
+                vec![
+                    srx_kit::JsonTreeNode::container(
+                        1,
+                        None,
+                        0,
+                        "runtime",
+                        srx_kit::JsonValueKind::Object,
+                        true,
+                    ),
+                    srx_kit::JsonTreeNode::leaf(
+                        2,
+                        Some(0),
+                        1,
+                        "mode",
+                        srx_kit::JsonValueKind::String,
+                        app.scrub_single_line(&app.active_mode),
+                    ),
+                    srx_kit::JsonTreeNode::leaf(
+                        3,
+                        Some(0),
+                        1,
+                        "model",
+                        srx_kit::JsonValueKind::String,
+                        app.scrub_single_line(&app.active_model),
+                    ),
+                ],
+            );
+            lines.extend(crate::widgets::render_json_tree_inspector_lines(
+                &runtime_snapshot,
+                3,
+                &widget_theme,
+            ));
             lines.push(Line::from(
                 "Commands: /agents spawn <type> <role> <prompt> | /agents kill <id|all>",
             ));
@@ -2033,6 +2092,23 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             );
             lines.push(crate::widgets::render_tag_input_line(
                 &scopes,
+                &widget_theme,
+            ));
+            let capabilities = srx_kit::TransferListModel::new(
+                1,
+                "Plugin Capabilities",
+                vec![
+                    srx_kit::TransferItem::new(1, "net"),
+                    srx_kit::TransferItem::new(2, "mcp"),
+                ],
+                vec![
+                    srx_kit::TransferItem::new(3, "rules"),
+                    srx_kit::TransferItem::new(4, "skills"),
+                ],
+            );
+            lines.extend(crate::widgets::render_transfer_list_lines(
+                &capabilities,
+                3,
                 &widget_theme,
             ));
             ("Plugins & Customizations (Esc to close)", lines)
@@ -2941,8 +3017,12 @@ pub fn render_identity_detail_lines(app: &TuiApp) -> Vec<Line<'static>> {
     let avatar = srx_kit::AvatarBadgeModel::new(1, app.scrub_single_line(display_name), presence)
         .with_subtitle(app.scrub_single_line(&badge_label));
     let pin = srx_kit::PinCodeInputModel::new(1, "Pairing PIN", 6).with_masked(true);
+    let identity_chip =
+        srx_kit::CopyableCodeChipModel::new(1, "Identity ID", app.scrub_single_line(display_name))
+            .with_masked(true);
     let mut lines = vec![
         crate::widgets::render_avatar_badge_line(&avatar, &widget_theme),
+        crate::widgets::render_copyable_code_chip_line(&identity_chip, &widget_theme),
         crate::widgets::render_pin_code_input_line(&pin, &widget_theme),
     ];
     lines.extend(
@@ -4796,5 +4876,45 @@ mod plugin_render_tests {
         app.overlay = crate::app::TuiOverlay::Agents;
         let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
         assert!(buf_text(&terminal).contains("Agent Timeline"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch11_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.identity_detail.status.active = true;
+        app.identity_detail.status.srx_id_short = Some("SRX-SECRET-ID".to_owned());
+
+        let backend = TestBackend::new(96, 40);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let id_lines = render_identity_detail_lines(&app);
+        let chip_line = id_lines[1].to_string();
+        assert!(chip_line.contains("Identity ID: [********] [MASKED]"));
+        assert!(!chip_line.contains("SRX-SECRET-ID"));
+
+        app.overlay = crate::app::TuiOverlay::Plugins;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let plugins_text = buf_text(&terminal);
+        assert!(plugins_text.contains("Plugin Capabilities"));
+
+        app.overlay = crate::app::TuiOverlay::Agents;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let agents_text = buf_text(&terminal);
+        assert!(agents_text.contains("Latency Budget:"));
+        assert!(agents_text.contains("Prangri Docs"));
+        assert!(agents_text.contains("Runtime Snapshot"));
     }
 }
