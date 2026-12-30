@@ -1441,3 +1441,37 @@ async fn wave6i_router_local_gcra_rpm_and_tpm_fallback_across_providers() {
         .unwrap_or_else(|e| panic!("second route: {e}"));
     assert_eq!(second.provider, "openai");
 }
+
+#[tokio::test]
+async fn set_account_draining_and_reset_emit_sync_with_draining_and_trust_ring() {
+    let pool = StickyCredentialPool::new(Arc::new(NoopRefresher));
+    let handle = AccountHandle("work-zdr".to_owned());
+    pool.add_account_with_ring(
+        "openai",
+        handle.clone(),
+        100,
+        AuthKind::OAuth,
+        TrustRing::OrgZdr,
+    )
+    .await;
+
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    pool.set_sync_sink(Arc::new(CaptureSink(Arc::clone(&captured))));
+
+    assert!(pool.set_account_draining(&handle, true));
+    {
+        let rows = captured.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].draining);
+        assert_eq!(rows[0].trust_ring, TrustRing::OrgZdr);
+        assert_eq!(rows[0].trust_ring_wire(), "org_zdr");
+    }
+
+    assert!(pool.reset_account(&handle).await);
+    {
+        let rows = captured.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(rows.len(), 2);
+        assert!(!rows[1].draining);
+        assert_eq!(rows[1].trust_ring, TrustRing::OrgZdr);
+    }
+}

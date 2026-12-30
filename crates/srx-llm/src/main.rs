@@ -1361,6 +1361,8 @@ mod serve_impl {
                 "provider": row.provider,
                 "handle_label": row.handle_label,
                 "auth_kind": row.auth_kind_wire(),
+                "trust_ring": row.trust_ring_wire(),
+                "draining": row.draining,
                 "status": row.status_wire(),
                 "reason_code": row.reason_code,
                 "consecutive_faults": row.consecutive_faults,

@@ -104,6 +104,8 @@ pub struct PoolSyncUpdate {
     pub provider: String,
     pub handle_label: String,
     pub auth_kind: AuthKind,
+    pub trust_ring: TrustRing,
+    pub draining: bool,
     pub status: QuarantineState,
     pub reason_code: Option<String>,
     pub consecutive_faults: u8,
@@ -128,6 +130,11 @@ impl PoolSyncUpdate {
             AuthKind::StaticApiKey => "static_api_key",
             AuthKind::OAuth => "oauth",
         }
+    }
+
+    /// Converts `trust_ring` to its canonical `CMD_LLM_POOL_SYNC` wire string.
+    pub const fn trust_ring_wire(&self) -> &'static str {
+        self.trust_ring.wire_str()
     }
 
     /// Extracts optional `cooldown_until_ns` when in [`QuarantineState::Cooldown`] or [`QuarantineState::QuotaDepleted`].
@@ -243,6 +250,8 @@ impl AccountSlot {
             provider: provider.to_owned(),
             handle_label: scrub_handle_label(&self.handle.0, account_id),
             auth_kind: self.auth_kind,
+            trust_ring: self.trust_ring,
+            draining: self.draining,
             status: self.state,
             reason_code,
             consecutive_faults: self.consecutive_faults,
@@ -830,14 +839,21 @@ impl StickyCredentialPool {
 
     /// Marks an account as soft-cap `draining` (warm pinned threads finish; new threads fan out).
     pub fn set_account_draining(&self, handle: &AccountHandle, draining: bool) -> bool {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        for slots in inner.providers.values_mut() {
-            if let Some(slot) = slots.iter_mut().find(|s| &s.handle == handle) {
-                slot.draining = draining;
-                return true;
+        let update = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut found = None;
+            for (provider, slots) in &mut inner.providers {
+                if let Some(slot) = slots.iter_mut().find(|s| &s.handle == handle) {
+                    slot.draining = draining;
+                    found = Some(slot.to_sync_update(provider));
+                    break;
+                }
             }
-        }
-        false
+            found
+        };
+        let matched = update.is_some();
+        self.emit_sync(update);
+        matched
     }
 
     /// Resets a quarantined account to [`QuarantineState::Active`].
