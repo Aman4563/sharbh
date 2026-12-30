@@ -446,7 +446,7 @@ pub fn collect_deploy_bundle(dir: &Path) -> Result<DeployBundle, SiteError> {
         let bytes = if rel.starts_with("assets/pitch/media/") {
             crate::read_regular_bytes_capped(&path, crate::theme::MAX_PITCH_MEDIA_FILE_BYTES)?
         } else {
-            fs::read(&path)?
+            crate::read_regular_bytes_capped(&path, MAX_ASSET_BYTES)?
         };
         let (key, value_base64) = hash_pages_asset(&bytes, &rel);
         let content_type = content_type_for_path(&rel);
@@ -1270,5 +1270,27 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn collect_deploy_bundle_reads_regular_assets_and_skips_symlinks() {
+        let base = std::env::temp_dir().join(format!("srx-bundle-guard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let site = base.join("site");
+        fs::create_dir_all(&site).unwrap_or_else(|e| panic!("mkdir site: {e}"));
+        fs::write(site.join("index.html"), b"<h1>ok</h1>")
+            .unwrap_or_else(|e| panic!("write index: {e}"));
+        let secret = base.join("secret.txt");
+        fs::write(&secret, b"top-secret").unwrap_or_else(|e| panic!("write secret: {e}"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&secret, site.join("leak.txt"))
+                .unwrap_or_else(|e| panic!("symlink failed: {e}"));
+        }
+        let bundle = collect_deploy_bundle(&site)
+            .unwrap_or_else(|e| panic!("collect_deploy_bundle failed: {e}"));
+        assert!(bundle.manifest.contains_key("/index.html"));
+        assert!(!bundle.manifest.contains_key("/leak.txt"));
+        let _ = fs::remove_dir_all(&base);
     }
 }

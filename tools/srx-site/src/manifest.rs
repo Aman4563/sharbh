@@ -1,6 +1,7 @@
 use crate::error::SiteError;
 use srx_track::json::JsonValue;
 use std::env;
+#[cfg(test)]
 use std::fs;
 use std::path::Path;
 
@@ -207,8 +208,11 @@ impl BuildManifest {
     }
 
     pub fn write_to(&self, out_dir: &Path) -> Result<(), SiteError> {
-        fs::write(out_dir.join("build-manifest.json"), self.to_json_string())?;
-        Ok(())
+        crate::ensure_non_symlink_dir(out_dir, "output directory")?;
+        crate::write_atomic_no_follow(
+            &out_dir.join("build-manifest.json"),
+            self.to_json_string().as_bytes(),
+        )
     }
 }
 
@@ -246,4 +250,93 @@ pub fn resolve_git_sha(repo_root: &Path) -> String {
         }
     }
     "unknown".to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_manifest() -> BuildManifest {
+        BuildManifest {
+            target: "website".to_owned(),
+            maturity: "pre-alpha".to_owned(),
+            git_sha: "0123456789abcdef".to_owned(),
+            version: "0.0.1".to_owned(),
+            mode: "slim".to_owned(),
+            origin: "https://sharbh.dev".to_owned(),
+            base_path: "/".to_owned(),
+            route_count: 1,
+            dossier_count: 0,
+            ledger_source_count: 0,
+            paper_count: 0,
+            subtrack_count: 0,
+            scenario_round_count: 0,
+            js_file_count: 0,
+            wasm_file_count: 0,
+            non_arcade_js_file_count: 0,
+            non_arcade_wasm_file_count: 0,
+            arcade_js_file_count: 0,
+            arcade_wasm_file_count: 0,
+            arcade_wasm_gzip_bytes: 0,
+            arcade_boot_js_gzip_bytes: 0,
+            island_wasm_gzip_bytes: None,
+            island_boot_js_gzip_bytes: None,
+            flagship_js_file_count: 0,
+            flagship_wasm_file_count: 0,
+            flagship_wasm_gzip_bytes: None,
+            flagship_boot_js_gzip_bytes: None,
+            tools_page_gzip_bytes: 0,
+            cli_commands: 0,
+            diagnostics: 0,
+            total_bytes: 0,
+            nx_css_sha256: "0".to_owned(),
+            tier1_js_bytes: 0,
+            design_system_version: "0.0.1".to_owned(),
+            webfont_mode: "system".to_owned(),
+            webfont_total_bytes: 0,
+            css_assets: Vec::new(),
+            release_manifest_sha256: None,
+            bench_receipt_sha256: None,
+            attack_proof_sha256: None,
+            broken_link_count: 0,
+        }
+    }
+
+    #[test]
+    fn manifest_write_to_is_atomic_and_rejects_symlinks() {
+        let base = std::env::temp_dir().join(format!("srx-manifest-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let out = base.join("out");
+        let manifest = sample_manifest();
+        manifest
+            .write_to(&out)
+            .unwrap_or_else(|e| panic!("write_to failed: {e}"));
+        let text = fs::read_to_string(out.join("build-manifest.json"))
+            .unwrap_or_else(|e| panic!("read manifest: {e}"));
+        assert!(text.contains("\"version\": \"0.0.1\""));
+
+        #[cfg(unix)]
+        {
+            let link_dir = base.join("dir-sym");
+            std::os::unix::fs::symlink(&out, &link_dir)
+                .unwrap_or_else(|e| panic!("symlink dir: {e}"));
+            assert!(matches!(
+                manifest.write_to(&link_dir),
+                Err(SiteError::SecurityViolation(_))
+            ));
+
+            let file_sym_out = base.join("file-sym");
+            fs::create_dir_all(&file_sym_out).unwrap_or_else(|e| panic!("mkdir: {e}"));
+            let victim = base.join("victim.json");
+            fs::write(&victim, b"keep").unwrap_or_else(|e| panic!("write victim: {e}"));
+            std::os::unix::fs::symlink(&victim, file_sym_out.join("build-manifest.json"))
+                .unwrap_or_else(|e| panic!("symlink file: {e}"));
+            assert!(matches!(
+                manifest.write_to(&file_sym_out),
+                Err(SiteError::SecurityViolation(_))
+            ));
+            assert_eq!(fs::read(&victim).unwrap_or_default(), b"keep");
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
 }

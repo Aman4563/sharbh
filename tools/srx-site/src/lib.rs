@@ -48,7 +48,12 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub(crate) const MAX_ASSET_HASH_DEPTH: usize = 32;
+pub(crate) const MAX_ASSET_HASH_ENTRIES: usize = 16_384;
+static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) const MAX_CMD_STDOUT_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_CMD_STDERR_BYTES: usize = 64 * 1024;
@@ -319,6 +324,86 @@ pub(crate) fn read_regular_utf8_capped(path: &Path, max_bytes: u64) -> Result<St
     })
 }
 
+pub(crate) fn ensure_non_symlink_dir(dir: &Path, label: &str) -> Result<(), SiteError> {
+    if let Ok(meta) = fs::symlink_metadata(dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "{label} '{}' must be a regular non-symlink directory.",
+            dir.display()
+        )));
+    }
+    fs::create_dir_all(dir)?;
+    let meta = fs::symlink_metadata(dir)?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err(SiteError::SecurityViolation(format!(
+            "{label} '{}' must be a regular non-symlink directory.",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn write_atomic_no_follow(path: &Path, bytes: &[u8]) -> Result<(), SiteError> {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(SiteError::SecurityViolation(format!(
+            "Refusing to overwrite symlink or non-regular file '{}'.",
+            path.display()
+        )));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let pmeta = fs::symlink_metadata(parent)?;
+    if pmeta.file_type().is_symlink() || !pmeta.file_type().is_dir() {
+        return Err(SiteError::SecurityViolation(format!(
+            "Destination directory '{}' must be a regular non-symlink directory.",
+            parent.display()
+        )));
+    }
+    let base = path.file_name().and_then(|n| n.to_str()).unwrap_or("asset");
+    let mut created: Option<(std::path::PathBuf, fs::File)> = None;
+    for _ in 0..32 {
+        let seq = ATOMIC_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = parent.join(format!(".{base}.tmp.{}.{seq}", std::process::id()));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+        match opts.open(&tmp_path) {
+            Ok(file) => {
+                created = Some((tmp_path, file));
+                break;
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(SiteError::Io(e)),
+        }
+    }
+    let Some((tmp_path, mut file)) = created else {
+        return Err(SiteError::Io(std::io::Error::new(
+            ErrorKind::AlreadyExists,
+            "Failed to allocate unique temporary file for atomic write.",
+        )));
+    };
+    let write_res = file.write_all(bytes).and_then(|()| file.flush());
+    drop(file);
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SiteError::Io(err));
+    }
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(SiteError::Io(err));
+    }
+    Ok(())
+}
+
 pub(crate) fn hardened_git_cmd(repo_root: &Path) -> Command {
     #[cfg(windows)]
     const NULL_DEV: &str = "NUL";
@@ -574,20 +659,71 @@ pub fn build_site_with_replay(
 }
 
 fn compute_asset_versions(assets_dir: &Path) -> Result<BTreeMap<String, String>, SiteError> {
+    match fs::symlink_metadata(assets_dir) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(SiteError::Io(e)),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(SiteError::SecurityViolation(format!(
+                "Assets directory '{}' must not be a symlink.",
+                assets_dir.display()
+            )));
+        }
+        Ok(meta) if !meta.file_type().is_dir() => return Ok(BTreeMap::new()),
+        Ok(_) => {}
+    }
     let mut out = BTreeMap::new();
-    collect_asset_hashes(assets_dir, assets_dir, &mut out)?;
+    let mut visited = 0usize;
+    collect_asset_hashes(
+        assets_dir,
+        assets_dir,
+        0,
+        &mut visited,
+        MAX_ASSET_HASH_ENTRIES,
+        &mut out,
+    )?;
     Ok(out)
 }
 
 fn collect_asset_hashes(
     root: &Path,
     dir: &Path,
+    depth: usize,
+    visited: &mut usize,
+    max_entries: usize,
     out: &mut BTreeMap<String, String>,
 ) -> Result<(), SiteError> {
-    if !dir.is_dir() {
+    if depth > MAX_ASSET_HASH_DEPTH {
+        return Err(SiteError::BudgetExceeded(format!(
+            "Asset hash walk depth {depth} exceeds limit {MAX_ASSET_HASH_DEPTH}."
+        )));
+    }
+    let meta = match fs::symlink_metadata(dir) {
+        Ok(m) => m,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(SiteError::Io(e)),
+    };
+    if meta.file_type().is_symlink() {
+        return Err(SiteError::SecurityViolation(format!(
+            "Assets directory '{}' must not be a symlink.",
+            dir.display()
+        )));
+    }
+    if !meta.file_type().is_dir() {
         return Ok(());
     }
-    let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(Result::ok).collect();
+    let mut entries = Vec::new();
+    for item in fs::read_dir(dir)? {
+        let Ok(entry) = item else {
+            continue;
+        };
+        *visited = visited.saturating_add(1);
+        if *visited > max_entries {
+            return Err(SiteError::BudgetExceeded(format!(
+                "Asset hash walk exceeded {max_entries} entries."
+            )));
+        }
+        entries.push(entry);
+    }
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
         let Ok(ft) = entry.file_type() else {
@@ -598,7 +734,7 @@ fn collect_asset_hashes(
         }
         let path = entry.path();
         if ft.is_dir() {
-            collect_asset_hashes(root, &path, out)?;
+            collect_asset_hashes(root, &path, depth + 1, visited, max_entries, out)?;
         } else if ft.is_file()
             && let Ok(rel) = path.strip_prefix(root)
         {
@@ -806,5 +942,47 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collect_asset_hashes_enforces_depth_entry_caps_and_rejects_symlinks() {
+        let base =
+            std::env::temp_dir().join(format!("srx-asset-hash-guard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let assets = base.join("assets");
+        fs::create_dir_all(&assets).unwrap_or_else(|e| panic!("mkdir failed: {e}"));
+        fs::write(assets.join("a.txt"), b"a").unwrap_or_else(|e| panic!("write a: {e}"));
+        fs::write(assets.join("b.txt"), b"b").unwrap_or_else(|e| panic!("write b: {e}"));
+        fs::write(assets.join("c.txt"), b"c").unwrap_or_else(|e| panic!("write c: {e}"));
+
+        let mut out = BTreeMap::new();
+        let mut visited = 0usize;
+        assert!(matches!(
+            collect_asset_hashes(&assets, &assets, 0, &mut visited, 2, &mut out),
+            Err(SiteError::BudgetExceeded(_))
+        ));
+        assert!(matches!(
+            collect_asset_hashes(
+                &assets,
+                &assets,
+                MAX_ASSET_HASH_DEPTH + 1,
+                &mut visited,
+                16,
+                &mut out
+            ),
+            Err(SiteError::BudgetExceeded(_))
+        ));
+
+        #[cfg(unix)]
+        {
+            let link = base.join("assets-link");
+            std::os::unix::fs::symlink(&assets, &link)
+                .unwrap_or_else(|e| panic!("symlink failed: {e}"));
+            assert!(matches!(
+                compute_asset_versions(&link),
+                Err(SiteError::SecurityViolation(_))
+            ));
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -204,6 +204,11 @@ pub fn validate_origin(origin: &str) -> Result<(), SiteError> {
         )));
     }
     if let Some(port_str) = port_opt {
+        if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(SiteError::CliUsage(format!(
+                "Origin has invalid port '{port_str}': '{origin}'."
+            )));
+        }
         let Ok(port) = port_str.parse::<u16>() else {
             return Err(SiteError::CliUsage(format!(
                 "Origin has invalid port '{port_str}': '{origin}'."
@@ -222,6 +227,7 @@ pub fn validate_base_path(base_path: &str) -> Result<(), SiteError> {
     if base_path.is_empty()
         || base_path.len() > 128
         || !base_path.starts_with('/')
+        || base_path.starts_with("//")
         || base_path.contains("..")
         || base_path.contains(['\\', '?', '#'])
         || base_path
@@ -230,6 +236,20 @@ pub fn validate_base_path(base_path: &str) -> Result<(), SiteError> {
     {
         return Err(SiteError::CliUsage(format!(
             "Invalid base path '{base_path}'."
+        )));
+    }
+    Ok(())
+}
+
+pub fn validate_deploy_token(label: &str, token: &str) -> Result<(), SiteError> {
+    if token.is_empty()
+        || token.len() > 256
+        || token
+            .chars()
+            .any(|c| c.is_whitespace() || srx_docgen::is_invisible_or_control(c))
+    {
+        return Err(SiteError::CliUsage(format!(
+            "Invalid value for '{label}': must be non-empty without whitespace, control, or BiDi chars."
         )));
     }
     Ok(())
@@ -340,6 +360,7 @@ fn parse_build(args: &[String]) -> Result<Command, SiteError> {
     validate_origin(&resolved_origin)?;
     validate_base_path(&resolved_base_path)?;
     validate_cli_path("--repo", &repo)?;
+    validate_cli_path("--out", &resolved_out)?;
     if let Some(ref p) = release_manifest {
         validate_cli_path("--release-manifest", p)?;
     }
@@ -550,6 +571,14 @@ fn parse_deploy(args: &[String]) -> Result<Command, SiteError> {
     let resolved_project = project
         .filter(|p| !p.trim().is_empty())
         .ok_or_else(|| SiteError::CliUsage("deploy requires '--project <name>'.".to_owned()))?;
+    validate_deploy_token("--project", &resolved_project)?;
+    validate_deploy_token("--branch", &branch)?;
+    if let Some(ref v) = account_id {
+        validate_deploy_token("--account-id", v)?;
+    }
+    if let Some(ref v) = commit_hash {
+        validate_deploy_token("--commit-hash", v)?;
+    }
 
     Ok(Command::Deploy(DeployOptions {
         dir: resolved_dir,
@@ -571,6 +600,42 @@ mod tests {
             assert!(validate_cli_path("--dir", Path::new(&format!("out{ch}dir"))).is_err());
             assert!(validate_origin(&format!("https://sharbh{ch}.dev")).is_err());
             assert!(validate_base_path(&format!("/docs{ch}")).is_err());
+        }
+    }
+
+    #[test]
+    fn site_cli_hardens_base_path_port_out_dir_and_deploy_tokens() {
+        assert!(validate_base_path("//evil.example").is_err());
+        assert!(validate_origin("https://sharbh.dev:+80").is_err());
+        assert!(validate_origin("https://sharbh.dev:443").is_ok());
+
+        let dirty_out = vec![
+            "build".to_owned(),
+            "--target".to_owned(),
+            "website".to_owned(),
+            "--out".to_owned(),
+            "out\u{202E}dir".to_owned(),
+        ];
+        assert!(parse_args(&dirty_out).is_err());
+
+        for bad in [
+            "bad name",
+            "bad\r\nname",
+            "bad\u{202E}name",
+            "bad\0name",
+            "",
+        ] {
+            assert!(validate_deploy_token("--project", bad).is_err());
+        }
+        for flag in ["--project", "--branch", "--account-id", "--commit-hash"] {
+            let mut args = vec!["deploy".to_owned(), "--dir".to_owned(), "dist".to_owned()];
+            if flag != "--project" {
+                args.push("--project".to_owned());
+                args.push("sharbh".to_owned());
+            }
+            args.push(flag.to_owned());
+            args.push("evil\r\ntoken".to_owned());
+            assert!(parse_args(&args).is_err(), "failed to reject {flag}");
         }
     }
 }

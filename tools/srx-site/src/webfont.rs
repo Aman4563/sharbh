@@ -11,6 +11,7 @@ use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use srx_research::sha256::sha256_bytes;
 use std::fmt::Write as _;
+#[cfg(test)]
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -330,8 +331,9 @@ pub fn stage_webfonts(
     let manifest_text = read_regular_utf8_capped(&manifest_path, MAX_SITE_TEXT_FILE_BYTES)?;
     let entries = parse_web_manifest(&manifest_text)?;
 
+    crate::ensure_non_symlink_dir(out_assets_dir, "assets")?;
     let out_fonts_dir = out_assets_dir.join("fonts");
-    fs::create_dir_all(&out_fonts_dir)?;
+    crate::ensure_non_symlink_dir(&out_fonts_dir, "assets/fonts")?;
 
     let mut emitted = Vec::with_capacity(entries.len());
     let mut css = String::from("/* --- Self-hosted Apache-2.0 WOFF 1.0 webfonts --- */\n");
@@ -352,7 +354,7 @@ pub fn stage_webfonts(
         let stem = e.filename.trim_end_matches(".ttf");
         let out_name = format!("{stem}-{hash8}.woff");
         let out_path = out_fonts_dir.join(&out_name);
-        fs::write(&out_path, &woff)?;
+        crate::write_atomic_no_follow(&out_path, &woff)?;
 
         total_woff_bytes = total_woff_bytes.saturating_add(woff.len() as u64);
         if total_woff_bytes > MAX_WEBFONT_TOTAL_BYTES {
@@ -442,5 +444,55 @@ mod tests {
 
         assert!(encode_ttf_to_woff1(&[0u8; 4]).is_err());
         assert!(encode_ttf_to_woff1(&[0xFFu8; 32]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stage_webfonts_rejects_symlinked_dir_and_target() {
+        let base = std::env::temp_dir().join(format!("srx-webfont-symlink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let fonts_dir = base.join("fonts");
+        fs::create_dir_all(&fonts_dir).unwrap_or_else(|e| panic!("mkdir fonts: {e}"));
+        let ttf = minimal_sfnt();
+        let ttf_sha = hex_lower(&sha256_bytes(&ttf));
+        fs::write(fonts_dir.join("test.ttf"), &ttf)
+            .unwrap_or_else(|e| panic!("write test.ttf: {e}"));
+        let manifest = format!(
+            "[[font]]\nfilename = \"test.ttf\"\nfamily = \"Test\"\nweight = \"400\"\nstyle = \"normal\"\nunicode_range = \"U+0020-007E\"\nsha256 = \"{ttf_sha}\"\n"
+        );
+        fs::write(fonts_dir.join("web-manifest.toml"), manifest)
+            .unwrap_or_else(|e| panic!("write manifest: {e}"));
+
+        let real_dir = base.join("real");
+        let out_dir_sym = base.join("out-dir-sym");
+        fs::create_dir_all(&real_dir).unwrap_or_else(|e| panic!("mkdir real: {e}"));
+        fs::create_dir_all(&out_dir_sym).unwrap_or_else(|e| panic!("mkdir out: {e}"));
+        std::os::unix::fs::symlink(&real_dir, out_dir_sym.join("fonts"))
+            .unwrap_or_else(|e| panic!("symlink fonts dir: {e}"));
+        assert!(matches!(
+            stage_webfonts(&fonts_dir, &out_dir_sym),
+            Err(SiteError::SecurityViolation(_))
+        ));
+
+        let woff = encode_ttf_to_woff1(&ttf).unwrap_or_else(|e| panic!("woff encode: {e}"));
+        let hash8 = &hex_lower(&sha256_bytes(&woff))[..8];
+        let out_file_sym = base.join("out-file-sym");
+        fs::create_dir_all(out_file_sym.join("fonts"))
+            .unwrap_or_else(|e| panic!("mkdir out fonts: {e}"));
+        let victim = base.join("victim.woff");
+        fs::write(&victim, b"keep").unwrap_or_else(|e| panic!("write victim: {e}"));
+        std::os::unix::fs::symlink(
+            &victim,
+            out_file_sym
+                .join("fonts")
+                .join(format!("test-{hash8}.woff")),
+        )
+        .unwrap_or_else(|e| panic!("symlink woff target: {e}"));
+        assert!(matches!(
+            stage_webfonts(&fonts_dir, &out_file_sym),
+            Err(SiteError::SecurityViolation(_))
+        ));
+        assert_eq!(fs::read(&victim).unwrap_or_default(), b"keep");
+        let _ = fs::remove_dir_all(&base);
     }
 }

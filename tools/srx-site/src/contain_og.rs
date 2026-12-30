@@ -442,13 +442,15 @@ pub fn write_contain_og_cards(
     tokens: &BrandTokens,
 ) -> Result<(), SiteError> {
     let pal = ContainOgPalette::from_tokens(tokens)?;
+    crate::ensure_non_symlink_dir(out_dir, "output directory")?;
+    crate::ensure_non_symlink_dir(&out_dir.join("assets"), "assets")?;
     let dst = out_dir.join("assets/contain");
-    fs::create_dir_all(&dst)?;
+    crate::ensure_non_symlink_dir(&dst, "assets/contain")?;
     let idx_bytes = render_contain_og_png(catalog, None, &pal)?;
-    fs::write(dst.join("og-index.png"), idx_bytes)?;
+    crate::write_atomic_no_follow(&dst.join("og-index.png"), &idx_bytes)?;
     for sc in &catalog.scenarios {
         let bytes = render_contain_og_png(catalog, Some(sc), &pal)?;
-        fs::write(dst.join(format!("og-{}.png", sc.slug)), bytes)?;
+        crate::write_atomic_no_follow(&dst.join(format!("og-{}.png", sc.slug)), &bytes)?;
     }
     Ok(())
 }
@@ -466,8 +468,10 @@ struct RouteOgCard {
 /// Writes deterministic `1200x630` OpenGraph PNG cards for core Sharbh routes.
 pub fn write_route_og_cards(out_dir: &Path, tokens: &BrandTokens) -> Result<(), SiteError> {
     let pal = ContainOgPalette::from_tokens(tokens)?;
+    crate::ensure_non_symlink_dir(out_dir, "output directory")?;
+    crate::ensure_non_symlink_dir(&out_dir.join("assets"), "assets")?;
     let dir = out_dir.join("assets/og");
-    fs::create_dir_all(&dir)?;
+    crate::ensure_non_symlink_dir(&dir, "assets/og")?;
     let cards: &[RouteOgCard] = &[
         RouteOgCard {
             file: "studio.png",
@@ -522,7 +526,7 @@ pub fn write_route_og_cards(out_dir: &Path, tokens: &BrandTokens) -> Result<(), 
             &card.stages,
             &pal,
         )?;
-        fs::write(dir.join(card.file), png)?;
+        crate::write_atomic_no_follow(&dir.join(card.file), &png)?;
     }
     Ok(())
 }
@@ -653,8 +657,9 @@ fn wrap_png_as_ico(png_32: &[u8]) -> Result<Vec<u8>, SiteError> {
 
 /// Renders deterministic `favicon.ico`, `assets/favicon-32x32.png`, and `assets/apple-touch-icon.png`.
 pub fn write_favicons(out_dir: &Path) -> Result<(), SiteError> {
+    crate::ensure_non_symlink_dir(out_dir, "output directory")?;
     let assets_dir = out_dir.join("assets");
-    fs::create_dir_all(&assets_dir)?;
+    crate::ensure_non_symlink_dir(&assets_dir, "assets")?;
     let png_32 = render_favicon_rgb8_png(32)?;
     let png_180 = render_favicon_rgb8_png(180)?;
     let ico = wrap_png_as_ico(&png_32)?;
@@ -666,9 +671,9 @@ pub fn write_favicons(out_dir: &Path) -> Result<(), SiteError> {
             "Generated favicon asset exceeds 32 KiB cap.".to_owned(),
         ));
     }
-    fs::write(out_dir.join("favicon.ico"), ico)?;
-    fs::write(assets_dir.join("favicon-32x32.png"), png_32)?;
-    fs::write(assets_dir.join("apple-touch-icon.png"), png_180)?;
+    crate::write_atomic_no_follow(&out_dir.join("favicon.ico"), &ico)?;
+    crate::write_atomic_no_follow(&assets_dir.join("favicon-32x32.png"), &png_32)?;
+    crate::write_atomic_no_follow(&assets_dir.join("apple-touch-icon.png"), &png_180)?;
     Ok(())
 }
 
@@ -696,11 +701,12 @@ pub fn write_favicons_from_repo(repo_root: &Path, out_dir: &Path) -> Result<(), 
             && png32.starts_with(&png_magic)
             && touch.starts_with(&png_magic);
         if sizes_ok && magic_ok {
+            crate::ensure_non_symlink_dir(out_dir, "output directory")?;
             let assets_dir = out_dir.join("assets");
-            fs::create_dir_all(&assets_dir)?;
-            fs::write(out_dir.join("favicon.ico"), ico)?;
-            fs::write(assets_dir.join("favicon-32x32.png"), png32)?;
-            fs::write(assets_dir.join("apple-touch-icon.png"), touch)?;
+            crate::ensure_non_symlink_dir(&assets_dir, "assets")?;
+            crate::write_atomic_no_follow(&out_dir.join("favicon.ico"), &ico)?;
+            crate::write_atomic_no_follow(&assets_dir.join("favicon-32x32.png"), &png32)?;
+            crate::write_atomic_no_follow(&assets_dir.join("apple-touch-icon.png"), &touch)?;
             return Ok(());
         }
     }
@@ -959,5 +965,55 @@ mod tests {
         }
         let _ = fs::remove_dir_all(&out_a);
         let _ = fs::remove_dir_all(&out_b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn og_card_writers_reject_symlinked_dirs_and_targets() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let tokens = load_test_tokens(&root);
+        let cat = load_contain_catalog(&root)
+            .unwrap_or_else(|e| panic!("load_contain_catalog failed: {e}"));
+        let base = std::env::temp_dir().join(format!("srx-og-symlink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let real_dir = base.join("real");
+        let out_dir_sym = base.join("out-dir-sym");
+        fs::create_dir_all(&real_dir).unwrap_or_else(|e| panic!("mkdir real: {e}"));
+        fs::create_dir_all(out_dir_sym.join("assets"))
+            .unwrap_or_else(|e| panic!("mkdir assets: {e}"));
+        std::os::unix::fs::symlink(&real_dir, out_dir_sym.join("assets/og"))
+            .unwrap_or_else(|e| panic!("symlink og dir: {e}"));
+        std::os::unix::fs::symlink(&real_dir, out_dir_sym.join("assets/contain"))
+            .unwrap_or_else(|e| panic!("symlink contain dir: {e}"));
+        assert!(matches!(
+            write_route_og_cards(&out_dir_sym, &tokens),
+            Err(SiteError::SecurityViolation(_))
+        ));
+        assert!(matches!(
+            write_contain_og_cards(&cat, &out_dir_sym, &tokens),
+            Err(SiteError::SecurityViolation(_))
+        ));
+
+        let out_file_sym = base.join("out-file-sym");
+        let og_dir = out_file_sym.join("assets/og");
+        let contain_dir = out_file_sym.join("assets/contain");
+        fs::create_dir_all(&og_dir).unwrap_or_else(|e| panic!("mkdir og: {e}"));
+        fs::create_dir_all(&contain_dir).unwrap_or_else(|e| panic!("mkdir contain: {e}"));
+        let victim = base.join("victim.png");
+        fs::write(&victim, b"keep").unwrap_or_else(|e| panic!("write victim: {e}"));
+        std::os::unix::fs::symlink(&victim, og_dir.join("studio.png"))
+            .unwrap_or_else(|e| panic!("symlink studio.png: {e}"));
+        std::os::unix::fs::symlink(&victim, contain_dir.join("og-index.png"))
+            .unwrap_or_else(|e| panic!("symlink og-index.png: {e}"));
+        assert!(matches!(
+            write_route_og_cards(&out_file_sym, &tokens),
+            Err(SiteError::SecurityViolation(_))
+        ));
+        assert!(matches!(
+            write_contain_og_cards(&cat, &out_file_sym, &tokens),
+            Err(SiteError::SecurityViolation(_))
+        ));
+        assert_eq!(fs::read(&victim).unwrap_or_default(), b"keep");
+        let _ = fs::remove_dir_all(&base);
     }
 }

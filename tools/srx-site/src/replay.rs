@@ -5,6 +5,7 @@
 use crate::error::SiteError;
 use crate::markdown::html_escape;
 use crate::theme::sha256_sri;
+#[cfg(test)]
 use std::fs;
 use std::path::Path;
 
@@ -523,10 +524,12 @@ window.addEventListener("hashchange", () => {
 
 /// Writes `assets/replay/verify.js` at build time and returns its `SHA-256` SRI hash.
 pub fn write_replay_asset(out_dir: &Path) -> Result<String, SiteError> {
+    crate::ensure_non_symlink_dir(out_dir, "output directory")?;
+    crate::ensure_non_symlink_dir(&out_dir.join("assets"), "assets")?;
     let dir = out_dir.join("assets/replay");
-    fs::create_dir_all(&dir)?;
+    crate::ensure_non_symlink_dir(&dir, "assets/replay")?;
     let bytes = REPLAY_VERIFY_JS.as_bytes();
-    fs::write(dir.join("verify.js"), bytes)?;
+    crate::write_atomic_no_follow(&dir.join("verify.js"), bytes)?;
     Ok(sha256_sri(bytes))
 }
 
@@ -680,5 +683,45 @@ mod tests {
         ] {
             assert!(html.contains(cid), "missing {cid}");
         }
+    }
+
+    #[test]
+    fn write_replay_asset_is_atomic_and_rejects_symlinks() {
+        let base = std::env::temp_dir().join(format!("srx-replay-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let out = base.join("out");
+        let sri =
+            write_replay_asset(&out).unwrap_or_else(|e| panic!("write_replay_asset failed: {e}"));
+        assert!(sri.starts_with("sha256-"));
+        assert!(out.join("assets/replay/verify.js").is_file());
+
+        #[cfg(unix)]
+        {
+            let real_dir = base.join("real");
+            let dir_sym_out = base.join("dir-sym");
+            fs::create_dir_all(&real_dir).unwrap_or_else(|e| panic!("mkdir real: {e}"));
+            fs::create_dir_all(dir_sym_out.join("assets"))
+                .unwrap_or_else(|e| panic!("mkdir assets: {e}"));
+            std::os::unix::fs::symlink(&real_dir, dir_sym_out.join("assets/replay"))
+                .unwrap_or_else(|e| panic!("symlink replay dir: {e}"));
+            assert!(matches!(
+                write_replay_asset(&dir_sym_out),
+                Err(SiteError::SecurityViolation(_))
+            ));
+
+            let file_sym_out = base.join("file-sym");
+            let replay_dir = file_sym_out.join("assets/replay");
+            fs::create_dir_all(&replay_dir).unwrap_or_else(|e| panic!("mkdir replay: {e}"));
+            let victim = base.join("victim.js");
+            fs::write(&victim, b"keep").unwrap_or_else(|e| panic!("write victim: {e}"));
+            std::os::unix::fs::symlink(&victim, replay_dir.join("verify.js"))
+                .unwrap_or_else(|e| panic!("symlink verify.js: {e}"));
+            assert!(matches!(
+                write_replay_asset(&file_sym_out),
+                Err(SiteError::SecurityViolation(_))
+            ));
+            assert_eq!(fs::read(&victim).unwrap_or_default(), b"keep");
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 }
