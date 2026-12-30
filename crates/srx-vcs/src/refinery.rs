@@ -73,11 +73,12 @@ struct QueueState {
     next_batch_id: u64,
     queued: VecDeque<RefineryItem>,
     all_items: HashMap<u64, RefineryItem>,
+    item_repos: HashMap<u64, String>,
     by_idempotency: HashMap<IdempotencyKey, (u64, [u8; 32])>,
     batches: Vec<RefineryBatch>,
-    batch_branches: HashMap<u64, String>,
-    active_batches_by_branch: HashMap<String, HashSet<u64>>,
-    active_items_by_branch: HashMap<String, u64>,
+    batch_branches: HashMap<u64, (String, String)>,
+    active_batches_by_branch: HashMap<(String, String), HashSet<u64>>,
+    active_items_by_branch: HashMap<(String, String), u64>,
 }
 
 impl Default for LocalRefineryQueue {
@@ -95,6 +96,7 @@ impl LocalRefineryQueue {
                 next_batch_id: 1,
                 queued: VecDeque::new(),
                 all_items: HashMap::new(),
+                item_repos: HashMap::new(),
                 by_idempotency: HashMap::new(),
                 batches: Vec::new(),
                 batch_branches: HashMap::new(),
@@ -149,7 +151,63 @@ impl LocalRefineryQueue {
             .cloned())
     }
 
-    /// Marks an item from `step_next` as terminal and releases its branch lock.
+    /// Enqueues an item scoped to `(repo_id, target_branch)` for multi-repo lock isolation (`RFC-B`).
+    pub fn enqueue_for_repo(&self, repo_id: &str, mut item: RefineryItem) -> Result<u64, VcsError> {
+        validate_canonical_oid(&item.head_oid)?;
+        validate_ref_name(&item.target_branch, "target_branch")?;
+        if repo_id.len() > 128 || repo_id.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+            return Err(VcsError::Io(
+                "refinery item contains invalid repo_id".to_owned(),
+            ));
+        }
+        if item.required_lanes.len() > MAX_REFINERY_REQUIRED_LANES {
+            return Err(VcsError::Io(
+                "refinery item exceeds required_lanes limit".to_owned(),
+            ));
+        }
+        for lane in &item.required_lanes {
+            if lane.is_empty()
+                || lane.len() > MAX_REFINERY_LANE_BYTES
+                || lane.chars().any(|c| c.is_control() || is_bidi_override(c))
+            {
+                return Err(VcsError::Io(
+                    "refinery item contains invalid verification lane".to_owned(),
+                ));
+            }
+        }
+        let fingerprint = fingerprint_item(&item);
+
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| VcsError::Io("Refinery lock failed after a thread panic".to_owned()))?;
+        if let Some(&(existing_id, existing_fp)) = guard.by_idempotency.get(&item.idempotency_key) {
+            if existing_fp == fingerprint {
+                return Ok(existing_id);
+            }
+            return Err(VcsError::RefCasConflict {
+                ref_name: format!("refinery:idempotency_mismatch:{}", item.target_branch),
+            });
+        }
+        if guard.queued.len() >= MAX_REFINERY_QUEUE_ITEMS
+            || guard.all_items.len() >= MAX_REFINERY_QUEUE_ITEMS.saturating_mul(4)
+        {
+            return Err(VcsError::Io("refinery queue capacity exceeded".to_owned()));
+        }
+        let id = guard.next_queue_id;
+        guard.next_queue_id = guard.next_queue_id.saturating_add(1);
+        item.queue_id = id;
+        item.state = RefineryState::Queued;
+        guard
+            .by_idempotency
+            .insert(item.idempotency_key, (id, fingerprint));
+        guard.item_repos.insert(id, repo_id.to_owned());
+        guard.all_items.insert(id, item.clone());
+        guard.queued.push_back(item);
+        Ok(id)
+    }
+
+    /// Marks an item from `step_next` as terminal and releases its `(repo_id, target_branch)` lock.
     pub fn complete_item(&self, queue_id: u64, state: RefineryState) -> Result<(), VcsError> {
         if !matches!(state, RefineryState::Landed | RefineryState::Rejected) {
             return Err(VcsError::Io(
@@ -160,13 +218,18 @@ impl LocalRefineryQueue {
             .inner
             .lock()
             .map_err(|_| VcsError::Io("Refinery lock failed after a thread panic".to_owned()))?;
+        let repo = guard
+            .item_repos
+            .get(&queue_id)
+            .cloned()
+            .unwrap_or_default();
         let Some(item) = guard.all_items.get_mut(&queue_id) else {
             return Err(VcsError::Io(format!("unknown Refinery item {queue_id}")));
         };
-        let branch = item.target_branch.clone();
+        let key = (repo, item.target_branch.clone());
         item.state = state;
-        if guard.active_items_by_branch.get(&branch) == Some(&queue_id) {
-            guard.active_items_by_branch.remove(&branch);
+        if guard.active_items_by_branch.get(&key) == Some(&queue_id) {
+            guard.active_items_by_branch.remove(&key);
         }
         Ok(())
     }
@@ -262,9 +325,20 @@ impl LocalRefineryQueue {
         Ok(Some((left, right)))
     }
 
-    /// Reconciles active batch state after a crash or CAS mismatch (`VCS-09`).
+    /// Reconciles active batch state after a crash or CAS mismatch for `(repo_id, target_branch)`.
     pub fn reconcile_after_crash(
         &self,
+        target_branch: &str,
+        actual_tip: &Oid,
+        expected_tip: Option<&Oid>,
+    ) -> Result<RefineryRecoveryPlan, VcsError> {
+        self.reconcile_after_crash_for_repo("", target_branch, actual_tip, expected_tip)
+    }
+
+    /// Reconciles active batch state after a crash or CAS mismatch scoped to `(repo_id, target_branch)`.
+    pub fn reconcile_after_crash_for_repo(
+        &self,
+        repo_id: &str,
         target_branch: &str,
         actual_tip: &Oid,
         expected_tip: Option<&Oid>,
@@ -273,19 +347,20 @@ impl LocalRefineryQueue {
         if let Some(exp) = expected_tip {
             validate_canonical_oid(exp)?;
         }
+        let branch_key = (repo_id.to_owned(), target_branch.to_owned());
         let mut guard = self
             .inner
             .lock()
             .map_err(|_| VcsError::Io("Refinery lock failed after a thread panic".to_owned()))?;
-        let Some(active_set) = guard.active_batches_by_branch.get(target_branch) else {
+        let Some(active_set) = guard.active_batches_by_branch.get(&branch_key) else {
             return Ok(RefineryRecoveryPlan::NoActiveWork);
         };
         let Some(&batch_id) = active_set.iter().min() else {
-            guard.active_batches_by_branch.remove(target_branch);
+            guard.active_batches_by_branch.remove(&branch_key);
             return Ok(RefineryRecoveryPlan::NoActiveWork);
         };
         let Some(pos) = guard.batches.iter().position(|b| b.batch_id == batch_id) else {
-            release_batch_lock(&mut guard.active_batches_by_branch, target_branch, batch_id);
+            release_batch_lock(&mut guard.active_batches_by_branch, &branch_key, batch_id);
             return Ok(RefineryRecoveryPlan::NoActiveWork);
         };
         if guard.batches[pos].head_oid.algo != actual_tip.algo {
@@ -302,7 +377,7 @@ impl LocalRefineryQueue {
                     it.state = RefineryState::Landed;
                 }
             }
-            release_batch_lock(&mut guard.active_batches_by_branch, target_branch, batch_id);
+            release_batch_lock(&mut guard.active_batches_by_branch, &branch_key, batch_id);
             return Ok(RefineryRecoveryPlan::AlreadyLanded { batch_id });
         }
         if expected_tip.is_none_or(|exp| exp != actual_tip) {
@@ -391,53 +466,8 @@ impl LocalRefineryQueue {
 }
 
 impl RefineryQueue for LocalRefineryQueue {
-    fn enqueue(&self, mut item: RefineryItem) -> Result<u64, VcsError> {
-        validate_canonical_oid(&item.head_oid)?;
-        validate_ref_name(&item.target_branch, "target_branch")?;
-        if item.required_lanes.len() > MAX_REFINERY_REQUIRED_LANES {
-            return Err(VcsError::Io(
-                "refinery item exceeds required_lanes limit".to_owned(),
-            ));
-        }
-        for lane in &item.required_lanes {
-            if lane.is_empty()
-                || lane.len() > MAX_REFINERY_LANE_BYTES
-                || lane.chars().any(|c| c.is_control() || is_bidi_override(c))
-            {
-                return Err(VcsError::Io(
-                    "refinery item contains invalid verification lane".to_owned(),
-                ));
-            }
-        }
-        let fingerprint = fingerprint_item(&item);
-
-        let mut guard = self
-            .inner
-            .lock()
-            .map_err(|_| VcsError::Io("Refinery lock failed after a thread panic".to_owned()))?;
-        if let Some(&(existing_id, existing_fp)) = guard.by_idempotency.get(&item.idempotency_key) {
-            if existing_fp == fingerprint {
-                return Ok(existing_id);
-            }
-            return Err(VcsError::RefCasConflict {
-                ref_name: format!("refinery:idempotency_mismatch:{}", item.target_branch),
-            });
-        }
-        if guard.queued.len() >= MAX_REFINERY_QUEUE_ITEMS
-            || guard.all_items.len() >= MAX_REFINERY_QUEUE_ITEMS.saturating_mul(4)
-        {
-            return Err(VcsError::Io("refinery queue capacity exceeded".to_owned()));
-        }
-        let id = guard.next_queue_id;
-        guard.next_queue_id = guard.next_queue_id.saturating_add(1);
-        item.queue_id = id;
-        item.state = RefineryState::Queued;
-        guard
-            .by_idempotency
-            .insert(item.idempotency_key, (id, fingerprint));
-        guard.all_items.insert(id, item.clone());
-        guard.queued.push_back(item);
-        Ok(id)
+    fn enqueue(&self, item: RefineryItem) -> Result<u64, VcsError> {
+        self.enqueue_for_repo("", item)
     }
 
     fn step_next(&self) -> Result<Option<RefineryItem>, VcsError> {
@@ -446,20 +476,29 @@ impl RefineryQueue for LocalRefineryQueue {
             .lock()
             .map_err(|_| VcsError::Io("Refinery lock failed after a thread panic".to_owned()))?;
         let Some(pos) = guard.queued.iter().position(|it| {
-            !guard
-                .active_batches_by_branch
-                .contains_key(&it.target_branch)
-                && !guard.active_items_by_branch.contains_key(&it.target_branch)
+            let repo = guard
+                .item_repos
+                .get(&it.queue_id)
+                .cloned()
+                .unwrap_or_default();
+            let key = (repo, it.target_branch.clone());
+            !guard.active_batches_by_branch.contains_key(&key)
+                && !guard.active_items_by_branch.contains_key(&key)
         }) else {
             return Ok(None);
         };
         let Some(mut item) = guard.queued.remove(pos) else {
             return Ok(None);
         };
+        let repo = guard
+            .item_repos
+            .get(&item.queue_id)
+            .cloned()
+            .unwrap_or_default();
         item.state = RefineryState::Verifying;
         guard
             .active_items_by_branch
-            .insert(item.target_branch.clone(), item.queue_id);
+            .insert((repo, item.target_branch.clone()), item.queue_id);
         guard.all_items.insert(item.queue_id, item.clone());
         Ok(Some(item))
     }
@@ -472,16 +511,27 @@ impl RefineryQueue for LocalRefineryQueue {
         if guard.queued.is_empty() || max_batch == 0 {
             return Ok(None);
         }
-        let Some(target_branch) = guard
+        let Some(target_key) = guard
             .queued
             .iter()
             .find(|it| {
-                !guard
-                    .active_batches_by_branch
-                    .contains_key(&it.target_branch)
-                    && !guard.active_items_by_branch.contains_key(&it.target_branch)
+                let repo = guard
+                    .item_repos
+                    .get(&it.queue_id)
+                    .cloned()
+                    .unwrap_or_default();
+                let key = (repo, it.target_branch.clone());
+                !guard.active_batches_by_branch.contains_key(&key)
+                    && !guard.active_items_by_branch.contains_key(&key)
             })
-            .map(|it| it.target_branch.clone())
+            .map(|it| {
+                let repo = guard
+                    .item_repos
+                    .get(&it.queue_id)
+                    .cloned()
+                    .unwrap_or_default();
+                (repo, it.target_branch.clone())
+            })
         else {
             return Ok(None);
         };
@@ -490,7 +540,12 @@ impl RefineryQueue for LocalRefineryQueue {
         let mut head_oid = None;
         let mut remaining = VecDeque::with_capacity(guard.queued.len());
         while let Some(mut item) = guard.queued.pop_front() {
-            if item.target_branch == target_branch && item_ids.len() < max_batch {
+            let repo = guard
+                .item_repos
+                .get(&item.queue_id)
+                .cloned()
+                .unwrap_or_default();
+            if (repo, item.target_branch.clone()) == target_key && item_ids.len() < max_batch {
                 item.state = RefineryState::Batched;
                 head_oid = Some(item.head_oid);
                 item_ids.push(item.queue_id);
@@ -513,10 +568,10 @@ impl RefineryQueue for LocalRefineryQueue {
             bisect_depth: 0,
             state: RefineryState::Batched,
         };
-        guard.batch_branches.insert(batch_id, target_branch.clone());
+        guard.batch_branches.insert(batch_id, target_key.clone());
         guard
             .active_batches_by_branch
-            .entry(target_branch)
+            .entry(target_key)
             .or_default()
             .insert(batch_id);
         guard.batches.push(batch.clone());
@@ -680,7 +735,11 @@ impl TasteDiffFeed for InMemoryTasteDiffFeed {
     }
 }
 
-fn release_batch_lock(active: &mut HashMap<String, HashSet<u64>>, branch: &str, batch_id: u64) {
+fn release_batch_lock(
+    active: &mut HashMap<(String, String), HashSet<u64>>,
+    branch: &(String, String),
+    batch_id: u64,
+) {
     if let Some(set) = active.get_mut(branch) {
         set.remove(&batch_id);
         if set.is_empty() {

@@ -7,6 +7,7 @@
 mod audit;
 mod blame;
 mod bootstrap;
+mod contract_saga;
 mod cow;
 mod delta;
 mod ghost;
@@ -26,6 +27,11 @@ pub use blame::{
     extract_change_id_from_message,
 };
 pub use bootstrap::{PlainFolderGuard, SafeWorktreeBootstrapRunner, WorkspaceKind};
+pub use contract_saga::{
+    CompensatingRevertPlan, PartialFailureRecovery, advance_ref_cas, plan_compensating_revert,
+    prepare_staging_ref, read_ref_oid, recover_after_partial_failure, staging_ref_for_batch,
+    validate_contract_dag, verify_compensating_revert_on_staging,
+};
 pub use cow::{
     CowFailure, CowProbeError, CowStrategyBackend, NativeCowStrategyBackend, StagingCleanup,
     StagingCleanupReport, WorktreeProvisionOptions,

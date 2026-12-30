@@ -7,6 +7,7 @@ pub mod advisory;
 pub mod antigaming;
 pub mod bench;
 pub mod cedar_smt;
+pub mod contracts;
 pub mod dsse;
 pub mod engine;
 pub mod formal;
@@ -140,6 +141,10 @@ pub use sbom::{
     audit_non_cargo_components, audit_spdx_expression, audit_strict_spdx_expression,
     audit_symbol_table, generate_cyclonedx_16_sbom, generate_cyclonedx_16_sbom_json,
     generate_workspace_cyclonedx_16_sbom_json, parse_cargo_metadata_components,
+};
+pub use contracts::{
+    CargoPatchOverlayGuard, ContractCommandBackend, MAX_ACTIVE_VERIFY_LEASES, OpenApiContractSpec,
+    ProtoContractSpec, check_export_signature_skew, check_openapi_skew, check_protobuf_skew,
 };
 pub use types::{
     AssertionBalanceGate, AttestationRecord, CacheKey, DeferredEntry, DiffScopeCeiling,
