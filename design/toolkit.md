@@ -370,6 +370,9 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `7c2aa8a34` | Added and wired M3b Batch 9 `AvatarBadge`, `PinCodeInput`, `SkeletonPlaceholder`, `FileDropZone`, and `MarkdownViewer` presenters in `srx-tui`. |
 | `Tantrh/sharbh` | `a7f5367e4` | Added and wired zero-JS M3b Batch 9 HTML presenters for `AvatarBadge`, `PinCodeInput`, `SkeletonPlaceholder`, `FileDropZone`, and `MarkdownViewer` in `srx-web`. |
 | `Tantrh/sharbh` | `8e90f0994` | Added and wired M3b Batch 9 `AvatarBadge`, `PinCodeInput`, `SkeletonPlaceholder`, `FileDropZone`, and `MarkdownViewer` snapshots in `srx-mobile` with frozen C-ABI intact. |
+| `Tantrh/sharbh` | `3c13d45c8` | Added and wired M3b Batch 10 `CollapsibleSection`, `MeterGauge`, `TagInput`, `CommandBar`, and `TimelineFeed` presenters in `srx-tui`. |
+| `Tantrh/sharbh` | `c86ffb236` | Added and wired zero-JS M3b Batch 10 HTML presenters for `CollapsibleSection`, `MeterGauge`, `TagInput`, `CommandBar`, and `TimelineFeed` in `srx-web`. |
+| `Tantrh/sharbh` | `6b6bc5714` | Added and wired M3b Batch 10 `CollapsibleSection`, `MeterGauge`, `TagInput`, `CommandBar`, and `TimelineFeed` snapshots in `srx-mobile` with frozen C-ABI intact. |
 
 ---
 
