@@ -390,6 +390,8 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `c5cd99e93` | Hardened `srx-mobile` Batch 12 snapshots against ANSI, BiDi, unsafe links, and unbounded items. |
 | `Tantrh/sharbh` | `85e29d65e` | Added M31 hostile-input fuzz-smoke tests for eleven remaining composites in `srx-kit` (`18c7a8d1`). |
 | `Tantrh/sharbh` | `91bfb8653` | Extracted `gpui/stage.rs` to keep `gpui_app.rs` under `1,500` LOC and backed stage overlays with `srx-kit` models in `srx-ui`. |
+| `Tantrh/sharbh` | `8250e9064` | Added M32 hostile-input fuzz-smoke tests for 29 migrated controls and `SplitTabStripModel` in `srx-kit` (`f3521815`). |
+| `Tantrh/sharbh` | `fb47be9ca` | Hardened Batch 11 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, unsafe links, and unbounded rows. |
 
 ---
 
