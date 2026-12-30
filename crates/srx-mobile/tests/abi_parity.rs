@@ -2114,3 +2114,178 @@ fn native_shells_guard_kiosk_restricted_roam_invite_reads() {
         "SharbhApp.kt RoamParitySheetScreen must clear onboarding in kiosk mode"
     );
 }
+
+#[test]
+fn postcard_tail_discriminants_match_golden_wire_bytes() -> Result<(), Box<dyn std::error::Error>> {
+    use srx_mobile::{
+        MobileBgTasksSummary, MobileEvent, MobileMediaMeta, MobileRequest, MobileResponse,
+        MobileWorkerHealth,
+    };
+
+    let req_cases: &[(u8, MobileRequest)] = &[
+        (
+            29,
+            MobileRequest::SyncBgTasksSummary {
+                summary: MobileBgTasksSummary::default(),
+            },
+        ),
+        (30, MobileRequest::GetBgTasksSummary),
+        (
+            31,
+            MobileRequest::SyncMediaMeta {
+                meta: MobileMediaMeta::default(),
+            },
+        ),
+        (32, MobileRequest::GetMediaMeta),
+        (
+            33,
+            MobileRequest::SyncWorkerHealth {
+                health: MobileWorkerHealth::default(),
+            },
+        ),
+        (34, MobileRequest::GetWorkerHealth),
+        (
+            35,
+            MobileRequest::SrsSummarySync {
+                due_total: 0,
+                shown_count: 0,
+                lapsed_count: 0,
+            },
+        ),
+        (36, MobileRequest::GetSrsSummary),
+        (
+            37,
+            MobileRequest::RoamFrame {
+                op: 0,
+                payload_json: Vec::new(),
+            },
+        ),
+        (
+            38,
+            MobileRequest::TerminalApplyReadV2 {
+                resp: srx_proto::SessionReadV2Resp {
+                    session_id: String::new(),
+                    generation: 0,
+                    next_seq: 0,
+                    oldest_available_seq: 0,
+                    truncated: false,
+                    data_utf8: String::new(),
+                    alive: false,
+                    exit_code: None,
+                },
+            },
+        ),
+    ];
+    for (tag, req) in req_cases {
+        let bytes = postcard::to_allocvec(req)?;
+        assert_eq!(
+            bytes.first().copied(),
+            Some(*tag),
+            "MobileRequest tag {tag}"
+        );
+    }
+
+    let resp_cases: &[(u8, MobileResponse)] = &[
+        (
+            23,
+            MobileResponse::BgTasksSummaryState {
+                summary: MobileBgTasksSummary::default(),
+            },
+        ),
+        (24, MobileResponse::MediaMetaState { meta: None }),
+        (
+            25,
+            MobileResponse::WorkerHealthState {
+                health: MobileWorkerHealth::default(),
+            },
+        ),
+        (
+            26,
+            MobileResponse::SrsSummaryState {
+                due_total: 0,
+                shown_count: 0,
+                lapsed_count: 0,
+            },
+        ),
+        (
+            27,
+            MobileResponse::RoamFrameReply {
+                op: 0,
+                payload_json: Vec::new(),
+            },
+        ),
+        (
+            28,
+            MobileResponse::TerminalReadV2State {
+                update: String::new(),
+                generation: None,
+                next_seq: 0,
+                speculative_utf8: String::new(),
+                confirmed_utf8: String::new(),
+                ctrl_latched: false,
+                alt_latched: false,
+                meta_latched: false,
+            },
+        ),
+    ];
+    for (tag, resp) in resp_cases {
+        let bytes = postcard::to_allocvec(resp)?;
+        assert_eq!(
+            bytes.first().copied(),
+            Some(*tag),
+            "MobileResponse tag {tag}"
+        );
+    }
+
+    let ev_cases: &[(u8, MobileEvent)] = &[
+        (
+            5,
+            MobileEvent::QuotaRevisionChanged {
+                revision: 0,
+                alert_active: false,
+            },
+        ),
+        (
+            6,
+            MobileEvent::SessionDeltaBatch {
+                session_id: [0u8; 16],
+                seq: 0,
+                ops_json: Vec::new(),
+            },
+        ),
+        (
+            9,
+            MobileEvent::BgTasksUpdated {
+                active_count: 0,
+                failed_count: 0,
+            },
+        ),
+        (
+            10,
+            MobileEvent::WorkerHealthChanged {
+                state: String::new(),
+                crash_trips: 0,
+            },
+        ),
+        (11, MobileEvent::SrsDueUpdated { due_total: 0 }),
+        (
+            12,
+            MobileEvent::RoamUpdated {
+                place_count: 0,
+                pending_inbox: 0,
+            },
+        ),
+        (
+            13,
+            MobileEvent::RoamInboxRequestReady {
+                request_id: String::new(),
+                kind: 0,
+            },
+        ),
+    ];
+    for (tag, ev) in ev_cases {
+        let bytes = postcard::to_allocvec(ev)?;
+        assert_eq!(bytes.first().copied(), Some(*tag), "MobileEvent tag {tag}");
+    }
+    Ok(())
+}
