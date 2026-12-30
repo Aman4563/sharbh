@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-29
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented (Waves 1–2 Complete; Live GPUI Push Subscriber Wired)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [Plugin Ecosystem](./plugins.md) | [Testing Architecture](./testing.md) | [Settings](./settings.md) | [Identity](./identity.md) | [Roadmap](./roadmap.md) | [Protocol Spec](../specs/proto.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0025](../adr/0025-identity.md) | [Consolidated Review](./reviews/switchblade/consolidated_review_report.md) | [Workspace Rules](../AGENTS.md)
 
@@ -249,6 +249,15 @@ Execute Wave 1 before Wave 2. Wave 1 must compile and pass all Wave 1 tests befo
 * **Line Coverage:** Run `cargo llvm-cov -p srx-proto -p srx-policy -p srxd -p srx -p srx-ui --features gpui-headless --summary-only`. Keep line coverage at or above `80%` on new modules.
 * **Static Analysis and Documentation:** Run `cargo clippy --workspace --all-targets -- -D warnings`. Run `cargo xtask docs check`.
 * **Latency Bounds:** Run `cargo test -p srxd --test deep_link_dispatch -- --nocapture` to confirm warm deep-link review under `10 ms`. Run `cargo test -p srx --test palette_and_open_link -- --nocapture` to confirm warm `srx palette` round-trip under `5 ms`.
+
+### Delivery Status
+
+All Switchblade Wave 1, Wave 2, and live desktop push subscriber changes landed on `main`.
+
+* **Dossier and spec amendments (`28cabf95e`):** Added `dossiers/switchblade/README.md` with all six analytical frameworks and folded spec references.
+* **Wave 1 (`47c0d61d6`):** Added `CapFlags::SUMMON_DISPATCH_V1`, `0x00F4..=0x00F6`, `InvokeDeepLink` `Cedar` rules, `Lane::UiIngress`, `srxd` ingress, and `srx-ui` guards.
+* **Wave 2 (`468d1ab27`):** Added `srx palette`, flag-safe `srx open-link -- <uri>`, `--safe-mode` daemon propagation, and `srx doctor` probes.
+* **Live desktop subscriber (`110edb039`):** Wired zero-`tokio` `"ui"` topic subscriber (`0x00CE`) into `SharbhDesktopView` with `INV-SURF-10` TV kiosk guards.
 
 ## Additional Resources
 
