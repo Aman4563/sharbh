@@ -31,6 +31,7 @@ mod open_cli;
 mod opencode_cli;
 mod orca_cli;
 mod org;
+mod palette;
 mod plugin;
 mod proximity;
 mod ptc;
@@ -696,6 +697,31 @@ enum AgentCommands {
     },
     /// Check for or apply SSHSIG-verified Sharbh updates (origin-aware, explicit-only).
     Update(update::UpdateArgs),
+    /// Summon the desktop Command Palette or run a read-only paginated query (`0x00F4`/`0x00F6`).
+    Palette {
+        #[arg(long)]
+        query: Option<String>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long, default_value_t = 32)]
+        limit: u16,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
+    /// Dispatch one untrusted external URI to `srxd` (`srx open-link -- <uri>`, `0x00F5`).
+    OpenLink {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        no_spawn_ui: bool,
+        /// Single raw URI isolated after `--` to block flag injection.
+        #[arg(last = true, required = true)]
+        raw_uri: Vec<String>,
+    },
     /// Send a prompt to a durable OpenCode-compatible chat session (`srx chat` / `ask`).
     #[command(visible_alias = "ask")]
     Chat {
@@ -1942,7 +1968,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             };
             let state_dir = cli.state_dir.clone().unwrap_or_else(default_state_dir);
             let workspace_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            client::ensure_daemon_running(&state_dir, &workspace_root)
+            client::ensure_daemon_running_with_options(&state_dir, &workspace_root, cli.safe_mode)
                 .map_err(|err| format!("failed to connect to srxd: {err}"))?;
             let daemon_agent_mode = match mode {
                 "Plan" => "Plan",
@@ -2103,7 +2129,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             let _ = init::resolve_first_run_mode(cli.cloud, cli.offline, true, &sd)?;
             let _ = init::harvest_and_isolate_provider_keys(&sd);
-            let _ = client::ensure_daemon_running(&sd, &cwd);
+            let _ = client::ensure_daemon_running_with_options(&sd, &cwd, cli.safe_mode);
             srx_tui::run_interactive(&srx_tui::TuiRunOptions {
                 mini: cli.mini,
                 theme: cli.theme,
@@ -2581,6 +2607,35 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
             AgentCommands::Update(args) => update::cmd_update(args),
+            AgentCommands::Palette {
+                query,
+                json,
+                limit,
+                cursor,
+                state_dir,
+            } => {
+                let sd = state_dir
+                    .or_else(|| cli.state_dir.clone())
+                    .unwrap_or_else(default_state_dir);
+                let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                let code =
+                    palette::cmd_palette(&sd, &cwd, cli.safe_mode, query, json, limit, cursor)?;
+                Ok(ExitCode::from(code as u8))
+            }
+            AgentCommands::OpenLink {
+                state_dir,
+                json,
+                no_spawn_ui,
+                raw_uri,
+            } => {
+                let sd = state_dir
+                    .or_else(|| cli.state_dir.clone())
+                    .unwrap_or_else(default_state_dir);
+                let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                let code =
+                    palette::cmd_open_link(&sd, &cwd, cli.safe_mode, &raw_uri, json, no_spawn_ui)?;
+                Ok(ExitCode::from(code as u8))
+            }
             AgentCommands::Chat {
                 prompt,
                 session,
@@ -4653,6 +4708,15 @@ fn cmd_doctor(
                     "invalid_user_density_value": density_diag.invalid_user_density_value,
                 }),
             );
+            let ph = palette::probe_protocol_handler_status();
+            obj.insert(
+                "protocol_handler".to_owned(),
+                serde_json::json!({
+                    "schemes": ph.schemes,
+                    "status": ph.status,
+                    "bridge_command": ph.bridge_command,
+                }),
+            );
         }
         println!(
             "{}",
@@ -4718,6 +4782,13 @@ fn cmd_doctor(
         icon_mode_slug(theme_ctx.icon_mode)
     );
     println!("  fidelity_profile:   {fidelity_req}");
+    let ph = palette::probe_protocol_handler_status();
+    println!(
+        "  protocol_handler:   schemes={} status={} bridge=\"{}\"",
+        ph.schemes.join(","),
+        ph.status,
+        ph.bridge_command
+    );
     println!("  backdrop_mode:      {}", backdrop_mode.as_str());
     println!(
         "  density:            {} (source={})",

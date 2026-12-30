@@ -260,11 +260,38 @@ pub fn rpc_call_empty<Resp: DeserializeOwned>(
     Err("live Windows Named Pipe client lands in Phase 1B".to_owned())
 }
 
+/// Builds `srxd` spawn arguments, propagating `--safe-mode` when requested.
+pub(crate) fn build_srxd_spawn_args(
+    state_dir: &Path,
+    workspace_root: &Path,
+    safe_mode: bool,
+) -> Vec<std::ffi::OsString> {
+    let mut args = vec![
+        std::ffi::OsString::from("--state-dir"),
+        state_dir.as_os_str().to_os_string(),
+        std::ffi::OsString::from("--workspace"),
+        workspace_root.as_os_str().to_os_string(),
+    ];
+    if safe_mode {
+        args.push(std::ffi::OsString::from("--safe-mode"));
+    }
+    args
+}
+
 /// Starts `srxd` in the background if `client.sock` is not already reachable.
 ///
 /// Coordinates concurrent launches through `srx_sys::ensure_daemon_ready` (`srxd-boot.lock`),
 /// reaps stale sockets when `srxd.lock` is released, and logs scrubbed bootstrap lines to `srxd.log`.
 pub fn ensure_daemon_running(state_dir: &Path, workspace_root: &Path) -> Result<PathBuf, String> {
+    ensure_daemon_running_with_options(state_dir, workspace_root, false)
+}
+
+/// Starts `srxd` in the background with explicit `--safe-mode` propagation.
+pub fn ensure_daemon_running_with_options(
+    state_dir: &Path,
+    workspace_root: &Path,
+    safe_mode: bool,
+) -> Result<PathBuf, String> {
     validate_cli_dir(state_dir, "state_dir")?;
     validate_cli_dir(workspace_root, "workspace_root")?;
     let sock = state_dir.join("client.sock");
@@ -279,10 +306,7 @@ pub fn ensure_daemon_running(state_dir: &Path, workspace_root: &Path) -> Result<
     let outcome = srx_sys::ensure_daemon_ready(&opts, probe_daemon_ready, |dir| {
         let srxd_bin = find_srxd_binary();
         let mut cmd = Command::new(&srxd_bin);
-        cmd.arg("--state-dir")
-            .arg(dir)
-            .arg("--workspace")
-            .arg(&ws)
+        cmd.args(build_srxd_spawn_args(dir, &ws, safe_mode))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -483,5 +507,23 @@ mod tests {
             Some(srx_sys::DaemonBootOutcome::ReapedStaleAndStarted)
         );
         let _ = std::fs::remove_dir_all(&opts.state_dir);
+    }
+
+    #[test]
+    fn build_srxd_spawn_args_propagates_safe_mode() {
+        let state = Path::new("/tmp/srx-state");
+        let ws = Path::new("/tmp/srx-ws");
+        let normal = build_srxd_spawn_args(state, ws, false);
+        assert_eq!(
+            normal,
+            vec![
+                std::ffi::OsString::from("--state-dir"),
+                std::ffi::OsString::from("/tmp/srx-state"),
+                std::ffi::OsString::from("--workspace"),
+                std::ffi::OsString::from("/tmp/srx-ws"),
+            ]
+        );
+        let safe = build_srxd_spawn_args(state, ws, true);
+        assert_eq!(safe.last().and_then(|s| s.to_str()), Some("--safe-mode"));
     }
 }

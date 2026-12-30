@@ -260,6 +260,7 @@ Keep `DesktopShell` (`crates/srx-ui/src/shell.rs`) as the desktop host over six 
   * `Cmd+K` / `Ctrl+K` opens the Command Palette outside `Editor` chord contexts and enters `CUA` two-stroke chords inside active `Editor` buffers.
   * `Alt+A` toggles the Approval Beacon popover (or minimizes/focuses active `SafetyCapsule`). `Esc` never dismisses `SafetyCapsule` (`VER-SURF-27`).
   * `Shift+Esc` exits `PTY Raw Lock`. Mac uses `Cmd+*` shell chords; Linux and Windows use `Ctrl+Shift+*`.
+  * External palette summon (`srx palette`) and flag-safe deep-link ingress (`srx open-link -- <uri>`, `Open`/`Stage`/`Confirm`/`Deny` evaluated in `srxd`) follow [switchblade.md](./switchblade.md).
 
 ### 4. Multiline Composer, `DropPasteGuard`, and Virtualized Markdown
 
