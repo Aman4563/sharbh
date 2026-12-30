@@ -635,6 +635,9 @@ pub const MAX_STAGED_BUNDLES: usize = 16;
 /// Maximum number of in-memory bundle reload audit rows kept by [`CedarPolicyEngine`].
 pub const MAX_BUNDLE_AUDIT_ROWS: usize = 256;
 
+/// Maximum number of active `forbid` overlays retained by [`CedarPolicyEngine`].
+pub const MAX_ACTIVE_OVERLAYS: usize = 64;
+
 /// Result class of one bundle reload attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BundleReloadOutcome {
@@ -680,6 +683,13 @@ fn sha256_digest(bytes: &[u8]) -> [u8; 32] {
 
 /// Validates one overlay as `forbid`-only and returns its `forbid` statement count.
 fn validate_forbid_overlay(overlay: &str) -> Result<u32, PolicyError> {
+    if overlay.chars().any(|c| {
+        crate::is_invisible_format(c) || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    }) {
+        return Err(PolicyError::SchemaValidation(
+            "forbid overlay contains forbidden control or invisible format characters".to_owned(),
+        ));
+    }
     let metas = inspect_cedar_policies(overlay)?;
     if metas.is_empty() {
         return Err(PolicyError::SchemaValidation(
@@ -723,6 +733,7 @@ fn check_overlay_budget(combined_bytes: usize) -> Result<(), PolicyError> {
 pub struct CedarPolicyEngine {
     schema: Schema,
     active: RwLock<Arc<ActivePolicies>>,
+    constructor_overlay_count: usize,
     reload_lock: Mutex<()>,
     staged: Mutex<BTreeMap<[u8; 32], String>>,
     audit_log: Mutex<VecDeque<PolicyBundleAudit>>,
@@ -742,6 +753,11 @@ impl CedarPolicyEngine {
         receipt_verifying_key: [u8; 32],
         forbid_overlays: &[String],
     ) -> Result<Self, PolicyError> {
+        if forbid_overlays.len() > MAX_ACTIVE_OVERLAYS {
+            return Err(PolicyError::SchemaValidation(format!(
+                "active forbid overlays exceed {MAX_ACTIVE_OVERLAYS}"
+            )));
+        }
         let mut combined_bytes = 0usize;
         let mut overlays = Vec::with_capacity(forbid_overlays.len());
         for overlay in forbid_overlays {
@@ -750,6 +766,7 @@ impl CedarPolicyEngine {
             validate_forbid_overlay(overlay)?;
             overlays.push((sha256_digest(overlay.as_bytes()), overlay.clone()));
         }
+        let constructor_overlay_count = overlays.len();
         let (schema, _) = Schema::from_cedarschema_str(EMBEDDED_SCHEMA)
             .map_err(|e| PolicyError::SchemaValidation(e.to_string()))?;
         let policies = build_policy_set(&overlays)?;
@@ -760,6 +777,7 @@ impl CedarPolicyEngine {
                 overlays,
                 combined_overlay_bytes: combined_bytes,
             })),
+            constructor_overlay_count,
             reload_lock: Mutex::new(()),
             staged: Mutex::new(BTreeMap::new()),
             audit_log: Mutex::new(VecDeque::new()),
@@ -866,6 +884,11 @@ impl CedarPolicyEngine {
         if current.overlays.iter().any(|(d, _)| *d == actual) {
             return Ok(None);
         }
+        if current.overlays.len() >= MAX_ACTIVE_OVERLAYS {
+            return Err(PolicyError::SchemaValidation(format!(
+                "active forbid overlays exceed {MAX_ACTIVE_OVERLAYS}"
+            )));
+        }
         let text = core::str::from_utf8(bundle).map_err(|_| {
             PolicyError::SchemaValidation("policy bundle is not valid UTF-8".to_owned())
         })?;
@@ -931,16 +954,12 @@ impl CedarPolicyEngine {
     /// Constructor overlays from [`CedarPolicyEngine::with_forbid_overlays`] are excluded.
     pub fn loaded_bundle_digests(&self) -> Vec<[u8; 32]> {
         let snapshot = self.snapshot();
-        let audit = self.bundle_audit_log();
         snapshot
             .overlays
+            .get(self.constructor_overlay_count..)
+            .unwrap_or(&[])
             .iter()
             .map(|(d, _)| *d)
-            .filter(|d| {
-                audit.iter().any(|row| {
-                    row.outcome == BundleReloadOutcome::Applied && row.bundle_digest == *d
-                })
-            })
             .collect()
     }
 
@@ -2425,6 +2444,58 @@ permit (
             write_verdict(&engine)?,
             PolicyVerdict::Forbid { .. }
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn reload_bundle_rejects_bidi_and_control_chars_in_forbid_overlay() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0u8; 32])?;
+        for bad in [
+            format!("{FORBID_WRITE}// \u{202e}hidden\n"),
+            format!("{FORBID_WRITE}// null\0byte\n"),
+        ] {
+            let res = engine.reload_bundle_bytes(bad.as_bytes(), sha256(bad.as_bytes()));
+            assert!(matches!(res, Err(PolicyError::SchemaValidation(_))));
+        }
+        assert!(matches!(write_verdict(&engine)?, PolicyVerdict::Permit));
+        Ok(())
+    }
+
+    #[test]
+    fn loaded_bundle_digests_survives_audit_log_eviction() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0u8; 32])?;
+        let digest = sha256(FORBID_WRITE.as_bytes());
+        engine.reload_bundle_bytes(FORBID_WRITE.as_bytes(), digest)?;
+        for i in 0..(MAX_BUNDLE_AUDIT_ROWS + 5) {
+            let bad = format!("{PERMIT_WRITE}// {i}\n");
+            assert!(
+                engine
+                    .reload_bundle_bytes(bad.as_bytes(), sha256(bad.as_bytes()))
+                    .is_err()
+            );
+        }
+        assert_eq!(engine.bundle_audit_log().len(), MAX_BUNDLE_AUDIT_ROWS);
+        assert!(
+            engine
+                .bundle_audit_log()
+                .iter()
+                .all(|row| row.outcome == BundleReloadOutcome::Rejected)
+        );
+        assert_eq!(engine.loaded_bundle_digests(), vec![digest]);
+        Ok(())
+    }
+
+    #[test]
+    fn reload_bundle_enforces_active_overlay_count_cap() -> Result<(), PolicyError> {
+        let engine = CedarPolicyEngine::new([0u8; 32])?;
+        for i in 0..MAX_ACTIVE_OVERLAYS {
+            let bundle = format!("{FORBID_WRITE}// cap-{i}\n");
+            engine.reload_bundle_bytes(bundle.as_bytes(), sha256(bundle.as_bytes()))?;
+        }
+        let extra = format!("{FORBID_WRITE}// cap-overflow\n");
+        let res = engine.reload_bundle_bytes(extra.as_bytes(), sha256(extra.as_bytes()));
+        assert!(matches!(res, Err(PolicyError::SchemaValidation(_))));
+        assert_eq!(engine.loaded_bundle_digests().len(), MAX_ACTIVE_OVERLAYS);
         Ok(())
     }
 
