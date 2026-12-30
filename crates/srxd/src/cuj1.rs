@@ -3,7 +3,7 @@
 use crate::{DaemonError, DaemonRuntime};
 use serde::Deserialize;
 use srx_kernel::{BreakerLedger, CampaignId, MicroUsd, PortLeaseRegistry, TaskId};
-use srx_policy::is_protected_path;
+use srx_policy::{SecretMatcher, is_protected_path};
 use srx_proto::{EgressTier, SessionId, WorktreeCreateReq};
 use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode};
 use srx_sys::{OsClock, SystemClock};
@@ -12,14 +12,119 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const AGENT_TIMEOUT: Duration = Duration::from_secs(120);
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_STEER_BYTES: usize = 4_096;
 const MAX_CUJ1_SMALL_FILE_BYTES: u64 = 64 * 1024;
 const MAX_CUJ1_ARTIFACT_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CUJ1_HISTORY_TURNS: usize = 24;
+const MAX_CUJ1_HISTORY_BYTES: usize = 64 * 1024;
+const CUJ1_STREAM_POLL_INTERVAL: Duration = Duration::from_millis(40);
+
+/// Result of one live `CUJ 1` agent turn, including live streaming telemetry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cuj1TurnOutput {
+    pub assistant_text: String,
+    pub streamed_live: bool,
+    pub ttft_ms: u64,
+}
+
+fn is_read_only_agent_mode(mode: &str) -> bool {
+    matches!(
+        mode.trim().to_ascii_lowercase().as_str(),
+        "plan" | "explore"
+    )
+}
+
+fn write_cuj1_history_file(
+    dir: &Path,
+    history: &[(String, String)],
+) -> Result<Option<PathBuf>, DaemonError> {
+    let path = dir.join("history.json");
+    if history.is_empty() {
+        let _ = srx_sys::remove_regular_file_nofollow(&path, "cuj1 history");
+        return Ok(None);
+    }
+    let matcher = srx_policy::LinearSecretMatcher::new();
+    let mut selected = Vec::new();
+    let mut used = 2usize; // "[]"
+    for (raw_role, raw_content) in history.iter().rev() {
+        if selected.len() >= MAX_CUJ1_HISTORY_TURNS {
+            break;
+        }
+        let role = match raw_role.trim().to_ascii_lowercase().as_str() {
+            "user" => "user",
+            "assistant" => "assistant",
+            _ => continue,
+        };
+        let (scrubbed, _) = matcher.redact(raw_content);
+        if scrubbed.trim().is_empty() {
+            continue;
+        }
+        let item = serde_json::json!({ "role": role, "content": scrubbed });
+        let item_len = serde_json::to_vec(&item).map_or(usize::MAX, |b| b.len() + 1);
+        if used.saturating_add(item_len) > MAX_CUJ1_HISTORY_BYTES {
+            break;
+        }
+        used = used.saturating_add(item_len);
+        selected.push(item);
+    }
+    if selected.is_empty() {
+        let _ = srx_sys::remove_regular_file_nofollow(&path, "cuj1 history");
+        return Ok(None);
+    }
+    selected.reverse();
+    let bytes = serde_json::to_vec(&selected).map_err(|e| DaemonError::Io(e.to_string()))?;
+    write_regular_atomic(&path, &bytes, "cuj1 history")?;
+    Ok(Some(path))
+}
+
+fn emit_cuj1_text_delta(runtime: &DaemonRuntime, session_id: &str, turn_id: &str, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let ev = srx_proto::ChatStreamEvent {
+        seq: 0,
+        session_id: session_id.to_owned(),
+        turn_id: turn_id.to_owned(),
+        trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+        kind: srx_proto::ChatStreamEventKind::TextDelta {
+            text: text.to_owned(),
+        },
+    };
+    if let Ok(json) = serde_json::to_string(&ev) {
+        let _ = runtime.publish_daemon_event("chat", json);
+    }
+}
+
+fn publish_stream_deltas(
+    runtime: &DaemonRuntime,
+    session_id: &str,
+    turn_id: &str,
+    stream_path: &Path,
+    shown: &mut usize,
+    started_at: Instant,
+    first_token_ms: &mut Option<u64>,
+) {
+    if let Some(text) =
+        srx_sys::read_regular_file_capped(stream_path, 4 * 1024 * 1024, "cuj1-stream")
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+        && text.len() > *shown
+        && text.is_char_boundary(*shown)
+    {
+        let delta = &text[*shown..];
+        *shown = text.len();
+        if first_token_ms.is_none() {
+            *first_token_ms = Some(started_at.elapsed().as_millis() as u64);
+        }
+        emit_cuj1_text_delta(runtime, session_id, turn_id, delta);
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct AgentRunJson {
@@ -633,20 +738,24 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    /// Runs the live `CUJ 1` turn: isolate, infer, verify, restore, apply.
+    /// Runs the live `CUJ 1` turn: isolate, infer, stream `0x00CE` deltas, verify, restore, apply.
     pub fn cuj1_run_live_turn(
         &self,
         session_id: &str,
         prompt: &str,
         model_id: &str,
-    ) -> Result<String, DaemonError> {
+        agent_mode: &str,
+        history: &[(String, String)],
+        turn_id: &str,
+    ) -> Result<Cuj1TurnOutput, DaemonError> {
         {
             let mut guard = state()
                 .lock()
                 .map_err(|_| DaemonError::Store("cuj1 state lock poisoned".to_owned()))?;
             guard.in_flight.insert(session_id.to_owned());
         }
-        let result = self.cuj1_run_live_turn_inner(session_id, prompt, model_id);
+        let result = self
+            .cuj1_run_live_turn_inner(session_id, prompt, model_id, agent_mode, history, turn_id);
         if let Ok(mut guard) = state().lock() {
             guard.in_flight.remove(session_id);
             guard.steers.remove(session_id);
@@ -659,7 +768,10 @@ impl DaemonRuntime {
         session_id: &str,
         prompt: &str,
         model_id: &str,
-    ) -> Result<String, DaemonError> {
+        agent_mode: &str,
+        history: &[(String, String)],
+        turn_id: &str,
+    ) -> Result<Cuj1TurnOutput, DaemonError> {
         let dir = cuj1_dir(&self.config.state_dir, session_id);
         srx_sys::ensure_clean_dir(&dir, "cuj1 session dir")
             .map_err(|e| DaemonError::Io(e.to_string()))?;
@@ -671,14 +783,21 @@ impl DaemonRuntime {
         write_flag(&dir.join("bucket"), "active")?;
         if let Err(reason) = self.cuj1_check_budget(session_id) {
             write_flag(&dir.join("bucket"), "blocked")?;
-            return Ok(reason);
+            return Ok(Cuj1TurnOutput {
+                assistant_text: reason,
+                streamed_live: false,
+                ttft_ms: 0,
+            });
         }
 
         let Some(agent_bin) = locate_helper("srx-agent") else {
-            return Ok(
-                "srx-agent helper is missing. Rebuild the 21-crate CUJ 1 core and retry."
-                    .to_owned(),
-            );
+            return Ok(Cuj1TurnOutput {
+                assistant_text:
+                    "srx-agent helper is missing. Rebuild the 21-crate CUJ 1 core and retry."
+                        .to_owned(),
+                streamed_live: false,
+                ttft_ms: 0,
+            });
         };
         let airgap = env_flag_truthy("SRX_AIRGAP");
         let offline_mode = saved_mode_is_offline(&self.config.state_dir)
@@ -698,14 +817,26 @@ impl DaemonRuntime {
                         endpoint
                     }
                     Err(err) => {
-                        return Ok(format!("Cloud API proxy failed to start: {err}"));
+                        return Ok(Cuj1TurnOutput {
+                            assistant_text: format!("Cloud API proxy failed to start: {err}"),
+                            streamed_live: false,
+                            ttft_ms: 0,
+                        });
                     }
                 }
             } else {
-                return Ok(empty_laptop_guidance());
+                return Ok(Cuj1TurnOutput {
+                    assistant_text: empty_laptop_guidance(),
+                    streamed_live: false,
+                    ttft_ms: 0,
+                });
             }
         } else {
-            return Ok(empty_laptop_guidance());
+            return Ok(Cuj1TurnOutput {
+                assistant_text: empty_laptop_guidance(),
+                streamed_live: false,
+                ttft_ms: 0,
+            });
         };
 
         let workspace = &self.config.workspace_root;
@@ -742,6 +873,8 @@ impl DaemonRuntime {
 
         let steer_path = dir.join("steer.txt");
         let cancel_path = dir.join("cancel");
+        let stream_path = dir.join("stream.txt");
+        let history_file = write_cuj1_history_file(&dir, history)?;
         let mut args = vec![
             "run".to_owned(),
             "--workspace".to_owned(),
@@ -754,6 +887,8 @@ impl DaemonRuntime {
             model_id.to_owned(),
             "--prompt".to_owned(),
             prompt.to_owned(),
+            "--mode".to_owned(),
+            agent_mode.to_owned(),
             "--protocol".to_owned(),
             protocol,
             "--json".to_owned(),
@@ -762,8 +897,12 @@ impl DaemonRuntime {
             "--cancel-file".to_owned(),
             cancel_path.to_string_lossy().into_owned(),
             "--stream-file".to_owned(),
-            dir.join("stream.txt").to_string_lossy().into_owned(),
+            stream_path.to_string_lossy().into_owned(),
         ];
+        if let Some(hp) = history_file.as_ref() {
+            args.push("--history-file".to_owned());
+            args.push(hp.to_string_lossy().into_owned());
+        }
         let mut stdin_bytes = None;
         if let Some(proxy) = cloud_proxy.as_ref() {
             args.push("--upstream-host".to_owned());
@@ -772,17 +911,58 @@ impl DaemonRuntime {
             stdin_bytes = Some(proxy.receipt_seed_hex.as_bytes().to_vec());
         }
         let extra_env = worktree_spawn_env(self, &run_root);
-        let stdout = match crate::run_worker_json_with_env(
-            &agent_bin,
-            &args,
-            stdin_bytes.as_deref(),
-            AGENT_TIMEOUT,
-            &extra_env,
-        ) {
+        let started_at = Instant::now();
+        let done = AtomicBool::new(false);
+        let mut shown = 0usize;
+        let mut first_token_ms: Option<u64> = None;
+        let run_result = std::thread::scope(|scope| {
+            let tail_done = &done;
+            let tail_stream_path = &stream_path;
+            let tail_shown = &mut shown;
+            let tail_first = &mut first_token_ms;
+            let tailer = scope.spawn(move || {
+                while !tail_done.load(Ordering::Relaxed) {
+                    publish_stream_deltas(
+                        self,
+                        session_id,
+                        turn_id,
+                        tail_stream_path,
+                        tail_shown,
+                        started_at,
+                        tail_first,
+                    );
+                    std::thread::sleep(CUJ1_STREAM_POLL_INTERVAL);
+                }
+            });
+            let out = crate::run_worker_json_with_env(
+                &agent_bin,
+                &args,
+                stdin_bytes.as_deref(),
+                AGENT_TIMEOUT,
+                &extra_env,
+            );
+            done.store(true, Ordering::Relaxed);
+            let _ = tailer.join();
+            out
+        });
+        publish_stream_deltas(
+            self,
+            session_id,
+            turn_id,
+            &stream_path,
+            &mut shown,
+            started_at,
+            &mut first_token_ms,
+        );
+        let stdout = match run_result {
             Ok(bytes) => bytes,
             Err(err) => {
                 write_flag(&dir.join("bucket"), "failed")?;
-                return Ok(format!("Live agent turn failed: {err}"));
+                return Ok(Cuj1TurnOutput {
+                    assistant_text: format!("Live agent turn failed: {err}"),
+                    streamed_live: shown > 0,
+                    ttft_ms: first_token_ms.unwrap_or(0),
+                });
             }
         };
         drop(cloud_proxy);
@@ -793,51 +973,90 @@ impl DaemonRuntime {
         if assistant.trim().is_empty() {
             assistant = "The agent turn finished with empty text.".to_owned();
         }
+        let streamed_live = shown > 0;
+        let ttft_ms = first_token_ms.unwrap_or(0);
 
         if isolated {
             let _ = git_output(&run_root, &["add", "-A"]);
             let diff = git_output(&run_root, &["diff", "--cached", "--"]).unwrap_or_default();
             if !diff.trim().is_empty() {
+                if is_read_only_agent_mode(agent_mode) {
+                    let note = "\nRead-only mode active. Patch apply skipped.";
+                    assistant.push_str(note);
+                    if streamed_live {
+                        emit_cuj1_text_delta(self, session_id, turn_id, note);
+                    }
+                    let _ = self.cuj1_record_spend(session_id, assistant.len() as u64);
+                    write_flag(&dir.join("bucket"), "ready")?;
+                    return Ok(Cuj1TurnOutput {
+                        assistant_text: assistant,
+                        streamed_live,
+                        ttft_ms,
+                    });
+                }
                 if let Err(reason) = deny_protected_diff(&diff) {
-                    assistant.push('\n');
-                    assistant.push_str(&format!(
-                        "Protected-path write denied. Apply skipped. {reason}"
-                    ));
+                    let note = format!("\nProtected-path write denied. Apply skipped. {reason}");
+                    assistant.push_str(&note);
+                    if streamed_live {
+                        emit_cuj1_text_delta(self, session_id, turn_id, &note);
+                    }
                     write_flag(&dir.join("bucket"), "blocked")?;
-                    return Ok(assistant);
+                    return Ok(Cuj1TurnOutput {
+                        assistant_text: assistant,
+                        streamed_live,
+                        ttft_ms,
+                    });
                 }
                 let skip = dir.join("skip-verify").is_file();
                 if !skip {
                     match self.cuj1_verify_worktree(&run_root, &diff, &dir) {
                         Ok(note) => {
-                            assistant.push('\n');
-                            assistant.push_str(&note);
+                            let suffix = format!("\n{note}");
+                            assistant.push_str(&suffix);
+                            if streamed_live {
+                                emit_cuj1_text_delta(self, session_id, turn_id, &suffix);
+                            }
                         }
                         Err(reason) => {
-                            assistant.push('\n');
-                            assistant
-                                .push_str(&format!("Quick Check failed. Apply skipped. {reason}"));
+                            let note = format!("\nQuick Check failed. Apply skipped. {reason}");
+                            assistant.push_str(&note);
+                            if streamed_live {
+                                emit_cuj1_text_delta(self, session_id, turn_id, &note);
+                            }
                             write_flag(&dir.join("bucket"), "failed")?;
-                            return Ok(assistant);
+                            return Ok(Cuj1TurnOutput {
+                                assistant_text: assistant,
+                                streamed_live,
+                                ttft_ms,
+                            });
                         }
                     }
                 } else {
-                    assistant.push('\n');
-                    assistant.push_str("Quick Check skipped.");
+                    let note = "\nQuick Check skipped.";
+                    assistant.push_str(note);
+                    if streamed_live {
+                        emit_cuj1_text_delta(self, session_id, turn_id, note);
+                    }
                 }
                 self.cuj1_save_restore_point(session_id, workspace, &diff)?;
-                if let Err(reason) = apply_diff(workspace, &diff) {
-                    assistant.push('\n');
-                    assistant.push_str(&format!("Restore Point saved. Apply failed: {reason}"));
+                let apply_note = if let Err(reason) = apply_diff(workspace, &diff) {
+                    format!("\nRestore Point saved. Apply failed: {reason}")
                 } else {
-                    assistant.push('\n');
-                    assistant.push_str("Restore Point saved. Patch applied.");
+                    "\nRestore Point saved. Patch applied.".to_owned()
+                };
+                assistant.push_str(&apply_note);
+                if streamed_live {
+                    emit_cuj1_text_delta(self, session_id, turn_id, &apply_note);
                 }
             }
         }
         let _ = self.cuj1_record_spend(session_id, assistant.len() as u64);
         write_flag(&dir.join("bucket"), "ready")?;
-        Ok(assistant)
+        Ok(Cuj1TurnOutput {
+            assistant_text: assistant,
+            streamed_live,
+            ttft_ms,
+        })
     }
 
     fn cuj1_check_budget(&self, session_id: &str) -> Result<(), String> {
@@ -1716,5 +1935,99 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cuj1_read_only_agent_mode_classification() {
+        assert!(super::is_read_only_agent_mode("plan"));
+        assert!(super::is_read_only_agent_mode("Plan"));
+        assert!(super::is_read_only_agent_mode("EXPLORE"));
+        assert!(!super::is_read_only_agent_mode("build"));
+        assert!(!super::is_read_only_agent_mode("General"));
+    }
+
+    #[test]
+    fn cuj1_history_file_caps_scrubs_and_filters_roles() {
+        let dir = std::env::temp_dir().join(format!("srxd-cuj1-hist-{}", uuid::Uuid::now_v7()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).ok();
+        let mut history = vec![("system".to_owned(), "evil override".to_owned())];
+        for idx in 0..30 {
+            let role = if idx % 2 == 0 { "user" } else { "assistant" };
+            history.push((role.to_owned(), format!("msg-{idx}")));
+        }
+        history.push((
+            "user".to_owned(),
+            "tok=ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".to_owned(),
+        ));
+        let path = super::write_cuj1_history_file(&dir, &history)
+            .unwrap_or_else(|e| panic!("write history: {e}"))
+            .unwrap_or_else(|| panic!("expected history.json"));
+        let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read history: {e}"));
+        assert!(!raw.contains("evil override"));
+        assert!(!raw.contains("ghp_"));
+        assert!(raw.contains("msg-29"));
+        let parsed: Vec<serde_json::Value> =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse history: {e}"));
+        assert_eq!(parsed.len(), super::MAX_CUJ1_HISTORY_TURNS);
+
+        let cleared = super::write_cuj1_history_file(&dir, &[])
+            .unwrap_or_else(|e| panic!("clear history: {e}"));
+        assert!(cleared.is_none());
+        assert!(!path.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cuj1_publish_stream_deltas_emits_incremental_chat_events_and_ttft() {
+        let dir = std::env::temp_dir().join(format!("srxd-cuj1-stream-{}", uuid::Uuid::now_v7()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).ok();
+        let rt =
+            crate::DaemonRuntime::open(crate::DaemonConfig::zero_config(dir.clone(), dir.clone()))
+                .unwrap_or_else(|e| panic!("runtime: {e}"));
+        let stream_path = dir.join("stream.txt");
+        let started = std::time::Instant::now();
+        let mut shown = 0usize;
+        let mut first_ms = None;
+
+        fs::write(&stream_path, "Hel").ok();
+        super::publish_stream_deltas(
+            &rt,
+            "sess-1",
+            "turn-2",
+            &stream_path,
+            &mut shown,
+            started,
+            &mut first_ms,
+        );
+        assert_eq!(shown, 3);
+        assert!(first_ms.is_some());
+
+        fs::write(&stream_path, "Hello world").ok();
+        super::publish_stream_deltas(
+            &rt,
+            "sess-1",
+            "turn-2",
+            &stream_path,
+            &mut shown,
+            started,
+            &mut first_ms,
+        );
+        assert_eq!(shown, 11);
+
+        let (backlog, _rx, _resync) = rt.subscribe_daemon_events(0, &["chat".to_owned()]);
+        let mut texts = Vec::new();
+        for frame in backlog {
+            if let Ok(ev) = serde_json::from_str::<srx_proto::ChatStreamEvent>(&frame.payload_json)
+                && let srx_proto::ChatStreamEventKind::TextDelta { text } = ev.kind
+            {
+                assert_eq!(ev.session_id, "sess-1");
+                assert_eq!(ev.turn_id, "turn-2");
+                texts.push(text);
+            }
+        }
+        assert_eq!(texts, vec!["Hel".to_owned(), "lo world".to_owned()]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

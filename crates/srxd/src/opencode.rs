@@ -883,7 +883,7 @@ impl DaemonRuntime {
         })
         .to_string();
 
-        let (inbox_id, next_turn, parent_nid) = {
+        let (inbox_id, next_turn, parent_nid, history) = {
             let db = self
                 .kernel_db
                 .lock()
@@ -908,7 +908,21 @@ impl DaemonRuntime {
                 .last()
                 .map_or(0, |n| n.turn_index.saturating_add(1));
             let parent_nid = existing.last().map(|n| n.node_id);
-            (inbox_id, next_turn, parent_nid)
+            let skip = existing.len().saturating_sub(24);
+            let history: Vec<(String, String)> = existing[skip..]
+                .iter()
+                .filter_map(|node| {
+                    let payload = self.read_chat_cas(&node.payload_cas);
+                    if (payload.role == "user" || payload.role == "assistant")
+                        && !payload.content.trim().is_empty()
+                    {
+                        Some((payload.role, payload.content))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            (inbox_id, next_turn, parent_nid, history)
         };
 
         let user_cas = self.write_chat_cas(&StoredNodePayload {
@@ -933,8 +947,17 @@ impl DaemonRuntime {
             });
         }
 
-        let assistant_text =
-            self.cuj1_run_live_turn(&req.session_id, &prompt_redacted, &model_id)?;
+        let asst_turn = next_turn.saturating_add(1);
+        let turn_id = format!("turn-{asst_turn}");
+        let live = self.cuj1_run_live_turn(
+            &req.session_id,
+            &prompt_redacted,
+            &model_id,
+            &req.agent_mode,
+            &history,
+            &turn_id,
+        )?;
+        let assistant_text = live.assistant_text;
         let asst_cas = self.write_chat_cas(&StoredNodePayload {
             role: "assistant".to_owned(),
             content: assistant_text.clone(),
@@ -942,7 +965,6 @@ impl DaemonRuntime {
             reasoning: Some(format!("Mode={} Delivery={delivery}", req.agent_mode)),
         })?;
         let asst_nid = *uuid::Uuid::now_v7().as_bytes();
-        let asst_turn = next_turn.saturating_add(1);
 
         {
             let db = self
@@ -989,18 +1011,19 @@ impl DaemonRuntime {
             .to_string(),
         );
 
-        let turn_id = format!("turn-{asst_turn}");
-        let delta_ev = srx_proto::ChatStreamEvent {
-            seq: 0,
-            session_id: req.session_id.clone(),
-            turn_id: turn_id.clone(),
-            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
-            kind: srx_proto::ChatStreamEventKind::TextDelta {
-                text: assistant_text.clone(),
-            },
-        };
-        if let Ok(json) = serde_json::to_string(&delta_ev) {
-            let _ = self.publish_daemon_event("chat", json);
+        if !live.streamed_live {
+            let delta_ev = srx_proto::ChatStreamEvent {
+                seq: 0,
+                session_id: req.session_id.clone(),
+                turn_id: turn_id.clone(),
+                trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                kind: srx_proto::ChatStreamEventKind::TextDelta {
+                    text: assistant_text.clone(),
+                },
+            };
+            if let Ok(json) = serde_json::to_string(&delta_ev) {
+                let _ = self.publish_daemon_event("chat", json);
+            }
         }
         let done_ev = srx_proto::ChatStreamEvent {
             seq: 0,
@@ -1010,7 +1033,7 @@ impl DaemonRuntime {
             kind: srx_proto::ChatStreamEventKind::TurnCompleted {
                 tokens_in: prompt_redacted.len() as u64,
                 tokens_out: assistant_text.len() as u64,
-                ttft_ms: 0,
+                ttft_ms: live.ttft_ms,
             },
         };
         if let Ok(json) = serde_json::to_string(&done_ev) {
