@@ -52,7 +52,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- | ---: |
 | **`RFC-A` (`B3-Review`)** | `v0.3.0` (1st) | Accepted `ADR-0040` (`KERNEL_V15_DDL`, `srx_eval_v1`). Zero hard dep on Proposed `ADR-0038`. | `KERNEL_V16_DDL`: `1` additive companion table (`review_unit_proofs`, reusing `org_policy_state`). `srx-audit.db` v1 untouched (`ext_jcs` key `srx_review_proof_v1`). | `REVIEW_RANGE` `0x0DD9..=0x0DDB`, `0x0DDD` (`0x0DDC`, `0x0DDE..=0x0DDF` free; zero primary `u64` `CapFlags`). | `0` |
 | **`RFC-B` (`B3-Contracts`)** | `v0.3.0` (2nd — Ready: [contracts.md](./contracts.md)) | `RFC-A`, `B3` `.scip` (`FF-017`), `ADR-0036` trust walls. | `KERNEL_V17_DDL`: `contract_batches` and `contract_batch_repos` (`85 -> 87`). `ext_jcs` key `srx_contract_v1`. | `SDLC_RANGE` free tail `0x0DE5..=0x0DEA` (`EXT_CAP_CONTRACTS_V1` in `0x0009`). | `0` |
-| **`RFC-C1` (`B3-Repro`)** | `v0.3.0` (3rd) | Accepted `ADR-0038` (`KERNEL_V14_DDL`), `RFC-A`. | `KERNEL_V18_DDL`: `incident_reproducers` linked to `replay_turns_v2`. `ext_jcs` key `srx_twin_v1`. | `FRONTIER_RANGE` free tail `0x0DBC..=0x0DBF`. | `0` |
+| **`RFC-C1` (`B3-Repro`)** | `v0.3.0` (3rd — Ready: [repro.md](./repro.md)) | Accepted `ADR-0038` (`KERNEL_V14_DDL`), `RFC-A`, `RFC-B`. | `KERNEL_V18_DDL`: `incident_reproducers` linked to `replay_turns_v2` (`87 -> 88`). `ext_jcs` key `srx_twin_v1`. | `FRONTIER_RANGE` free tail `0x0DBC..=0x0DBF`; `EXT_CAP_REPRO_V1`. | `0` |
 | **`RFC-C2` (Phase 3 Twin)** | `v0.4.0+` | `srx-telemetry` (`v0.4.0`), `ADR-0008` `Tier1MicroVm`, `ADR-0033` `Mandrh`, `ADR-0007` `WASI 0.3`. | `CAS` + `cas_pins` only; zero new SQLite audit DB. `ext_jcs` key `srx_twin_v1`. | Reuse `MANDRH_RANGE` (`0x0D90..=0x0D9F`); reserve `0x0DF0..=0x0DFF` only if needed. | `0` |
 
 **Invariants preserved across all four stages:**
@@ -205,4 +205,4 @@ Default output across `CLI`, `TUI`, `Desktop GUI`, and `Web 0 B JS` uses Develop
 8. **Pillar 4 seam timing:** Reserve one optional `counterfactual_diff_digest: Option<[u8; 32]>` (`#[serde(default)]` for JSON tooling; shipped upfront for positional `postcard`) slot inside `RFC-A`'s `L0` `EvidenceRef` struct now so `RFC-C1` and Pillar 4 attach later with zero wire break.
 
 ### Handoff Readiness
-All Step 3 decisions are locked. `RFC-A` (`B3-Review`) is specified in [review.md](./review.md) and landed on `main` (`KERNEL_V16_TABLE_COUNT = 85`). `RFC-B` (`B3-Contracts`) is specified and ready for implementation in [contracts.md](./contracts.md). Next design step: draft `RFC-C1` (`B3-Repro`) once `ADR-0038` is accepted.
+All Step 3 decisions are locked. `RFC-A` (`B3-Review`) is specified in [review.md](./review.md) and landed on `main` (`KERNEL_V16_TABLE_COUNT = 85`). `RFC-B` (`B3-Contracts`) is ready in [contracts.md](./contracts.md), and `RFC-C1` (`B3-Repro`) is ready in [repro.md](./repro.md).
