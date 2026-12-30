@@ -6340,7 +6340,7 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
                 !hero_btn_slice.contains("Attack vs. Contain"),
                 "{label}: hero primary CTA must differ from first stage tab"
             );
-            assert!(home.contains("class=\"stage-cli-cmd\">srx demo --json</code>"));
+            assert!(home.contains("class=\"stage-cli-cmd\">cargo build -p srx-sandbox --features proxy,jail --bins &amp;&amp; cargo build -p srx-oracle --bin srx-oracle &amp;&amp; cargo run -p srx -- demo --json</code>"));
             let stage_pos = home
                 .find("class=\"stage-shell\"")
                 .unwrap_or_else(|| panic!("{label} missing .stage-shell"));
