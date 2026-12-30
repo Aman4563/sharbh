@@ -983,6 +983,27 @@ swept:
     admitted: 12
     rejected: 0
     notes: Batch 46 targeted peer-reviewed T1 counterpoint DOI sweep across all 12 domains (500-paper milestone).
+  - from: 2018-01-01
+    to: 2026-12-30
+    run: 2026-12-30
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 287
+    admitted: 12
+    rejected: 275
+    notes: Batch 47 targeted peer-reviewed T1 adopt DOI sweep across all 12 domains (300 peer-reviewed milestone).
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -23680,6 +23701,527 @@ papers:
         sharbh_implication: Prefer local cascaded ASR-text-TTS boundaries over remote raw-audio hidden states inside srx-voice for private sessions.
         target_artifact: specs/collab.md
     limitations: Anonymization adds waveform or feature-domain compute and trades small semantic similarity drops for identity privacy.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.52202/085713-3553
+    pinned_id: 10.52202/085713-3553
+    channel: doi
+    title: Distilling LLM Agent into Small Models with Retrieval and Code Tools
+    authors:
+      - Minki Kang
+      - Jongwon Jeong
+      - Seanie Lee
+      - Jaewoong Cho
+      - Sung Ju Hwang
+    published: 2025-01-01
+    venue: Advances in Neural Information Processing Systems 38
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.52202/085713-3553
+    pdf_url: null
+    doi: 10.52202/085713-3553
+    code_url: null
+    domain: agents
+    subdomain: small-model-agent-distillation
+    sharbh_components:
+      - srx-agent
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This NeurIPS 2025 paper transfers tool-use trajectories into small models with a first-thought prefix and self-consistent action generation.
+    claims:
+      - id: C1
+        claim: "Agent distillation lets 0.5B, 1.5B, and 3B models match 1.5B, 3B, and 7B chain-of-thought baselines on retrieval and code tasks."
+        evidence: NeurIPS 2025 evaluates eight factual and math benchmarks across in-domain and out-of-domain settings.
+        sharbh_implication: Adopt first-thought prefix traces and tool-grounded routing for local small models inside srx-agent and srx-llm.
+        target_artifact: specs/agent.md
+    limitations: The benchmark suite tests QA and math tasks rather than multi-file Rust repository repair.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3721473.3722141
+    pinned_id: 10.1145/3721473.3722141
+    channel: doi
+    title: Directed Acyclic Graph CRDTs
+    authors:
+      - Evelyn Borth
+      - Philipp Lersch
+      - Annette Bieniusa
+    published: 2025-03-30
+    venue: Proceedings of the 12th Workshop on Principles and Practice of Consistency for Distributed Data
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3721473.3722141
+    pdf_url: null
+    doi: 10.1145/3721473.3722141
+    code_url: null
+    domain: crdt
+    subdomain: dag-crdt-composition
+    sharbh_components:
+      - srx-collab
+      - srx-flow
+    target_artifacts:
+      - specs/collab.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This PaPoC 2025 paper formalizes DAG CRDTs that compose sets, relations, and tombstone removals without global coordination."
+    claims:
+      - id: C1
+        claim: "Compositional DAG CRDTs model concurrent node edits, edge updates, and removals while they keep acyclic convergence without a central coordinator."
+        evidence: PaPoC 2025 formalizes DAG CRDT constructions from set and relation components with tombstone removal sets.
+        sharbh_implication: Adopt compositional DAG CRDT rules to sync collaborative task graphs and edit history in srx-collab.
+        target_artifact: specs/collab.md
+    limitations: The workshop paper presents formal specifications without production throughput benchmarks on large developer repositories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3832146
+    pinned_id: 10.1145/3832146
+    channel: doi
+    title: "Lookahead-Then-Verify: Reliable Constrained Decoding for Diffusion LLMs under Context-Free Grammars"
+    authors:
+      - Yitong Zhang
+      - Yongmin Li
+      - Yuetong Liu
+      - Jia Li
+      - Xiaoran Jia
+      - Zherui Li
+      - Ge Li
+    published: 2026-10-01
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832146
+    pdf_url: null
+    doi: 10.1145/3832146
+    code_url: null
+    domain: decoding
+    subdomain: lookahead-cfg-verification
+    sharbh_components:
+      - srx-llm
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This PACMSE 2026 paper presents LAVE, a lookahead verification framework that keeps non-autoregressive diffusion LLM states valid under context-free grammars."
+    claims:
+      - id: C1
+        claim: Lookahead verification rejects dead-end token proposals and keeps every intermediate diffusion LLM state extendable under a target grammar.
+        evidence: PACMSE 2026 evaluates LAVE on four diffusion LLMs and three benchmarks with gains in syntax validity and low runtime cost.
+        sharbh_implication: Adopt prefix-extendability checks in srx-llm grammar verification before Sharbh accepts non-autoregressive draft tokens.
+        target_artifact: specs/agent.md
+    limitations: The evaluation covers three formal language benchmarks and does not measure tool-call JSON latency on local CPUs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2026.acl-long.786
+    pinned_id: 10.18653/v1/2026.acl-long.786
+    channel: doi
+    title: "SpecAgent: A Speculative Retrieval and Forecasting Agent for Code Completion"
+    authors:
+      - George Ma
+      - Anurag Koul
+      - Qi Chen
+      - Yawen Wu
+      - Sachit Kuhar
+      - Yu Yu
+      - Aritra Sengupta
+      - Varun Kumar
+      - Murali Krishna Ramanathan
+    published: 2026-01-01
+    venue: "Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2026.acl-long.786
+    pdf_url: null
+    doi: 10.18653/v1/2026.acl-long.786
+    code_url: null
+    domain: editor
+    subdomain: speculative-index-completion
+    sharbh_components:
+      - srx-editor
+      - srx-index
+    target_artifacts:
+      - specs/surfaces.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACL 2026 paper shifts repository context retrieval and edit forecasting into background index jobs to cut inline completion latency.
+    claims:
+      - id: C1
+        claim: Speculative index-time retrieval and forecast blocks lift inline code completion accuracy by 9 to 11 absolute points with lower online latency.
+        evidence: ACL 2026 reports 48 to 58 percent relative gains over baselines on a leakage-free synthetic repository completion benchmark.
+        sharbh_implication: Adopt background speculative context preparation in srx-index to keep srx-editor completions inside tight latency budgets.
+        target_artifact: specs/surfaces.md
+    limitations: The leakage-free benchmark uses synthetic repository snapshots rather than live IDE edit telemetry.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3830454.3832621
+    pinned_id: 10.1145/3830454.3832621
+    channel: doi
+    title: "RustGo: Fairly Directed Greybox Fuzzing for Enforcing Rust Memory Safety"
+    authors:
+      - Dongyeon Yu
+      - Jiun Min
+      - Yewan Na
+      - Mijung Kim
+      - Taegyu Kim
+      - Yuseok Jeon
+    published: 2026-11-15
+    venue: Proceedings of the 2026 ACM SIGSAC Conference on Computer and Communications Security
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3830454.3832621
+    pdf_url: null
+    doi: 10.1145/3830454.3832621
+    code_url: null
+    domain: fuzzing
+    subdomain: unsafe-rust-directed-fuzzing
+    sharbh_components:
+      - srx-verify
+      - srx-oracle
+    target_artifacts:
+      - specs/verify.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ACM CCS 2026 paper introduces RustGo, a directed greybox fuzzer that focuses mutation budgets on unsafe Rust memory-safety targets."
+    claims:
+      - id: C1
+        claim: Rust-specific static target analysis and dynamic path pruning cut irrelevant paths by 78.49 percent and reach targets 2.09x to 5.08x faster.
+        evidence: ACM CCS 2026 evaluation finds 13 unknown bugs in real Rust crates and earns 6 RUSTSEC IDs plus 1 CVE ID.
+        sharbh_implication: Adopt unsafe-targeted path pruning and fair per-target scheduling inside srx-verify fuzz campaigns.
+        target_artifact: specs/verify.md
+    limitations: Directed pruning targets unsafe memory bugs and does not replace logic or specification property tests in safe Rust.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/v1/2026.findings-acl.250
+    pinned_id: 10.18653/v1/2026.findings-acl.250
+    channel: doi
+    title: "EMA: An Episodic Memory Agent for Efficient and Selective Memory"
+    authors:
+      - Hongyi Lan
+      - Jiaqi Song
+      - Zhengjia Zhong
+      - Hui Li
+      - Hong Liu
+      - Xianming Lin
+      - Rongrong Ji
+    published: 2026-01-01
+    venue: "Findings of the Association for Computational Linguistics: ACL 2026"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2026.findings-acl.250
+    pdf_url: null
+    doi: 10.18653/v1/2026.findings-acl.250
+    code_url: null
+    domain: memory
+    subdomain: selective-episodic-memory-gate
+    sharbh_components:
+      - srx-memory
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Findings ACL 2026 paper packs dialogue turns into compact Episodic Memory Units and adds MemDecider to reject low-value entries.
+    claims:
+      - id: C1
+        claim: Selective admission through MemDecider lowers token use by 11.48 percent on average while it raises downstream memory task quality.
+        evidence: Findings ACL 2026 tests EMA and adds MemDecider as a plug-in gate across baseline conversational memory frameworks.
+        sharbh_implication: Adopt explicit admission gates before srx-memory promotes noisy tool transcripts into persistent episodic units.
+        target_artifact: specs/kernel.md
+    limitations: Experiments test dialogue benchmarks rather than long-horizon software repository maintenance histories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.18653/2026.emnlp-demos.37
+    pinned_id: 10.18653/2026.emnlp-demos.37
+    channel: doi
+    title: "TraceForge: A Human-Gated System for Auto-Hardening Tool-Using LLM Agents into Immutable Workflow DAGs"
+    authors:
+      - Santhiya Rajan
+    published: 2026-01-01
+    venue: "Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing: System Demonstrations"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-demos.37
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-demos.37
+    code_url: null
+    domain: orchestration
+    subdomain: trace-to-immutable-dag
+    sharbh_components:
+      - srx-flow
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This EMNLP 2026 system paper turns repeated OpenTelemetry agent traces into human-approved immutable workflow DAGs with zero planner calls.
+    claims:
+      - id: C1
+        claim: "Human-gated workflow freezes remove every planner-LLM call, reproduce held-out outputs exactly, and cut execution latency by 1.39x."
+        evidence: "EMNLP 2026 demos attaches to OpenTelemetry traces, runs statistical consensus plus reflection, and gates immutable specs behind operator sign-off."
+        sharbh_implication: Adopt trace-consensus promotion with explicit human freeze gates for recurring workflows inside srx-flow.
+        target_artifact: specs/kernel.md
+    limitations: Repeated traces apply only to stable recurring workflows and cannot replace dynamic planning for novel tasks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3795882
+    pinned_id: 10.1145/3795882
+    channel: doi
+    title: "WaSC: Hardening WebAssembly Sandboxes via System Interface Decoupling"
+    authors:
+      - Xingzi Yu
+      - Tianlei Xiong
+      - Wei Tang
+      - Yufan Jiang
+      - Zhixiang Wei
+      - Hao Wang
+      - Chen Chen
+      - Yun Wang
+      - Bo Peng
+      - Zhengwei Qi
+    published: 2026-03-31
+    venue: ACM Transactions on Architecture and Code Optimization
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3795882
+    pdf_url: null
+    doi: 10.1145/3795882
+    code_url: null
+    domain: security
+    subdomain: wasi-interface-decoupling
+    sharbh_components:
+      - srx-sandbox
+      - srx-wasm
+    target_artifacts:
+      - specs/sandbox.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM TACO 2026 paper moves WASI calls out of the host kernel context into a machine-isolated daemon with fast startup.
+    claims:
+      - id: C1
+        claim: System interface decoupling isolates WASI calls behind a machine-level boundary and shields the host kernel from guest resource abuse.
+        evidence: ACM TACO 2026 evaluates WaSC as a hardened WebAssembly runtime that keeps fast function startup and low memory overhead.
+        sharbh_implication: Adopt decoupled host-call broker boundaries for untrusted plugins inside srx-wasm and srx-sandbox.
+        target_artifact: specs/sandbox.md
+    limitations: Machine-isolated daemons add cross-boundary RPC complexity relative to in-process Wasmtime host functions.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3818617
+    pinned_id: 10.1145/3818617
+    channel: doi
+    title: "SGAgent: Suggestion-Guided LLM-Based Multi-Agent Framework for Repository-Level Software Repair"
+    authors:
+      - Quanjun Zhang
+      - Chengyu Gao
+      - Yu Han
+      - Ye Shang
+      - Chunrong Fang
+      - Zhenyu Chen
+      - Liang Xiao
+    published: 2026-11-30
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3818617
+    pdf_url: null
+    doi: 10.1145/3818617
+    code_url: null
+    domain: terminal
+    subdomain: knowledge-graph-repair-loop
+    sharbh_components:
+      - srx-pty
+      - srx-index
+      - srx-agent
+    target_artifacts:
+      - specs/pty.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM TOSEM 2026 paper adds a knowledge-graph suggestion phase between bug localization and patch generation across CLI repair runs.
+    claims:
+      - id: C1
+        claim: "Separating localize, suggest, and fix phases with repository knowledge graphs reaches 51.3 percent repair accuracy on SWE-Bench-Lite at 1.48 dollars per instance."
+        evidence: "ACM TOSEM 2026 reports 81.2 percent file localization, 52.4 percent function localization, 60.7 percent repair with Claude-4, and 48.0 percent on vulnerability benchmarks."
+        sharbh_implication: Adopt an explicit graph-backed diagnosis phase before patch edits execute inside srx-pty CLI repair sessions.
+        target_artifact: specs/pty.md
+    limitations: Evaluation uses proprietary frontier models and does not measure offline open-weight repair accuracy.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3822163.3827933
+    pinned_id: 10.1145/3822163.3827933
+    channel: doi
+    title: "An Open Source Implementation of IETF Transport Services over QUIC, TCP and UDP"
+    authors:
+      - Ingebrigt Hovind
+      - Michael Welzl
+      - Safiqul Islam
+      - Gorry Fairhurst
+    published: 2026-07-20
+    venue: Proceedings of the 2026 Applied Networking Research Workshop
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3822163.3827933
+    pdf_url: null
+    doi: 10.1145/3822163.3827933
+    code_url: null
+    domain: transport
+    subdomain: taps-multi-protocol-abstraction
+    sharbh_components:
+      - srx-relay
+      - srx-proto
+    target_artifacts:
+      - specs/proto.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ANRW 2026 paper presents cTAPS, a user-space IETF Transport Services library that abstracts QUIC, TCP, and UDP selection."
+    claims:
+      - id: C1
+        claim: "A user-space Transport Services abstraction selects QUIC, TCP, or UDP with dynamic fallback without remote-peer protocol changes."
+        evidence: "ANRW 2026 demonstrates cTAPS with generic transport properties, path recovery, DSCP hooks, and TLS security options over standard sockets."
+        sharbh_implication: "Adopt property-based QUIC, TCP, and UDP selection traits inside srx-relay for resilient fallback across restrictive networks."
+        target_artifact: specs/proto.md
+    limitations: The prototype is written in C and focuses on single-host user-space API design rather than NAT traversal relays.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1145/3729289
+    pinned_id: 10.1145/3729289
+    channel: doi
+    title: A Hybrid Approach to Semi-automated Rust Verification
+    authors:
+      - Sacha-Élie Ayoun
+      - Xavier Denis
+      - Petar Maksimović
+      - Philippa Gardner
+    published: 2025-06-10
+    venue: Proceedings of the ACM on Programming Languages
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3729289
+    pdf_url: null
+    doi: 10.1145/3729289
+    code_url: null
+    domain: verification
+    subdomain: hybrid-safe-unsafe-rust-proof
+    sharbh_components:
+      - srx-verify
+      - srx-oracle
+    target_artifacts:
+      - specs/verify.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMPL 2025 paper links automated safe Rust proofs in Creusot with semi-automated unsafe Rust separation logic in Gillian-Rust.
+    claims:
+      - id: C1
+        claim: Hybrid verification checks unsafe Rust modules with minor annotations and exports specifications directly to automated safe Rust provers.
+        evidence: PACMPL 2025 embeds RustBelt lifetimes and RustHornBelt prophecies in Gillian-Rust and links verified specs with Creusot.
+        sharbh_implication: Adopt layered safe-plus-unsafe proof contracts inside srx-verify so unsafe kernels export checked specifications to safe crates.
+        target_artifact: specs/verify.md
+    limitations: Gillian-Rust is a proof-of-concept tool and requires manual annotations on complex raw-pointer invariants.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-30
+  - canonical_id: doi:10.1109/aimlsystems67835.2025.11330627
+    pinned_id: 10.1109/aimlsystems67835.2025.11330627
+    channel: doi
+    title: "i-LAVA: Insights on Low Latency Voice-2-Voice Architecture for Agents"
+    authors:
+      - Aditya Choudhary
+      - Anupam Purwar
+    published: 2025-10-08
+    venue: 2025 5th International Conference on AI-ML-Systems (AIMLSystems)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/aimlsystems67835.2025.11330627
+    pdf_url: null
+    doi: 10.1109/aimlsystems67835.2025.11330627
+    code_url: null
+    domain: voice
+    subdomain: low-latency-tts-rvq-tuning
+    sharbh_components:
+      - srx-voice
+    target_artifacts:
+      - specs/surfaces.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This AIMLSystems 2025 paper profiles voice-to-voice latency and shows that fewer TTS RVQ iterations cut latency in half.
+    claims:
+      - id: C1
+        claim: "Text-to-speech synthesis dominates voice-to-voice real-time factor, and fewer RVQ iterations plus smaller codebooks halve processing latency."
+        evidence: "AIMLSystems 2025 measures ASR, LLM, and CSM-1b TTS stages and quantifies the fidelity trade-off from lower RVQ depth."
+        sharbh_implication: Adopt configurable TTS RVQ quality-latency profiles in srx-voice to meet interactive turn budgets on local hardware.
+        target_artifact: specs/surfaces.md
+    limitations: Experiments test CSM-1b on one voice pipeline and trade lower latency for reduced acoustic fidelity.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-30
