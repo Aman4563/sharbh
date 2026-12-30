@@ -5340,11 +5340,12 @@ private fun QuotaScreen(
         provider: String,
         accountFp: String,
         clearNotice: Boolean = false,
+        trustRing: String? = null,
     ) {
         scope.launch {
             val res = runCatching {
                 withContext(Dispatchers.IO) {
-                    client.runPoolAction(action, provider, accountFp)
+                    client.runPoolAction(action, provider, accountFp, trustRing)
                 }
             }
             res.fold(
@@ -5517,6 +5518,35 @@ private fun QuotaScreen(
                                         dispatchPoolAction("switch", acct.provider, acct.accountFp)
                                     },
                                 ) { Text("Switch") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("local", "org_zdr", "personal", "mesh").forEach { ring ->
+                                    if (acct.trustRing == ring) {
+                                        Button(
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                            onClick = {
+                                                dispatchPoolAction(
+                                                    "set_ring",
+                                                    acct.provider,
+                                                    acct.accountFp,
+                                                    trustRing = ring,
+                                                )
+                                            },
+                                        ) { Text(ring) }
+                                    } else {
+                                        OutlinedButton(
+                                            modifier = Modifier.minimumInteractiveComponentSize(),
+                                            onClick = {
+                                                dispatchPoolAction(
+                                                    "set_ring",
+                                                    acct.provider,
+                                                    acct.accountFp,
+                                                    trustRing = ring,
+                                                )
+                                            },
+                                        ) { Text(ring) }
+                                    }
+                                }
                             }
                         } else {
                             Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall)

@@ -3182,6 +3182,21 @@ struct QuotaScreen: View {
                                     .buttonStyle(.borderedProminent)
                                     .frame(minHeight: minTarget)
                                 }
+                                Menu("Ring: \(acct.trustRing)") {
+                                    ForEach(["local", "org_zdr", "personal", "mesh"], id: \.self) { ring in
+                                        Button(ring) {
+                                            Task {
+                                                await store.runPoolAction(
+                                                    action: "set_ring",
+                                                    provider: acct.provider,
+                                                    accountFp: acct.accountFp,
+                                                    trustRing: ring
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                .frame(minHeight: minTarget, alignment: .leading)
                             } else {
                                 Text("TV kiosk mode is read-only").font(.caption2)
                             }

@@ -1030,6 +1030,7 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         "store.quotaRotationNotice",
         "Pin Back",
         "\"Pause\"",
+        "\"set_ring\"",
     ] {
         assert!(
             screens_swift.contains(token),
@@ -1053,6 +1054,7 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         "detectRotation",
         "Pin Back",
         "\"Pause\"",
+        "\"set_ring\"",
     ] {
         assert!(
             sharbh_kt.contains(token),
