@@ -1,4 +1,4 @@
-//! Tier 1 integration tests for `ADR-0042` Waves A + B updater trust, `N-1` rollback slot,
+//! Tier 1 integration tests for `ADR-0043` Waves A + B updater trust, `N-1` rollback slot,
 //! transient `Boot Watchdog`, `0600` custody, and five-table security rollback replay.
 
 use ed25519_dalek::SigningKey;

@@ -1,4 +1,4 @@
-//! Shared sidecar update state, `.srx-update.lock`, and `N-1` standalone slot rollback (`ADR-0042`).
+//! Shared sidecar update state, `.srx-update.lock`, and `N-1` standalone slot rollback (`ADR-0043`).
 
 use crate::{
     AdvisoryFileLock, ConfinedDir, FileLock, NativeFs, OsFs, SysError, is_invisible_format,
@@ -17,7 +17,7 @@ pub const UPDATE_STATE_FILENAME: &str = ".srx-update-state.toml";
 pub const UPDATE_LOCK_FILENAME: &str = ".srx-update.lock";
 /// Single-starter daemon trial lock filename inside `<state_dir>`.
 pub const TRIAL_LOCK_FILENAME: &str = "srxd.trial.lock";
-/// Current [`UpdateState`] schema version (`ADR-0042`).
+/// Current [`UpdateState`] schema version (`ADR-0043`).
 pub const UPDATE_STATE_SCHEMA_VERSION: u32 = 1;
 /// Hard byte ceiling (`64 KiB`) for `.srx-update-state.toml`.
 pub const MAX_UPDATE_STATE_BYTES: u64 = 64 * 1024;
@@ -61,7 +61,7 @@ pub struct PendingAuditReceipt {
     pub created_utc_secs: i64,
 }
 
-/// Prefix-scoped monotonic update and `Boot Watchdog` state (`ADR-0042`).
+/// Prefix-scoped monotonic update and `Boot Watchdog` state (`ADR-0043`).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateState {
@@ -354,7 +354,7 @@ fn create_failed_quarantine_dir(prefix: &Path, failed_ts: u64) -> Result<PathBuf
     Ok(failed_dir)
 }
 
-/// Restores the retained `N-1` `.prev` standalone slot and quarantines failed `N` files (`ADR-0042`).
+/// Restores the retained `N-1` `.prev` standalone slot and quarantines failed `N` files (`ADR-0043`).
 pub fn rollback_standalone_slot(
     prefix: &Path,
     unix_libexec: bool,

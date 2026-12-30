@@ -1,5 +1,5 @@
 //! Origin-aware, explicit-only `srx update` with `ReleaseTrustBundle`, `SSHSIG` v1 Ed25519,
-//! `UpdateRelease` Cedar policy gating, `hub_download` HTTPS transport, and `N-1` rollback (`ADR-0042`).
+//! `UpdateRelease` Cedar policy gating, `hub_download` HTTPS transport, and `N-1` rollback (`ADR-0043`).
 
 use crate::audit::{is_unsafe_path_char, sanitize_terminal_text};
 use clap::{Args, Subcommand};
