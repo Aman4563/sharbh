@@ -5,7 +5,17 @@ use crate::router::estimate_cost_micros_for_provider;
 use crate::types::{LlmError, ModelCatalog};
 use srx_proto::{SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1};
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+/// Builds a leg id that stays unique when a caller repeats a request id.
+///
+/// `leg_id` is the primary key of `spend_reservations`.
+pub(crate) fn spend_leg_id(request_id_hex: &str, attempt: u8, now_ns: i64) -> String {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{request_id_hex}:{attempt}:{now_ns:x}-{seq:x}")
+}
 
 /// Permitted clock-skew window for `SpendLeaseV1.issued_ns` (`60 s`).
 const SPEND_LEASE_CLOCK_SKEW_NS: i64 = 60_000_000_000;
@@ -564,6 +574,8 @@ impl SpendLeaseLedger {
                 sink: effective_sink,
             },
             leg_id: leg_id.to_owned(),
+            reserved_micro_usd: estimated_micro_usd,
+            produced_output: false,
             finalized: false,
         })
     }
@@ -579,10 +591,15 @@ enum GuardBackend {
     },
 }
 
-/// RAII reservation guard that auto-releases uncommitted spend legs on drop.
+/// RAII reservation guard for one `spend_reservations` leg.
+///
+/// Drop releases an open leg. After [`Self::mark_output`], drop charges the reserved amount,
+/// because the provider did the work and no usage is known.
 pub struct SpendReservationGuard {
     backend: GuardBackend,
     leg_id: String,
+    reserved_micro_usd: u64,
+    produced_output: bool,
     finalized: bool,
 }
 
@@ -616,6 +633,8 @@ impl SpendReservationGuard {
         Ok(Self {
             backend: GuardBackend::DirectSink { sink },
             leg_id: leg_id.to_owned(),
+            reserved_micro_usd,
+            produced_output: false,
             finalized: false,
         })
     }
@@ -623,6 +642,11 @@ impl SpendReservationGuard {
     /// Returns the active reservation leg identifier.
     pub fn leg_id(&self) -> &str {
         &self.leg_id
+    }
+
+    /// Records that the provider returned output, so the call is billable.
+    pub fn mark_output(&mut self) {
+        self.produced_output = true;
     }
 
     /// Commits actual usage for this reservation leg and updates the sink if attached.
@@ -633,6 +657,15 @@ impl SpendReservationGuard {
         now_ns: i64,
     ) -> Result<(), LlmError> {
         self.finalized = true;
+        self.commit(actual_micro_usd, settled_estimated, now_ns)
+    }
+
+    fn commit(
+        &self,
+        actual_micro_usd: u64,
+        settled_estimated: bool,
+        now_ns: i64,
+    ) -> Result<(), LlmError> {
         match &self.backend {
             GuardBackend::Ledger { ledger, sink } => {
                 {
@@ -694,6 +727,11 @@ impl Drop for SpendReservationGuard {
             return;
         }
         self.finalized = true;
+        if self.produced_output {
+            // Drop cannot return the error. The row then stays reserved and counts as spend.
+            let _ = self.commit(self.reserved_micro_usd, true, system_now_ns());
+            return;
+        }
         match &self.backend {
             GuardBackend::Ledger { ledger, sink } => {
                 {

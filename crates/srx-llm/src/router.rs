@@ -1,6 +1,6 @@
 //! Fallback ladder router, quota-aware failover, cost math, and cache-miss attribution (`FF-038`, `V-AGT-25`).
 
-use crate::lease::hex_lower_bytes;
+use crate::lease::{hex_lower_bytes, spend_leg_id};
 use crate::quota::system_now_ns;
 use crate::{
     AccountHandle, AirgapLlmGate, BillingClass, BlobDigest, CacheMissReason, CacheRetention,
@@ -860,7 +860,7 @@ impl LlmRouter {
 
                     let mut candidate_req = req.clone();
                     candidate_req.model_id = candidate.model_id.clone();
-                    let spend_guard = match self.reserve_spend_leg(
+                    let mut spend_guard = match self.reserve_spend_leg(
                         &req,
                         candidate,
                         &candidate_req,
@@ -980,6 +980,9 @@ impl LlmRouter {
                         let account_owned = account.clone();
                         let messages_json_len = candidate_req.messages_json.len();
                         let is_free_local_owned = is_free_local;
+                        if tracker.is_committed() {
+                            spend_guard.mark_output();
+                        }
                         let mut task_spend_guard = Some(spend_guard);
 
                         tokio::spawn(async move {
@@ -1027,6 +1030,11 @@ impl LlmRouter {
                                                 crate::sse::merge_stream_usage(&mut usage, u);
                                             }
                                             tracker.observe_chunk(&chunk);
+                                            if tracker.is_committed()
+                                                && let Some(guard) = task_spend_guard.as_mut()
+                                            {
+                                                guard.mark_output();
+                                            }
                                             if out_tx.send(Ok(chunk)).await.is_err() {
                                                 downstream_closed = true;
                                                 break;
@@ -1187,9 +1195,8 @@ impl LlmRouter {
         last_root_error: &mut Option<LlmError>,
     ) -> Result<SpendReservationGuard, ReserveAction> {
         let req_id_hex = hex_lower_bytes(&req.idempotency_key.0);
-        let safe_model = sanitize_leg_model_id(&candidate.model_id);
-        let leg_id = format!("{req_id_hex}:{}:{safe_model}", attempts.saturating_add(1));
         let now_ns = (self.now_ns_fn)();
+        let leg_id = spend_leg_id(&req_id_hex, attempts.saturating_add(1), now_ns);
 
         if is_free_local {
             let (lease_id, target_id) = match self.spend_lease.as_ref() {
@@ -1574,6 +1581,11 @@ impl LlmRouter {
                                                 crate::sse::merge_stream_usage(&mut usage, &u);
                                             }
                                             tracker.observe_chunk(&chunk);
+                                            if tracker.is_committed()
+                                                && let Some(guard) = spend_guard.as_mut()
+                                            {
+                                                guard.mark_output();
+                                            }
                                             chunks.push(chunk);
                                         }
                                         Err(e) => {
@@ -2119,27 +2131,6 @@ const fn estimate_tokens_from_bytes(bytes: usize) -> u32 {
         u32::MAX
     } else {
         est as u32
-    }
-}
-
-fn sanitize_leg_model_id(raw: &str) -> String {
-    const MAX_LEG_MODEL_BYTES: usize = 80;
-    let mut out = String::with_capacity(raw.len().min(MAX_LEG_MODEL_BYTES));
-    for ch in raw.chars() {
-        let safe = if ch.is_whitespace() || ch.is_control() || srx_proto::is_invisible_format(ch) {
-            '_'
-        } else {
-            ch
-        };
-        if out.len().saturating_add(safe.len_utf8()) > MAX_LEG_MODEL_BYTES {
-            break;
-        }
-        out.push(safe);
-    }
-    if out.is_empty() {
-        "model".to_owned()
-    } else {
-        out
     }
 }
 
