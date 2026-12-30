@@ -1801,6 +1801,36 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 2,
                 &widget_theme,
             ));
+            let timeline_events: Vec<srx_kit::TimelineEvent> = if app.subagents.is_empty() {
+                vec![srx_kit::TimelineEvent::new(
+                    1,
+                    srx_kit::ToastSeverity::Pass,
+                    "boot",
+                    "daemon",
+                    "ready",
+                )]
+            } else {
+                app.subagents
+                    .iter()
+                    .take(4)
+                    .enumerate()
+                    .map(|(idx, sa)| {
+                        srx_kit::TimelineEvent::new(
+                            (idx + 1) as u64,
+                            srx_kit::ToastSeverity::Info,
+                            app.scrub_single_line(&sa.state),
+                            app.scrub_single_line(&sa.type_name),
+                            app.scrub_single_line(&sa.role),
+                        )
+                    })
+                    .collect()
+            };
+            let timeline = srx_kit::TimelineFeedModel::new(1, "Agent Timeline", timeline_events);
+            lines.extend(crate::widgets::render_timeline_feed_lines(
+                &timeline,
+                3,
+                &widget_theme,
+            ));
             lines.push(Line::from(
                 "Commands: /agents spawn <type> <role> <prompt> | /agents kill <id|all>",
             ));
@@ -1969,6 +1999,31 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             );
             lines.extend(crate::widgets::render_skeleton_placeholder_lines(
                 &skel,
+                &widget_theme,
+            ));
+            let roots = srx_kit::CollapsibleSectionModel::new(
+                1,
+                "Discovery Roots",
+                vec![".agents/rules".to_owned(), ".agents/skills".to_owned()],
+                true,
+            );
+            lines.extend(crate::widgets::render_collapsible_section_lines(
+                &roots,
+                4,
+                &widget_theme,
+            ));
+            let scopes = srx_kit::TagInputModel::new(
+                1,
+                "Active Scopes",
+                vec![
+                    "rules".to_owned(),
+                    "skills".to_owned(),
+                    "plugins".to_owned(),
+                    "hooks".to_owned(),
+                ],
+            );
+            lines.push(crate::widgets::render_tag_input_line(
+                &scopes,
                 &widget_theme,
             ));
             ("Plugins & Customizations (Esc to close)", lines)
@@ -2239,6 +2294,19 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     &widget_theme,
                 ));
             }
+            let cmd_bar = srx_kit::CommandBarModel::new(
+                1,
+                "Workbench Commands",
+                vec![
+                    srx_kit::CommandBarItem::button(1, "Tasks").with_shortcut("/tasks"),
+                    srx_kit::CommandBarItem::separator(2),
+                    srx_kit::CommandBarItem::toggle(3, "Zen", app.zen_mode).with_shortcut("/zen"),
+                ],
+            );
+            lines.push(crate::widgets::render_command_bar_line(
+                &cmd_bar,
+                &widget_theme,
+            ));
             ("IDE Workbench (Esc to close)", lines)
         }
         crate::app::TuiOverlay::EvalGate => {
@@ -2612,6 +2680,11 @@ fn render_context_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         Line::from(format!("Total tokens: {total}")),
         crate::widgets::render_progress_meter_line(&meter, &theme),
     ];
+    let pct = i64::try_from((total.min(budget_tokens) * 100) / budget_tokens).unwrap_or(100);
+    let gauge = srx_kit::MeterGaugeModel::new(1, "Context Utilization", 0, 100, pct)
+        .with_unit("%")
+        .with_thresholds(60, 85, 0);
+    lines.push(crate::widgets::render_meter_gauge_line(&gauge, &theme));
     for seg in &app.context_overlay.segments {
         lines.push(Line::from(format!(
             "{:?} {}: {} tok ({} B)",
@@ -4590,5 +4663,43 @@ mod plugin_render_tests {
         modal.body = "# Heading\n- detail".to_owned();
         let _ = terminal.draw(|f| render_report_modal(f, f.area(), &app, &modal));
         assert!(buf_text(&terminal).contains("Report Preview"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch10_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+
+        let backend = TestBackend::new(96, 36);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let _ = terminal.draw(|f| render_context_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Context Utilization:"));
+
+        app.overlay = crate::app::TuiOverlay::Plugins;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let plugins_text = buf_text(&terminal);
+        assert!(plugins_text.contains("[v] Discovery Roots"));
+        assert!(plugins_text.contains("Active Scopes:"));
+
+        app.overlay = crate::app::TuiOverlay::IdeWorkbench(crate::app::IdeOverlayTab::Tasks);
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Workbench Commands:"));
+
+        app.overlay = crate::app::TuiOverlay::Agents;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Agent Timeline"));
     }
 }
