@@ -6,9 +6,10 @@ use crate::{
     AccountHandle, AirgapLlmGate, BillingClass, BlobDigest, CacheMissReason, CacheRetention,
     CancelToken, CredentialPool, DEFAULT_SPEND_RESERVATION_TTL_NS, EngineKind, GrammarValidator,
     LlmError, LlmRequest, LlmTransport, LlmUsage, MAX_RETRY_WALL_MS, ModelCatalog, ModelIntent,
-    QuotaDecision, QuotaTracker, RotationStrategy, RuntimeClass, SpendLeaseLedger,
-    SpendReservationGuard, SpendReservationSink, StreamChunk, StreamCommitTracker,
-    estimate_max_request_cost_micros, has_dynamic_aggregator_suffix, quota_key,
+    QuotaDecision, QuotaTracker, RotationStrategy, RuntimeClass, SoftCapTransition,
+    SpendLeaseLedger, SpendReservationGuard, SpendReservationSink, StreamChunk,
+    StreamCommitTracker, estimate_max_request_cost_micros, has_dynamic_aggregator_suffix,
+    quota_key,
 };
 use serde::{Deserialize, Serialize};
 use srx_proto::{EgressTier, HoldReason, MeshPrivateScope, StandardProfile};
@@ -1079,6 +1080,13 @@ impl LlmRouter {
                                     total_tokens,
                                     now_ns,
                                 );
+                                apply_soft_cap_hysteresis(
+                                    pool.as_ref(),
+                                    quota.as_ref(),
+                                    &account_owned,
+                                    &acct_quota_key_owned,
+                                    now_ns,
+                                );
                                 let _ = pool.report_status(&account_owned, 200, None).await;
                             } else {
                                 settle_partial_stream_usage_and_spend(
@@ -1663,6 +1671,13 @@ impl LlmRouter {
                                 total_tokens,
                                 now_ns,
                             );
+                            apply_soft_cap_hysteresis(
+                                self.pool.as_ref(),
+                                self.quota.as_ref(),
+                                &account,
+                                &acct_quota_key,
+                                now_ns,
+                            );
                             match &payload {
                                 RouteResult::Complete(text, _) => {
                                     GrammarValidator::validate(&candidate_req.grammar, text)?;
@@ -2179,4 +2194,22 @@ fn settle_partial_stream_usage_and_spend(
     let total_tokens = u64::from(usage.input_tokens).saturating_add(u64::from(usage.output_tokens));
     quota.charge_local_tokens_at(provider, total_tokens, now_ns);
     quota.charge_local_tokens_at(acct_quota_key, total_tokens, now_ns);
+}
+
+fn apply_soft_cap_hysteresis(
+    pool: &dyn CredentialPool,
+    quota: &QuotaTracker,
+    account: &AccountHandle,
+    acct_quota_key: &str,
+    now_ns: i64,
+) {
+    match quota.evaluate_soft_cap_at(acct_quota_key, now_ns) {
+        SoftCapTransition::EnterDraining => {
+            let _ = pool.apply_soft_cap_draining(account, true);
+        }
+        SoftCapTransition::ExitDraining => {
+            let _ = pool.apply_soft_cap_draining(account, false);
+        }
+        SoftCapTransition::Hold => {}
+    }
 }

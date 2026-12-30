@@ -1514,3 +1514,157 @@ async fn set_account_draining_and_reset_emit_sync_with_draining_and_trust_ring()
         assert_eq!(rows[1].trust_ring, TrustRing::OrgZdr);
     }
 }
+
+#[tokio::test]
+async fn soft_cap_hysteresis_drains_at_20pct_holds_at_25pct_exits_at_30pct_and_respects_manual() {
+    let base_ns: i64 = 1_760_000_000_000_000_000;
+    let clock = Arc::new(AtomicI64::new(base_ns));
+    let c_quota = Arc::clone(&clock);
+    let quota = QuotaTracker::with_clock(
+        QuotaPolicy::default(),
+        Arc::new(move || c_quota.load(Ordering::Relaxed)),
+    );
+    let pool = StickyCredentialPool::new(Arc::new(NoopRefresher));
+    let h1 = AccountHandle("seat-1".to_owned());
+    let h2 = AccountHandle("seat-2".to_owned());
+    pool.add_account_with_ring(
+        "openai",
+        h1.clone(),
+        100,
+        AuthKind::OAuth,
+        TrustRing::OrgZdr,
+    )
+    .await;
+    pool.add_account_with_ring(
+        "openai",
+        h2.clone(),
+        100,
+        AuthKind::OAuth,
+        TrustRing::OrgZdr,
+    )
+    .await;
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    pool.set_sync_sink(Arc::new(CaptureSink(Arc::clone(&captured))));
+
+    let key1 = srx_llm::quota_key("openai", &h1);
+    let prefix = BlobDigest(ContentDigest([0x5a; 32]));
+    let rec = |rem: u64, reset_ms: u64, now_ns: i64| {
+        quota.record_at(
+            &key1,
+            &srx_llm::RateLimitHeaders {
+                limit_requests: Some(100),
+                remaining_requests: Some(rem),
+                reset_requests_ms: Some(reset_ms),
+                ..srx_llm::RateLimitHeaders::default()
+            },
+            now_ns,
+        );
+    };
+
+    // Pin thread-warm on seat-1 while healthy.
+    let initial = pool
+        .select_for_thread(
+            "openai",
+            "thread-warm",
+            RotationStrategy::StickyCache,
+            prefix,
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("initial acquire: {e}"));
+    assert_eq!(initial.handle(), &h1);
+    drop(initial);
+
+    // Enter draining at <= 20% remaining.
+    rec(20, 60_000, base_ns);
+    assert_eq!(
+        quota.evaluate_soft_cap_at(&key1, base_ns),
+        srx_llm::SoftCapTransition::EnterDraining
+    );
+    assert!(pool.apply_soft_cap_draining(&h1, true));
+    // Re-applying identical state emits no duplicate sync.
+    assert!(!pool.apply_soft_cap_draining(&h1, true));
+    assert_eq!(captured.lock().unwrap_or_else(|e| e.into_inner()).len(), 1);
+
+    // Warm pinned thread keeps seat-1; new thread fans out to seat-2 with SoftCapDrain.
+    let warm = pool
+        .select_for_thread(
+            "openai",
+            "thread-warm",
+            RotationStrategy::StickyCache,
+            prefix,
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("warm acquire: {e}"));
+    assert_eq!(warm.handle(), &h1);
+    drop(warm);
+
+    let fresh = pool
+        .select_for_thread(
+            "openai",
+            "thread-fresh",
+            RotationStrategy::StickyCache,
+            prefix,
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("fresh acquire: {e}"));
+    assert_eq!(fresh.handle(), &h2);
+    drop(fresh);
+    assert!(
+        pool.rotation_ledger()
+            .iter()
+            .any(|r| r.trigger == RotationTrigger::SoftCapDrain)
+    );
+
+    // Re-pin thread-warm on seat-1 and verify deadband holds at 25%.
+    rec(25, 60_000, base_ns);
+    assert_eq!(
+        quota.evaluate_soft_cap_at(&key1, base_ns),
+        srx_llm::SoftCapTransition::Hold
+    );
+    assert!(
+        pool.account_sync_meta("openai", &h1)
+            .is_some_and(|m| m.draining)
+    );
+
+    // Exit draining at >= 30% remaining.
+    rec(30, 60_000, base_ns);
+    assert_eq!(
+        quota.evaluate_soft_cap_at(&key1, base_ns),
+        srx_llm::SoftCapTransition::ExitDraining
+    );
+    assert!(pool.apply_soft_cap_draining(&h1, false));
+    assert!(
+        pool.account_sync_meta("openai", &h1)
+            .is_some_and(|m| !m.draining)
+    );
+
+    // Re-enter via <= 20%, then exit on window expiry.
+    rec(10, 60_000, base_ns);
+    assert!(pool.apply_soft_cap_draining(&h1, true));
+    let after_reset_ns = base_ns + 61_000_000_000;
+    clock.store(after_reset_ns, Ordering::Relaxed);
+    assert_eq!(
+        quota.evaluate_soft_cap_at(&key1, after_reset_ns),
+        srx_llm::SoftCapTransition::ExitDraining
+    );
+    assert!(pool.apply_soft_cap_draining(&h1, false));
+
+    // Manual draining must never be cleared by auto-exit.
+    assert!(pool.set_account_draining(&h1, true));
+    assert!(!pool.apply_soft_cap_draining(&h1, false));
+    assert!(
+        pool.account_sync_meta("openai", &h1)
+            .is_some_and(|m| m.draining)
+    );
+    assert!(pool.set_account_draining(&h1, false));
+    assert!(
+        pool.account_sync_meta("openai", &h1)
+            .is_some_and(|m| !m.draining)
+    );
+}

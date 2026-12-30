@@ -1370,9 +1370,10 @@ mod serve_impl {
         AccountSyncMeta, AmberBackpressureController, AuthKind, LeaseRevoke, LeaseRevokeAck,
         LlmError, PoolSyncSink, PoolSyncUpdate, ProxyTokenRefresher, QuotaPolicy, QuotaSnapshot,
         QuotaTracker, QuotaWindowKind, RateLimitHeaders, RouteDecision, RouterState, RuntimeClass,
-        SrxdWorkerClient, StickyCredentialPool, WeightCasStore, WorkerFrame, WorkerInferReq,
-        default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id, extract_trace_ctx,
-        parse_limit_kind, quota_key, quota_window_kind_wire, select_route, verify_model,
+        SoftCapTransition, SrxdWorkerClient, StickyCredentialPool, WeightCasStore, WorkerFrame,
+        WorkerInferReq, default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id,
+        extract_trace_ctx, parse_limit_kind, quota_key, quota_window_kind_wire, select_route,
+        verify_model,
     };
     use srx_proto::rpc_kind::{
         CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
@@ -1709,6 +1710,15 @@ mod serve_impl {
         let Some(snap) = state.quota.snapshot(quota_key_str) else {
             return;
         };
+        match state.quota.evaluate_soft_cap_at(quota_key_str, now_ns) {
+            SoftCapTransition::EnterDraining => {
+                let _ = state.pool.apply_soft_cap_draining(handle, true);
+            }
+            SoftCapTransition::ExitDraining => {
+                let _ = state.pool.apply_soft_cap_draining(handle, false);
+            }
+            SoftCapTransition::Hold => {}
+        }
         let meta = state.pool.account_sync_meta(provider, handle);
         let default_trust_ring = if provider == "local" {
             "local"
@@ -1754,6 +1764,9 @@ mod serve_impl {
         }
         pool.reconcile_hydrated_accounts(&hydrated.accounts);
         for w in hydrated.quotas {
+            if w.reset_at_ns.is_some_and(|t| t <= now_ns) {
+                continue;
+            }
             let key = quota_key(&w.provider, &AccountHandle(w.handle_label.clone()));
             let reset_ms = w
                 .reset_at_ns
@@ -4227,6 +4240,21 @@ mod serve_impl {
                 quota.snapshot(&key).and_then(|s| s.remaining_requests),
                 Some(42)
             );
+
+            // Expired persisted quota windows must be skipped so they do not inject a 60s fallback.
+            let mut expired_resp = mk_resp(7, false, 0);
+            expired_resp.quotas[0].reset_at_ns = Some(now_ns - 1_000);
+            expired_resp.quotas[0].handle_label = "expired-seat".to_owned();
+            assert!(apply_pool_hydration(
+                &pool,
+                &quota,
+                &epoch,
+                expired_resp,
+                false,
+                now_ns,
+            ));
+            let expired_key = quota_key("openai", &AccountHandle("expired-seat".to_owned()));
+            assert!(quota.snapshot(&expired_key).is_none());
         }
 
         #[test]

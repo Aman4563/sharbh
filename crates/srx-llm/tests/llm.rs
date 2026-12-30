@@ -865,6 +865,7 @@ fn ff_031_quota_tracker_decisions_expiry_tiny_bucket_and_eviction() {
         low_ratio_bps: DEFAULT_LOW_RATIO_BPS,
         max_pause_ms: 5_000,
         max_tracked_keys: 2,
+        ..QuotaPolicy::default()
     };
     let tracker = QuotaTracker::with_clock(
         policy,

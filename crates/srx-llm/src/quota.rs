@@ -17,6 +17,10 @@ pub const DEFAULT_MIN_REMAINING_REQUESTS: u64 = 2;
 pub const DEFAULT_MIN_REMAINING_TOKENS: u64 = 4_096;
 /// Default low-quota threshold in basis points (`500` = `5.00%`).
 pub const DEFAULT_LOW_RATIO_BPS: u16 = 500;
+/// Default soft-cap draining entry threshold in basis points remaining (`2_000` = `20%` left / `80%` used).
+pub const DEFAULT_SOFT_CAP_ENTER_REMAINING_BPS: u16 = 2_000;
+/// Default soft-cap draining exit threshold in basis points remaining (`3_000` = `30%` left / `70%` used).
+pub const DEFAULT_SOFT_CAP_EXIT_REMAINING_BPS: u16 = 3_000;
 /// Default maximum pause in milliseconds before fallback.
 pub const DEFAULT_MAX_PAUSE_MS: u64 = 15_000;
 /// Maximum parsed reset duration (`24 h`) to reject hostile headers.
@@ -115,12 +119,24 @@ pub struct QuotaWindow {
     pub reset_at_ns: i64,
 }
 
+const fn default_soft_cap_enter_remaining_bps() -> u16 {
+    DEFAULT_SOFT_CAP_ENTER_REMAINING_BPS
+}
+
+const fn default_soft_cap_exit_remaining_bps() -> u16 {
+    DEFAULT_SOFT_CAP_EXIT_REMAINING_BPS
+}
+
 /// Policy thresholds for `Pause` and `Fallback` quota decisions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuotaPolicy {
     pub min_remaining_requests: u64,
     pub min_remaining_tokens: u64,
     pub low_ratio_bps: u16,
+    #[serde(default = "default_soft_cap_enter_remaining_bps")]
+    pub soft_cap_enter_remaining_bps: u16,
+    #[serde(default = "default_soft_cap_exit_remaining_bps")]
+    pub soft_cap_exit_remaining_bps: u16,
     pub max_pause_ms: u64,
     pub max_tracked_keys: usize,
 }
@@ -131,10 +147,20 @@ impl Default for QuotaPolicy {
             min_remaining_requests: DEFAULT_MIN_REMAINING_REQUESTS,
             min_remaining_tokens: DEFAULT_MIN_REMAINING_TOKENS,
             low_ratio_bps: DEFAULT_LOW_RATIO_BPS,
+            soft_cap_enter_remaining_bps: DEFAULT_SOFT_CAP_ENTER_REMAINING_BPS,
+            soft_cap_exit_remaining_bps: DEFAULT_SOFT_CAP_EXIT_REMAINING_BPS,
             max_pause_ms: DEFAULT_MAX_PAUSE_MS,
             max_tracked_keys: DEFAULT_MAX_TRACKED_KEYS,
         }
     }
+}
+
+/// Hysteresis transition returned by [`QuotaTracker::evaluate_soft_cap`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoftCapTransition {
+    EnterDraining,
+    ExitDraining,
+    Hold,
 }
 
 /// Router action returned by [`QuotaTracker::evaluate`].
@@ -1400,6 +1426,48 @@ impl QuotaTracker {
             QuotaDecision::Pause { wait_ms: w, reason }
         } else {
             QuotaDecision::Fallback { wait_ms, reason }
+        }
+    }
+
+    /// Evaluates two-tier soft-cap `Draining` hysteresis at the current tracker time.
+    pub fn evaluate_soft_cap(&self, key: &str) -> SoftCapTransition {
+        self.evaluate_soft_cap_at(key, self.now_ns())
+    }
+
+    /// Evaluates two-tier soft-cap `Draining` hysteresis at explicit timestamp `now_ns`.
+    pub fn evaluate_soft_cap_at(&self, key: &str, now_ns: i64) -> SoftCapTransition {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(snap) = entries.get_mut(key) else {
+            return SoftCapTransition::Hold;
+        };
+        expire_windows(snap, now_ns);
+        let req_bps = match (snap.remaining_requests, snap.limit_requests) {
+            (Some(rem), Some(lim)) if lim > 0 => {
+                Some(((rem.min(lim) as u128 * 10_000) / lim as u128) as u16)
+            }
+            _ => None,
+        };
+        let tok_bps = match (snap.remaining_tokens, snap.limit_tokens) {
+            (Some(rem), Some(lim)) if lim > 0 => {
+                Some(((rem.min(lim) as u128 * 10_000) / lim as u128) as u16)
+            }
+            _ => None,
+        };
+        let Some(bps) = [req_bps, tok_bps].into_iter().flatten().min() else {
+            return if snap.limit_requests.is_some() || snap.limit_tokens.is_some() {
+                SoftCapTransition::ExitDraining
+            } else {
+                SoftCapTransition::Hold
+            };
+        };
+        let enter = self.policy.soft_cap_enter_remaining_bps;
+        let exit = self.policy.soft_cap_exit_remaining_bps.max(enter);
+        if bps <= enter {
+            SoftCapTransition::EnterDraining
+        } else if bps >= exit {
+            SoftCapTransition::ExitDraining
+        } else {
+            SoftCapTransition::Hold
         }
     }
 

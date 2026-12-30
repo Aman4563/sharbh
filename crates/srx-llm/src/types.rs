@@ -456,6 +456,11 @@ pub trait CredentialPool: Send + Sync + 'static {
         QuarantineState::Active
     }
 
+    fn apply_soft_cap_draining(&self, account: &AccountHandle, draining: bool) -> bool {
+        let _ = (account, draining);
+        false
+    }
+
     async fn refresh_once(&self, account: &AccountHandle) -> Result<(), LlmError>;
 }
 

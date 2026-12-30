@@ -124,9 +124,10 @@ pub use ptc_grammar::{
 pub use quota::{
     DEFAULT_FALLBACK_RESET_MS, DEFAULT_LOW_RATIO_BPS, DEFAULT_MAX_PAUSE_MS,
     DEFAULT_MAX_TRACKED_KEYS, DEFAULT_MIN_REMAINING_REQUESTS, DEFAULT_MIN_REMAINING_TOKENS,
-    GcraBucket, LocalRateLimit, MAX_HEADER_VALUE_BYTES, MAX_PARSED_DURATION_MS,
-    MAX_QUOTA_KEY_BYTES, MAX_QUOTA_WINDOW_MS, QuotaDecision, QuotaPolicy, QuotaSnapshot,
-    QuotaSource, QuotaTracker, QuotaWindow, RateLimitHeaders, parse_duration_ms, parse_limit_kind,
+    DEFAULT_SOFT_CAP_ENTER_REMAINING_BPS, DEFAULT_SOFT_CAP_EXIT_REMAINING_BPS, GcraBucket,
+    LocalRateLimit, MAX_HEADER_VALUE_BYTES, MAX_PARSED_DURATION_MS, MAX_QUOTA_KEY_BYTES,
+    MAX_QUOTA_WINDOW_MS, QuotaDecision, QuotaPolicy, QuotaSnapshot, QuotaSource, QuotaTracker,
+    QuotaWindow, RateLimitHeaders, SoftCapTransition, parse_duration_ms, parse_limit_kind,
     parse_quota_window_ms, parse_reset_delay_ms, quota_key, quota_window_kind_wire,
 };
 pub use refresh::{

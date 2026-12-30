@@ -209,7 +209,8 @@ struct AccountSlot {
     handle: AccountHandle,
     auth_kind: AuthKind,
     trust_ring: TrustRing,
-    draining: bool,
+    manual_draining: bool,
+    auto_draining: bool,
     weight: u32,
     active_requests: Arc<AtomicU32>,
     state: QuarantineState,
@@ -220,6 +221,10 @@ struct AccountSlot {
 }
 
 impl AccountSlot {
+    const fn is_draining(&self) -> bool {
+        self.manual_draining || self.auto_draining
+    }
+
     fn canonical_id(&self, provider: &str) -> [u8; 16] {
         canonical_account_id(provider, &self.handle.0)
     }
@@ -251,7 +256,7 @@ impl AccountSlot {
             handle_label: scrub_handle_label(&self.handle.0, account_id),
             auth_kind: self.auth_kind,
             trust_ring: self.trust_ring,
-            draining: self.draining,
+            draining: self.is_draining(),
             status: self.state,
             reason_code,
             consecutive_faults: self.consecutive_faults,
@@ -619,7 +624,8 @@ impl StickyCredentialPool {
             handle,
             auth_kind,
             trust_ring,
-            draining: false,
+            manual_draining: false,
+            auto_draining: false,
             weight: weight.max(1),
             active_requests: Arc::new(AtomicU32::new(0)),
             state: QuarantineState::Active,
@@ -693,7 +699,12 @@ impl StickyCredentialPool {
         if let Some(existing) = slots.iter_mut().find(|s| s.handle == handle) {
             existing.auth_kind = auth_kind;
             existing.trust_ring = trust_ring;
-            existing.draining = acct.draining;
+            if !acct.draining {
+                existing.manual_draining = false;
+                existing.auto_draining = false;
+            } else if !existing.auto_draining {
+                existing.manual_draining = true;
+            }
             existing.weight = acct.weight.max(1);
             existing.state = state;
             existing.consecutive_faults = acct.consecutive_faults;
@@ -708,7 +719,8 @@ impl StickyCredentialPool {
             handle,
             auth_kind,
             trust_ring,
-            draining: acct.draining,
+            manual_draining: acct.draining,
+            auto_draining: false,
             weight: acct.weight.max(1),
             active_requests: Arc::new(AtomicU32::new(0)),
             state,
@@ -749,7 +761,12 @@ impl StickyCredentialPool {
                 Some(mut s) => {
                     s.auth_kind = auth_kind;
                     s.trust_ring = trust_ring;
-                    s.draining = acct.draining;
+                    if !acct.draining {
+                        s.manual_draining = false;
+                        s.auto_draining = false;
+                    } else if !s.auto_draining {
+                        s.manual_draining = true;
+                    }
                     s.weight = acct.weight.max(1);
                     s.state = state;
                     s.consecutive_faults = acct.consecutive_faults;
@@ -761,7 +778,8 @@ impl StickyCredentialPool {
                     handle,
                     auth_kind,
                     trust_ring,
-                    draining: acct.draining,
+                    manual_draining: acct.draining,
+                    auto_draining: false,
                     weight: acct.weight.max(1),
                     active_requests: Arc::new(AtomicU32::new(0)),
                     state,
@@ -827,7 +845,7 @@ impl StickyCredentialPool {
         Some(AccountSyncMeta {
             auth_kind: sync.auth_kind,
             trust_ring: slot.trust_ring,
-            draining: slot.draining,
+            draining: slot.is_draining(),
             weight: sync.weight,
             consecutive_faults: sync.consecutive_faults,
             retry_wall_ms: sync.retry_wall_ms,
@@ -844,7 +862,10 @@ impl StickyCredentialPool {
             let mut found = None;
             for (provider, slots) in &mut inner.providers {
                 if let Some(slot) = slots.iter_mut().find(|s| &s.handle == handle) {
-                    slot.draining = draining;
+                    slot.manual_draining = draining;
+                    if !draining {
+                        slot.auto_draining = false;
+                    }
                     found = Some(slot.to_sync_update(provider));
                     break;
                 }
@@ -854,6 +875,31 @@ impl StickyCredentialPool {
         let matched = update.is_some();
         self.emit_sync(update);
         matched
+    }
+
+    /// Updates automatic soft-cap hysteresis draining without overriding manual draining.
+    ///
+    /// Emits a `PoolSyncUpdate` and returns `true` only when effective `is_draining()` changes.
+    pub fn apply_soft_cap_draining(&self, handle: &AccountHandle, draining: bool) -> bool {
+        let update = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut found = None;
+            for (provider, slots) in &mut inner.providers {
+                if let Some(slot) = slots.iter_mut().find(|s| &s.handle == handle) {
+                    let before = slot.is_draining();
+                    slot.auto_draining = draining;
+                    let after = slot.is_draining();
+                    if before != after {
+                        found = Some(slot.to_sync_update(provider));
+                    }
+                    break;
+                }
+            }
+            found
+        };
+        let changed = update.is_some();
+        self.emit_sync(update);
+        changed
     }
 
     /// Resets a quarantined account to [`QuarantineState::Active`].
@@ -868,7 +914,8 @@ impl StickyCredentialPool {
                     slot.state = QuarantineState::Active;
                     slot.consecutive_faults = 0;
                     slot.retry_wall_ms = 0;
-                    slot.draining = false;
+                    slot.manual_draining = false;
+                    slot.auto_draining = false;
                     let fp = slot.fingerprint(provider);
                     ledger_entry = Some(RotationDecisionRecord {
                         timestamp_ns: now_ns,
@@ -910,7 +957,8 @@ impl StickyCredentialPool {
                     slot.state = QuarantineState::Active;
                     slot.consecutive_faults = 0;
                     slot.retry_wall_ms = 0;
-                    slot.draining = false;
+                    slot.manual_draining = false;
+                    slot.auto_draining = false;
                     let fp = slot.fingerprint(provider);
                     ledger_entry = Some(RotationDecisionRecord {
                         timestamp_ns: now_ns,
@@ -1014,7 +1062,7 @@ impl StickyCredentialPool {
             let non_draining: Vec<usize> = eligible_all
                 .iter()
                 .copied()
-                .filter(|idx| !slots[*idx].draining)
+                .filter(|idx| !slots[*idx].is_draining())
                 .collect();
             let skipped_draining =
                 !non_draining.is_empty() && non_draining.len() < eligible_all.len();
@@ -1468,6 +1516,10 @@ impl CredentialPool for StickyCredentialPool {
         };
         self.emit_sync(sync_update);
         state_out
+    }
+
+    fn apply_soft_cap_draining(&self, account: &AccountHandle, draining: bool) -> bool {
+        StickyCredentialPool::apply_soft_cap_draining(self, account, draining)
     }
 
     async fn refresh_once(&self, account: &AccountHandle) -> Result<(), LlmError> {
