@@ -1323,6 +1323,62 @@ impl WebEditorIsland {
         Ok(text)
     }
 
+    /// Removes secondary cursors whose selected text duplicates an earlier selection.
+    pub fn unique_selections(&mut self) -> Result<usize, WebError> {
+        self.session
+            .cursors
+            .deduplicate_selections_by_text(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Cycles enclosing brackets (`()` -> `[]` -> `{}` -> `()`) for each cursor or selection.
+    pub fn cycle_brackets(&mut self) -> Result<bool, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_cycle_brackets_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edits("editor.cycle_brackets", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Shrinks each non-empty selection to remove leading and trailing whitespace.
+    pub fn trim_selections(&mut self) -> Result<usize, WebError> {
+        self.session
+            .cursors
+            .trim_selections_whitespace(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Cuts all bookmarked lines into the island clipboard after secret scanning and before deletion.
+    pub fn cut_bookmarked_lines(&mut self) -> Result<String, WebError> {
+        let (text, count) = srx_editor::build_extract_bookmarked_lines_text(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if count == 0 {
+            return Ok(String::new());
+        }
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, text.as_bytes())
+        {
+            return Err(WebError::BadRequest(
+                "Cut blocked: secret token detected.".to_owned(),
+            ));
+        }
+        let _ = self.delete_bookmarked_lines()?;
+        self.clipboard = Some(srx_editor::CopyCutPayload {
+            text: text.clone(),
+            whole_line: true,
+        });
+        Ok(text)
+    }
+
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
     pub fn column_box_select(
         &mut self,
@@ -2825,6 +2881,73 @@ mod issue_1291_tests {
             let _ = bm.session.bookmarks.toggle(r.start);
         }
         assert_eq!(bm.copy_bookmarked_lines()?, "l0\nl2");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5z_web_editor_island_quote_join_split_codecs_selections_brackets_and_cut_bookmarks()
+    -> Result<(), WebError> {
+        let mut l = WebEditorIsland::open_text("l.txt", "alpha\nbeta\n");
+        l.sort_lines(LinePermuteOp::QuoteLinesDouble)?;
+        assert_eq!(l.text(), "\"alpha\"\n\"beta\"\n");
+        l.sort_lines(LinePermuteOp::JoinLinesComma)?;
+        assert_eq!(l.text(), "\"alpha\", \"beta\"\n");
+        l.sort_lines(LinePermuteOp::SplitOnComma)?;
+        assert_eq!(l.text(), "\"alpha\"\n\"beta\"\n");
+
+        let mut s = WebEditorIsland::open_text("s.txt", "Hello, World!");
+        s.select_all();
+        assert!(s.transform_text_codec(TextCodecOp::Slugify)?);
+        assert_eq!(s.text(), "hello-world");
+        s.select_all();
+        assert!(s.transform_text_codec(TextCodecOp::Blake3Hex)?);
+        assert_eq!(s.text().len(), 64);
+
+        let mut sel = WebEditorIsland::open_text("sel.txt", " x  y  x ");
+        sel.session.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(3),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(3),
+                head: srx_editor::CharOffset(6),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(6),
+                head: srx_editor::CharOffset(9),
+                preferred_col: None,
+            },
+        ];
+        assert_eq!(sel.trim_selections()?, 3);
+        assert_eq!(sel.unique_selections()?, 1);
+        assert_eq!(sel.session.cursors.selections.len(), 2);
+
+        let mut br = WebEditorIsland::open_text("br.txt", "(x)");
+        br.session.cursors.selections = vec![srx_editor::CursorSelection {
+            anchor: srx_editor::CharOffset(1),
+            head: srx_editor::CharOffset(2),
+            preferred_col: None,
+        }];
+        assert!(br.cycle_brackets()?);
+        assert_eq!(br.text(), "[x]");
+
+        let mut bm = WebEditorIsland::open_text("bm.txt", "l0\nl1\nl2\n");
+        if let Some(r) = bm.session.buffer.line_byte_range(1) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.cut_bookmarked_lines()?, "l1");
+        assert_eq!(bm.text(), "l0\nl2\n");
+
+        let mut sec =
+            WebEditorIsland::open_text("sec.txt", "sk-1234567890abcdefghijklmnop\nkeep\n");
+        if let Some(r) = sec.session.buffer.line_byte_range(0) {
+            let _ = sec.session.bookmarks.toggle(r.start);
+        }
+        assert!(sec.cut_bookmarked_lines().is_err());
+        assert!(sec.text().contains("sk-1234567890"));
         Ok(())
     }
 }

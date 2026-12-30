@@ -2399,6 +2399,52 @@ impl EditorDocument {
         Ok(deleted)
     }
 
+    /// Removes secondary cursors whose selected text duplicates an earlier selection.
+    pub fn deduplicate_selections_by_text(&mut self) -> Result<usize, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let dropped = self
+            .cursors
+            .deduplicate_selections_by_text(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if dropped > 0 {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(dropped)
+    }
+
+    /// Cycles enclosing brackets (`()` -> `[]` -> `{}` -> `()`) for each cursor or selection.
+    pub fn cycle_brackets(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_cycle_brackets_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.cycle_brackets", edits, after)?;
+        Ok(true)
+    }
+
+    /// Shrinks each non-empty selection to remove leading and trailing whitespace.
+    pub fn trim_selections_whitespace(&mut self) -> Result<usize, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let trimmed = self
+            .cursors
+            .trim_selections_whitespace(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if trimmed > 0 {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(trimmed)
+    }
+
     /// Toggles a trailing `suffix` character (for example `,` or `;`) on every non-blank
     /// touched line.
     pub fn toggle_line_suffix(

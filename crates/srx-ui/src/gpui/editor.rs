@@ -718,6 +718,14 @@ impl SharbhDesktopView {
             srx_editor::LinePermuteOp::StripLineNumbers => {
                 "Stripped leading line numbers.".to_owned()
             }
+            srx_editor::LinePermuteOp::QuoteLinesDouble => {
+                "Quoted lines with double quotes.".to_owned()
+            }
+            srx_editor::LinePermuteOp::QuoteLinesSingle => {
+                "Quoted lines with single quotes.".to_owned()
+            }
+            srx_editor::LinePermuteOp::JoinLinesComma => "Joined lines with comma.".to_owned(),
+            srx_editor::LinePermuteOp::SplitOnComma => "Split lines on unquoted comma.".to_owned(),
         };
         Ok(())
     }
@@ -1663,6 +1671,58 @@ impl SharbhDesktopView {
             }
             "editor.copy_bookmarked_lines" => {
                 let _ = self.copy_bookmarked_lines()?;
+                Ok(true)
+            }
+            "editor.quote_lines_double" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesDouble)?;
+                Ok(true)
+            }
+            "editor.quote_lines_single" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesSingle)?;
+                Ok(true)
+            }
+            "editor.join_lines_comma" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesComma)?;
+                Ok(true)
+            }
+            "editor.split_lines_on_comma" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SplitOnComma)?;
+                Ok(true)
+            }
+            "editor.blake3_hash" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Blake3Hex)?;
+                Ok(true)
+            }
+            "editor.slugify" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Slugify)?;
+                Ok(true)
+            }
+            "editor.regex_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::RegexEscape)?;
+                Ok(true)
+            }
+            "editor.encode_base64url" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64UrlEncode)?;
+                Ok(true)
+            }
+            "editor.decode_base64url" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64UrlDecode)?;
+                Ok(true)
+            }
+            "editor.unique_selections" => {
+                let _ = self.unique_selections()?;
+                Ok(true)
+            }
+            "editor.cycle_brackets" => {
+                let _ = self.cycle_brackets()?;
+                Ok(true)
+            }
+            "editor.trim_selections" => {
+                let _ = self.trim_selections()?;
+                Ok(true)
+            }
+            "editor.cut_bookmarked_lines" => {
+                let _ = self.cut_bookmarked_lines()?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4398,6 +4458,11 @@ impl SharbhDesktopView {
                 srx_editor::TextCodecOp::UnicodeEscape => "Unicode escaped selection.",
                 srx_editor::TextCodecOp::UnicodeUnescape => "Unicode unescaped selection.",
                 srx_editor::TextCodecOp::StripAnsi => "Stripped ANSI escape sequences.",
+                srx_editor::TextCodecOp::Blake3Hex => "Computed BLAKE3 hex digest.",
+                srx_editor::TextCodecOp::Slugify => "Converted selection to URL slug.",
+                srx_editor::TextCodecOp::RegexEscape => "Escaped regex metacharacters.",
+                srx_editor::TextCodecOp::Base64UrlEncode => "Encoded Base64URL.",
+                srx_editor::TextCodecOp::Base64UrlDecode => "Decoded Base64URL.",
             }
             .to_owned()
         } else {
@@ -4661,6 +4726,105 @@ impl SharbhDesktopView {
         self.push_clipboard_history(payload);
         self.status_message = format!("Copied {count} bookmarked line(s).");
         Ok(count)
+    }
+
+    /// Removes secondary cursors whose selected text duplicates an earlier selection.
+    pub fn unique_selections(&mut self) -> Result<usize, SurfaceError> {
+        let dropped = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.deduplicate_selections_by_text()?
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if dropped == 0 {
+            "All selections are unique.".to_owned()
+        } else {
+            format!("Removed {dropped} duplicate selection(s).")
+        };
+        Ok(dropped)
+    }
+
+    /// Cycles enclosing brackets (`()` -> `[]` -> `{}` -> `()`) for each cursor or selection.
+    pub fn cycle_brackets(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.cycle_brackets(kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            "Cycled enclosing brackets.".to_owned()
+        } else {
+            "No enclosing brackets found.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Shrinks each non-empty selection to remove leading and trailing whitespace.
+    pub fn trim_selections(&mut self) -> Result<usize, SurfaceError> {
+        let trimmed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.trim_selections_whitespace()?
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if trimmed == 0 {
+            "No selections needed trimming.".to_owned()
+        } else {
+            format!("Trimmed {trimmed} selection(s).")
+        };
+        Ok(trimmed)
+    }
+
+    /// Cuts all bookmarked lines into the clipboard after secret scanning and before deletion.
+    pub fn cut_bookmarked_lines(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (text, count) = if let Some(doc) = self.workspace.active_doc.as_ref() {
+            doc.extract_bookmarked_lines_text()?
+        } else {
+            (String::new(), 0)
+        };
+        if count == 0 {
+            self.status_message = "No bookmarked lines to cut.".to_owned();
+            return Ok(0);
+        }
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, text.as_bytes())
+        {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        let payload = srx_editor::CopyCutPayload {
+            text,
+            whole_line: true,
+        };
+        let deleted = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.delete_bookmarked_lines(kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.editor_clipboard = Some(payload.clone());
+        self.push_clipboard_history(payload);
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Cut {deleted} bookmarked line(s).");
+        Ok(deleted)
     }
 
     /// Strips leading spaces and tabs from every line in the active document.

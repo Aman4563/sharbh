@@ -13295,3 +13295,168 @@ fn minimal_canvas_turn0_hint_chip_visibility_dismiss_and_kiosk_guard() {
     let kiosk_policy = kiosk.resolved_chrome_policy();
     assert!(!kiosk.should_show_canvas_turn0_hint(&kiosk_policy, false));
 }
+
+#[test]
+fn gpui_sublime_wave5z_quote_join_split_codecs_selections_brackets_and_cut_bookmarks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5z-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/lines.txt"), "alpha\nbeta\n")?;
+    std::fs::write(dir.join("src/slug.txt"), "Hello, World! v2")?;
+    std::fs::write(dir.join("src/regex.txt"), "a.b+(c)?")?;
+    std::fs::write(dir.join("src/b64.txt"), "foo+bar/baz=")?;
+    std::fs::write(dir.join("src/sel.txt"), " foo  bar  foo ")?;
+    std::fs::write(dir.join("src/br.txt"), "fn(a)")?;
+    std::fs::write(dir.join("src/bm.txt"), "l0\nl1\nl2\n")?;
+    std::fs::write(
+        dir.join("src/sec.txt"),
+        "sk-1234567890abcdefghijklmnop\nkeep\n",
+    )?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/lines.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.quote_lines_double")?);
+    assert_eq!(active_text(&view), "\"alpha\"\n\"beta\"\n");
+    assert!(view.dispatch_sublime_command_id("editor.join_lines_comma")?);
+    assert_eq!(active_text(&view), "\"alpha\", \"beta\"\n");
+    assert!(view.dispatch_sublime_command_id("editor.split_lines_on_comma")?);
+    assert_eq!(active_text(&view), "\"alpha\"\n\"beta\"\n");
+
+    view.open_workspace_file("src/lines.txt")?;
+    assert!(
+        view.execute_palette_action("editor: quote lines single")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "'alpha'\n'beta'\n");
+
+    view.open_workspace_file("src/slug.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.slugify")?);
+    assert_eq!(active_text(&view), "hello-world-v2");
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.blake3_hash")?);
+    assert_eq!(active_text(&view).len(), 64);
+
+    view.open_workspace_file("src/regex.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.execute_palette_action("editor: regex escape").is_ok());
+    assert_eq!(active_text(&view), r"a\.b\+\(c\)\?");
+
+    view.open_workspace_file("src/b64.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.encode_base64url")?);
+    let enc = active_text(&view);
+    assert!(!enc.contains('=') && !enc.contains('+') && !enc.contains('/'));
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.decode_base64url")?);
+    assert_eq!(active_text(&view), "foo+bar/baz=");
+
+    view.open_workspace_file("src/sel.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(5),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(5),
+                head: srx_editor::CharOffset(10),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(10),
+                head: srx_editor::CharOffset(15),
+                preferred_col: None,
+            },
+        ];
+        doc.cursors.primary = 0;
+    }
+    assert_eq!(view.trim_selections()?, 3);
+    assert_eq!(view.unique_selections()?, 1);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(2)
+    );
+
+    view.open_workspace_file("src/br.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors.selections = vec![srx_editor::CursorSelection {
+            anchor: srx_editor::CharOffset(3),
+            head: srx_editor::CharOffset(4),
+            preferred_col: None,
+        }];
+    }
+    assert!(view.dispatch_sublime_command_id("editor.cycle_brackets")?);
+    assert_eq!(active_text(&view), "fn[a]");
+    assert!(
+        view.execute_palette_action("editor: cycle brackets")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "fn{a}");
+    assert!(view.dispatch_sublime_command_id("editor.cycle_brackets")?);
+    assert_eq!(active_text(&view), "fn(a)");
+
+    view.open_workspace_file("src/bm.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let b1 = doc.buffer.line_byte_range(1).ok_or("line 1 missing")?.start;
+        let _ = doc.session.bookmarks.toggle(b1);
+    }
+    assert_eq!(view.cut_bookmarked_lines()?, 1);
+    assert_eq!(active_text(&view), "l0\nl2\n");
+    assert_eq!(
+        view.editor_clipboard.as_ref().map(|c| c.text.as_str()),
+        Some("l1")
+    );
+
+    view.open_workspace_file("src/sec.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let b0 = doc.buffer.line_byte_range(0).ok_or("line 0 missing")?.start;
+        let _ = doc.session.bookmarks.toggle(b0);
+    }
+    assert_eq!(
+        view.cut_bookmarked_lines(),
+        Err(SurfaceError::SecretBlocked)
+    );
+    assert!(active_text(&view).contains("sk-1234567890"));
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/br.txt")?;
+    assert_eq!(kiosk.cycle_brackets(), Err(SurfaceError::TvKioskReadOnly));
+    assert_eq!(
+        kiosk.cut_bookmarked_lines(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -431,6 +431,19 @@ impl SharbhDesktopView {
             ("Editor: Align on =", "Sublime", "code"),
             ("Editor: Align on :", "Sublime", "code"),
             ("Editor: Copy Bookmarked Lines", "Sublime", "list"),
+            ("Editor: Quote Lines (Double)", "Sublime", "code"),
+            ("Editor: Quote Lines (Single)", "Sublime", "code"),
+            ("Editor: Join Lines with Comma", "Sublime", "code"),
+            ("Editor: Split Lines on Comma", "Sublime", "code"),
+            ("Editor: BLAKE3 Hash", "Sublime", "code"),
+            ("Editor: Slugify", "Sublime", "code"),
+            ("Editor: Regex Escape", "Sublime", "code"),
+            ("Editor: Base64URL Encode", "Sublime", "code"),
+            ("Editor: Base64URL Decode", "Sublime", "code"),
+            ("Editor: Unique Selections", "Sublime", "list"),
+            ("Editor: Cycle Brackets", "Sublime", "code"),
+            ("Editor: Trim Selections", "Sublime", "trash"),
+            ("Editor: Cut Bookmarked Lines", "Sublime", "trash"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1743,6 +1756,58 @@ impl SharbhDesktopView {
             }
             "Editor: Copy Bookmarked Lines" => {
                 let res = self.execute_palette_action("editor: copy bookmarked lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Quote Lines (Double)" => {
+                let res = self.execute_palette_action("editor: quote lines double");
+                self.apply_action_status(res);
+            }
+            "Editor: Quote Lines (Single)" => {
+                let res = self.execute_palette_action("editor: quote lines single");
+                self.apply_action_status(res);
+            }
+            "Editor: Join Lines with Comma" => {
+                let res = self.execute_palette_action("editor: join lines comma");
+                self.apply_action_status(res);
+            }
+            "Editor: Split Lines on Comma" => {
+                let res = self.execute_palette_action("editor: split lines on comma");
+                self.apply_action_status(res);
+            }
+            "Editor: BLAKE3 Hash" => {
+                let res = self.execute_palette_action("editor: blake3 hash");
+                self.apply_action_status(res);
+            }
+            "Editor: Slugify" => {
+                let res = self.execute_palette_action("editor: slugify");
+                self.apply_action_status(res);
+            }
+            "Editor: Regex Escape" => {
+                let res = self.execute_palette_action("editor: regex escape");
+                self.apply_action_status(res);
+            }
+            "Editor: Base64URL Encode" => {
+                let res = self.execute_palette_action("editor: encode base64url");
+                self.apply_action_status(res);
+            }
+            "Editor: Base64URL Decode" => {
+                let res = self.execute_palette_action("editor: decode base64url");
+                self.apply_action_status(res);
+            }
+            "Editor: Unique Selections" => {
+                let res = self.execute_palette_action("editor: unique selections");
+                self.apply_action_status(res);
+            }
+            "Editor: Cycle Brackets" => {
+                let res = self.execute_palette_action("editor: cycle brackets");
+                self.apply_action_status(res);
+            }
+            "Editor: Trim Selections" => {
+                let res = self.execute_palette_action("editor: trim selections");
+                self.apply_action_status(res);
+            }
+            "Editor: Cut Bookmarked Lines" => {
+                let res = self.execute_palette_action("editor: cut bookmarked lines");
                 self.apply_action_status(res);
             }
             "Editor: Delete Unbookmarked Lines" => {
@@ -3364,6 +3429,45 @@ impl SharbhDesktopView {
             }
             "editor: copy bookmarked lines" => {
                 let _ = self.copy_bookmarked_lines()?;
+            }
+            "editor: quote lines double" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesDouble)?;
+            }
+            "editor: quote lines single" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesSingle)?;
+            }
+            "editor: join lines comma" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesComma)?;
+            }
+            "editor: split lines on comma" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SplitOnComma)?;
+            }
+            "editor: blake3 hash" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Blake3Hex)?;
+            }
+            "editor: slugify" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Slugify)?;
+            }
+            "editor: regex escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::RegexEscape)?;
+            }
+            "editor: encode base64url" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64UrlEncode)?;
+            }
+            "editor: decode base64url" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64UrlDecode)?;
+            }
+            "editor: unique selections" => {
+                let _ = self.unique_selections()?;
+            }
+            "editor: cycle brackets" => {
+                let _ = self.cycle_brackets()?;
+            }
+            "editor: trim selections" => {
+                let _ = self.trim_selections()?;
+            }
+            "editor: cut bookmarked lines" => {
+                let _ = self.cut_bookmarked_lines()?;
             }
             "editor: unwrap delimiters" => {
                 let _ = self.unwrap_delimiters()?;
@@ -6573,8 +6677,7 @@ impl SharbhDesktopView {
                     let _ = self.create_collab_channel_by_name(name.trim())?;
                 } else if let Some(id) = action_id.strip_prefix("collab: select channel:") {
                     self.zed_collab.select_channel(id.trim())?;
-                    self.status_message =
-                        format!("Switched collab channel to '{}'.", id.trim());
+                    self.status_message = format!("Switched collab channel to '{}'.", id.trim());
                 } else if let Some(id) = action_id.strip_prefix("collab: delete channel:") {
                     self.delete_collab_channel_by_id(id.trim())?;
                 } else if let Some(id) = action_id.strip_prefix("collab: remove peer:") {
@@ -6730,7 +6833,10 @@ impl SharbhDesktopView {
     }
 
     /// Creates and selects a collab channel from a human-readable name.
-    pub fn create_collab_channel_by_name(&mut self, raw_name: &str) -> Result<String, SurfaceError> {
+    pub fn create_collab_channel_by_name(
+        &mut self,
+        raw_name: &str,
+    ) -> Result<String, SurfaceError> {
         let kiosk = self.shell.is_kiosk_tv();
         if kiosk {
             return Err(SurfaceError::TvKioskReadOnly);

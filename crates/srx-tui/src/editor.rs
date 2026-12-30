@@ -1456,6 +1456,96 @@ impl TuiEditorState {
         Ok(count)
     }
 
+    /// Removes secondary cursors whose selected text duplicates an earlier selection.
+    pub fn unique_selections(&mut self) -> Result<usize, TuiError> {
+        let dropped = self
+            .session
+            .cursors
+            .deduplicate_selections_by_text(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.status_message = if dropped == 0 {
+            "All selections are unique.".to_owned()
+        } else {
+            format!("Removed {dropped} duplicate selection(s).")
+        };
+        Ok(dropped)
+    }
+
+    /// Cycles enclosing brackets (`()` -> `[]` -> `{}` -> `()`) for each cursor or selection.
+    pub fn cycle_brackets(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Cycle brackets blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_cycle_brackets_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            self.status_message = "No enclosing brackets found.".to_owned();
+            return Ok(false);
+        }
+        self.apply_line_op_edits("editor.cycle_brackets", edits, after)?;
+        self.status_message = "Cycled enclosing brackets.".to_owned();
+        Ok(true)
+    }
+
+    /// Shrinks each non-empty selection to remove leading and trailing whitespace.
+    pub fn trim_selections(&mut self) -> Result<usize, TuiError> {
+        let trimmed = self
+            .session
+            .cursors
+            .trim_selections_whitespace(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.status_message = if trimmed == 0 {
+            "No selections needed trimming.".to_owned()
+        } else {
+            format!("Trimmed {trimmed} selection(s).")
+        };
+        Ok(trimmed)
+    }
+
+    /// Cuts all bookmarked lines into the TUI clipboard after secret scanning and before deletion.
+    pub fn cut_bookmarked_lines(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Cut bookmarked lines blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (text, count) = srx_editor::build_extract_bookmarked_lines_text(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| TuiError::EditorError {
+            detail: e.to_string(),
+        })?;
+        if count == 0 {
+            self.status_message = "No bookmarked lines to cut.".to_owned();
+            return Ok(0);
+        }
+        let matcher = LinearSecretMatcher::default();
+        if let ScrubStatus::SecretFound { .. } = matcher.scan(text.as_bytes()) {
+            return Err(TuiError::EditorError {
+                detail: "Cut blocked: secret token detected.".to_owned(),
+            });
+        }
+        let deleted = self.delete_bookmarked_lines()?;
+        self.clipboard = Some(srx_editor::CopyCutPayload {
+            text,
+            whole_line: true,
+        });
+        self.status_message = format!("Cut {deleted} bookmarked line(s).");
+        Ok(deleted)
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -3107,6 +3197,45 @@ impl TuiEditorState {
             "editor.copy_bookmarked_lines" => {
                 let _ = self.copy_bookmarked_lines()?;
             }
+            "editor.quote_lines_double" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesDouble)?;
+            }
+            "editor.quote_lines_single" => {
+                self.sort_lines(srx_editor::LinePermuteOp::QuoteLinesSingle)?;
+            }
+            "editor.join_lines_comma" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesComma)?;
+            }
+            "editor.split_lines_on_comma" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SplitOnComma)?;
+            }
+            "editor.blake3_hash" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Blake3Hex)?;
+            }
+            "editor.slugify" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Slugify)?;
+            }
+            "editor.regex_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::RegexEscape)?;
+            }
+            "editor.encode_base64url" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64UrlEncode)?;
+            }
+            "editor.decode_base64url" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64UrlDecode)?;
+            }
+            "editor.unique_selections" => {
+                let _ = self.unique_selections()?;
+            }
+            "editor.cycle_brackets" => {
+                let _ = self.cycle_brackets()?;
+            }
+            "editor.trim_selections" => {
+                let _ = self.trim_selections()?;
+            }
+            "editor.cut_bookmarked_lines" => {
+                let _ = self.cut_bookmarked_lines()?;
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -4447,6 +4576,99 @@ ensure_newline_at_eof_on_save = true
             km.dispatch_imported_sublime_chord("Primary+Alt+c")?,
             Some("editor.toggle_trailing_comma".to_owned())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5z_quote_join_split_codecs_selections_brackets_and_cut_bookmarks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut l = TuiEditorState::open_text("l.txt", "alpha\nbeta\n");
+        l.sort_lines(srx_editor::LinePermuteOp::QuoteLinesDouble)?;
+        assert_eq!(l.text(), "\"alpha\"\n\"beta\"\n");
+        l.sort_lines(srx_editor::LinePermuteOp::JoinLinesComma)?;
+        assert_eq!(l.text(), "\"alpha\", \"beta\"\n");
+        l.sort_lines(srx_editor::LinePermuteOp::SplitOnComma)?;
+        assert_eq!(l.text(), "\"alpha\"\n\"beta\"\n");
+
+        let mut s = TuiEditorState::open_text("s.txt", "Hello, World!");
+        s.select_all();
+        assert!(s.transform_text_codec(srx_editor::TextCodecOp::Slugify)?);
+        assert_eq!(s.text(), "hello-world");
+        s.select_all();
+        assert!(s.transform_text_codec(srx_editor::TextCodecOp::Blake3Hex)?);
+        assert_eq!(s.text().len(), 64);
+
+        let mut b = TuiEditorState::open_text("b.txt", "foo+bar/baz=");
+        b.select_all();
+        assert!(b.transform_text_codec(srx_editor::TextCodecOp::Base64UrlEncode)?);
+        b.select_all();
+        assert!(b.transform_text_codec(srx_editor::TextCodecOp::Base64UrlDecode)?);
+        assert_eq!(b.text(), "foo+bar/baz=");
+
+        let mut sel = TuiEditorState::open_text("sel.txt", " x  y  x ");
+        sel.session.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(3),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(3),
+                head: srx_editor::CharOffset(6),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(6),
+                head: srx_editor::CharOffset(9),
+                preferred_col: None,
+            },
+        ];
+        assert_eq!(sel.trim_selections()?, 3);
+        assert_eq!(sel.unique_selections()?, 1);
+        assert_eq!(sel.session.cursors.selections.len(), 2);
+
+        let mut br = TuiEditorState::open_text("br.txt", "(x)");
+        br.session.cursors.selections = vec![srx_editor::CursorSelection {
+            anchor: srx_editor::CharOffset(1),
+            head: srx_editor::CharOffset(2),
+            preferred_col: None,
+        }];
+        assert!(br.cycle_brackets()?);
+        assert_eq!(br.text(), "[x]");
+
+        let mut bm = TuiEditorState::open_text("bm.txt", "l0\nl1\nl2\n");
+        if let Some(r) = bm.session.buffer.line_byte_range(1) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.cut_bookmarked_lines()?, 1);
+        assert_eq!(bm.text(), "l0\nl2\n");
+        assert_eq!(bm.clipboard.as_ref().map(|c| c.text.as_str()), Some("l1"));
+
+        let mut sec = TuiEditorState::open_text("sec.txt", "sk-1234567890abcdefghijklmnop\nkeep\n");
+        if let Some(r) = sec.session.buffer.line_byte_range(0) {
+            let _ = sec.session.bookmarks.toggle(r.start);
+        }
+        assert!(sec.cut_bookmarked_lines().is_err());
+        assert!(sec.text().contains("sk-1234567890"));
+
+        let mut km = TuiEditorState::open_text("km.txt", "a.b+");
+        km.import_sublime_keymap(
+            r#"[
+                { "keys": ["super+alt+r"], "command": "regex_escape" },
+                { "keys": ["super+alt+q"], "command": "quote_lines_single" }
+            ]"#,
+        )?;
+        km.select_all();
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+r")?,
+            Some("editor.regex_escape".to_owned())
+        );
+        assert_eq!(km.text(), r"a\.b\+");
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+q")?,
+            Some("editor.quote_lines_single".to_owned())
+        );
+        assert_eq!(km.text(), r"'a\\.b\\+'");
         Ok(())
     }
 }
