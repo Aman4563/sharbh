@@ -155,8 +155,10 @@ pub use unix::{
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    adopt_inherited_worker_handle, probe_windows_pipe_owner, query_windows_pipe_peer,
-    verify_windows_admin_owned_handle,
+    adopt_inherited_worker_handle, create_owner_only_named_pipe, peek_windows_pipe,
+    probe_windows_pipe_owner, query_windows_pipe_peer, recv_windows_pipe_frame,
+    send_windows_pipe_frame, set_windows_pipe_read_timeout, verify_windows_admin_owned_handle,
+    wrap_tokio_named_pipe_server,
 };
 
 #[cfg(test)]

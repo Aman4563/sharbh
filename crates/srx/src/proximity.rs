@@ -1410,7 +1410,7 @@ mod daemon_rpc_tests {
                 return;
             }
             let mut sh_bytes = Vec::with_capacity(36);
-            sh_bytes.extend_from_slice(&[1u8, 0u8]);
+            sh_bytes.extend_from_slice(&[1u8, 1u8]);
             sh_bytes.extend_from_slice(&[7u8; 32]);
             sh_bytes.extend_from_slice(&[0u8, 0u8]);
             let sh = RpcEnvelope {

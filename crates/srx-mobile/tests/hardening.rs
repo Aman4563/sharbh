@@ -321,6 +321,9 @@ fn pairing_ttl_zero_ids_hints_and_card_controls_rejected() -> Result<(), Box<dyn
         "wss://relay/a%5cb",
     ] {
         let mut ticket = PairingTicket {
+            ticket_version: 2,
+            cert_sha256: [0u8; 32],
+            lan_url: String::new(),
             ticket_id: [1u8; 16],
             host_node_id: host.verifying_key().to_bytes(),
             intended_surface: SurfaceKind::Mobile,
@@ -604,6 +607,9 @@ fn pairing_receipt_and_push_box_reject_zero_ids_excessive_grant_ttl_and_bidi_sco
     let sk = SigningKey::from_bytes(&[41u8; 32]);
     let pk = sk.verifying_key().to_bytes();
     let mut zero_ticket = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [0u8; 16],
         host_node_id: pk,
         relay_hint: None,
@@ -775,6 +781,9 @@ fn weak_ed25519_keys_and_adr0034_invisibles_are_rejected_in_mobile() {
     // PairingGuard::accept_ticket rejects weak small-order Ed25519 host key.
     let mut guard = PairingGuard::new();
     let ticket = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [1u8; 16],
         host_node_id: weak_pk,
         nonce: [2u8; 32],

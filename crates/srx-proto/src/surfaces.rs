@@ -517,6 +517,7 @@ pub struct TransferManifest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PairingTicket {
+    pub ticket_version: u16,
     pub ticket_id: [u8; 16],
     pub host_node_id: [u8; 32],
     pub intended_surface: SurfaceKind,
@@ -525,8 +526,28 @@ pub struct PairingTicket {
     pub relay_hint: Option<String>,
     pub nonce: [u8; 32],
     pub expires_ns: i64,
+    pub cert_sha256: [u8; 32],
+    pub lan_url: String,
     #[serde(with = "crate::codec::fixed_bytes_64")]
     pub host_sig: [u8; 64],
+}
+
+/// Current `PairingTicket` version on the `v0.1.0` pair path.
+pub const PAIR_TICKET_VERSION: u16 = 2;
+
+/// Rejects `ticket_version` `1` and a non-empty `relay_hint` on the `v0.1.0` pair path.
+pub fn validate_pair_ticket_v2(ticket: &PairingTicket) -> Result<(), &'static str> {
+    if ticket.ticket_version != PAIR_TICKET_VERSION {
+        return Err("ticket_version 1 is refused on the v0.1.0 pair path.");
+    }
+    if ticket
+        .relay_hint
+        .as_deref()
+        .is_some_and(|hint| !hint.is_empty())
+    {
+        return Err("relay_hint must stay empty on the v0.1.0 pair path.");
+    }
+    Ok(())
 }
 
 /// Opaque single-use TV step-up claim pointer.
@@ -766,8 +787,9 @@ pub fn push_box_signing_bytes(push_box: &EncryptedPushBox) -> Vec<u8> {
 
 /// Computes canonical Ed25519 signing bytes for a [`PairingTicket`].
 pub fn pairing_ticket_signing_bytes(ticket: &PairingTicket) -> Vec<u8> {
-    let mut out = Vec::with_capacity(11 + 16 + 32 + 1 + 1 + 32 + 8 + 16);
-    out.extend_from_slice(b"srx.pair.v1");
+    let mut out = Vec::with_capacity(11 + 2 + 16 + 32 + 1 + 1 + 32 + 8 + 32 + 16);
+    out.extend_from_slice(b"srx.pair.v2");
+    out.extend_from_slice(&ticket.ticket_version.to_le_bytes());
     out.extend_from_slice(&ticket.ticket_id);
     out.extend_from_slice(&ticket.host_node_id);
     out.push(ticket.intended_surface as u8);
@@ -776,6 +798,8 @@ pub fn pairing_ticket_signing_bytes(ticket: &PairingTicket) -> Vec<u8> {
     push_opt_str_le(&mut out, ticket.relay_hint.as_deref());
     out.extend_from_slice(&ticket.nonce);
     out.extend_from_slice(&ticket.expires_ns.to_le_bytes());
+    out.extend_from_slice(&ticket.cert_sha256);
+    push_opt_str_le(&mut out, Some(ticket.lan_url.as_str()));
     out
 }
 

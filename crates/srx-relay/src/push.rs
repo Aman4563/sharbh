@@ -2425,6 +2425,9 @@ mod push_hardening_tests {
 
         let key = SigningKey::from_bytes(&[5u8; 32]);
         let mut ticket = PairingTicket {
+            ticket_version: 2,
+            cert_sha256: [0u8; 32],
+            lan_url: String::new(),
             ticket_id: [1u8; 16],
             host_node_id: key.verifying_key().to_bytes(),
             nonce: [2u8; 32],

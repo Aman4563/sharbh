@@ -60,15 +60,21 @@ pub use gateway_attestation::*;
 pub use hub::*;
 pub use identity::*;
 pub use ids::*;
+#[cfg(all(feature = "std", any(unix, windows)))]
+pub use ipc::LocalRpcClient;
+#[cfg(all(feature = "std", unix))]
+pub use ipc::UnixUdsTransport;
 #[cfg(feature = "std")]
 pub use ipc::{
     KIND_CLIENT_HELLO, KIND_READY, KIND_SERVER_HELLO, LocalIpcTransport, OwnedIpcHandle,
     adopt_inherited_worker_fd, read_wire_frame, write_wire_frame,
 };
-#[cfg(all(feature = "std", unix))]
-pub use ipc::{LocalRpcClient, UnixUdsTransport};
+#[cfg(feature = "std")]
+pub use ipc::{
+    NO_DURABLE_STATE_DIR, WINDOWS_PIPE_NAMES_CHANGED, default_daemon_state_dir, ipc_endpoint,
+};
 #[cfg(all(feature = "std", windows))]
-pub use ipc::{WindowsPipeTransport, verify_windows_admin_owned_handle};
+pub use ipc::{WindowsPipeTransport, legacy_windows_pipe_name, verify_windows_admin_owned_handle};
 pub use llm::*;
 pub use mesh::*;
 pub use offsets::*;

@@ -4659,14 +4659,17 @@ impl DriveRunner {
             ext_bytes: Vec::new(),
         };
         let ticket = PairingTicket {
+            ticket_version: 2,
             ticket_id: [0x41; 16],
             host_node_id: [0x42; 32],
             intended_surface: SurfaceKind::Mobile,
             max_role: PeerRole::Operator,
             lan_hint: Some("192.168.1.10:4433".to_owned()),
-            relay_hint: Some("relay.sharbh.dev".to_owned()),
+            relay_hint: None,
             nonce: [0x43; 32],
             expires_ns: 1_800_000_000_000,
+            cert_sha256: [0u8; 32],
+            lan_url: String::new(),
             host_sig: [0x44; 64],
         };
         let challenge = StepUpChallenge {
@@ -5173,6 +5176,7 @@ impl DriveRunner {
         let host = SigningKey::from_bytes(&[11u8; 32]);
         let now_ns = 1_000_000_000i64;
         let mut expired = PairingTicket {
+            ticket_version: 2,
             ticket_id: [1u8; 16],
             host_node_id: host.verifying_key().to_bytes(),
             intended_surface: SurfaceKind::Mobile,
@@ -5180,6 +5184,8 @@ impl DriveRunner {
             lan_hint: None,
             relay_hint: None,
             nonce: [2u8; 32],
+            cert_sha256: [0u8; 32],
+            lan_url: String::new(),
             expires_ns: now_ns + MAX_PAIRING_TTL_NS + 1_000_000_000,
             host_sig: [0u8; 64],
         };

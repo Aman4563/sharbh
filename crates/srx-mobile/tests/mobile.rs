@@ -21,6 +21,9 @@ fn ver_surf_13_pairing_expiry_revocation_and_biometric_gate() {
     let host = SigningKey::from_bytes(&[11u8; 32]);
     let now_ns = 1_000_000_000i64;
     let mut expired = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [1u8; 16],
         host_node_id: host.verifying_key().to_bytes(),
         intended_surface: SurfaceKind::Mobile,
@@ -387,6 +390,9 @@ fn mobile_hardening_receipt_decision_pairing_hints_replay_and_ffi_bounds() {
     let host = SigningKey::from_bytes(&[12u8; 32]);
     let now_ns = 1_000_000_000i64;
     let mut ticket = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [1u8; 16],
         host_node_id: host.verifying_key().to_bytes(),
         intended_surface: SurfaceKind::Mobile,
@@ -784,6 +790,9 @@ fn mobile_echo_draft_encryption_context_receipt_and_ffi_trailing()
     let host = SigningKey::from_bytes(&[61u8; 32]);
     let now_ns = 1_000_000_000i64;
     let mut zero_t = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [1u8; 16],
         host_node_id: host.verifying_key().to_bytes(),
         intended_surface: SurfaceKind::Mobile,
@@ -1522,6 +1531,9 @@ fn push_box_decryptor_accepts_v2_identity_sync_wakeup_and_rejects_replay_and_sec
 
     let host_sk = SigningKey::from_bytes(&[0x5Au8; 32]);
     let mut ticket = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [0x12u8; 16],
         host_node_id: host_sk.verifying_key().to_bytes(),
         nonce: [0x34u8; 32],
@@ -1646,6 +1658,9 @@ fn pairing_hints_verify_receipt_and_plugin_approval_harden_zero_ids_and_secrets(
         "https://relay.example/%2fadmin",
     ] {
         let mut ticket = PairingTicket {
+            ticket_version: 2,
+            cert_sha256: [0u8; 32],
+            lan_url: String::new(),
             ticket_id: [0x21u8; 16],
             host_node_id: host_sk.verifying_key().to_bytes(),
             nonce: [0x22u8; 32],

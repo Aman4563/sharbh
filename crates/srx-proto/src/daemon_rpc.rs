@@ -171,6 +171,22 @@ pub const CMD_COLLAB_P2P_INFO: u16 = 0x00F1;
 /// Live collaboration `iroh` P2P add-peer RPC (`0x00F2`, client plane).
 pub const CMD_COLLAB_ADD_PEER: u16 = 0x00F2;
 
+/// Host editor apply RPC (`0x00F7`).
+pub const CMD_EDITOR_APPLY: u16 = 0x00F7;
+/// Host editor save RPC (`0x00F8`).
+pub const CMD_EDITOR_SAVE: u16 = 0x00F8;
+/// Host editor undo RPC (`0x00F9`).
+pub const CMD_EDITOR_UNDO: u16 = 0x00F9;
+/// Host editor review RPC (`0x00FA`).
+pub const CMD_EDITOR_REVIEW: u16 = 0x00FA;
+/// Host editor commit RPC (`0x00FB`).
+pub const CMD_EDITOR_COMMIT: u16 = 0x00FB;
+/// Host editor chunk RPC (`0x00FC`).
+pub const CMD_EDITOR_CHUNK: u16 = 0x00FC;
+
+/// Fail-closed sentence for a host revision mismatch.
+pub const HOST_REVISION_MISMATCH: &str = "Host revision mismatch. Reload the file, then retry.";
+
 /// Live DAP debug worker RPCs (`0x0370..=0x037F`, `Lane::Debug`, `ADR-0035` Wave 2A).
 pub const CMD_DAP_START: u16 = 0x0370;
 pub const CMD_DAP_SET_BREAKPOINTS: u16 = 0x0371;
@@ -3581,6 +3597,9 @@ pub struct EditorOpenRequest {
 pub struct EditorOpenResponse {
     pub wait_handle_id: Option<WaitHandleId>,
     pub error_code: u32,
+    /// Host editor revision after `CMD_EDITOR_OPEN`. Defaults to `0` for older daemons.
+    #[serde(default)]
+    pub host_rev: u64,
 }
 
 /// Request payload for `CMD_EDITOR_WAIT_EVENT` (`0x00B1`).
@@ -3619,6 +3638,47 @@ pub struct ProtectedSaveAuditResponse {
     pub event_id: String,
 }
 
+/// Request payload for host editor apply, save, undo, and review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorHostOpReq {
+    pub session_id: String,
+    pub doc_id: String,
+    pub host_rev: u64,
+    pub op_bytes: Vec<u8>,
+}
+
+/// Request payload for `CMD_EDITOR_COMMIT` (`0x00FB`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorHostCommitReq {
+    pub session_id: String,
+    pub doc_id: String,
+    pub host_rev: u64,
+    pub message: String,
+}
+
+/// Request payload for `CMD_EDITOR_CHUNK` (`0x00FC`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorHostChunkReq {
+    pub session_id: String,
+    pub doc_id: String,
+    pub host_rev: u64,
+    pub chunk_index: u32,
+    pub chunk_count: u32,
+    pub op_bytes: Vec<u8>,
+}
+
+/// Response payload for host editor durable opcodes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorHostOpResp {
+    pub doc_id: String,
+    pub host_rev: u64,
+    pub result: String,
+}
+
 #[cfg(test)]
 mod editor_tests {
     use super::*;
@@ -3630,6 +3690,12 @@ mod editor_tests {
         assert_eq!(CMD_EDITOR_OPEN, 0x00B0);
         assert_eq!(CMD_EDITOR_WAIT_EVENT, 0x00B1);
         assert_eq!(CMD_EDITOR_AUDIT_SAVE, 0x00B2);
+        assert_eq!(CMD_EDITOR_APPLY, 0x00F7);
+        assert_eq!(CMD_EDITOR_SAVE, 0x00F8);
+        assert_eq!(CMD_EDITOR_UNDO, 0x00F9);
+        assert_eq!(CMD_EDITOR_REVIEW, 0x00FA);
+        assert_eq!(CMD_EDITOR_COMMIT, 0x00FB);
+        assert_eq!(CMD_EDITOR_CHUNK, 0x00FC);
         assert_eq!(MAX_ACTIVE_WAIT_FDS, 64);
         assert_eq!(WAIT_ATTACH_TIMEOUT_MS, 5_000);
         assert_eq!(EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, 0);
@@ -3663,6 +3729,7 @@ mod editor_tests {
         let open_resp = EditorOpenResponse {
             wait_handle_id: Some(wait_id),
             error_code: 0,
+            host_rev: 0,
         };
         let resp_bytes = match postcard::to_allocvec(&open_resp) {
             Ok(bytes) => bytes,
@@ -6420,6 +6487,7 @@ pub struct LspTextEditDto {
 #[serde(deny_unknown_fields)]
 pub struct LspStartReq {
     pub language_id: String,
+    #[serde(default)]
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,

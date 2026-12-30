@@ -8,17 +8,28 @@ use std::ffi::c_void;
 use std::io;
 use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_SUCCESS, GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT, LocalFree,
-    SetHandleInformation,
+    CloseHandle, ERROR_SUCCESS, GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT,
+    INVALID_HANDLE_VALUE, LocalFree, SetHandleInformation,
 };
-use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+    SE_FILE_OBJECT,
+};
+use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACCESS_DENIED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION,
     AclSizeInformation, DACL_SECURITY_INFORMATION, GetAce, GetAclInformation, GetLengthSid,
     GetTokenInformation, IsValidSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
-use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+};
+use windows_sys::Win32::System::Pipes::{
+    CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_ACCEPT_REMOTE_CLIENTS, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
+    SetNamedPipeHandleState,
+};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -210,11 +221,160 @@ pub fn query_windows_pipe_peer(handle: BorrowedHandle<'_>) -> Result<OsPeerCred,
     Ok(OsPeerCred::Windows { pid, user_sid })
 }
 
+fn write_all_handle(raw: HANDLE, mut buf: &[u8]) -> Result<(), SysIpcError> {
+    while !buf.is_empty() {
+        let mut written: u32 = 0;
+        let chunk = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+        #[allow(unsafe_code)]
+        // SAFETY: `raw` is a validated pipe handle and `buf` is readable for `chunk` bytes.
+        let ok = unsafe { WriteFile(raw, buf.as_ptr(), chunk, &mut written, std::ptr::null_mut()) };
+        if ok == 0 {
+            return Err(SysIpcError::Io(io::Error::last_os_error()));
+        }
+        if written == 0 {
+            return Err(SysIpcError::Io(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "windows pipe write returned zero",
+            )));
+        }
+        buf = &buf[written as usize..];
+    }
+    Ok(())
+}
+
+fn read_exact_handle(raw: HANDLE, mut buf: &mut [u8]) -> Result<(), SysIpcError> {
+    while !buf.is_empty() {
+        let mut read: u32 = 0;
+        let chunk = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+        #[allow(unsafe_code)]
+        // SAFETY: `raw` is a validated pipe handle and `buf` is writable for `chunk` bytes.
+        let ok = unsafe {
+            ReadFile(
+                raw,
+                buf.as_mut_ptr(),
+                chunk,
+                &mut read,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(SysIpcError::Io(io::Error::last_os_error()));
+        }
+        if read == 0 {
+            return Err(SysIpcError::Io(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "windows pipe closed during frame read",
+            )));
+        }
+        buf = &mut buf[read as usize..];
+    }
+    Ok(())
+}
+
+/// Sends one length-prefixed frame on a Windows Named Pipe.
+pub fn send_windows_pipe_frame(
+    handle: BorrowedHandle<'_>,
+    frame: &[u8],
+) -> Result<(), SysIpcError> {
+    let raw = validate_raw_handle(handle)?;
+    if frame.is_empty() {
+        return Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "windows pipe frame cannot be empty",
+        )));
+    }
+    let len = u32::try_from(frame.len()).map_err(|_| {
+        SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "windows pipe frame exceeds u32 length",
+        ))
+    })?;
+    write_all_handle(raw, &len.to_le_bytes())?;
+    write_all_handle(raw, frame)
+}
+
+/// Receives one length-prefixed frame on a Windows Named Pipe within `cap`.
+pub fn recv_windows_pipe_frame(
+    handle: BorrowedHandle<'_>,
+    cap: usize,
+) -> Result<Vec<u8>, SysIpcError> {
+    let raw = validate_raw_handle(handle)?;
+    if cap == 0 {
+        return Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "windows pipe frame cap cannot be zero",
+        )));
+    }
+    let mut len_buf = [0u8; 4];
+    read_exact_handle(raw, &mut len_buf)?;
+    let len = u32::from_le_bytes(len_buf) as usize;
+    if len == 0 || len > cap {
+        return Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "windows pipe frame length is invalid",
+        )));
+    }
+    let mut buf = vec![0u8; len];
+    read_exact_handle(raw, &mut buf)?;
+    Ok(buf)
+}
+
+/// Returns available unread bytes on a Windows Named Pipe without consuming them.
+pub fn peek_windows_pipe(handle: BorrowedHandle<'_>) -> Result<u32, SysIpcError> {
+    let raw = validate_raw_handle(handle)?;
+    let mut avail: u32 = 0;
+    #[allow(unsafe_code)]
+    // SAFETY: `raw` is a validated pipe handle and `avail` is writable stack storage.
+    let ok = unsafe {
+        PeekNamedPipe(
+            raw,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            &mut avail,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    Ok(avail)
+}
+
+/// Sets a Named Pipe client into wait mode. Timeout is advisory for this cut.
+pub fn set_windows_pipe_read_timeout(
+    handle: BorrowedHandle<'_>,
+    _timeout_ms: Option<u32>,
+) -> Result<(), SysIpcError> {
+    let raw = validate_raw_handle(handle)?;
+    let mode: windows_sys::Win32::System::Pipes::NAMED_PIPE_MODE = 0;
+    #[allow(unsafe_code)]
+    // SAFETY: `raw` is a validated pipe handle. A null timeout pointer leaves the default wait.
+    let ok = unsafe { SetNamedPipeHandleState(raw, &mode, std::ptr::null(), std::ptr::null()) };
+    if ok == 0 {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
 /// Probes Named Pipe ownership evidence for replay-safe handle checks.
-pub fn probe_windows_pipe_owner(_handle: BorrowedHandle<'_>) -> Result<OsSocketProbe, SysIpcError> {
-    Err(SysIpcError::Unsupported(
-        "windows pipe owner SID probe lands in 0B",
-    ))
+pub fn probe_windows_pipe_owner(handle: BorrowedHandle<'_>) -> Result<OsSocketProbe, SysIpcError> {
+    let cred = query_windows_pipe_peer(handle)?;
+    match cred {
+        OsPeerCred::Windows { pid, user_sid } => {
+            let mut hasher_bytes = [0u8; 32];
+            let take = user_sid.len().min(32);
+            hasher_bytes[..take].copy_from_slice(&user_sid[..take]);
+            Ok(OsSocketProbe::WindowsPipe {
+                instance_id: u64::from(pid),
+                owner_sid_sha256: hasher_bytes,
+            })
+        }
+        _ => Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected windows pipe owner evidence",
+        ))),
+    }
 }
 
 struct LocalFreeGuard(PSECURITY_DESCRIPTOR);
@@ -403,6 +563,96 @@ pub fn verify_windows_admin_owned_handle(handle: BorrowedHandle<'_>) -> Result<(
         dacl_is_null: false,
         aces,
     })
+}
+
+fn wide_null(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Creates an overlapped Named Pipe server handle with an owner-only DACL.
+///
+/// The returned handle is not inherited by child processes.
+pub fn create_owner_only_named_pipe(
+    pipe_name: &str,
+    owner_only_sddl: &str,
+    first_pipe_instance: bool,
+    reject_remote_clients: bool,
+) -> Result<OwnedHandle, SysIpcError> {
+    if pipe_name.is_empty() || owner_only_sddl.is_empty() {
+        return Err(SysIpcError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "named pipe name and owner SDDL must be non-empty",
+        )));
+    }
+    let name_wide = wide_null(pipe_name);
+    let sddl_wide = wide_null(owner_only_sddl);
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    #[allow(unsafe_code)]
+    // SAFETY: `sddl_wide` is a NUL-terminated UTF-16 SDDL string and `descriptor` is writable.
+    let converted = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl_wide.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            std::ptr::null_mut(),
+        )
+    };
+    if converted == 0 || descriptor.is_null() {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    let attrs = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor,
+        bInheritHandle: 0,
+    };
+    let mut open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
+    if first_pipe_instance {
+        open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+    }
+    let mut pipe_mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT;
+    if reject_remote_clients {
+        pipe_mode |= PIPE_REJECT_REMOTE_CLIENTS;
+    } else {
+        pipe_mode |= PIPE_ACCEPT_REMOTE_CLIENTS;
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: `name_wide` is NUL-terminated, `attrs` points at a live security descriptor,
+    // and the returned handle is checked against `INVALID_HANDLE_VALUE`.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            name_wide.as_ptr(),
+            open_mode,
+            pipe_mode,
+            PIPE_UNLIMITED_INSTANCES,
+            65_536,
+            65_536,
+            0,
+            &attrs,
+        )
+    };
+    #[allow(unsafe_code)]
+    // SAFETY: `descriptor` was allocated by `ConvertStringSecurityDescriptorToSecurityDescriptorW`.
+    unsafe {
+        LocalFree(descriptor);
+    }
+    if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+        return Err(SysIpcError::Io(io::Error::last_os_error()));
+    }
+    #[allow(unsafe_code)]
+    // SAFETY: `handle` is a valid Named Pipe server handle owned exclusively by this call.
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle as std::os::windows::io::RawHandle) })
+}
+
+/// Wraps an owner-only Named Pipe server handle as a Tokio server instance.
+pub fn wrap_tokio_named_pipe_server(
+    handle: OwnedHandle,
+) -> Result<tokio::net::windows::named_pipe::NamedPipeServer, SysIpcError> {
+    use std::os::windows::io::IntoRawHandle;
+    let raw = handle.into_raw_handle();
+    #[allow(unsafe_code)]
+    // SAFETY: `raw` is a live overlapped Named Pipe server handle created by this crate.
+    unsafe { tokio::net::windows::named_pipe::NamedPipeServer::from_raw_handle(raw) }
+        .map_err(SysIpcError::Io)
 }
 
 #[cfg(test)]

@@ -235,6 +235,9 @@ async fn clb_09_http_connect_and_socks5_domain_and_pairing_guard() {
     let now_ns = 10_000_000_000i64;
     let host = SigningKey::from_bytes(&[2u8; 32]);
     let mut ticket = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [1u8; 16],
         host_node_id: host.verifying_key().to_bytes(),
         intended_surface: SurfaceKind::Mobile,
@@ -668,6 +671,9 @@ async fn relay_v2_x25519_challenges_clear_v2_sni_and_bridge_hardening()
     // BridgeSession host pinning, zero-nonce, TV role ceiling, and hint leak checks.
     let mut bridge = BridgeSession::with_host_node_id(EgressTier::LanVpnMesh, pk);
     let mut wrong_host = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [1u8; 16],
         host_node_id: other_pk,
         intended_surface: SurfaceKind::Mobile,

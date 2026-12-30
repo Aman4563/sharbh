@@ -1,6 +1,6 @@
 //! Local IPC transport traits and platform adapters (`std` feature).
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use crate::unicode::is_invisible_format;
 use crate::{PeerEvidence, ProtoError};
 
@@ -191,20 +191,117 @@ impl LocalIpcTransport for WindowsPipeTransport {
 
     fn send_frame(
         &self,
-        _stream: &Self::Stream,
-        _frame: &[u8],
-        _handles: &[OwnedIpcHandle],
+        stream: &Self::Stream,
+        frame: &[u8],
+        handles: &[OwnedIpcHandle],
     ) -> Result<(), ProtoError> {
-        Err(ProtoError::Io("windows pipe frame io lands in 0B".into()))
+        use std::os::windows::io::AsHandle;
+        let max_cap = crate::MAX_FRAME_BYTES + crate::FRAME_HEADER_LEN;
+        if frame.is_empty() || frame.len() > max_cap {
+            return Err(ProtoError::FrameTooLarge {
+                len: frame.len(),
+                cap: max_cap,
+            });
+        }
+        if !handles.is_empty() {
+            return Err(ProtoError::Io(
+                "windows named pipes do not pass ancillary handles".to_owned(),
+            ));
+        }
+        srx_proto_sys::send_windows_pipe_frame(stream.as_handle(), frame)
+            .map_err(|e| ProtoError::Io(e.to_string()))
     }
 
     fn recv_frame(
         &self,
-        _stream: &Self::Stream,
-        _cap: usize,
+        stream: &Self::Stream,
+        cap: usize,
     ) -> Result<(Vec<u8>, Vec<OwnedIpcHandle>), ProtoError> {
-        Err(ProtoError::Io("windows pipe frame io lands in 0B".into()))
+        use std::os::windows::io::AsHandle;
+        let max_cap = crate::MAX_FRAME_BYTES + crate::FRAME_HEADER_LEN;
+        if cap == 0 || cap > max_cap {
+            return Err(ProtoError::FrameTooLarge {
+                len: cap,
+                cap: max_cap,
+            });
+        }
+        let buf = srx_proto_sys::recv_windows_pipe_frame(stream.as_handle(), cap)
+            .map_err(|e| ProtoError::Io(e.to_string()))?;
+        Ok((buf, Vec::new()))
     }
+}
+
+/// Fail-closed sentence when a client finds only the old hashed Windows pipe name.
+pub const WINDOWS_PIPE_NAMES_CHANGED: &str = "Windows pipe names changed. Restart srxd.";
+
+/// Fail-closed sentence when no durable home directory exists.
+pub const NO_DURABLE_STATE_DIR: &str =
+    "No durable state directory. Set HOME or LOCALAPPDATA, then run srx.";
+
+/// Returns the default `srxd` state directory.
+pub fn default_daemon_state_dir() -> Result<std::path::PathBuf, String> {
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            return Ok(std::path::PathBuf::from(local).join(r"srx\daemon"));
+        }
+        return Err(NO_DURABLE_STATE_DIR.to_owned());
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
+            return Ok(std::path::PathBuf::from(xdg).join("srx/daemon"));
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            return Ok(std::path::PathBuf::from(home).join(".local/state/srx/daemon"));
+        }
+        Err(NO_DURABLE_STATE_DIR.to_owned())
+    }
+}
+
+/// Returns the local IPC endpoint for `plane`.
+pub fn ipc_endpoint(state_dir: &std::path::Path, plane: crate::SocketPlane) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        let name = match plane {
+            crate::SocketPlane::Client => "client.sock",
+            crate::SocketPlane::Worker => "worker.sock",
+            crate::SocketPlane::Admin => "admin.sock",
+        };
+        state_dir.join(name)
+    }
+    #[cfg(windows)]
+    {
+        let _ = state_dir;
+        let name = match plane {
+            crate::SocketPlane::Client => r"\\.\pipe\srx-client",
+            crate::SocketPlane::Worker => r"\\.\pipe\srx-worker",
+            crate::SocketPlane::Admin => r"\\.\pipe\srx-admin",
+        };
+        std::path::PathBuf::from(name)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = plane;
+        state_dir.join("client.sock")
+    }
+}
+
+/// Returns the pre-workday hashed Windows pipe name for `plane`.
+#[cfg(windows)]
+pub fn legacy_windows_pipe_name(state_dir: &std::path::Path, plane: crate::SocketPlane) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(state_dir.to_string_lossy().as_bytes());
+    let suffix = format!(
+        "{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3]
+    );
+    let lane = match plane {
+        crate::SocketPlane::Client => "client",
+        crate::SocketPlane::Worker => "worker",
+        crate::SocketPlane::Admin => "admin",
+    };
+    format!(r"\\.\pipe\srxd-{suffix}-{lane}")
 }
 
 /// Verifies that an open Windows handle is owned by `SYSTEM` or `BUILTIN\Administrators`
@@ -297,10 +394,15 @@ pub fn read_wire_frame<R: std::io::Read>(
     crate::codec::decode_frame_body(hdr, &payload, seq)
 }
 
-/// Synchronous zero-`tokio` Unix domain socket RPC client for `srx`, `srx-tui`, and tests.
+/// Synchronous zero-`tokio` local RPC client for `srx`, `srx-tui`, and tests.
 #[cfg(unix)]
+type LocalRpcStream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type LocalRpcStream = std::fs::File;
+
+#[cfg(any(unix, windows))]
 pub struct LocalRpcClient {
-    stream: std::os::unix::net::UnixStream,
+    stream: LocalRpcStream,
     plane: crate::SocketPlane,
     send_seq: u64,
     recv_seq: crate::StreamSeqTracker,
@@ -308,7 +410,7 @@ pub struct LocalRpcClient {
     session_caps: u64,
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn fresh_client_nonce() -> [u8; 32] {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
@@ -323,6 +425,7 @@ fn fresh_client_nonce() -> [u8; 32] {
         .unwrap_or(0);
     let mut hasher = blake3::Hasher::new();
     let mut os_rand = [0u8; 32];
+    #[cfg(unix)]
     if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
         use std::io::Read;
         if f.read_exact(&mut os_rand).is_ok() {
@@ -344,10 +447,10 @@ fn fresh_client_nonce() -> [u8; 32] {
     nonce
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const MAX_IPC_ERROR_DETAIL_BYTES: usize = 512;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn validate_ipc_socket_path(socket_path: &std::path::Path) -> Result<(), ProtoError> {
     use std::path::Component;
 
@@ -377,7 +480,7 @@ fn validate_ipc_socket_path(socket_path: &std::path::Path) -> Result<(), ProtoEr
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn sanitize_ipc_error(raw: &[u8]) -> String {
     let text = String::from_utf8_lossy(raw);
     let mut clean = String::with_capacity(text.len().min(MAX_IPC_ERROR_DETAIL_BYTES));
@@ -424,7 +527,7 @@ fn sanitize_ipc_error(raw: &[u8]) -> String {
     clean
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl LocalRpcClient {
     /// Connects to `socket_path` with default client capabilities (`0`).
     pub fn connect(
@@ -440,33 +543,45 @@ impl LocalRpcClient {
         plane: crate::SocketPlane,
         client_caps: u64,
     ) -> Result<Self, ProtoError> {
-        use std::os::unix::fs::FileTypeExt;
         validate_ipc_socket_path(socket_path)?;
-        if let Some(parent) = socket_path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            let parent_meta = std::fs::symlink_metadata(parent)
-                .map_err(|e| ProtoError::Io(format!("stat {}: {e}", parent.display())))?;
-            if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+        #[cfg(unix)]
+        let mut stream = {
+            use std::os::unix::fs::FileTypeExt;
+            if let Some(parent) = socket_path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                let parent_meta = std::fs::symlink_metadata(parent)
+                    .map_err(|e| ProtoError::Io(format!("stat {}: {e}", parent.display())))?;
+                if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+                    return Err(ProtoError::PeerAuthFailed {
+                        reason: "socket parent directory must be a non-symlink directory",
+                    });
+                }
+            }
+            let meta = std::fs::symlink_metadata(socket_path)
+                .map_err(|e| ProtoError::Io(format!("stat {}: {e}", socket_path.display())))?;
+            if meta.file_type().is_symlink() {
                 return Err(ProtoError::PeerAuthFailed {
-                    reason: "socket parent directory must be a non-symlink directory",
+                    reason: "socket path must not be a symlink",
                 });
             }
-        }
-        let meta = std::fs::symlink_metadata(socket_path)
-            .map_err(|e| ProtoError::Io(format!("stat {}: {e}", socket_path.display())))?;
-        if meta.file_type().is_symlink() {
-            return Err(ProtoError::PeerAuthFailed {
-                reason: "socket path must not be a symlink",
-            });
-        }
-        if !meta.file_type().is_socket() {
-            return Err(ProtoError::PeerAuthFailed {
-                reason: "socket path is not a unix socket",
-            });
-        }
-        let mut stream = std::os::unix::net::UnixStream::connect(socket_path)
-            .map_err(|e| ProtoError::Io(format!("connect {}: {e}", socket_path.display())))?;
+            if !meta.file_type().is_socket() {
+                return Err(ProtoError::PeerAuthFailed {
+                    reason: "socket path is not a unix socket",
+                });
+            }
+            std::os::unix::net::UnixStream::connect(socket_path)
+                .map_err(|e| ProtoError::Io(format!("connect {}: {e}", socket_path.display())))?
+        };
+        #[cfg(windows)]
+        let mut stream = {
+            use std::fs::OpenOptions;
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(socket_path)
+                .map_err(|e| ProtoError::Io(format!("connect {}: {e}", socket_path.display())))?
+        };
         let hello = crate::ClientHello {
             min_ver: crate::ProtoVersion::CURRENT,
             max_ver: crate::ProtoVersion::CURRENT,
@@ -629,11 +744,21 @@ impl LocalRpcClient {
         Ok(resp.body_bytes)
     }
 
-    /// Sets the socket read timeout on the underlying Unix stream.
+    /// Sets the socket read timeout on the underlying local stream.
     pub fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> Result<(), ProtoError> {
-        self.stream
-            .set_read_timeout(timeout)
-            .map_err(|e| ProtoError::Io(e.to_string()))
+        #[cfg(unix)]
+        {
+            self.stream
+                .set_read_timeout(timeout)
+                .map_err(|e| ProtoError::Io(e.to_string()))
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsHandle;
+            let ms = timeout.map(|d| u32::try_from(d.as_millis()).unwrap_or(u32::MAX));
+            srx_proto_sys::set_windows_pipe_read_timeout(self.stream.as_handle(), ms)
+                .map_err(|e| ProtoError::Io(e.to_string()))
+        }
     }
 
     /// Reads the next framed message from the daemon without sending a request.
@@ -652,6 +777,16 @@ impl LocalRpcClient {
         &mut self,
     ) -> Result<Option<(crate::FrameHeader, crate::RpcEnvelope)>, ProtoError> {
         use std::io::{ErrorKind, Read};
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsHandle;
+            let avail = srx_proto_sys::peek_windows_pipe(self.stream.as_handle())
+                .map_err(|e| ProtoError::Io(e.to_string()))?;
+            if avail == 0 {
+                return Ok(None);
+            }
+        }
 
         let mut len_buf = [0u8; 4];
         let mut pos = 0usize;
@@ -748,6 +883,23 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn ipc_endpoint_unix_uses_state_dir_sockets() {
+        let dir = Path::new("/tmp/srx-state");
+        assert_eq!(
+            ipc_endpoint(dir, crate::SocketPlane::Client),
+            dir.join("client.sock")
+        );
+        assert_eq!(
+            ipc_endpoint(dir, crate::SocketPlane::Worker),
+            dir.join("worker.sock")
+        );
+        assert_eq!(
+            ipc_endpoint(dir, crate::SocketPlane::Admin),
+            dir.join("admin.sock")
+        );
     }
 
     #[test]

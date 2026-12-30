@@ -9,7 +9,7 @@ use thiserror::Error;
 pub const PROTO_MAJOR: u16 = 1;
 
 /// Current wire protocol minor version.
-pub const PROTO_MINOR: u16 = 0;
+pub const PROTO_MINOR: u16 = 1;
 
 /// Frame magic bytes (`"SRX\x01"`).
 pub const FRAME_MAGIC: [u8; 4] = [b'S', b'R', b'X', 0x01];
@@ -405,6 +405,7 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00EF..=0x00F0` for Design Mode overlay and sourcemap RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00F3` for `CMD_CHAT_BACKEND_LIST` (`CapFlags::CHAT_STREAM_V1 = 1 << 48`) and `0x0350..=0x0353` for chat-agent worker RPCs.
     // Note: `daemon_rpc.rs` reserves `0x00F4..=0x00F6` for deep-link ingress and palette summon (`CapFlags::SUMMON_DISPATCH_V1 = 1 << 50`).
+    // Note: `daemon_rpc.rs` reserves `0x00F7..=0x00FC` for host editor daily-loop RPCs.
     pub const CMD_CHAT_BACKEND_LIST: u16 = crate::daemon_rpc::CMD_CHAT_BACKEND_LIST;
     pub const CMD_PALETTE_SUMMON: u16 = crate::daemon_rpc::CMD_PALETTE_SUMMON;
     pub const CMD_DEEP_LINK_DISPATCH: u16 = crate::daemon_rpc::CMD_DEEP_LINK_DISPATCH;
@@ -434,6 +435,12 @@ pub mod rpc_kind {
     pub const CMD_EDITOR_OPEN: u16 = crate::daemon_rpc::CMD_EDITOR_OPEN;
     pub const CMD_EDITOR_WAIT_EVENT: u16 = crate::daemon_rpc::CMD_EDITOR_WAIT_EVENT;
     pub const CMD_EDITOR_AUDIT_SAVE: u16 = crate::daemon_rpc::CMD_EDITOR_AUDIT_SAVE;
+    pub const CMD_EDITOR_APPLY: u16 = crate::daemon_rpc::CMD_EDITOR_APPLY;
+    pub const CMD_EDITOR_SAVE: u16 = crate::daemon_rpc::CMD_EDITOR_SAVE;
+    pub const CMD_EDITOR_UNDO: u16 = crate::daemon_rpc::CMD_EDITOR_UNDO;
+    pub const CMD_EDITOR_REVIEW: u16 = crate::daemon_rpc::CMD_EDITOR_REVIEW;
+    pub const CMD_EDITOR_COMMIT: u16 = crate::daemon_rpc::CMD_EDITOR_COMMIT;
+    pub const CMD_EDITOR_CHUNK: u16 = crate::daemon_rpc::CMD_EDITOR_CHUNK;
     pub const CMD_ORG_MDM_RELOAD: u16 = crate::daemon_rpc::CMD_ORG_MDM_RELOAD;
     pub const CMD_ORG_FREEZE: u16 = crate::daemon_rpc::CMD_ORG_FREEZE;
     pub const CMD_ORG_FREEZE_CLEAR: u16 = crate::daemon_rpc::CMD_ORG_FREEZE_CLEAR;

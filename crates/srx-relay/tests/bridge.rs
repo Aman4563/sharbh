@@ -20,6 +20,9 @@ fn make_signed_ticket(sk: &SigningKey, nonce: [u8; 32], ttl_secs: i64) -> Pairin
         .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
         .unwrap_or(0);
     let mut ticket = PairingTicket {
+        ticket_version: 2,
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         ticket_id: [1u8; 16],
         host_node_id: sk.verifying_key().to_bytes(),
         nonce,

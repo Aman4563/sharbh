@@ -152,9 +152,9 @@ pub fn validate_config(cfg: &WebSecurityConfig) -> Result<(), WebError> {
             cfg.bind
         )));
     }
-    if !is_loopback_bind(&cfg.bind) && !cfg.allow_remote {
+    if !is_loopback_bind(&cfg.bind) {
         return Err(WebError::Forbidden(format!(
-            "Refusing non-loopback bind '{}' without --allow-remote.",
+            "Refusing non-loopback bind '{}'. LAN TLS stays on srx-pair.",
             cfg.bind
         )));
     }
@@ -211,31 +211,9 @@ pub fn worker_headers(cfg: &WebSecurityConfig) -> Result<Vec<(&'static str, Stri
     ])
 }
 
-/// Canonical signing payload for a [`PairingTicket`] (matches `crates/srx-relay/src/push.rs`).
+/// Canonical signing payload for a [`PairingTicket`].
 pub fn pairing_ticket_signing_bytes(ticket: &PairingTicket) -> Vec<u8> {
-    let mut out = Vec::with_capacity(11 + 16 + 32 + 1 + 1 + 32 + 8 + 16);
-    out.extend_from_slice(b"srx.pair.v1");
-    out.extend_from_slice(&ticket.ticket_id);
-    out.extend_from_slice(&ticket.host_node_id);
-    out.push(ticket.intended_surface as u8);
-    out.push(ticket.max_role as u8);
-    push_opt_str(&mut out, ticket.lan_hint.as_deref());
-    push_opt_str(&mut out, ticket.relay_hint.as_deref());
-    out.extend_from_slice(&ticket.nonce);
-    out.extend_from_slice(&ticket.expires_ns.to_le_bytes());
-    out
-}
-
-fn push_opt_str(out: &mut Vec<u8>, value: Option<&str>) {
-    match value {
-        None => out.push(0),
-        Some(s) => {
-            let bytes = s.as_bytes();
-            out.push(1);
-            out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-            out.extend_from_slice(bytes);
-        }
-    }
+    srx_proto::pairing_ticket_signing_bytes(ticket)
 }
 
 /// Returns a deterministic 6-digit visual SAS verification code (`"NNN-NNN"`).
@@ -315,15 +293,9 @@ pub fn mint_signed_ticket(
             "TTL must be between 1 and 120 seconds.".to_owned(),
         ));
     }
-    if let Some(ref hint) = relay_hint
-        && (hint.len() > MAX_RELAY_URL_BYTES
-            || hint
-                .chars()
-                .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c)))
-    {
+    if relay_hint.as_deref().is_some_and(|hint| !hint.is_empty()) {
         return Err(WebError::PairingTicketRejected(
-            "relay_hint exceeds 512 bytes or contains whitespace, control, or invisible characters."
-                .to_owned(),
+            "relay_hint must stay empty on the v0.1.0 pair path.".to_owned(),
         ));
     }
     let tid_full = derive_ephemeral_bytes(b"ticket_id", seed_counter);
@@ -331,14 +303,17 @@ pub fn mint_signed_ticket(
     ticket_id.copy_from_slice(&tid_full[..16]);
     let nonce = derive_ephemeral_bytes(b"nonce", seed_counter);
     let mut ticket = PairingTicket {
+        ticket_version: srx_proto::PAIR_TICKET_VERSION,
         ticket_id,
         host_node_id: signing_key.verifying_key().to_bytes(),
         intended_surface: SurfaceKind::Web,
         max_role: PeerRole::Operator,
         lan_hint: Some("127.0.0.1".to_owned()),
-        relay_hint,
+        relay_hint: None,
         nonce,
         expires_ns: now_ns.saturating_add((ttl_secs as i64).saturating_mul(1_000_000_000)),
+        cert_sha256: [0u8; 32],
+        lan_url: String::new(),
         host_sig: [0u8; 64],
     };
     let msg = pairing_ticket_signing_bytes(&ticket);
@@ -1082,6 +1057,9 @@ impl WebAuthState {
             return Err(WebError::PairingTicketRejected(
                 "Ticket nonce and ticket_id must be non-zero.".to_owned(),
             ));
+        }
+        if let Err(msg) = srx_proto::validate_pair_ticket_v2(ticket) {
+            return Err(WebError::PairingTicketRejected(msg.to_owned()));
         }
         let expected_host_key = self.host_key.verifying_key().to_bytes();
         if !constant_time_eq_32(&ticket.host_node_id, &expected_host_key) {

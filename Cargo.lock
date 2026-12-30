@@ -10521,6 +10521,7 @@ name = "srx-proto-sys"
 version = "0.0.1"
 dependencies = [
  "libc",
+ "tokio",
  "windows-sys 0.59.0",
 ]
 

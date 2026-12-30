@@ -12,8 +12,8 @@ use srx_proto::{
 #[test]
 fn wire_v1_constants_and_header_layout_frozen() {
     assert_eq!(PROTO_MAJOR, 1);
-    assert_eq!(PROTO_MINOR, 0);
-    assert_eq!(ProtoVersion::CURRENT, ProtoVersion { major: 1, minor: 0 });
+    assert_eq!(PROTO_MINOR, 1);
+    assert_eq!(ProtoVersion::CURRENT, ProtoVersion { major: 1, minor: 1 });
     assert_eq!(FRAME_MAGIC, [b'S', b'R', b'X', 0x01]);
     assert_eq!(FRAME_HEADER_LEN, 28);
     assert_eq!(FRAME_HEADER_VERSION, 1);
