@@ -24,12 +24,12 @@ pub(crate) fn apply(
             reserved_micro_usd,
             expires_ns,
         } => {
-            if leg_id.is_empty() {
-                return Err(DaemonError::BadRequest("leg_id is empty".to_owned()));
-            }
-            check_text("leg_id", leg_id, MAX_LEG_ID_BYTES)?;
+            check_leg_id(leg_id)?;
             check_text("request_id", request_id, MAX_LABEL_BYTES)?;
             check_text("target_id", target_id, MAX_LABEL_BYTES)?;
+            if *expires_ns <= 0 {
+                return Err(DaemonError::BadRequest("invalid expires_ns".to_owned()));
+            }
             store.reserve_spend(
                 leg_id,
                 "llm",
@@ -47,19 +47,36 @@ pub(crate) fn apply(
             leg_id,
             settled_micro_usd,
             settled_estimated,
-        } => store.settle_spend(
-            leg_id,
-            micro_usd(*settled_micro_usd)?,
-            *settled_estimated,
-            now_ns,
-        ),
-        LlmSpendRequest::Release { leg_id } => store.release_spend(leg_id, now_ns),
+        } => {
+            check_leg_id(leg_id)?;
+            store.settle_spend(
+                leg_id,
+                micro_usd(*settled_micro_usd)?,
+                *settled_estimated,
+                now_ns,
+            )
+        }
+        LlmSpendRequest::Release { leg_id } => {
+            check_leg_id(leg_id)?;
+            store.release_spend(leg_id, now_ns)
+        }
     }
     .map_err(|e| DaemonError::Store(e.to_string()))
 }
 
+fn check_leg_id(leg_id: &str) -> Result<(), DaemonError> {
+    if leg_id.is_empty() {
+        return Err(DaemonError::BadRequest("leg_id is empty".to_owned()));
+    }
+    check_text("leg_id", leg_id, MAX_LEG_ID_BYTES)
+}
+
 fn check_text(field: &str, raw: &str, max: usize) -> Result<(), DaemonError> {
-    if raw.len() > max || raw.chars().any(char::is_control) {
+    if raw.len() > max
+        || raw
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
         return Err(DaemonError::BadRequest(format!("invalid {field}")));
     }
     Ok(())

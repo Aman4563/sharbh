@@ -94,6 +94,48 @@ mod unix_tests {
 
             assert!(call(&mut admin, &reserve("leg-c", u64::MAX)).is_err());
 
+            let long_leg = "x".repeat(129);
+            for bad_leg in ["", long_leg.as_str(), "bad\nleg", "bad\u{202e}leg"] {
+                assert!(call(&mut admin, &settle(bad_leg, 1)).is_err());
+                assert!(
+                    call(
+                        &mut admin,
+                        &LlmSpendRequest::Release {
+                            leg_id: bad_leg.to_owned(),
+                        }
+                    )
+                    .is_err()
+                );
+            }
+            assert!(
+                call(
+                    &mut admin,
+                    &LlmSpendRequest::Reserve {
+                        leg_id: "leg-bidi-target".to_owned(),
+                        request_id: "req-1".to_owned(),
+                        target_id: "llm:\u{202e}evil".to_owned(),
+                        session_id: Some([7; 16]),
+                        reserved_micro_usd: 1,
+                        expires_ns: i64::MAX,
+                    }
+                )
+                .is_err()
+            );
+            assert!(
+                call(
+                    &mut admin,
+                    &LlmSpendRequest::Reserve {
+                        leg_id: "leg-bad-exp".to_owned(),
+                        request_id: "req-1".to_owned(),
+                        target_id: TARGET.to_owned(),
+                        session_id: Some([7; 16]),
+                        reserved_micro_usd: 1,
+                        expires_ns: 0,
+                    }
+                )
+                .is_err()
+            );
+
             let mut client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
                 .unwrap_or_else(|e| panic!("client: {e}"));
             assert!(call(&mut client, &reserve("leg-d", 1)).is_err());

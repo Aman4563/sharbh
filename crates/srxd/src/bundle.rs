@@ -17,14 +17,15 @@ use srx_store::AuditStore;
 use srx_sys::{OsClock, SystemClock};
 
 use crate::{
-    DaemonError, DaemonRuntime, decode_hex_32, digest_hex, read_optional_regular_text_capped,
-    sanitize_worker_line, sha256_hex_lower,
+    DaemonError, DaemonRuntime, decode_hex_32, digest_hex, sanitize_worker_line, sha256_hex_lower,
 };
 
 const BUNDLE_FILE: &str = "policy-bundles.json";
 const BUNDLE_SCHEMA_VER: u32 = 1;
 /// Above the JSON size of the largest bundle set that the engine budget accepts.
 const MAX_BUNDLE_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// Matches `srx-policy`'s `MAX_ACTIVE_OVERLAYS` cap (not re-exported at crate root).
+const MAX_STORED_BUNDLES: usize = 64;
 const MAX_AUDIT_REASON_BYTES: usize = 512;
 
 fn outcome_name(outcome: BundleReloadOutcome) -> &'static str {
@@ -135,26 +136,65 @@ fn unusable(path: &Path, reason: &str) -> DaemonError {
 }
 
 fn read_state(path: &Path) -> Result<Vec<String>, String> {
+    use std::io::Read as _;
+
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
     #[cfg(unix)]
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.file_type().is_file() && meta.permissions().mode() & 0o077 != 0 {
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+    }
+    let file = match opts.open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err.to_string()),
+    };
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.file_type().is_file() {
+        return Err("the state path is not a regular file".to_owned());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.mode() & 0o077 != 0 {
             return Err("other users have access to the file; set mode 0600".to_owned());
         }
+        let euid = srx_sandbox_sys::current_euid().map_err(|e| e.to_string())?;
+        if meta.uid() != euid {
+            return Err("another user owns the policy bundle state".to_owned());
+        }
+        if meta.nlink() != 1 {
+            return Err("hardlinked policy bundle state is refused".to_owned());
+        }
     }
-    let Some(raw) =
-        read_optional_regular_text_capped(path, MAX_BUNDLE_FILE_BYTES, "policy bundle state")?
-    else {
-        return Ok(Vec::new());
-    };
+    if meta.len() > MAX_BUNDLE_FILE_BYTES {
+        return Err(format!("the state exceeds {MAX_BUNDLE_FILE_BYTES} bytes"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BUNDLE_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_BUNDLE_FILE_BYTES {
+        return Err(format!("the state exceeds {MAX_BUNDLE_FILE_BYTES} bytes"));
+    }
+    let raw = String::from_utf8(bytes).map_err(|e| e.to_string())?;
     let file: BundleFile = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
     if file.schema_ver != BUNDLE_SCHEMA_VER {
         return Err(format!("unsupported schema_ver {}", file.schema_ver));
     }
+    if file.bundles.len() > MAX_STORED_BUNDLES {
+        return Err(format!("stored policy bundles exceed {MAX_STORED_BUNDLES}"));
+    }
     file.bundles
         .into_iter()
         .map(|bundle| {
-            if sha256_hex_lower(bundle.text.as_bytes()) == bundle.sha256 {
+            let valid_hex = bundle.sha256.len() == 64
+                && bundle
+                    .sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            if valid_hex && sha256_hex_lower(bundle.text.as_bytes()) == bundle.sha256 {
                 Ok(bundle.text)
             } else {
                 Err(format!("digest mismatch for bundle {}", bundle.sha256))
@@ -171,7 +211,21 @@ fn write_state(path: &Path, applied: &[String]) -> Result<(), String> {
         Ok(meta) if !meta.file_type().is_file() => {
             return Err("the state path is not a regular file".to_owned());
         }
-        Ok(_) => {}
+        Ok(meta) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let euid = srx_sandbox_sys::current_euid().map_err(|e| e.to_string())?;
+                if meta.uid() != euid {
+                    return Err("another user owns the policy bundle state".to_owned());
+                }
+                if meta.nlink() != 1 {
+                    return Err("hardlinked policy bundle state is refused".to_owned());
+                }
+            }
+            #[cfg(not(unix))]
+            let _ = meta;
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(err.to_string()),
     }
@@ -199,7 +253,7 @@ fn write_state(path: &Path, applied: &[String]) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(srx_sys::UNIX_O_NOFOLLOW);
     }
     let written = options.open(&tmp).and_then(|mut file| {
         file.write_all(&bytes)?;
@@ -217,9 +271,15 @@ fn write_state(path: &Path, applied: &[String]) -> Result<(), String> {
         return Err(err.to_string());
     }
     #[cfg(unix)]
-    std::fs::File::open(dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| e.to_string())?;
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(srx_sys::UNIX_O_NOFOLLOW)
+            .open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -388,6 +448,59 @@ mod tests {
         let rebuilt = bundles.rebuild(&applied, std::iter::once(&shared));
 
         assert!(rebuilt.is_ok(), "{:?}", rebuilt.err());
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_state_refuses_hardlinked_bundle_file() -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("srxd-bundle-link-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(BUNDLE_FILE);
+        let link = dir.join("other-link.json");
+        let raw = serde_json::to_vec(&BundleFile {
+            schema_ver: BUNDLE_SCHEMA_VER,
+            bundles: Vec::new(),
+        })?;
+        std::fs::write(&path, raw)?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        std::fs::hard_link(&path, &link)?;
+
+        let err = read_state(&path).err().unwrap_or_default();
+        assert!(err.contains("hardlinked"), "{err}");
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn read_state_refuses_too_many_bundles() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("srxd-bundle-cap-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(BUNDLE_FILE);
+        let text = "forbid (principal, action, resource);";
+        let sha = sha256_hex_lower(text.as_bytes());
+        let bundles = (0..=MAX_STORED_BUNDLES)
+            .map(|_| StoredBundle {
+                sha256: sha.clone(),
+                text: text.to_owned(),
+            })
+            .collect();
+        let raw = serde_json::to_vec(&BundleFile {
+            schema_ver: BUNDLE_SCHEMA_VER,
+            bundles,
+        })?;
+        std::fs::write(&path, raw)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        }
+
+        let err = read_state(&path).err().unwrap_or_default();
+        assert!(err.contains("exceed"), "{err}");
         std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
