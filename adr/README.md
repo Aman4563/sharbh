@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 41 (38 Accepted, 3 Proposed) | **Version:** `0.0.1`
+* **Records:** 42 (38 Accepted, 4 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -54,6 +54,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files for Sharbh development, Core 7 `srx-flow` agent projection, and `hook-guard --runtime grok`. |
 | [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence (`21 + 8 + 5 + 10 = 44`) over lazy `L2`–`L4` workers, zero-dependency `StateSyncAdapter` seam in `L4` `srx-cluster`, opt-in post-`v0.1.0` Windows `nvx` with accurate `probe_capabilities()`, `LocalCrdtStore` reconciliation, negotiated `Mandrh` `0x0D90..=0x0D98` RPC, pure-Rust plus linear-memory MVP `.wasm` evals, `KERNEL_V15_DDL` `ReviewUnit`, `6` SDLC providers, and `features/ledger.yaml` receipts. |
 | [ADR-0041](./0041-schema.md) | Kernel Schema Ladder | **Accepted** | `PRAGMA user_version` history of `srx-kernel.db` (`crates/srx-store`) |
+| [ADR-0042](./0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | **Proposed** | External immutable `N-1` verifier bundle, `ed25519_dalek` `DSSE` v1.0 bootstrap manifests and eval receipts, unified `is_bootstrap_protected_path`, scrubbed Refinery/CI launcher, and zero-dependency tool boundary. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -109,6 +110,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files, Core 7 `srx-flow` agent projection, `hook-guard --runtime grok` | `Apache-2.0` | [AGENTS.md](../AGENTS.md) |
 | [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence via lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `Apache-2.0` | [design/convergence.md](../design/convergence.md) |
 | [ADR-0041](./0041-schema.md) | Kernel Schema Ladder | **Accepted** | Forward-only `user_version` `1..16`, `85` tables, no squash | `Apache-2.0` | [kernel.md](../specs/kernel.md) |
+| [ADR-0042](./0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | **Proposed** | External `N-1` bundle, `ed25519_dalek` `DSSE`, `is_bootstrap_protected_path`, scrubbed launcher | `Apache-2.0` | [design/bootstrap.md](../design/bootstrap.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -155,6 +157,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0039](./0039-grok.md) | Seventh rendered runtime adds one projection surface to check in CI | Canonical `.agents/` sources, `srx-flow agents check`, `hook-guard --runtime grok` | `tools/srx-flow`, `.agents/hooks.yaml` | Grok CLI parity as upstream hook schemas evolve |
 | [ADR-0040](./0040-convergence.md) | `L2`–`L4` bugs now affect `v0.1.0` GA; Windows `nvx` deferred post-`v0.1.0` | Lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `srx-proto`, `srx-store`, `srx-sandbox`, `srxd`, `srx-bots`, `srx-cluster`, `srx-collab`, `srx-dream`, `srx-wasm` | `v0.1.0` converged `44`-crate workspace and `features/ledger.yaml` receipts |
 | [ADR-0041](./0041-schema.md) | A new database carries later-release tables; `16` migration steps stay in the code | Forward-only ladder with one backup and one transaction for each step | `srx-store` | A squash before the first release tag needs a new ADR |
+| [ADR-0042](./0042-bootstrap.md) | Manual offline Ed25519 signing per verifier generation; `$SRX_BOOTSTRAP_HOME` setup | `n-minus-2` fallback, `< 5 s` `FREEZE`, zero-dep out-of-process `srx-verify` | `srx-policy`, `srx-verify`, `srx-flow`, `srx-xtask` | Diverse Double-Compiling when alternate `Edition 2024` compiler exists |
 
 ## Dependency Map to Normative Specs
 
@@ -201,6 +204,7 @@ flowchart LR
     ADR39["ADR-0039: Grok Build Runtime"] --> S39["Core 7 srx-flow + hook-guard --runtime grok"]
     ADR40["ADR-0040: Vyuha v0.1.0 Convergence"] --> S40["44 Crates + Lazy Workers + KERNEL_V15 + StateSyncAdapter"]
     ADR41["ADR-0041: Kernel Schema Ladder"] --> S41["srx-store user_version 1..16"]
+    ADR42["ADR-0042: Self-Host Bootstrap (Proposed)"] --> S42["N-1 Bundle + DSSE + is_bootstrap_protected_path"]
 ```
 
 ## Cross-References
