@@ -5,8 +5,8 @@ use crate::core::sim::{
     CrossMutator, CycleMutator, DashMutator, DefendMutator, DigMutator, DriftMutator, GolfMutator,
     HockeyMutator, HopMutator, InvadeMutator, JoustMutator, LanderMutator, Match3Mutator,
     MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator, RollMutator,
-    RunnerMutator, SliceMutator, StackMutator, StarMutator, TankMutator, TowerMutator,
-    ViperMutator, VortexMutator, WorldPack,
+    RunnerMutator, SliceMutator, SlideMutator, StackMutator, StarMutator, TankMutator,
+    TowerMutator, ViperMutator, VortexMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -146,6 +146,10 @@ impl WorldPack for SharbhWorld {
         "CYBER DASH"
     }
 
+    fn slide_title(self) -> &'static str {
+        "CYBER SLIDE"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -276,6 +280,10 @@ impl WorldPack for SharbhWorld {
 
     fn dash_mutator(self) -> DashMutator {
         DashMutator::CedarAnchor
+    }
+
+    fn slide_mutator(self) -> SlideMutator {
+        SlideMutator::CedarQuake
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -479,6 +487,10 @@ impl WorldPack for SharbhWorld {
 
     fn dash_caption_start(self) -> &'static str {
         "WASD/Arrows dig caverns, push boulders, gather gems; B triggers Cedar Anchor."
+    }
+
+    fn slide_caption_start(self) -> &'static str {
+        "WASD/Arrows move, Space kicks or shatters ice blocks, B triggers Cedar Quake."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

@@ -66,3 +66,5 @@ kata: 32-hex-neighbor-coords|developer|beginner|rustc_test|main.rs|returns_bound
 hint: 32-hex-neighbor-coords|Use cols for even rows and cols - 1 for odd rows, checking signed offsets before converting back to usize.
 kata: 33-boulder-fall-step|developer|beginner|rustc_test|main.rs|steps_gravity_and_diagonal_roll|Step Boulder Gravity and Roll|Return the next coordinate when a boulder falls straight into empty space or rolls diagonally off rounded tiles.
 hint: 33-boulder-fall-step|Validate cols * rows == grid.len(), check grid[by + 1][bx] for empty first, then left-down and right-down off Boulder or Gem.
+kata: 34-ice-slide-stop|developer|beginner|rustc_test|main.rs|slides_block_until_wall_or_obstacle|Slide Ice Block Until Stop|Return the last open coordinate reached by sliding one cell per step in a cardinal direction until a wall or obstacle.
+hint: 34-ice-slide-stop|Require abs(dx) + abs(dy) == 1 and cols * rows == blocked.len(), stepping with checked signed addition until out of bounds or blocked.
