@@ -4,10 +4,11 @@ use crate::ptc::ast::{
     ArrayItem, ArrowBody, AssignOp, AssignTarget, BinaryOp, Expr, ExprKind, ObjItem, Pat, Stmt,
     UnaryOp,
 };
-use crate::ptc::check::{CheckedProgram, extract_tools_call_literal};
+use crate::ptc::check::{CheckedProgram, extract_tools_call_literal, is_valid_tool_name};
 use crate::ptc::lex::Span;
 use crate::ptc::limits::{
-    MAX_AST_DEPTH, MAX_BYTECODE_BYTES, PTC_BYTECODE_MAGIC, scrubbed_diagnostic,
+    MAX_AST_DEPTH, MAX_BYTECODE_BYTES, MAX_PTC_DECLARED_CAPABILITIES, PTC_BYTECODE_MAGIC,
+    scrubbed_diagnostic,
 };
 use serde_json::Value;
 use srx_proto::ptc::{PtcDiagCode, PtcDiagnostic, PtcWorkerBatchRep, PtcWorkerBatchReq};
@@ -1067,9 +1068,66 @@ pub fn compile_checked(checked: &CheckedProgram) -> Result<CompiledProgram, PtcD
 
 /// Lowers a validated [`CodemodePlan`] JSON into `srx-ptc` bytecode without recursion.
 ///
+fn check_plan_tool(
+    name: &str,
+    line: u32,
+    allowed_tool_names: Option<&[String]>,
+    caps: &mut BTreeSet<String>,
+) -> Result<(), PtcDiagnostic> {
+    if !is_valid_tool_name(name) {
+        return Err(scrubbed_diagnostic(
+            PtcDiagCode::E002DynamicToolLookup,
+            line,
+            1,
+            0,
+            format!("invalid tool name '{name}'"),
+            "Use a trimmed literal tool name without control characters.",
+            false,
+        ));
+    }
+    if let Some(allowed) = allowed_tool_names
+        && !allowed.is_empty()
+        && !allowed.iter().any(|a| a == name)
+    {
+        return Err(scrubbed_diagnostic(
+            PtcDiagCode::E003UnknownTool,
+            line,
+            1,
+            0,
+            format!("unknown tool '{name}'"),
+            "Call search_tools to inspect available tool names in this session.",
+            false,
+        ));
+    }
+    caps.insert(name.to_owned());
+    if caps.len() > MAX_PTC_DECLARED_CAPABILITIES {
+        return Err(scrubbed_diagnostic(
+            PtcDiagCode::E006UndeclaredCapability,
+            line,
+            1,
+            0,
+            format!("plan references more than {MAX_PTC_DECLARED_CAPABILITIES} unique tools"),
+            "Split the plan into smaller batches referencing at most 64 unique tools.",
+            false,
+        ));
+    }
+    Ok(())
+}
+
+/// Lowers a validated [`CodemodePlan`] into deterministic `srx-ptc` bytecode.
+///
 /// Rejects `step.requires_approval` with `PTC_E004_MUTATION_FORBIDDEN` and rejects
 /// undefined `$steps.<key>` references with `PTC_E007_UNDEFINED_BINDING`.
 pub fn lower_codemode_plan(plan: &CodemodePlan) -> Result<CompiledProgram, PtcDiagnostic> {
+    lower_codemode_plan_checked(plan, None)
+}
+
+/// Lowers a validated [`CodemodePlan`] while enforcing `allowed_tool_names`,
+/// `MAX_PTC_DECLARED_CAPABILITIES`, and trimmed tool identifiers.
+pub fn lower_codemode_plan_checked(
+    plan: &CodemodePlan,
+    allowed_tool_names: Option<&[String]>,
+) -> Result<CompiledProgram, PtcDiagnostic> {
     if let Err(err) = plan.validate() {
         let code = match err {
             WitError::UndeclaredCapability(_) => PtcDiagCode::E006UndeclaredCapability,
@@ -1093,7 +1151,7 @@ pub fn lower_codemode_plan(plan: &CodemodePlan) -> Result<CompiledProgram, PtcDi
 
     for cap in &plan.declared_capabilities {
         if let WitCapability::ToolInvoke { tool_name } = cap {
-            caps.insert(tool_name.clone());
+            check_plan_tool(tool_name, 1, allowed_tool_names, &mut caps)?;
         }
     }
 
@@ -1120,7 +1178,7 @@ pub fn lower_codemode_plan(plan: &CodemodePlan) -> Result<CompiledProgram, PtcDi
             ));
         }
 
-        caps.insert(step.tool_name.clone());
+        check_plan_tool(&step.tool_name, line, allowed_tool_names, &mut caps)?;
         let root_node = lower_plan_json_iterative(
             &step.args_json,
             &defined_keys,

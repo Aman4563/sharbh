@@ -18,7 +18,7 @@ use crate::error::WasmError;
 use crate::ptc::ast::parse_program;
 use crate::ptc::check::check_program;
 use crate::ptc::checkpoint::compute_script_sha256;
-use crate::ptc::ir::{PtcEffectHost, PtcHostError, compile_checked, lower_codemode_plan};
+use crate::ptc::ir::{PtcEffectHost, PtcHostError, compile_checked, lower_codemode_plan_checked};
 use crate::ptc::limits::{PTC_MAX_SCRIPT_BYTES, PtcScriptLimits, limits_from_legacy};
 use crate::ptc::vm::{
     execute_program, execute_program_with_checkpoint, resume_program_from_checkpoint,
@@ -84,88 +84,15 @@ impl PtcVmRunner {
         cancel: Arc<AtomicBool>,
         cancel_reason: Option<Arc<Mutex<Option<String>>>>,
     ) -> PtcWorkerDone {
-        if let Err(err) = limits.validate() {
-            return PtcWorkerDone {
-                exec_id,
-                outcome: PtcScriptOutcome::Failed {
-                    diagnostic: limits::scrubbed_diagnostic(
-                        PtcDiagCode::E008BudgetExceeded,
-                        1,
-                        1,
-                        0,
-                        err.to_string(),
-                        "Supply valid PtcScriptLimits within HARD_MAX_PTC_* ceilings.",
-                        false,
-                    ),
-                },
-                log_utf8: Vec::new(),
-                vm_ops_used: 0,
-                peak_heap_bytes: 0,
-                completed_calls: Vec::new(),
-            };
-        }
-        if script.len() > PTC_MAX_SCRIPT_BYTES {
-            return PtcWorkerDone {
-                exec_id,
-                outcome: PtcScriptOutcome::BudgetExceeded {
-                    kind: "script_bytes".to_owned(),
-                },
-                log_utf8: Vec::new(),
-                vm_ops_used: 0,
-                peak_heap_bytes: 0,
-                completed_calls: Vec::new(),
-            };
-        }
-
-        let compiled = if is_codemode_plan_json {
-            match serde_json::from_str::<CodemodePlan>(script) {
-                Ok(plan) => lower_codemode_plan(&plan),
-                Err(e) => Err(limits::scrubbed_diagnostic(
-                    PtcDiagCode::E001UnsupportedSyntax,
-                    1,
-                    1,
-                    0,
-                    format!("invalid CodemodePlan JSON: {e}"),
-                    "Supply a valid CodemodePlan JSON object.",
-                    false,
-                )),
-            }
-        } else {
-            parse_program(script)
-                .and_then(|prog| {
-                    check_program(prog, allowed_tool_names, limits.max_parallel_fanout)
-                })
-                .and_then(|checked| compile_checked(&checked))
-        };
-
-        let program = match compiled {
+        let program = match compile_or_done(
+            exec_id,
+            script,
+            is_codemode_plan_json,
+            limits,
+            allowed_tool_names,
+        ) {
             Ok(p) => p,
-            Err(diagnostic) => {
-                let outcome = if matches!(
-                    diagnostic.code,
-                    PtcDiagCode::E004MutationForbidden
-                        | PtcDiagCode::E005MixedPromiseAll
-                        | PtcDiagCode::E006UndeclaredCapability
-                        | PtcDiagCode::E009PolicyBlocked
-                        | PtcDiagCode::E010TaintViolation
-                ) {
-                    PtcScriptOutcome::PolicyBlocked { diagnostic }
-                } else if diagnostic.code == PtcDiagCode::E008BudgetExceeded {
-                    PtcScriptOutcome::BudgetExceeded {
-                        kind: "bytecode_bytes".to_owned(),
-                    }
-                } else {
-                    PtcScriptOutcome::Failed { diagnostic }
-                };
-                return PtcWorkerDone {
-                    exec_id,
-                    outcome,
-                    log_utf8: Vec::new(),
-                    vm_ops_used: 0,
-                    peak_heap_bytes: 0,
-                    completed_calls: Vec::new(),
-                };
-            }
+            Err(done) => return *done,
         };
 
         let res = execute_program(exec_id, &program, limits, host, cancel, cancel_reason);
@@ -295,7 +222,7 @@ fn compile_or_done(
     }
     let compiled = if is_codemode_plan_json {
         match serde_json::from_str::<CodemodePlan>(script) {
-            Ok(plan) => lower_codemode_plan(&plan),
+            Ok(plan) => lower_codemode_plan_checked(&plan, allowed_tool_names),
             Err(e) => Err(limits::scrubbed_diagnostic(
                 PtcDiagCode::E001UnsupportedSyntax,
                 1,

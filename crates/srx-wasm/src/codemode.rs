@@ -48,6 +48,7 @@ pub struct DefaultCodemodePolicyGate;
 impl CodemodePolicyChecker for DefaultCodemodePolicyGate {
     fn check_step(&self, _session_id: SessionId, call: &CodemodeToolCall) -> PolicyVerdict {
         if call.tool_name.trim().is_empty()
+            || call.tool_name.trim() != call.tool_name
             || call.tool_name.len() > MAX_CODEMODE_TOOL_NAME_BYTES
             || call
                 .tool_name

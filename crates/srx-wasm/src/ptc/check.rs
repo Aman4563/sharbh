@@ -58,8 +58,9 @@ fn diag(
     scrubbed_diagnostic(code, span.line, span.col, span.len.max(1), msg, hint, false)
 }
 
-fn is_valid_tool_name(name: &str) -> bool {
-    !name.trim().is_empty()
+pub(crate) fn is_valid_tool_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
         && name.len() <= MAX_PTC_CAPABILITY_NAME_BYTES
         && !name
             .chars()

@@ -1,9 +1,12 @@
 //! Unit tests for `srx-ptc` lexer, parser, static checker, IR lowerer, taint, and budgets.
 
+use super::PtcV2Step;
 use super::PtcVmRunner;
 use super::ast::parse_program;
 use super::check::check_program;
-use super::ir::{PtcEffectHost, PtcHostError, compile_checked, lower_codemode_plan};
+use super::ir::{
+    PtcEffectHost, PtcHostError, compile_checked, lower_codemode_plan, lower_codemode_plan_checked,
+};
 use super::limits::{MAX_PTC_DECLARED_CAPABILITIES, PTC_MAX_LOG_BYTES, PtcScriptLimits};
 use super::vm::execute_program;
 use serde_json::json;
@@ -717,4 +720,166 @@ return r;"#,
             "expected reject corpus #{idx} to fail parse or static check:\n{src}"
         );
     }
+}
+
+#[test]
+fn codemode_plan_enforces_allowed_tool_names_cap_and_trimmed_names() {
+    use crate::codemode::{CodemodePolicyChecker, DefaultCodemodePolicyGate};
+    use srx_policy::PolicyVerdict;
+    use srx_proto::SessionId;
+    use srx_wit::CodemodeToolCall;
+
+    let search_cap = WitCapability::ToolInvoke {
+        tool_name: "search_code".to_owned(),
+    };
+    let search_plan = CodemodePlan {
+        plan_id: "search-only".to_owned(),
+        declared_capabilities: vec![search_cap.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "s1".to_owned(),
+            capability: search_cap,
+            tool_name: "search_code".to_owned(),
+            args_json: json!({}),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    let search_json = serde_json::to_string(&search_plan).unwrap_or_default();
+    let allowed = vec!["read_file".to_owned()];
+
+    let mut host = MockHost::inline_echo();
+    let done_0g = PtcVmRunner::run_script_0g(
+        1,
+        &search_json,
+        true,
+        &PtcScriptLimits::default(),
+        Some(&allowed),
+        &mut host,
+        Arc::new(AtomicBool::new(false)),
+        None,
+    );
+    assert!(matches!(
+        done_0g.outcome,
+        PtcScriptOutcome::Failed { ref diagnostic } if diagnostic.code == PtcDiagCode::E003UnknownTool
+    ));
+
+    let step_v2 = PtcVmRunner::run_script_v2(
+        2,
+        &search_json,
+        true,
+        &PtcScriptLimits::default(),
+        Some(&allowed),
+        &mut host,
+        Arc::new(AtomicBool::new(false)),
+        None,
+    );
+    assert!(matches!(
+        step_v2,
+        PtcV2Step::Done(ref d)
+            if matches!(
+                d.outcome,
+                PtcScriptOutcome::Failed { ref diagnostic } if diagnostic.code == PtcDiagCode::E003UnknownTool
+            )
+    ));
+
+    // Allowed tool passes through run_script_0g.
+    let read_cap = WitCapability::ToolInvoke {
+        tool_name: "read_file".to_owned(),
+    };
+    let read_plan = CodemodePlan {
+        plan_id: "read-ok".to_owned(),
+        declared_capabilities: vec![read_cap.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "s1".to_owned(),
+            capability: read_cap.clone(),
+            tool_name: "read_file".to_owned(),
+            args_json: json!({}),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    let read_json = serde_json::to_string(&read_plan).unwrap_or_default();
+    let ok_done = PtcVmRunner::run_script_0g(
+        3,
+        &read_json,
+        true,
+        &PtcScriptLimits::default(),
+        Some(&allowed),
+        &mut host,
+        Arc::new(AtomicBool::new(false)),
+        None,
+    );
+    assert!(matches!(
+        ok_done.outcome,
+        PtcScriptOutcome::Completed { .. }
+    ));
+
+    // Capability cap enforced on CodemodePlan lowering.
+    let caps: Vec<WitCapability> = (0..=MAX_PTC_DECLARED_CAPABILITIES)
+        .map(|i| WitCapability::ToolInvoke {
+            tool_name: format!("tool_{i}"),
+        })
+        .collect();
+    let over_cap_plan = CodemodePlan {
+        plan_id: "over-cap".to_owned(),
+        declared_capabilities: caps.clone(),
+        steps: vec![CodemodeStep {
+            step_id: "s1".to_owned(),
+            capability: caps[0].clone(),
+            tool_name: "tool_0".to_owned(),
+            args_json: json!({}),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    let cap_err = lower_codemode_plan_checked(&over_cap_plan, None);
+    assert!(matches!(
+        cap_err,
+        Err(ref d)
+            if matches!(
+                d.code,
+                PtcDiagCode::E001UnsupportedSyntax | PtcDiagCode::E006UndeclaredCapability
+            )
+    ));
+
+    // Whitespace-padded tool names fail closed in check_program, lowerer, and policy gate.
+    let padded_prog = parse_program("return await tools.call(\" read_file \", {});");
+    assert!(padded_prog.is_ok());
+    if let Ok(prog) = padded_prog {
+        assert!(matches!(
+            check_program(prog, None, 16),
+            Err(ref d) if d.code == PtcDiagCode::E002DynamicToolLookup
+        ));
+    }
+    let padded_cap = WitCapability::ToolInvoke {
+        tool_name: " read_file ".to_owned(),
+    };
+    let padded_plan = CodemodePlan {
+        plan_id: "padded".to_owned(),
+        declared_capabilities: vec![padded_cap.clone()],
+        steps: vec![CodemodeStep {
+            step_id: "s1".to_owned(),
+            capability: padded_cap.clone(),
+            tool_name: " read_file ".to_owned(),
+            args_json: json!({}),
+            bind_output_as: None,
+            requires_approval: false,
+        }],
+    };
+    assert!(lower_codemode_plan_checked(&padded_plan, None).is_err());
+
+    let gate_verdict = DefaultCodemodePolicyGate.check_step(
+        SessionId([1u8; 16]),
+        &CodemodeToolCall {
+            call_id: "c1".to_owned(),
+            step_id: "s1".to_owned(),
+            capability: read_cap,
+            tool_name: " read_file ".to_owned(),
+            args_json: json!({}),
+        },
+    );
+    assert!(matches!(
+        gate_verdict,
+        PolicyVerdict::Forbid { rule_id } if rule_id == "codemode-invalid-tool-name"
+    ));
 }
