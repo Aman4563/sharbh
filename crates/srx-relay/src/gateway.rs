@@ -749,6 +749,17 @@ impl Drop for SseSubscriptionGuard {
     }
 }
 
+/// Stops the blocking event reader on every exit, including a dropped gateway future.
+///
+/// The reader holds the broker, and Tokio waits for blocking tasks at runtime shutdown.
+struct StopReaderOnDrop(Arc<DaemonEventBroker>);
+
+impl Drop for StopReaderOnDrop {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
 /// Serves authenticated REST, SSE, and RFC 6455 WebSocket routes until `shutdown`.
 pub async fn serve_gateway(
     config: GatewayConfig,
@@ -757,6 +768,7 @@ pub async fn serve_gateway(
 ) -> Result<(), RelayError> {
     config.validate()?;
     let broker = DaemonEventBroker::spawn(config.state_dir.clone(), Arc::clone(&shutdown));
+    let _stop_reader = StopReaderOnDrop(Arc::clone(&broker));
     let mailbox_backend =
         GatewayMailboxBackend::open_for_state_dir(&config.state_dir, gateway_now_ns());
     let runtime = Arc::new(GatewayRuntimeState {
@@ -791,7 +803,6 @@ pub async fn serve_gateway(
                         });
                     }
                     Err(e) => {
-                        broker.stop();
                         return Err(RelayError::Io(format!("gateway accept failed: {e}")));
                     }
                 }
