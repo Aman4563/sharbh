@@ -35,87 +35,33 @@
   --srx-spring: linear(0, 0.015, 0.06, 0.24, 0.56, 0.88, 1.04, 1.07, 1.04, 1.01, 0.996, 1);
   --srx-font-sans: "SF Pro Text", "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --srx-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  /* Editorial flat radius scale (4px/6px) + 4px spacing rhythm */
-  --srx-r-xs: 4px;
-  --srx-r-sm: 4px;
-  --srx-r-ctrl: 6px;
-  --srx-r-md: 6px;
-  --srx-r-lg: 6px;
-  --srx-r-pill: 6px;
+  /* Editorial v3 aliases — nx.css owns surface, density, morph, and theme tokens */
+  --srx-r-xs: var(--nx-r-xs);
+  --srx-r-sm: var(--nx-r-sm);
+  --srx-r-ctrl: var(--nx-r-ctrl);
+  --srx-r-md: var(--nx-r-md);
+  --srx-r-lg: var(--nx-r-lg);
+  --srx-r-pill: var(--nx-r-pill);
   --srx-radius: var(--srx-r-md);
   --srx-radius-sm: var(--srx-r-sm);
-  --srx-sp-1: 0.25rem;
-  --srx-sp-2: 0.5rem;
-  --srx-sp-3: 0.75rem;
-  --srx-sp-4: 1rem;
-  --srx-sp-5: 1.5rem;
-  --srx-section-gap: clamp(3rem, 5vw, 5rem);
-  --srx-pad-card: 1.5rem;
-  --srx-pad-card-sm: 1rem;
-  --srx-gap-grid: 1rem;
-  --srx-main-pad: 1.5rem;
+  --srx-sp-1: var(--nx-sp-1);
+  --srx-sp-2: var(--nx-sp-2);
+  --srx-sp-3: var(--nx-sp-3);
+  --srx-sp-4: var(--nx-sp-4);
+  --srx-sp-5: var(--nx-sp-5);
+  --srx-section-gap: var(--nx-section-gap);
+  --srx-pad-card: var(--nx-pad-card);
+  --srx-pad-card-sm: var(--nx-pad-card-sm);
+  --srx-gap-grid: var(--nx-gap-grid);
+  --srx-main-pad: var(--nx-main-pad);
   --srx-container-px: clamp(16px, 3vw, 24px);
-  --srx-btn-pad: 0.5rem 1rem;
+  --srx-btn-pad: var(--nx-btn-pad);
   --srx-hero-btn-pad: 0.625rem 1.25rem;
   --srx-btn-fs: 0.875rem;
-  --srx-chip-pad: 0.25rem 0.5rem;
-  --srx-badge-pad: 0.125rem 0.5rem;
-  --srx-cell-pad: 0.5rem 0.75rem;
-  --srx-hero-pad: clamp(3rem, 5vw, 4.5rem) 0 clamp(2.5rem, 4vw, 4rem);
-  /* Unified Trinity Next-Gen Component Kit (--nx-*) token bridge */
-  --nx-bg: var(--srx-bg);
-  --nx-band: var(--srx-band);
-  --nx-panel: var(--srx-panel);
-  --nx-elevated: var(--srx-elevated);
-  --nx-ink: var(--srx-ink);
-  --nx-prose: var(--srx-prose);
-  --nx-muted: var(--srx-muted);
-  --nx-border: var(--srx-border);
-  --nx-border-strong: var(--srx-border-strong);
-  --nx-specular: var(--srx-specular);
-  --nx-accent: var(--srx-accent);
-  --nx-accent-hi: var(--srx-accent-hi);
-  --nx-accent-ink: var(--srx-accent-ink);
-  --nx-accent-soft: var(--srx-accent-soft);
-  --nx-accent-glow: var(--srx-accent-glow);
-  --nx-ok: var(--srx-ok);
-  --nx-ok-soft: var(--srx-ok-soft);
-  --nx-warn: var(--srx-warn);
-  --nx-warn-soft: var(--srx-warn-soft);
-  --nx-danger: var(--srx-danger);
-  --nx-danger-soft: var(--srx-danger-soft);
-  --nx-info: var(--srx-info);
-  --nx-info-soft: var(--srx-info-soft);
-  --nx-focus: var(--srx-focus);
-  --nx-r-xs: var(--srx-r-xs);
-  --nx-r-sm: var(--srx-r-sm);
-  --nx-r-ctrl: var(--srx-r-ctrl);
-  --nx-r-md: var(--srx-r-md);
-  --nx-r-lg: var(--srx-r-lg);
-  --nx-r-pill: var(--srx-r-pill);
-  --nx-sp-1: var(--srx-sp-1);
-  --nx-sp-2: var(--srx-sp-2);
-  --nx-sp-3: var(--srx-sp-3);
-  --nx-sp-4: var(--srx-sp-4);
-  --nx-sp-5: var(--srx-sp-5);
-  --nx-pad-card: var(--srx-pad-card);
-  --nx-gap-grid: var(--srx-gap-grid);
-  --nx-section-gap: var(--srx-section-gap);
-  --nx-chip-pad: var(--srx-chip-pad);
-  --nx-badge-pad: var(--srx-badge-pad);
-  --nx-ease: var(--srx-ease);
-  --nx-shadow-md: var(--srx-shadow-md);
-  --nx-shadow-lg: var(--srx-shadow-lg);
-  --nx-shadow-glow: var(--srx-shadow-glow);
-  --nx-font-sans: var(--srx-font-sans);
-  --nx-font-mono: var(--srx-font-mono);
-}
-
-/* --- OS-only Dark/Light SVG swap --- */
-.svg-light, :is(.media-frame, .diagram-wrap, .stage-pane) img.svg-light, .brand-mark.svg-light { display: none; }
-@media (prefers-color-scheme: light) {
-  .svg-dark, :is(.media-frame, .diagram-wrap, .stage-pane) img.svg-dark, .brand-mark.svg-dark { display: none; }
-  .svg-light, :is(.media-frame, .diagram-wrap, .stage-pane) img.svg-light, .brand-mark.svg-light { display: block; }
+  --srx-chip-pad: var(--nx-chip-pad);
+  --srx-badge-pad: var(--nx-badge-pad);
+  --srx-cell-pad: var(--nx-cell-pad);
+  --srx-hero-pad: var(--nx-hero-pad);
 }
 
 /* --- Base Reset & Keyframes --- */
@@ -245,7 +191,7 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 
 .nav-actions { display: inline-flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
 :is(.nav-icon-btn, .mobile-menu-btn) svg { width: 16px; height: 16px; display: block; flex-shrink: 0; }
-.mode-switch, .cvd-toggle, .mobile-mode-row, .mobile-ctl-block { display: none; }
+.cvd-toggle, .mobile-mode-row, .mobile-ctl-block { display: none; }
 /* Forward :focus-visible from clipped hidden inputs to visible interactive labels */
 :root:has(#v-all:focus-visible) label[for="v-all"],
 :root:has(#v-sup:focus-visible) label[for="v-sup"],

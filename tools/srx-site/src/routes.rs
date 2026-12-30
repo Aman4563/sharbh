@@ -12,6 +12,7 @@ use crate::markdown::{
     TocItem, brand_asset_dimensions, html_escape, render_markdown_doc_with_assets,
     sanitize_external_url,
 };
+use crate::nx;
 use crate::theme::{ArcadeIntegrity, FlagshipAssets, IslandAssets, THEME_FAMILIES, icon};
 use std::collections::BTreeMap;
 use std::fs;
@@ -878,7 +879,9 @@ fn page_shell_with_meta(
     let mobile_nav = format!(
         "<nav id=\"mobile-nav\" class=\"mobile-nav\" popover=\"auto\" aria-label=\"Mobile\">\
 <div class=\"pop-head\"><strong>Navigation</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"mobile-nav\" popovertargetaction=\"hide\">Esc<span class=\"sr-only\"> close</span></button></div>\
-<div class=\"mobile-nav-list\">{mobile_links}</div></nav>\n"
+<div class=\"mobile-nav-list\">{mobile_links}</div>\
+<div class=\"mobile-ctl-group\">{}</div></nav>\n",
+        nx::render_mobile_appearance_controls()
     );
 
     let theme_meta = theme_color_meta(data);
@@ -928,14 +931,16 @@ fn page_shell_with_meta(
 <link rel=\"stylesheet\" href=\"{}\">\n\
 {studio_css_link}{arcade_css_link}{flagship_css_link}{extra_head}</head>\n\
 <body class=\"{body_cls}\">\n\
+{}\
 <a class=\"skip-link\" href=\"#content\">Skip to content</a>\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
 <div class=\"brand-cluster\"><a class=\"brand-parent\" href=\"https://tantrh.com/\" rel=\"noopener noreferrer\" target=\"_blank\">TANTRH</a><span class=\"brand-sep\" aria-hidden=\"true\">/</span><a class=\"brand-link\" href=\"{}\"><img class=\"brand-mark svg-dark\" src=\"{}\" alt=\"\" width=\"24\" height=\"24\"><img class=\"brand-mark svg-light\" src=\"{}\" alt=\"\" width=\"24\" height=\"24\"><span>Sharbh</span></a></div>\n\
 <nav class=\"nav-primary\" aria-label=\"Primary\">{nav_links}</nav>\n\
 <div class=\"nav-actions\">\n\
-<a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository (opens in a new tab)\">{}</a>\n\
+{}\n\
 <button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" title=\"Menu\" aria-label=\"Open menu\"><svg class=\"icon\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg><span class=\"sr-only\">Menu</span></button>\n\
 </div></div></header>\n\
+{}\
 {mobile_nav}\
 <main id=\"content\"><div class=\"container\">\n\
 {body_html}\n\
@@ -952,10 +957,15 @@ fn page_shell_with_meta(
         html_escape(&resolver.asset("apple-touch-icon.png")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.asset("nx.css")),
+        nx::render_editorial_state_inputs(),
         html_escape(&resolver.href("/")),
         html_escape(&resolver.asset("print/mark-dark.svg")),
         html_escape(&resolver.asset("print/mark-light.svg")),
-        icon("github"),
+        nx::render_editorial_header_controls(
+            "https://github.com/Tantrh/sharbh",
+            "GitHub Repository (opens in a new tab)",
+        ),
+        nx::render_appearance_popover(),
     )
 }
 
@@ -1565,6 +1575,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "repro" => Some("Guide &middot; Causal Incident Reproducers"),
         "switchblade" => Some("Guide &middot; Deep-Link &amp; Palette Summon"),
         "editorial" => Some("Guide &middot; Editorial Redesign"),
+        "branding" => Some("Guide &middot; Brand Identity"),
         "games" => Some("Guide &middot; Games Rationalization"),
         "updater" => Some("Guide &middot; Release Signatures &amp; Rollback"),
         "minimal" => Some("Guide &middot; Minimalistic Interface"),
@@ -2363,6 +2374,44 @@ fn build_gh_pages(
         + data.feature_docs.len()
         + data.research_briefs.len();
 
+    let gh_stage = nx::render_ed_stage(
+        "Sharbh interactive containment architecture",
+        "srxd · 0 B JS",
+        &[
+            nx::EdStageTab {
+                label: "Containment Gate",
+                badge: "FAIL-CLOSED",
+                title: "Block host secrets and unauthorized egress",
+                body: "Every tool call passes Cedar policy and OS sandbox rules before touching disk or network.",
+                code: "srx-policy: DENY read .env\nsrx-sandbox: Landlock / Seatbelt / AppContainer\nsrx-proxy: inject scoped token on pinned host",
+                links: &[(&resolver.href("/specs/"), "Crate Specs")],
+            },
+            nx::EdStageTab {
+                label: "6-Surface Topology",
+                badge: "TYPED IPC",
+                title: "One Rust daemon across six native surfaces",
+                body: "CLI, TUI, Desktop, Web, Mobile, and TV attach to srxd with zero duplicate agent state.",
+                code: "srxd (core daemon, < 50 MiB target)\n  ├── CLI / TUI (srx)\n  ├── Desktop / Mobile (Prangri)\n  └── Web / TV (0 B Tier-1 JS)",
+                links: &[(&resolver.href("/docs/"), "Read Docs")],
+            },
+            nx::EdStageTab {
+                label: "Cedar Verify",
+                badge: "OFFLINE PROOF",
+                title: "Reproduce policy and assurance checks locally",
+                body: "Verify workspace crates, license allowlist, and pure-Rust doc checks without Node.",
+                code: "git clone https://github.com/Tantrh/sharbh.git\ncd sharbh && cargo test -p srx-policy",
+                links: &[(&resolver.href("/adr/"), "Accepted ADRs")],
+            },
+            nx::EdStageTab {
+                label: "Atomic Rollback",
+                badge: "CAS /undo",
+                title: "Revert multi-file agent turns deterministically",
+                body: "Content-addressed snapshots in srx-store restore workspace state in one command.",
+                code: "$ srx /undo\nrestored 4 files from sha256:9f2a...41c\n0 stray writes · signed receipt logged",
+                links: &[(&resolver.href("/audit/"), "Tool Audit")],
+            },
+        ],
+    );
     let home = format!(
         "<section class=\"home-band\" data-band=\"1\">\n\
 <div class=\"ed-hero\">\n\
@@ -2386,6 +2435,7 @@ fn build_gh_pages(
 </div>\n\
 </div>\n\
 </div>\n\
+{gh_stage}\
 </section>\n\
 <section class=\"home-band\" data-band=\"2\">\n\
 <div class=\"ed-sec-head\"><div><p class=\"ed-eyebrow\">CORPUS SECTIONS</p><h2>Specification Index</h2></div></div>\n\
@@ -2927,6 +2977,44 @@ fn build_website(
         ));
     }
     let secondary_cta_url = resolver.href("/docs/");
+    let web_stage = nx::render_ed_stage(
+        "Sharbh interactive containment architecture",
+        "srxd · 0 B JS",
+        &[
+            nx::EdStageTab {
+                label: "Containment Gate",
+                badge: "FAIL-CLOSED",
+                title: "Block host secrets and unauthorized egress",
+                body: "Every tool call passes Cedar policy and OS sandbox rules before touching disk or network.",
+                code: "srx-policy: DENY read .env\nsrx-sandbox: Landlock / Seatbelt / AppContainer\nsrx-proxy: inject scoped token on pinned host",
+                links: &[(&resolver.href("/contain/"), "Attack vs. Contain")],
+            },
+            nx::EdStageTab {
+                label: "6-Surface Topology",
+                badge: "TYPED IPC",
+                title: "One Rust daemon across six native surfaces",
+                body: "CLI, TUI, Desktop, Web, Mobile, and TV attach to srxd with zero duplicate agent state.",
+                code: "srxd (core daemon, < 50 MiB target)\n  ├── CLI / TUI (srx)\n  ├── Desktop / Mobile (Prangri)\n  └── Web / TV (0 B Tier-1 JS)",
+                links: &[(&secondary_cta_url, "Read Docs")],
+            },
+            nx::EdStageTab {
+                label: "Cedar Verify",
+                badge: "OFFLINE PROOF",
+                title: "Reproduce policy and assurance checks locally",
+                body: "Verify workspace crates, license allowlist, and pure-Rust doc checks without Node.",
+                code: "git clone https://github.com/Tantrh/sharbh.git\ncd sharbh && cargo test -p srx-policy",
+                links: &[(&resolver.href("/benchmarks/"), "Benchmarks")],
+            },
+            nx::EdStageTab {
+                label: "Atomic Rollback",
+                badge: "CAS /undo",
+                title: "Revert multi-file agent turns deterministically",
+                body: "Content-addressed snapshots in srx-store restore workspace state in one command.",
+                code: "$ srx /undo\nrestored 4 files from sha256:9f2a...41c\n0 stray writes · signed receipt logged",
+                links: &[(&resolver.href("/tools/"), "Audited Tools")],
+            },
+        ],
+    );
     let home = format!(
         "<section class=\"home-band\" data-band=\"1\">\n\
 <div class=\"ed-hero\">\n\
@@ -2952,6 +3040,7 @@ fn build_website(
 </div>\n\
 </div>\n\
 </div>\n\
+{web_stage}\
 </section>\n\
 <section class=\"home-band\" data-band=\"2\">\n\
 <div class=\"ed-sec-head\"><div><p class=\"ed-eyebrow\">SECURITY POSTURE</p><h2>Built to isolate local agents</h2></div></div>\n\

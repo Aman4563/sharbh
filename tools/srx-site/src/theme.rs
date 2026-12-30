@@ -697,120 +697,84 @@ fn rgba(rgb: Rgb8, alpha: &str) -> String {
 }
 
 fn emit_core_token_css(_bt: &BrandTokens) -> String {
-    // Web Editorial Surface Register (OS prefers-color-scheme only, flat hairlines, zero glow).
+    // Editorial v3 Pillar Accent Hooks — nx.css owns Light/System/Dark, Morph, Density, and Themes.
     String::from(
         ":root {\n\
-  color-scheme: dark;\n\
-  --srx-bg: #0A0B0D;\n\
-  --srx-header-bg: #0A0B0D;\n\
-  --srx-band: #111317;\n\
-  --srx-panel: #111317;\n\
-  --srx-elevated: #16181D;\n\
-  --srx-overlay: #181B22;\n\
-  --srx-ink: #F4F4F5;\n\
-  --srx-prose: #D4D4D8;\n\
-  --srx-muted: #A1A1AA;\n\
-  --srx-border: #27272A;\n\
-  --srx-border-strong: #3F3F46;\n\
-  --srx-accent: #F59E0B;\n\
-  --srx-accent-hi: #FBBF24;\n\
-  --srx-accent-deep: #D97706;\n\
-  --srx-accent-gold: #FDE68A;\n\
-  --srx-accent-ink: #0A0B0D;\n\
-  --srx-accent-soft: rgba(245, 158, 11, 0.14);\n\
-  --srx-accent-glow: transparent;\n\
-  --srx-cta-bg: #F4F4F5;\n\
-  --srx-cta-ink: #0A0B0D;\n\
-  --srx-cta-hover: #E4E4E7;\n\
-  --srx-focus: #FBBF24;\n\
-  --srx-link: #FBBF24;\n\
-  --srx-link-hover: #FDE68A;\n\
-  --srx-ok: #4ADE80;\n\
-  --srx-ok-soft: rgba(74, 222, 128, 0.12);\n\
-  --srx-warn: #FBBF24;\n\
-  --srx-warn-soft: rgba(251, 191, 36, 0.12);\n\
-  --srx-danger: #F87171;\n\
-  --srx-danger-soft: rgba(248, 113, 113, 0.12);\n\
-  --srx-info: #60A5FA;\n\
-  --srx-info-soft: rgba(96, 165, 250, 0.12);\n\
-  --srx-info-ink: #0A0B0D;\n\
-  --srx-specular: transparent;\n\
+  --nx-p-acc-l: #B45309;\n\
+  --nx-p-acc-hi-l: #92400E;\n\
+  --nx-p-acc-ink-l: #FFFFFF;\n\
+  --nx-p-acc-soft-l: #FFFBEB;\n\
+  --nx-p-acc-d: #F59E0B;\n\
+  --nx-p-acc-hi-d: #FBBF24;\n\
+  --nx-p-acc-ink-d: #0A0B0D;\n\
+  --nx-p-acc-soft-d: #2B1C06;\n\
+  --srx-bg: var(--nx-bg);\n\
+  --srx-header-bg: var(--nx-header-bg);\n\
+  --srx-band: var(--nx-band);\n\
+  --srx-panel: var(--nx-panel);\n\
+  --srx-elevated: var(--nx-elevated);\n\
+  --srx-overlay: var(--nx-elevated);\n\
+  --srx-ink: var(--nx-ink);\n\
+  --srx-prose: var(--nx-prose);\n\
+  --srx-muted: var(--nx-muted);\n\
+  --srx-border: var(--nx-border);\n\
+  --srx-border-strong: var(--nx-border-strong);\n\
+  --srx-accent: var(--nx-accent);\n\
+  --srx-accent-hi: var(--nx-accent-hi);\n\
+  --srx-accent-deep: var(--nx-accent-hi);\n\
+  --srx-accent-gold: var(--nx-accent-hi);\n\
+  --srx-accent-ink: var(--nx-accent-ink);\n\
+  --srx-accent-soft: var(--nx-accent-soft);\n\
+  --srx-accent-glow: var(--nx-accent-glow);\n\
+  --srx-cta-bg: var(--nx-ink);\n\
+  --srx-cta-ink: var(--nx-bg);\n\
+  --srx-cta-hover: var(--nx-prose);\n\
+  --srx-focus: var(--nx-focus);\n\
+  --srx-link: var(--nx-accent-hi);\n\
+  --srx-link-hover: var(--nx-ink);\n\
+  --srx-ok: var(--nx-ok);\n\
+  --srx-ok-soft: var(--nx-ok-soft);\n\
+  --srx-warn: var(--nx-warn);\n\
+  --srx-warn-soft: var(--nx-warn-soft);\n\
+  --srx-danger: var(--nx-danger);\n\
+  --srx-danger-soft: var(--nx-danger-soft);\n\
+  --srx-info: var(--nx-info);\n\
+  --srx-info-soft: var(--nx-info-soft);\n\
+  --srx-info-ink: var(--nx-accent-ink);\n\
+  --srx-specular: var(--nx-specular);\n\
   --srx-aura-1: transparent;\n\
   --srx-aura-2: transparent;\n\
-  --srx-grid: rgba(161, 161, 170, 0.08);\n\
-  --srx-grid-major: rgba(245, 158, 11, 0.12);\n\
-  --srx-gradient-mid: #D4D4D8;\n\
-  --srx-shadow-lg: none;\n\
-  --srx-shadow-md: none;\n\
-  --srx-shadow-glow: none;\n\
-  --srx-syn-kw: #F9A8D4;\n\
-  --srx-syn-ty: #FDE68A;\n\
-  --srx-syn-fn: #7DD3FC;\n\
-  --srx-syn-str: #86EFAC;\n\
-  --srx-syn-num: #FDBA74;\n\
-  --srx-syn-cmt: #A1A1AA;\n\
-  --srx-syn-mac: #FB923C;\n\
-  --srx-syn-prop: #93C5FD;\n\
-  --srx-syn-op: #D4D4D8;\n\
-  --srx-diff-add: #86EFAC;\n\
-  --srx-diff-del: #FCA5A5;\n\
+  --srx-grid: color-mix(in srgb, var(--nx-muted) 12%, transparent);\n\
+  --srx-grid-major: color-mix(in srgb, var(--nx-accent) 16%, transparent);\n\
+  --srx-gradient-mid: var(--nx-prose);\n\
+  --srx-shadow-lg: var(--nx-shadow-lg);\n\
+  --srx-shadow-md: var(--nx-shadow-md);\n\
+  --srx-shadow-glow: var(--nx-shadow-glow);\n\
+  --srx-syn-kw: #9D174D;\n\
+  --srx-syn-ty: #92400E;\n\
+  --srx-syn-fn: #075985;\n\
+  --srx-syn-str: #166534;\n\
+  --srx-syn-num: #9A3412;\n\
+  --srx-syn-cmt: #52525B;\n\
+  --srx-syn-mac: #C2410C;\n\
+  --srx-syn-prop: #1E40AF;\n\
+  --srx-syn-op: #27272A;\n\
+  --srx-diff-add: #166534;\n\
+  --srx-diff-del: #991B1B;\n\
 }\n\
-@media (prefers-color-scheme: light) {\n\
+@media (prefers-color-scheme: dark) {\n\
   :root {\n\
-    color-scheme: light;\n\
-    --srx-bg: #FFFFFF;\n\
-    --srx-header-bg: #FFFFFF;\n\
-    --srx-band: #F7F7F8;\n\
-    --srx-panel: #F7F7F8;\n\
-    --srx-elevated: #FFFFFF;\n\
-    --srx-overlay: #F4F4F5;\n\
-    --srx-ink: #0A0B0D;\n\
-    --srx-prose: #27272A;\n\
-    --srx-muted: #52525B;\n\
-    --srx-border: #E4E4E7;\n\
-    --srx-border-strong: #D4D4D8;\n\
-    --srx-accent: #B45309;\n\
-    --srx-accent-hi: #92400E;\n\
-    --srx-accent-deep: #78350F;\n\
-    --srx-accent-gold: #78350F;\n\
-    --srx-accent-ink: #FFFFFF;\n\
-    --srx-accent-soft: #FEF3C7;\n\
-    --srx-accent-glow: transparent;\n\
-    --srx-cta-bg: #0A0B0D;\n\
-    --srx-cta-ink: #FFFFFF;\n\
-    --srx-cta-hover: #27272A;\n\
-    --srx-focus: #B45309;\n\
-    --srx-link: #92400E;\n\
-    --srx-link-hover: #0A0B0D;\n\
-    --srx-ok: #15803D;\n\
-    --srx-ok-soft: #DCFCE7;\n\
-    --srx-warn: #B45309;\n\
-    --srx-warn-soft: #FEF3C7;\n\
-    --srx-danger: #B91C1C;\n\
-    --srx-danger-soft: #FEE2E2;\n\
-    --srx-info: #1D4ED8;\n\
-    --srx-info-soft: #DBEAFE;\n\
-    --srx-info-ink: #FFFFFF;\n\
-    --srx-specular: transparent;\n\
-    --srx-aura-1: transparent;\n\
-    --srx-aura-2: transparent;\n\
-    --srx-grid: rgba(10, 11, 13, 0.06);\n\
-    --srx-grid-major: rgba(180, 83, 9, 0.1);\n\
-    --srx-gradient-mid: #27272A;\n\
-    --srx-shadow-lg: none;\n\
-    --srx-shadow-md: none;\n\
-    --srx-shadow-glow: none;\n\
-    --srx-syn-kw: #9D174D;\n\
-    --srx-syn-ty: #92400E;\n\
-    --srx-syn-fn: #075985;\n\
-    --srx-syn-str: #166534;\n\
-    --srx-syn-num: #9A3412;\n\
-    --srx-syn-cmt: #52525B;\n\
-    --srx-syn-mac: #C2410C;\n\
-    --srx-syn-prop: #1E40AF;\n\
-    --srx-syn-op: #27272A;\n\
-    --srx-diff-add: #166534;\n\
-    --srx-diff-del: #991B1B;\n\
+    --srx-syn-kw: #F9A8D4;\n\
+    --srx-syn-ty: #FDE68A;\n\
+    --srx-syn-fn: #7DD3FC;\n\
+    --srx-syn-str: #86EFAC;\n\
+    --srx-syn-num: #FDBA74;\n\
+    --srx-syn-cmt: #A1A1AA;\n\
+    --srx-syn-mac: #FB923C;\n\
+    --srx-syn-prop: #93C5FD;\n\
+    --srx-syn-op: #D4D4D8;\n\
+    --srx-diff-add: #86EFAC;\n\
+    --srx-diff-del: #FCA5A5;\n\
   }\n\
 }\n",
     )

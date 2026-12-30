@@ -617,8 +617,8 @@ fn drill_score_banner_follows_round_cards_in_dom() {
     assert!(css.contains("order:-1"));
     assert!(css.contains(".nowrap"));
     assert!(css.contains(".hud-pip"));
-    // pn-web `:target` flash reads --nx-accent-glow; it must alias a defined srx token.
-    assert!(css.contains("--nx-accent-glow:var(--srx-accent-glow)"));
+    // pn-web `:target` flash reads --nx-accent-glow; srx-accent-glow aliases it.
+    assert!(css.contains("--srx-accent-glow:var(--nx-accent-glow)"));
 
     let zed_html = fs::read_to_string(out.join("zed/index.html"))
         .unwrap_or_else(|e| panic!("read zed parity page failed: {e}"));
@@ -677,8 +677,10 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
     let web_home = fs::read_to_string(web_out.join("index.html"))
         .unwrap_or_else(|e| panic!("read web home failed: {e}"));
     assert!(!web_home.contains("Sharbh — Sharbh"));
-    assert!(!web_home.contains("id=\"appearance-popover\""));
-    assert!(!web_home.contains("class=\"mode-switch\""));
+    assert!(web_home.contains("id=\"appearance-popover\""));
+    assert!(web_home.contains("class=\"mode-switch\""));
+    assert!(web_home.contains("id=\"morph-auto\" checked"));
+    assert!(web_home.contains("class=\"ed-stage\""));
     assert!(!web_home.contains("theme-parchment"));
     assert!(web_home.contains("ed-hero"));
     assert!(web_home.contains("ed-diptych"));
@@ -705,8 +707,9 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
         .unwrap_or_else(|e| panic!("read gh home failed: {e}"));
     assert!(gh_home.contains("ed-hero"));
     assert!(gh_home.contains("ed-topo-svg"));
-    assert!(!gh_home.contains("class=\"mode-switch\""));
-    assert!(!gh_home.contains("id=\"appearance-popover\""));
+    assert!(gh_home.contains("class=\"mode-switch\""));
+    assert!(gh_home.contains("id=\"appearance-popover\""));
+    assert!(gh_home.contains("class=\"ed-stage\""));
 
     for rel in [
         "docs/index.html",
@@ -793,12 +796,12 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "srx-tok",
         "--srx-syn-kw",
         "@media (prefers-color-scheme:light)",
-        "--srx-bg:#0A0B0D;",
-        "--srx-bg:#FFFFFF;",
+        "--srx-bg:var(--nx-bg);",
+        "--nx-p-acc-l:#B45309;",
+        "--nx-p-acc-d:#F59E0B;",
         ".tools-stage",
         ".tools-stage:has(.filter-input[name=\"v\"]:not(#v-all):checked) .az-strip",
-        "--srx-header-bg:#0A0B0D;",
-        "--srx-header-bg:#FFFFFF;",
+        "--srx-header-bg:var(--nx-header-bg);",
         ".ed-hero",
         ".ed-diptych",
         ".ed-topo-svg",
@@ -1225,7 +1228,7 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
     let alacritty_html = fs::read_to_string(web_out.join("tools/alacritty/index.html"))
         .unwrap_or_else(|e| panic!("read tools/alacritty/index.html failed: {e}"));
     assert!(alacritty_html.contains("id=\"mobile-nav\""));
-    assert!(!alacritty_html.contains("for=\"theme-light\""));
+    assert!(alacritty_html.contains("for=\"theme-light\""));
     assert!(alacritty_html.contains("https://prangri.dev/"));
     assert!(alacritty_html.contains("https://shulni.dev/"));
     let downloads_html = fs::read_to_string(web_out.join("downloads/index.html"))
@@ -3421,8 +3424,9 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read docs: {e}"));
     assert!(!web_out.join("assets/prefs.js").exists());
     for html in [&web_home, &web_docs] {
-        assert!(!html.contains("id=\"appearance-popover\""));
-        assert!(!html.contains("id=\"morph-f5\""));
+        assert!(html.contains("id=\"appearance-popover\""));
+        assert!(html.contains("id=\"morph-f5\""));
+        assert!(html.contains("id=\"morph-auto\" checked"));
         assert!(!html.contains("themes."));
         assert!(!html.contains("assets/prefs.js"));
         assert!(
@@ -3514,8 +3518,9 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         .unwrap_or_else(|e| panic!("read gh docs: {e}"));
     assert!(!gh_out.join("assets/prefs.js").exists());
     for html in [&gh_home, &gh_docs] {
-        assert!(!html.contains("id=\"appearance-popover\""));
-        assert!(!html.contains("id=\"morph-f5\""));
+        assert!(html.contains("id=\"appearance-popover\""));
+        assert!(html.contains("id=\"morph-f5\""));
+        assert!(html.contains("id=\"morph-auto\" checked"));
         assert!(!html.contains("themes."));
         assert!(!html.contains("assets/prefs.js"));
         assert!(html.contains("script-src 'none'"));
@@ -3739,10 +3744,10 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
     ));
     assert!(!web_index.contains("href=\"/investors/\""));
     assert!(web_index.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
-    assert!(!web_index.contains("id=\"appearance-popover\""));
-    assert!(!web_index.contains("class=\"mode-switch\""));
+    assert!(web_index.contains("id=\"appearance-popover\""));
+    assert!(web_index.contains("class=\"mode-switch\""));
     assert!(web_index.contains(
-        "<a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository (opens in a new tab)\">"
+        "<a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"GitHub\" aria-label=\"GitHub Repository (opens in a new tab)\">"
     ));
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))
@@ -6271,9 +6276,11 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert_eq!(report.non_arcade_js_file_count, 0);
         let home = fs::read_to_string(out.join("index.html"))
             .unwrap_or_else(|e| panic!("{label} read index.html: {e}"));
-        assert!(!home.contains("id=\"appearance-popover\""));
-        assert!(!home.contains("id=\"morph-f"));
-        assert!(!home.contains("id=\"density-compact\""));
+        assert!(home.contains("id=\"appearance-popover\""));
+        assert!(home.contains("id=\"morph-auto\" checked"));
+        assert!(home.contains("id=\"density-normal\" checked"));
+        assert!(home.contains("id=\"theme-auto\" checked"));
+        assert!(home.contains("class=\"ed-stage\""));
         assert!(!home.contains("foundry-hero.jpg"));
         assert!(!home.contains("icon.jpg"));
         assert!(!home.contains("themes."));
@@ -6285,8 +6292,8 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
             .unwrap_or_else(|| panic!("{label} missing end of .nav-actions"));
         let nav_act_slice = &home[nav_act_start..nav_act_start + nav_act_end];
         assert!(nav_act_slice.contains("class=\"nav-icon-btn\""));
-        assert!(!nav_act_slice.contains("class=\"mode-switch\""));
-        assert!(!nav_act_slice.contains("class=\"appearance-trigger\""));
+        assert!(nav_act_slice.contains("class=\"mode-switch\""));
+        assert!(nav_act_slice.contains("class=\"appearance-trigger\""));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
@@ -6299,9 +6306,9 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
             .unwrap_or_else(|e| panic!("{label} read site.css: {e}"));
         assert!(!css.contains("Sharbh Mono Nerd Font"));
         assert!(!css.contains("backdrop-filter"));
-        assert!(css.contains("--srx-r-ctrl:6px"));
-        assert!(css.contains("--srx-r-pill:6px"));
-        assert!(css.contains("--srx-shadow-lg:none"));
+        assert!(css.contains("--srx-r-ctrl:var(--nx-r-ctrl)"));
+        assert!(css.contains("--srx-r-pill:var(--nx-r-pill)"));
+        assert!(css.contains("--srx-shadow-lg:var(--nx-shadow-lg)"));
         assert!(css.contains("forced-colors:active"));
         assert!(!css.contains("page-backdrop"));
         assert!(!css.contains("foundry-hero.jpg"));

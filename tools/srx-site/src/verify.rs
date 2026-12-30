@@ -15,9 +15,9 @@ pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
 pub const LANDSCAPE_GZIP_HARD_CAP: usize = 204_800;
 pub const INDEX_RAW_HARD_CAP: usize = 131_072;
 pub const SITE_CSS_GZIP_HARD_CAP: usize = 20_480;
-pub const NX_CSS_GZIP_HARD_CAP: usize = 8_192;
+pub const NX_CSS_GZIP_HARD_CAP: usize = 10_240;
 pub const EXPECTED_NX_CSS_SHA256: &str =
-    "01e8fb016309643f1474ee5edbbc2b3581e9dd186e852689f98799e5c84c0291";
+    "b16597d22c6ad494c027c5fd4a220062a69aec465b20cc5bf6fbc7183c253a53";
 pub const ARCADE_WASM_GZIP_HARD_CAP: usize = 512_000;
 pub const ARCADE_BOOT_JS_GZIP_HARD_CAP: usize = 4_096;
 pub const ISLAND_WASM_GZIP_HARD_CAP: usize = 122_880;
@@ -929,10 +929,20 @@ fn check_editorial_home_and_marks(out_dir: &Path) -> Result<(), SiteError> {
             "index.html must contain 5..=6 editorial home bands, found {band_count}."
         )));
     }
-    for banned in [
+    for required in [
         "appearance-popover",
-        "id=\"morph-f",
-        "id=\"density-compact",
+        "id=\"morph-auto\" checked",
+        "id=\"density-normal\" checked",
+        "id=\"theme-auto\" checked",
+        "class=\"ed-stage\"",
+    ] {
+        if !html.contains(required) {
+            return Err(SiteError::InvalidManifest(format!(
+                "index.html is missing required editorial-v3 marker '{required}'."
+            )));
+        }
+    }
+    for banned in [
         "foundry-hero.jpg",
         "icon.jpg",
         "gradient-text",
