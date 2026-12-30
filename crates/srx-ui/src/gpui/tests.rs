@@ -13033,12 +13033,18 @@ fn zed_phase38_delta_worktree_delete_comment_reopen_rewind_and_trust_revoke() {
     assert!(!view.shell.workspace_trusted());
 
     // Fork named worktree, rewind to op #0, refuse deleting vwt-main, delete active fork.
-    assert!(view.execute_palette_action("delta: fork:exp-branch").is_ok());
+    assert!(
+        view.execute_palette_action("delta: fork:exp-branch")
+            .is_ok()
+    );
     let forked_id = view.zed_delta.active_worktree_id.clone();
     assert_ne!(forked_id, "vwt-main");
     assert!(view.execute_palette_action("delta: rewind:0").is_ok());
     assert!(view.execute_palette_action("delta: rewind:999999").is_err());
-    assert!(view.execute_palette_action("delta: rewind:not-a-num").is_err());
+    assert!(
+        view.execute_palette_action("delta: rewind:not-a-num")
+            .is_err()
+    );
     assert!(
         view.execute_palette_action("delta: delete worktree:vwt-main")
             .is_err()
@@ -13089,4 +13095,148 @@ fn zed_phase38_delta_worktree_delete_comment_reopen_rewind_and_trust_revoke() {
         kiosk.execute_palette_action("delta: reopen:1"),
         Err(SurfaceError::TvKioskReadOnly)
     );
+}
+
+#[test]
+fn gpui_sublime_wave5y_json_unicode_ansi_lines_suffix_align_and_copy_bookmarks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5y-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/data.json"), "{\"b\":1,\"a\":2}")?;
+    std::fs::write(dir.join("src/uni.txt"), "caf\u{00E9} \u{1F600}")?;
+    std::fs::write(dir.join("src/ansi.txt"), "\x1b[32mok\x1b[0m")?;
+    std::fs::write(dir.join("src/lines.txt"), "  alpha  \n  100px  \n")?;
+    std::fs::write(dir.join("src/suf.txt"), "x = 1\ny = 2,\n")?;
+    std::fs::write(dir.join("src/eq.txt"), "a = 1\nlong_key = 2\n")?;
+    std::fs::write(dir.join("src/col.txt"), "x: i32\nlong_name: String\n")?;
+    std::fs::write(dir.join("src/bm.txt"), "l0\nl1\nl2\n")?;
+    std::fs::write(dir.join("src/sec.txt"), "sk-1234567890abcdefghijklmnop\n")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/data.json")?;
+    assert!(
+        view.execute_palette_action("editor: json sort keys")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "{\n  \"a\": 2,\n  \"b\": 1\n}");
+    assert!(view.execute_palette_action("editor: json minify").is_ok());
+    assert_eq!(active_text(&view), "{\"a\":2,\"b\":1}");
+    assert!(view.execute_palette_action("editor: json pretty").is_ok());
+    assert!(active_text(&view).contains("\n  \"a\": 2"));
+
+    view.open_workspace_file("src/uni.txt")?;
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(
+        view.execute_palette_action("editor: unicode escape")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "caf\\u00E9 \\uD83D\\uDE00");
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(
+        view.execute_palette_action("editor: unicode unescape")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "caf\u{00E9} \u{1F600}");
+
+    view.open_workspace_file("src/ansi.txt")?;
+    assert!(view.execute_palette_action("editor: strip ansi").is_ok());
+    assert_eq!(active_text(&view), "ok");
+
+    view.open_workspace_file("src/lines.txt")?;
+    assert!(view.execute_palette_action("editor: trim lines").is_ok());
+    assert_eq!(active_text(&view), "alpha\n100px\n");
+    assert!(view.execute_palette_action("editor: number lines").is_ok());
+    assert_eq!(active_text(&view), "1. alpha\n2. 100px\n");
+    assert!(
+        view.execute_palette_action("editor: strip line numbers")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "alpha\n100px\n");
+
+    view.open_workspace_file("src/suf.txt")?;
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(
+        view.execute_palette_action("editor: toggle trailing comma")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "x = 1,\ny = 2\n");
+    assert!(
+        view.execute_palette_action("editor: toggle trailing semicolon")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "x = 1,;\ny = 2;\n");
+
+    view.open_workspace_file("src/eq.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.align_on_equals")?);
+    assert_eq!(active_text(&view), "a        = 1\nlong_key = 2\n");
+
+    view.open_workspace_file("src/col.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.align_on_colon")?);
+    assert_eq!(active_text(&view), "x        : i32\nlong_name: String\n");
+
+    view.open_workspace_file("src/bm.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let b0 = doc.buffer.line_byte_range(0).ok_or("line 0 missing")?.start;
+        let b2 = doc.buffer.line_byte_range(2).ok_or("line 2 missing")?.start;
+        let _ = doc.session.bookmarks.toggle(b0);
+        let _ = doc.session.bookmarks.toggle(b2);
+    }
+    assert!(
+        view.execute_palette_action("editor: copy bookmarked lines")
+            .is_ok()
+    );
+    assert_eq!(
+        view.editor_clipboard.as_ref().map(|c| c.text.as_str()),
+        Some("l0\nl2")
+    );
+
+    view.open_workspace_file("src/sec.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let b0 = doc.buffer.line_byte_range(0).ok_or("line 0 missing")?.start;
+        let _ = doc.session.bookmarks.toggle(b0);
+    }
+    assert_eq!(
+        view.copy_bookmarked_lines(),
+        Err(SurfaceError::SecretBlocked)
+    );
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/eq.txt")?;
+    assert_eq!(
+        kiosk.toggle_line_suffix(','),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.align_on_delimiter('='),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

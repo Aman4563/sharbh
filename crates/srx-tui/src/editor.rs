@@ -1375,6 +1375,87 @@ impl TuiEditorState {
         Ok(deleted)
     }
 
+    /// Toggles a trailing `suffix` character (e.g. `,` or `;`) on every non-blank touched line.
+    pub fn toggle_line_suffix(&mut self, suffix: char) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Toggle line suffix blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_line_suffix_edits(&self.session.buffer, suffix)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if suffix == ',' {
+            "editor.toggle_trailing_comma"
+        } else {
+            "editor.toggle_trailing_semicolon"
+        };
+        self.apply_line_op_edits(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Aligns the first standalone `delim` (`=` or `:`) across touched or contiguous lines.
+    pub fn align_on_delimiter(&mut self, delim: char) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Align on delimiter blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_align_on_delimiter_edits(&self.session.buffer, delim)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if delim == '=' {
+            "editor.align_on_equals"
+        } else {
+            "editor.align_on_colon"
+        };
+        self.apply_line_op_edits(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Copies all bookmarked lines into the TUI clipboard after secret scanning.
+    pub fn copy_bookmarked_lines(&mut self) -> Result<usize, TuiError> {
+        let (text, count) = srx_editor::build_extract_bookmarked_lines_text(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| TuiError::EditorError {
+            detail: e.to_string(),
+        })?;
+        if count == 0 {
+            self.status_message = "No bookmarked lines to copy.".to_owned();
+            return Ok(0);
+        }
+        let matcher = LinearSecretMatcher::default();
+        if let ScrubStatus::SecretFound { .. } = matcher.scan(text.as_bytes()) {
+            return Err(TuiError::EditorError {
+                detail: "Copy blocked: secret token detected.".to_owned(),
+            });
+        }
+        self.clipboard = Some(srx_editor::CopyCutPayload {
+            text,
+            whole_line: true,
+        });
+        self.status_message = format!("Copied {count} bookmarked line(s).");
+        Ok(count)
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -2984,6 +3065,48 @@ impl TuiEditorState {
             "editor.delete_to_eol" => {
                 self.delete_to_line_boundary(true)?;
             }
+            "editor.json_pretty" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonPretty)?;
+            }
+            "editor.json_minify" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonMinify)?;
+            }
+            "editor.json_sort_keys" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonSortKeys)?;
+            }
+            "editor.unicode_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UnicodeEscape)?;
+            }
+            "editor.unicode_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UnicodeUnescape)?;
+            }
+            "editor.strip_ansi" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripAnsi)?;
+            }
+            "editor.trim_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::TrimLines)?;
+            }
+            "editor.number_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::NumberLines)?;
+            }
+            "editor.strip_line_numbers" => {
+                self.sort_lines(srx_editor::LinePermuteOp::StripLineNumbers)?;
+            }
+            "editor.toggle_trailing_comma" => {
+                let _ = self.toggle_line_suffix(',')?;
+            }
+            "editor.toggle_trailing_semicolon" => {
+                let _ = self.toggle_line_suffix(';')?;
+            }
+            "editor.align_on_equals" => {
+                let _ = self.align_on_delimiter('=')?;
+            }
+            "editor.align_on_colon" => {
+                let _ = self.align_on_delimiter(':')?;
+            }
+            "editor.copy_bookmarked_lines" => {
+                let _ = self.copy_bookmarked_lines()?;
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -4254,6 +4377,76 @@ ensure_newline_at_eof_on_save = true
             Some("editor.delete_to_eol".to_owned())
         );
         assert_eq!(km.text(), "");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5y_json_unicode_ansi_lines_suffix_align_and_copy_bookmarks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut j = TuiEditorState::open_text("j.json", "{\"b\":1,\"a\":2}");
+        assert!(j.transform_text_codec(srx_editor::TextCodecOp::JsonSortKeys)?);
+        assert_eq!(j.text(), "{\n  \"a\": 2,\n  \"b\": 1\n}");
+        assert!(j.transform_text_codec(srx_editor::TextCodecOp::JsonMinify)?);
+        assert_eq!(j.text(), "{\"a\":2,\"b\":1}");
+        assert!(j.transform_text_codec(srx_editor::TextCodecOp::JsonPretty)?);
+        assert!(j.text().contains("\n  \"a\": 2"));
+
+        let mut u = TuiEditorState::open_text("u.txt", "caf\u{00E9}");
+        u.select_all();
+        assert!(u.transform_text_codec(srx_editor::TextCodecOp::UnicodeEscape)?);
+        assert_eq!(u.text(), "caf\\u00E9");
+        u.select_all();
+        assert!(u.transform_text_codec(srx_editor::TextCodecOp::UnicodeUnescape)?);
+        assert_eq!(u.text(), "caf\u{00E9}");
+
+        let mut a = TuiEditorState::open_text("a.txt", "\x1b[31mhi\x1b[0m");
+        assert!(a.transform_text_codec(srx_editor::TextCodecOp::StripAnsi)?);
+        assert_eq!(a.text(), "hi");
+
+        let mut l = TuiEditorState::open_text("l.txt", "  alpha  \n  100px  \n");
+        l.sort_lines(srx_editor::LinePermuteOp::TrimLines)?;
+        assert_eq!(l.text(), "alpha\n100px\n");
+        l.sort_lines(srx_editor::LinePermuteOp::NumberLines)?;
+        assert_eq!(l.text(), "1. alpha\n2. 100px\n");
+        l.sort_lines(srx_editor::LinePermuteOp::StripLineNumbers)?;
+        assert_eq!(l.text(), "alpha\n100px\n");
+
+        let mut s = TuiEditorState::open_text("s.txt", "a = 1\nlong_key = 2\n");
+        assert_eq!(s.align_on_delimiter('=')?, 1);
+        assert_eq!(s.text(), "a        = 1\nlong_key = 2\n");
+        s.select_all();
+        assert_eq!(s.toggle_line_suffix(',')?, 2);
+        assert_eq!(s.text(), "a        = 1,\nlong_key = 2,\n");
+
+        let mut bm = TuiEditorState::open_text("b.txt", "l0\nl1\nl2\n");
+        if let Some(r) = bm.session.buffer.line_byte_range(0) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        if let Some(r) = bm.session.buffer.line_byte_range(2) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.copy_bookmarked_lines()?, 2);
+        assert_eq!(
+            bm.clipboard.as_ref().map(|c| c.text.as_str()),
+            Some("l0\nl2")
+        );
+
+        let mut km = TuiEditorState::open_text("km.json", "{\"b\":1,\"a\":2}");
+        km.import_sublime_keymap(
+            r#"[
+                { "keys": ["super+alt+j"], "command": "json_sort_keys" },
+                { "keys": ["super+alt+c"], "command": "toggle_trailing_comma" }
+            ]"#,
+        )?;
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+j")?,
+            Some("editor.json_sort_keys".to_owned())
+        );
+        assert_eq!(km.text(), "{\n  \"a\": 2,\n  \"b\": 1\n}");
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+c")?,
+            Some("editor.toggle_trailing_comma".to_owned())
+        );
         Ok(())
     }
 }

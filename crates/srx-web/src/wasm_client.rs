@@ -1267,6 +1267,62 @@ impl WebEditorIsland {
         Ok(deleted)
     }
 
+    /// Toggles a trailing `suffix` character (e.g. `,` or `;`) on every non-blank touched line.
+    pub fn toggle_line_suffix(&mut self, suffix: char) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_line_suffix_edits(&self.session.buffer, suffix)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if suffix == ',' {
+            "editor.toggle_trailing_comma"
+        } else {
+            "editor.toggle_trailing_semicolon"
+        };
+        self.apply_cursor_edits(label, edits, after, false)?;
+        Ok(count)
+    }
+
+    /// Aligns the first standalone `delim` (`=` or `:`) across touched or contiguous lines.
+    pub fn align_on_delimiter(&mut self, delim: char) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_align_on_delimiter_edits(&self.session.buffer, delim)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        let label = if delim == '=' {
+            "editor.align_on_equals"
+        } else {
+            "editor.align_on_colon"
+        };
+        self.apply_cursor_edits(label, edits, after, false)?;
+        Ok(count)
+    }
+
+    /// Extracts all bookmarked lines joined with `'\n'` and caches them in the island clipboard.
+    pub fn copy_bookmarked_lines(&mut self) -> Result<String, WebError> {
+        let (text, count) = srx_editor::build_extract_bookmarked_lines_text(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if count > 0 {
+            self.clipboard = Some(srx_editor::CopyCutPayload {
+                text: text.clone(),
+                whole_line: true,
+            });
+        }
+        Ok(text)
+    }
+
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
     pub fn column_box_select(
         &mut self,
@@ -2720,6 +2776,55 @@ mod issue_1291_tests {
         }
         assert_eq!(bm.delete_unbookmarked_lines()?, 2);
         assert_eq!(bm.text(), "l0\nl2");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5y_web_editor_island_json_unicode_ansi_lines_suffix_align_and_copy_bookmarks()
+    -> Result<(), WebError> {
+        let mut j = WebEditorIsland::open_text("j.json", "{\"b\":1,\"a\":2}");
+        assert!(j.transform_text_codec(TextCodecOp::JsonSortKeys)?);
+        assert_eq!(j.text(), "{\n  \"a\": 2,\n  \"b\": 1\n}");
+        assert!(j.transform_text_codec(TextCodecOp::JsonMinify)?);
+        assert_eq!(j.text(), "{\"a\":2,\"b\":1}");
+        assert!(j.transform_text_codec(TextCodecOp::JsonPretty)?);
+        assert!(j.text().contains("\n  \"a\": 2"));
+
+        let mut u = WebEditorIsland::open_text("u.txt", "caf\u{00E9}");
+        u.select_all();
+        assert!(u.transform_text_codec(TextCodecOp::UnicodeEscape)?);
+        assert_eq!(u.text(), "caf\\u00E9");
+        u.select_all();
+        assert!(u.transform_text_codec(TextCodecOp::UnicodeUnescape)?);
+        assert_eq!(u.text(), "caf\u{00E9}");
+
+        let mut a = WebEditorIsland::open_text("a.txt", "\x1b[32mok\x1b[0m");
+        assert!(a.transform_text_codec(TextCodecOp::StripAnsi)?);
+        assert_eq!(a.text(), "ok");
+
+        let mut l = WebEditorIsland::open_text("l.txt", "  alpha  \n  100px  \n");
+        l.sort_lines(LinePermuteOp::TrimLines)?;
+        assert_eq!(l.text(), "alpha\n100px\n");
+        l.sort_lines(LinePermuteOp::NumberLines)?;
+        assert_eq!(l.text(), "1. alpha\n2. 100px\n");
+        l.sort_lines(LinePermuteOp::StripLineNumbers)?;
+        assert_eq!(l.text(), "alpha\n100px\n");
+
+        let mut s = WebEditorIsland::open_text("s.txt", "a = 1\nlong_key = 2\n");
+        assert_eq!(s.align_on_delimiter('=')?, 1);
+        assert_eq!(s.text(), "a        = 1\nlong_key = 2\n");
+        s.select_all();
+        assert_eq!(s.toggle_line_suffix(';')?, 2);
+        assert_eq!(s.text(), "a        = 1;\nlong_key = 2;\n");
+
+        let mut bm = WebEditorIsland::open_text("b.txt", "l0\nl1\nl2\n");
+        if let Some(r) = bm.session.buffer.line_byte_range(0) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        if let Some(r) = bm.session.buffer.line_byte_range(2) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.copy_bookmarked_lines()?, "l0\nl2");
         Ok(())
     }
 }

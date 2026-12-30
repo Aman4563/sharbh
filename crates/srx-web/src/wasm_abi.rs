@@ -124,6 +124,10 @@ pub const CMD_UNWRAP_DELIMITERS: u32 = 72;
 pub const CMD_TOGGLE_WORD: u32 = 73;
 pub const CMD_SORT_SELECTIONS: u32 = 74;
 pub const CMD_DELETE_UNBOOKMARKED_LINES: u32 = 75;
+pub const CMD_TOGGLE_TRAILING_COMMA: u32 = 76;
+pub const CMD_TOGGLE_TRAILING_SEMICOLON: u32 = 77;
+pub const CMD_ALIGN_ON_DELIMITER: u32 = 78;
+pub const CMD_COPY_BOOKMARKED_LINES: u32 = 79;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1417,6 +1421,9 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     12 => LinePermuteOp::SortLengthDesc,
                     13 => LinePermuteOp::SortNumeric,
                     14 => LinePermuteOp::UniqueAdjacent,
+                    15 => LinePermuteOp::TrimLines,
+                    16 => LinePermuteOp::NumberLines,
+                    17 => LinePermuteOp::StripLineNumbers,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1687,6 +1694,12 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     9 => TextCodecOp::HexEncode,
                     10 => TextCodecOp::HexDecode,
                     11 => TextCodecOp::ReverseChars,
+                    12 => TextCodecOp::JsonPretty,
+                    13 => TextCodecOp::JsonMinify,
+                    14 => TextCodecOp::JsonSortKeys,
+                    15 => TextCodecOp::UnicodeEscape,
+                    16 => TextCodecOp::UnicodeUnescape,
+                    17 => TextCodecOp::StripAnsi,
                     _ => return RC_OUT_OF_RANGE,
                 };
                 island
@@ -1771,6 +1784,34 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
                     None
                 })
+                .map_err(|e| e.to_string()),
+            CMD_TOGGLE_TRAILING_COMMA => island
+                .toggle_line_suffix(',')
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_TOGGLE_TRAILING_SEMICOLON => island
+                .toggle_line_suffix(';')
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_ALIGN_ON_DELIMITER => {
+                let delim = if arg == 0 { '=' } else { ':' };
+                island
+                    .align_on_delimiter(delim)
+                    .map(|n| {
+                        host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                        None
+                    })
+                    .map_err(|e| e.to_string())
+            }
+            CMD_COPY_BOOKMARKED_LINES => island
+                .copy_bookmarked_lines()
+                .map(Some)
                 .map_err(|e| e.to_string()),
             _ => return RC_OUT_OF_RANGE,
         };
@@ -2566,6 +2607,42 @@ mod tests {
         assert_eq!(srx_web_editor_exec_command(CMD_SORT_SELECTIONS, 1), RC_OK);
         assert_eq!(
             srx_web_editor_exec_command(CMD_DELETE_UNBOOKMARKED_LINES, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5y_wasm_abi_json_unicode_ansi_lines_suffix_align_and_copy_bookmarks() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let init = b"y.json{\"b\":1,\"a\":2}";
+        assert_eq!(wasm_abi_write_input(init), RC_OK);
+        assert_eq!(srx_web_editor_open(6, (init.len() - 6) as u32), RC_OK);
+        for op in 12..=17 {
+            assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, op), RC_OK);
+        }
+        for op in 15..=17 {
+            assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, op), RC_OK);
+        }
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_TOGGLE_TRAILING_COMMA, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_TOGGLE_TRAILING_SEMICOLON, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_ALIGN_ON_DELIMITER, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_ALIGN_ON_DELIMITER, 1),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_COPY_BOOKMARKED_LINES, 0),
             RC_OK
         );
         assert_eq!(srx_web_editor_reset(), RC_OK);

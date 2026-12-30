@@ -417,6 +417,20 @@ impl SharbhDesktopView {
             ("Editor: Sort Selections", "Sublime", "list"),
             ("Editor: Reverse Selections", "Sublime", "list"),
             ("Editor: Delete Unbookmarked Lines", "Sublime", "trash"),
+            ("Editor: JSON Pretty Print", "Sublime", "code"),
+            ("Editor: JSON Minify", "Sublime", "code"),
+            ("Editor: JSON Sort Keys", "Sublime", "code"),
+            ("Editor: Unicode Escape", "Sublime", "code"),
+            ("Editor: Unicode Unescape", "Sublime", "code"),
+            ("Editor: Strip ANSI Escapes", "Sublime", "trash"),
+            ("Editor: Trim Lines", "Sublime", "trash"),
+            ("Editor: Number Lines", "Sublime", "list"),
+            ("Editor: Strip Line Numbers", "Sublime", "list"),
+            ("Editor: Toggle Trailing Comma", "Sublime", "code"),
+            ("Editor: Toggle Trailing Semicolon", "Sublime", "code"),
+            ("Editor: Align on =", "Sublime", "code"),
+            ("Editor: Align on :", "Sublime", "code"),
+            ("Editor: Copy Bookmarked Lines", "Sublime", "list"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1644,6 +1658,62 @@ impl SharbhDesktopView {
             }
             "Editor: Reverse Selections" => {
                 let res = self.execute_palette_action("editor: reverse selections");
+                self.apply_action_status(res);
+            }
+            "Editor: JSON Pretty Print" => {
+                let res = self.execute_palette_action("editor: json pretty");
+                self.apply_action_status(res);
+            }
+            "Editor: JSON Minify" => {
+                let res = self.execute_palette_action("editor: json minify");
+                self.apply_action_status(res);
+            }
+            "Editor: JSON Sort Keys" => {
+                let res = self.execute_palette_action("editor: json sort keys");
+                self.apply_action_status(res);
+            }
+            "Editor: Unicode Escape" => {
+                let res = self.execute_palette_action("editor: unicode escape");
+                self.apply_action_status(res);
+            }
+            "Editor: Unicode Unescape" => {
+                let res = self.execute_palette_action("editor: unicode unescape");
+                self.apply_action_status(res);
+            }
+            "Editor: Strip ANSI Escapes" => {
+                let res = self.execute_palette_action("editor: strip ansi");
+                self.apply_action_status(res);
+            }
+            "Editor: Trim Lines" => {
+                let res = self.execute_palette_action("editor: trim lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Number Lines" => {
+                let res = self.execute_palette_action("editor: number lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Strip Line Numbers" => {
+                let res = self.execute_palette_action("editor: strip line numbers");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Trailing Comma" => {
+                let res = self.execute_palette_action("editor: toggle trailing comma");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Trailing Semicolon" => {
+                let res = self.execute_palette_action("editor: toggle trailing semicolon");
+                self.apply_action_status(res);
+            }
+            "Editor: Align on =" => {
+                let res = self.execute_palette_action("editor: align on equals");
+                self.apply_action_status(res);
+            }
+            "Editor: Align on :" => {
+                let res = self.execute_palette_action("editor: align on colon");
+                self.apply_action_status(res);
+            }
+            "Editor: Copy Bookmarked Lines" => {
+                let res = self.execute_palette_action("editor: copy bookmarked lines");
                 self.apply_action_status(res);
             }
             "Editor: Delete Unbookmarked Lines" => {
@@ -3223,6 +3293,48 @@ impl SharbhDesktopView {
             }
             "editor: unique adjacent lines" => {
                 self.sort_lines(srx_editor::LinePermuteOp::UniqueAdjacent)?;
+            }
+            "editor: json pretty" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonPretty)?;
+            }
+            "editor: json minify" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonMinify)?;
+            }
+            "editor: json sort keys" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonSortKeys)?;
+            }
+            "editor: unicode escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UnicodeEscape)?;
+            }
+            "editor: unicode unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UnicodeUnescape)?;
+            }
+            "editor: strip ansi" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripAnsi)?;
+            }
+            "editor: trim lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::TrimLines)?;
+            }
+            "editor: number lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::NumberLines)?;
+            }
+            "editor: strip line numbers" => {
+                self.sort_lines(srx_editor::LinePermuteOp::StripLineNumbers)?;
+            }
+            "editor: toggle trailing comma" => {
+                let _ = self.toggle_line_suffix(',')?;
+            }
+            "editor: toggle trailing semicolon" => {
+                let _ = self.toggle_line_suffix(';')?;
+            }
+            "editor: align on equals" => {
+                let _ = self.align_on_delimiter('=')?;
+            }
+            "editor: align on colon" => {
+                let _ = self.align_on_delimiter(':')?;
+            }
+            "editor: copy bookmarked lines" => {
+                let _ = self.copy_bookmarked_lines()?;
             }
             "editor: unwrap delimiters" => {
                 let _ = self.unwrap_delimiters()?;

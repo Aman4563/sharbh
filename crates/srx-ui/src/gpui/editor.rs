@@ -711,6 +711,13 @@ impl SharbhDesktopView {
             srx_editor::LinePermuteOp::UniqueAdjacent => {
                 "Removed adjacent duplicate lines.".to_owned()
             }
+            srx_editor::LinePermuteOp::TrimLines => {
+                "Trimmed horizontal whitespace on lines.".to_owned()
+            }
+            srx_editor::LinePermuteOp::NumberLines => "Numbered lines.".to_owned(),
+            srx_editor::LinePermuteOp::StripLineNumbers => {
+                "Stripped leading line numbers.".to_owned()
+            }
         };
         Ok(())
     }
@@ -1600,6 +1607,62 @@ impl SharbhDesktopView {
             }
             "editor.delete_to_eol" => {
                 self.delete_to_line_boundary(true)?;
+                Ok(true)
+            }
+            "editor.json_pretty" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonPretty)?;
+                Ok(true)
+            }
+            "editor.json_minify" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonMinify)?;
+                Ok(true)
+            }
+            "editor.json_sort_keys" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::JsonSortKeys)?;
+                Ok(true)
+            }
+            "editor.unicode_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UnicodeEscape)?;
+                Ok(true)
+            }
+            "editor.unicode_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UnicodeUnescape)?;
+                Ok(true)
+            }
+            "editor.strip_ansi" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripAnsi)?;
+                Ok(true)
+            }
+            "editor.trim_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::TrimLines)?;
+                Ok(true)
+            }
+            "editor.number_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::NumberLines)?;
+                Ok(true)
+            }
+            "editor.strip_line_numbers" => {
+                self.sort_lines(srx_editor::LinePermuteOp::StripLineNumbers)?;
+                Ok(true)
+            }
+            "editor.toggle_trailing_comma" => {
+                let _ = self.toggle_line_suffix(',')?;
+                Ok(true)
+            }
+            "editor.toggle_trailing_semicolon" => {
+                let _ = self.toggle_line_suffix(';')?;
+                Ok(true)
+            }
+            "editor.align_on_equals" => {
+                let _ = self.align_on_delimiter('=')?;
+                Ok(true)
+            }
+            "editor.align_on_colon" => {
+                let _ = self.align_on_delimiter(':')?;
+                Ok(true)
+            }
+            "editor.copy_bookmarked_lines" => {
+                let _ = self.copy_bookmarked_lines()?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4329,6 +4392,12 @@ impl SharbhDesktopView {
                 srx_editor::TextCodecOp::HexEncode => "Encoded hex.",
                 srx_editor::TextCodecOp::HexDecode => "Decoded hex.",
                 srx_editor::TextCodecOp::ReverseChars => "Reversed selection characters.",
+                srx_editor::TextCodecOp::JsonPretty => "Formatted JSON (pretty).",
+                srx_editor::TextCodecOp::JsonMinify => "Minified JSON.",
+                srx_editor::TextCodecOp::JsonSortKeys => "Sorted JSON keys.",
+                srx_editor::TextCodecOp::UnicodeEscape => "Unicode escaped selection.",
+                srx_editor::TextCodecOp::UnicodeUnescape => "Unicode unescaped selection.",
+                srx_editor::TextCodecOp::StripAnsi => "Stripped ANSI escape sequences.",
             }
             .to_owned()
         } else {
@@ -4522,6 +4591,75 @@ impl SharbhDesktopView {
         self.workspace.sync_active_doc_into_map();
         self.refresh_active_code_lenses();
         self.status_message = format!("Deleted {count} unbookmarked line(s).");
+        Ok(count)
+    }
+
+    /// Toggles a trailing `suffix` character (e.g. `,` or `;`) on touched non-blank lines.
+    pub fn toggle_line_suffix(&mut self, suffix: char) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.toggle_line_suffix(suffix, kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Toggled trailing '{suffix}' on {count} line(s).");
+        Ok(count)
+    }
+
+    /// Aligns the first standalone `delim` (`=` or `:`) across touched or contiguous lines.
+    pub fn align_on_delimiter(&mut self, delim: char) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.align_on_delimiter(delim, kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Aligned {count} line(s) on '{delim}'.");
+        Ok(count)
+    }
+
+    /// Copies all bookmarked lines into the editor clipboard after secret scanning.
+    pub fn copy_bookmarked_lines(&mut self) -> Result<usize, SurfaceError> {
+        let (text, count) = if let Some(doc) = self.workspace.active_doc.as_ref() {
+            doc.extract_bookmarked_lines_text()?
+        } else {
+            (String::new(), 0)
+        };
+        if count == 0 {
+            self.status_message = "No bookmarked lines to copy.".to_owned();
+            return Ok(0);
+        }
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, text.as_bytes())
+        {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        let payload = srx_editor::CopyCutPayload {
+            text,
+            whole_line: true,
+        };
+        self.editor_clipboard = Some(payload.clone());
+        self.push_clipboard_history(payload);
+        self.status_message = format!("Copied {count} bookmarked line(s).");
         Ok(count)
     }
 

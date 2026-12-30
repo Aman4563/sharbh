@@ -2399,6 +2399,69 @@ impl EditorDocument {
         Ok(deleted)
     }
 
+    /// Toggles a trailing `suffix` character (for example `,` or `;`) on every non-blank
+    /// touched line.
+    pub fn toggle_line_suffix(
+        &mut self,
+        suffix: char,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_toggle_line_suffix_edits(&self.buffer, suffix)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.push_soft_undo();
+        let label = if suffix == ',' {
+            "editor.toggle_trailing_comma"
+        } else {
+            "editor.toggle_trailing_semicolon"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Aligns the first standalone `delim` across touched lines or the contiguous matching block.
+    pub fn align_on_delimiter(
+        &mut self,
+        delim: char,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_align_on_delimiter_edits(&self.buffer, delim)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.push_soft_undo();
+        let label = if delim == '=' {
+            "editor.align_on_equals"
+        } else {
+            "editor.align_on_colon"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)?;
+        Ok(count)
+    }
+
+    /// Extracts all bookmarked lines joined with `'\n'` along with their unique line count.
+    pub fn extract_bookmarked_lines_text(&self) -> Result<(String, usize), SurfaceError> {
+        srx_editor::build_extract_bookmarked_lines_text(&self.buffer, &self.session.bookmarks)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,
