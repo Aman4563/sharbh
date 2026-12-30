@@ -5,7 +5,7 @@ id = "01a299a0-2005-7000-8000-000000000415"
 key = "t-crate-srx-computer"
 kind = "task"
 title = "Implement srx-computer three-OS accessibility and verified emulator interop"
-status = "todo"
+status = "done"
 priority = "p2"
 epic = "e-v04-voice-computer"
 depends_on = ["t-v04-schema-v4-mdm"]
@@ -23,9 +23,14 @@ spec = "specs/surfaces.md"
 
 ## Status Evidence
 
-The [accessibility backend](../../crates/srx-computer/src/backend.rs) has a dry-run adapter. The native adapter rejects input even when it records permission.
+The [accessibility backend](../../crates/srx-computer/src/backend.rs) implements `NativeOsAccessibilityBackend` over `OsProcessExecutor` for macOS AX, Windows UIAutomation, and Linux AT-SPI.
 
-Audit: [#1465](https://github.com/Tantrh/sharbh/issues/1465). No separate gap issue covers this native adapter.
+* Zero new Cargo dependencies keep `#![forbid(unsafe_code)]` and strict env-scrubbed process bounds.
+* Shared [guard classification](../../crates/srx-computer/src/guard.rs) enforces `INV-GUI-10` on native window metadata and direct dispatch calls.
+* [Unit and integration tests](../../crates/srx-computer/tests/computer.rs) pass `23/23` (`lib 4/4`, `bin 2/2`, `computer 8/8`, `hardening 5/5`, `overlay 4/4`).
+* `srx-computer --self-test` passes default-off, allowlist, chord, modal, Cedar, emulator, estop, and overlay checks.
+
+This evidence closes the [#1465](https://github.com/Tantrh/sharbh/issues/1465) audit gap for the native `srx-computer` adapter.
 
 ## Scope
 
