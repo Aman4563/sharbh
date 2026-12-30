@@ -14,7 +14,9 @@ on:
 
 concurrency:
   group: ${{ github.ref == 'refs/heads/refinery/verified' && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha) || format('{0}-{1}', github.workflow, github.ref) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/refinery/verified' }}
+  # Cancel superseded pull request runs only. On main, hosted macOS runners can queue for hours,
+  # so a newer push waits for the running one instead of cancelling it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -615,7 +617,9 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Build srxd and srx-relay gateway binaries
-        run: cargo build -p srxd --no-default-features -p srx-relay
+        run: |
+          cargo build -p srxd --no-default-features -p srx-relay
+          cargo build -p srx-mcp  # worker srxd spawns for MCP probes
 
       - name: Run live srxd + srx-relay gateway E2E test from native Android client
         shell: bash
@@ -808,6 +812,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build -p srxd --no-default-features -p srx-relay
+          cargo build -p srx-mcp  # worker srxd spawns for MCP probes
           STATE_DIR="$(mktemp -d /tmp/srx-apple-st-XXXXXX)"
           WORK_DIR="$(mktemp -d /tmp/srx-apple-wk-XXXXXX)"
           SRXD_PID=""
