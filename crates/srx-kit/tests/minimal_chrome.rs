@@ -193,9 +193,14 @@ fn minimal_shell_state_posture_pins_and_serde_backcompat() {
     assert_eq!(decoded, shell);
 
     // Older JSON without new fields defaults safely to Canvas pure-canvas posture.
-    let legacy = r#"{"left_rail_open":false,"inspector_open":false,"terminal_drawer_open":false,"diff_drawer_open":false,"fidelity":"Balanced","density":"normal","turn_count":2}"#;
+    let legacy = r#"{"left_rail_open":false,"inspector_open":false,"terminal_drawer_open":false,"diff_drawer_open":false,"fidelity":3,"density":1,"turn_count":2}"#;
     let legacy_decoded: MinimalShellState =
         serde_json::from_str(legacy).unwrap_or_else(|e| panic!("deserialize legacy: {e}"));
+    assert_eq!(
+        legacy_decoded.fidelity,
+        srx_proto::FidelityProfile::Balanced
+    );
+    assert_eq!(legacy_decoded.density, srx_kit::UiDensity::Normal);
     assert_eq!(legacy_decoded.posture, ChromePosture::Canvas);
     assert_eq!(legacy_decoded.mask, EphemeralSurfaceMask::CANVAS);
     assert_eq!(legacy_decoded.pin_reasons, 0);
