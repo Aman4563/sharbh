@@ -13524,6 +13524,8 @@ fn gpui_sublime_wave5z_quote_join_split_codecs_selections_brackets_and_cut_bookm
     assert!(view.dispatch_sublime_command_id("editor.split_lines_on_comma")?);
     assert_eq!(active_text(&view), "\"alpha\"\n\"beta\"\n");
 
+    // `open_file` keeps unsaved edits, so re-opening `lines.txt` would still hold the double
+    // quotes from above. Use a fresh file so this step single-quotes plain lines, as intended.
     view.open_workspace_file("src/lines_single.txt")?;
     assert!(
         view.execute_palette_action("editor: quote lines single")
