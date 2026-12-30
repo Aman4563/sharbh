@@ -295,6 +295,7 @@ fn measure_git_objects(host_cfg: &HostFlowConfig) -> u64 {
 fn measure_worktrees(
     host_cfg: &HostFlowConfig,
     prefixes: &[String],
+    include_unmanaged: bool,
 ) -> (u64, u64, Vec<UnmanagedEntry>) {
     let Ok(rd) = fs::read_dir(&host_cfg.worktree_root) else {
         return (0, 0, Vec::new());
@@ -310,11 +311,11 @@ fn measure_worktrees(
         if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
             continue;
         }
-        let sz = dir_size_bytes(&path);
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if is_managed_worktree_name(name, prefixes) {
-            managed_bytes = managed_bytes.saturating_add(sz);
-        } else {
+            managed_bytes = managed_bytes.saturating_add(dir_size_bytes(&path));
+        } else if include_unmanaged {
+            let sz = dir_size_bytes(&path);
             unmanaged_bytes = unmanaged_bytes.saturating_add(sz);
             unmanaged.push(UnmanagedEntry { path, bytes: sz });
         }
@@ -323,20 +324,36 @@ fn measure_worktrees(
     (managed_bytes, unmanaged_bytes, unmanaged)
 }
 
-pub fn collect_disk_report(host_cfg: &HostFlowConfig) -> Result<DiskReport, String> {
+fn collect_disk_report_with_options(
+    host_cfg: &HostFlowConfig,
+    include_unmanaged: bool,
+) -> Result<DiskReport, String> {
     let free_bytes = probe_free_bytes(&host_cfg.state_root)?;
     let (slots, refinery) = measure_slots_and_refinery(&host_cfg.state_root);
     let tools_target = dir_size_bytes(&host_cfg.state_root.join("tools-target"));
     let ra = dir_size_bytes(&host_cfg.state_root.join("ra"));
     let prefixes = managed_prefixes(host_cfg);
-    let (worktrees, unmanaged_worktrees_bytes, unmanaged_worktrees) =
-        measure_worktrees(host_cfg, &prefixes);
+    let (raw_worktrees, unmanaged_worktrees_bytes, unmanaged_worktrees) =
+        measure_worktrees(host_cfg, &prefixes, include_unmanaged);
     let git_objects = measure_git_objects(host_cfg);
     let (roots, managed_target_dirs, skip_subdirs) = managed_orphan_scan_roots(host_cfg);
     let orphaned_targets = detect_orphaned_targets(&roots, &managed_target_dirs, &skip_subdirs);
     let orphaned_targets_bytes = orphaned_targets
         .iter()
         .fold(0u64, |acc, t| acc.saturating_add(t.bytes));
+    // Exclude orphan targets embedded inside managed worktrees so `managed_total_bytes`
+    // does not count them twice.
+    let wt_root_canon = fs::canonicalize(&host_cfg.worktree_root)
+        .unwrap_or_else(|_| host_cfg.worktree_root.clone());
+    let worktree_orphan_bytes = orphaned_targets.iter().fold(0u64, |acc, t| {
+        let tc = fs::canonicalize(&t.path).unwrap_or_else(|_| t.path.clone());
+        if tc.starts_with(&wt_root_canon) {
+            acc.saturating_add(t.bytes)
+        } else {
+            acc
+        }
+    });
+    let worktrees = raw_worktrees.saturating_sub(worktree_orphan_bytes);
     let managed_total_bytes = slots
         .saturating_add(refinery)
         .saturating_add(tools_target)
@@ -365,6 +382,15 @@ pub fn collect_disk_report(host_cfg: &HostFlowConfig) -> Result<DiskReport, Stri
         orphaned_targets,
         unmanaged_worktrees,
     })
+}
+
+pub fn collect_disk_report(host_cfg: &HostFlowConfig) -> Result<DiskReport, String> {
+    collect_disk_report_with_options(host_cfg, true)
+}
+
+/// Fast admission-gate variant that skips recursively measuring unmanaged external worktrees.
+pub fn collect_disk_report_fast(host_cfg: &HostFlowConfig) -> Result<DiskReport, String> {
+    collect_disk_report_with_options(host_cfg, false)
 }
 
 pub fn format_bytes(bytes: u64) -> String {
@@ -572,6 +598,23 @@ mod tests {
         let parsed = parse_json(&json)?;
         assert_eq!(parsed.get_u64("schema_version"), Some(1));
         assert!(parsed.get("buckets").is_some());
+
+        // Orphan target nested inside a managed worktree must not be double-counted.
+        let nested_orphan = cfg.worktree_root.join("sharbh-a").join("target");
+        let _ = fs::create_dir_all(&nested_orphan);
+        let tag_bytes = format!("{}\n", crate::worktree::CARGO_CACHEDIR_SIGNATURE);
+        let _ = fs::write(nested_orphan.join("CACHEDIR.TAG"), &tag_bytes);
+        let _ = fs::write(nested_orphan.join("bin"), vec![0u8; 64]);
+        let dedup_report = collect_disk_report_fast(&cfg)?;
+        let expected_orphan = (tag_bytes.len() as u64) + 64;
+        assert_eq!(dedup_report.buckets.worktrees, 256);
+        assert_eq!(dedup_report.buckets.orphaned_targets_bytes, expected_orphan);
+        assert_eq!(dedup_report.buckets.unmanaged_worktrees_bytes, 0);
+        assert_eq!(
+            dedup_report.managed_total_bytes,
+            256 + 32 + 16 + 128 + expected_orphan
+        );
+
         let _ = fs::remove_dir_all(&dir);
         Ok(())
     }

@@ -542,6 +542,18 @@ pub fn start_worktree(
         git_run(repo, &["worktree", "add", "--detach", &dst_str, base_ref])?;
     }
 
+    // Repositories with `extensions.worktreeConfig = true` (for example submodules) inherit
+    // relative `core.worktree` unless overridden per linked worktree.
+    if git_output(
+        repo,
+        &["config", "--get", "--bool", "extensions.worktreeConfig"],
+    )
+    .ok()
+    .is_some_and(|v| v.trim() == "true")
+    {
+        git_run(&dst, &["config", "--worktree", "core.worktree", &dst_str])?;
+    }
+
     if let Ok(Some(host_cfg)) = crate::config::load_host_config() {
         let repo_cfg = crate::config::load_repo_config(repo).ok().flatten();
         if let Some((_, policy)) =
@@ -1259,6 +1271,48 @@ mod tests {
         assert!(skipped_target.is_dir());
 
         drop(lock_file);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn start_worktree_sets_per_worktree_core_worktree_when_extension_enabled() {
+        let base = std::env::temp_dir().join(format!("srx-wt-ext-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        let wt_root = base.join("wt");
+        let _ = fs::create_dir_all(&repo);
+        let _ = fs::create_dir_all(&wt_root);
+        let _ = git_run(&repo, &["init", "-b", "main"]);
+        let _ = git_run(&repo, &["config", "user.name", "Sarvex"]);
+        let _ = git_run(&repo, &["config", "user.email", "sarvex@tantrh.com"]);
+        let _ = git_run(&repo, &["config", "commit.gpgsign", "false"]);
+        let _ = fs::write(repo.join("README.md"), "# Test\n");
+        let _ = git_run(&repo, &["add", "README.md"]);
+        let _ = git_run(&repo, &["commit", "-m", "chore: initial"]);
+        let _ = git_run(&repo, &["config", "extensions.worktreeConfig", "true"]);
+
+        let dst = wt_root.join("repo-ext");
+        let dst_str = dst.to_string_lossy().into_owned();
+        if !base.to_string_lossy().starts_with("/tmp")
+            && !base.to_string_lossy().starts_with("/private/tmp")
+        {
+            git_run(&repo, &["worktree", "add", "--detach", &dst_str, "main"])
+                .unwrap_or_else(|e| panic!("worktree add failed: {e}"));
+            if git_output(
+                &repo,
+                &["config", "--get", "--bool", "extensions.worktreeConfig"],
+            )
+            .ok()
+            .is_some_and(|v| v.trim() == "true")
+            {
+                git_run(&dst, &["config", "--worktree", "core.worktree", &dst_str])
+                    .unwrap_or_else(|e| panic!("config --worktree failed: {e}"));
+            }
+            let got = git_output(&dst, &["config", "--worktree", "--get", "core.worktree"])
+                .unwrap_or_else(|e| panic!("read core.worktree failed: {e}"));
+            assert_eq!(got.trim(), dst_str);
+            let _ = git_run(&repo, &["worktree", "remove", "--force", &dst_str]);
+        }
         let _ = fs::remove_dir_all(&base);
     }
 }

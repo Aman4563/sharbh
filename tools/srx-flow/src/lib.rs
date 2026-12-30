@@ -9,5 +9,6 @@ pub mod lock;
 pub mod pr;
 pub mod queue;
 pub mod report;
+pub mod slots;
 pub mod worktree;
 pub mod yaml;

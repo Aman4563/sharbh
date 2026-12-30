@@ -25,6 +25,7 @@ use srx_flow::queue::{
 use srx_flow::report::{
     MAX_INPUT_BYTES, file_report, prepare_report, report_schema, validate_report, validated_to_json,
 };
+use srx_flow::slots::{SlotAcquireOptions, run_slot_cargo, run_slots_benchmark};
 use srx_flow::worktree::{
     clean_orphaned_targets, cleanup_worktree, list_worktrees, repo_prefix_for, start_worktree,
     sweep_worktrees,
@@ -95,6 +96,10 @@ fn print_help() {
     println!("  srx-flow check-push [--repo <path>]");
     println!("  srx-flow check-ref-tx <prepared|committed|aborted>");
     println!("  srx-flow disk report [--json] [--repo <id|path>]");
+    println!(
+        "  srx-flow cargo [--repo <id|path>] [--full-debug] [--wait <sec> | --no-wait] [--] <cargo args...>"
+    );
+    println!("  srx-flow slots benchmark [--repo <id|path>]");
     println!("  srx-flow clean-orphans [--dry-run] [--repo <id|path>]");
     println!("  srx-flow doctor [--fix] [--repo <id|path>]");
     println!();
@@ -538,6 +543,8 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "disk" => dispatch_disk(args),
+        "cargo" => dispatch_cargo(args),
+        "slots" => dispatch_slots(args),
         "clean-orphans" => {
             let mut explicit_repo: Option<PathBuf> = None;
             let mut dry_run = false;
@@ -764,6 +771,56 @@ fn read_input_json(file: Option<&PathBuf>) -> Result<String, String> {
     } else {
         read_capped_stdin(MAX_INPUT_BYTES, "report stdin")
     }
+}
+
+fn dispatch_cargo(args: &[String]) -> Result<ExitCode, String> {
+    let mut repo = default_repo()?;
+    let host_cfg = load_host_config()?.unwrap_or_else(default_host_config_in_memory);
+    let mut opts = SlotAcquireOptions::from_config(&host_cfg);
+    let mut full_debug = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
+            "--full-debug" => full_debug = true,
+            "--no-wait" => opts.no_wait = true,
+            "--wait" => {
+                let raw = next_val(args, &mut i, "--wait")?;
+                opts.wait_secs = raw
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --wait seconds: {raw}"))?;
+            }
+            "--" => {
+                i += 1;
+                break;
+            }
+            _ => break,
+        }
+        i += 1;
+    }
+    let cargo_args = &args[i..];
+    let code = run_slot_cargo(&host_cfg, &repo, cargo_args, full_debug, opts)?;
+    Ok(ExitCode::from(code as u8))
+}
+
+fn dispatch_slots(args: &[String]) -> Result<ExitCode, String> {
+    let sub = args
+        .first()
+        .ok_or_else(|| "missing slots subcommand: benchmark".to_owned())?;
+    if sub != "benchmark" {
+        return Err(format!("unknown slots subcommand: {sub}"));
+    }
+    let mut repo = default_repo()?;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
+            other => return Err(format!("unknown argument: {other}")),
+        }
+        i += 1;
+    }
+    println!("{}", run_slots_benchmark(&repo)?);
+    Ok(ExitCode::SUCCESS)
 }
 
 fn dispatch_disk(args: &[String]) -> Result<ExitCode, String> {

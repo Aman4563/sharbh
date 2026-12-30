@@ -1438,6 +1438,7 @@ pub fn run_doctor_checked(repo: &Path) -> (String, bool) {
     }
 
     // Signing keys live in the user global config per the rules; read them with that scope.
+    // Read `core.hooksPath` without `-c core.hooksPath=/dev/null` so doctor prints the real value.
     for (label, args, user_scope) in [
         ("user.email", &["config", "--get", "user.email"][..], false),
         ("gpg.format", &["config", "--get", "gpg.format"][..], true),
@@ -1445,11 +1446,6 @@ pub fn run_doctor_checked(repo: &Path) -> (String, bool) {
             "commit.gpgsign",
             &["config", "--get", "commit.gpgsign"][..],
             true,
-        ),
-        (
-            "core.hooksPath",
-            &["config", "--get", "core.hooksPath"][..],
-            false,
         ),
     ] {
         let read = if user_scope {
@@ -1460,6 +1456,34 @@ pub fn run_doctor_checked(repo: &Path) -> (String, bool) {
         let val = read.unwrap_or_else(|_| "<unset>".to_owned());
         lines.push(format!("  [git] {label}={}", val.trim()));
     }
+    let hooks_path_val = {
+        #[cfg(windows)]
+        const NULL_DEV: &str = "NUL";
+        #[cfg(not(windows))]
+        const NULL_DEV: &str = "/dev/null";
+        let mut cmd = Command::new("git");
+        cmd.arg("-C")
+            .arg(repo)
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "protocol.ext.allow=never",
+                "config",
+                "--get",
+                "core.hooksPath",
+            ])
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", NULL_DEV)
+            .env("GIT_TERMINAL_PROMPT", "0");
+        run_command_bounded(&mut cmd, None, GIT_CMD_TIMEOUT, 4_096, MAX_CMD_STDERR_BYTES)
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "<unset>".to_owned())
+    };
+    lines.push(format!("  [git] core.hooksPath={hooks_path_val}"));
 
     match crate::worktree::resolve_worktree_root(repo) {
         Ok(root) => lines.push(format!("  [ok] worktree_root={}", root.display())),
