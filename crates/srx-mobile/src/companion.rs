@@ -1450,6 +1450,74 @@ impl MobileIdeSummary {
         )
     }
 
+    /// Projects IDE parity metrics onto a [`crate::widgets::MobileComparisonMatrixView`].
+    #[must_use]
+    pub fn comparison_matrix_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileComparisonMatrixView {
+        let total = self.tests_passed.saturating_add(self.tests_failed);
+        let pct = (self.tests_passed * 100)
+            .checked_div(total)
+            .unwrap_or(0)
+            .min(100) as u8;
+        let model = srx_kit::ComparisonMatrixModel::new(
+            1,
+            "IDE Parity",
+            "Baseline",
+            "Native",
+            vec![srx_kit::ComparisonRow::new(
+                1,
+                "Tests",
+                format!("{}/{}", self.tests_passed, total),
+                pct,
+                format!("{}/{}", self.tests_passed, total),
+                pct,
+                "0%",
+                if self.tests_failed == 0 {
+                    srx_kit::GaugeTone::Ok
+                } else {
+                    srx_kit::GaugeTone::Warn
+                },
+            )],
+        )
+        .with_evidence("Diagnostics", "Derived from IDE summary state.");
+        crate::widgets::MobileComparisonMatrixView::from_model(
+            "ide-comparison-matrix",
+            &model,
+            4,
+            form,
+        )
+    }
+
+    /// Projects IDE workflow stages onto a [`crate::widgets::MobilePipelineFlowDiagramView`].
+    #[must_use]
+    pub fn pipeline_flow_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobilePipelineFlowDiagramView {
+        let model = srx_kit::PipelineFlowDiagramModel::new(
+            1,
+            "Execution Pipeline",
+            vec![
+                srx_kit::PipelineStage::new(1, "01", "Plan", "Spec DAG", srx_kit::GaugeTone::Info),
+                srx_kit::PipelineStage::new(
+                    2,
+                    "02",
+                    "Verify",
+                    "Gate checks",
+                    if self.tests_failed == 0 {
+                        srx_kit::GaugeTone::Ok
+                    } else {
+                        srx_kit::GaugeTone::Warn
+                    },
+                ),
+                srx_kit::PipelineStage::new(3, "03", "Land", "Signed push", srx_kit::GaugeTone::Ok),
+            ],
+        );
+        crate::widgets::MobilePipelineFlowDiagramView::from_model("ide-pipeline-flow", &model, form)
+    }
+
     /// Returns a fail-closed, sanitized copy with bounded labels and safe task policy.
     pub fn sanitized(&self) -> Self {
         let active_profile = sanitize_ide_label(&self.active_profile, "Default");
@@ -1848,6 +1916,44 @@ impl MobileMarketplaceCatalog {
         crate::widgets::MobileTransferListView::from_model(
             "marketplace-capability-transfer",
             &model,
+            form,
+        )
+    }
+
+    /// Projects catalog highlights onto a [`crate::widgets::MobileBentoGridView`].
+    #[must_use]
+    pub fn bento_grid_widget(
+        &self,
+        max_cards: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileBentoGridView {
+        let model = srx_kit::BentoGridModel::new(
+            1,
+            "Catalog Highlights",
+            vec![
+                srx_kit::BentoCard::new(
+                    1,
+                    6,
+                    "Snapshot",
+                    format!("v{}", self.snapshot_version),
+                    "Verified catalog",
+                    srx_kit::GaugeTone::Ok,
+                ),
+                srx_kit::BentoCard::new(
+                    2,
+                    6,
+                    "Shards",
+                    format!("{} active", self.shard_ids.len()),
+                    "Signed manifests",
+                    srx_kit::GaugeTone::Accent,
+                )
+                .with_href("https://docs.sharbh.dev/toolkit"),
+            ],
+        );
+        crate::widgets::MobileBentoGridView::from_model(
+            "marketplace-bento-grid",
+            &model,
+            max_cards,
             form,
         )
     }
@@ -2643,6 +2749,27 @@ impl MobilePostureState {
             srx_kit::LinkTargetKind::Docs,
         );
         crate::widgets::MobileLinkButtonView::from_model("posture-docs-link", &model, form)
+    }
+
+    /// Projects toolkit onboarding call-to-action onto a [`crate::widgets::MobileIslandCtaCardView`].
+    #[must_use]
+    pub fn island_cta_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileIslandCtaCardView {
+        let model = srx_kit::IslandCtaCardModel::new(
+            1,
+            "Prangri",
+            "Prangri Native Path",
+            "Explore shared widget contracts.",
+            "Toolkit Docs",
+            "https://docs.sharbh.dev/toolkit",
+        )
+        .with_badges(vec![srx_kit::CtaBadge::new(
+            "Apache-2.0",
+            srx_kit::GaugeTone::Ok,
+        )]);
+        crate::widgets::MobileIslandCtaCardView::from_model("posture-island-cta", &model, form)
     }
 
     fn sanitize_mesh_banner(mut banner: MeshBannerState) -> MeshBannerState {
@@ -4088,6 +4215,38 @@ impl MobileAmbientUsageState {
             .with_unit("%")
             .with_thresholds(60, 85, 0);
         crate::widgets::MobileMeterGaugeView::from_model("ambient-budget-meter", &model, form)
+    }
+
+    /// Projects ambient telemetry onto a [`crate::widgets::MobileRadialGaugeStripView`].
+    #[must_use]
+    pub fn radial_gauge_strip_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileRadialGaugeStripView {
+        let cap = self.task_usd_cap_micros.max(1);
+        let pct =
+            u8::try_from(((self.total_usd_micros.min(cap) * 100) / cap).min(100)).unwrap_or(100);
+        let model = srx_kit::RadialGaugeStripModel::new(
+            1,
+            "Ambient Gauges",
+            vec![srx_kit::GaugeMetric::new(
+                1,
+                format!("{pct}%"),
+                "Budget",
+                &self.breaker_state,
+                pct,
+                if pct < 85 {
+                    srx_kit::GaugeTone::Ok
+                } else {
+                    srx_kit::GaugeTone::Warn
+                },
+            )],
+        );
+        crate::widgets::MobileRadialGaugeStripView::from_model(
+            "ambient-radial-gauges",
+            &model,
+            form,
+        )
     }
 
     /// Formats a sanitized ambient usage state from raw telemetry values.
@@ -8468,5 +8627,39 @@ mod sse_and_escape_tests {
         assert_eq!(tree.total_nodes, 3);
         assert!(tree.read_only);
         assert_eq!(tree.min_target_pt, 64);
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch12_widget_snapshots() {
+        let phone = crate::widgets::MobileSurfaceForm::Phone;
+        let tv = crate::widgets::MobileSurfaceForm::Tv10ft;
+
+        let usage = MobileAmbientUsageState::from_usage(100, 50, 50_000, 100_000, "closed");
+        let gauges = usage.radial_gauge_strip_widget(tv);
+        assert_eq!(gauges.metrics[0].pct, 50);
+        assert!(gauges.read_only);
+        assert_eq!(gauges.min_target_pt, 64);
+
+        let catalog = MobileMarketplaceCatalog::default();
+        let bento = catalog.bento_grid_widget(4, phone);
+        assert_eq!(bento.cards.len(), 2);
+        assert_eq!(bento.min_target_pt, 44);
+        assert!(!bento.read_only);
+
+        let ide = MobileIdeSummary::default();
+        let cmp = ide.comparison_matrix_widget(phone);
+        assert!(cmp.evidence_body.is_none());
+        assert_eq!(cmp.mode, "split");
+
+        let posture = MobilePostureState::default();
+        let cta = posture.island_cta_widget(phone);
+        assert_eq!(
+            cta.primary_href.as_deref(),
+            Some("https://docs.sharbh.dev/toolkit")
+        );
+
+        let pipe = ide.pipeline_flow_widget(tv);
+        assert_eq!(pipe.stages.len(), 3);
+        assert!(pipe.read_only);
     }
 }

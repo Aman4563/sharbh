@@ -9,6 +9,7 @@ pub use crate::widgets_batch8::*;
 pub use crate::widgets_batch9::*;
 pub use crate::widgets_batch10::*;
 pub use crate::widgets_batch11::*;
+pub use crate::widgets_batch12::*;
 
 use serde::{Deserialize, Serialize};
 use srx_kit::{
