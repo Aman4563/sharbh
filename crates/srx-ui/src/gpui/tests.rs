@@ -12915,3 +12915,106 @@ fn zed_phase37_wasi_extensions_targeted_and_bulk_controls() {
         Err(SurfaceError::TvKioskReadOnly)
     );
 }
+
+#[test]
+fn zed_phase38_collab_channel_peer_screenshare_and_relay_lifecycle() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // Self-hosted relay configuration allows valid URLs and rejects proprietary clouds.
+    assert!(
+        view.execute_palette_action("collab: set relay:https://relay.internal.example/v1")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("collab: set relay:https://zed.dev/ws")
+            .is_err()
+    );
+    assert!(
+        view.execute_palette_action("collab: set relay:https://delta.dev/ws")
+            .is_err()
+    );
+
+    // Channel create, select, delete shifts active channel cleanly.
+    assert!(
+        view.execute_palette_action("collab: create channel:Backend")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("collab: create channel:Release")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("collab: select channel:backend")
+            .is_ok()
+    );
+    assert_eq!(
+        view.zed_collab.active_channel_id.as_deref(),
+        Some("backend")
+    );
+    assert!(
+        view.execute_palette_action("collab: delete channel:backend")
+            .is_ok()
+    );
+    assert_eq!(
+        view.zed_collab.active_channel_id.as_deref(),
+        Some("release")
+    );
+
+    // Peer follow and removal clears following_peer.
+    assert!(
+        view.zed_collab
+            .upsert_peer_presence(crate::zed_collab::UiPeerPresence {
+                peer_id: "peer-a".to_owned(),
+                display_name: "Alice".to_owned(),
+                doc_path: "src/main.rs".to_owned(),
+                line: 1,
+                col: 1,
+                muted: false,
+                deafened: false,
+            })
+            .is_ok()
+    );
+    assert!(view.execute_palette_action("collab: follow:peer-a").is_ok());
+    assert_eq!(view.zed_collab.following_peer.as_deref(), Some("peer-a"));
+    assert!(
+        view.execute_palette_action("collab: remove peer:peer-a")
+            .is_ok()
+    );
+    assert_eq!(view.zed_collab.following_peer, None);
+
+    // Screen share requires an active call and toggles cleanly.
+    assert!(
+        view.execute_palette_action("collab: toggle screen share")
+            .is_err()
+    );
+    assert!(view.zed_collab.join_call(false).is_ok());
+    assert!(
+        view.execute_palette_action("collab: toggle screen share")
+            .is_ok()
+    );
+    assert!(view.zed_collab.screen_share_active);
+    assert!(
+        view.execute_palette_action("collab: toggle screen share")
+            .is_ok()
+    );
+    assert!(!view.zed_collab.screen_share_active);
+
+    // TV kiosk rejects mutating collab actions.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.execute_palette_action("collab: set relay:https://relay.internal.example/v1"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("collab: delete channel:release"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("collab: remove peer:peer-a"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("collab: toggle screen share"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+}

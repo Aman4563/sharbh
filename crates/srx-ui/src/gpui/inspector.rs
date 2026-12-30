@@ -3192,7 +3192,37 @@ fn render_agents_body(
                                         .child("Deafen"),
                                 )
                                 .when(in_room, |el| {
-                                    el.child(
+                                    let share_label = if view.zed_collab.screen_share_active {
+                                        "Stop Share"
+                                    } else {
+                                        "Share"
+                                    };
+                                    el.when(view.zed_collab.in_call, |el| {
+                                        el.child(
+                                            div()
+                                                .id("insp-zed-collab-share")
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(
+                                                    if view.zed_collab.screen_share_active {
+                                                        chrome.status_pass
+                                                    } else {
+                                                        chrome.accent_primary
+                                                    },
+                                                ))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let res = this.execute_palette_action(
+                                                        "collab: toggle screen share",
+                                                    );
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child(share_label),
+                                        )
+                                    })
+                                    .child(
                                         div()
                                             .id("insp-zed-collab-create-channel")
                                             .px_1()
@@ -3217,29 +3247,56 @@ fn render_agents_body(
                 el.children(view.zed_collab.channels().values().take(4).enumerate().map(
                     |(idx, ch)| {
                         let ch_id = ch.id.clone();
+                        let del_ch_id = ch.id.clone();
                         let active =
                             view.zed_collab.active_channel_id.as_deref() == Some(ch_id.as_str());
                         let prefix = if active { "*" } else { " " };
                         div()
-                            .id(SharedString::from(format!("insp-zed-collab-channel-{idx}")))
-                            .px_1()
-                            .rounded(px(chip_r))
-                            .text_color(rgba8(if active {
-                                chrome.accent_primary
-                            } else {
-                                chrome.fg_muted
-                            }))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let res = this.zed_collab.select_channel(&ch_id).map(|_| {
-                                    this.status_message =
-                                        format!("Switched collab channel to '{ch_id}'.");
-                                });
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child(format!("{prefix} #{} · {}", ch.name, ch.notes_doc_id))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("insp-zed-collab-channel-{idx}")))
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .text_color(rgba8(if active {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.fg_muted
+                                    }))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.zed_collab.select_channel(&ch_id).map(|_| {
+                                            this.status_message =
+                                                format!("Switched collab channel to '{ch_id}'.");
+                                        });
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child(format!("{prefix} #{} · {}", ch.name, ch.notes_doc_id)),
+                            )
+                            .when(!kiosk, |row| {
+                                row.child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "insp-zed-collab-channel-del-{idx}"
+                                        )))
+                                        .px_1()
+                                        .hover(|s| s.text_color(rgba8(chrome.status_fail)))
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.delete_collab_channel_by_id(&del_ch_id);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("×"),
+                                )
+                            })
                     },
                 ))
             })
@@ -3251,6 +3308,7 @@ fn render_agents_body(
                     .enumerate()
                     .map(|(idx, peer)| {
                         let pid = peer.peer_id.clone();
+                        let del_pid = peer.peer_id.clone();
                         let is_following =
                             view.zed_collab.following_peer.as_deref() == Some(pid.as_str());
                         let voice = if peer.deafened {
@@ -3266,28 +3324,55 @@ fn render_agents_body(
                             peer.display_name, peer.doc_path, peer.line
                         );
                         div()
-                            .id(SharedString::from(format!("insp-zed-collab-peer-{idx}")))
-                            .px_1()
-                            .rounded(px(chip_r))
-                            .text_color(rgba8(if is_following {
-                                chrome.accent_primary
-                            } else {
-                                chrome.fg_muted
-                            }))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let res = if is_following {
-                                    this.zed_collab.unfollow();
-                                    this.status_message = format!("Unfollowed peer {pid}.");
-                                    Ok(())
-                                } else {
-                                    this.follow_and_jump_to_peer(&pid)
-                                };
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child(row_text)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("insp-zed-collab-peer-{idx}")))
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .text_color(rgba8(if is_following {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.fg_muted
+                                    }))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = if is_following {
+                                            this.zed_collab.unfollow();
+                                            this.status_message =
+                                                format!("Unfollowed peer {pid}.");
+                                            Ok(())
+                                        } else {
+                                            this.follow_and_jump_to_peer(&pid)
+                                        };
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child(row_text),
+                            )
+                            .when(!kiosk, |row| {
+                                row.child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "insp-zed-collab-peer-del-{idx}"
+                                        )))
+                                        .px_1()
+                                        .hover(|s| s.text_color(rgba8(chrome.status_fail)))
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.remove_collab_peer_by_id(&del_pid);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("×"),
+                                )
+                            })
                     }),
             )
             .child(

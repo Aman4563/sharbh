@@ -344,6 +344,49 @@ impl CollabWorkbenchModel {
         }
         Ok(self.local_deafened)
     }
+
+    pub fn delete_channel(&mut self, id: &str, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if self.channels.remove(id).is_none() {
+            return Err(SurfaceError::Platform(format!("channel '{id}' not found")));
+        }
+        if self.active_channel_id.as_deref() == Some(id) {
+            self.active_channel_id = self.channels.keys().next().cloned();
+        }
+        Ok(())
+    }
+
+    pub fn remove_peer(&mut self, peer_id: &str, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if self.peers.remove(peer_id).is_none() {
+            return Err(SurfaceError::Platform(format!(
+                "peer '{peer_id}' not found"
+            )));
+        }
+        self.peer_follows.remove(peer_id);
+        self.peer_follows.retain(|_, target| target != peer_id);
+        if self.following_peer.as_deref() == Some(peer_id) {
+            self.following_peer = None;
+        }
+        Ok(())
+    }
+
+    pub fn toggle_screen_share(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if !self.in_call {
+            return Err(SurfaceError::Platform(
+                "join a call before toggling screen share".to_owned(),
+            ));
+        }
+        self.screen_share_active = !self.screen_share_active;
+        Ok(self.screen_share_active)
+    }
 }
 
 #[cfg(test)]

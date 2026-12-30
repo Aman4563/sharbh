@@ -520,6 +520,8 @@ impl SharbhDesktopView {
             ("Collab: Add P2P Peer", "P2P", "users"),
             ("Collab: Create Channel", "Collab", "chat"),
             ("Collab: Switch Channel", "Collab", "chat"),
+            ("Collab: Toggle Screen Share", "P2P", "monitor"),
+            ("Collab: Set Self-Hosted Relay", "P2P", "globe"),
             ("Replay: Inspect Tape", "ADR-0038", "refresh"),
             ("Outbox: List Entries", "ADR-0038", "shield"),
             ("Outbox: Discard Siblings", "ADR-0038", "trash"),
@@ -2124,6 +2126,14 @@ impl SharbhDesktopView {
             }
             "Collab: Switch Channel" => {
                 let res = self.execute_palette_action("collab: switch channel");
+                self.apply_action_status(res);
+            }
+            "Collab: Toggle Screen Share" => {
+                let res = self.execute_palette_action("collab: toggle screen share");
+                self.apply_action_status(res);
+            }
+            "Collab: Set Self-Hosted Relay" => {
+                let res = self.execute_palette_action("collab: set relay");
                 self.apply_action_status(res);
             }
             "Replay: Inspect Tape" => {
@@ -3991,6 +4001,16 @@ impl SharbhDesktopView {
                 let next_id = ids[next_idx].clone();
                 self.zed_collab.select_channel(&next_id)?;
                 self.status_message = format!("Switched collab channel to '{next_id}'.");
+            }
+            "collab: toggle screen share" => {
+                let _ = self.toggle_collab_screen_share()?;
+            }
+            "collab: set relay" => {
+                let raw = self.editor_line_buf.trim().to_owned();
+                self.set_collab_relay_url(&raw)?;
+                if !raw.is_empty() {
+                    self.editor_line_buf.clear();
+                }
             }
             "replay: inspect" => {
                 if kiosk {
@@ -6435,6 +6455,20 @@ impl SharbhDesktopView {
                     let _ = self.toggle_wasi_extension_by_id(id.trim())?;
                 } else if let Some(id) = action_id.strip_prefix("extensions: uninstall:") {
                     self.uninstall_wasi_extension_by_id(id.trim())?;
+                } else if let Some(url) = action_id.strip_prefix("collab: set relay:") {
+                    self.set_collab_relay_url(url.trim())?;
+                } else if let Some(name) = action_id.strip_prefix("collab: create channel:") {
+                    let _ = self.create_collab_channel_by_name(name.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("collab: select channel:") {
+                    self.zed_collab.select_channel(id.trim())?;
+                    self.status_message =
+                        format!("Switched collab channel to '{}'.", id.trim());
+                } else if let Some(id) = action_id.strip_prefix("collab: delete channel:") {
+                    self.delete_collab_channel_by_id(id.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("collab: remove peer:") {
+                    self.remove_collab_peer_by_id(id.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("collab: follow:") {
+                    self.follow_and_jump_to_peer(id.trim())?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -6543,6 +6577,66 @@ impl SharbhDesktopView {
             expanded.text.len()
         );
         Ok(())
+    }
+
+    /// Configures a self-hosted collab relay URL (blocks proprietary clouds and SSRF targets).
+    pub fn set_collab_relay_url(&mut self, raw_url: &str) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        self.zed_collab.set_relay_url(raw_url.trim(), kiosk)?;
+        self.status_message = format!("Configured self-hosted relay '{}'.", raw_url.trim());
+        Ok(())
+    }
+
+    /// Creates and selects a collab channel from a human-readable name.
+    pub fn create_collab_channel_by_name(&mut self, raw_name: &str) -> Result<String, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let name = raw_name.trim();
+        let slug: String = name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        let id = if slug.is_empty() {
+            "general".to_owned()
+        } else {
+            slug
+        };
+        self.zed_collab
+            .create_channel(id.clone(), name.to_owned(), kiosk)?;
+        self.status_message = format!("Created collab channel '{name}' ({id}).");
+        Ok(id)
+    }
+
+    /// Deletes a collab channel by ID.
+    pub fn delete_collab_channel_by_id(&mut self, id: &str) -> Result<(), SurfaceError> {
+        self.zed_collab
+            .delete_channel(id, self.shell.is_kiosk_tv())?;
+        self.status_message = format!("Deleted collab channel '{id}'.");
+        Ok(())
+    }
+
+    /// Removes a remote peer from the collab roster and clears any follow targeting that peer.
+    pub fn remove_collab_peer_by_id(&mut self, peer_id: &str) -> Result<(), SurfaceError> {
+        self.zed_collab
+            .remove_peer(peer_id, self.shell.is_kiosk_tv())?;
+        self.status_message = format!("Removed collab peer '{peer_id}'.");
+        Ok(())
+    }
+
+    /// Toggles screen sharing inside an active collab call.
+    pub fn toggle_collab_screen_share(&mut self) -> Result<bool, SurfaceError> {
+        let active = self
+            .zed_collab
+            .toggle_screen_share(self.shell.is_kiosk_tv())?;
+        self.status_message = if active {
+            "Screen share active.".to_owned()
+        } else {
+            "Screen share stopped.".to_owned()
+        };
+        Ok(active)
     }
 
     /// Connects a targeted remote workspace (`ssh:<id>`, `wsl:<id>`, `devcontainer:<id>`, or existing id).
