@@ -2027,11 +2027,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let sid = if let Some(existing) = validated_session_id {
                 existing
             } else {
+                let session_repo_id = std::fs::canonicalize(&workspace_root)
+                    .ok()
+                    .filter(|p| p.parent().is_some())
+                    .map(|p| p.to_string_lossy().into_owned());
                 let created: srx_proto::ChatSessionRecord = client::rpc_call(
                     &state_dir,
                     srx_proto::SocketPlane::Client,
                     srx_proto::CMD_CHAT_SESSION_CREATE,
                     &srx_proto::ChatSessionCreateReq {
+                        repo_id: session_repo_id,
                         agent_mode: Some(daemon_agent_mode.to_owned()),
                         ..srx_proto::ChatSessionCreateReq::default()
                     },

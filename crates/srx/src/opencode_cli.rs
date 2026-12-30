@@ -322,6 +322,14 @@ fn default_state_dir(opt: Option<PathBuf>) -> PathBuf {
     opt.unwrap_or_else(crate::default_state_dir)
 }
 
+fn current_workspace_repo_id() -> Option<String> {
+    std::env::current_dir()
+        .ok()
+        .and_then(|d| std::fs::canonicalize(d).ok())
+        .filter(|p| p.parent().is_some())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Dispatches `srx chat` / `srx -p` live turn execution against `srxd`.
 #[allow(clippy::too_many_arguments)]
 pub fn run_chat_prompt(
@@ -353,6 +361,7 @@ pub fn run_chat_prompt(
                     SocketPlane::Client,
                     CMD_CHAT_SESSION_CREATE,
                     &ChatSessionCreateReq {
+                        repo_id: current_workspace_repo_id(),
                         agent_mode: Some(agent_mode.clone()),
                         ..Default::default()
                     },
@@ -366,6 +375,7 @@ pub fn run_chat_prompt(
                 SocketPlane::Client,
                 CMD_CHAT_SESSION_CREATE,
                 &ChatSessionCreateReq {
+                    repo_id: current_workspace_repo_id(),
                     agent_mode: Some(agent_mode.clone()),
                     ..Default::default()
                 },
