@@ -48,6 +48,25 @@ pub enum ZedCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Passively list snippets or preview expansion for one prefix from `.zed/snippets.json`.
+    Snippets {
+        /// Workspace root or `.zed` directory path.
+        dir: PathBuf,
+        /// Optional snippet prefix or name to expand.
+        #[arg(long)]
+        prefix: Option<String>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Passively inspect `.zed/tasks.json` and `.zed/debug.json` without executing commands.
+    Tasks {
+        /// Workspace root or `.zed` directory path.
+        dir: PathBuf,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Subcommands under `srx delta`.
@@ -230,6 +249,157 @@ struct DeltaAuditReport {
     ok: bool,
     files_scanned: usize,
     unsafe_keys: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ZedSnippetSummary {
+    name: String,
+    prefixes: Vec<String>,
+    description: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ZedSnippetsReport {
+    base_dir: String,
+    count: usize,
+    snippets: Vec<ZedSnippetSummary>,
+    expanded_name: Option<String>,
+    expanded_preview: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ZedTaskSummary {
+    label: String,
+    command: String,
+    args: Vec<String>,
+    requires_workspace_trust: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct ZedDebugSummary {
+    label: String,
+    adapter: String,
+    requires_workspace_trust: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct ZedTasksReport {
+    base_dir: String,
+    tasks: Vec<ZedTaskSummary>,
+    debug_configs: Vec<ZedDebugSummary>,
+    ignored_unsafe_keys: Vec<String>,
+}
+
+fn inspect_zed_snippets(dir: &Path, prefix: Option<&str>) -> Result<ZedSnippetsReport, String> {
+    let base = resolve_zed_dir(dir);
+    let path = base.join("snippets.json");
+    let catalog = match read_regular_capped(&path) {
+        Some(raw) => import_zed_snippets_jsonc(&raw).map_err(|e| e.to_string())?,
+        None => srx_kit::ZedSnippetCatalog::default(),
+    };
+    let snippets = catalog
+        .entries()
+        .iter()
+        .map(|e| ZedSnippetSummary {
+            name: sanitize_err_token(&e.name),
+            prefixes: e.prefixes.iter().map(|p| sanitize_err_token(p)).collect(),
+            description: e.description.as_deref().map(sanitize_err_token),
+        })
+        .collect::<Vec<_>>();
+    let (expanded_name, expanded_preview) = match prefix.map(str::trim).filter(|q| !q.is_empty()) {
+        Some(q) => {
+            let entry = catalog
+                .find_by_prefix(q)
+                .or_else(|| {
+                    catalog
+                        .entries()
+                        .iter()
+                        .find(|e| e.name.eq_ignore_ascii_case(q))
+                })
+                .ok_or_else(|| format!("unknown snippet: `{}`", sanitize_err_token(q)))?;
+            let expanded = srx_editor::parse_and_expand_snippet(&entry.body);
+            (
+                Some(sanitize_err_token(&entry.name)),
+                Some(expanded.text),
+            )
+        }
+        None => (None, None),
+    };
+    Ok(ZedSnippetsReport {
+        base_dir: base.display().to_string(),
+        count: snippets.len(),
+        snippets,
+        expanded_name,
+        expanded_preview,
+    })
+}
+
+fn inspect_zed_tasks(dir: &Path) -> Result<ZedTasksReport, String> {
+    let base = resolve_zed_dir(dir);
+    let mut tasks = Vec::new();
+    let mut debug_configs = Vec::new();
+    let mut ignored_unsafe_keys = Vec::new();
+
+    if let Some(raw) = read_regular_capped(&base.join("tasks.json")) {
+        let stripped = srx_editor::JsoncDocument::strip_comments(&raw)
+            .map_err(|e| format!("invalid tasks.json JSONC: {e}"))?;
+        let val: serde_json::Value =
+            serde_json::from_str(&stripped).map_err(|e| format!("invalid tasks.json: {e}"))?;
+        if let Some(items) = val.as_array() {
+            for item in items.iter().take(128) {
+                let Some(obj) = item.as_object() else {
+                    continue;
+                };
+                let (Some(label), Some(command)) = (
+                    obj.get("label").and_then(serde_json::Value::as_str),
+                    obj.get("command").and_then(serde_json::Value::as_str),
+                ) else {
+                    continue;
+                };
+                if obj.contains_key("env") {
+                    ignored_unsafe_keys.push(format!("task:{}:env", sanitize_err_token(label)));
+                }
+                let args = obj
+                    .get("args")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(sanitize_err_token)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                tasks.push(ZedTaskSummary {
+                    label: sanitize_err_token(label),
+                    command: sanitize_err_token(command),
+                    args,
+                    requires_workspace_trust: true,
+                });
+            }
+        }
+    }
+
+    if let Some(raw) = read_regular_capped(&base.join("debug.json")) {
+        let dbg = import_zed_debug_jsonc(&raw).map_err(|e| e.to_string())?;
+        ignored_unsafe_keys.extend(dbg.ignored_unsafe_keys);
+        debug_configs = dbg
+            .configs
+            .into_iter()
+            .take(128)
+            .map(|c| ZedDebugSummary {
+                label: sanitize_err_token(&c.label),
+                adapter: sanitize_err_token(&c.adapter),
+                requires_workspace_trust: c.requires_workspace_trust,
+            })
+            .collect();
+    }
+
+    Ok(ZedTasksReport {
+        base_dir: base.display().to_string(),
+        tasks,
+        debug_configs,
+        ignored_unsafe_keys,
+    })
 }
 
 fn sanitize_err_token(raw: &str) -> String {
@@ -434,6 +604,74 @@ pub fn run_zed(cmd: ZedCommand) -> i32 {
             0
         }
         ZedCommand::Audit { dir, json } => run_delta_audit(&dir, json),
+        ZedCommand::Snippets { dir, prefix, json } => {
+            let report = match inspect_zed_snippets(&dir, prefix.as_deref()) {
+                Ok(r) => r,
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    return 1;
+                }
+            };
+            if json {
+                match serde_json::to_string_pretty(&report) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("ERROR: failed to serialize snippets report: {e}");
+                        return 1;
+                    }
+                }
+            } else if let (Some(name), Some(preview)) =
+                (&report.expanded_name, &report.expanded_preview)
+            {
+                println!("Snippet {name}: {preview}");
+            } else if report.snippets.is_empty() {
+                println!("No snippets found in {}", report.base_dir);
+            } else {
+                println!("{} snippet(s) in {}", report.count, report.base_dir);
+                for s in &report.snippets {
+                    println!("  [{}] {}", s.prefixes.join(", "), s.name);
+                }
+            }
+            0
+        }
+        ZedCommand::Tasks { dir, json } => {
+            let report = match inspect_zed_tasks(&dir) {
+                Ok(r) => r,
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    return 1;
+                }
+            };
+            if json {
+                match serde_json::to_string_pretty(&report) {
+                    Ok(s) => println!("{s}"),
+                    Err(e) => {
+                        eprintln!("ERROR: failed to serialize tasks report: {e}");
+                        return 1;
+                    }
+                }
+            } else {
+                println!(
+                    "Tasks: {} (trust required) · Debug configs: {} in {}",
+                    report.tasks.len(),
+                    report.debug_configs.len(),
+                    report.base_dir
+                );
+                for t in &report.tasks {
+                    println!("  task: {} -> {} (trust required)", t.label, t.command);
+                }
+                for d in &report.debug_configs {
+                    println!("  debug: {} [{}] (trust required)", d.label, d.adapter);
+                }
+                if !report.ignored_unsafe_keys.is_empty() {
+                    println!(
+                        "  ignored_unsafe_keys={}",
+                        report.ignored_unsafe_keys.join(", ")
+                    );
+                }
+            }
+            0
+        }
     }
 }
 
@@ -1291,5 +1529,62 @@ mod tests {
         };
         assert!(!err.contains('\x1b'));
         assert!(err.contains("\\u{001B}"));
+    }
+
+    #[test]
+    fn zed_phase40_cli_snippets_and_tasks_passive_inspection() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("srx-zed-dx-p40-{}", std::process::id()));
+        let zed_dir = dir.join(".zed");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&zed_dir).map_err(|e| e.to_string())?;
+
+        fs::write(
+            zed_dir.join("snippets.json"),
+            r#"{"Trace Info":{"prefix":"log","body":["tracing::info!(\"${1:msg}\");"]}}"#,
+        )
+        .map_err(|e| e.to_string())?;
+        let listed = inspect_zed_snippets(&dir, None)?;
+        assert_eq!(listed.count, 1);
+        let expanded = inspect_zed_snippets(&dir, Some("log"))?;
+        assert_eq!(expanded.expanded_name.as_deref(), Some("Trace Info"));
+        assert_eq!(
+            expanded.expanded_preview.as_deref(),
+            Some("tracing::info!(\"msg\");")
+        );
+        assert!(inspect_zed_snippets(&dir, Some("missing")).is_err());
+
+        fs::write(
+            zed_dir.join("tasks.json"),
+            "// JSONC comment\n[{\"label\":\"Run Tests\",\"command\":\"cargo\",\"args\":[\"test\"],\"env\":{\"RUST_LOG\":\"debug\"}}]\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            zed_dir.join("debug.json"),
+            r#"[{"label":"Debug App","adapter":"CodeLLDB","request":"launch","program":"target/debug/app","env":{"LD_PRELOAD":"/tmp/x.so"}}]"#,
+        )
+        .map_err(|e| e.to_string())?;
+        let tasks = inspect_zed_tasks(&dir)?;
+        assert_eq!(tasks.tasks.len(), 1);
+        assert_eq!(tasks.tasks[0].label, "Run Tests");
+        assert!(tasks.tasks[0].requires_workspace_trust);
+        assert_eq!(tasks.debug_configs.len(), 1);
+        assert_eq!(tasks.debug_configs[0].label, "Debug App");
+        assert!(!tasks.ignored_unsafe_keys.is_empty());
+
+        #[cfg(unix)]
+        {
+            let link_dir = dir.join("sym-ws");
+            fs::create_dir_all(link_dir.join(".zed")).map_err(|e| e.to_string())?;
+            std::os::unix::fs::symlink(
+                zed_dir.join("snippets.json"),
+                link_dir.join(".zed/snippets.json"),
+            )
+            .map_err(|e| e.to_string())?;
+            let sym_res = inspect_zed_snippets(&link_dir, None)?;
+            assert_eq!(sym_res.count, 0);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
