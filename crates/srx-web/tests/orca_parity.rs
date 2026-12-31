@@ -301,6 +301,16 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert_eq!(st, 200, "read-only kiosk HTML inbox check: {resp}");
     assert!(resp.contains("Standalone mode"));
 
+    // Blank run_id on HTML form inbox check is rejected fail-closed with 400.
+    let (st, resp) = call_once(
+        &server,
+        "POST",
+        "/workspace/daemon/inbox/check",
+        &format!("session_token={kiosk_tok}&run_id=%20%20&recipient=@all"),
+        None,
+    );
+    assert_eq!(st, 400, "blank run_id HTML inbox check: {resp}");
+
     // Read-only inbox check (mark_read: false) passes role gate and hits missing state_dir (400).
     let (st, resp) = call_once(
         &server,

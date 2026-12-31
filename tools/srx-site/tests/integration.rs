@@ -6557,10 +6557,17 @@ fn orca_migration_page_builds_cleanly_for_website() {
     assert!(html.contains("Start Run"));
     assert!(html.contains("Resume"));
     assert!(html.contains("Complete"));
-    assert!(html.contains("active-run, DAG <code>pending</code>, and open-gate"));
+    assert!(
+        html.contains(
+            "active-run, DAG <code>pending</code>, open-gate, and single-active-dispatch"
+        )
+    );
     assert!(html.contains("worktree remove"));
     assert!(html.contains("bounded mailbox address, gate option, and task dependency caps"));
-    assert!(html.contains("fail-fast <code>400</code> validation across <code>srx-web</code> and <code>srx-relay</code>"));
+    assert!(html.contains("single-active-dispatch"));
+    assert!(html.contains(
+        "all <code>10</code> Orca POST routes in <code>srx-web</code> and <code>srx-relay</code>"
+    ));
     assert!(html.contains("constrained worker outcome chips and Run ID sync"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(

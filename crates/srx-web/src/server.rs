@@ -12435,7 +12435,8 @@ fn dispatch(
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "@all".to_owned());
-            if run_id.len() > 128
+            if run_id.is_empty()
+                || run_id.len() > 128
                 || run_id.chars().any(is_unsafe_inbox_param_char)
                 || recipient.is_empty()
                 || recipient.len() > 128
@@ -12452,7 +12453,7 @@ fn dispatch(
                 return HttpResponse::err_html(
                     cfg.egress,
                     &WebError::BadRequest(
-                        "run_id and recipient must be <= 128 clean characters.".to_owned(),
+                        "run_id and recipient must be 1..=128 clean characters.".to_owned(),
                     ),
                 );
             }

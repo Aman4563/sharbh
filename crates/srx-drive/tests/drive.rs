@@ -1706,6 +1706,16 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     let parsed_done = srx_tui::daemon::parse_worker_done_slash_args("t1 d1 completed ok")
         .unwrap_or_else(|e| panic!("parse_worker_done_slash_args: {e}"));
     assert_eq!(parsed_done.outcome, srx_proto::OrchTaskStatus::Completed);
+    assert!(srx_tui::daemon::parse_wt_create_slash_args("feat-1 --bogus").is_err());
+    assert!(srx_tui::daemon::parse_worker_done_slash_args("t1 d1 dispatched").is_err());
+    let parsed_gc = srx_tui::daemon::parse_gate_create_slash_args("r1 Ship v0.1?")
+        .unwrap_or_else(|e| panic!("parse_gate_create_slash_args: {e}"));
+    assert_eq!(parsed_gc.run_id, "r1");
+    assert!(srx_tui::daemon::parse_gate_create_slash_args("../r1 Ship?").is_err());
+    let parsed_gr = srx_tui::daemon::parse_gate_resolve_slash_args("g1 approve ship it")
+        .unwrap_or_else(|e| panic!("parse_gate_resolve_slash_args: {e}"));
+    assert_eq!(parsed_gr.decision, "approve");
+    assert!(srx_tui::daemon::parse_gate_resolve_slash_args("g1 approve bad\u{202e}").is_err());
     let (src, body) = srx_tui::daemon::resolve_tui_skill_topic("orchestration", None)
         .unwrap_or_else(|e| panic!("resolve_tui_skill_topic: {e}"));
     assert_eq!(src, "builtin");

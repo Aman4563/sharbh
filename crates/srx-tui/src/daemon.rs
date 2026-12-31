@@ -4304,6 +4304,7 @@ impl DaemonBridge {
                             .to_owned(),
                     );
                 }
+                validate_orca_id_token(parts[0], "worktree_id", false)?;
                 let card_state = parse_worktree_card_state(parts[1])?;
                 let rec = self.update_worktree_card(&WorktreeCardUpdateReq {
                     id: parts[0].to_owned(),
@@ -4508,24 +4509,8 @@ impl DaemonBridge {
                 Ok(summary)
             }
             "/gate-resolve" => {
-                let mut it = rest.splitn(3, char::is_whitespace);
-                let gate_id = it.next().filter(|s| !s.is_empty()).ok_or_else(|| {
-                    "usage: /gate-resolve <gate_id> <decision> [note...]".to_owned()
-                })?;
-                let decision = it.next().filter(|s| !s.is_empty()).ok_or_else(|| {
-                    "usage: /gate-resolve <gate_id> <decision> [note...]".to_owned()
-                })?;
-                let note = it
-                    .next()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
-                let resp = self.resolve_gate(&GateResolveReq {
-                    gate_id: gate_id.to_owned(),
-                    actor: "tui-operator".to_owned(),
-                    decision: decision.to_owned(),
-                    note,
-                })?;
+                let req = parse_gate_resolve_slash_args(rest)?;
+                let resp = self.resolve_gate(&req)?;
                 let _ = Self::new(self.state_dir.clone()).sync_into(app);
                 let st = match resp.gate.status {
                     GateStatus::Open => "open",
@@ -4739,22 +4724,8 @@ impl DaemonBridge {
                 Ok(summary)
             }
             "/gate-create" => {
-                let mut it = rest.splitn(2, char::is_whitespace);
-                let run_id = it
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "usage: /gate-create <run_id> <question...>".to_owned())?;
-                let question = it
-                    .next()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "usage: /gate-create <run_id> <question...>".to_owned())?;
-                let rec = self.create_gate(&GateCreateReq {
-                    run_id: run_id.to_owned(),
-                    task_id: None,
-                    question: question.to_owned(),
-                    options: vec!["approve".to_owned(), "reject".to_owned()],
-                })?;
+                let req = parse_gate_create_slash_args(rest)?;
+                let rec = self.create_gate(&req)?;
                 let summary = app.scrub_text(&format!(
                     "[srxd] gate created id={} run={} status={:?}",
                     rec.id, rec.run_id, rec.status
@@ -5561,22 +5532,43 @@ pub const TUI_BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
 /// Parses `/wt-create <slug> [branch] [base_ref] [--cow]`.
 pub fn parse_wt_create_slash_args(rest: &str) -> Result<WorktreeCreateReq, String> {
     let usage = "usage: /wt-create <slug> [branch] [base_ref] [--cow]";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid wt-create arguments — {usage}"));
+    }
     let mut cow_seed = false;
     let mut positional: Vec<&str> = Vec::new();
     for tok in rest.split_whitespace() {
         if tok == "--cow" {
             cow_seed = true;
+        } else if tok.starts_with('-') {
+            return Err(format!("unknown flag '{tok}' — {usage}"));
         } else {
             positional.push(tok);
         }
+    }
+    if positional.len() > 3 {
+        return Err(format!("unexpected argument — {usage}"));
     }
     let slug = positional
         .first()
         .copied()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| usage.to_owned())?;
-    let branch = positional.get(1).copied().map(str::to_owned);
-    let base_ref = positional.get(2).copied().map(str::to_owned);
+    validate_orca_worktree_slug(slug)?;
+    let branch = match positional.get(1).copied() {
+        Some(raw) => {
+            validate_orca_git_ref(raw, "branch")?;
+            Some(raw.to_owned())
+        }
+        None => None,
+    };
+    let base_ref = match positional.get(2).copied() {
+        Some(raw) => {
+            validate_orca_git_ref(raw, "base_ref")?;
+            Some(raw.to_owned())
+        }
+        None => None,
+    };
     Ok(WorktreeCreateReq {
         slug: slug.to_owned(),
         branch,
@@ -5589,26 +5581,37 @@ pub fn parse_wt_create_slash_args(rest: &str) -> Result<WorktreeCreateReq, Strin
 pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String> {
     let usage =
         "usage: /worker-done <task_id> <dispatch_id> <completed|failed|blocked> [summary...]";
-    let mut it = rest.splitn(4, char::is_whitespace);
-    let task_id = it
-        .next()
-        .filter(|s| !s.is_empty())
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid worker-done arguments — {usage}"));
+    }
+    let trimmed = rest.trim();
+    let (task_id, after_task) = trimmed
+        .split_once(char::is_whitespace)
         .ok_or_else(|| usage.to_owned())?;
-    let dispatch_id = it
-        .next()
-        .filter(|s| !s.is_empty())
+    let after_task = after_task.trim_start();
+    let (dispatch_id, after_dispatch) = after_task
+        .split_once(char::is_whitespace)
         .ok_or_else(|| usage.to_owned())?;
-    let outcome_raw = it
-        .next()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| usage.to_owned())?;
+    let after_dispatch = after_dispatch.trim_start();
+    let (outcome_raw, summary_raw) = match after_dispatch.split_once(char::is_whitespace) {
+        Some((o, s)) => (o, Some(s.trim())),
+        None => (after_dispatch, None),
+    };
+    if task_id.is_empty() || dispatch_id.is_empty() || outcome_raw.is_empty() {
+        return Err(usage.to_owned());
+    }
+    validate_orca_id_token(task_id, "task_id", false)?;
+    validate_orca_id_token(dispatch_id, "dispatch_id", false)?;
     let outcome = match outcome_raw.to_ascii_lowercase().as_str() {
         "completed" => OrchTaskStatus::Completed,
         "failed" => OrchTaskStatus::Failed,
         "blocked" => OrchTaskStatus::Blocked,
         _ => return Err(format!("invalid outcome '{outcome_raw}' — {usage}")),
     };
-    let summary = it.next().map(str::trim).unwrap_or("").to_owned();
+    let summary = summary_raw.unwrap_or("").to_owned();
+    if !summary.is_empty() {
+        validate_orca_free_text(&summary, "summary")?;
+    }
     Ok(WorkerDoneReq {
         task_id: task_id.to_owned(),
         dispatch_id: dispatch_id.to_owned(),
@@ -5620,9 +5623,106 @@ pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String>
     })
 }
 
+/// Parses `/gate-create <run_id> <question...>`.
+pub fn parse_gate_create_slash_args(rest: &str) -> Result<GateCreateReq, String> {
+    let usage = "usage: /gate-create <run_id> <question...>";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid gate-create arguments — {usage}"));
+    }
+    let trimmed = rest.trim();
+    let (run_id, question_raw) = trimmed
+        .split_once(char::is_whitespace)
+        .ok_or_else(|| usage.to_owned())?;
+    let question = question_raw.trim();
+    if run_id.is_empty() || question.is_empty() {
+        return Err(usage.to_owned());
+    }
+    validate_orca_id_token(run_id, "run_id", false)?;
+    validate_orca_free_text(question, "question")?;
+    Ok(GateCreateReq {
+        run_id: run_id.to_owned(),
+        task_id: None,
+        question: question.to_owned(),
+        options: vec!["approve".to_owned(), "reject".to_owned()],
+    })
+}
+
+/// Parses `/gate-resolve <gate_id> <decision> [note...]`.
+pub fn parse_gate_resolve_slash_args(rest: &str) -> Result<GateResolveReq, String> {
+    let usage = "usage: /gate-resolve <gate_id> <decision> [note...]";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid gate-resolve arguments — {usage}"));
+    }
+    let trimmed = rest.trim();
+    let (gate_id, after_gate) = trimmed
+        .split_once(char::is_whitespace)
+        .ok_or_else(|| usage.to_owned())?;
+    let after_gate = after_gate.trim_start();
+    let (decision, note_raw) = match after_gate.split_once(char::is_whitespace) {
+        Some((d, n)) => (d, Some(n.trim())),
+        None => (after_gate, None),
+    };
+    if gate_id.is_empty() || decision.is_empty() {
+        return Err(usage.to_owned());
+    }
+    validate_orca_id_token(gate_id, "gate_id", false)?;
+    validate_orca_free_text(decision, "decision")?;
+    if decision.len() > 256 {
+        return Err("invalid decision".to_owned());
+    }
+    let note = match note_raw.filter(|s| !s.is_empty()) {
+        Some(n) => {
+            validate_orca_free_text(n, "note")?;
+            Some(n.to_owned())
+        }
+        None => None,
+    };
+    Ok(GateResolveReq {
+        gate_id: gate_id.to_owned(),
+        actor: "tui-operator".to_owned(),
+        decision: decision.to_owned(),
+        note,
+    })
+}
+
 const MAX_ORCA_ID_BYTES: usize = 128;
 const MAX_ORCA_TEXT_BYTES: usize = 4_096;
 const MAX_ORCA_RUN_DEPTH: u32 = 8;
+
+fn validate_orca_worktree_slug(raw: &str) -> Result<(), String> {
+    if raw.is_empty()
+        || raw.len() > 64
+        || raw.starts_with('-')
+        || raw.starts_with('.')
+        || raw.contains("..")
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("invalid worktree slug".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_orca_git_ref(raw: &str, label: &str) -> Result<(), String> {
+    if raw.is_empty()
+        || raw.len() > 128
+        || raw.starts_with('-')
+        || raw.starts_with('/')
+        || raw.starts_with('.')
+        || raw.ends_with('/')
+        || raw.ends_with('.')
+        || raw.ends_with(".lock")
+        || raw.contains("..")
+        || raw.contains("//")
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+    {
+        return Err(format!("invalid {label}"));
+    }
+    Ok(())
+}
 
 fn validate_orca_id_token(
     raw: &str,
@@ -6424,6 +6524,11 @@ mod approval_binding_tests {
 
         assert!(parse_wt_create_slash_args("").is_err());
         assert!(parse_wt_create_slash_args("--cow").is_err());
+        assert!(parse_wt_create_slash_args("feat-a --bogus").is_err());
+        assert!(parse_wt_create_slash_args("../evil").is_err());
+        assert!(parse_wt_create_slash_args("feat-a task/bad.lock").is_err());
+        assert!(parse_wt_create_slash_args("feat-a b1 main extra").is_err());
+        assert!(parse_wt_create_slash_args("feat\u{202e}a").is_err());
     }
 
     #[test]
@@ -6434,6 +6539,13 @@ mod approval_binding_tests {
         assert_eq!(ok.dispatch_id, "d-2");
         assert_eq!(ok.outcome, OrchTaskStatus::Completed);
         assert_eq!(ok.summary, "tests green");
+
+        let spaced = parse_worker_done_slash_args("  t-1   d-2   completed   ok  ")
+            .unwrap_or_else(|e| panic!("multi-space failed: {e}"));
+        assert_eq!(spaced.task_id, "t-1");
+        assert_eq!(spaced.dispatch_id, "d-2");
+        assert_eq!(spaced.outcome, OrchTaskStatus::Completed);
+        assert_eq!(spaced.summary, "ok");
 
         let failed = parse_worker_done_slash_args("t-1 d-2 FAILED")
             .unwrap_or_else(|e| panic!("failed parse failed: {e}"));
@@ -6447,6 +6559,42 @@ mod approval_binding_tests {
 
         assert!(parse_worker_done_slash_args("t-1 d-2").is_err());
         assert!(parse_worker_done_slash_args("t-1 d-2 pending").is_err());
+        assert!(parse_worker_done_slash_args("t-1 d-2 dispatched").is_err());
+        assert!(parse_worker_done_slash_args("../t1 d-2 completed").is_err());
+        assert!(parse_worker_done_slash_args("t-1 -bad completed").is_err());
+        assert!(parse_worker_done_slash_args("t-1 d-2 completed bad\u{202e}note").is_err());
+    }
+
+    #[test]
+    fn parse_gate_create_and_resolve_slash_args_validate_ids_and_text() {
+        let create = parse_gate_create_slash_args("  r-1   Ship v0.1?  ")
+            .unwrap_or_else(|e| panic!("gate-create failed: {e}"));
+        assert_eq!(create.run_id, "r-1");
+        assert_eq!(create.question, "Ship v0.1?");
+        assert_eq!(
+            create.options,
+            vec!["approve".to_owned(), "reject".to_owned()]
+        );
+        assert!(parse_gate_create_slash_args("r-1").is_err());
+        assert!(parse_gate_create_slash_args("-r1 Ship?").is_err());
+        assert!(parse_gate_create_slash_args("r-1 Ship\u{202e}?").is_err());
+
+        let resolve_bare = parse_gate_resolve_slash_args("g-1 approve")
+            .unwrap_or_else(|e| panic!("gate-resolve bare failed: {e}"));
+        assert_eq!(resolve_bare.gate_id, "g-1");
+        assert_eq!(resolve_bare.decision, "approve");
+        assert!(resolve_bare.note.is_none());
+
+        let resolve_note = parse_gate_resolve_slash_args("  g-1   reject   needs tests  ")
+            .unwrap_or_else(|e| panic!("gate-resolve note failed: {e}"));
+        assert_eq!(resolve_note.gate_id, "g-1");
+        assert_eq!(resolve_note.decision, "reject");
+        assert_eq!(resolve_note.note.as_deref(), Some("needs tests"));
+
+        assert!(parse_gate_resolve_slash_args("g-1").is_err());
+        assert!(parse_gate_resolve_slash_args("../g1 approve").is_err());
+        assert!(parse_gate_resolve_slash_args("g-1 approve\u{202e}").is_err());
+        assert!(parse_gate_resolve_slash_args("g-1 approve bad\u{202e}note").is_err());
     }
 
     #[test]
