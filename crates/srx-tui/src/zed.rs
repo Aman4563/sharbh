@@ -218,12 +218,21 @@ pub struct TuiDeltaComment {
     pub resolved: bool,
 }
 
+/// Passive task definition imported from `.zed/tasks.json`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TuiZedTaskRecord {
+    pub label: String,
+    pub command: String,
+    pub args: Vec<String>,
+}
+
 /// Headless Zed + Zed Delta state backing `/zed` and `/delta` commands in `srx-tui`.
 #[derive(Clone, Debug)]
 pub struct TuiZedDeltaState {
     pub settings: ZedSettings,
     pub keymap_bindings: Vec<ZedKeymapBinding>,
     pub debug_configs: Vec<ZedDebugConfig>,
+    pub tasks: Vec<TuiZedTaskRecord>,
     pub snippets: ZedSnippetCatalog,
     pub imported_theme: Option<ImportedZedThemeFamily>,
     pub ignored_unsafe_keys: Vec<String>,
@@ -256,6 +265,7 @@ impl Default for TuiZedDeltaState {
             settings: ZedSettings::default(),
             keymap_bindings: Vec::new(),
             debug_configs: Vec::new(),
+            tasks: Vec::new(),
             snippets: ZedSnippetCatalog::default(),
             imported_theme: None,
             ignored_unsafe_keys: Vec::new(),
@@ -334,6 +344,48 @@ impl TuiZedDeltaState {
             && let Ok(cat) = import_zed_snippets_jsonc(&raw)
         {
             self.snippets = cat;
+            count += 1;
+        }
+        if let Some(raw) = read_regular_capped(&zed_dir.join("tasks.json"))
+            && let Ok(stripped) = srx_editor::JsoncDocument::strip_comments(&raw)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&stripped)
+            && let Some(items) = val.as_array()
+        {
+            let mut parsed = Vec::new();
+            let mut env_flags = Vec::new();
+            for item in items.iter().take(128) {
+                let Some(obj) = item.as_object() else {
+                    continue;
+                };
+                let (Some(label), Some(command)) = (
+                    obj.get("label").and_then(serde_json::Value::as_str),
+                    obj.get("command").and_then(serde_json::Value::as_str),
+                ) else {
+                    continue;
+                };
+                let clean_label = scrub_text(label, 96);
+                let clean_cmd = scrub_text(command, 256);
+                if obj.contains_key("env") {
+                    env_flags.push(format!("task:{clean_label}:env"));
+                }
+                let args = obj
+                    .get("args")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(|a| scrub_text(a, 128))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                parsed.push(TuiZedTaskRecord {
+                    label: clean_label,
+                    command: clean_cmd,
+                    args,
+                });
+            }
+            self.push_ignored_keys(env_flags);
+            self.tasks = parsed;
             count += 1;
         }
         count
@@ -567,6 +619,38 @@ impl TuiZedDeltaState {
                     }
                 }
             }
+            "tasks" => {
+                if self.tasks.is_empty() {
+                    return Ok("[zed] tasks: none".to_owned());
+                }
+                let list = self
+                    .tasks
+                    .iter()
+                    .take(8)
+                    .map(|t| format!("{} ({})", t.label, t.command))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Ok(format!("[zed] tasks: {list}"))
+            }
+            "debugs" => {
+                if self.debug_configs.is_empty() {
+                    return Ok("[zed] debug configs: none".to_owned());
+                }
+                let list = self
+                    .debug_configs
+                    .iter()
+                    .take(8)
+                    .map(|d| {
+                        format!(
+                            "{} [{}]",
+                            scrub_text(&d.label, 64),
+                            scrub_text(&d.adapter, 32)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Ok(format!("[zed] debug configs: {list}"))
+            }
             "task" => {
                 if kiosk {
                     return Err("TV kiosk is read-only".to_owned());
@@ -574,7 +658,25 @@ impl TuiZedDeltaState {
                 if !self.workspace_trusted {
                     return Err("untrusted workspace: run /zed trust first".to_owned());
                 }
-                Ok("[zed] task dispatch authorized for trusted workspace".to_owned())
+                let query = parts.collect::<Vec<_>>().join(" ");
+                if !query.is_empty() {
+                    let matched = self
+                        .tasks
+                        .iter()
+                        .find(|t| t.label.eq_ignore_ascii_case(&query))
+                        .ok_or_else(|| format!("unknown task: {}", scrub_text(&query, 64)))?;
+                    Ok(format!(
+                        "[zed] task authorized: {} -> {}",
+                        matched.label, matched.command
+                    ))
+                } else if let Some(first) = self.tasks.first() {
+                    Ok(format!(
+                        "[zed] task authorized: {} -> {}",
+                        first.label, first.command
+                    ))
+                } else {
+                    Ok("[zed] task dispatch authorized for trusted workspace".to_owned())
+                }
             }
             "debug" => {
                 if kiosk {
@@ -583,10 +685,26 @@ impl TuiZedDeltaState {
                 if !self.workspace_trusted {
                     return Err("untrusted workspace: run /zed trust first".to_owned());
                 }
-                Ok(format!(
-                    "[zed] debug ready ({} imported config(s))",
-                    self.debug_configs.len()
-                ))
+                let query = parts.collect::<Vec<_>>().join(" ");
+                if !query.is_empty() {
+                    let matched = self
+                        .debug_configs
+                        .iter()
+                        .find(|c| c.label.eq_ignore_ascii_case(&query))
+                        .ok_or_else(|| {
+                            format!("unknown debug config: {}", scrub_text(&query, 64))
+                        })?;
+                    Ok(format!(
+                        "[zed] debug ready: {} [{}]",
+                        scrub_text(&matched.label, 64),
+                        scrub_text(&matched.adapter, 32)
+                    ))
+                } else {
+                    Ok(format!(
+                        "[zed] debug ready ({} imported config(s))",
+                        self.debug_configs.len()
+                    ))
+                }
             }
             other => Err(format!(
                 "unknown /zed subcommand: {}",
@@ -1142,5 +1260,61 @@ mod tests {
                 .unwrap_or_default()
                 .contains("revisit")
         );
+    }
+
+    #[test]
+    fn tui_zed_phase41_tasks_and_debug_passive_import_and_lookup() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("srx-tui-zed-p41-{}", std::process::id()));
+        let zed_dir = dir.join(".zed");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&zed_dir).map_err(|e| e.to_string())?;
+        fs::write(
+            zed_dir.join("tasks.json"),
+            "// JSONC comment\n[{\"label\":\"Run Tests\",\"command\":\"cargo\",\"args\":[\"test\"],\"env\":{\"RUST_LOG\":\"info\"}}]\n",
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(
+            zed_dir.join("debug.json"),
+            r#"[{"label":"Debug App","adapter":"CodeLLDB","request":"launch","program":"target/debug/app"}]"#,
+        )
+        .map_err(|e| e.to_string())?;
+
+        let mut st = TuiZedDeltaState::default();
+        assert_eq!(st.import_workspace_dir(&dir), 2);
+        assert!(
+            st.ignored_unsafe_keys
+                .iter()
+                .any(|k| k == "task:Run Tests:env")
+        );
+
+        // Listing works even in read-only TV kiosk mode.
+        assert!(
+            st.run_zed_command("tasks", true)?
+                .contains("Run Tests (cargo)")
+        );
+        assert!(
+            st.run_zed_command("debugs", true)?
+                .contains("Debug App [CodeLLDB]")
+        );
+
+        // Named dispatch requires trust and rejects kiosk or unknown labels.
+        assert!(st.run_zed_command("task Run Tests", false).is_err());
+        assert!(st.run_zed_command("debug Debug App", false).is_err());
+        assert!(st.run_zed_command("trust", false).is_ok());
+        assert!(st.run_zed_command("task Run Tests", true).is_err());
+        assert!(st.run_zed_command("debug Debug App", true).is_err());
+        assert!(
+            st.run_zed_command("task Run Tests", false)?
+                .contains("Run Tests -> cargo")
+        );
+        assert!(
+            st.run_zed_command("debug Debug App", false)?
+                .contains("Debug App [CodeLLDB]")
+        );
+        assert!(st.run_zed_command("task Missing", false).is_err());
+        assert!(st.run_zed_command("debug Missing", false).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
