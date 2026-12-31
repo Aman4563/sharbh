@@ -24,9 +24,10 @@ pub use app_control::{
     AppControlCheckpointRevertResult, AppControlCommitResult, AppControlReceipt,
     AppControlScheduleInfo, AppControlServer, AppControlSessionInfo, AppControlSettingEntry,
     AppControlSkillInstallResult, AppControlThreadHandoffResult, AppControlThreadInfo,
-    AppControlWorktreeInfo, DaemonAppControlBackend, InMemoryAppControlBackend,
-    MAX_APP_CONTROL_ARGS_BYTES, MAX_APP_CONTROL_LABEL_BYTES, MAX_APP_CONTROL_LIST_ITEMS,
-    MAX_APP_CONTROL_RECEIPTS, MAX_APP_CONTROL_VALUE_BYTES, is_locked_app_setting_key,
+    AppControlThreadQueueItem, AppControlUsageSummary, AppControlWorktreeInfo,
+    DaemonAppControlBackend, InMemoryAppControlBackend, MAX_APP_CONTROL_ARGS_BYTES,
+    MAX_APP_CONTROL_LABEL_BYTES, MAX_APP_CONTROL_LIST_ITEMS, MAX_APP_CONTROL_RECEIPTS,
+    MAX_APP_CONTROL_VALUE_BYTES, is_locked_app_setting_key,
 };
 pub use customizations::{
     CustomizationKind, CustomizationLayer, CustomizationSnapshot, DiscoveredCustomization,

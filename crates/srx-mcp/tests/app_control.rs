@@ -116,7 +116,7 @@ fn app_control_enforces_mode_trust_rank_skill_approval_scrubbing_and_receipts() 
             .and_then(|v| v.get("tools"))
             .and_then(|t| t.as_array())
             .map(Vec::len),
-        Some(16)
+        Some(21)
     );
     let sess_list = server.handle_jsonrpc(
         &JsonRpcRequest::new(
@@ -325,7 +325,7 @@ fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
     assert!(resps[1]["result"].is_object());
     assert_eq!(
         resps[2]["result"]["tools"].as_array().map(Vec::len),
-        Some(16)
+        Some(21)
     );
     assert_eq!(resps[3]["result"]["isError"].as_bool(), Some(false));
     assert!(resps[4]["error"].is_object());
@@ -372,7 +372,7 @@ fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
     assert_eq!(airgap_resps.len(), 2);
     assert_eq!(
         airgap_resps[0]["result"]["tools"].as_array().map(Vec::len),
-        Some(16)
+        Some(21)
     );
     assert!(
         airgap_resps[1]["error"]["message"]
@@ -1060,6 +1060,120 @@ fn thread_handoff_and_checkpoint_tools_enforce_policy_scrubbing_and_shared_check
         &approved,
     )?;
     assert_eq!(iso_rev["reverted_files"].as_bool(), Some(true));
+
+    // New thread steering, model switch, archive, and usage tools.
+    let shared_peer_id = handoff_shared["target_thread"]["thread_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    for required in [
+        "srx.thread.archive",
+        "srx.thread.switch_model",
+        "srx.thread.queue_push",
+        "srx.thread.queue_list",
+        "srx.usage.summary",
+    ] {
+        assert!(
+            tool_names.contains(&required),
+            "tools/list missing {required}: {tool_names:?}"
+        );
+    }
+
+    // Plan mode allows read-only queue_list and usage.summary, denies mutating tools.
+    assert!(
+        server
+            .call_tool(
+                "srx.thread.queue_list",
+                &json!({"thread_id": thr_id}),
+                &plan
+            )
+            .is_ok()
+    );
+    let usage = server.call_tool("srx.usage.summary", &json!({}), &plan)?;
+    assert_eq!(usage["active_model"].as_str(), Some("local-default"));
+    assert_eq!(usage["circuit_breaker_state"].as_str(), Some("closed"));
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.archive",
+            &json!({"thread_id": shared_peer_id}),
+            &plan
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.switch_model",
+            &json!({"thread_id": thr_id, "provider": "codex", "model": "gpt-5"}),
+            &plan
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.queue_push",
+            &json!({"thread_id": thr_id, "mode": "steer", "prompt": "focus"}),
+            &plan
+        ),
+        Err(McpError::PolicyDenied { .. })
+    ));
+
+    // Switch model updates provider/model; invalid provider fails closed.
+    let switched = server.call_tool(
+        "srx.thread.switch_model",
+        &json!({"thread_id": thr_id, "provider": "codex", "model": "gpt-5", "reason": "speed"}),
+        &build,
+    )?;
+    assert_eq!(switched["provider"].as_str(), Some("codex"));
+    assert_eq!(switched["model"].as_str(), Some("gpt-5"));
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.switch_model",
+            &json!({"thread_id": thr_id, "provider": "invalid", "model": "x"}),
+            &build
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    // Queue push scrubs secrets and rejects invalid mode.
+    let pushed = server.call_tool(
+        "srx.thread.queue_push",
+        &json!({
+            "thread_id": thr_id,
+            "mode": "steer",
+            "prompt": "use token=sk-proj-1234567890abcdefghijklmnop"
+        }),
+        &build,
+    )?;
+    assert_eq!(pushed["mode"].as_str(), Some("steer"));
+    assert!(!pushed["prompt"].as_str().unwrap_or_default().contains("sk-proj-"));
+    assert!(matches!(
+        server.call_tool(
+            "srx.thread.queue_push",
+            &json!({"thread_id": thr_id, "mode": "bogus", "prompt": "x"}),
+            &build
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+    let q_list = server.call_tool(
+        "srx.thread.queue_list",
+        &json!({"thread_id": thr_id}),
+        &plan,
+    )?;
+    assert_eq!(q_list.as_array().map(Vec::len), Some(1));
+
+    // Archiving the shared-checkout peer thread unblocks revert_files=true on the source thread.
+    let archived = server.call_tool(
+        "srx.thread.archive",
+        &json!({"thread_id": shared_peer_id}),
+        &build,
+    )?;
+    assert_eq!(archived["status"].as_str(), Some("archived"));
+    let rev_after_archive = server.call_tool(
+        "srx.checkpoint.revert",
+        &json!({"thread_id": thr_id, "checkpoint_id": cp_id, "revert_files": true}),
+        &approved,
+    )?;
+    assert_eq!(rev_after_archive["reverted_files"].as_bool(), Some(true));
 
     Ok(())
 }

@@ -161,6 +161,36 @@ const APP_CONTROL_TOOLS: &[ToolSpec] = &[
         schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id","checkpoint_id"],"properties":{"thread_id":{"type":"string"},"checkpoint_id":{"type":"string"},"revert_files":{"type":"boolean"},"expected_tree_oid":{"type":"string"}}}"#,
         action_risk: ActionRisk::DestructiveOrPrivilege,
     },
+    ToolSpec {
+        name: "srx.thread.archive",
+        summary: "Archive a Thread Hub thread.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id"],"properties":{"thread_id":{"type":"string"}}}"#,
+        action_risk: ActionRisk::LocalStateWrite,
+    },
+    ToolSpec {
+        name: "srx.thread.switch_model",
+        summary: "Switch provider and model on an active thread.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id","provider","model"],"properties":{"thread_id":{"type":"string"},"provider":{"type":"string"},"model":{"type":"string"},"reason":{"type":"string"}}}"#,
+        action_risk: ActionRisk::LocalStateWrite,
+    },
+    ToolSpec {
+        name: "srx.thread.queue_push",
+        summary: "Queue or steer a prompt onto an active thread with secret scrubbing.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id","prompt"],"properties":{"thread_id":{"type":"string"},"mode":{"type":"string","enum":["steer","queue"]},"prompt":{"type":"string"}}}"#,
+        action_risk: ActionRisk::LocalStateWrite,
+    },
+    ToolSpec {
+        name: "srx.thread.queue_list",
+        summary: "List queued and steering prompts for a thread.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"required":["thread_id"],"properties":{"thread_id":{"type":"string"}}}"#,
+        action_risk: ActionRisk::ReadOnly,
+    },
+    ToolSpec {
+        name: "srx.usage.summary",
+        summary: "Read live token, cost, session, and circuit-breaker usage summary.",
+        schema_json: r#"{"type":"object","additionalProperties":false,"properties":{}}"#,
+        action_risk: ActionRisk::ReadOnly,
+    },
 ];
 
 /// Returns `true` when `key` is malformed or protected by `SafetyCapsuleLock` rules.
@@ -342,6 +372,13 @@ fn validate_git_oid(field: &str, value: &str) -> Result<(), McpError> {
     Ok(())
 }
 
+fn validate_thread_queue_mode(value: &str) -> Result<srx_proto::ThreadQueueMode, McpError> {
+    validate_text("mode", value, MAX_APP_CONTROL_LABEL_BYTES)?;
+    srx_proto::ThreadQueueMode::parse_slug(value).ok_or_else(|| McpError::FrameInvalid {
+        reason: "mode must be 'steer' or 'queue'".to_owned(),
+    })
+}
+
 fn check_shared_checkout_conflict(
     threads: &[AppControlThreadInfo],
     target_thread_id: &str,
@@ -477,6 +514,32 @@ pub struct AppControlCheckpointRevertResult {
     pub restored_tree_oid: String,
 }
 
+/// Summary of one queued or steering prompt returned by `srx.thread.queue_*`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppControlThreadQueueItem {
+    pub item_id: String,
+    pub thread_id: String,
+    pub mode: String,
+    pub prompt: String,
+    pub delivered: bool,
+}
+
+/// Live usage and budget summary returned by `srx.usage.summary`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppControlUsageSummary {
+    pub active_model: String,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub total_usd_micros: u64,
+    pub task_usd_cap_micros: u64,
+    pub campaign_usd_cap_micros: u64,
+    pub active_sessions: u32,
+    pub active_schedules: u32,
+    pub circuit_breaker_state: String,
+}
+
 /// Caller security context evaluated before every app-control tool call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppControlCallContext {
@@ -600,6 +663,50 @@ pub trait AppControlBackend: Send + Sync {
             tool_name: "srx.checkpoint.revert".to_owned(),
         })
     }
+    fn archive_thread(&self, _thread_id: &str) -> Result<AppControlThreadInfo, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.thread.archive".to_owned(),
+        })
+    }
+    fn switch_thread_model(
+        &self,
+        _thread_id: &str,
+        _provider: &str,
+        _model: &str,
+        _reason: Option<&str>,
+    ) -> Result<AppControlThreadInfo, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.thread.switch_model".to_owned(),
+        })
+    }
+    fn push_thread_queue(
+        &self,
+        _thread_id: &str,
+        _mode: srx_proto::ThreadQueueMode,
+        _prompt: &str,
+    ) -> Result<AppControlThreadQueueItem, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.thread.queue_push".to_owned(),
+        })
+    }
+    fn list_thread_queue(
+        &self,
+        _thread_id: &str,
+    ) -> Result<Vec<AppControlThreadQueueItem>, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.thread.queue_list".to_owned(),
+        })
+    }
+    fn usage_summary(&self) -> Result<AppControlUsageSummary, McpError> {
+        Err(McpError::ToolNotFound {
+            server_id: APP_CONTROL_SERVER_ID.to_owned(),
+            tool_name: "srx.usage.summary".to_owned(),
+        })
+    }
 }
 
 #[derive(Default)]
@@ -613,6 +720,7 @@ struct InMemoryBackendState {
     settings: BTreeMap<String, String>,
     threads: Vec<AppControlThreadInfo>,
     checkpoints: Vec<AppControlCheckpointInfo>,
+    thread_queue: Vec<AppControlThreadQueueItem>,
     protocol_surface: srx_proto::ProtocolSurfaceState,
 }
 
@@ -960,6 +1068,92 @@ impl AppControlBackend for InMemoryAppControlBackend {
             thread_id: thread_id.to_owned(),
             reverted_files: revert_files,
             restored_tree_oid,
+        })
+    }
+
+    fn archive_thread(&self, thread_id: &str) -> Result<AppControlThreadInfo, McpError> {
+        let mut st = self.lock_state()?;
+        let Some(thr) = st.threads.iter_mut().find(|t| t.thread_id == thread_id) else {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {thread_id}"),
+            });
+        };
+        thr.status = "archived".to_owned();
+        Ok(thr.clone())
+    }
+
+    fn switch_thread_model(
+        &self,
+        thread_id: &str,
+        provider: &str,
+        model: &str,
+        _reason: Option<&str>,
+    ) -> Result<AppControlThreadInfo, McpError> {
+        let mut st = self.lock_state()?;
+        let Some(thr) = st.threads.iter_mut().find(|t| t.thread_id == thread_id) else {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {thread_id}"),
+            });
+        };
+        thr.provider = provider.to_owned();
+        thr.model = scrub_text(model);
+        Ok(thr.clone())
+    }
+
+    fn push_thread_queue(
+        &self,
+        thread_id: &str,
+        mode: srx_proto::ThreadQueueMode,
+        prompt: &str,
+    ) -> Result<AppControlThreadQueueItem, McpError> {
+        let mut st = self.lock_state()?;
+        if !st.threads.iter().any(|t| t.thread_id == thread_id) {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {thread_id}"),
+            });
+        }
+        Self::check_cap(st.thread_queue.len(), "thread_queue")?;
+        let item = AppControlThreadQueueItem {
+            item_id: Self::next_id(&mut st, "tq"),
+            thread_id: thread_id.to_owned(),
+            mode: mode.as_str().to_owned(),
+            prompt: scrub_text(prompt),
+            delivered: false,
+        };
+        st.thread_queue.push(item.clone());
+        Ok(item)
+    }
+
+    fn list_thread_queue(
+        &self,
+        thread_id: &str,
+    ) -> Result<Vec<AppControlThreadQueueItem>, McpError> {
+        let st = self.lock_state()?;
+        if !st.threads.iter().any(|t| t.thread_id == thread_id) {
+            return Err(McpError::FrameInvalid {
+                reason: format!("thread not found: {thread_id}"),
+            });
+        }
+        Ok(st
+            .thread_queue
+            .iter()
+            .filter(|q| q.thread_id == thread_id)
+            .cloned()
+            .collect())
+    }
+
+    fn usage_summary(&self) -> Result<AppControlUsageSummary, McpError> {
+        let st = self.lock_state()?;
+        Ok(AppControlUsageSummary {
+            active_model: "local-default".to_owned(),
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            total_usd_micros: 0,
+            task_usd_cap_micros: 0,
+            campaign_usd_cap_micros: 0,
+            active_sessions: u32::try_from(st.sessions.len()).unwrap_or(u32::MAX),
+            active_schedules: u32::try_from(st.schedules.len()).unwrap_or(u32::MAX),
+            circuit_breaker_state: "closed".to_owned(),
         })
     }
 }
@@ -1483,6 +1677,106 @@ impl AppControlBackend for DaemonAppControlBackend {
             restored_tree_oid: resp.restored_tree_oid,
         })
     }
+
+    fn archive_thread(&self, thread_id: &str) -> Result<AppControlThreadInfo, McpError> {
+        let req = srx_proto::ThreadArchiveReq {
+            thread_id: thread_id.to_owned(),
+        };
+        let r: srx_proto::ThreadRecord = self.rpc_call(srx_proto::CMD_THREAD_ARCHIVE, &req)?;
+        Ok(AppControlThreadInfo {
+            thread_id: r.id,
+            title: scrub_text(&r.title),
+            provider: r.provider,
+            model: scrub_text(&r.model),
+            worktree_id: r.worktree_id,
+            status: r.status.as_str().to_owned(),
+            turn_count: r.turn_count,
+        })
+    }
+
+    fn switch_thread_model(
+        &self,
+        thread_id: &str,
+        provider: &str,
+        model: &str,
+        reason: Option<&str>,
+    ) -> Result<AppControlThreadInfo, McpError> {
+        let req = srx_proto::ThreadSwitchModelReq {
+            thread_id: thread_id.to_owned(),
+            provider: provider.to_owned(),
+            model: model.to_owned(),
+            reason: reason.map(scrub_text),
+        };
+        let r: srx_proto::ThreadRecord = self.rpc_call(srx_proto::CMD_THREAD_SWITCH_MODEL, &req)?;
+        Ok(AppControlThreadInfo {
+            thread_id: r.id,
+            title: scrub_text(&r.title),
+            provider: r.provider,
+            model: scrub_text(&r.model),
+            worktree_id: r.worktree_id,
+            status: r.status.as_str().to_owned(),
+            turn_count: r.turn_count,
+        })
+    }
+
+    fn push_thread_queue(
+        &self,
+        thread_id: &str,
+        mode: srx_proto::ThreadQueueMode,
+        prompt: &str,
+    ) -> Result<AppControlThreadQueueItem, McpError> {
+        let req = srx_proto::ThreadQueuePushReq {
+            thread_id: thread_id.to_owned(),
+            mode,
+            prompt: scrub_text(prompt),
+        };
+        let q: srx_proto::ThreadQueueItem =
+            self.rpc_call(srx_proto::CMD_THREAD_QUEUE_PUSH, &req)?;
+        Ok(AppControlThreadQueueItem {
+            item_id: q.id,
+            thread_id: q.thread_id,
+            mode: q.mode.as_str().to_owned(),
+            prompt: scrub_text(&q.prompt),
+            delivered: q.delivered,
+        })
+    }
+
+    fn list_thread_queue(
+        &self,
+        thread_id: &str,
+    ) -> Result<Vec<AppControlThreadQueueItem>, McpError> {
+        let req = srx_proto::ThreadQueueListReq {
+            thread_id: thread_id.to_owned(),
+        };
+        let items: Vec<srx_proto::ThreadQueueItem> =
+            self.rpc_call(srx_proto::CMD_THREAD_QUEUE_LIST, &req)?;
+        Ok(items
+            .into_iter()
+            .take(MAX_APP_CONTROL_LIST_ITEMS)
+            .map(|q| AppControlThreadQueueItem {
+                item_id: q.id,
+                thread_id: q.thread_id,
+                mode: q.mode.as_str().to_owned(),
+                prompt: scrub_text(&q.prompt),
+                delivered: q.delivered,
+            })
+            .collect())
+    }
+
+    fn usage_summary(&self) -> Result<AppControlUsageSummary, McpError> {
+        let resp: srx_proto::UsageSummaryResp = self.rpc_call(srx_proto::CMD_USAGE_SUMMARY, &())?;
+        Ok(AppControlUsageSummary {
+            active_model: scrub_text(&resp.active_model),
+            prompt_tokens: resp.prompt_tokens,
+            completion_tokens: resp.completion_tokens,
+            total_usd_micros: resp.total_usd_micros,
+            task_usd_cap_micros: resp.task_usd_cap_micros,
+            campaign_usd_cap_micros: resp.campaign_usd_cap_micros,
+            active_sessions: resp.active_sessions,
+            active_schedules: resp.active_schedules,
+            circuit_breaker_state: scrub_text(&resp.circuit_breaker_state),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -1585,6 +1879,37 @@ struct RevertCheckpointArgs {
     revert_files: bool,
     #[serde(default)]
     expected_tree_oid: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveThreadArgs {
+    thread_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SwitchThreadModelArgs {
+    thread_id: String,
+    provider: String,
+    model: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushThreadQueueArgs {
+    thread_id: String,
+    #[serde(default)]
+    mode: Option<String>,
+    prompt: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListThreadQueueArgs {
+    thread_id: String,
 }
 
 #[derive(Deserialize)]
@@ -1972,6 +2297,49 @@ where
                     parsed.revert_files,
                     parsed.expected_tree_oid.as_deref(),
                 )?)
+            }
+            "srx.thread.archive" => {
+                let parsed: ArchiveThreadArgs = parse_args(args)?;
+                validate_identifier("thread_id", &parsed.thread_id)?;
+                to_value(&self.backend.archive_thread(&parsed.thread_id)?)
+            }
+            "srx.thread.switch_model" => {
+                let parsed: SwitchThreadModelArgs = parse_args(args)?;
+                validate_identifier("thread_id", &parsed.thread_id)?;
+                let provider = validate_thread_provider("provider", &parsed.provider)?;
+                validate_text("model", &parsed.model, MAX_APP_CONTROL_LABEL_BYTES)?;
+                if let Some(ref reason) = parsed.reason {
+                    validate_text("reason", reason, MAX_APP_CONTROL_VALUE_BYTES)?;
+                }
+                to_value(&self.backend.switch_thread_model(
+                    &parsed.thread_id,
+                    &provider,
+                    &parsed.model,
+                    parsed.reason.as_deref(),
+                )?)
+            }
+            "srx.thread.queue_push" => {
+                let parsed: PushThreadQueueArgs = parse_args(args)?;
+                validate_identifier("thread_id", &parsed.thread_id)?;
+                let mode = match parsed.mode.as_deref() {
+                    Some(raw) => validate_thread_queue_mode(raw)?,
+                    None => srx_proto::ThreadQueueMode::Queue,
+                };
+                validate_text("prompt", &parsed.prompt, MAX_APP_CONTROL_VALUE_BYTES)?;
+                to_value(
+                    &self
+                        .backend
+                        .push_thread_queue(&parsed.thread_id, mode, &parsed.prompt)?,
+                )
+            }
+            "srx.thread.queue_list" => {
+                let parsed: ListThreadQueueArgs = parse_args(args)?;
+                validate_identifier("thread_id", &parsed.thread_id)?;
+                to_value(&self.backend.list_thread_queue(&parsed.thread_id)?)
+            }
+            "srx.usage.summary" => {
+                let _: EmptyArgs = parse_args(args)?;
+                to_value(&self.backend.usage_summary()?)
             }
             other => Err(McpError::ToolNotFound {
                 server_id: APP_CONTROL_SERVER_ID.to_owned(),
