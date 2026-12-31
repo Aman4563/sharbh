@@ -2,7 +2,7 @@
 
 use crate::{
     AdvisoryFileLock, ConfinedDir, FileLock, NativeFs, OsFs, SysError, is_invisible_format,
-    read_regular_file_capped, remove_dir_all_nofollow, remove_regular_file_nofollow,
+    remove_dir_all_nofollow, remove_regular_file_nofollow,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -34,6 +34,9 @@ const LOCK_RETRY_ATTEMPTS: u32 = 40;
 const LOCK_RETRY_SLEEP_MS: u64 = 25;
 const SHARING_RETRY_ATTEMPTS: u32 = 8;
 const SHARING_RETRY_BASE_MS: u64 = 25;
+const MAX_UPDATE_VERSION_BYTES: usize = 128;
+const MAX_AUDIT_FIELD_BYTES: usize = 128;
+const MAX_REPLACED_FILES: usize = 256;
 
 /// Crash-safe phase recorded in `<prefix>/.srx-update-state.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -101,7 +104,12 @@ pub struct UpdateState {
 }
 
 fn has_unsafe_text(s: &str) -> bool {
-    s.chars().any(is_invisible_format)
+    s.chars().any(|c| c.is_control() || is_invisible_format(c))
+}
+
+fn has_unsafe_json_text(s: &str) -> bool {
+    s.chars()
+        .any(|c| is_invisible_format(c) || (c.is_control() && !matches!(c, '\n' | '\r' | '\t')))
 }
 
 fn validate_safe_filename(name: &str, label: &str) -> Result<(), SysError> {
@@ -147,16 +155,19 @@ pub fn validate_update_state(state: &UpdateState) -> Result<(), SysError> {
             state.schema_version
         )));
     }
-    if state.active_version.is_empty() || has_unsafe_text(&state.active_version) {
+    if state.active_version.is_empty()
+        || state.active_version.len() > MAX_UPDATE_VERSION_BYTES
+        || has_unsafe_text(&state.active_version)
+    {
         return Err(SysError::Io(
-            "active_version is empty or contains unsafe characters".to_owned(),
+            "active_version is empty, oversized, or contains unsafe characters".to_owned(),
         ));
     }
     if let Some(ref prev) = state.previous_version
-        && (prev.is_empty() || has_unsafe_text(prev))
+        && (prev.is_empty() || prev.len() > MAX_UPDATE_VERSION_BYTES || has_unsafe_text(prev))
     {
         return Err(SysError::Io(
-            "previous_version is empty or contains unsafe characters".to_owned(),
+            "previous_version is empty, oversized, or contains unsafe characters".to_owned(),
         ));
     }
     if let Some(ref bak) = state.last_backup_path {
@@ -178,7 +189,9 @@ pub fn validate_update_state(state: &UpdateState) -> Result<(), SysError> {
     }
     if let Some(ref rcpt) = state.pending_audit_receipt
         && (rcpt.category.is_empty()
+            || rcpt.category.len() > MAX_AUDIT_FIELD_BYTES
             || rcpt.actor.is_empty()
+            || rcpt.actor.len() > MAX_AUDIT_FIELD_BYTES
             || rcpt.payload_jcs.len() > 16 * 1024
             || has_unsafe_text(&rcpt.category)
             || has_unsafe_text(&rcpt.actor)
@@ -189,11 +202,17 @@ pub fn validate_update_state(state: &UpdateState) -> Result<(), SysError> {
         ));
     }
     if let Some(ref root_json) = state.active_root_json
-        && root_json.len() as u64 > MAX_UPDATE_STATE_BYTES
+        && (root_json.len() as u64 > MAX_UPDATE_STATE_BYTES || has_unsafe_json_text(root_json))
     {
         return Err(SysError::Io(
-            "active_root_json exceeds update state ceiling".to_owned(),
+            "active_root_json exceeds update state ceiling or contains unsafe characters"
+                .to_owned(),
         ));
+    }
+    if state.replaced_files.len() > MAX_REPLACED_FILES {
+        return Err(SysError::Io(format!(
+            "replaced_files exceeds limit {MAX_REPLACED_FILES}"
+        )));
     }
     for rel in &state.replaced_files {
         validate_safe_rel_path(rel, "replaced_files entry")?;
@@ -213,18 +232,46 @@ pub fn update_lock_path(prefix: &Path) -> PathBuf {
 
 /// Loads and validates `<prefix>/.srx-update-state.toml` (`O_NOFOLLOW`, `<= 64 KiB`, Unix `0600`).
 pub fn load_update_state(prefix: &Path) -> Result<Option<UpdateState>, SysError> {
-    let path = update_state_path(prefix);
-    let meta = match fs::symlink_metadata(&path) {
+    use std::io::Read as _;
+
+    let prefix_meta = match fs::symlink_metadata(prefix) {
         Ok(m) => m,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => {
             return Err(SysError::Io(format!(
-                "stat update state {}: {e}",
+                "stat update prefix {}: {e}",
+                prefix.display()
+            )));
+        }
+    };
+    if prefix_meta.file_type().is_symlink() || !prefix_meta.file_type().is_dir() {
+        return Err(SysError::PathTraversal(format!(
+            "update prefix {} must be a regular non-symlink directory",
+            prefix.display()
+        )));
+    }
+    let path = update_state_path(prefix);
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::UNIX_O_NOFOLLOW | crate::UNIX_O_NONBLOCK);
+    }
+    let file = match opts.open(&path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "open update state {}: {e}",
                 path.display()
             )));
         }
     };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+    let meta = file
+        .metadata()
+        .map_err(|e| SysError::Io(format!("stat update state fd {}: {e}", path.display())))?;
+    if !meta.file_type().is_file() {
         return Err(SysError::PathTraversal(format!(
             "update state {} must be a regular non-symlink file",
             path.display()
@@ -232,15 +279,29 @@ pub fn load_update_state(prefix: &Path) -> Result<Option<UpdateState>, SysError>
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        if (meta.permissions().mode() & 0o077) != 0 {
-            return Err(SysError::Io(format!(
-                "update state {} must have private 0600 mode",
-                path.display()
-            )));
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 || (meta.mode() & 0o077) != 0 {
+            return Err(SysError::Io(
+                "update state must be owner-only 0600 with a single link".to_owned(),
+            ));
         }
     }
-    let bytes = read_regular_file_capped(&path, MAX_UPDATE_STATE_BYTES, "update state")?;
+    if meta.len() > MAX_UPDATE_STATE_BYTES {
+        return Err(SysError::Io(format!(
+            "update state {} exceeds limit {MAX_UPDATE_STATE_BYTES}",
+            path.display()
+        )));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_UPDATE_STATE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| SysError::Io(format!("read update state {}: {e}", path.display())))?;
+    if (bytes.len() as u64) > MAX_UPDATE_STATE_BYTES {
+        return Err(SysError::Io(format!(
+            "update state {} exceeds limit {MAX_UPDATE_STATE_BYTES}",
+            path.display()
+        )));
+    }
     let text = String::from_utf8(bytes)
         .map_err(|e| SysError::Io(format!("update state is not valid UTF-8: {e}")))?;
     let state: UpdateState = toml::from_str(&text)
@@ -337,19 +398,72 @@ fn rename_with_sharing_retry(src: &Path, dst: &Path) -> Result<(), SysError> {
     )))
 }
 
+fn ensure_ancestors_not_symlink(root: &Path, rel: &str) -> Result<(), SysError> {
+    let mut cur = root.to_path_buf();
+    let components: Vec<_> = Path::new(rel).components().collect();
+    if components.len() <= 1 {
+        return Ok(());
+    }
+    for comp in &components[..components.len() - 1] {
+        if let Component::Normal(seg) = comp {
+            cur.push(seg);
+            match fs::symlink_metadata(&cur) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                        return Err(SysError::PathTraversal(format!(
+                            "ancestor {} must be a regular non-symlink directory",
+                            cur.display()
+                        )));
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(SysError::Io(format!(
+                        "stat ancestor {}: {e}",
+                        cur.display()
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn create_failed_quarantine_dir(prefix: &Path, failed_ts: u64) -> Result<PathBuf, SysError> {
     let failed_dir = prefix.join(format!(".srx-failed-{failed_ts}"));
     ensure_not_symlink(&failed_dir, "failed quarantine dir")?;
-    fs::create_dir_all(&failed_dir).map_err(|e| {
-        SysError::Io(format!(
-            "create failed quarantine dir {}: {e}",
-            failed_dir.display()
-        ))
-    })?;
+    match fs::create_dir(&failed_dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            let meta = fs::symlink_metadata(&failed_dir).map_err(|err| {
+                SysError::Io(format!(
+                    "stat failed quarantine dir {}: {err}",
+                    failed_dir.display()
+                ))
+            })?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(SysError::PathTraversal(format!(
+                    "failed quarantine dir {} must be a regular non-symlink directory",
+                    failed_dir.display()
+                )));
+            }
+        }
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "create failed quarantine dir {}: {e}",
+                failed_dir.display()
+            )));
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&failed_dir, fs::Permissions::from_mode(0o700));
+        fs::set_permissions(&failed_dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
+            SysError::Io(format!(
+                "chmod failed quarantine dir {}: {e}",
+                failed_dir.display()
+            ))
+        })?;
     }
     Ok(failed_dir)
 }
@@ -410,7 +524,7 @@ pub fn rollback_standalone_slot(
 
         let failed_srx = failed_dir.join("srx");
         let failed_libexec = failed_dir.join("sharbh");
-        let moved_active_srx = srx_active.exists();
+        let moved_active_srx = fs::symlink_metadata(&srx_active).is_ok();
         if moved_active_srx {
             rename_with_sharing_retry(&srx_active, &failed_srx)?;
         }
@@ -420,7 +534,7 @@ pub fn rollback_standalone_slot(
             }
             return Err(e);
         }
-        let moved_active_lib = libexec_active.exists();
+        let moved_active_lib = fs::symlink_metadata(&libexec_active).is_ok();
         if moved_active_lib
             && let Err(e) = rename_with_sharing_retry(&libexec_active, &failed_libexec)
         {
@@ -451,13 +565,17 @@ pub fn rollback_standalone_slot(
     }
     for rel in replaced_files {
         validate_safe_rel_path(rel, "replaced_files entry")?;
+        ensure_ancestors_not_symlink(prefix, rel)?;
+        ensure_ancestors_not_symlink(&failed_dir, rel)?;
         let active = prefix.join(rel);
         let prev = PathBuf::from(format!("{}.prev", active.display()));
         ensure_not_symlink(&active, rel)?;
         ensure_not_symlink(&prev, &format!("{rel}.prev"))?;
-        if !prev.exists() {
-            return Err(SysError::Io(format!(
-                "missing N-1 backup {}",
+        let prev_meta = fs::symlink_metadata(&prev)
+            .map_err(|e| SysError::Io(format!("missing N-1 backup {}: {e}", prev.display())))?;
+        if prev_meta.file_type().is_symlink() {
+            return Err(SysError::PathTraversal(format!(
+                "refusing symlink {rel}.prev {}",
                 prev.display()
             )));
         }
@@ -466,7 +584,7 @@ pub fn rollback_standalone_slot(
     for rel in replaced_files {
         let active = prefix.join(rel);
         let prev = PathBuf::from(format!("{}.prev", active.display()));
-        let quarantined = if active.exists() {
+        let quarantined = if fs::symlink_metadata(&active).is_ok() {
             let dst = failed_dir.join(rel);
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent).map_err(|e| {
@@ -508,6 +626,22 @@ pub fn rollback_standalone_slot(
 
 /// Removes `.srx-failed-*` and `.rolled-back-v*` entries inside `dir` older than `24 h`.
 pub fn prune_stale_update_artifacts(dir: &Path, now_utc_secs: i64) -> Result<usize, SysError> {
+    let dir_meta = match fs::symlink_metadata(dir) {
+        Ok(m) => m,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "stat dir {} for prune failed: {e}",
+                dir.display()
+            )));
+        }
+    };
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return Err(SysError::PathTraversal(format!(
+            "prune dir {} must be a regular non-symlink directory",
+            dir.display()
+        )));
+    }
     let entries = match fs::read_dir(dir) {
         Ok(it) => it,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
@@ -754,5 +888,82 @@ mod tests {
         );
         assert!(!fresh.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_update_state_rejects_control_chars_and_oversized_fields() {
+        let base = UpdateState {
+            schema_version: UPDATE_STATE_SCHEMA_VERSION,
+            phase: UpdatePhase::Idle,
+            active_version: "0.2.1".to_owned(),
+            ..UpdateState::default()
+        };
+        assert!(validate_update_state(&base).is_ok());
+
+        for bad_ver in ["0.2.1\n", "0.2.1\x1b[31m", "0.2.1\u{202E}"] {
+            let mut st = base.clone();
+            st.active_version = bad_ver.to_owned();
+            assert!(validate_update_state(&st).is_err());
+        }
+        let mut oversized_ver = base.clone();
+        oversized_ver.active_version = "1".repeat(MAX_UPDATE_VERSION_BYTES + 1);
+        assert!(validate_update_state(&oversized_ver).is_err());
+
+        let mut bad_root = base;
+        bad_root.active_root_json = Some("{\"k\":\"v\x07\"}".to_owned());
+        assert!(validate_update_state(&bad_root).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_prune_and_rollback_reject_permissive_hardlink_and_symlink_ancestors() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = temp_prefix("unix-hardening");
+        let state = UpdateState {
+            schema_version: UPDATE_STATE_SCHEMA_VERSION,
+            phase: UpdatePhase::Idle,
+            active_version: "0.2.1".to_owned(),
+            ..UpdateState::default()
+        };
+        save_update_state(&dir, &state).unwrap_or_else(|e| panic!("save: {e}"));
+        let state_path = update_state_path(&dir);
+
+        // Permissive mode rejected.
+        fs::set_permissions(&state_path, fs::Permissions::from_mode(0o644))
+            .unwrap_or_else(|e| panic!("chmod 644: {e}"));
+        assert!(load_update_state(&dir).is_err());
+
+        // Restore 0600, add hardlink -> rejected.
+        fs::set_permissions(&state_path, fs::Permissions::from_mode(0o600))
+            .unwrap_or_else(|e| panic!("chmod 600: {e}"));
+        assert!(load_update_state(&dir).is_ok());
+        let alias = dir.join("state.hardlink");
+        fs::hard_link(&state_path, &alias).unwrap_or_else(|e| panic!("hardlink: {e}"));
+        assert!(load_update_state(&dir).is_err());
+
+        // Prune refuses symlinked directory.
+        let link_dir = dir.join("sym-dir");
+        std::os::unix::fs::symlink(&dir, &link_dir).unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(matches!(
+            prune_stale_update_artifacts(&link_dir, system_utc_secs()),
+            Err(SysError::PathTraversal(_))
+        ));
+
+        // Flat rollback refuses symlinked ancestor directory.
+        let rb_dir = temp_prefix("flat-sym-ancestor");
+        let outside = temp_prefix("outside-rb");
+        fs::write(outside.join("srx.exe"), b"new").unwrap_or_else(|e| panic!("write: {e}"));
+        fs::write(outside.join("srx.exe.prev"), b"old").unwrap_or_else(|e| panic!("write: {e}"));
+        std::os::unix::fs::symlink(&outside, rb_dir.join("sub"))
+            .unwrap_or_else(|e| panic!("symlink sub: {e}"));
+        assert!(matches!(
+            rollback_standalone_slot(&rb_dir, false, &["sub/srx.exe".to_owned()], 999),
+            Err(SysError::PathTraversal(_))
+        ));
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&rb_dir);
+        let _ = fs::remove_dir_all(&outside);
     }
 }
