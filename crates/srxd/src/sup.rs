@@ -1449,6 +1449,10 @@ impl Supervisor {
             ),
         };
         let llama_bin = validate_llama_binary_path(&raw_llama_bin, configured_explicit)?;
+        // A kill of `srxd` runs no `Drop`, and `llama-server` takes no parent flag.
+        #[cfg(unix)]
+        let guard_bin = locate_sibling_or_path("srx-jail")
+            .ok_or_else(|| "srx-jail binary not found beside srxd or in PATH".to_owned())?;
 
         let help_text = probe_llama_help(&llama_bin);
         let uds_mode = if help_supports_flag(&help_text, "--socket") {
@@ -1537,6 +1541,16 @@ impl Supervisor {
         self.reap_or_kill_existing(WORKER_ID_LLAMA_SERVER);
         let mut handle =
             spawn_confined_process(&plan).map_err(|e| format!("spawn llama-server failed: {e}"))?;
+        #[cfg(unix)]
+        if let Err(err) = srx_sandbox::guard_process_group(&mut handle, &guard_bin) {
+            let exited = handle.try_wait().ok().flatten();
+            let _ = terminate_process_group(&mut handle, Duration::from_millis(500));
+            let _ = remove_regular_file_if_exists(&self.run_dirs.llama_key_path());
+            return Err(match exited {
+                Some(code) => format!("llama-server exited early with code {code}"),
+                None => format!("guard llama-server failed: {err}"),
+            });
+        }
         drop(handle.take_stdin());
         if let Some(mut out_pipe) = handle.take_stdout() {
             std::thread::spawn(move || {

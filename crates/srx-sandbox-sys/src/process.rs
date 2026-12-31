@@ -44,6 +44,9 @@ pub struct ChildProcessHandle {
     #[cfg(windows)]
     raw_proc: Option<std::os::windows::io::OwnedHandle>,
     child: Option<std::process::Child>,
+    /// Ends the group if this process dies. See [`crate::guard_process_group`].
+    #[cfg(unix)]
+    pub(crate) guard: Option<crate::guard::GroupGuard>,
 }
 
 impl ChildProcessHandle {
@@ -359,6 +362,8 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
         #[cfg(windows)]
         raw_proc: None,
         child: Some(child),
+        #[cfg(unix)]
+        guard: None,
     })
 }
 

@@ -26,6 +26,7 @@ fn print_help() {
         "  srx-jail --worktree <path> [--strict-airgap] [--read-only-mount <path>]... [--writable-dir <path>]... [--allow-loopback-port <port>] [--allow-loopback-bind] [--allow-network-bind] [--allow-network-inbound] [--allow-udp] [--allow-unix-socket-dir <path>] [--restrict-socket-umask] -- <cmd> [args...]"
     );
     println!("  srx-jail --room-b-wrap [--room-a-deny <path>] -- <cmd> [args...]");
+    println!("  srx-jail --reap-guard <owner-pid>");
     println!("  srx-jail --probe");
     println!("  srx-jail --version");
     println!("  srx-jail --help");
@@ -245,8 +246,28 @@ fn validate_ro_mount(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Kills the caller's process group once `owner` is no longer the parent.
+fn run_reap_guard(owner: &str) -> ExitCode {
+    let result = owner
+        .parse::<u32>()
+        .map_err(|e| format!("invalid --reap-guard owner PID '{owner}': {e}"))
+        .and_then(|pid| srx_sandbox_sys::run_group_guard(pid).map_err(|e| e.to_string()));
+    match result {
+        Ok(never) => match never {},
+        Err(err) => {
+            eprintln!("ERROR: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, owner] = args.as_slice()
+        && flag == "--reap-guard"
+    {
+        return run_reap_guard(owner);
+    }
     let sep_idx = args.iter().position(|a| a == "--");
     let pre_sep = match sep_idx {
         Some(idx) => &args[..idx],
