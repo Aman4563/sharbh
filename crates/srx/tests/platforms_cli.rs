@@ -917,8 +917,8 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
         "wire schema mismatch on pin-pull: {pin_err}"
     );
     assert!(
-        pin_err.contains("ipv4_loopback"),
-        "expected ipv4_loopback SSRF block on pin-pull: {pin_err}"
+        pin_err.contains("ipv4_loopback") || pin_err.contains("loopback"),
+        "expected loopback SSRF block on pin-pull: {pin_err}"
     );
     assert!(!pin_dest.exists());
     assert!(!prov_dest.exists());

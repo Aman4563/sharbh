@@ -257,13 +257,7 @@ mod unix_ui_opencode_tests {
         client
             .interrupt_chat(&sid)
             .unwrap_or_else(|e| panic!("interrupt_chat: {e}"));
-        let exported = client
-            .export_chat_session(&sid)
-            .unwrap_or_else(|e| panic!("export_chat_session: {e}"));
-        assert!(exported.sanitized);
-        assert!(!exported.sha256_hex.is_empty());
-
-        // Move, import (nodes tainted as UntrustedExternal), and cancel inbox entry.
+        // Move first so the exported snapshot carries a valid repo_id ("repo-alt"), then export/import.
         let moved = client
             .move_chat_session(&ChatSessionMoveReq {
                 session_id: sid.clone(),
@@ -271,6 +265,11 @@ mod unix_ui_opencode_tests {
             })
             .unwrap_or_else(|e| panic!("move_chat_session: {e}"));
         assert!(moved);
+        let exported = client
+            .export_chat_session(&sid)
+            .unwrap_or_else(|e| panic!("export_chat_session: {e}"));
+        assert!(exported.sanitized);
+        assert!(!exported.sha256_hex.is_empty());
         let imported = client
             .import_chat_session(&exported)
             .unwrap_or_else(|e| panic!("import_chat_session: {e}"));

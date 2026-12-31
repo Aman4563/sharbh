@@ -213,7 +213,7 @@ mod unix_tui_opencode_tests {
             dispatch_submitted_line(&mut app, "/interrupt", &ctx, Some(&work_dir), Some(&bridge));
         let w5_log = app.chat_lines.join("\n");
         assert!(w5_log.contains("[review] added"), "{w5_log}");
-        assert!(w5_log.contains("check bounds"), "{w5_log}");
+        assert!(w5_log.contains("Walkthrough Required"), "{w5_log}");
         assert!(w5_log.contains("[voice]"), "{w5_log}");
         assert!(w5_log.contains("[export] sanitized=true"), "{w5_log}");
         assert!(w5_log.contains("[pair] sharbh://pair?"), "{w5_log}");
@@ -227,6 +227,11 @@ mod unix_tui_opencode_tests {
             &ctx,
             Some(&work_dir),
             Some(&bridge),
+        );
+        let diff_comments_log = app.chat_lines.join("\n");
+        assert!(
+            diff_comments_log.contains("check bounds"),
+            "{diff_comments_log}"
         );
         let _ =
             dispatch_submitted_line(&mut app, "/new Plan", &ctx, Some(&work_dir), Some(&bridge));

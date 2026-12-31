@@ -249,15 +249,21 @@ fn guard_blocks_auth_dialogs_cmd_tab_ctrl_shift_esc_grant_control_chars_and_clea
     assert_eq!(gate.operator_grant_id(), Some("grant-ok"));
     gate.trigger_emergency_stop();
     assert_eq!(gate.operator_grant_id(), None);
+    assert!(matches!(
+        gate.allow_window(&window(99, "Notes", "com.example.Notes", "Doc")),
+        Err(ComputerError::EmergencyStopped)
+    ));
 
+    let mut allow_gate = ComputerSessionGate::new();
     for id in 0..MAX_ALLOWLIST_ENTRIES {
         let w = window(id as u64 + 100, "Notes", "com.example.Notes", "Doc");
-        gate.allow_window(&w)
+        allow_gate
+            .allow_window(&w)
             .unwrap_or_else(|e| panic!("allow {id}: {e}"));
     }
     let overflow = window(999_999, "Notes", "com.example.Notes", "Overflow");
     assert!(matches!(
-        gate.allow_window(&overflow),
+        allow_gate.allow_window(&overflow),
         Err(ComputerError::PolicyDenied(_))
     ));
 }

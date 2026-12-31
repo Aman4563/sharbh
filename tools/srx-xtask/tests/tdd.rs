@@ -103,14 +103,14 @@ fn tier1_prod_only_edit_without_refactor_label_returns_exit_two() {
     repo.write("VERSION", "0.0.1\n");
     repo.write(
         "Cargo.toml",
-        "[workspace]\nmembers = [\"crates/srx-proto\"]\nresolver = \"3\"\n",
+        "[workspace]\nmembers = [\"crates/srx-kit\"]\nresolver = \"3\"\n",
     );
     repo.write(
-        "crates/srx-proto/Cargo.toml",
-        "[package]\nname = \"srx-proto\"\nversion = \"0.0.1\"\nedition = \"2024\"\n",
+        "crates/srx-kit/Cargo.toml",
+        "[package]\nname = \"srx-kit\"\nversion = \"0.0.1\"\nedition = \"2024\"\n",
     );
     repo.write(
-        "crates/srx-proto/src/lib.rs",
+        "crates/srx-kit/src/lib.rs",
         "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
     );
     repo.git(&["add", "."]);
@@ -118,7 +118,7 @@ fn tier1_prod_only_edit_without_refactor_label_returns_exit_two() {
     let base = repo.git(&["rev-parse", "HEAD"]);
 
     repo.write(
-        "crates/srx-proto/src/lib.rs",
+        "crates/srx-kit/src/lib.rs",
         "pub fn add(a: i32, b: i32) -> i32 { a.wrapping_add(b) }\n",
     );
     repo.git(&["add", "."]);

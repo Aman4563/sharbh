@@ -546,7 +546,7 @@ async fn expired_lease_still_records_the_free_local_fallback() -> Result<(), Llm
 async fn dropped_stream_after_output_stays_charged_to_the_lease() -> Result<(), LlmError> {
     let sink = Arc::new(StrictSink::default());
     let transport = Scripted::new(&sink, vec![Step::TextThenIdle]);
-    let ledger = Arc::new(SpendLeaseLedger::new(lease(i64::MAX), 0)?);
+    let ledger = Arc::new(SpendLeaseLedger::new(lease(1 + 3_600_000_000_000), 0)?);
     let router = router(&sink, &transport, vec![paid()]).with_spend_lease(Arc::clone(&ledger));
 
     let dropped = tokio::time::timeout(
