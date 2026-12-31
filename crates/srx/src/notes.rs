@@ -616,15 +616,18 @@ fn sanitize_cli_page_name(raw: &str) -> Option<String> {
 }
 
 fn parse_cli_toml_array(raw: &str) -> Vec<String> {
-    let Some(inner) = raw
-        .trim()
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-    else {
+    let raw = raw.trim();
+    let Some(inner) = raw.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
         return Vec::new();
     };
+    // Read the list as TOML, so that a comma in a quoted name stays in the name.
+    // TOML refuses names without quotes. Split such a list at each comma.
+    let items = raw
+        .parse::<toml::Value>()
+        .and_then(toml::Value::try_into::<Vec<String>>)
+        .unwrap_or_else(|_| inner.split(',').map(str::to_owned).collect());
     let mut out = Vec::new();
-    for item in inner.split(',') {
+    for item in &items {
         if let Some(clean) = sanitize_cli_page_name(item)
             && !out.iter().any(|existing: &String| existing == &clean)
         {
