@@ -2520,18 +2520,33 @@ pub fn effective_kv_layer_tokens_for_range(
             .or_else(|| {
                 matches!(
                     summary.architecture.as_str(),
-                    "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4" | "mellum"
+                    "olmo2"
+                        | "exaone4"
+                        | "exaone-moe"
+                        | "cohere2"
+                        | "llama4"
+                        | "mellum"
+                        | "afmoe"
+                        | "smallthinker"
+                        | "cohere2moe"
                 )
                 .then_some(4)
             })
             .or_else(|| (summary.architecture == "gpt-oss").then_some(2))
             .or_else(|| (summary.architecture == "plamo3").then_some(8));
+        let dense_first = matches!(summary.architecture.as_str(), "smallthinker" | "cohere2moe");
         let swa_cap = w
             .saturating_add(SWA_RING_SLACK_TOKENS as u32)
             .min(ctx_tokens);
         let mut total = 0u128;
         for layer_idx in start_layer..end_layer {
-            let is_sliding = pattern.is_none_or(|p| !(layer_idx + 1).is_multiple_of(p));
+            let is_sliding = pattern.is_none_or(|p| {
+                if dense_first {
+                    !layer_idx.is_multiple_of(p)
+                } else {
+                    !(layer_idx + 1).is_multiple_of(p)
+                }
+            });
             total = total.saturating_add(u128::from(if is_sliding { swa_cap } else { ctx_tokens }));
         }
         total
@@ -3834,6 +3849,36 @@ mod tests {
             fit_plamo3.kv_cache_mib,
             fit_d.kv_cache_mib
         );
+
+        let swa_cap_1024 = 1_024 + super::SWA_RING_SLACK_TOKENS as u128;
+        let mut afmoe_swa = dense.clone();
+        afmoe_swa.architecture = "afmoe".to_owned();
+        afmoe_swa.sliding_window = Some(1_024);
+        afmoe_swa.sliding_window_pattern = None;
+        assert_eq!(
+            super::effective_kv_layer_tokens_for_range(&afmoe_swa, 0, 2, 16_384),
+            2 * swa_cap_1024
+        );
+        assert_eq!(
+            super::effective_kv_layer_tokens_for_range(&afmoe_swa, 2, 4, 16_384),
+            swa_cap_1024 + 16_384
+        );
+        for arch in ["smallthinker", "cohere2moe"] {
+            let mut df_swa = dense.clone();
+            df_swa.architecture = arch.to_owned();
+            df_swa.sliding_window = Some(1_024);
+            df_swa.sliding_window_pattern = None;
+            assert_eq!(
+                super::effective_kv_layer_tokens_for_range(&df_swa, 0, 2, 16_384),
+                16_384 + swa_cap_1024,
+                "{arch} range 0..2 should be global + SWA"
+            );
+            assert_eq!(
+                super::effective_kv_layer_tokens_for_range(&df_swa, 2, 4, 16_384),
+                2 * swa_cap_1024,
+                "{arch} range 2..4 should be 2 SWA"
+            );
+        }
     }
 
     #[test]

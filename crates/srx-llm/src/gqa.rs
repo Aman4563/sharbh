@@ -163,12 +163,15 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "plamo3" => Some("plamo3"),
         "arctic" => Some("arctic"),
         "chatglm" => Some("chatglm"),
+        "afmoe" => Some("afmoe"),
+        "smallthinker" => Some("smallthinker"),
+        "cohere2moe" => Some("cohere2moe"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`, `mellum`, `maincoder`, `codeshell`, `jais2`, `gptneox`, `olmo`, `dbrx`, `falcon`, `apertus`, `plamo3`, `arctic`, `chatglm`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`, `mellum`, `maincoder`, `codeshell`, `jais2`, `gptneox`, `olmo`, `dbrx`, `falcon`, `apertus`, `plamo3`, `arctic`, `chatglm`, `afmoe`, `smallthinker`, `cohere2moe`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -194,6 +197,9 @@ impl ArchSpec {
                 | "mellum"
                 | "dbrx"
                 | "arctic"
+                | "afmoe"
+                | "smallthinker"
+                | "cohere2moe"
         ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
@@ -226,6 +232,7 @@ impl ArchSpec {
                         | "mellum"
                         | "dbrx"
                         | "arctic"
+                        | "smallthinker"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -288,8 +295,10 @@ impl ArchSpec {
         if rope_dim == 0 || rope_dim > head_dim || !rope_dim.is_multiple_of(2) {
             candle_core::bail!("invalid rope_dim={rope_dim} (2..={head_dim}, even)");
         }
-        if matches!(arch, "dbrx" | "falcon" | "apertus" | "plamo3" | "arctic")
-            && rope_dim != head_dim
+        if matches!(
+            arch,
+            "dbrx" | "falcon" | "apertus" | "plamo3" | "arctic" | "smallthinker" | "cohere2moe"
+        ) && rope_dim != head_dim
         {
             candle_core::bail!(
                 "{arch} requires rope_dim == head_dim (got {rope_dim} != {head_dim})"
@@ -300,34 +309,57 @@ impl ArchSpec {
             .map(|v| v as usize)
             .unwrap_or(DEFAULT_MAX_CONTEXT)
             .max(1);
-        let use_layer_norm = matches!(
-            arch,
-            "starcoder2"
-                | "command-r"
-                | "cohere2"
-                | "nemotron"
-                | "phi2"
-                | "stablelm"
-                | "orion"
-                | "codeshell"
-                | "jais2"
-                | "gptneox"
-                | "olmo"
-                | "dbrx"
-                | "falcon"
-        );
-        let rms_norm_eps = if matches!(arch, "exaone" | "qwen") {
-            meta_f32(ct, &format!("{prefix}.attention.layer_norm_rms_epsilon"))
-                .or_else(|| meta_f32(ct, &format!("{prefix}.attention.layer_norm_epsilon")))
-                .map(f64::from)
-                .unwrap_or(1e-5)
-        } else {
-            let norm_eps_key = if use_layer_norm {
-                format!("{prefix}.attention.layer_norm_epsilon")
+        let (use_layer_norm, rms_norm_eps) = if arch == "cohere2moe" {
+            let ln_eps = meta_f32(ct, "cohere2moe.attention.layer_norm_epsilon");
+            let rms_eps = meta_f32(ct, "cohere2moe.attention.layer_norm_rms_epsilon");
+            if ln_eps.is_none() && rms_eps.is_none() {
+                candle_core::bail!(
+                    "cohere2moe requires layer_norm_epsilon or layer_norm_rms_epsilon"
+                );
+            }
+            let use_ln = rms_eps.is_none_or(|v| v == 0.0);
+            let eps = if !use_ln {
+                f64::from(rms_eps.unwrap_or_default())
             } else {
-                format!("{prefix}.attention.layer_norm_rms_epsilon")
+                f64::from(ln_eps.ok_or_else(|| {
+                    candle_core::Error::Msg(
+                        "cohere2moe requires layer_norm_epsilon when layer_norm_rms_epsilon is 0 or absent"
+                            .to_owned(),
+                    )
+                })?)
             };
-            meta_f32(ct, &norm_eps_key).map(f64::from).unwrap_or(1e-5)
+            (use_ln, eps)
+        } else {
+            let use_ln = matches!(
+                arch,
+                "starcoder2"
+                    | "command-r"
+                    | "cohere2"
+                    | "nemotron"
+                    | "phi2"
+                    | "stablelm"
+                    | "orion"
+                    | "codeshell"
+                    | "jais2"
+                    | "gptneox"
+                    | "olmo"
+                    | "dbrx"
+                    | "falcon"
+            );
+            let eps = if matches!(arch, "exaone" | "qwen") {
+                meta_f32(ct, &format!("{prefix}.attention.layer_norm_rms_epsilon"))
+                    .or_else(|| meta_f32(ct, &format!("{prefix}.attention.layer_norm_epsilon")))
+                    .map(f64::from)
+                    .unwrap_or(1e-5)
+            } else {
+                let norm_eps_key = if use_ln {
+                    format!("{prefix}.attention.layer_norm_epsilon")
+                } else {
+                    format!("{prefix}.attention.layer_norm_rms_epsilon")
+                };
+                meta_f32(ct, &norm_eps_key).map(f64::from).unwrap_or(1e-5)
+            };
+            (use_ln, eps)
         };
         if !rms_norm_eps.is_finite() || rms_norm_eps <= 0.0 {
             candle_core::bail!("invalid rms_norm_eps={rms_norm_eps}");
@@ -375,6 +407,11 @@ impl ArchSpec {
                 Some(v) if v > 0 => Some(v as usize),
                 _ => candle_core::bail!("exaone-moe requires attention.sliding_window > 0"),
             }
+        } else if arch == "cohere2moe" {
+            match meta_u32(ct, "cohere2moe.attention.sliding_window") {
+                Some(v) if v > 0 => Some(v as usize),
+                _ => candle_core::bail!("cohere2moe requires attention.sliding_window > 0"),
+            }
         } else {
             meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
                 .and_then(|v| (v > 0).then_some(v as usize))
@@ -388,8 +425,17 @@ impl ArchSpec {
                 candle_core::bail!("invalid rope_freq_base_local={local}");
             }
             Some(local)
-        } else if matches!(arch, "olmo2" | "gpt-oss" | "llama4" | "mellum" | "plamo3")
-            && sliding_window.is_some()
+        } else if matches!(
+            arch,
+            "olmo2"
+                | "gpt-oss"
+                | "llama4"
+                | "mellum"
+                | "plamo3"
+                | "afmoe"
+                | "smallthinker"
+                | "cohere2moe"
+        ) && sliding_window.is_some()
         {
             let local = meta_f32(ct, &format!("{prefix}.rope.freq_base_swa"))
                 .map(f64::from)
@@ -458,13 +504,17 @@ impl ArchSpec {
                 | "falcon"
                 | "apertus"
                 | "plamo3"
+                | "afmoe"
+                | "smallthinker"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
                 "exaone-moe" | "bailingmoe2" => {
                     candle_core::bail!("{arch} requires expert_gating_func (1..=3)")
                 }
-                "glm4moe" | "llama4" | "minimax-m2" => MoeGatingFunc::Sigmoid,
+                "glm4moe" | "llama4" | "minimax-m2" | "afmoe" | "cohere2moe" => {
+                    MoeGatingFunc::Sigmoid
+                }
                 "gpt-oss" => MoeGatingFunc::SoftmaxWeight,
                 _ => MoeGatingFunc::Softmax,
             },
@@ -478,8 +528,11 @@ impl ArchSpec {
         if !expert_weights_scale.is_finite() || expert_weights_scale <= 0.0 {
             candle_core::bail!("invalid expert_weights_scale={expert_weights_scale}");
         }
-        let leading_dense_block_count =
-            meta_u32(ct, &format!("{prefix}.leading_dense_block_count")).unwrap_or(0) as usize;
+        let leading_dense_block_count = if arch == "cohere2moe" {
+            meta_u32_req(ct, "cohere2moe.leading_dense_block_count")? as usize
+        } else {
+            meta_u32(ct, &format!("{prefix}.leading_dense_block_count")).unwrap_or(0) as usize
+        };
         if leading_dense_block_count > block_count {
             candle_core::bail!(
                 "invalid leading_dense_block_count={leading_dense_block_count} > block_count={block_count}"
@@ -512,6 +565,9 @@ impl ArchSpec {
                 | "llama4"
                 | "mellum"
                 | "plamo3"
+                | "afmoe"
+                | "smallthinker"
+                | "cohere2moe"
         ) {
             let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
                 .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
@@ -524,7 +580,15 @@ impl ArchSpec {
                 8
             } else if matches!(
                 arch,
-                "olmo2" | "exaone4" | "exaone-moe" | "cohere2" | "llama4" | "mellum"
+                "olmo2"
+                    | "exaone4"
+                    | "exaone-moe"
+                    | "cohere2"
+                    | "llama4"
+                    | "mellum"
+                    | "afmoe"
+                    | "smallthinker"
+                    | "cohere2moe"
             ) {
                 4
             } else {
@@ -538,7 +602,7 @@ impl ArchSpec {
         } else {
             None
         };
-        let embed_scale = if matches!(arch, "gemma" | "gemma3") {
+        let embed_scale = if matches!(arch, "gemma" | "gemma3" | "afmoe") {
             (embedding_length as f32).sqrt()
         } else if arch == "minicpm" {
             let es = meta_f32(ct, "minicpm.embedding_scale").unwrap_or(12.0);
@@ -605,7 +669,17 @@ impl ArchSpec {
                 Some(step) => Some(step as usize),
                 None => sliding_window_pattern,
             }
-        } else if matches!(arch, "exaone4" | "exaone-moe" | "cohere2") && sliding_window.is_some() {
+        } else if arch == "afmoe" && sliding_window.is_some() {
+            match meta_u32(ct, "afmoe.rope.no_rope_layer_step") {
+                Some(0) => candle_core::bail!("invalid no_rope_layer_step=0"),
+                Some(step) => Some(step as usize),
+                None => sliding_window_pattern,
+            }
+        } else if matches!(
+            arch,
+            "exaone4" | "exaone-moe" | "cohere2" | "smallthinker" | "cohere2moe"
+        ) && sliding_window.is_some()
+        {
             sliding_window_pattern
         } else {
             None
@@ -667,6 +741,14 @@ impl ArchSpec {
                 candle_core::bail!("invalid logit_scale={ls}");
             }
             ls
+        } else if arch == "cohere2moe" {
+            let ls = meta_f32(ct, "cohere2moe.logit_scale").ok_or_else(|| {
+                candle_core::Error::Msg("cohere2moe requires cohere2moe.logit_scale".to_owned())
+            })?;
+            if !ls.is_finite() || ls <= 0.0 {
+                candle_core::bail!("invalid logit_scale={ls}");
+            }
+            ls
         } else if matches!(arch, "granite" | "granitemoe" | "command-r" | "cohere2") {
             let ls = meta_f32(ct, &format!("{prefix}.logit_scale")).unwrap_or(1.0);
             if !ls.is_finite() || ls <= 0.0 {
@@ -676,11 +758,14 @@ impl ArchSpec {
         } else {
             1.0
         };
-        let logit_scale_is_mult = matches!(arch, "command-r" | "cohere2");
+        let logit_scale_is_mult = matches!(arch, "command-r" | "cohere2" | "cohere2moe");
         let parallel_residual = if arch == "gptneox" {
             meta_bool(ct, "gptneox.use_parallel_residual").unwrap_or(true)
         } else {
-            matches!(arch, "command-r" | "cohere2" | "phi2" | "plamo" | "falcon")
+            matches!(
+                arch,
+                "command-r" | "cohere2" | "cohere2moe" | "phi2" | "plamo" | "falcon"
+            )
         };
 
         Ok(Self {
@@ -1048,6 +1133,7 @@ impl SharedExpertFfn {
 #[derive(Clone, Copy, Debug)]
 enum MoeActivation {
     Silu,
+    Relu,
     SwigluOai { alpha: f32, limit: f32 },
 }
 
@@ -1067,6 +1153,7 @@ struct MoeFfn {
     activation: MoeActivation,
     exp_probs_b: Option<Vec<f32>>,
     weights_scale: f32,
+    shared_expert_avg_scale: f32,
     shared_expert: Option<SharedExpertFfn>,
 }
 
@@ -1131,6 +1218,7 @@ impl MoeFfn {
         }
         let act = match self.activation {
             MoeActivation::Silu => (candle_nn::ops::silu(&g_lin)? * u_lin)?,
+            MoeActivation::Relu => (g_lin.relu()? * u_lin)?,
             MoeActivation::SwigluOai { alpha, limit } => {
                 let g = g_lin.minimum(limit)?;
                 let u = u_lin.clamp(-limit, limit)?;
@@ -1146,15 +1234,30 @@ impl MoeFfn {
     }
 
     fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
+        self.forward_with_router_input(x, x)
+    }
+
+    fn forward_with_router_input(
+        &self,
+        x: &Tensor,
+        router_x: &Tensor,
+    ) -> candle_core::Result<Tensor> {
         let (batch, seq_len, hidden_dim) = x.dims3()?;
         if batch != 1 || seq_len == 0 {
             candle_core::bail!(
                 "MoE forward expects (1, >0, H), got ({batch}, {seq_len}, {hidden_dim})"
             );
         }
+        if router_x.dims3()? != (batch, seq_len, hidden_dim) {
+            candle_core::bail!(
+                "MoE router input shape mismatch: expected ({batch}, {seq_len}, {hidden_dim}), got {:?}",
+                router_x.dims()
+            );
+        }
         let n_expert = self.experts_gate.len();
         let x_2d = x.reshape((seq_len, hidden_dim))?;
-        let mut logits = self.router.forward(&x_2d)?.to_dtype(DType::F32)?;
+        let router_2d = router_x.reshape((seq_len, hidden_dim))?;
+        let mut logits = self.router.forward(&router_2d)?.to_dtype(DType::F32)?;
         if let Some(ref rb) = self.router_b {
             logits = logits.broadcast_add(rb)?;
         }
@@ -1219,6 +1322,9 @@ impl MoeFfn {
 
         if let Some(ref sh) = self.shared_expert {
             out_2d = (out_2d + sh.forward(&x_2d)?)?;
+            if self.shared_expert_avg_scale != 1.0 {
+                out_2d = (out_2d * f64::from(self.shared_expert_avg_scale))?;
+            }
         }
         out_2d.reshape((1, seq_len, hidden_dim))
     }
@@ -1444,6 +1550,7 @@ struct GqaLayer {
     qkv: QkvProj,
     wo: QMatMul,
     wo_b: Option<Tensor>,
+    attn_gate: Option<QMatMul>,
     attn_sinks: Option<Tensor>,
     q_norm: Option<QkNorm>,
     k_norm: Option<QkNorm>,
@@ -1458,7 +1565,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, XVERSE, Mellum, MainCoder, CodeShell, JAIS-2, GPT-NeoX, OLMo, DBRX, Falcon, Apertus, PLaMo-3, Arctic, and ChatGLM (59 architectures total).
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, XVERSE, Mellum, MainCoder, CodeShell, JAIS-2, GPT-NeoX, OLMo, DBRX, Falcon, Apertus, PLaMo-3, Arctic, ChatGLM, AFMoE, SmallThinker, and Cohere2MoE (62 architectures total).
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -3070,6 +3177,13 @@ fn load_gqa_layers<R: Read + Seek>(
         FfnActivation::GeluTanh
     };
 
+    let afmoe_shared_required = if spec.arch == "afmoe" {
+        meta_u32_req(ct, "afmoe.expert_shared_count")? > 0
+    } else {
+        false
+    };
+    let cohere2moe_shared_required = spec.arch == "cohere2moe"
+        && meta_u32(ct, "cohere2moe.expert_shared_count").unwrap_or(0) > 0;
     let mut layers = Vec::with_capacity(end_layer.saturating_sub(start_layer));
     for layer_idx in start_layer..end_layer {
         let pfx = format!("blk.{layer_idx}");
@@ -3106,6 +3220,25 @@ fn load_gqa_layers<R: Read + Seek>(
                 b.dims()
             );
         }
+        let attn_gate = if spec.arch == "afmoe" {
+            let gate_name = format!("{pfx}.attn_gate.weight");
+            let gate_info = ct
+                .tensor_infos
+                .get(&gate_name)
+                .ok_or_else(|| candle_core::Error::Msg(format!("afmoe requires {gate_name}")))?;
+            if gate_info.shape.dims() != [expected_q_dim, spec.embedding_length] {
+                candle_core::bail!(
+                    "{gate_name} shape mismatch: expected [{expected_q_dim}, {}], got {:?}",
+                    spec.embedding_length,
+                    gate_info.shape.dims()
+                );
+            }
+            Some(QMatMul::from_qtensor(
+                ct.tensor(reader, &gate_name, device)?,
+            )?)
+        } else {
+            None
+        };
         let sinks_name = format!("{pfx}.attn_sinks.weight");
         let attn_sinks = if ct.tensor_infos.contains_key(&sinks_name) {
             let s = ct
@@ -3279,6 +3412,7 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "maincoder"
                     | "apertus"
                     | "plamo3"
+                    | "afmoe"
             ) && (qn.is_none() || kn.is_none())
             {
                 candle_core::bail!("{} requires {q_norm_name} and {k_norm_name}", spec.arch);
@@ -3369,13 +3503,13 @@ fn load_gqa_layers<R: Read + Seek>(
                 None
             };
             (Some(attn_n), ffn_n)
-        } else if matches!(spec.arch.as_str(), "command-r" | "cohere2") {
+        } else if matches!(spec.arch.as_str(), "command-r" | "cohere2" | "cohere2moe") {
             (
                 Some(load_norm_layer(
                     ct,
                     reader,
                     &format!("{pfx}.attn_norm.weight"),
-                    true,
+                    spec.use_layer_norm,
                     None,
                     spec.rms_norm_eps,
                     device,
@@ -3524,6 +3658,9 @@ fn load_gqa_layers<R: Read + Seek>(
                         | "mellum"
                         | "dbrx"
                         | "arctic"
+                        | "afmoe"
+                        | "smallthinker"
+                        | "cohere2moe"
                 ) || ct
                     .tensor_infos
                     .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
@@ -3569,8 +3706,11 @@ fn load_gqa_layers<R: Read + Seek>(
                     candle_core::bail!("{exp_probs_b_name} contains non-finite value");
                 }
                 Some(vals)
-            } else if spec.arch == "minimax-m2" {
-                candle_core::bail!("minimax-m2 MoE layer {layer_idx} requires {exp_probs_b_name}");
+            } else if matches!(spec.arch.as_str(), "minimax-m2" | "afmoe") {
+                candle_core::bail!(
+                    "{} MoE layer {layer_idx} requires {exp_probs_b_name}",
+                    spec.arch
+                );
             } else {
                 None
             };
@@ -3661,7 +3801,9 @@ fn load_gqa_layers<R: Read + Seek>(
             } else if matches!(
                 spec.arch.as_str(),
                 "deepseek" | "exaone-moe" | "dots1" | "bailingmoe" | "bailingmoe2" | "hunyuan-moe"
-            ) {
+            ) || afmoe_shared_required
+                || cohere2moe_shared_required
+            {
                 candle_core::bail!(
                     "{} MoE layer {layer_idx} requires {pfx}.ffn_gate_shexp.weight",
                     spec.arch
@@ -3702,7 +3844,9 @@ fn load_gqa_layers<R: Read + Seek>(
                 spec.embedding_length,
                 device,
             )?;
-            let activation = if spec.arch == "gpt-oss" {
+            let activation = if spec.arch == "smallthinker" {
+                MoeActivation::Relu
+            } else if spec.arch == "gpt-oss" {
                 MoeActivation::SwigluOai {
                     alpha: 1.702,
                     limit: 7.0,
@@ -3710,6 +3854,7 @@ fn load_gqa_layers<R: Read + Seek>(
             } else {
                 MoeActivation::Silu
             };
+            let shared_expert_avg_scale = if spec.arch == "cohere2moe" { 0.5 } else { 1.0 };
             let moe = MoeFfn {
                 router,
                 router_b,
@@ -3725,6 +3870,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 activation,
                 exp_probs_b,
                 weights_scale: spec.expert_weights_scale,
+                shared_expert_avg_scale,
                 shared_expert,
             };
             if spec.arch == "arctic" {
@@ -3937,7 +4083,7 @@ fn load_gqa_layers<R: Read + Seek>(
         };
 
         let (post_attn_norm, post_ffn_norm) =
-            if matches!(spec.arch.as_str(), "olmo2" | "glm4" | "exaone4") {
+            if matches!(spec.arch.as_str(), "olmo2" | "glm4" | "exaone4" | "afmoe") {
                 (
                     Some(NormLayer::Rms(RmsNorm::from_qtensor(
                         ct.tensor(reader, &format!("{pfx}.post_attention_norm.weight"), device)?,
@@ -3995,6 +4141,8 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "apertus"
                     | "arctic"
                     | "chatglm"
+                    | "smallthinker"
+                    | "cohere2moe"
             ) {
                 // These arches reuse post_attention_norm as pre-FFN norm or are pure pre-norm.
                 (None, None)
@@ -4018,23 +4166,35 @@ fn load_gqa_layers<R: Read + Seek>(
                     .map(NormLayer::Rms),
                 )
             };
-        let is_sliding = spec
-            .sliding_window_pattern
-            .is_none_or(|p| !(layer_idx + 1).is_multiple_of(p));
+        let swa_dense_first = matches!(spec.arch.as_str(), "smallthinker" | "cohere2moe");
+        let is_sliding = spec.sliding_window_pattern.is_none_or(|p| {
+            if swa_dense_first {
+                !layer_idx.is_multiple_of(p)
+            } else {
+                !(layer_idx + 1).is_multiple_of(p)
+            }
+        });
         let sliding_window = if is_sliding {
             spec.sliding_window
         } else {
             None
         };
         let use_local_rope = spec.rope_freq_base_local.is_some() && is_sliding;
-        let skip_rope = spec
-            .no_rope_layer_step
-            .is_some_and(|step| (layer_idx + 1).is_multiple_of(step));
+        let skip_rope = if spec.arch == "cohere2moe" {
+            !is_sliding && layer_idx >= spec.leading_dense_block_count
+        } else if spec.arch == "smallthinker" {
+            spec.no_rope_layer_step
+                .is_some_and(|step| layer_idx.is_multiple_of(step))
+        } else {
+            spec.no_rope_layer_step
+                .is_some_and(|step| (layer_idx + 1).is_multiple_of(step))
+        };
 
         layers.push(GqaLayer {
             qkv,
             wo,
             wo_b,
+            attn_gate,
             attn_sinks,
             q_norm,
             k_norm,
@@ -4482,6 +4642,12 @@ fn run_gqa_layers(
                 .contiguous()?
                 .reshape((1, seq_len, attn_out_dim))?
         };
+        let y = if let Some(ref gate_proj) = layer.attn_gate {
+            let gate = candle_nn::ops::sigmoid(&gate_proj.forward(&x)?)?;
+            (y * gate)?
+        } else {
+            y
+        };
         let mut proj = add_bias(layer.wo.forward(&y)?, layer.wo_b.as_ref(), seq_len)?;
         if let Some(ref pan) = layer.post_attn_norm {
             proj = pan.forward(&proj)?;
@@ -4516,6 +4682,9 @@ fn run_gqa_layers(
                     let moe_in = moe_norm.forward(residual)?;
                     let moe_out = moe.forward(&moe_in)?;
                     (dense_out + moe_out)?
+                }
+                LayerFfn::Moe(moe) if spec.arch == "smallthinker" => {
+                    moe.forward_with_router_input(&norm2, residual)?
                 }
                 other => other.forward(&norm2)?,
             };

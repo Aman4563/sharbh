@@ -110,6 +110,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "plamo3"
             | "arctic"
             | "chatglm"
+            | "afmoe"
+            | "smallthinker"
+            | "cohere2moe"
     )
 }
 
@@ -1664,6 +1667,9 @@ fn load_weights_on_device(
         "plamo3" => Some("plamo3"),
         "arctic" => Some("arctic"),
         "chatglm" => Some("chatglm"),
+        "afmoe" => Some("afmoe"),
+        "smallthinker" => Some("smallthinker"),
+        "cohere2moe" => Some("cohere2moe"),
         _ => None,
     };
     let n_expert = prefix
@@ -1729,6 +1735,9 @@ fn load_weights_on_device(
                     | "plamo3"
                     | "arctic"
                     | "chatglm"
+                    | "afmoe"
+                    | "smallthinker"
+                    | "cohere2moe"
             )
             || n_expert > 1)
     {
