@@ -195,6 +195,23 @@ fn is_forbidden_env_key(key: &str) -> bool {
     upper.starts_with("DYLD_")
         || upper.starts_with("LD_")
         || (upper.starts_with("CARGO_TARGET_") && upper.ends_with("_RUNNER"))
+        || matches!(
+            upper.as_str(),
+            "RUSTFLAGS"
+                | "CARGO_ENCODED_RUSTFLAGS"
+                | "CARGO_BUILD_RUSTFLAGS"
+                | "GIT_TEMPLATE_DIR"
+                | "NODE_PATH"
+                | "LOCPATH"
+                | "MALLOC_CONF"
+                | "HTTP_PROXY"
+                | "HTTPS_PROXY"
+                | "ALL_PROXY"
+                | "SSL_CERT_FILE"
+                | "SSL_CERT_DIR"
+                | "CURL_CA_BUNDLE"
+                | "NODE_EXTRA_CA_CERTS"
+        )
         || FORBIDDEN_TASK_ENV_KEYS
             .iter()
             .any(|banned| upper == *banned)
@@ -533,10 +550,13 @@ impl TaskSpec {
         }
         for (k, v) in &self.env {
             validate_label("env_key", k, 128)?;
-            if k.trim() != k || k.chars().any(char::is_whitespace) || k.contains('=') {
+            if k.is_empty()
+                || k.as_bytes()[0].is_ascii_digit()
+                || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
                 return Err(TaskError::InvalidField {
                     field: "env_key",
-                    reason: "env key must not contain whitespace or '='".to_owned(),
+                    reason: "env key must match ASCII [A-Za-z_][A-Za-z0-9_]*".to_owned(),
                 });
             }
             if is_forbidden_env_key(k) {
@@ -1746,22 +1766,32 @@ pub fn parse_srx_tasks_toml(raw: &str) -> Result<TasksManifest, TaskError> {
 }
 
 fn is_shell_wrapper_command(cmd: &str) -> bool {
+    const SCRIPT_EXTS: &[&str] = &[
+        ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".scr",
+        ".com", ".pif",
+    ];
     let trimmed = cmd.trim();
-    let base = trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(trimmed)
+    if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("\\\\") {
+        return true;
+    }
+    let raw_base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    let before_ads = raw_base.split(':').next().unwrap_or(raw_base);
+    let norm = before_ads
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
         .to_ascii_lowercase();
-    if matches!(
-        base.as_str(),
-        "sh" | "sh.exe"
-            | "bash"
-            | "bash.exe"
+    if norm.is_empty() || SCRIPT_EXTS.iter().any(|ext| norm.ends_with(ext)) {
+        return true;
+    }
+    let mut stem = norm.as_str();
+    while let Some(stripped) = stem.strip_suffix(".exe") {
+        stem = stripped.trim_end_matches('.');
+    }
+    matches!(
+        stem,
+        "sh" | "bash"
             | "zsh"
-            | "zsh.exe"
             | "fish"
             | "dash"
-            | "dash.exe"
             | "ash"
             | "csh"
             | "tcsh"
@@ -1778,42 +1808,23 @@ fn is_shell_wrapper_command(cmd: &str) -> bool {
             | "su"
             | "osascript"
             | "xargs"
-            | "xargs.exe"
             | "eval"
-            | "eval.exe"
             | "exec"
-            | "exec.exe"
             | "nohup"
-            | "nohup.exe"
+            | "setsid"
             | "timeout"
-            | "timeout.exe"
             | "nice"
-            | "nice.exe"
             | "stdbuf"
-            | "stdbuf.exe"
             | "cmd"
-            | "cmd.exe"
             | "powershell"
-            | "powershell.exe"
             | "pwsh"
-            | "pwsh.exe"
-            | "git-bash.exe"
+            | "git-bash"
             | "wscript"
-            | "wscript.exe"
             | "cscript"
-            | "cscript.exe"
             | "mshta"
-            | "mshta.exe"
+            | "rundll32"
             | "wsl"
-            | "wsl.exe"
-    ) {
-        return true;
-    }
-    base.ends_with(".bat")
-        || base.ends_with(".cmd")
-        || base.ends_with(".ps1")
-        || base.ends_with(".vbs")
-        || base.ends_with(".js")
+    )
 }
 
 /// Passive one-way Zed `tasks.json` JSONC importer (`FF-160`).
@@ -2112,4 +2123,74 @@ pub fn plan_zed_task_execution(
         is_background: spec.is_background,
         group: spec.group,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_wrapper_and_task_env_hardening() {
+        for bad_cmd in [
+            " cmd.exe ",
+            "cmd.exe.",
+            "cmd.exe:stream",
+            "cmd.exe.exe",
+            "//evil/share/tool",
+            "\\\\evil\\share\\tool.exe",
+            "rundll32.exe",
+            "setsid",
+            "cscript.exe",
+            "wscript",
+            "mshta.exe",
+            "env",
+            "nohup",
+            "xargs",
+            "sudo",
+            "doas",
+            "foo.hta.",
+        ] {
+            assert!(
+                is_shell_wrapper_command(bad_cmd),
+                "expected wrapper block for {bad_cmd:?}"
+            );
+        }
+        assert!(!is_shell_wrapper_command("/usr/bin/cargo"));
+        assert!(!is_shell_wrapper_command("rustc"));
+
+        let base_spec = |k: &str| {
+            let mut env = std::collections::BTreeMap::new();
+            env.insert(k.to_owned(), "1".to_owned());
+            TaskSpec {
+                label: "build".to_owned(),
+                command: "cargo".to_owned(),
+                args: vec!["check".to_owned()],
+                cwd: None,
+                env,
+                problem_matchers: Vec::new(),
+                is_background: false,
+                group: TaskGroup::Build,
+                depends_on: Vec::new(),
+                auto_run_denied: true,
+                presentation: TaskPresentation::default(),
+            }
+        };
+        assert!(base_spec("RUST_LOG").validate().is_ok());
+        for bad_key in [
+            " FOO",
+            "1BAD",
+            "FOO-BAR",
+            "FOO=BAR",
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "RUSTFLAGS",
+            "CARGO_ENCODED_RUSTFLAGS",
+            "HTTPS_PROXY",
+        ] {
+            assert!(
+                base_spec(bad_key).validate().is_err(),
+                "expected env_key rejection for {bad_key:?}"
+            );
+        }
+    }
 }

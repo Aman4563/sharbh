@@ -156,19 +156,26 @@ pub fn validate_user_global_swarm_config(cfg: &UserGlobalSwarmConfig) -> Result<
                 "alias `{name}` contains control or invisible character"
             )));
         }
-        let trimmed = expansion.trim();
-        if trimmed.len() > MAX_ALIAS_EXPANSION_BYTES {
+        if expansion.len() > MAX_ALIAS_EXPANSION_BYTES {
             return Err(KernelError::ConfigWeakenDenied(format!(
                 "alias `{name}` expansion exceeds {MAX_ALIAS_EXPANSION_BYTES} bytes"
             )));
         }
+        let trimmed = expansion.trim();
         if !trimmed.starts_with('/') {
             return Err(KernelError::ConfigWeakenDenied(format!(
                 "alias `{name}` must start with `/`"
             )));
         }
         for tok in trimmed.split_whitespace() {
-            let flag = tok.split('=').next().unwrap_or(tok).to_ascii_lowercase();
+            let unquoted = tok.trim_matches(|c| matches!(c, '\'' | '"' | '`'));
+            let flag = unquoted
+                .split('=')
+                .next()
+                .unwrap_or(unquoted)
+                .trim_matches(|c| matches!(c, '\'' | '"' | '`'))
+                .to_ascii_lowercase()
+                .replace('_', "-");
             if FORBIDDEN_ALIAS_FLAGS.contains(&flag.as_str()) {
                 return Err(KernelError::ConfigWeakenDenied(format!(
                     "alias `{name}` contains forbidden flag `{flag}`"
@@ -423,6 +430,48 @@ struct PartialLlmConfig {
     kv_quant: Option<LlmKvQuant>,
     #[serde(rename = "llm.gateway")]
     gateway: Option<PartialGatewayClientConfig>,
+}
+
+fn is_unsafe_llama_server_path(path: &str) -> bool {
+    const SCRIPT_EXTS: &[&str] = &[
+        ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".scr",
+        ".com", ".pif",
+    ];
+    if path.trim().is_empty()
+        || path.trim() != path
+        || path.len() > MAX_LLAMA_SERVER_PATH_BYTES
+        || path.starts_with("//")
+        || path.starts_with("\\\\")
+        || path.contains('\\')
+        || path
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return true;
+    }
+    let bytes = path.as_bytes();
+    let after_drive = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        &path[2..]
+    } else {
+        path
+    };
+    if after_drive.contains(':') {
+        return true;
+    }
+    let p = Path::new(path);
+    if !p.is_absolute()
+        || p.components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return true;
+    }
+    let file_name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_ascii_lowercase();
+    file_name.is_empty() || SCRIPT_EXTS.iter().any(|ext| file_name.ends_with(ext))
 }
 
 fn validate_gateway_key_id(id: &str) -> Result<(), KernelError> {
@@ -730,18 +779,7 @@ fn apply_llm_layer(
         cfg.kv_quant = kv_quant;
     }
     if let Some(path) = parsed.llama_server_path {
-        let p = Path::new(&path);
-        if path.trim().is_empty()
-            || path.trim() != path
-            || path.contains('\\')
-            || path.len() > MAX_LLAMA_SERVER_PATH_BYTES
-            || path
-                .chars()
-                .any(|c| c.is_control() || crate::is_invisible_format(c))
-            || !p.is_absolute()
-            || p.components()
-                .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-        {
+        if is_unsafe_llama_server_path(&path) {
             return Err(KernelError::ConfigWeakenDenied(
                 "llm.llama_server_path".into(),
             ));
@@ -4502,5 +4540,52 @@ favorites = ["Dashboard"]
                 .unwrap_or_else(|e| panic!("read missing: {e}")),
             None
         );
+    }
+
+    #[test]
+    fn swarm_alias_and_llama_server_path_reject_bypasses() {
+        let mut padded_cfg = UserGlobalSwarmConfig::default();
+        padded_cfg.aliases.insert(
+            "big".to_owned(),
+            format!("/help{}", " ".repeat(MAX_ALIAS_EXPANSION_BYTES)),
+        );
+        assert!(validate_user_global_swarm_config(&padded_cfg).is_err());
+
+        for bad_exp in [
+            "/run '--no-verify'",
+            "/run \"--no-sandbox\"",
+            "/run --no_verify",
+            "/run --skip_verify=1",
+            "/run --no_sandbox",
+        ] {
+            let mut cfg = UserGlobalSwarmConfig::default();
+            cfg.aliases.insert("alias1".to_owned(), bad_exp.to_owned());
+            assert!(
+                validate_user_global_swarm_config(&cfg).is_err(),
+                "expected alias rejection for {bad_exp}"
+            );
+        }
+
+        let resolver = DefaultConfigResolver;
+        for bad_path in [
+            "//evil/share/llama-server",
+            "\\\\evil\\share\\llama-server.exe",
+            " /usr/bin/llama-server",
+            "/usr/bin/llama-server:stream",
+            "/usr/bin/llama-server.bat",
+            "/usr/bin/llama-server.cmd.",
+            "/usr/bin/llama-server.ps1",
+            "/usr/bin/llama-server.vbs",
+            "/usr/bin/llama-server.hta",
+        ] {
+            let user_jcs = toml_to_jcs(&format!("[llm]\nllama_server_path = {bad_path:?}\n"))
+                .unwrap_or_else(|e| panic!("toml_to_jcs: {e}"));
+            assert!(
+                resolver
+                    .resolve_llm(None, None, None, Some(&user_jcs), false)
+                    .is_err(),
+                "expected llama_server_path rejection for {bad_path}"
+            );
+        }
     }
 }
