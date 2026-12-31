@@ -26,6 +26,7 @@ mod ssrf;
 pub mod tier1;
 #[cfg(feature = "client-fetch")]
 pub mod tls_dial;
+pub mod twin;
 mod types;
 pub mod updater;
 
@@ -94,6 +95,11 @@ pub use ssrf::{
 pub use tier1::{
     AppleContainerSandboxConfig, MAX_PINNED_TIER1_BINARY_BYTES, MandrhRpcSandboxConfig,
     Tier1DispatchRouter, validate_cow_writeback_paths,
+};
+pub use twin::{
+    RuntimeTwinProvider, Tier1RuntimeTwinProvider, TwinInfraError, TwinProviderHandle,
+    TwinSnapshotArtifact, TwinSpawnRequest, TwinStepRequest, TwinStepResult,
+    format_runtime_twin_lease_path, validate_twin_spawn_request, verify_fork_reseed_barrier,
 };
 pub use types::*;
 pub use updater::{

@@ -22,6 +22,7 @@ pub mod repro;
 pub mod review_proof;
 pub mod sarif;
 pub mod sbom;
+pub mod twin;
 pub mod types;
 
 pub use advisory::{
@@ -158,6 +159,7 @@ pub use sbom::{
     audit_symbol_table, generate_cyclonedx_16_sbom, generate_cyclonedx_16_sbom_json,
     generate_workspace_cyclonedx_16_sbom_json, parse_cargo_metadata_components,
 };
+pub use twin::{TwinSnapshotDiffReport, TwinSnapshotSummary, build_twin_snapshot_diff};
 pub use types::{
     AssertionBalanceGate, AttestationRecord, CacheKey, DeferredEntry, DiffScopeCeiling,
     DiffScopeVerdict, FailureAttribution, FileAssertionDelta, FixturePair, LivenessReport,
