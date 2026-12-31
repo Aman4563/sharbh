@@ -4274,6 +4274,146 @@ fn render_agents_body(
                                 )
                             })
                     }),
+            )
+            .children(
+                view.zed_delta
+                    .resolved_comments_for_active_thread()
+                    .into_iter()
+                    .rev()
+                    .take(4)
+                    .enumerate()
+                    .map(|(idx, c)| {
+                        let cid = c.id;
+                        let jump_path = c.file_path.clone();
+                        let jump_line = c.line_1based.saturating_sub(1);
+                        let label = format!(
+                            "[resolved] {}:{} {}",
+                            c.file_path, c.line_1based, c.body
+                        );
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!(
+                                        "insp-delta-resolved-jump-{idx}"
+                                    )))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let same = this
+                                            .workspace
+                                            .active_doc
+                                            .as_ref()
+                                            .is_some_and(|d| d.rel_path == jump_path);
+                                        let res = if !same && !jump_path.is_empty() {
+                                            this.open_workspace_file(&jump_path)
+                                                .and_then(|_| this.select_editor_line(jump_line))
+                                        } else {
+                                            this.select_editor_line(jump_line)
+                                        };
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child(label),
+                            )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "insp-delta-comment-reopen-{idx}"
+                                        )))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.reopen_delta_comment_by_id(cid);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Reopen"),
+                                )
+                            })
+                    }),
+            )
+            .children(
+                view.zed_delta
+                    .recent_ops_for_active_thread(4)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, op)| {
+                        let op_id = op.op_id;
+                        let jump_path = op.file_path.clone();
+                        let jump_line = op.line_start.saturating_sub(1);
+                        let label = format!(
+                            "#{op_id} {}:{} {}",
+                            op.file_path, op.line_start, op.summary
+                        );
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("insp-delta-op-jump-{idx}")))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let same = this
+                                            .workspace
+                                            .active_doc
+                                            .as_ref()
+                                            .is_some_and(|d| d.rel_path == jump_path);
+                                        let res = if !same && !jump_path.is_empty() {
+                                            this.open_workspace_file(&jump_path)
+                                                .and_then(|_| this.select_editor_line(jump_line))
+                                        } else {
+                                            this.select_editor_line(jump_line)
+                                        };
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child(label),
+                            )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "insp-delta-op-rewind-{idx}"
+                                        )))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.rewind_delta_worktree_to_op(op_id);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Rewind"),
+                                )
+                            })
+                    }),
             ),
     );
     col

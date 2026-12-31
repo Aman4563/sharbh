@@ -684,6 +684,7 @@ impl SharbhDesktopView {
             ("Delta: Inspect Agent Blame", "Delta", "git-branch"),
             ("Delta: Add Review Comment", "Delta", "chat"),
             ("Delta: Resolve Review Comment", "Delta", "check"),
+            ("Delta: Reopen Latest Comment", "Delta", "refresh"),
             ("Delta: Share Self-Hosted Thread Link", "Delta", "globe"),
             ("Delta: Toggle Embedded Preview", "Delta", "globe"),
             ("Orca: Start Run", "Orca", "play"),
@@ -2856,6 +2857,10 @@ impl SharbhDesktopView {
             }
             "Delta: Resolve Review Comment" => {
                 let res = self.execute_palette_action("delta: resolve comment");
+                self.apply_action_status(res);
+            }
+            "Delta: Reopen Latest Comment" => {
+                let res = self.execute_palette_action("delta: reopen latest comment");
                 self.apply_action_status(res);
             }
             "Delta: Share Self-Hosted Thread Link" => {
@@ -5586,6 +5591,30 @@ impl SharbhDesktopView {
                         SurfaceError::Platform("no open review comment to resolve".to_owned())
                     })?;
                 self.resolve_delta_comment_by_id(target_id)?;
+            }
+            "delta: reopen latest comment" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let active_pos = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| (d.rel_path.as_str(), d.cursor_line + 1));
+                let resolved = self.zed_delta.resolved_comments_for_active_thread();
+                let target_id = active_pos
+                    .and_then(|(rel, ln)| {
+                        resolved
+                            .iter()
+                            .rev()
+                            .find(|c| c.file_path == rel && c.line_1based == ln)
+                            .map(|c| c.id)
+                    })
+                    .or_else(|| resolved.last().map(|c| c.id))
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("no resolved review comment to reopen".to_owned())
+                    })?;
+                self.reopen_delta_comment_by_id(target_id)?;
             }
             "delta: share thread link" => {
                 let link = self

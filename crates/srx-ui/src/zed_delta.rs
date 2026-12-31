@@ -758,6 +758,24 @@ impl ZedDeltaWorkbench {
             .collect()
     }
 
+    /// Returns resolved anchored comments for the active Delta thread.
+    pub fn resolved_comments_for_active_thread(&self) -> Vec<&UiAnchoredComment> {
+        self.comments
+            .iter()
+            .filter(|c| c.thread_id == self.active_thread_id && c.resolved)
+            .collect()
+    }
+
+    /// Returns up to `limit` most recent provenance ops for the active Delta thread.
+    pub fn recent_ops_for_active_thread(&self, limit: usize) -> Vec<&UiDeltaOp> {
+        self.ops
+            .iter()
+            .rev()
+            .filter(|op| op.thread_id == self.active_thread_id)
+            .take(limit)
+            .collect()
+    }
+
     /// Generates a self-hosted `srx://thread/...` share link, refusing cloud and SSRF endpoints.
     pub fn build_share_link(
         &mut self,

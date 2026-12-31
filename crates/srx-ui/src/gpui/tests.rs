@@ -15858,3 +15858,71 @@ fn undo_after_assisted_edits_restores_the_typed_text() -> Result<(), Box<dyn std
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase40_delta_ops_timeline_and_resolved_comment_reopen_lifecycle()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::zed_delta::UiDeltaAuthor;
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // Record 2 causal ops and verify newest-first timeline + non-destructive rewind.
+    let author = UiDeltaAuthor::Human("alice".to_owned());
+    let op1 = view
+        .zed_delta
+        .record_edit_op(author.clone(), "src/main.rs", 1, 2, 1, "first edit", false)?;
+    let op2 = view
+        .zed_delta
+        .record_edit_op(author, "src/main.rs", 3, 5, 2, "second edit", false)?;
+    let recent: Vec<u64> = view
+        .zed_delta
+        .recent_ops_for_active_thread(4)
+        .into_iter()
+        .map(|o| o.op_id)
+        .collect();
+    assert_eq!(recent, vec![op2, op1]);
+
+    assert!(
+        view.execute_palette_action(&format!("delta: rewind:{op1}"))
+            .is_ok()
+    );
+    assert_eq!(
+        view.zed_delta
+            .worktrees()
+            .get(&view.zed_delta.active_worktree_id)
+            .map(|wt| wt.head_op_id),
+        Some(op1)
+    );
+    assert_eq!(view.zed_delta.ops().len(), 2);
+
+    // Reopening when no comments are resolved fails cleanly.
+    assert!(
+        view.execute_palette_action("delta: reopen latest comment")
+            .is_err()
+    );
+
+    // Resolve moves comment to resolved list; reopen latest restores it to open list.
+    let _cid = view
+        .zed_delta
+        .add_comment("src/main.rs", 2, "alice", "check bounds", false)?;
+    assert_eq!(view.zed_delta.open_comments_for_active_thread().len(), 1);
+    assert_eq!(view.zed_delta.resolved_comments_for_active_thread().len(), 0);
+    assert!(view.execute_palette_action("delta: resolve comment").is_ok());
+    assert_eq!(view.zed_delta.open_comments_for_active_thread().len(), 0);
+    assert_eq!(view.zed_delta.resolved_comments_for_active_thread().len(), 1);
+    assert!(
+        view.execute_palette_action("delta: reopen latest comment")
+            .is_ok()
+    );
+    assert_eq!(view.zed_delta.open_comments_for_active_thread().len(), 1);
+    assert_eq!(view.zed_delta.resolved_comments_for_active_thread().len(), 0);
+
+    // TV kiosk refuses mutating reopen action.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.execute_palette_action("delta: reopen latest comment"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    Ok(())
+}
