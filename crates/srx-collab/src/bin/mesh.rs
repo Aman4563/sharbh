@@ -128,7 +128,9 @@ fn parse_egress(raw: &str) -> Result<EgressTier, String> {
 }
 
 fn parse_args() -> Result<Option<MeshCli>, String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `srxd` passes `--parent-pid`, so that no mesh worker survives it.
+    srx_sys::watch_parent_from_args(&mut args)?;
     if args.len() > MAX_CLI_ARGS {
         return Err(format!("too many CLI arguments (max {MAX_CLI_ARGS})"));
     }

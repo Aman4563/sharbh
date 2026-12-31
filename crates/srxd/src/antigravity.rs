@@ -1372,15 +1372,24 @@ impl DaemonRuntime {
         use std::process::{Command, Stdio};
 
         let now = Instant::now();
+        let sock = self.webview_sock_path();
         if let Ok(mut sup) = self.webview_sup.lock() {
             let _ = sup.reap_if_idle(now);
+            let has_live_child = matches!(
+                sup.health_snapshot(now).0,
+                srx_proto::WebviewHealthState::Ready
+            );
             if sup.is_circuit_open(now) {
                 return None;
             }
             sup.touch(now);
+            // A worker that died leaves its socket behind. Remove a refused socket,
+            // so that the next worker starts. A listening socket stays.
+            if !has_live_child {
+                let _ = srx_sys::reap_stale_socket_if_refused(&sock);
+            }
         }
 
-        let sock = self.webview_sock_path();
         if fs::symlink_metadata(&sock).is_ok_and(|m| m.file_type().is_socket()) {
             return Some(sock);
         }
@@ -1399,6 +1408,7 @@ impl DaemonRuntime {
                 "--requests",
                 "0",
             ])
+            .args(srx_sys::parent_pid_args())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -1532,6 +1542,7 @@ impl DaemonRuntime {
                 "--requests",
                 "0",
             ])
+            .args(srx_sys::parent_pid_args())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

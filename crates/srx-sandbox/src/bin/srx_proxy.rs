@@ -791,7 +791,12 @@ fn read_broker_resolver_from_stdin() -> Result<InMemoryBrokerResolver, String> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `srxd` passes `--parent-pid`, so that no serving proxy survives it.
+    if let Err(err) = srx_sys::watch_parent_from_args(&mut args) {
+        eprintln!("ERROR: {err}.");
+        return ExitCode::FAILURE;
+    }
     let mode = match parse_proxy_args(&args) {
         Ok(m) => m,
         Err(err) => {

@@ -473,7 +473,9 @@ fn run_cdp_mock(raw_args: &[String]) -> Result<(), String> {
 }
 
 fn run() -> Result<(), String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    // `srxd` passes `--parent-pid`, so that no worker survives it.
+    srx_sys::watch_parent_from_args(&mut args)?;
     match parse_cli_args(&args)? {
         WebviewCommand::Version => {
             println!("srx-webview {}", env!("CARGO_PKG_VERSION"));
@@ -484,7 +486,7 @@ fn run() -> Result<(), String> {
         WebviewCommand::CdpMock(raw) => run_cdp_mock(&raw),
         WebviewCommand::Help => {
             println!(
-                "Usage: srx-webview [--version | --self-test | serve --sock <path> [--mode <browser|media>] [--requests <N>] [--egress <airgap|relay>] | cdp-mock --remote-debugging-pipe --user-data-dir=<dir>]"
+                "Usage: srx-webview [--version | --self-test | serve --sock <path> [--mode <browser|media>] [--requests <N>] [--egress <airgap|relay>] [--parent-pid <pid>] | cdp-mock --remote-debugging-pipe --user-data-dir=<dir>]"
             );
             Ok(())
         }

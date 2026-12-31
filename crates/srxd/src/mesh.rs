@@ -965,7 +965,8 @@ impl MeshSupervisor {
             .arg(staging_dir)
             .args(["--worker-sock"])
             .arg(worker_sock)
-            .args(["--egress", egress_str]);
+            .args(["--egress", egress_str])
+            .args(srx_sys::parent_pid_args());
         for hex in allowed_peers_hex {
             cmd.args(["--allow-peer", hex]);
         }

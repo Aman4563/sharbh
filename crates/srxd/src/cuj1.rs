@@ -978,7 +978,8 @@ fn spawn_cloud_proxy(
             &hex_encode(&pubkey),
             "--config-json",
         ])
-        .arg(&cfg_path);
+        .arg(&cfg_path)
+        .args(srx_sys::parent_pid_args());
     if broker_payload.is_some() {
         cmd.arg("--broker-stdin-json").stdin(Stdio::piped());
     } else {

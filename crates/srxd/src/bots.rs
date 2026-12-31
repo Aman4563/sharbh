@@ -163,6 +163,7 @@ impl LazyProfileProxyPool {
             .args(["--receipt-pubkey-hex", receipt_pubkey_hex, "--config-json"])
             .arg(config_json_path)
             .arg("--broker-stdin-json")
+            .args(srx_sys::parent_pid_args())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -486,6 +487,47 @@ mod tests {
         );
         assert_eq!(pool.active_handles(), 0);
         assert_eq!(pool.estimated_rss_bytes(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn proxy_spawn_binds_the_worker_to_this_process() -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("srxd-bot-ppid-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir)?;
+        let bin = dir.join("fake-proxy");
+        let args_file = dir.join("fake-proxy.args");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\necho \"$@\" > \"$0.tmp\" && mv \"$0.tmp\" \"$0.args\"\nexec cat >/dev/null\n",
+        )?;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700))?;
+        let config = dir.join("config.json");
+        std::fs::write(&config, "{}")?;
+
+        let mut pool = LazyProfileProxyPool::new();
+        pool.spawn_proxy_stdin_json(
+            &bin,
+            &"a".repeat(64),
+            &config,
+            "client-a",
+            "slot-0",
+            b"{}",
+            1_000,
+        )?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !args_file.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let args = std::fs::read_to_string(&args_file)?;
+        pool.stop_all();
+        std::fs::remove_dir_all(&dir)?;
+        assert!(
+            args.contains(&format!("--parent-pid {}", std::process::id())),
+            "srx-proxy args lack the parent watch: {args}"
+        );
+        Ok(())
     }
 
     #[test]

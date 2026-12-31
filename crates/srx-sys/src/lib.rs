@@ -14,6 +14,7 @@ pub mod hardware;
 mod libexec;
 mod lock;
 pub mod memory;
+mod parent;
 mod platform;
 mod tar;
 pub mod timezone;
@@ -102,6 +103,7 @@ pub use memory::{
     MemoryPressureProbe, RawMemorySample, SystemMemoryProbe, exe_path_for_pid,
     listener_pid_for_port, total_memory_bytes,
 };
+pub use parent::{parent_pid_args, watch_parent_from_args};
 pub use platform::{
     LoopbackPortScanner, MAX_CLONE_DEPTH, MAX_CLONE_FILE_BYTES, MAX_CLONE_FILES,
     MAX_CLONE_TOTAL_BYTES, NativeCowClone, SystemClock, SystemEnv,
