@@ -4,6 +4,30 @@ mod unix_cli_tests {
     use std::process::{Command, Output};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+    /// Kills the daemon also when an assert or `?` ends the test early.
+    struct Daemon(std::process::Child);
+
+    impl std::ops::Deref for Daemon {
+        type Target = std::process::Child;
+
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
+    }
+
+    impl std::ops::DerefMut for Daemon {
+        fn deref_mut(&mut self) -> &mut Self::Target {
+            &mut self.0
+        }
+    }
+
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
     fn temp_dir(tag: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -101,10 +125,12 @@ mod unix_cli_tests {
         let state_str = state_dir.to_string_lossy().into_owned();
         let work_str = work_dir.to_string_lossy().into_owned();
 
-        let mut child = Command::new(&srxd_bin)
-            .args(["--state-dir", &state_str, "--workspace", &work_str])
-            .spawn()
-            .unwrap_or_else(|e| panic!("spawn srxd: {e}"));
+        let mut child = Daemon(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
 
         let sock = state_dir.join("client.sock");
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -300,10 +326,12 @@ mod unix_cli_tests {
         let state_str = state_dir.to_string_lossy().into_owned();
         let work_str = work_dir.to_string_lossy().into_owned();
 
-        let mut child = Command::new(&srxd_bin)
-            .args(["--state-dir", &state_str, "--workspace", &work_str])
-            .spawn()
-            .unwrap_or_else(|e| panic!("spawn srxd: {e}"));
+        let mut child = Daemon(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
 
         let sock = state_dir.join("client.sock");
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -558,10 +586,12 @@ mod unix_cli_tests {
         run_git(&["add", "greeting.txt"]);
         run_git(&["commit", "-m", "init"]);
 
-        let mut child = Command::new(&srxd_bin)
-            .args(["--state-dir", &state_str, "--workspace", &work_str])
-            .spawn()
-            .unwrap_or_else(|e| panic!("spawn srxd: {e}"));
+        let mut child = Daemon(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
 
         let sock = state_dir.join("client.sock");
         let deadline = Instant::now() + Duration::from_secs(5);

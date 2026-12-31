@@ -611,6 +611,30 @@ mod unix_mcp_live_tests {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
+    /// Kills the daemon also when an assert or `?` ends the test early.
+    struct Daemon(std::process::Child);
+
+    impl std::ops::Deref for Daemon {
+        type Target = std::process::Child;
+
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
+    }
+
+    impl std::ops::DerefMut for Daemon {
+        fn deref_mut(&mut self) -> &mut Self::Target {
+            &mut self.0
+        }
+    }
+
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
     fn run_app_control_ndjson(
         args: &[&str],
         requests: &[&str],
@@ -674,9 +698,11 @@ mod unix_mcp_live_tests {
         let state_str = state_dir.to_string_lossy().into_owned();
         let work_str = work_dir.to_string_lossy().into_owned();
 
-        let mut srxd = Command::new(&srxd_bin)
-            .args(["--state-dir", &state_str, "--workspace", &work_str])
-            .spawn()?;
+        let mut srxd = Daemon(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()?,
+        );
 
         let sock = state_dir.join("client.sock");
         let deadline = Instant::now() + Duration::from_secs(5);

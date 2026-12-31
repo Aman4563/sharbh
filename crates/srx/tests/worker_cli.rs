@@ -42,8 +42,18 @@ mod unix_worker_cli_tests {
         EgressTier, IndexStatusResp, RelayStatusResp, VerifySelfTestResp, VerifyStatusResp,
     };
     use std::path::{Path, PathBuf};
-    use std::process::Command;
+    use std::process::{Child, Command};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    /// Kills the daemon also when an assert or `?` ends the test early.
+    struct Daemon(Child);
+
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
 
     fn temp_dir(tag: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
@@ -79,9 +89,11 @@ mod unix_worker_cli_tests {
         let state_str = state_dir.to_string_lossy().into_owned();
         let work_str = work_dir.to_string_lossy().into_owned();
 
-        let mut child = Command::new(&srxd_bin)
-            .args(["--state-dir", &state_str, "--workspace", &work_str])
-            .spawn()?;
+        let mut daemon = Daemon(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()?,
+        );
 
         let sock = state_dir.join("client.sock");
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -137,7 +149,7 @@ mod unix_worker_cli_tests {
         );
 
         let _ = run_srx(&["daemon", "stop", "--state-dir", &state_str]);
-        let _ = child.wait();
+        let _ = daemon.0.wait();
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
         Ok(())
