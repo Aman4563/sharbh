@@ -53,6 +53,7 @@ fn sample_spec(worktree: &str, tier: SandboxTier) -> SandboxSpec {
         writable_dirs: Vec::new(),
         allow_unix_socket_dir: None,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     }
 }
 

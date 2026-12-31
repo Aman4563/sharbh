@@ -106,6 +106,7 @@ fn spawn_confined_wasm(
         stdio_piped: false,
         use_seatbelt_if_available: true,
         inherit_handles: vec![child_fd],
+        allow_debugger: false,
     };
     let handle = srx_sandbox::spawn_confined_process(&plan)?;
     drop(child_stream);

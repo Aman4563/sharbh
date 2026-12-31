@@ -29,6 +29,8 @@ pub struct JailPlan {
     pub use_seatbelt_if_available: bool,
     /// Raw OS socket or pipe descriptors/handles to inherit exclusively (Unix clears `FD_CLOEXEC`; Windows uses `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`).
     pub inherit_handles: Vec<u64>,
+    /// When true, confine a debugger that must `ptrace` its child.
+    pub allow_debugger: bool,
 }
 
 /// Handle to one launched confined child process tree.
@@ -240,6 +242,7 @@ pub fn spawn_confined_process(plan: &JailPlan) -> Result<ChildProcessHandle, San
             allow_unix_socket_dir: plan.allow_unix_socket_dir.clone(),
             allow_metal: plan.allow_metal,
             metal_cache_dir: plan.metal_cache_dir.clone(),
+            allow_debugger: plan.allow_debugger,
         });
         let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
         c.arg("-p").arg(profile).arg("--").arg(program).args(args);
@@ -854,12 +857,12 @@ pub fn apply_linux_jail_in_current_process(plan: &JailPlan) -> Result<(), Sandbo
         )));
     }
 
-    apply_seccomp_filter(plan.allow_udp)?;
+    apply_seccomp_filter(plan.allow_udp, plan.allow_debugger)?;
     Ok(())
 }
 
 #[cfg(all(target_os = "linux", feature = "jail"))]
-fn apply_seccomp_filter(allow_udp: bool) -> Result<(), SandboxSysError> {
+fn apply_seccomp_filter(allow_udp: bool, allow_debugger: bool) -> Result<(), SandboxSysError> {
     use seccompiler::{
         BpfMap, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
         SeccompRule, TargetArch, apply_filter,
@@ -890,11 +893,8 @@ fn apply_seccomp_filter(allow_udp: bool) -> Result<(), SandboxSysError> {
         libc::SYS_io_uring_register,
         libc::SYS_bpf,
         libc::SYS_userfaultfd,
-        libc::SYS_ptrace,
         libc::SYS_keyctl,
         libc::SYS_kexec_load,
-        libc::SYS_process_vm_readv,
-        libc::SYS_process_vm_writev,
         libc::SYS_perf_event_open,
         libc::SYS_open_by_handle_at,
         SYS_KEXEC_FILE_LOAD,
@@ -916,6 +916,15 @@ fn apply_seccomp_filter(allow_udp: bool) -> Result<(), SandboxSysError> {
         libc::SYS_name_to_handle_at,
     ] {
         rules.insert(nr, vec![]);
+    }
+    if !allow_debugger {
+        for nr in [
+            libc::SYS_ptrace,
+            libc::SYS_process_vm_readv,
+            libc::SYS_process_vm_writev,
+        ] {
+            rules.insert(nr, vec![]);
+        }
     }
 
     // Block TIOCSTI (0x5412) and TIOCLINUX (0x541C) terminal input injection via ioctl.

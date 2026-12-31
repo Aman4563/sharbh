@@ -1995,6 +1995,7 @@ impl CommandRunner for OsCommandRunner {
                 SandboxTier::Tier2OsSandbox | SandboxTier::Tier1MicroVm
             ),
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         let mut handle = srx_sandbox_sys::spawn_confined_process(&plan)
             .map_err(|e| format!("spawn '{program}' failed: {e}"))?;

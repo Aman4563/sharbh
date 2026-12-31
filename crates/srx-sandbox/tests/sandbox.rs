@@ -53,6 +53,7 @@ fn v09_strict_airgap_fails_closed_without_kernel_support() {
         writable_dirs: Vec::new(),
         allow_unix_socket_dir: None,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
     let err = provider.spawn(&spec);
     assert!(matches!(err, Err(SandboxError::InsufficientAirgap { .. })));
@@ -538,6 +539,7 @@ fn tier1_microvm_spawn_fails_closed_and_never_stamps_tier1_on_local_process()
         writable_dirs: Vec::new(),
         allow_unix_socket_dir: None,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
 
     let mut tier1_probe = mock_probe(true, true);

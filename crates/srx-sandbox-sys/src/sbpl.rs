@@ -17,6 +17,9 @@ pub struct SbplConfig {
     pub allow_unix_socket_dir: Option<String>,
     pub allow_metal: bool,
     pub metal_cache_dir: Option<String>,
+    /// When true, start from `allow default` so a debugger can `ptrace` a child.
+    /// macOS `deny default` cannot grant `ptrace`. Write and network confinement still apply.
+    pub allow_debugger: bool,
 }
 
 fn escape_sbpl_string(raw: &str) -> String {
@@ -129,6 +132,9 @@ pub fn generate_sbpl_profile_with_deny_reads(
     cfg: &SbplConfig,
     deny_read_paths: &[String],
 ) -> String {
+    if cfg.allow_debugger {
+        return generate_debugger_sbpl_profile(cfg);
+    }
     let wt_variants = expand_canonical_variants(&cfg.worktree_root, false, false);
 
     let mut lines = vec![
@@ -319,4 +325,120 @@ pub fn generate_room_b_agent_sbpl_profile(room_a_dir: &str) -> Result<String, St
         lines.push(format!("(deny file-write* (subpath \"{escaped}\"))"));
     }
     Ok(lines.join("\n"))
+}
+
+/// Debugger Seatbelt profile. Starts from `allow default` because macOS cannot
+/// grant `ptrace` under `deny default`, then restores write and network confinement.
+fn generate_debugger_sbpl_profile(cfg: &SbplConfig) -> String {
+    let wt_variants = expand_canonical_variants(&cfg.worktree_root, false, false);
+    let mut lines = vec!["(version 1)".to_owned(), "(allow default)".to_owned()];
+
+    if cfg.deny_network {
+        lines.push("(deny network*)".to_owned());
+        if let Some(port) = cfg.allow_loopback_port
+            && port > 0
+        {
+            lines.push(format!(
+                "(allow network-outbound (remote tcp \"localhost:{port}\"))"
+            ));
+        }
+        if cfg.allow_loopback_bind {
+            lines.push("(allow network-bind (local tcp \"localhost:*\"))".to_owned());
+            lines.push("(allow network-inbound (local tcp \"localhost:*\"))".to_owned());
+        }
+        if let Some(dir) = &cfg.allow_unix_socket_dir {
+            for variant in expand_canonical_variants(dir, false, true) {
+                let escaped = escape_sbpl_string(&variant);
+                lines.push(format!(
+                    "(allow network-bind (local unix-socket (subpath \"{escaped}\")))"
+                ));
+                lines.push(format!(
+                    "(allow network-inbound (local unix-socket (subpath \"{escaped}\")))"
+                ));
+                lines.push(format!(
+                    "(allow network-outbound (remote unix-socket (subpath \"{escaped}\")))"
+                ));
+            }
+        }
+    } else {
+        lines.push("(deny network*)".to_owned());
+        if cfg.allow_udp {
+            lines.push("(allow network-outbound (remote ip))".to_owned());
+        } else {
+            lines.push("(allow network-outbound (remote tcp))".to_owned());
+        }
+        lines.push("(deny network-outbound (remote unix-socket))".to_owned());
+        lines.push("(deny network-outbound (remote ip \"localhost:*\"))".to_owned());
+        if let Some(port) = cfg.allow_loopback_port
+            && port > 0
+        {
+            lines.push(format!(
+                "(allow network-outbound (remote tcp \"localhost:{port}\"))"
+            ));
+        }
+        if let Some(dir) = &cfg.allow_unix_socket_dir {
+            for variant in expand_canonical_variants(dir, false, true) {
+                let escaped = escape_sbpl_string(&variant);
+                lines.push(format!(
+                    "(allow network-bind (local unix-socket (subpath \"{escaped}\")))"
+                ));
+                lines.push(format!(
+                    "(allow network-inbound (local unix-socket (subpath \"{escaped}\")))"
+                ));
+                lines.push(format!(
+                    "(allow network-outbound (remote unix-socket (subpath \"{escaped}\")))"
+                ));
+            }
+        }
+        if cfg.allow_network_bind {
+            if cfg.allow_udp {
+                lines.push("(allow network-bind (local ip))".to_owned());
+            } else {
+                lines.push("(allow network-bind (local tcp))".to_owned());
+            }
+        } else if cfg.allow_loopback_bind {
+            lines.push("(allow network-bind (local tcp \"localhost:*\"))".to_owned());
+        }
+        if cfg.allow_network_inbound {
+            if cfg.allow_udp {
+                lines.push("(allow network-inbound (local ip))".to_owned());
+            } else {
+                lines.push("(allow network-inbound (local tcp))".to_owned());
+            }
+        } else if cfg.allow_loopback_bind {
+            lines.push("(allow network-inbound (local tcp \"localhost:*\"))".to_owned());
+        }
+    }
+
+    lines.push("(deny file-write*)".to_owned());
+    for wt in &wt_variants {
+        let escaped = escape_sbpl_string(wt);
+        if cfg.writable_dirs.is_empty() {
+            lines.push(format!("(allow file-write* (subpath \"{escaped}\"))"));
+        }
+    }
+    for wdir in &cfg.writable_dirs {
+        for variant in expand_canonical_variants(wdir, false, true) {
+            let escaped = escape_sbpl_string(&variant);
+            lines.push(format!("(allow file-write* (subpath \"{escaped}\"))"));
+        }
+    }
+    lines.push(
+        "(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/ptmx\") (subpath \"/dev\"))"
+            .to_owned(),
+    );
+    for ro in &cfg.read_only_mounts {
+        for variant in expand_canonical_variants(ro, true, false) {
+            let escaped = escape_sbpl_string(&variant);
+            lines.push(format!("(deny file-write* (subpath \"{escaped}\"))"));
+        }
+    }
+    for wt in &wt_variants {
+        for sub in PROTECTED_SUBDIRS {
+            let sub_path = format!("{}/{}", wt.trim_end_matches('/'), sub);
+            let sub_escaped = escape_sbpl_string(&sub_path);
+            lines.push(format!("(deny file-write* (subpath \"{sub_escaped}\"))"));
+        }
+    }
+    lines.join("\n")
 }

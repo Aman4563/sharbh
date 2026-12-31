@@ -19,6 +19,7 @@ fn sbpl_rule_order_and_safe_path_guards() {
         allow_unix_socket_dir: Some("/tmp/wt/sock".to_owned()),
         allow_metal: false,
         metal_cache_dir: Some("/tmp/wt/metal".to_owned()),
+        allow_debugger: false,
     });
 
     let metal_allow = profile
@@ -54,11 +55,38 @@ fn sbpl_rule_order_and_safe_path_guards() {
         allow_unix_socket_dir: Some("/tmp/../escape".to_owned()),
         allow_metal: false,
         metal_cache_dir: Some("relative-cache\n".to_owned()),
+        allow_debugger: false,
     });
     assert!(!bad_paths.contains("(allow file-write* (subpath \"/\"))"));
     assert!(!bad_paths.contains("relative/path"));
     assert!(!bad_paths.contains("escape"));
     assert!(!bad_paths.contains("relative-cache"));
+}
+
+#[test]
+fn sbpl_debugger_profile_keeps_write_and_network_confinement() {
+    let profile = generate_sbpl_profile(&SbplConfig {
+        worktree_root: "/tmp/wt".to_owned(),
+        read_only_mounts: vec!["/tmp/ro".to_owned()],
+        writable_dirs: Vec::new(),
+        deny_network: true,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: false,
+        allow_unix_socket_dir: None,
+        allow_metal: false,
+        metal_cache_dir: None,
+        allow_debugger: true,
+    });
+    assert!(profile.contains("(allow default)"));
+    assert!(!profile.contains("(deny default)"));
+    assert!(profile.contains("(deny network*)"));
+    assert!(profile.contains("(deny file-write*)"));
+    assert!(profile.contains("(allow file-write* (subpath \"/tmp/wt\"))"));
+    assert!(profile.contains("(deny file-write* (subpath \"/tmp/wt/.git\"))"));
+    assert!(profile.contains("(deny file-write* (subpath \"/tmp/ro\"))"));
 }
 
 #[test]
@@ -132,6 +160,7 @@ fn spawn_and_mmap_input_guards() {
         stdio_piped: false,
         use_seatbelt_if_available: false,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
 
     assert!(spawn_confined_process(&base(vec!["".to_owned()], "/tmp".to_owned())).is_err());
@@ -176,6 +205,7 @@ fn sbpl_writable_dirs_and_network_isolation() {
         allow_unix_socket_dir: None,
         allow_metal: false,
         metal_cache_dir: None,
+        allow_debugger: false,
     });
     assert!(tcp_only.contains("(allow file-read* (subpath \"/tmp/wt\"))"));
     assert!(!tcp_only.contains("(allow file-write* (subpath \"/tmp/wt\"))"));
@@ -213,6 +243,7 @@ fn sbpl_writable_dirs_and_network_isolation() {
         allow_unix_socket_dir: None,
         allow_metal: false,
         metal_cache_dir: None,
+        allow_debugger: false,
     });
     assert!(quic.contains("(allow network-outbound (remote ip))"));
     assert!(quic.contains("(allow network-bind (local ip))"));
@@ -257,6 +288,7 @@ fn seatbelt_enforces_writable_dirs_live() {
         stdio_piped: false,
         use_seatbelt_if_available: true,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     })
     .unwrap_or_else(|e| panic!("spawn ok_child: {e}"));
     assert_eq!(ok_child.wait().unwrap_or(-1), 0);
@@ -284,6 +316,7 @@ fn seatbelt_enforces_writable_dirs_live() {
         stdio_piped: false,
         use_seatbelt_if_available: true,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     })
     .unwrap_or_else(|e| panic!("spawn denied_child: {e}"));
     assert_ne!(denied_child.wait().unwrap_or(0), 0);
@@ -335,6 +368,7 @@ fn deep_sandbox_sys_env_sbpl_batch_spawn_and_mmap_hardening() {
         allow_unix_socket_dir: Some("/tmp/bad\u{200B}sock".to_owned()),
         allow_metal: false,
         metal_cache_dir: Some("/tmp/./metal".to_owned()),
+        allow_debugger: false,
     });
     assert!(!sbpl.contains("/tmp/./wt"));
     assert!(!sbpl.contains("bad\u{202E}ro"));
@@ -375,6 +409,7 @@ fn deep_sandbox_sys_env_sbpl_batch_spawn_and_mmap_hardening() {
             allow_unix_socket_dir: Some(sym_sock.to_string_lossy().into_owned()),
             allow_metal: false,
             metal_cache_dir: Some(sym_metal.to_string_lossy().into_owned()),
+            allow_debugger: false,
         });
         assert!(!sym_profile.contains("real-secret-target"));
         assert!(!sym_profile.contains("sym-metal"));
@@ -419,6 +454,7 @@ fn deep_sandbox_sys_env_sbpl_batch_spawn_and_mmap_hardening() {
             stdio_piped: false,
             use_seatbelt_if_available: use_sb,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
 
         assert!(
@@ -576,6 +612,7 @@ fn windows_wfp_blob_worker_and_tcp_proxy_profiles_and_validation_rejections() {
         stdio_piped: true,
         use_seatbelt_if_available: false,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
     let blob_policy = build_windows_egress_policy_from_plan(&blob_plan, "sharbh.blob.iroh")
         .unwrap_or_else(|e| panic!("blob policy: {e}"));
@@ -763,6 +800,7 @@ fn sbpl_denies_room_a_reads_last_match_wins_and_blocks_child_read() {
             allow_unix_socket_dir: None,
             allow_metal: false,
             metal_cache_dir: None,
+            allow_debugger: false,
         },
         &[room_a.to_owned()],
     );

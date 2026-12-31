@@ -759,6 +759,7 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
                 writable_dirs: Vec::new(),
                 allow_unix_socket_dir: None,
                 inherit_handles: Vec::new(),
+                allow_debugger: false,
             };
             let handle = provider
                 .spawn(&spec)
@@ -794,6 +795,7 @@ fn run_wrap(args: WrapArgs) -> Result<ExitCode, String> {
             writable_dirs: Vec::new(),
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         let handle = provider
             .spawn(&spec)

@@ -346,6 +346,7 @@ fn main() -> ExitCode {
             stdio_piped: false,
             use_seatbelt_if_available: false,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         if let Err(err) = srx_sandbox_sys::apply_linux_jail_in_current_process(&plan) {
             eprintln!("ERROR: {err}");
@@ -390,6 +391,7 @@ fn main() -> ExitCode {
             writable_dirs: parsed.writable_dirs,
             allow_unix_socket_dir: parsed.allow_unix_socket_dir,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         match provider.spawn(&spec) {
             Ok(handle) => match provider.wait_child(&handle) {

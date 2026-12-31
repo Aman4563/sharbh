@@ -405,6 +405,7 @@ fn preview_label_and_provider_spawn_validation_guards() {
         writable_dirs: Vec::new(),
         allow_unix_socket_dir: None,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
     assert!(matches!(
         provider.spawn(&empty_cmd),

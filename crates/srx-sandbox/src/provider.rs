@@ -419,6 +419,7 @@ impl LocalSandboxProvider {
             stdio_piped,
             use_seatbelt_if_available: spec.requested_tier != SandboxTier::Tier3WorktreeOnly,
             inherit_handles: spec.inherit_handles.clone(),
+            allow_debugger: spec.allow_debugger,
         };
 
         let mut child = spawn_confined_process(&plan)
@@ -531,6 +532,7 @@ mod piped_tests {
             writable_dirs: Vec::new(),
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         let mut child = provider
             .spawn_piped(&spec)

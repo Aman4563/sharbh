@@ -4,6 +4,7 @@
 //! Isolated `srx-debug-worker` binary (`ADR-0035` Wave 2A).
 //!
 //! Runs Sharbh's sandboxed `Content-Length` DAP client outside `srxd` and `srx-ui`.
+//! Starts only after an explicit desktop debug request. Stays out of process.
 
 use srx_debug::{
     DapMessage, decode_dap_frame, encode_dap_frame, is_mutating_or_sensitive_eval,

@@ -655,11 +655,19 @@ fn ensure_dap_response_ok(cmd: &str, resp: &DapMessage) -> Result<(), DapWorkerE
         DapMessage::Response {
             success: false,
             message,
+            body,
             ..
         } => Err(worker_err(
             "dap_error",
             message
                 .clone()
+                .or_else(|| {
+                    body.as_ref()
+                        .and_then(|b| b.get("error"))
+                        .and_then(|e| e.get("format"))
+                        .and_then(|f| f.as_str())
+                        .map(ToOwned::to_owned)
+                })
                 .unwrap_or_else(|| format!("DAP '{cmd}' failed")),
         )),
         _ => Err(worker_err(

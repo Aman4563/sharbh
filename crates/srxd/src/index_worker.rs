@@ -183,6 +183,7 @@ impl LazyIndexWorker {
             stdio_piped: true,
             use_seatbelt_if_available: false,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         let mut handle = spawn_confined_process(&plan)
             .map_err(|e| DaemonError::Io(format!("spawn srx-index serve failed: {e}")))?;

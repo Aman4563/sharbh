@@ -228,6 +228,7 @@ pub fn build_collab_worker_jail_plan(
         stdio_piped: true,
         use_seatbelt_if_available: cfg!(target_os = "macos"),
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     }
 }
 

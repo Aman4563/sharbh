@@ -55,6 +55,7 @@ fn spawn_sleeper(worktree_root: &Path) -> srx_sandbox_sys::ChildProcessHandle {
         stdio_piped: false,
         use_seatbelt_if_available: false,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
     match spawn_confined_process(&plan) {
         Ok(h) => h,

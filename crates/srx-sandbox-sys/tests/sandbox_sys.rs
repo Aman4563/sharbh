@@ -63,6 +63,7 @@ fn sbpl_profile_protects_plan_dir_and_denies_network() {
         allow_unix_socket_dir: Some("/tmp/srx-sock".to_owned()),
         allow_metal: true,
         metal_cache_dir: Some("/tmp/srx-metal".to_owned()),
+        allow_debugger: false,
     });
     assert!(profile.contains("(deny default)"));
     assert!(profile.contains("(literal \"/dev/null\")"));
@@ -122,6 +123,7 @@ fn spawn_and_terminate_process_group() -> Result<(), Box<dyn std::error::Error>>
         stdio_piped: false,
         use_seatbelt_if_available: false,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     })?;
     terminate_process_group(&mut handle, Duration::from_millis(50))?;
 
@@ -144,6 +146,7 @@ fn spawn_and_terminate_process_group() -> Result<(), Box<dyn std::error::Error>>
         stdio_piped: false,
         use_seatbelt_if_available: false,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     })?;
     let _ = exited.wait()?;
     terminate_process_group(&mut exited, Duration::from_millis(10))?;
@@ -182,6 +185,7 @@ fn windows_spawn_and_terminate_job_object() -> Result<(), Box<dyn std::error::Er
         stdio_piped: false,
         use_seatbelt_if_available: false,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     })?;
     terminate_process_group(&mut handle, Duration::from_millis(50))?;
     assert!(handle.try_wait()?.is_some());
@@ -216,6 +220,7 @@ fn unix_inherit_handles_passes_only_listed_fd_and_rejects_stdio()
             stdio_piped: false,
             use_seatbelt_if_available: false,
             inherit_handles: vec![bad],
+            allow_debugger: false,
         });
         assert!(err.is_err(), "expected rejection for inherit fd {bad}");
     }
@@ -251,6 +256,7 @@ fn unix_inherit_handles_passes_only_listed_fd_and_rejects_stdio()
         stdio_piped: true,
         use_seatbelt_if_available: false,
         inherit_handles: vec![fd_num as u64],
+        allow_debugger: false,
     })?;
     drop(child_sock);
     let mut out = String::new();

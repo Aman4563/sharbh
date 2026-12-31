@@ -826,6 +826,7 @@ impl McpManager {
                     writable_dirs: Vec::new(),
                     allow_unix_socket_dir: None,
                     inherit_handles: Vec::new(),
+                    allow_debugger: false,
                 };
                 let handle = self
                     .sandbox

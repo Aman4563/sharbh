@@ -428,6 +428,7 @@ pub fn build_confined_adapter_plan(
         stdio_piped: true,
         use_seatbelt_if_available: true,
         inherit_handles: Vec::new(),
+        allow_debugger: true,
     };
 
     Ok(ConfinedAdapterPlan {

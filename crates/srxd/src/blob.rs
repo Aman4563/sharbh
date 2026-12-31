@@ -254,6 +254,7 @@ pub fn build_webseed_proxy_jail_plan(
         stdio_piped: true,
         use_seatbelt_if_available: use_seatbelt,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     }
 }
 
@@ -903,6 +904,7 @@ pub fn build_worker_jail_plan(
         stdio_piped: true,
         use_seatbelt_if_available: use_seatbelt,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     }
 }
 

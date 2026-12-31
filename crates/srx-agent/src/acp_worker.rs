@@ -135,6 +135,7 @@ impl AcpConfinementProfile {
             stdio_piped: true,
             use_seatbelt_if_available: true,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         })
     }
 }

@@ -2241,6 +2241,7 @@ fn spawn_ptc_worker(
             stdio_piped: false,
             use_seatbelt_if_available: true,
             inherit_handles: vec![child_fd],
+            allow_debugger: false,
         };
         let handle = spawn_confined_process(&plan)
             .map_err(|e| DaemonError::Io(format!("spawn srx-wasm PTC worker failed: {e}")))?;

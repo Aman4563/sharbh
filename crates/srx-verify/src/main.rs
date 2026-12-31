@@ -2524,6 +2524,7 @@ fn run_confined_quick_check(
         stdio_piped: true,
         use_seatbelt_if_available: true,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
     let mut child = srx_sandbox_sys::spawn_confined_process(&plan)
         .map_err(|e| format!("spawn confined quick-check: {e}"))?;

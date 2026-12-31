@@ -173,6 +173,7 @@ fn build_debug_worker_jail_plan(bin_path: &Path, workspace_dir: &Path) -> JailPl
         // nested Seatbelt sandboxes are rejected by macOS `sandbox_init`.
         use_seatbelt_if_available: false,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     }
 }
 

@@ -870,6 +870,7 @@ impl SandboxedLspTransport {
             writable_dirs: Vec::new(),
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         let child = provider
             .spawn_piped(&sandbox_spec)

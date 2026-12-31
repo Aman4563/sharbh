@@ -86,6 +86,7 @@ fn router_falls_back_honestly_and_fails_closed_on_tier1_or_airgap() {
         writable_dirs: Vec::new(),
         allow_unix_socket_dir: None,
         inherit_handles: Vec::new(),
+        allow_debugger: false,
     };
     assert!(matches!(
         router.spawn(&tier1_spec),

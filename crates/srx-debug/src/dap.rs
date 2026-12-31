@@ -335,6 +335,7 @@ impl DapSessionState {
             arguments: Some(json!({
                 "clientID": "srx-debug",
                 "adapterID": adapter_id,
+                "pathFormat": "path",
                 "linesStartAt1": true,
                 "columnsStartAt1": true,
                 "supportsLogPoints": true,
@@ -765,6 +766,7 @@ impl SandboxedDapClient {
             writable_dirs: Vec::new(),
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
+            allow_debugger: true,
         };
         Self::spawn_piped_spec(&spec, provider)
     }
@@ -1094,6 +1096,7 @@ mod tests {
             writable_dirs: Vec::new(),
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
+            allow_debugger: false,
         };
         let provider = std::sync::Arc::new(srx_sandbox::LocalSandboxProvider::new(false));
         let mut client = SandboxedDapClient::spawn_piped_spec(&spec, provider)?;

@@ -130,6 +130,9 @@ pub struct SandboxSpec {
     pub allow_unix_socket_dir: Option<String>,
     #[serde(default)]
     pub inherit_handles: Vec<u64>,
+    /// When true, confine a debugger that must inspect its child process.
+    #[serde(default)]
+    pub allow_debugger: bool,
 }
 
 /// Opaque handle to one active confined process tree or microVM.
