@@ -1137,6 +1137,7 @@ impl DesktopOutlinerState {
         self.focused_block_idx = 0;
         self.cursor_byte_in_block = self.focused_block_content().map_or(0, str::len);
         self.rebuild_heights();
+        self.hydrate_local_vault_transclusions();
     }
 
     /// Returns the raw content slice of the currently focused block.
@@ -1663,6 +1664,136 @@ impl DesktopOutlinerState {
             self.zoomed_block_idx,
             format,
         ))
+    }
+
+    /// Resolves local vault transclusions (`((uuid))`, `{{embed ((uuid))}}`, `{{embed [[Page]]}}`).
+    ///
+    /// Skips disk scanning when the active note contains no references or embeds.
+    /// Confines reads to regular `.md`/`.org` files under `pages/` and `journals/` and redacts secrets.
+    pub fn hydrate_local_vault_transclusions(&mut self) {
+        if !srx_editor::outliner::tree_has_transclusions(&self.block_tree) {
+            return;
+        }
+        let mut vault_notes = BTreeMap::new();
+        if !self.active_rel_path.is_empty() {
+            vault_notes.insert(self.active_rel_path.clone(), self.source_text.clone());
+        }
+        if let Some(root) = self.vault_root.as_deref() {
+            let mut scanned = 0usize;
+            for dir_name in ["pages", "journals"] {
+                let dir = root.join(dir_name);
+                let Ok(dmeta) = std::fs::symlink_metadata(&dir) else {
+                    continue;
+                };
+                if dmeta.file_type().is_symlink() || !dmeta.file_type().is_dir() {
+                    continue;
+                }
+                let Ok(rd) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
+                for entry in rd.flatten() {
+                    if scanned >= 256 {
+                        break;
+                    }
+                    let Ok(name) = entry.file_name().into_string() else {
+                        continue;
+                    };
+                    if !(name.ends_with(".md") || name.ends_with(".org")) || name.starts_with('.') {
+                        continue;
+                    }
+                    let full = entry.path();
+                    let Ok(fmeta) = std::fs::symlink_metadata(&full) else {
+                        continue;
+                    };
+                    if fmeta.file_type().is_symlink() || !fmeta.file_type().is_file() {
+                        continue;
+                    }
+                    if fmeta.len() > srx_editor::outliner::MAX_OUTLINER_BYTES as u64 {
+                        continue;
+                    }
+                    let rel = format!("{dir_name}/{name}");
+                    if vault_notes.contains_key(&rel) {
+                        continue;
+                    }
+                    let Ok(bytes) = std::fs::read(&full) else {
+                        continue;
+                    };
+                    if bytes.len() > srx_editor::outliner::MAX_OUTLINER_BYTES {
+                        continue;
+                    }
+                    let Ok(text) = String::from_utf8(bytes) else {
+                        continue;
+                    };
+                    vault_notes.insert(rel, text);
+                    scanned += 1;
+                }
+            }
+        }
+        let resolved = srx_editor::outliner::resolve_vault_transclusions(
+            &self.block_tree,
+            &self.active_rel_path,
+            &vault_notes,
+            srx_editor::outliner::MAX_TRANSCLUSION_DEPTH,
+            |s| {
+                matches!(
+                    LinearSecretMatcher::default().scan(s.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                )
+            },
+        );
+        let to_target = |kind: &str, t: &srx_editor::outliner::TransclusionTarget| {
+            let slug = t
+                .rel_path
+                .strip_prefix("pages/")
+                .or_else(|| t.rel_path.strip_prefix("journals/"))
+                .unwrap_or(&t.rel_path)
+                .strip_suffix(".md")
+                .or_else(|| t.rel_path.strip_suffix(".org"))
+                .unwrap_or(&t.rel_path)
+                .to_owned();
+            srx_proto::GraphRefTarget {
+                kind: kind.to_owned(),
+                slug,
+                rel_path: t.rel_path.clone(),
+                ord: t.block_idx.unwrap_or(0) as u32,
+                read_only: t.secret_redacted,
+                trust_rank: srx_proto::TrustRank::RepoUnverified,
+                body_redacted: t.text.clone(),
+            }
+        };
+        for block in &self.block_tree.blocks {
+            for span in &block.spans {
+                match span {
+                    InlineSpan::BlockRef(uuid) => {
+                        let key = format!("(({uuid}))");
+                        let canon = srx_editor::outliner::transclusion_block_key(uuid);
+                        if let Some(t) = resolved.get(&canon) {
+                            self.resolved_embeds
+                                .entry(key)
+                                .or_insert_with(|| to_target("block", t));
+                        }
+                    }
+                    InlineSpan::EmbedBlock(uuid) => {
+                        let key = format!("(({uuid}))");
+                        let emb = srx_editor::outliner::transclusion_embed_block_key(uuid);
+                        let canon = srx_editor::outliner::transclusion_block_key(uuid);
+                        if let Some(t) = resolved.get(&emb).or_else(|| resolved.get(&canon)) {
+                            self.resolved_embeds.insert(key, to_target("block", t));
+                        }
+                    }
+                    InlineSpan::EmbedPage(slug) => {
+                        let exact_key = format!("[[{slug}]]");
+                        let canon = srx_editor::outliner::transclusion_page_key(slug);
+                        if let Some(t) = resolved.get(&canon) {
+                            let target = to_target("page", t);
+                            self.resolved_embeds.insert(exact_key, target.clone());
+                            self.resolved_embeds.insert(canon, target);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// Applies a UTF-8 byte-range edit while preserving `persisted_blake3` for CAS save.
@@ -2483,6 +2614,16 @@ impl DesktopOutlinerState {
 
 /// Formats styled inline spans into compact plain text for Live-Preview display.
 fn render_spans_plain(spans: &[InlineSpan], macros: &BTreeMap<String, String>) -> String {
+    let empty = BTreeMap::new();
+    render_spans_plain_with_embeds(spans, macros, &empty)
+}
+
+#[allow(dead_code)]
+fn render_spans_plain_with_embeds(
+    spans: &[InlineSpan],
+    macros: &BTreeMap<String, String>,
+    resolved_embeds: &BTreeMap<String, srx_proto::GraphRefTarget>,
+) -> String {
     let mut out = String::new();
     for span in spans {
         match span {
@@ -2500,14 +2641,28 @@ fn render_spans_plain(spans: &[InlineSpan], macros: &BTreeMap<String, String>) -
                 out.push_str("}}");
             }
             InlineSpan::EmbedPage(s) => {
-                out.push_str("[page: ");
-                out.push_str(s);
-                out.push(']');
+                let exact = format!("[[{s}]]");
+                let canon = srx_editor::outliner::transclusion_page_key(s);
+                if let Some(t) = resolved_embeds
+                    .get(&exact)
+                    .or_else(|| resolved_embeds.get(&canon))
+                {
+                    out.push_str(&t.body_redacted);
+                } else {
+                    out.push_str("[page: ");
+                    out.push_str(s);
+                    out.push(']');
+                }
             }
             InlineSpan::EmbedBlock(s) => {
-                out.push_str("[block: ");
-                out.push_str(s);
-                out.push(']');
+                let key = format!("(({s}))");
+                if let Some(t) = resolved_embeds.get(&key) {
+                    out.push_str(&t.body_redacted);
+                } else {
+                    out.push_str("[block: ");
+                    out.push_str(s);
+                    out.push(']');
+                }
             }
             InlineSpan::Math(s) => {
                 out.push('$');
@@ -2529,9 +2684,14 @@ fn render_spans_plain(spans: &[InlineSpan], macros: &BTreeMap<String, String>) -
                 out.push_str(s);
             }
             InlineSpan::BlockRef(s) => {
-                out.push_str("((");
-                out.push_str(s);
-                out.push_str("))");
+                let key = format!("(({s}))");
+                if let Some(t) = resolved_embeds.get(&key) {
+                    out.push_str(&t.body_redacted);
+                } else {
+                    out.push_str("((");
+                    out.push_str(s);
+                    out.push_str("))");
+                }
             }
             InlineSpan::EmbedCode(s) => {
                 out.push_str("[code: ");
@@ -5611,5 +5771,56 @@ favorites = ["Architecture", "../escape", "Roadmap"]
             true,
         );
         assert!(st.export_active_clean(CleanExportFormat::Markdown).is_err());
+    }
+
+    #[test]
+    fn gpui_local_vault_transclusions_resolve_embeds_block_cycles_and_redact_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-gpui-transclude-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let pages = dir.join("pages");
+        let _ = std::fs::create_dir_all(&pages);
+        let _ = std::fs::write(
+            pages.join("tgt.md"),
+            "alias:: g-alias\n- GpuiShared\n  id:: g-1\n  - GpuiChild\n",
+        );
+        let _ = std::fs::write(pages.join("cyc.md"), "- Loop ((g-cyc))\n  id:: g-cyc\n");
+        let _ = std::fs::write(
+            pages.join("sec.md"),
+            "- ghp_123456789012345678901234567890123456\n  id:: g-sec\n",
+        );
+        let host = "- Ref ((g-1))\n- Emb {{embed ((g-1))}}\n- Page {{embed [[g-alias]]}}\n- Cyc ((g-cyc))\n- Sec ((g-sec))\n";
+        let _ = std::fs::write(pages.join("host.md"), host);
+        let mut st = DesktopOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
+        st.load_document_from_disk("pages/host.md", host, true);
+        let emb = st.resolved_embeds.get("((g-1))");
+        assert!(emb.is_some_and(
+            |t| t.body_redacted.contains("GpuiShared") && t.body_redacted.contains("GpuiChild")
+        ));
+        let p = st.resolved_embeds.get("[[g-alias]]");
+        assert!(p.is_some_and(|t| t.body_redacted.contains("GpuiShared")));
+        let cyc = st.resolved_embeds.get("((g-cyc))");
+        assert!(cyc.is_some_and(|t| {
+            t.body_redacted
+                .contains(srx_editor::outliner::TRANSCLUSION_CYCLE_OR_DEPTH)
+        }));
+        let sec = st.resolved_embeds.get("((g-sec))");
+        assert!(sec.is_some_and(|t| t.read_only
+            && t.body_redacted == srx_editor::outliner::TRANSCLUSION_SECRET_REDACTED
+            && !t.body_redacted.contains("ghp_")));
+        let plain = render_spans_plain_with_embeds(
+            &st.block_tree.blocks[2].spans,
+            &st.macros,
+            &st.resolved_embeds,
+        );
+        assert!(plain.contains("GpuiShared"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

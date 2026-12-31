@@ -282,6 +282,7 @@ pub struct TuiOutlinerState {
     pub favorites: Vec<String>,
     pub default_home: Option<String>,
     pub macros: BTreeMap<String, String>,
+    pub resolved_transclusions: BTreeMap<String, srx_editor::outliner::TransclusionTarget>,
     pub page_list: Vec<GraphPageSummary>,
     pub block_tree: BlockTree,
     pub focused_block: usize,
@@ -326,6 +327,7 @@ impl Default for TuiOutlinerState {
             favorites: Vec::new(),
             default_home: None,
             macros: BTreeMap::new(),
+            resolved_transclusions: BTreeMap::new(),
             page_list: Vec::new(),
             block_tree: parse_outliner("", false, ""),
             focused_block: 0,
@@ -540,6 +542,82 @@ impl TuiOutlinerState {
         self.redo_stack.clear();
         self.zoomed_block = None;
         self.collapsed = srx_editor::outliner::initial_collapsed_indices(&self.block_tree);
+        self.refresh_transclusions();
+    }
+
+    /// Resolves secret-safe transclusions for the active document from the local vault.
+    pub fn refresh_transclusions(&mut self) {
+        self.resolved_transclusions.clear();
+        if !srx_editor::outliner::tree_has_transclusions(&self.block_tree) {
+            return;
+        }
+        let mut vault_notes = BTreeMap::new();
+        if !self.active_rel_path.is_empty() {
+            vault_notes.insert(self.active_rel_path.clone(), self.source_text.clone());
+        }
+        if let Some(root) = self.vault_root.as_deref() {
+            let mut scanned = 0usize;
+            for dir_name in ["pages", "journals"] {
+                let dir = root.join(dir_name);
+                let Ok(dmeta) = std::fs::symlink_metadata(&dir) else {
+                    continue;
+                };
+                if dmeta.file_type().is_symlink() || !dmeta.file_type().is_dir() {
+                    continue;
+                }
+                let Ok(rd) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
+                for entry in rd.flatten() {
+                    if scanned >= 256 {
+                        break;
+                    }
+                    let Ok(name) = entry.file_name().into_string() else {
+                        continue;
+                    };
+                    if !(name.ends_with(".md") || name.ends_with(".org")) || name.starts_with('.') {
+                        continue;
+                    }
+                    let full = entry.path();
+                    let Ok(fmeta) = std::fs::symlink_metadata(&full) else {
+                        continue;
+                    };
+                    if fmeta.file_type().is_symlink() || !fmeta.file_type().is_file() {
+                        continue;
+                    }
+                    if fmeta.len() > srx_editor::outliner::MAX_OUTLINER_BYTES as u64 {
+                        continue;
+                    }
+                    let rel = format!("{dir_name}/{name}");
+                    if vault_notes.contains_key(&rel) {
+                        continue;
+                    }
+                    let Ok(bytes) = std::fs::read(&full) else {
+                        continue;
+                    };
+                    if bytes.len() > srx_editor::outliner::MAX_OUTLINER_BYTES {
+                        continue;
+                    }
+                    let Ok(text) = String::from_utf8(bytes) else {
+                        continue;
+                    };
+                    vault_notes.insert(rel, text);
+                    scanned += 1;
+                }
+            }
+        }
+        self.resolved_transclusions = srx_editor::outliner::resolve_vault_transclusions(
+            &self.block_tree,
+            &self.active_rel_path,
+            &vault_notes,
+            srx_editor::outliner::MAX_TRANSCLUSION_DEPTH,
+            |s| {
+                matches!(
+                    LinearSecretMatcher::default().scan(s.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                )
+            },
+        );
     }
 
     /// Drafts a vault file that does not exist on disk yet.
@@ -2436,7 +2514,17 @@ fn spans_to_plain(spans: &[InlineSpan]) -> String {
     spans_to_plain_with_macros(spans, &empty)
 }
 
+#[cfg(test)]
 fn spans_to_plain_with_macros(spans: &[InlineSpan], macros: &BTreeMap<String, String>) -> String {
+    let empty = BTreeMap::new();
+    spans_to_plain_with_context(spans, macros, &empty)
+}
+
+fn spans_to_plain_with_context(
+    spans: &[InlineSpan],
+    macros: &BTreeMap<String, String>,
+    transclusions: &BTreeMap<String, srx_editor::outliner::TransclusionTarget>,
+) -> String {
     let mut out = String::new();
     for span in spans {
         match span {
@@ -2449,8 +2537,26 @@ fn spans_to_plain_with_macros(spans: &[InlineSpan], macros: &BTreeMap<String, St
             | InlineSpan::Url(s) => out.push_str(s),
             InlineSpan::Cloze(_) => out.push_str("[...]"),
             InlineSpan::Query(s) => out.push_str(&format!("{{{{query {s}}}}}")),
-            InlineSpan::EmbedPage(s) => out.push_str(&format!("[embed-page: {s}]")),
-            InlineSpan::EmbedBlock(s) => out.push_str(&format!("[embed-block: {s}]")),
+            InlineSpan::EmbedPage(s) => {
+                let key = srx_editor::outliner::transclusion_page_key(s);
+                if let Some(t) = transclusions.get(&key) {
+                    out.push_str(&format!("[embed: {}]", t.text.replace('\n', " | ")));
+                } else {
+                    out.push_str(&format!("[embed-page: {s}]"));
+                }
+            }
+            InlineSpan::EmbedBlock(s) => {
+                let emb_key = srx_editor::outliner::transclusion_embed_block_key(s);
+                let ref_key = srx_editor::outliner::transclusion_block_key(s);
+                if let Some(t) = transclusions
+                    .get(&emb_key)
+                    .or_else(|| transclusions.get(&ref_key))
+                {
+                    out.push_str(&format!("[embed: {}]", t.text.replace('\n', " | ")));
+                } else {
+                    out.push_str(&format!("[embed-block: {s}]"));
+                }
+            }
             InlineSpan::Math(s) => out.push_str(&format!("${s}$")),
             InlineSpan::DisplayMath(s) => out.push_str(&format!("$${s}$$")),
             InlineSpan::WikiLink(s) => {
@@ -2463,9 +2569,14 @@ fn spans_to_plain_with_macros(spans: &[InlineSpan], macros: &BTreeMap<String, St
                 out.push_str(s);
             }
             InlineSpan::BlockRef(s) => {
-                out.push_str("((");
-                out.push_str(s);
-                out.push_str("))");
+                let key = srx_editor::outliner::transclusion_block_key(s);
+                if let Some(t) = transclusions.get(&key) {
+                    out.push_str(&t.text);
+                } else {
+                    out.push_str("((");
+                    out.push_str(s);
+                    out.push_str("))");
+                }
             }
             InlineSpan::EmbedCode(s) => out.push_str(&format!("[embed-code: {s}]")),
             InlineSpan::EmbedThread(s) => out.push_str(&format!("[embed-thread: {s}]")),
@@ -2769,9 +2880,11 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             } else {
                 match live_preview_for_block(&state.source_text, block, focused, state.raw_mode) {
                     BlockPreview::Raw(s) => s.to_owned(),
-                    BlockPreview::Rendered(spans) => {
-                        spans_to_plain_with_macros(spans, &state.macros)
-                    }
+                    BlockPreview::Rendered(spans) => spans_to_plain_with_context(
+                        spans,
+                        &state.macros,
+                        &state.resolved_transclusions,
+                    ),
                 }
             };
             let text = scrub_tui_text(&raw_body);
@@ -4164,6 +4277,60 @@ favorites = ["Arch", "Roadmap"]
 
         st.load_document_from_disk("pages/s.md", "- ghp_123456789012345678901234567890123456\n");
         assert!(st.export_active_clean(CleanExportFormat::Markdown).is_err());
+    }
+
+    #[test]
+    fn tui_transclusions_resolve_block_and_page_embeds_and_redact_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-tui-transclude-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let pages = dir.join("pages");
+        let _ = std::fs::create_dir_all(&pages);
+        let _ = std::fs::write(
+            pages.join("tgt.md"),
+            "alias:: t-alias\n- TuiShared\n  id:: t-1\n  - TuiChild\n",
+        );
+        let _ = std::fs::write(
+            pages.join("sec.md"),
+            "- ghp_123456789012345678901234567890123456\n  id:: t-sec\n",
+        );
+        let host = "- Ref ((t-1))\n- Emb {{embed ((t-1))}}\n- Page {{embed [[t-alias]]}}\n- Sec ((t-sec))\n";
+        let _ = std::fs::write(pages.join("host.md"), host);
+        let mut st = TuiOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
+        st.load_document_from_disk("pages/host.md", host);
+        let r0 = spans_to_plain_with_context(
+            &st.block_tree.blocks[0].spans,
+            &st.macros,
+            &st.resolved_transclusions,
+        );
+        let r1 = spans_to_plain_with_context(
+            &st.block_tree.blocks[1].spans,
+            &st.macros,
+            &st.resolved_transclusions,
+        );
+        let r2 = spans_to_plain_with_context(
+            &st.block_tree.blocks[2].spans,
+            &st.macros,
+            &st.resolved_transclusions,
+        );
+        let r3 = spans_to_plain_with_context(
+            &st.block_tree.blocks[3].spans,
+            &st.macros,
+            &st.resolved_transclusions,
+        );
+        assert!(r0.contains("TuiShared"));
+        assert!(r1.contains("TuiShared") && r1.contains("TuiChild"));
+        assert!(r2.contains("TuiShared"));
+        assert!(r3.contains(srx_editor::outliner::TRANSCLUSION_SECRET_REDACTED));
+        assert!(!r3.contains("ghp_"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

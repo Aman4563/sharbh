@@ -249,6 +249,19 @@ pub enum NotesAction {
         #[arg(long)]
         json: bool,
     },
+    /// Resolve `((uuid))`, `{{embed ((uuid))}}`, and `{{embed [[Page]]}}` transclusions in a vault note.
+    Transclude {
+        /// Vault-relative note path (e.g. `pages/architecture.md`).
+        #[arg(long)]
+        path: String,
+        /// Maximum transclusion recursion depth (clamped to 1..=4).
+        #[arg(long, default_value_t = 4)]
+        max_depth: u8,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Load, mutate, or passively import YAML whiteboards (`0x081C..=0x081D`).
     Whiteboard {
         #[command(subcommand)]
@@ -2160,6 +2173,46 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 "content": exported,
             });
             print_or_json(&payload, json || global_json, &exported)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        NotesAction::Transclude {
+            path,
+            max_depth,
+            vault,
+            json,
+        } => {
+            let root = resolve_vault_root(vault)?;
+            let resolved = resolve_cli_vault_transclusions(&root, &path, max_depth)?;
+            let entries: Vec<serde_json::Value> = resolved
+                .iter()
+                .map(|(k, v)| {
+                    serde_json::json!({
+                        "key": k,
+                        "rel_path": v.rel_path,
+                        "text": v.text,
+                        "secret_redacted": v.secret_redacted,
+                    })
+                })
+                .collect();
+            let human = if resolved.is_empty() {
+                "No transclusions found.\n".to_owned()
+            } else {
+                let mut buf = String::new();
+                for (k, v) in &resolved {
+                    buf.push_str(&format!(
+                        "{k} -> {}: {}\n",
+                        v.rel_path,
+                        v.text.replace('\n', " | ")
+                    ));
+                }
+                buf
+            };
+            let payload = serde_json::json!({
+                "path": path,
+                "max_depth": max_depth.clamp(1, 4),
+                "transclusions": entries,
+            });
+            print_or_json(&payload, json || global_json, &human)?;
             Ok(ExitCode::SUCCESS)
         }
         NotesAction::Whiteboard { action } => match action {
@@ -4582,6 +4635,57 @@ mod tests {
         assert!(org_md.contains("fn f() {}\n"));
         assert!(!org_md.contains(":PROPERTIES:"));
     }
+
+    #[test]
+    fn cli_transclude_resolves_block_and_page_embeds_blocks_cycles_and_redacts_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-cli-transclude-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let pages = dir.join("pages");
+        let _ = std::fs::create_dir_all(&pages);
+        let _ = std::fs::write(
+            pages.join("tgt.md"),
+            "alias:: c-alias\n- CliShared\n  id:: c-1\n  - CliChild\n",
+        );
+        let _ = std::fs::write(pages.join("cyc.md"), "- Loop ((c-cyc))\n  id:: c-cyc\n");
+        let _ = std::fs::write(
+            pages.join("sec.md"),
+            "- ghp_123456789012345678901234567890123456\n  id:: c-sec\n",
+        );
+        let _ = std::fs::write(
+            pages.join("host.md"),
+            "- Ref ((c-1))\n- Emb {{embed ((c-1))}}\n- Page {{embed [[c-alias]]}}\n- Cyc ((c-cyc))\n- Sec ((c-sec))\n",
+        );
+        let resolved = resolve_cli_vault_transclusions(&dir, "pages/host.md", 4)
+            .unwrap_or_else(|e| panic!("cli transclude: {e}"));
+        assert_eq!(
+            resolved.get("((c-1))").map(|e| e.text.as_str()),
+            Some("CliShared")
+        );
+        assert!(
+            resolved
+                .get("embed:((c-1))")
+                .is_some_and(|e| e.text.contains("CliShared") && e.text.contains("CliChild"))
+        );
+        assert!(
+            resolved
+                .get("[[c-alias]]")
+                .is_some_and(|e| e.rel_path == "pages/tgt.md" && e.text.contains("CliShared"))
+        );
+        assert!(
+            resolved
+                .get("((c-cyc))")
+                .is_some_and(|e| e.text.contains("Cycle or depth limit"))
+        );
+        assert!(resolved.get("((c-sec))").is_some_and(|e| {
+            e.secret_redacted && e.text == "[Secret content redacted]" && !e.text.contains("ghp_")
+        }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 fn export_cli_clean_note(
@@ -4919,4 +5023,439 @@ fn list_cli_vault_assets(vault_root: &Path) -> Result<Vec<(String, u64)>, String
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CliTransclusionEntry {
+    rel_path: String,
+    text: String,
+    secret_redacted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliTransclusionKind {
+    BlockRef,
+    EmbedBlock,
+    EmbedPage,
+}
+
+struct CliTransclusionToken {
+    kind: CliTransclusionKind,
+    target: String,
+    key: String,
+    raw: String,
+}
+
+fn cli_line_depth(line: &str) -> usize {
+    if let Some(b) = line.bytes().next()
+        && b == b'*'
+    {
+        let stars = line.bytes().take_while(|&c| c == b'*').count();
+        if line.as_bytes().get(stars) == Some(&b' ') {
+            return stars.saturating_sub(1);
+        }
+    }
+    line.bytes()
+        .take_while(|&b| b == b' ' || b == b'\t')
+        .count()
+}
+
+fn cli_truncate_utf8(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes.saturating_sub(3).min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = text[..end].trim_end().to_owned();
+    out.push_str("...");
+    out
+}
+
+fn cli_extract_transclusion_tokens(line: &str) -> Vec<CliTransclusionToken> {
+    let mut out = Vec::new();
+    let mut rest = line;
+    while out.len() < 16 {
+        let Some(pos) = rest.find("{{embed ") else {
+            break;
+        };
+        let after = &rest[pos + 8..];
+        let Some(end) = after.find("}}") else {
+            break;
+        };
+        let inner = after[..end].trim();
+        let raw = format!("{{{{embed {inner}}}}}");
+        if let Some(u) = inner.strip_prefix("((").and_then(|s| s.strip_suffix("))")) {
+            let id = u.trim();
+            if !id.is_empty() {
+                out.push(CliTransclusionToken {
+                    kind: CliTransclusionKind::EmbedBlock,
+                    target: id.to_owned(),
+                    key: format!("embed:(({id}))"),
+                    raw,
+                });
+            }
+        } else if let Some(p) = inner.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) {
+            let slug = p.trim();
+            if !slug.is_empty() {
+                out.push(CliTransclusionToken {
+                    kind: CliTransclusionKind::EmbedPage,
+                    target: slug.to_owned(),
+                    key: format!("[[{}]]", slug.to_ascii_lowercase()),
+                    raw,
+                });
+            }
+        }
+        rest = &after[end + 2..];
+    }
+    let mut ref_rest = line;
+    while out.len() < 16 {
+        let Some(pos) = ref_rest.find("((") else {
+            break;
+        };
+        let after = &ref_rest[pos + 2..];
+        let Some(end) = after.find("))") else {
+            break;
+        };
+        let id = after[..end].trim();
+        if !id.is_empty()
+            && !id.contains('(')
+            && !id.contains(')')
+            && !line.contains(&format!("{{{{embed (({id}))}}}}"))
+        {
+            out.push(CliTransclusionToken {
+                kind: CliTransclusionKind::BlockRef,
+                target: id.to_owned(),
+                key: format!("(({id}))"),
+                raw: format!("(({id}))"),
+            });
+        }
+        ref_rest = &after[end + 2..];
+    }
+    out
+}
+
+fn cli_slug_keys(rel_path: &str) -> Vec<String> {
+    let stripped = rel_path
+        .strip_prefix("pages/")
+        .or_else(|| rel_path.strip_prefix("journals/"))
+        .unwrap_or(rel_path);
+    let stem = stripped
+        .strip_suffix(".md")
+        .or_else(|| stripped.strip_suffix(".org"))
+        .unwrap_or(stripped)
+        .trim()
+        .to_ascii_lowercase();
+    if stem.is_empty() {
+        return Vec::new();
+    }
+    let mut keys = vec![stem.clone()];
+    let ns = stem.replace("___", "/");
+    if ns != stem {
+        keys.push(ns);
+    }
+    keys
+}
+
+fn cli_resolve_token(
+    token: &CliTransclusionToken,
+    vault_notes: &std::collections::BTreeMap<String, Vec<String>>,
+    uuid_index: &std::collections::BTreeMap<String, (String, usize)>,
+    page_index: &std::collections::BTreeMap<String, String>,
+    secret_cache: &std::collections::BTreeMap<String, bool>,
+    remaining_depth: u8,
+    visited: &mut std::collections::BTreeSet<String>,
+) -> Option<CliTransclusionEntry> {
+    const REDACTED: &str = "[Secret content redacted]";
+    const CYCLE: &str = "[Cycle or depth limit reached]";
+    match token.kind {
+        CliTransclusionKind::BlockRef | CliTransclusionKind::EmbedBlock => {
+            let (rel_path, start_idx) = uuid_index.get(token.target.trim())?.clone();
+            if secret_cache.get(&rel_path).copied().unwrap_or(false) {
+                return Some(CliTransclusionEntry {
+                    rel_path,
+                    text: REDACTED.to_owned(),
+                    secret_redacted: true,
+                });
+            }
+            let visit_key = format!("b:{}", token.target.trim());
+            if remaining_depth == 0 || !visited.insert(visit_key.clone()) {
+                return Some(CliTransclusionEntry {
+                    rel_path,
+                    text: CYCLE.to_owned(),
+                    secret_redacted: false,
+                });
+            }
+            let lines = vault_notes.get(&rel_path)?;
+            let include_children = matches!(token.kind, CliTransclusionKind::EmbedBlock);
+            let base_depth = lines.get(start_idx).map(|l| cli_line_depth(l)).unwrap_or(0);
+            let mut parts = Vec::new();
+            for (offset, line) in lines.iter().skip(start_idx).enumerate() {
+                if parts.len() >= 8 {
+                    break;
+                }
+                let trimmed = line.trim();
+                let is_heading = trimmed.starts_with("- ")
+                    || (trimmed.starts_with('*') && trimmed.contains("* "));
+                if offset > 0
+                    && is_heading
+                    && (!include_children || cli_line_depth(line) <= base_depth)
+                {
+                    break;
+                }
+                if let Some((k, _)) = trimmed.split_once("::")
+                    && matches!(
+                        k.trim().to_ascii_lowercase().as_str(),
+                        "id" | "collapsed" | "template" | "template-including-parent" | "heading"
+                    )
+                {
+                    continue;
+                }
+                let body = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+                let mut expanded = body.to_owned();
+                for inner in cli_extract_transclusion_tokens(body) {
+                    if let Some(sub) = cli_resolve_token(
+                        &inner,
+                        vault_notes,
+                        uuid_index,
+                        page_index,
+                        secret_cache,
+                        remaining_depth - 1,
+                        visited,
+                    ) {
+                        expanded = expanded.replace(&inner.raw, &sub.text);
+                    }
+                }
+                if !expanded.trim().is_empty() {
+                    parts.push(expanded.trim().to_owned());
+                }
+            }
+            visited.remove(&visit_key);
+            let joined = if include_children {
+                parts.join("\n")
+            } else {
+                parts.join(" ")
+            };
+            Some(CliTransclusionEntry {
+                rel_path,
+                text: cli_truncate_utf8(&joined, 512),
+                secret_redacted: false,
+            })
+        }
+        CliTransclusionKind::EmbedPage => {
+            let rel_path = page_index
+                .get(&token.target.trim().to_ascii_lowercase())?
+                .clone();
+            if secret_cache.get(&rel_path).copied().unwrap_or(false) {
+                return Some(CliTransclusionEntry {
+                    rel_path,
+                    text: REDACTED.to_owned(),
+                    secret_redacted: true,
+                });
+            }
+            let visit_key = format!("p:{}", rel_path.to_ascii_lowercase());
+            if remaining_depth == 0 || !visited.insert(visit_key.clone()) {
+                return Some(CliTransclusionEntry {
+                    rel_path,
+                    text: CYCLE.to_owned(),
+                    secret_redacted: false,
+                });
+            }
+            let lines = vault_notes.get(&rel_path)?;
+            let mut parts = Vec::new();
+            for line in lines {
+                if parts.len() >= 8 {
+                    break;
+                }
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Some((k, _)) = trimmed.split_once("::")
+                    && matches!(
+                        k.trim().to_ascii_lowercase().as_str(),
+                        "id" | "alias"
+                            | "aliases"
+                            | "collapsed"
+                            | "template"
+                            | "template-including-parent"
+                            | "heading"
+                    )
+                {
+                    continue;
+                }
+                let body = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+                let mut expanded = body.to_owned();
+                for inner in cli_extract_transclusion_tokens(body) {
+                    if let Some(sub) = cli_resolve_token(
+                        &inner,
+                        vault_notes,
+                        uuid_index,
+                        page_index,
+                        secret_cache,
+                        remaining_depth - 1,
+                        visited,
+                    ) {
+                        expanded = expanded.replace(&inner.raw, &sub.text);
+                    }
+                }
+                if !expanded.trim().is_empty() {
+                    parts.push(expanded.trim().to_owned());
+                }
+            }
+            visited.remove(&visit_key);
+            Some(CliTransclusionEntry {
+                rel_path,
+                text: cli_truncate_utf8(&parts.join("\n"), 512),
+                secret_redacted: false,
+            })
+        }
+    }
+}
+
+fn resolve_cli_vault_transclusions(
+    vault_root: &Path,
+    rel_path: &str,
+    max_depth: u8,
+) -> Result<std::collections::BTreeMap<String, CliTransclusionEntry>, String> {
+    if !srx_policy::is_safe_vault_rel_path(rel_path) {
+        return Err(format!("unsafe vault relative path: {rel_path}"));
+    }
+    let active_full = vault_root.join(rel_path);
+    let active_bytes = read_regular_capped(&active_full, MAX_OUTLINER_FILE_BYTES, rel_path)?;
+    let active_text =
+        String::from_utf8(active_bytes).map_err(|_| format!("{rel_path} must be valid UTF-8"))?;
+    let mut vault_notes = std::collections::BTreeMap::new();
+    let mut secret_cache = std::collections::BTreeMap::new();
+    let mut uuid_index = std::collections::BTreeMap::new();
+    let mut page_index = std::collections::BTreeMap::new();
+
+    let mut raw_files = vec![(rel_path.to_owned(), active_text)];
+    let mut scanned = 0usize;
+    for dir_name in ["pages", "journals"] {
+        let dir = vault_root.join(dir_name);
+        let Ok(dmeta) = std::fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if dmeta.file_type().is_symlink() || !dmeta.file_type().is_dir() {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            if scanned >= 256 {
+                break;
+            }
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !(name.ends_with(".md") || name.ends_with(".org")) || name.starts_with('.') {
+                continue;
+            }
+            let rel = format!("{dir_name}/{name}");
+            if rel == rel_path {
+                continue;
+            }
+            let full = entry.path();
+            let Ok(fmeta) = std::fs::symlink_metadata(&full) else {
+                continue;
+            };
+            if fmeta.file_type().is_symlink() || !fmeta.file_type().is_file() {
+                continue;
+            }
+            let Ok(bytes) = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, &rel) else {
+                continue;
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            raw_files.push((rel, text));
+            scanned += 1;
+        }
+    }
+
+    let matcher = srx_policy::LinearSecretMatcher::default();
+    for (rel, text) in raw_files {
+        let is_sec = matches!(
+            srx_policy::SecretMatcher::scan(&matcher, text.as_bytes()),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        );
+        secret_cache.insert(rel.clone(), is_sec);
+        let lines: Vec<String> = text
+            .lines()
+            .map(|l| l.trim_end_matches('\r').to_owned())
+            .collect();
+        let mut seen_body = false;
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("- ") || (trimmed.starts_with('*') && trimmed.contains("* ")) {
+                seen_body = true;
+            }
+            if let Some((k, v)) = trimmed.split_once("::") {
+                let kl = k.trim().to_ascii_lowercase();
+                if kl == "id" && !v.trim().is_empty() {
+                    let block_idx = idx.saturating_sub(1);
+                    uuid_index
+                        .entry(v.trim().to_owned())
+                        .or_insert_with(|| (rel.clone(), block_idx));
+                } else if !seen_body && (kl == "alias" || kl == "aliases") {
+                    for alias in v.split(',') {
+                        let a = alias.trim().to_ascii_lowercase();
+                        if !a.is_empty() {
+                            page_index.entry(a).or_insert_with(|| rel.clone());
+                        }
+                    }
+                }
+            } else if !seen_body
+                && let Some(alias_val) = trimmed
+                    .strip_prefix("#+ALIAS:")
+                    .or_else(|| trimmed.strip_prefix("#+alias:"))
+            {
+                for alias in alias_val.split(',') {
+                    let a = alias.trim().to_ascii_lowercase();
+                    if !a.is_empty() {
+                        page_index.entry(a).or_insert_with(|| rel.clone());
+                    }
+                }
+            }
+        }
+        for key in cli_slug_keys(&rel) {
+            page_index.entry(key).or_insert_with(|| rel.clone());
+        }
+        vault_notes.insert(rel, lines);
+    }
+
+    let depth_limit = max_depth.clamp(1, 4);
+    let mut results = std::collections::BTreeMap::new();
+    if let Some(host_lines) = vault_notes.get(rel_path) {
+        for line in host_lines {
+            if results.len() >= 64 {
+                break;
+            }
+            for token in cli_extract_transclusion_tokens(line) {
+                if results.len() >= 64 {
+                    break;
+                }
+                if let std::collections::btree_map::Entry::Vacant(e) =
+                    results.entry(token.key.clone())
+                {
+                    let mut visited = std::collections::BTreeSet::new();
+                    if let Some(entry) = cli_resolve_token(
+                        &token,
+                        &vault_notes,
+                        &uuid_index,
+                        &page_index,
+                        &secret_cache,
+                        depth_limit,
+                        &mut visited,
+                    ) {
+                        e.insert(entry);
+                    }
+                }
+            }
+        }
+    }
+    Ok(results)
 }

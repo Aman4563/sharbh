@@ -1998,6 +1998,424 @@ pub fn export_clean_outliner(
     out
 }
 
+/// Redaction placeholder returned when a transclusion target contains a secret.
+pub const TRANSCLUSION_SECRET_REDACTED: &str = "[Secret content redacted]";
+/// Placeholder returned when a transclusion hits a cycle or `MAX_TRANSCLUSION_DEPTH`.
+pub const TRANSCLUSION_CYCLE_OR_DEPTH: &str = "[Cycle or depth limit reached]";
+/// Maximum number of resolved transclusion entries returned for one page.
+pub const MAX_RESOLVED_TRANSCLUSIONS: usize = 64;
+/// Maximum number of cleaned lines captured in one transclusion preview.
+pub const MAX_TRANSCLUSION_PREVIEW_LINES: usize = 8;
+/// Maximum byte length of one resolved transclusion preview (UTF-8 boundary safe).
+pub const MAX_TRANSCLUSION_PREVIEW_BYTES: usize = 512;
+const MAX_TRANSCLUSION_VAULT_NOTES: usize = 512;
+
+/// One resolved, secret-checked, cycle-bounded transclusion target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransclusionTarget {
+    pub rel_path: String,
+    pub block_idx: Option<usize>,
+    pub text: String,
+    pub secret_redacted: bool,
+}
+
+/// Returns `true` when any block contains a `((uuid))`, `{{embed ((uuid))}}`, or `{{embed [[Page]]}}` span.
+pub fn tree_has_transclusions(tree: &BlockTree) -> bool {
+    tree.blocks.iter().any(|b| {
+        b.spans.iter().any(|s| {
+            matches!(
+                s,
+                InlineSpan::BlockRef(_) | InlineSpan::EmbedBlock(_) | InlineSpan::EmbedPage(_)
+            )
+        })
+    })
+}
+
+/// Canonical lookup key for an inline block reference `((uuid))`.
+pub fn transclusion_block_key(uuid: &str) -> String {
+    format!("(({}))", uuid.trim())
+}
+
+/// Canonical lookup key for a subtree block embed `{{embed ((uuid))}}`.
+pub fn transclusion_embed_block_key(uuid: &str) -> String {
+    format!("embed:(({}))", uuid.trim())
+}
+
+/// Canonical lookup key for a page embed `{{embed [[Page]]}}`.
+pub fn transclusion_page_key(page: &str) -> String {
+    format!("[[{}]]", page.trim().to_ascii_lowercase())
+}
+
+fn truncate_utf8_preview(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let budget = max_bytes.saturating_sub(3);
+    let mut end = budget.min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = text[..end].trim_end().to_owned();
+    out.push_str("...");
+    out
+}
+
+fn slug_keys_for_rel_path(rel_path: &str) -> Vec<String> {
+    let norm = rel_path.trim().replace('\\', "/");
+    let stripped = norm
+        .strip_prefix("pages/")
+        .or_else(|| norm.strip_prefix("journals/"))
+        .unwrap_or(&norm);
+    let stem = stripped
+        .strip_suffix(".md")
+        .or_else(|| stripped.strip_suffix(".org"))
+        .unwrap_or(stripped)
+        .trim()
+        .to_ascii_lowercase();
+    if stem.is_empty() {
+        return Vec::new();
+    }
+    let mut keys = vec![stem.clone()];
+    let ns = stem.replace("___", "/");
+    if ns != stem {
+        keys.push(ns);
+    }
+    keys
+}
+
+struct TransclusionIndex<'a> {
+    notes: std::collections::BTreeMap<String, (&'a str, BlockTree)>,
+    uuid_index: std::collections::BTreeMap<String, (String, usize)>,
+    page_index: std::collections::BTreeMap<String, String>,
+    secret_cache: std::collections::BTreeMap<String, bool>,
+}
+
+impl<'a> TransclusionIndex<'a> {
+    fn is_secret_note<F>(&mut self, rel_path: &str, is_secret: &F) -> bool
+    where
+        F: Fn(&str) -> bool,
+    {
+        if let Some(&cached) = self.secret_cache.get(rel_path) {
+            return cached;
+        }
+        let secret = self
+            .notes
+            .get(rel_path)
+            .is_some_and(|(text, _)| is_secret(text));
+        self.secret_cache.insert(rel_path.to_owned(), secret);
+        secret
+    }
+
+    fn expand_lines<F>(
+        &mut self,
+        lines: &[String],
+        remaining_depth: u8,
+        visited: &mut std::collections::BTreeSet<String>,
+        is_secret: &F,
+    ) -> Vec<String>
+    where
+        F: Fn(&str) -> bool,
+    {
+        let mut rendered = Vec::new();
+        for line in lines.iter().take(MAX_TRANSCLUSION_PREVIEW_LINES) {
+            let (spans, _) = parse_inline_and_links(line.trim_start());
+            let mut out = String::new();
+            for span in &spans {
+                match span {
+                    InlineSpan::BlockRef(uuid) => {
+                        let resolved = self
+                            .resolve_block(uuid, false, remaining_depth, visited, is_secret)
+                            .map(|t| t.text)
+                            .unwrap_or_else(|| format!("(({}))", uuid.trim()));
+                        out.push_str(&resolved);
+                    }
+                    InlineSpan::EmbedBlock(uuid) => {
+                        let resolved = self
+                            .resolve_block(uuid, true, remaining_depth, visited, is_secret)
+                            .map(|t| t.text.replace('\n', " | "))
+                            .unwrap_or_else(|| format!("(({}))", uuid.trim()));
+                        out.push_str(&resolved);
+                    }
+                    InlineSpan::EmbedPage(page) => {
+                        let resolved = self
+                            .resolve_page(page, remaining_depth, visited, is_secret)
+                            .map(|t| t.text.replace('\n', " | "))
+                            .unwrap_or_else(|| format!("[[{}]]", page.trim()));
+                        out.push_str(&resolved);
+                    }
+                    other => out.push_str(&flatten_spans_plain_text(std::slice::from_ref(other))),
+                }
+            }
+            let trimmed = out.trim();
+            if !trimmed.is_empty() {
+                rendered.push(trimmed.to_owned());
+            }
+        }
+        rendered
+    }
+
+    fn resolve_block<F>(
+        &mut self,
+        uuid: &str,
+        include_children: bool,
+        remaining_depth: u8,
+        visited: &mut std::collections::BTreeSet<String>,
+        is_secret: &F,
+    ) -> Option<TransclusionTarget>
+    where
+        F: Fn(&str) -> bool,
+    {
+        let id = uuid.trim();
+        if id.is_empty() {
+            return None;
+        }
+        let (rel_path, block_idx) = self.uuid_index.get(id)?.clone();
+        if self.is_secret_note(&rel_path, is_secret) {
+            return Some(TransclusionTarget {
+                rel_path,
+                block_idx: Some(block_idx),
+                text: TRANSCLUSION_SECRET_REDACTED.to_owned(),
+                secret_redacted: true,
+            });
+        }
+        let visit_key = format!("b:{id}");
+        if remaining_depth == 0 || !visited.insert(visit_key.clone()) {
+            return Some(TransclusionTarget {
+                rel_path,
+                block_idx: Some(block_idx),
+                text: TRANSCLUSION_CYCLE_OR_DEPTH.to_owned(),
+                secret_redacted: false,
+            });
+        }
+        let raw_lines = {
+            let (text, tree) = self.notes.get(&rel_path)?;
+            let in_org = matches!(tree.grammar, DocumentGrammar::OrgOutliner);
+            let end_idx = if include_children {
+                subtree_end_idx(tree, block_idx)
+            } else {
+                block_idx.saturating_add(1).min(tree.blocks.len())
+            };
+            let mut collected = Vec::new();
+            for block in &tree.blocks[block_idx..end_idx] {
+                let b_start = (block.content_range.start.0 as usize).min(text.len());
+                let b_end = (block.byte_range.end.0 as usize).min(text.len());
+                let slice = text.get(b_start..b_end).unwrap_or("");
+                for l in
+                    strip_drawers_and_internal_props(slice, CleanExportFormat::PlainText, in_org)
+                {
+                    collected.push(l);
+                    if collected.len() >= MAX_TRANSCLUSION_PREVIEW_LINES {
+                        break;
+                    }
+                }
+                if collected.len() >= MAX_TRANSCLUSION_PREVIEW_LINES {
+                    break;
+                }
+            }
+            collected
+        };
+        let rendered = self.expand_lines(&raw_lines, remaining_depth - 1, visited, is_secret);
+        visited.remove(&visit_key);
+        let sep = if include_children { "\n" } else { " " };
+        let preview = truncate_utf8_preview(&rendered.join(sep), MAX_TRANSCLUSION_PREVIEW_BYTES);
+        Some(TransclusionTarget {
+            rel_path,
+            block_idx: Some(block_idx),
+            text: preview,
+            secret_redacted: false,
+        })
+    }
+
+    fn resolve_page<F>(
+        &mut self,
+        page: &str,
+        remaining_depth: u8,
+        visited: &mut std::collections::BTreeSet<String>,
+        is_secret: &F,
+    ) -> Option<TransclusionTarget>
+    where
+        F: Fn(&str) -> bool,
+    {
+        let key = page.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return None;
+        }
+        let rel_path = self.page_index.get(&key)?.clone();
+        if self.is_secret_note(&rel_path, is_secret) {
+            return Some(TransclusionTarget {
+                rel_path,
+                block_idx: None,
+                text: TRANSCLUSION_SECRET_REDACTED.to_owned(),
+                secret_redacted: true,
+            });
+        }
+        let visit_key = format!("p:{}", rel_path.to_ascii_lowercase());
+        if remaining_depth == 0 || !visited.insert(visit_key.clone()) {
+            return Some(TransclusionTarget {
+                rel_path,
+                block_idx: None,
+                text: TRANSCLUSION_CYCLE_OR_DEPTH.to_owned(),
+                secret_redacted: false,
+            });
+        }
+        let raw_lines = {
+            let (text, tree) = self.notes.get(&rel_path)?;
+            let in_org = matches!(tree.grammar, DocumentGrammar::OrgOutliner);
+            let mut collected = Vec::new();
+            if tree.blocks.is_empty() {
+                for l in
+                    strip_drawers_and_internal_props(text, CleanExportFormat::PlainText, in_org)
+                {
+                    collected.push(l);
+                    if collected.len() >= MAX_TRANSCLUSION_PREVIEW_LINES {
+                        break;
+                    }
+                }
+            } else {
+                for block in &tree.blocks {
+                    let b_start = (block.content_range.start.0 as usize).min(text.len());
+                    let b_end = (block.byte_range.end.0 as usize).min(text.len());
+                    let slice = text.get(b_start..b_end).unwrap_or("");
+                    for l in strip_drawers_and_internal_props(
+                        slice,
+                        CleanExportFormat::PlainText,
+                        in_org,
+                    ) {
+                        collected.push(l);
+                        if collected.len() >= MAX_TRANSCLUSION_PREVIEW_LINES {
+                            break;
+                        }
+                    }
+                    if collected.len() >= MAX_TRANSCLUSION_PREVIEW_LINES {
+                        break;
+                    }
+                }
+            }
+            collected
+        };
+        let rendered = self.expand_lines(&raw_lines, remaining_depth - 1, visited, is_secret);
+        visited.remove(&visit_key);
+        let preview = truncate_utf8_preview(&rendered.join("\n"), MAX_TRANSCLUSION_PREVIEW_BYTES);
+        Some(TransclusionTarget {
+            rel_path,
+            block_idx: None,
+            text: preview,
+            secret_redacted: false,
+        })
+    }
+}
+
+/// Resolves `((uuid))`, `{{embed ((uuid))}}`, and `{{embed [[Page]]}}` transclusions across vault notes.
+///
+/// Enforces `max_depth` clamped to `1..=MAX_TRANSCLUSION_DEPTH`, branch-scoped cycle detection,
+/// alias page-property lookup, drawer stripping, preview size caps, and fail-closed secret redaction.
+pub fn resolve_vault_transclusions<F>(
+    tree: &BlockTree,
+    _active_rel_path: &str,
+    vault_notes: &std::collections::BTreeMap<String, String>,
+    max_depth: u8,
+    is_secret: F,
+) -> std::collections::BTreeMap<String, TransclusionTarget>
+where
+    F: Fn(&str) -> bool,
+{
+    let mut results = std::collections::BTreeMap::new();
+    if !tree_has_transclusions(tree) {
+        return results;
+    }
+    let depth_limit = max_depth.clamp(1, MAX_TRANSCLUSION_DEPTH);
+    let mut index = TransclusionIndex {
+        notes: std::collections::BTreeMap::new(),
+        uuid_index: std::collections::BTreeMap::new(),
+        page_index: std::collections::BTreeMap::new(),
+        secret_cache: std::collections::BTreeMap::new(),
+    };
+    for (rel_path, text) in vault_notes.iter().take(MAX_TRANSCLUSION_VAULT_NOTES) {
+        if text.len() > MAX_OUTLINER_BYTES {
+            continue;
+        }
+        let parsed = parse_outliner(rel_path, true, text);
+        for (idx, block) in parsed.blocks.iter().enumerate() {
+            if let Some(uuid) = block.explicit_uuid.as_deref() {
+                let id = uuid.trim();
+                if !id.is_empty() {
+                    index
+                        .uuid_index
+                        .entry(id.to_owned())
+                        .or_insert_with(|| (rel_path.clone(), idx));
+                }
+            }
+        }
+        for slug_key in slug_keys_for_rel_path(rel_path) {
+            index
+                .page_index
+                .entry(slug_key)
+                .or_insert_with(|| rel_path.clone());
+        }
+        for prop in &parsed.page_properties {
+            if prop.key.eq_ignore_ascii_case("alias") || prop.key.eq_ignore_ascii_case("aliases") {
+                for alias in prop.value.split(',') {
+                    let a = alias.trim().to_ascii_lowercase();
+                    if !a.is_empty() {
+                        index
+                            .page_index
+                            .entry(a)
+                            .or_insert_with(|| rel_path.clone());
+                    }
+                }
+            }
+        }
+        index
+            .notes
+            .insert(rel_path.clone(), (text.as_str(), parsed));
+    }
+
+    for block in &tree.blocks {
+        for span in &block.spans {
+            if results.len() >= MAX_RESOLVED_TRANSCLUSIONS {
+                return results;
+            }
+            match span {
+                InlineSpan::BlockRef(uuid) => {
+                    let key = transclusion_block_key(uuid);
+                    if let std::collections::btree_map::Entry::Vacant(e) = results.entry(key) {
+                        let mut visited = std::collections::BTreeSet::new();
+                        if let Some(target) =
+                            index.resolve_block(uuid, false, depth_limit, &mut visited, &is_secret)
+                        {
+                            e.insert(target);
+                        }
+                    }
+                }
+                InlineSpan::EmbedBlock(uuid) => {
+                    let key = transclusion_embed_block_key(uuid);
+                    if let std::collections::btree_map::Entry::Vacant(e) = results.entry(key) {
+                        let mut visited = std::collections::BTreeSet::new();
+                        if let Some(target) =
+                            index.resolve_block(uuid, true, depth_limit, &mut visited, &is_secret)
+                        {
+                            e.insert(target);
+                        }
+                    }
+                }
+                InlineSpan::EmbedPage(page) => {
+                    let key = transclusion_page_key(page);
+                    if let std::collections::btree_map::Entry::Vacant(e) = results.entry(key) {
+                        let mut visited = std::collections::BTreeSet::new();
+                        if let Some(target) =
+                            index.resolve_page(page, depth_limit, &mut visited, &is_secret)
+                        {
+                            e.insert(target);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    results
+}
+
 /// Splits a focused bullet or Org headline body at `split_body_byte` into two siblings.
 pub fn split_block_edit(
     text: &str,
@@ -5586,6 +6004,81 @@ mod tests {
         assert!(org_md.contains("```\n"));
         assert!(!org_md.contains(":PROPERTIES:"));
         assert!(!org_md.contains("#+BEGIN_SRC"));
+    }
+
+    #[test]
+    fn resolve_vault_transclusions_handles_refs_embeds_aliases_cycles_and_secrets() {
+        let mut vault = std::collections::BTreeMap::new();
+        vault.insert(
+            "pages/target.md".to_owned(),
+            "alias:: tgt-alias\n- **Shared** insight\n  id:: u-shared\n  :LOGBOOK:\n  CLOCK: [2026-12-30 Wed 10:00:00]--[2026-12-30 Wed 10:05:00] => 00:05:00\n  :END:\n  - Nested detail\n".to_owned(),
+        );
+        vault.insert(
+            "pages/a.md".to_owned(),
+            "- Alpha calls ((u-b))\n  id:: u-a\n".to_owned(),
+        );
+        vault.insert(
+            "pages/b.md".to_owned(),
+            "- Beta calls ((u-a))\n  id:: u-b\n".to_owned(),
+        );
+        vault.insert(
+            "pages/diamond_left.md".to_owned(),
+            "- Left ((u-leaf))\n  id:: u-left\n".to_owned(),
+        );
+        vault.insert(
+            "pages/diamond_right.md".to_owned(),
+            "- Right ((u-leaf))\n  id:: u-right\n".to_owned(),
+        );
+        vault.insert(
+            "pages/diamond_leaf.md".to_owned(),
+            "- LeafValue\n  id:: u-leaf\n".to_owned(),
+        );
+        vault.insert(
+            "pages/secret.md".to_owned(),
+            "- Token ghp_1234567890abcdef1234567890abcdef1234\n  id:: u-sec\n".to_owned(),
+        );
+        let host = "- Ref ((u-shared))\n- Emb {{embed ((u-shared))}}\n- Page {{embed [[tgt-alias]]}}\n- Cyc ((u-a))\n- D1 ((u-left)) and ((u-right))\n- Sec ((u-sec))\n";
+        vault.insert("pages/host.md".to_owned(), host.to_owned());
+        let tree = parse_outliner("pages/host.md", true, host);
+        let resolved = resolve_vault_transclusions(
+            &tree,
+            "pages/host.md",
+            &vault,
+            MAX_TRANSCLUSION_DEPTH,
+            |s| s.contains("ghp_"),
+        );
+
+        let b_ref = resolved.get(&transclusion_block_key("u-shared"));
+        assert_eq!(b_ref.map(|t| t.text.as_str()), Some("Shared insight"));
+        assert_eq!(b_ref.map(|t| t.block_idx), Some(Some(0)));
+
+        let b_emb = resolved.get(&transclusion_embed_block_key("u-shared"));
+        assert!(b_emb.is_some_and(|t| {
+            t.text.contains("Shared insight")
+                && t.text.contains("Nested detail")
+                && !t.text.contains(":LOGBOOK:")
+                && !t.text.contains("id::")
+        }));
+
+        let p_emb = resolved.get(&transclusion_page_key("tgt-alias"));
+        assert!(p_emb.is_some_and(|t| {
+            t.rel_path == "pages/target.md"
+                && t.text.contains("Shared insight")
+                && t.text.contains("Nested detail")
+        }));
+
+        let cyc = resolved.get(&transclusion_block_key("u-a"));
+        assert!(cyc.is_some_and(|t| t.text.contains(TRANSCLUSION_CYCLE_OR_DEPTH)));
+
+        let dl = resolved.get(&transclusion_block_key("u-left"));
+        let dr = resolved.get(&transclusion_block_key("u-right"));
+        assert!(dl.is_some_and(|t| t.text.contains("LeafValue")));
+        assert!(dr.is_some_and(|t| t.text.contains("LeafValue")));
+
+        let sec = resolved.get(&transclusion_block_key("u-sec"));
+        assert!(sec.is_some_and(|t| {
+            t.secret_redacted && t.text == TRANSCLUSION_SECRET_REDACTED && !t.text.contains("ghp_")
+        }));
     }
 }
 

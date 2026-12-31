@@ -1200,9 +1200,17 @@ fn bytes_to_hex(bytes: &[u8; 32]) -> String {
     out
 }
 
-fn render_inline_spans_html_with_macros(
+fn render_escaped_multiline_html(text: &str) -> String {
+    text.split('\n')
+        .map(html_escape)
+        .collect::<Vec<_>>()
+        .join("<br>")
+}
+
+fn render_inline_spans_html_with_context(
     spans: &[srx_editor::outliner::InlineSpan],
     macros: &std::collections::BTreeMap<String, String>,
+    transclusions: &std::collections::BTreeMap<String, srx_editor::outliner::TransclusionTarget>,
 ) -> String {
     use srx_editor::outliner::InlineSpan;
     let mut out = String::new();
@@ -1253,20 +1261,74 @@ fn render_inline_spans_html_with_macros(
                 ));
             }
             InlineSpan::BlockRef(u) => {
-                out.push_str(&format!("<code>(({}))</code>", html_escape(u)));
+                let key = srx_editor::outliner::transclusion_block_key(u);
+                if let Some(t) = transclusions.get(&key) {
+                    if t.secret_redacted {
+                        out.push_str(&format!(
+                            "<span class=\"block-ref block-ref-redacted\">{}</span>",
+                            html_escape(srx_editor::outliner::TRANSCLUSION_SECRET_REDACTED)
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "<a class=\"block-ref\" href=\"{}\">{}</a>",
+                            zoom_href_for(&t.rel_path, t.block_idx),
+                            html_escape(&t.text)
+                        ));
+                    }
+                } else {
+                    out.push_str(&format!("<code>(({}))</code>", html_escape(u)));
+                }
             }
             InlineSpan::EmbedPage(p) => {
-                out.push_str(&format!(
-                    "<a href=\"{}\">Embed: {}</a>",
-                    note_href(&p.trim().to_ascii_lowercase()),
-                    html_escape(p)
-                ));
+                let key = srx_editor::outliner::transclusion_page_key(p);
+                if let Some(t) = transclusions.get(&key) {
+                    if t.secret_redacted {
+                        out.push_str(&format!(
+                            "<blockquote class=\"embed-page embed-redacted\"><p>{}</p></blockquote>",
+                            html_escape(srx_editor::outliner::TRANSCLUSION_SECRET_REDACTED)
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "<blockquote class=\"embed-page\"><p>{}</p><footer><a href=\"{}\">Embed: {}</a></footer></blockquote>",
+                            render_escaped_multiline_html(&t.text),
+                            note_href(&slug_from_note_rel_path(&t.rel_path)),
+                            html_escape(p)
+                        ));
+                    }
+                } else {
+                    out.push_str(&format!(
+                        "<a href=\"{}\">Embed: {}</a>",
+                        note_href(&p.trim().to_ascii_lowercase()),
+                        html_escape(p)
+                    ));
+                }
             }
             InlineSpan::EmbedBlock(u) => {
-                out.push_str(&format!(
-                    "<span>Embed block: <code>{}</code></span>",
-                    html_escape(u)
-                ));
+                let emb_key = srx_editor::outliner::transclusion_embed_block_key(u);
+                let ref_key = srx_editor::outliner::transclusion_block_key(u);
+                if let Some(t) = transclusions
+                    .get(&emb_key)
+                    .or_else(|| transclusions.get(&ref_key))
+                {
+                    if t.secret_redacted {
+                        out.push_str(&format!(
+                            "<blockquote class=\"embed-block embed-redacted\"><p>{}</p></blockquote>",
+                            html_escape(srx_editor::outliner::TRANSCLUSION_SECRET_REDACTED)
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "<blockquote class=\"embed-block\"><p>{}</p><footer><a href=\"{}\">Embed block: {}</a></footer></blockquote>",
+                            render_escaped_multiline_html(&t.text),
+                            zoom_href_for(&t.rel_path, t.block_idx),
+                            html_escape(&t.rel_path)
+                        ));
+                    }
+                } else {
+                    out.push_str(&format!(
+                        "<span>Embed block: <code>{}</code></span>",
+                        html_escape(u)
+                    ));
+                }
             }
             InlineSpan::Math(m) => {
                 out.push_str(&format!(
@@ -1455,6 +1517,31 @@ pub fn render_outliner_blocks_html_with_macros_and_zoom(
     macros: &std::collections::BTreeMap<String, String>,
     zoom_block: Option<usize>,
 ) -> String {
+    let empty = std::collections::BTreeMap::new();
+    render_outliner_blocks_html_with_context(
+        rel_path,
+        markdown,
+        blake3_hex,
+        session_token,
+        is_operator,
+        macros,
+        zoom_block,
+        &empty,
+    )
+}
+
+/// Renders structured `0 B JS` outliner blocks with macros, subtree zoom, and live transclusions.
+#[allow(clippy::too_many_arguments)]
+pub fn render_outliner_blocks_html_with_context(
+    rel_path: &str,
+    markdown: &str,
+    blake3_hex: &str,
+    session_token: Option<&str>,
+    is_operator: bool,
+    macros: &std::collections::BTreeMap<String, String>,
+    zoom_block: Option<usize>,
+    transclusions: &std::collections::BTreeMap<String, srx_editor::outliner::TransclusionTarget>,
+) -> String {
     let tree = srx_editor::outliner::parse_outliner(rel_path, true, markdown);
     let mut out = String::new();
     if !tree.page_properties.is_empty() {
@@ -1620,7 +1707,11 @@ pub fn render_outliner_blocks_html_with_macros_and_zoom(
                 html_escape(marker.as_keyword())
             ));
         }
-        out.push_str(&render_inline_spans_html_with_macros(&block.spans, macros));
+        out.push_str(&render_inline_spans_html_with_context(
+            &block.spans,
+            macros,
+            transclusions,
+        ));
         if is_collapsed && hidden_count > 0 {
             out.push_str(&format!(
                 " <span class=\"collapsed-count\">(+{hidden_count} hidden)</span>"
@@ -2020,6 +2111,37 @@ pub fn render_journal_page_full_with_macros_and_zoom(
     macros: &std::collections::BTreeMap<String, String>,
     zoom_block: Option<usize>,
 ) -> String {
+    let empty = std::collections::BTreeMap::new();
+    render_journal_page_full_with_transclusions(
+        rel_path,
+        markdown,
+        backlinks,
+        session_token,
+        notice,
+        is_operator,
+        templates,
+        is_favorite,
+        macros,
+        zoom_block,
+        &empty,
+    )
+}
+
+/// Renders the `0 B JS` SSR `/journal` or `/notes/:slug` view with macros, zoom, and transclusions.
+#[allow(clippy::too_many_arguments)]
+pub fn render_journal_page_full_with_transclusions(
+    rel_path: &str,
+    markdown: &str,
+    backlinks: Option<&GraphBacklinksResp>,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+    templates: &[String],
+    is_favorite: bool,
+    macros: &std::collections::BTreeMap<String, String>,
+    zoom_block: Option<usize>,
+    transclusions: &std::collections::BTreeMap<String, srx_editor::outliner::TransclusionTarget>,
+) -> String {
     let digest = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(markdown));
     let blake3_hex = bytes_to_hex(&digest);
     let mut body = format!("<h1>{}</h1>", html_escape(rel_path));
@@ -2129,7 +2251,7 @@ pub fn render_journal_page_full_with_macros_and_zoom(
             body.push_str("</select><button type=\"submit\">Insert Template</button></form>");
         }
     }
-    body.push_str(&render_outliner_blocks_html_with_macros_and_zoom(
+    body.push_str(&render_outliner_blocks_html_with_context(
         rel_path,
         markdown,
         &blake3_hex,
@@ -2137,6 +2259,7 @@ pub fn render_journal_page_full_with_macros_and_zoom(
         is_operator,
         macros,
         zoom_block,
+        transclusions,
     ));
     body.push_str(&format!(
         "<details><summary>Raw Markdown</summary><pre>{}</pre></details>",
@@ -2771,6 +2894,85 @@ pub fn safe_read_vault_asset(
     })?;
     let mime = validate_web_outliner_asset(&rel_path, &bytes)?;
     Ok(Some((mime, bytes)))
+}
+
+/// Resolves secret-safe transclusions for an authenticated SSR outliner page.
+///
+/// Skips disk scanning entirely when the active note contains no `((uuid))` or `{{embed ...}}` spans.
+/// Confines reads strictly to regular `.md`/`.org` files under `pages/` and `journals/`.
+pub fn resolve_web_vault_transclusions(
+    vault_root: &std::path::Path,
+    active_rel_path: &str,
+    active_markdown: &str,
+) -> std::collections::BTreeMap<String, srx_editor::outliner::TransclusionTarget> {
+    let tree = srx_editor::outliner::parse_outliner(active_rel_path, true, active_markdown);
+    if !srx_editor::outliner::tree_has_transclusions(&tree) {
+        return std::collections::BTreeMap::new();
+    }
+    let mut vault_notes = std::collections::BTreeMap::new();
+    vault_notes.insert(active_rel_path.to_owned(), active_markdown.to_owned());
+    let mut scanned = 0usize;
+    for dir_name in ["pages", "journals"] {
+        let dir = vault_root.join(dir_name);
+        let Ok(dmeta) = std::fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if dmeta.file_type().is_symlink() || !dmeta.file_type().is_dir() {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            if scanned >= 256 {
+                break;
+            }
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !(name.ends_with(".md") || name.ends_with(".org")) || name.starts_with('.') {
+                continue;
+            }
+            let full = entry.path();
+            let Ok(fmeta) = std::fs::symlink_metadata(&full) else {
+                continue;
+            };
+            if fmeta.file_type().is_symlink() || !fmeta.file_type().is_file() {
+                continue;
+            }
+            let rel = format!("{dir_name}/{name}");
+            if vault_notes.contains_key(&rel) {
+                continue;
+            }
+            let Ok(bytes) = srx_sys::read_regular_file_capped(
+                &full,
+                srx_editor::outliner::MAX_OUTLINER_BYTES as u64,
+                "vault transclusion note",
+            ) else {
+                continue;
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            vault_notes.insert(rel, text);
+            scanned += 1;
+        }
+    }
+    srx_editor::outliner::resolve_vault_transclusions(
+        &tree,
+        active_rel_path,
+        &vault_notes,
+        srx_editor::outliner::MAX_TRANSCLUSION_DEPTH,
+        |s| {
+            matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    s.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            )
+        },
+    )
 }
 
 /// Builds a safe single-segment attachment filename for `/outliner/export`.
@@ -3879,6 +4081,57 @@ mod tests {
         assert_zero_js_zero_storage(&page);
         assert!(page.contains("/outliner/export?path=pages/clean.md&format=md&zoom=0"));
         assert!(page.contains("/outliner/export?path=pages/clean.md&format=txt&zoom=0"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn web_transclusions_render_resolved_embeds_zero_js_and_redact_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-web-transclude-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let pages = dir.join("pages");
+        let _ = std::fs::create_dir_all(&pages);
+        let _ = std::fs::write(
+            pages.join("target.md"),
+            "alias:: tgt-web\n- Shared <script>alert(1)</script> insight\n  id:: w-1\n  - Child detail\n",
+        );
+        let _ = std::fs::write(
+            pages.join("sec.md"),
+            "- token ghp_123456789012345678901234567890123456\n  id:: w-sec\n",
+        );
+        let host = "- Ref ((w-1))\n- Block {{embed ((w-1))}}\n- Page {{embed [[tgt-web]]}}\n- Secret ((w-sec))\n";
+        let _ = std::fs::write(pages.join("host.md"), host);
+
+        let transclusions = resolve_web_vault_transclusions(&dir, "pages/host.md", host);
+        let empty = std::collections::BTreeMap::new();
+        let html = render_journal_page_full_with_transclusions(
+            "pages/host.md",
+            host,
+            None,
+            Some("op-tok"),
+            None,
+            true,
+            &[],
+            false,
+            &empty,
+            None,
+            &transclusions,
+        );
+        assert_zero_js_zero_storage(&html);
+        assert!(
+            html.contains("<a class=\"block-ref\" href=\"/journal?path=pages/target.md&zoom=0\">")
+        );
+        assert!(html.contains("<blockquote class=\"embed-block\">"));
+        assert!(html.contains("<blockquote class=\"embed-page\">"));
+        assert!(html.contains("Child detail"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains("<script>alert(1)</script>"));
+        assert!(html.contains("[Secret content redacted]"));
+        assert!(!html.contains("ghp_"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

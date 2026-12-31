@@ -2066,9 +2066,14 @@ fn dispatch(
                             .favorites
                             .iter()
                             .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                        let transclusions = crate::outliner::resolve_web_vault_transclusions(
+                            workspace_dir,
+                            safe_path,
+                            &markdown,
+                        );
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_full_with_macros_and_zoom(
+                            crate::outliner::render_journal_page_full_with_transclusions(
                                 safe_path,
                                 &markdown,
                                 backlinks.as_ref(),
@@ -2079,6 +2084,7 @@ fn dispatch(
                                 is_fav,
                                 &web_settings.macros,
                                 zoom_block,
+                                &transclusions,
                             ),
                         )
                     } else {
@@ -2138,9 +2144,14 @@ fn dispatch(
                             .favorites
                             .iter()
                             .any(|f| f.eq_ignore_ascii_case(safe_slug));
+                        let transclusions = crate::outliner::resolve_web_vault_transclusions(
+                            workspace_dir,
+                            &rel_path,
+                            &markdown,
+                        );
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_full_with_macros_and_zoom(
+                            crate::outliner::render_journal_page_full_with_transclusions(
                                 &rel_path,
                                 &markdown,
                                 backlinks.as_ref(),
@@ -2151,6 +2162,7 @@ fn dispatch(
                                 is_fav,
                                 &web_settings.macros,
                                 zoom_block,
+                                &transclusions,
                             ),
                         )
                     } else {
@@ -6830,9 +6842,14 @@ fn dispatch(
                     .favorites
                     .iter()
                     .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                let transclusions = crate::outliner::resolve_web_vault_transclusions(
+                    workspace_dir,
+                    safe_path,
+                    &current,
+                );
                 return HttpResponse::html(
                     409,
-                    crate::outliner::render_journal_page_full_with_macros_and_zoom(
+                    crate::outliner::render_journal_page_full_with_transclusions(
                         safe_path,
                         &current,
                         None,
@@ -6843,6 +6860,7 @@ fn dispatch(
                         is_fav,
                         &web_settings.macros,
                         zoom_block,
+                        &transclusions,
                     ),
                 );
             }
@@ -6959,9 +6977,14 @@ fn dispatch(
                 .favorites
                 .iter()
                 .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+            let transclusions = crate::outliner::resolve_web_vault_transclusions(
+                workspace_dir,
+                safe_path,
+                &updated,
+            );
             HttpResponse::html(
                 200,
-                crate::outliner::render_journal_page_full_with_macros_and_zoom(
+                crate::outliner::render_journal_page_full_with_transclusions(
                     safe_path,
                     &updated,
                     backlinks.as_ref(),
@@ -6972,6 +6995,7 @@ fn dispatch(
                     is_fav,
                     &web_settings.macros,
                     zoom_block,
+                    &transclusions,
                 ),
             )
         }

@@ -3058,6 +3058,42 @@ mod unix_web_outliner_live_e2e {
             "",
         );
         assert_eq!(sec_exp.status, 403);
+
+        // Wave 39: secret-safe live block/page transclusion SSR.
+        fs::write(
+            vault.0.join("pages/trans_target.md"),
+            "alias:: tr-alias\n- TranscludedRoot\n  id:: trans-e2e-1\n  - TranscludedChild\n",
+        )
+        .unwrap_or_else(|e| panic!("write trans_target: {e}"));
+        fs::write(
+            vault.0.join("pages/trans_secret.md"),
+            "- token ghp_999999999999999999999999999999999999\n  id:: trans-e2e-sec\n",
+        )
+        .unwrap_or_else(|e| panic!("write trans_secret: {e}"));
+        fs::write(
+            vault.0.join("pages/trans_host.md"),
+            "- Ref ((trans-e2e-1))\n- Emb {{embed ((trans-e2e-1))}}\n- Page {{embed [[tr-alias]]}}\n- Sec ((trans-e2e-sec))\n",
+        )
+        .unwrap_or_else(|e| panic!("write trans_host: {e}"));
+        let trans_ssr = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/notes/trans_host",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&trans_ssr, "GET /notes/trans_host");
+        assert!(trans_ssr.body.contains("TranscludedRoot"));
+        assert!(trans_ssr.body.contains("TranscludedChild"));
+        assert!(
+            trans_ssr
+                .body
+                .contains("<blockquote class=\"embed-block\">")
+        );
+        assert!(trans_ssr.body.contains("<blockquote class=\"embed-page\">"));
+        assert!(trans_ssr.body.contains("[Secret content redacted]"));
+        assert!(!trans_ssr.body.contains("ghp_999999"));
     }
 
     // ---- Wave 9: a save after a refused save must not mix note versions ----

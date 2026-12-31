@@ -540,6 +540,219 @@ impl MobileOutlinerStore {
         Ok(out)
     }
 
+    /// Resolves `((uuid))`, `{{embed ((uuid))}}`, and `{{embed [[Page]]}}` transclusions
+    /// across cached mobile pages (`zero srx-editor`, `zero unsafe`, zero `unwrap`/`expect`).
+    pub fn resolve_transclusions(
+        &self,
+        slug: &str,
+        max_depth: u8,
+    ) -> Result<BTreeMap<String, String>, MobileError> {
+        let target_slug = slug.trim().to_ascii_lowercase();
+        let Some((page_key, page)) = self.find_mobile_page_or_alias(&target_slug) else {
+            return Err(MobileError::Codec("outliner page not found".to_owned()));
+        };
+        let depth_limit = max_depth.clamp(1, 4);
+        let mut results = BTreeMap::new();
+        for line in &page.blocks {
+            if results.len() >= 64 {
+                break;
+            }
+            for token in extract_mobile_transclusion_tokens(line) {
+                if results.len() >= 64 {
+                    break;
+                }
+                if let std::collections::btree_map::Entry::Vacant(e) =
+                    results.entry(token.key.clone())
+                {
+                    let mut visited = BTreeSet::new();
+                    visited.insert(format!("p:{page_key}"));
+                    if let Some(text) = self.resolve_mobile_token(&token, depth_limit, &mut visited)
+                    {
+                        e.insert(text);
+                    }
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    fn find_mobile_page_or_alias(&self, query: &str) -> Option<(String, &MobileOutlinerPage)> {
+        let lower = query.trim().to_ascii_lowercase();
+        if let Some(p) = self.pages.get(&lower) {
+            return Some((lower, p));
+        }
+        for (slug, page) in &self.pages {
+            for prop_key in ["alias", "aliases"] {
+                if let Some(val) = page.page_properties.get(prop_key)
+                    && val
+                        .split(',')
+                        .any(|a| a.trim().eq_ignore_ascii_case(&lower))
+                {
+                    return Some((slug.clone(), page));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_mobile_block_by_uuid(
+        &self,
+        uuid: &str,
+    ) -> Option<(String, usize, &MobileOutlinerPage)> {
+        let needle = uuid.trim();
+        if needle.is_empty() {
+            return None;
+        }
+        for (slug, page) in &self.pages {
+            for (idx, line) in page.blocks.iter().enumerate() {
+                if let Some((k, v)) = line.trim().split_once("::")
+                    && k.trim().eq_ignore_ascii_case("id")
+                    && v.trim() == needle
+                {
+                    let block_idx = idx.saturating_sub(1);
+                    return Some((slug.clone(), block_idx, page));
+                }
+            }
+        }
+        None
+    }
+
+    fn mobile_page_has_secret(&self, page: &MobileOutlinerPage) -> bool {
+        page.blocks.iter().any(|l| {
+            matches!(
+                self.secrets.scan(l.as_bytes()),
+                ScrubStatus::SecretFound { .. }
+            )
+        })
+    }
+
+    fn resolve_mobile_token(
+        &self,
+        token: &MobileTransclusionToken,
+        remaining_depth: u8,
+        visited: &mut BTreeSet<String>,
+    ) -> Option<String> {
+        const REDACTED: &str = "[Secret content redacted]";
+        const CYCLE: &str = "[Cycle or depth limit reached]";
+        match token.kind {
+            MobileTransclusionKind::BlockRef | MobileTransclusionKind::EmbedBlock => {
+                let (slug, start_idx, page) = self.find_mobile_block_by_uuid(&token.target)?;
+                if self.mobile_page_has_secret(page) {
+                    return Some(REDACTED.to_owned());
+                }
+                let visit_key = format!("b:{}", token.target.trim());
+                if remaining_depth == 0 || !visited.insert(visit_key.clone()) {
+                    return Some(CYCLE.to_owned());
+                }
+                let include_children = matches!(token.kind, MobileTransclusionKind::EmbedBlock);
+                let is_org = page.rel_path.ends_with(".org");
+                let line_depth = |s: &str| {
+                    if is_org {
+                        s.bytes().take_while(|&b| b == b'*').count()
+                    } else {
+                        s.bytes().take_while(|&b| b == b' ' || b == b'\t').count()
+                    }
+                };
+                let base_depth = page
+                    .blocks
+                    .get(start_idx)
+                    .map(|l| line_depth(l))
+                    .unwrap_or(0);
+                let mut parts = Vec::new();
+                for (offset, line) in page.blocks.iter().skip(start_idx).enumerate() {
+                    if parts.len() >= 8 {
+                        break;
+                    }
+                    let d = line_depth(line);
+                    if offset > 0 && !include_children && line.trim_start().starts_with("- ") {
+                        break;
+                    }
+                    if offset > 0
+                        && include_children
+                        && line.trim_start().starts_with("- ")
+                        && d <= base_depth
+                    {
+                        break;
+                    }
+                    let trimmed = line.trim();
+                    if let Some((k, _)) = trimmed.split_once("::")
+                        && matches!(
+                            k.trim().to_ascii_lowercase().as_str(),
+                            "id" | "collapsed"
+                                | "template"
+                                | "template-including-parent"
+                                | "heading"
+                        )
+                    {
+                        continue;
+                    }
+                    let body = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+                    let mut expanded = body.to_owned();
+                    for inner in extract_mobile_transclusion_tokens(body) {
+                        if let Some(sub) =
+                            self.resolve_mobile_token(&inner, remaining_depth - 1, visited)
+                        {
+                            expanded = expanded.replace(&inner.raw, &sub);
+                        }
+                    }
+                    if !expanded.trim().is_empty() {
+                        parts.push(expanded.trim().to_owned());
+                    }
+                }
+                visited.remove(&visit_key);
+                let _ = slug;
+                let joined = if include_children {
+                    parts.join("\n")
+                } else {
+                    parts.join(" ")
+                };
+                Some(truncate_mobile_preview(&joined, 512))
+            }
+            MobileTransclusionKind::EmbedPage => {
+                let (slug, page) = self.find_mobile_page_or_alias(&token.target)?;
+                if self.mobile_page_has_secret(page) {
+                    return Some(REDACTED.to_owned());
+                }
+                let visit_key = format!("p:{slug}");
+                if remaining_depth == 0 || !visited.insert(visit_key.clone()) {
+                    return Some(CYCLE.to_owned());
+                }
+                let mut parts = Vec::new();
+                for line in &page.blocks {
+                    if parts.len() >= 8 {
+                        break;
+                    }
+                    let trimmed = line.trim();
+                    if let Some((k, _)) = trimmed.split_once("::")
+                        && matches!(
+                            k.trim().to_ascii_lowercase().as_str(),
+                            "id" | "collapsed"
+                                | "template"
+                                | "template-including-parent"
+                                | "heading"
+                        )
+                    {
+                        continue;
+                    }
+                    let body = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+                    let mut expanded = body.to_owned();
+                    for inner in extract_mobile_transclusion_tokens(body) {
+                        if let Some(sub) =
+                            self.resolve_mobile_token(&inner, remaining_depth - 1, visited)
+                        {
+                            expanded = expanded.replace(&inner.raw, &sub);
+                        }
+                    }
+                    if !expanded.trim().is_empty() {
+                        parts.push(expanded.trim().to_owned());
+                    }
+                }
+                visited.remove(&visit_key);
+                Some(truncate_mobile_preview(&parts.join("\n"), 512))
+            }
+        }
+    }
+
     /// Returns the current mobile outliner settings.
     pub fn settings(&self) -> &MobileOutlinerSettings {
         &self.settings
@@ -2294,6 +2507,168 @@ mod tests {
         }
         assert!(store.export_page_clean("exp", false).is_err());
     }
+
+    #[test]
+    fn mobile_transclusions_resolve_refs_embeds_cycles_and_redact_secrets() {
+        let mut store = MobileOutlinerStore::new();
+        for rel in [
+            "pages/host.md",
+            "pages/tgt.md",
+            "pages/cyc.md",
+            "pages/sec.md",
+        ] {
+            let _ = store.handle_frame(
+                OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: OutlinerFrameAction::OpenPage,
+                    target: Some(rel.to_owned()),
+                    query_expr: None,
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+                SurfaceKind::Mobile,
+            );
+        }
+        if let Some(p) = store.pages.get_mut("tgt") {
+            p.page_properties
+                .insert("alias".to_owned(), "m-alias".to_owned());
+            p.blocks = vec![
+                "- MobileShared".to_owned(),
+                "  id:: m-1".to_owned(),
+                "  - MobileChild".to_owned(),
+            ];
+        }
+        if let Some(p) = store.pages.get_mut("cyc") {
+            p.blocks = vec!["- Loop ((m-cyc))".to_owned(), "  id:: m-cyc".to_owned()];
+        }
+        if let Some(p) = store.pages.get_mut("sec") {
+            p.blocks = vec![
+                "- ghp_123456789012345678901234567890123456".to_owned(),
+                "  id:: m-sec".to_owned(),
+            ];
+        }
+        if let Some(p) = store.pages.get_mut("host") {
+            p.blocks = vec![
+                "- Ref ((m-1))".to_owned(),
+                "- Emb {{embed ((m-1))}}".to_owned(),
+                "- Page {{embed [[m-alias]]}}".to_owned(),
+                "- Cyc ((m-cyc))".to_owned(),
+                "- Sec ((m-sec))".to_owned(),
+            ];
+        }
+        let res = store
+            .resolve_transclusions("host", 4)
+            .unwrap_or_else(|e| panic!("mobile transclude: {e}"));
+        assert_eq!(res.get("((m-1))").map(String::as_str), Some("MobileShared"));
+        assert!(
+            res.get("embed:((m-1))")
+                .is_some_and(|s| s.contains("MobileShared") && s.contains("MobileChild"))
+        );
+        assert!(
+            res.get("[[m-alias]]")
+                .is_some_and(|s| s.contains("MobileShared"))
+        );
+        assert!(
+            res.get("((m-cyc))")
+                .is_some_and(|s| s.contains("Cycle or depth limit"))
+        );
+        assert_eq!(
+            res.get("((m-sec))").map(String::as_str),
+            Some("[Secret content redacted]")
+        );
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MobileTransclusionKind {
+    BlockRef,
+    EmbedBlock,
+    EmbedPage,
+}
+
+#[derive(Debug, Clone)]
+struct MobileTransclusionToken {
+    kind: MobileTransclusionKind,
+    target: String,
+    key: String,
+    raw: String,
+}
+
+fn truncate_mobile_preview(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes.saturating_sub(3).min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = text.get(..end).unwrap_or("").trim_end().to_owned();
+    out.push_str("...");
+    out
+}
+
+fn extract_mobile_transclusion_tokens(line: &str) -> Vec<MobileTransclusionToken> {
+    let mut out = Vec::new();
+    let mut rest = line;
+    while out.len() < 16 {
+        let Some(pos) = rest.find("{{embed ") else {
+            break;
+        };
+        let after = rest.get(pos.saturating_add(8)..).unwrap_or("");
+        let Some(end) = after.find("}}") else {
+            break;
+        };
+        let inner = after.get(..end).unwrap_or("").trim();
+        let raw = format!("{{{{embed {inner}}}}}");
+        if let Some(u) = inner.strip_prefix("((").and_then(|s| s.strip_suffix("))")) {
+            let id = u.trim();
+            if !id.is_empty() {
+                out.push(MobileTransclusionToken {
+                    kind: MobileTransclusionKind::EmbedBlock,
+                    target: id.to_owned(),
+                    key: format!("embed:(({id}))"),
+                    raw,
+                });
+            }
+        } else if let Some(p) = inner.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) {
+            let slug = p.trim();
+            if !slug.is_empty() {
+                out.push(MobileTransclusionToken {
+                    kind: MobileTransclusionKind::EmbedPage,
+                    target: slug.to_owned(),
+                    key: format!("[[{}]]", slug.to_ascii_lowercase()),
+                    raw,
+                });
+            }
+        }
+        rest = after.get(end.saturating_add(2)..).unwrap_or("");
+    }
+    let mut ref_rest = line;
+    while out.len() < 16 {
+        let Some(pos) = ref_rest.find("((") else {
+            break;
+        };
+        let after = ref_rest.get(pos.saturating_add(2)..).unwrap_or("");
+        let Some(end) = after.find("))") else {
+            break;
+        };
+        let id = after.get(..end).unwrap_or("").trim();
+        if !id.is_empty()
+            && !id.contains('(')
+            && !id.contains(')')
+            && !line.contains(&format!("{{{{embed (({id}))}}}}"))
+        {
+            out.push(MobileTransclusionToken {
+                kind: MobileTransclusionKind::BlockRef,
+                target: id.to_owned(),
+                key: format!("(({id}))"),
+                raw: format!("(({id}))"),
+            });
+        }
+        ref_rest = after.get(end.saturating_add(2)..).unwrap_or("");
+    }
+    out
 }
 
 /// Validates and normalizes a vault-local raster asset path (`assets/<name>.(png|jpg|jpeg|webp)`).

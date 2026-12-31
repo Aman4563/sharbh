@@ -3146,6 +3146,35 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/transclude" => {
+            app.outliner.refresh_transclusions();
+            if app.outliner.resolved_transclusions.is_empty() {
+                app.push_chat_line("[transclude] no transclusions in active note");
+            } else {
+                let total = app.outliner.resolved_transclusions.len();
+                let lines: Vec<String> = app
+                    .outliner
+                    .resolved_transclusions
+                    .iter()
+                    .take(32)
+                    .map(|(key, target)| {
+                        format!(
+                            "[transclude] {} -> {}: {}",
+                            crate::outliner::scrub_tui_text(key),
+                            crate::outliner::scrub_tui_text(&target.rel_path),
+                            crate::outliner::scrub_tui_text(&target.text.replace('\n', " | "))
+                        )
+                    })
+                    .collect();
+                for line in lines {
+                    app.push_chat_line(&line);
+                }
+                if total > 32 {
+                    app.push_chat_line(&format!("[transclude] ... ({} more omitted)", total - 32));
+                }
+            }
+            return TuiLoopAction::Continue;
+        }
         "/favorite" => {
             if let Some(root) = workspace_root {
                 match app.outliner.toggle_favorite_active_page(root) {
