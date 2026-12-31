@@ -72,7 +72,7 @@ fn fork_reseed_barrier_requires_prng_reseed_and_rotated_vm_gen_id() {
         pid: 42,
         worktree_path: format_runtime_twin_lease_path([1u8; 16]),
     };
-    assert!(handle.worktree_path.starts_with("runtime-twin://"));
+    assert!(handle.worktree_path.starts_with("/runtime-twin/"));
     assert_eq!(
         verify_fork_reseed_barrier(parent, &handle),
         Err(TwinInfraError::VmGenIdUnchanged)

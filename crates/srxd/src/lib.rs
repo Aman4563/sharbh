@@ -43,6 +43,7 @@ mod shell;
 pub mod spaces;
 mod spend;
 pub mod sup;
+pub mod twin;
 pub mod viewport;
 pub mod workflow_parity;
 
@@ -1233,6 +1234,8 @@ pub struct DaemonRuntime {
     pub(crate) client_telemetry: Mutex<BTreeMap<String, srx_proto::ClientTelemetryPush>>,
     pub(crate) eval_campaigns: Mutex<BTreeMap<[u8; 16], [u8; 16]>>,
     pub(crate) sdlc_state: Mutex<sdlc::SdlcRuntimeState>,
+    pub(crate) twin_provider: Arc<dyn srx_sandbox::RuntimeTwinProvider>,
+    pub(crate) twin_registry: twin::TwinRegistry,
     pub(crate) workflow_parity: workflow_parity::WorkflowParityState,
     liveness_cache: Mutex<LivenessCache>,
     pub(crate) restore_keys: Arc<dyn srx_store::CheckpointKeyStore>,
@@ -1822,11 +1825,14 @@ impl DaemonRuntime {
             client_telemetry: Mutex::new(BTreeMap::new()),
             eval_campaigns: Mutex::new(BTreeMap::new()),
             sdlc_state: Mutex::new(sdlc::SdlcRuntimeState::default()),
+            twin_provider: Arc::new(srx_sandbox::Tier1RuntimeTwinProvider::unconfigured()),
+            twin_registry: twin::TwinRegistry::default(),
             workflow_parity: workflow_parity::WorkflowParityState::default(),
             liveness_cache: Mutex::new(LivenessCache::default()),
             restore_keys: restore::os_restore_keys(),
         };
         cuj1::reap_worktree_leases(&runtime);
+        twin::reap_stale_runtime_twins(&runtime);
         Ok(runtime)
     }
 
@@ -2525,6 +2531,7 @@ impl DaemonRuntime {
         srx_proto::EXT_CAP_CONTRACTS_V1,
         srx_proto::EXT_CAP_REPRO_V1,
         srx_proto::EXT_CAP_HAVO_V1,
+        srx_proto::EXT_CAP_TWIN_V1,
     ];
 
     /// Capability bits currently implemented by `srxd`.
@@ -5484,6 +5491,26 @@ impl DaemonRuntime {
             rpc_kind::CMD_REPRO_SHADOW_REPLAY => {
                 let req: srx_proto::ReproShadowReplayReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_repro_shadow_replay(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_MN_TWIN_SPAWN => {
+                twin::require_twin_cap(negotiated_ext_caps)?;
+                let req: srx_proto::TwinSpawnReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_twin_spawn(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_MN_TWIN_REPLAY_STEP => {
+                twin::require_twin_cap(negotiated_ext_caps)?;
+                let req: srx_proto::TwinReplayStepReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_twin_replay_step(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_MN_TWIN_SNAPSHOT_DIFF => {
+                twin::require_twin_cap(negotiated_ext_caps)?;
+                let req: srx_proto::TwinSnapshotDiffReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_twin_snapshot_diff(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_MN_TWIN_TEARDOWN => {
+                twin::require_twin_cap(negotiated_ext_caps)?;
+                let req: srx_proto::TwinTeardownReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_twin_teardown(plane, "operator", &req)?)
             }
             rpc_kind::CMD_HAVO_SUMMARY_GET => {
                 let req: srx_proto::HavoSummaryReq = decode_json(&env.body_bytes)?;

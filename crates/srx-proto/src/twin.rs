@@ -23,8 +23,8 @@ pub const MAX_TWIN_STEP_ARGS: usize = 32;
 pub const MAX_TWIN_FIELD_BYTES: usize = 256;
 /// Maximum changed keys reported inside one twin snapshot diff response.
 pub const MAX_TWIN_DIFF_ENTRIES: usize = 128;
-/// URI scheme prefix stored inside `worktree_leases.worktree_path` for active twins.
-pub const RUNTIME_TWIN_LEASE_PREFIX: &str = "runtime-twin://";
+/// Absolute virtual path prefix stored inside `worktree_leases.worktree_path` for active twins.
+pub const RUNTIME_TWIN_LEASE_PREFIX: &str = "/runtime-twin/";
 
 fn validate_twin_text(raw: &str, max_bytes: usize, label: &str) -> Result<(), ProtoError> {
     if raw.trim().is_empty() || raw.len() > max_bytes {
