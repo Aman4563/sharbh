@@ -306,6 +306,28 @@ impl DaemonRuntime {
         }
         let ttl_secs = req.ttl_secs.clamp(60, 90 * 24 * 3600);
         let ts = now_ns();
+        if scope_place_id == "global" {
+            self.ensure_global_roam_place(ts)?;
+        }
+        {
+            let places = self
+                .lock_roam_kernel()?
+                .list_roam_places(true, MAX_ROAM_LIST_LIMIT)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            match places.iter().find(|p| p.place_id == scope_place_id) {
+                None => {
+                    return Err(DaemonError::BadRequest(format!(
+                        "invite scope_place_id '{scope_place_id}' does not exist"
+                    )));
+                }
+                Some(p) if p.archived => {
+                    return Err(DaemonError::BadRequest(format!(
+                        "cannot create invite for archived place '{scope_place_id}'"
+                    )));
+                }
+                Some(_) => {}
+            }
+        }
         let inv = RoamInviteDto {
             invite_id: format!("inv-{}", Uuid::now_v7().simple()),
             slug: format!("r-{}", &Uuid::now_v7().simple().to_string()[20..]),
@@ -1145,9 +1167,7 @@ impl DaemonRuntime {
             let trimmed = src.trim();
             if trimmed.is_empty()
                 || trimmed.contains("..")
-                || trimmed
-                    .chars()
-                    .any(|c| c.is_control() || srx_proto::is_bidi_override(c))
+                || trimmed.chars().any(srx_proto::is_invisible_or_control)
             {
                 continue;
             }
@@ -3094,6 +3114,72 @@ mod roam_daemon_tests {
             .find(|p| p.name == "srx.canvas")
             .ok_or("missing srx.canvas")?;
         assert_eq!(canvas.verdict, srx_proto::RoamPluginVerdict::Active);
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn invite_create_validates_scope_place_and_seeds_global()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("invite-scope")?;
+
+        let global_inv = rt.handle_roam_invite_create(&RoamInviteCreateReq {
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Participant,
+            max_uses: 1,
+            ttl_secs: 3600,
+            is_tv_kiosk: false,
+        })?;
+        let redeemed = rt.handle_roam_role_set(&RoamRoleSetReq {
+            principal_id: "alice".to_owned(),
+            principal_kind: "person".to_owned(),
+            invite_slug: Some(global_inv.slug),
+            ..RoamRoleSetReq::default()
+        })?;
+        assert!(redeemed.accepted);
+        assert_eq!(redeemed.place_id, "global");
+
+        assert!(
+            rt.handle_roam_invite_create(&RoamInviteCreateReq {
+                scope_place_id: "missing-place".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::Viewer,
+                max_uses: 1,
+                ttl_secs: 3600,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+
+        rt.handle_roam_place_upsert(&RoamPlaceDto {
+            place_id: "arch-place".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "Archived".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 0,
+        })?;
+        rt.handle_roam_place_archive(&srx_proto::RoamPlaceArchiveReq {
+            place_id: "arch-place".to_owned(),
+            restore: false,
+            is_tv_kiosk: false,
+        })?;
+        assert!(
+            rt.handle_roam_invite_create(&RoamInviteCreateReq {
+                scope_place_id: "arch-place".to_owned(),
+                scope_thing_id: None,
+                role: RoamRole::Viewer,
+                max_uses: 1,
+                ttl_secs: 3600,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

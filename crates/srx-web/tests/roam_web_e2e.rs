@@ -535,6 +535,22 @@ mod unix_roam_web_e2e {
         assert_eq!(rev.status, 303);
         assert_eq!(location_header(&rev.head), Some("/invites"));
 
+        let revoked_landing = call(&server, addr, "GET", &format!("/r/{slug}"), &auth_hdr, "");
+        assert_eq!(revoked_landing.status, 410);
+        assert!(
+            revoked_landing.body.contains("Invite Revoked"),
+            "expected Invite Revoked body: {}",
+            revoked_landing.body
+        );
+        assert!(
+            !revoked_landing.body.contains("/redeem"),
+            "revoked invite must not render redeem form: {}",
+            revoked_landing.body
+        );
+        let rev_lower = revoked_landing.body.to_ascii_lowercase();
+        assert!(!rev_lower.contains("<script"));
+        assert!(!rev_lower.contains("style="));
+
         // 5b. Inbox create -> pending -> approve (submitted).
         let in_create = call(
             &server,
@@ -710,6 +726,22 @@ mod unix_roam_web_e2e {
         assert!(docs_index.body.contains("Places Guide"));
         assert!(docs_index.body.contains("<a href=\"/\">Settings</a>"));
         assert!(!docs_index.body.contains("doc=index&amp;outline=1"));
+        let missing_doc = call(
+            &server,
+            addr,
+            "GET",
+            "/roam/docs?doc=nonexistent.plugin",
+            &auth_hdr,
+            "",
+        );
+        assert_eq!(missing_doc.status, 404);
+        assert!(missing_doc.body.contains("was not found"));
+        let md_lower = missing_doc.body.to_ascii_lowercase();
+        assert!(!md_lower.contains("<script"));
+        assert!(!md_lower.contains("style="));
+        let steps_blank = call(&server, addr, "GET", "/steps?session=%20", &auth_hdr, "");
+        assert_zero_js(&steps_blank, "/steps?session=%20");
+        assert!(steps_blank.body.contains("<code>default</code>"));
         let places_arch = call(
             &server,
             addr,

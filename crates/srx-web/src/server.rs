@@ -8772,8 +8772,10 @@ fn dispatch(
             let sid = req
                 .query
                 .get("session")
-                .cloned()
-                .unwrap_or_else(|| "default".to_owned());
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("default")
+                .to_owned();
             let html = if let Some(sd) = cfg.state_dir.as_deref()
                 && let Ok(resp) =
                     crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamStepsInfoResp>(
@@ -8797,8 +8799,10 @@ fn dispatch(
             let sid = req
                 .query
                 .get("session")
-                .cloned()
-                .unwrap_or_else(|| "default".to_owned());
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("default")
+                .to_owned();
             let html = if let Some(sd) = cfg.state_dir.as_deref()
                 && let Ok(resp) =
                     crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamStepsInfoResp>(
@@ -8836,25 +8840,35 @@ fn dispatch(
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
             let selected = doc.clone().unwrap_or_else(|| "index".to_owned());
-            let resp = cfg
-                .state_dir
-                .as_deref()
-                .and_then(|sd| {
-                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamDocsResp>(
-                        sd,
-                        srx_proto::CMD_ROAM_DOCS_READ,
-                        Some(&srx_proto::RoamDocsReq {
-                            doc,
-                            outline,
-                            section,
-                        }),
-                    )
-                    .ok()
-                })
-                .unwrap_or_default();
+            let has_doc = doc.is_some();
+            let (status, reason, resp) = if let Some(sd) = cfg.state_dir.as_deref() {
+                match crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamDocsResp>(
+                    sd,
+                    srx_proto::CMD_ROAM_DOCS_READ,
+                    Some(&srx_proto::RoamDocsReq {
+                        doc,
+                        outline,
+                        section,
+                    }),
+                ) {
+                    Ok(r) => (200, "OK", r),
+                    Err(_) if has_doc => (
+                        404,
+                        "Not Found",
+                        srx_proto::RoamDocsResp {
+                            docs: Vec::new(),
+                            headings: Vec::new(),
+                            body: format!("Documentation '{selected}' was not found."),
+                        },
+                    ),
+                    Err(_) => (200, "OK", srx_proto::RoamDocsResp::default()),
+                }
+            } else {
+                (200, "OK", srx_proto::RoamDocsResp::default())
+            };
             HttpResponse {
-                status: 200,
-                reason: "OK",
+                status,
+                reason,
                 content_type: "text/html; charset=utf-8",
                 headers: document_headers(),
                 body: crate::roam::render_roam_docs_live(&resp, &selected).into_bytes(),
@@ -8879,15 +8893,22 @@ fn dispatch(
                     None,
                 )
                 .ok()
-                .and_then(|list| {
-                    list.invites
-                        .into_iter()
-                        .find(|i| i.slug == slug && (i.expires_ns <= 0 || now_ns < i.expires_ns))
-                })
+                .and_then(|list| list.invites.into_iter().find(|i| i.slug == slug))
             });
+            let (status, reason) = match found.as_ref() {
+                None => (404, "Not Found"),
+                Some(inv)
+                    if inv.revoked_ns.is_some()
+                        || (inv.expires_ns > 0 && now_ns >= inv.expires_ns)
+                        || (inv.max_uses > 0 && inv.used_count >= inv.max_uses) =>
+                {
+                    (410, "Gone")
+                }
+                Some(_) => (200, "OK"),
+            };
             HttpResponse {
-                status: if found.is_some() { 200 } else { 404 },
-                reason: if found.is_some() { "OK" } else { "Not Found" },
+                status,
+                reason,
                 content_type: "text/html; charset=utf-8",
                 headers: document_headers(),
                 body: crate::roam::render_roam_invite_landing_at(slug, found.as_ref(), now_ns)
@@ -8977,7 +8998,7 @@ fn dispatch(
             }
         }
         ("GET", "/search") => {
-            let q = req.query.get("q").map(String::as_str).unwrap_or("");
+            let q = req.query.get("q").map(|s| s.trim()).unwrap_or("");
             let place_filter = req.query.get("place").map(|s| s.trim()).unwrap_or("");
             let place_id = if place_filter.is_empty() {
                 None

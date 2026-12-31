@@ -1005,7 +1005,10 @@ pub fn render_settings(
                                     if !this.shell.is_kiosk_tv() {
                                         this.settings_desk.model.roam_show_all_things =
                                             !this.settings_desk.model.roam_show_all_things;
+                                        this.roam.workspace.show_all_things =
+                                            this.settings_desk.model.roam_show_all_things;
                                         this.persist_settings_to_daemon();
+                                        this.refresh_roam_from_daemon();
                                         cx.notify();
                                     }
                                 }))
@@ -1090,16 +1093,19 @@ pub fn render_settings(
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if !this.shell.is_kiosk_tv() {
-                                        this.settings_desk.model.roam_chat_mode_default = match this
+                                        let (mode_str, chat_mode) = match this
                                             .settings_desk
                                             .model
                                             .roam_chat_mode_default
                                             .as_str()
                                         {
-                                            "auto" => "people".to_owned(),
-                                            "people" => "agent".to_owned(),
-                                            _ => "auto".to_owned(),
+                                            "auto" => ("people", srx_proto::RoamChatMode::People),
+                                            "people" => ("agent", srx_proto::RoamChatMode::Agent),
+                                            _ => ("auto", srx_proto::RoamChatMode::Auto),
                                         };
+                                        this.settings_desk.model.roam_chat_mode_default =
+                                            mode_str.to_owned();
+                                        this.roam.set_chat_mode(chat_mode);
                                         this.persist_settings_to_daemon();
                                         cx.notify();
                                     }

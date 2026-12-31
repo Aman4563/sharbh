@@ -1357,6 +1357,11 @@ pub fn render_live_daemon_plugins_section(
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.roam.toggle_show_all_things();
+                                if !this.shell.is_kiosk_tv() {
+                                    this.settings_desk.model.roam_show_all_things =
+                                        this.roam.workspace.show_all_things;
+                                    this.persist_settings_to_daemon();
+                                }
                                 this.refresh_roam_from_daemon();
                                 cx.notify();
                             }))

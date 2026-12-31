@@ -1190,6 +1190,13 @@ impl SharbhDesktopView {
         {
             Ok(DesktopLiveResult::Settings(dto)) => {
                 self.settings_desk.apply_settings_dto(&dto);
+                self.roam.workspace.show_all_things = dto.roam_show_all_things;
+                self.roam
+                    .set_chat_mode(match dto.roam_chat_mode_default.as_str() {
+                        "people" => srx_proto::RoamChatMode::People,
+                        "agent" => srx_proto::RoamChatMode::Agent,
+                        _ => srx_proto::RoamChatMode::Auto,
+                    });
                 self.oc.chat_composer.selected_model = dto.active_model.clone();
                 self.oc.chat_composer.thinking_level = dto.thinking_level.clone();
             }
