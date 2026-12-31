@@ -454,6 +454,7 @@ pub fn scan_artifacts(out_dir: &Path) -> Result<BTreeMap<String, ArtifactEntry>,
             name,
             "SHA256SUMS"
                 | "SHA256SUMS.sig"
+                | "ReleaseTrustBundle.json"
                 | "release-manifest.yaml"
                 | "sharbh.rb"
                 | "sharbh-cask.rb"
@@ -461,6 +462,8 @@ pub fn scan_artifacts(out_dir: &Path) -> Result<BTreeMap<String, ArtifactEntry>,
                 | "dev.sharbh.srx.yaml"
         ) || (name.starts_with("release-v") && name.ends_with(".json"))
             || (name.starts_with("channel-") && name.ends_with(".json"))
+            || name.ends_with(".sigstore.json")
+            || name.ends_with(".sigstore.root.json")
         {
             continue;
         }
@@ -483,6 +486,12 @@ pub fn scan_artifacts(out_dir: &Path) -> Result<BTreeMap<String, ArtifactEntry>,
 }
 
 pub(super) fn classify_artifact(name: &str) -> (&'static str, &'static str) {
+    if name == "ReleaseTrustBundle.json" {
+        return ("release-trust-bundle", "all");
+    }
+    if name.ends_with(".sigstore.json") || name.ends_with(".sigstore.root.json") {
+        return ("sigstore-provenance", "all");
+    }
     if name.starts_with("attack-proof-") && name.ends_with(".json") {
         return ("attack-proof", "all");
     }
@@ -1278,6 +1287,53 @@ mod tests {
             classify_artifact("hardware-cert-v0.1.0-aarch64-unknown-linux-gnu.json"),
             ("hardware-cert", "aarch64-unknown-linux-gnu")
         );
+        assert_eq!(
+            classify_artifact("ReleaseTrustBundle.json"),
+            ("release-trust-bundle", "all")
+        );
+        assert_eq!(
+            classify_artifact("sharbh-cli-v0.2.0-x86_64-unknown-linux-gnu.tar.gz.sigstore.json"),
+            ("sigstore-provenance", "all")
+        );
+    }
+
+    #[test]
+    fn scan_artifacts_excludes_release_trust_bundle_and_sigstore_sidecars() {
+        let dir =
+            std::env::temp_dir().join(format!("srx-manifests-scan-rtb-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        fs::write(dir.join("ReleaseTrustBundle.json"), b"{}").unwrap_or_else(|e| panic!("{e}"));
+        fs::write(
+            dir.join("sharbh-cli-v0.2.0-x86_64-unknown-linux-gnu.tar.gz.sigstore.json"),
+            b"{}",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        fs::write(
+            dir.join("sharbh-cli-v0.2.0-x86_64-unknown-linux-gnu.tar.gz.sigstore.root.json"),
+            b"{}",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        fs::write(
+            dir.join("sharbh-cli-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"),
+            b"archive",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+
+        let scanned = scan_artifacts(&dir).unwrap_or_else(|e| panic!("scan: {e}"));
+        assert!(!scanned.contains_key("ReleaseTrustBundle.json"));
+        assert!(
+            !scanned
+                .contains_key("sharbh-cli-v0.2.0-x86_64-unknown-linux-gnu.tar.gz.sigstore.json")
+        );
+        assert!(
+            !scanned.contains_key(
+                "sharbh-cli-v0.2.0-x86_64-unknown-linux-gnu.tar.gz.sigstore.root.json"
+            )
+        );
+        assert!(scanned.contains_key("sharbh-cli-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

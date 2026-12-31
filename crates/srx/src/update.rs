@@ -154,6 +154,82 @@ const SSHSIG_END: &str = "-----END SSH SIGNATURE-----";
 const SSHSIG_MAGIC: &[u8; 6] = b"SSHSIG";
 const SSHSIG_VERSION: u32 = 1;
 
+#[derive(Debug, Clone, Args)]
+pub struct SignReleaseArgs {
+    /// Directory holding `SHA256SUMS`, release feed JSON, and release archives.
+    #[arg(long)]
+    pub dist_dir: PathBuf,
+    /// Output path for `ReleaseTrustBundle.json` (defaults to `<dist-dir>/ReleaseTrustBundle.json`).
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// Path to `TufRootMetadata` JSON file.
+    #[arg(long)]
+    pub root: PathBuf,
+    /// Repeatable `keyid=/path/to/ed25519-seed` root signing keys (`>= 2` for `2-of-3`).
+    #[arg(long = "root-key")]
+    pub root_keys: Vec<String>,
+    /// `keyid=/path/to/ed25519-seed` timestamp role signing key.
+    #[arg(long)]
+    pub timestamp_key: String,
+    /// `keyid=/path/to/ed25519-seed` snapshot role signing key.
+    #[arg(long)]
+    pub snapshot_key: String,
+    /// `keyid=/path/to/ed25519-seed` revocation role signing key.
+    #[arg(long)]
+    pub revocation_key: String,
+    /// `keyid=/path/to/ed25519-seed` `os_release` targets role signing key.
+    #[arg(long)]
+    pub targets_key: String,
+    /// Optional repeatable `HubDsseEnvelope` JSON files for sequential root rotation.
+    #[arg(long = "root-chain")]
+    pub root_chain: Vec<PathBuf>,
+    /// Override release channel (defaults to feed JSON `channel`).
+    #[arg(long)]
+    pub channel: Option<String>,
+    /// Optional minimum allowed SemVer floor embedded in every `ReleaseTargetMetadata`.
+    #[arg(long)]
+    pub min_allowed_semver: Option<String>,
+    /// Optional `allowed_signers` file used to derive SSH key digests when `--allowed-ssh-key-sha256` is empty.
+    #[arg(long)]
+    pub signers: Option<PathBuf>,
+    /// Optional explicit 64-hex raw Ed25519 SSH public key SHA-256 allowlist entries.
+    #[arg(long = "allowed-ssh-key-sha256")]
+    pub allowed_ssh_key_sha256s: Vec<String>,
+    /// Optional revoked key IDs or raw Ed25519 pubkey SHA-256 digests.
+    #[arg(long = "revoked-key-id")]
+    pub revoked_key_ids: Vec<String>,
+    /// Optional revoked manifest SHA-256 digests.
+    #[arg(long = "revoked-manifest-sha256")]
+    pub revoked_manifest_sha256s: Vec<String>,
+    /// Optional override for `native_sig_kind` (`apple_notarized`, `windows_authenticode`, or `linux_tuf_sigstore`).
+    #[arg(long)]
+    pub native_sig_kind: Option<String>,
+    /// Monotonic `TUF` timestamp version.
+    #[arg(long, default_value_t = 1)]
+    pub timestamp_version: u64,
+    /// Monotonic `TUF` snapshot version.
+    #[arg(long, default_value_t = 1)]
+    pub snapshot_version: u64,
+    /// Monotonic `TUF` revocation epoch.
+    #[arg(long, default_value_t = 1)]
+    pub revocation_epoch: u64,
+    /// Monotonic `TUF` targets version.
+    #[arg(long, default_value_t = 1)]
+    pub targets_version: u64,
+    /// Timestamp role TTL in seconds (default `7 d`).
+    #[arg(long, default_value_t = 7 * 24 * 3600)]
+    pub timestamp_ttl_secs: i64,
+    /// Snapshot role TTL in seconds (default `30 d`).
+    #[arg(long, default_value_t = 30 * 24 * 3600)]
+    pub snapshot_ttl_secs: i64,
+    /// Targets role TTL in seconds (default `90 d`).
+    #[arg(long, default_value_t = 90 * 24 * 3600)]
+    pub targets_ttl_secs: i64,
+    /// Emit machine-readable JSON output.
+    #[arg(long)]
+    pub json: bool,
+}
+
 #[derive(Debug, Clone, Subcommand)]
 pub enum UpdateSubcommand {
     /// Roll back a standalone install to the retained `N-1` slot (`.prev`).
@@ -171,6 +247,8 @@ pub enum UpdateSubcommand {
         #[arg(long)]
         json: bool,
     },
+    /// Sign and self-verify `ReleaseTrustBundle.json` for a release `dist/` directory (`ADR-0043`).
+    SignRelease(SignReleaseArgs),
 }
 
 #[derive(Debug, Args)]
@@ -260,6 +338,17 @@ struct RollbackReport {
     db_replayed: bool,
     forced_below_floor: bool,
     audit_queued: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SignReleaseReport {
+    out_path: PathBuf,
+    version: String,
+    channel: String,
+    root_version: u64,
+    targets_signed: usize,
+    bundle_sha256: String,
+    bundle_bytes: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2355,15 +2444,443 @@ fn cmd_update_rollback(
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
-    if let Some(UpdateSubcommand::Rollback {
-        install_prefix,
-        state_dir,
-        force_below_floor,
-        json,
-    }) = args.subcommand
+fn decode_hex_seed_32(hex: &str) -> Result<[u8; 32], String> {
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Ed25519 seed must be 32 raw bytes or 64 hexadecimal characters".to_owned());
+    }
+    let bytes = hex.as_bytes();
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        let hi = match bytes[i * 2] {
+            b'0'..=b'9' => bytes[i * 2] - b'0',
+            b'a'..=b'f' => bytes[i * 2] - b'a' + 10,
+            b'A'..=b'F' => bytes[i * 2] - b'A' + 10,
+            _ => return Err("invalid hex digit in Ed25519 seed".to_owned()),
+        };
+        let lo = match bytes[i * 2 + 1] {
+            b'0'..=b'9' => bytes[i * 2 + 1] - b'0',
+            b'a'..=b'f' => bytes[i * 2 + 1] - b'a' + 10,
+            b'A'..=b'F' => bytes[i * 2 + 1] - b'A' + 10,
+            _ => return Err("invalid hex digit in Ed25519 seed".to_owned()),
+        };
+        out[i] = (hi << 4) | lo;
+    }
+    Ok(out)
+}
+
+fn parse_signing_key_spec(
+    spec: &str,
+    label: &str,
+) -> Result<(String, ed25519_dalek::SigningKey), String> {
+    let Some((key_id_raw, path_raw)) = spec.split_once('=') else {
+        return Err(format!("{label} must use format '<keyid>=<seed-path>'"));
+    };
+    let key_id = key_id_raw.trim();
+    if key_id.is_empty() || key_id.len() > 128 || has_control_or_bidi(key_id) {
+        return Err(format!("{label} has empty, oversized, or unsafe keyid"));
+    }
+    let seed_path = Path::new(path_raw.trim());
+    validate_update_path(seed_path, label)?;
+    let raw = zeroize::Zeroizing::new(read_regular_capped(seed_path, 4096)?);
+    let seed: zeroize::Zeroizing<[u8; 32]> = if raw.len() == 32 {
+        let mut buf = [0u8; 32];
+        buf.copy_from_slice(&raw);
+        zeroize::Zeroizing::new(buf)
+    } else {
+        let text = std::str::from_utf8(&raw)
+            .map_err(|_| format!("{label} seed file must be 32 raw bytes or UTF-8 hex"))?;
+        zeroize::Zeroizing::new(decode_hex_seed_32(text.trim())?)
+    };
+    if *seed == [0u8; 32] {
+        return Err(format!("{label} rejects all-zero Ed25519 seed"));
+    }
+    Ok((
+        key_id.to_owned(),
+        ed25519_dalek::SigningKey::from_bytes(&seed),
+    ))
+}
+
+fn infer_native_sig_kind_for_target(target: &str) -> &'static str {
+    if target.contains("-apple-darwin") {
+        "apple_notarized"
+    } else if target.contains("-windows-msvc") {
+        "windows_authenticode"
+    } else {
+        "linux_tuf_sigstore"
+    }
+}
+
+fn validate_sha256_digest_list(values: &[String], label: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::with_capacity(values.len());
+    for raw in values {
+        let norm = raw.trim().to_ascii_lowercase();
+        if norm.len() != 64 || !norm.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(format!("{label} entry must be 64 hexadecimal characters"));
+        }
+        out.push(norm);
+    }
+    Ok(out)
+}
+
+fn write_public_release_bundle_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    validate_update_path(path, "--out")?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_meta = fs::symlink_metadata(parent)
+        .map_err(|e| format!("cannot stat output dir '{}': {e}", parent.display()))?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+        return Err(format!(
+            "output dir '{}' must be a regular non-symlink directory",
+            parent.display()
+        ));
+    }
+    if let Ok(existing) = fs::symlink_metadata(path)
+        && (existing.file_type().is_symlink() || !existing.file_type().is_file())
     {
-        return cmd_update_rollback(install_prefix, state_dir, force_below_floor, json);
+        return Err(format!(
+            "refusing to overwrite symlink or non-regular file '{}'",
+            path.display()
+        ));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "invalid --out filename".to_owned())?;
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = parent.join(format!(".{file_name}.tmp.{}.{nanos}", std::process::id()));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(crate::audit::unix_o_nofollow())
+            .mode(0o644);
+    }
+    let mut file = opts
+        .open(&tmp)
+        .map_err(|e| format!("cannot create temp bundle '{}': {e}", tmp.display()))?;
+    if let Err(e) = std::io::Write::write_all(&mut file, bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("cannot write '{}': {e}", path.display()));
+    }
+    drop(file);
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("cannot install '{}': {e}", path.display()));
+    }
+    Ok(())
+}
+
+fn find_feed_for_sign_release(
+    dist_dir: &Path,
+    channel_override: Option<&str>,
+) -> Result<PathBuf, String> {
+    if let Some(ch) = channel_override {
+        let ch_norm = ch.trim().to_ascii_lowercase();
+        if !matches!(ch_norm.as_str(), "stable" | "alpha" | "beta" | "rc") {
+            return Err(format!(
+                "unsupported channel '{ch_norm}' (use stable, alpha, beta, or rc)"
+            ));
+        }
+        return find_feed_file_in_dir(dist_dir, &ch_norm);
+    }
+    for ch in ["stable", "rc", "beta", "alpha"] {
+        let candidate = dist_dir.join(format!("channel-{ch}.json"));
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    find_feed_file_in_dir(dist_dir, "stable")
+}
+
+fn cmd_update_sign_release(args: SignReleaseArgs) -> Result<ExitCode, String> {
+    validate_update_path(&args.dist_dir, "--dist-dir")?;
+    let dist_meta = fs::symlink_metadata(&args.dist_dir)
+        .map_err(|e| format!("cannot stat --dist-dir '{}': {e}", args.dist_dir.display()))?;
+    if dist_meta.file_type().is_symlink() || !dist_meta.file_type().is_dir() {
+        return Err(format!(
+            "--dist-dir '{}' must be a regular non-symlink directory",
+            args.dist_dir.display()
+        ));
+    }
+    if args.root_keys.is_empty() {
+        return Err("at least one --root-key <keyid>=<seed-path> is required".to_owned());
+    }
+    if let Some(ref floor) = args.min_allowed_semver {
+        let _ = SemVer::parse(floor)?;
+    }
+    if let Some(ref override_kind) = args.native_sig_kind
+        && !matches!(
+            override_kind.as_str(),
+            "apple_notarized" | "windows_authenticode" | "linux_tuf_sigstore"
+        )
+    {
+        return Err(format!("unsupported --native-sig-kind '{override_kind}'"));
+    }
+
+    let root_bytes = read_regular_capped(&args.root, MAX_RELEASE_ROOT_BYTES)?;
+    let root: TufRootMetadata = serde_json::from_slice(&root_bytes)
+        .map_err(|e| format!("invalid root JSON '{}': {e}", args.root.display()))?;
+
+    let mut root_chain = Vec::with_capacity(args.root_chain.len());
+    for link_path in &args.root_chain {
+        validate_update_path(link_path, "--root-chain")?;
+        let link_bytes = read_regular_capped(link_path, MAX_RELEASE_ROOT_BYTES)?;
+        let env: srx_proto::HubDsseEnvelope = serde_json::from_slice(&link_bytes)
+            .map_err(|e| format!("invalid root-chain envelope '{}': {e}", link_path.display()))?;
+        root_chain.push(env);
+    }
+
+    let mut root_pairs = Vec::with_capacity(args.root_keys.len());
+    for spec in &args.root_keys {
+        root_pairs.push(parse_signing_key_spec(spec, "--root-key")?);
+    }
+    let ts_pair = parse_signing_key_spec(&args.timestamp_key, "--timestamp-key")?;
+    let sn_pair = parse_signing_key_spec(&args.snapshot_key, "--snapshot-key")?;
+    let rv_pair = parse_signing_key_spec(&args.revocation_key, "--revocation-key")?;
+    let tg_pair = parse_signing_key_spec(&args.targets_key, "--targets-key")?;
+
+    let allowed_ssh_key_sha256s = if !args.allowed_ssh_key_sha256s.is_empty() {
+        validate_sha256_digest_list(&args.allowed_ssh_key_sha256s, "--allowed-ssh-key-sha256")?
+    } else {
+        let signers_text = match args.signers.as_ref() {
+            Some(path) => {
+                validate_update_path(path, "--signers")?;
+                let bytes = read_regular_capped(path, MAX_SIGNERS_BYTES)?;
+                String::from_utf8(bytes).map_err(|e| {
+                    format!("allowed_signers '{}' is not UTF-8: {e}", path.display())
+                })?
+            }
+            None => DEFAULT_ALLOWED_SIGNERS.to_owned(),
+        };
+        let pks = parse_allowed_signers(&signers_text, DEFAULT_PRINCIPAL, DEFAULT_NAMESPACE)?;
+        pks.iter().map(|pk| sha256_hex_bytes(pk)).collect()
+    };
+    if allowed_ssh_key_sha256s.is_empty() {
+        return Err("no authorized SSH release key digests resolved".to_owned());
+    }
+    let revoked_manifest_sha256s =
+        validate_sha256_digest_list(&args.revoked_manifest_sha256s, "--revoked-manifest-sha256")?;
+
+    let sums_bytes = read_regular_capped(&args.dist_dir.join("SHA256SUMS"), MAX_SUMS_BYTES)?;
+    let sums_text =
+        String::from_utf8(sums_bytes).map_err(|e| format!("SHA256SUMS is not UTF-8: {e}"))?;
+    let sums = parse_sha256sums(&sums_text)?;
+    let feed_path = find_feed_for_sign_release(&args.dist_dir, args.channel.as_deref())?;
+    let feed_bytes = read_regular_capped(&feed_path, MAX_MANIFEST_BYTES)?;
+    let feed_val: serde_json::Value =
+        serde_json::from_slice(&feed_bytes).map_err(|e| format!("invalid feed JSON: {e}"))?;
+    let version = feed_val
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "release feed missing version".to_owned())?;
+    let _ = SemVer::parse(version)?;
+    let feed_channel = feed_val
+        .get("channel")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("stable");
+    let channel = args
+        .channel
+        .as_deref()
+        .map(|c| c.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| feed_channel.to_ascii_lowercase());
+    if !matches!(channel.as_str(), "stable" | "alpha" | "beta" | "rc") {
+        return Err(format!("unsupported release channel '{channel}'"));
+    }
+
+    let artifacts = feed_val
+        .get("artifacts")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "release feed missing artifacts array".to_owned())?;
+    let mut release_targets = BTreeMap::new();
+    for entry in artifacts {
+        if entry.get("kind").and_then(serde_json::Value::as_str) != Some("cli-archive") {
+            continue;
+        }
+        let target = entry
+            .get("target")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "cli-archive entry missing target".to_owned())?;
+        let filename = entry
+            .get("filename")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "cli-archive entry missing filename".to_owned())?;
+        if filename.contains(['/', '\\'])
+            || filename.contains("..")
+            || has_control_or_bidi(filename)
+        {
+            return Err(format!("unsafe archive filename '{filename}' in feed"));
+        }
+        let feed_sha = entry
+            .get("sha256")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("cli-archive '{filename}' missing sha256"))?
+            .to_ascii_lowercase();
+        let sum_sha = sums
+            .get(filename)
+            .ok_or_else(|| format!("'{filename}' missing from SHA256SUMS"))?;
+        if !ct_eq_hex(&feed_sha, sum_sha) {
+            return Err(format!(
+                "SHA-256 mismatch between feed and SHA256SUMS for '{filename}'"
+            ));
+        }
+        let byte_size = entry
+            .get("bytes")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| format!("cli-archive '{filename}' missing bytes"))?;
+        let local_archive = args.dist_dir.join(filename);
+        if local_archive.is_file() {
+            let meta = fs::symlink_metadata(&local_archive)
+                .map_err(|e| format!("cannot stat '{}': {e}", local_archive.display()))?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(format!(
+                    "archive '{}' must be a regular non-symlink file",
+                    local_archive.display()
+                ));
+            }
+            if meta.len() != byte_size {
+                return Err(format!(
+                    "archive '{}' byte size {} does not match feed byte_size {byte_size}",
+                    filename,
+                    meta.len()
+                ));
+            }
+        }
+        let sig_kind = args
+            .native_sig_kind
+            .as_deref()
+            .unwrap_or_else(|| infer_native_sig_kind_for_target(target))
+            .to_owned();
+        let target_key = format!("os_release/{channel}-{target}-{version}");
+        release_targets.insert(
+            target_key,
+            srx_proto::HubTargetDigest {
+                sha256: feed_sha,
+                byte_size,
+                license_spdx: "Apache-2.0".to_owned(),
+                release: Some(srx_proto::ReleaseTargetMetadata {
+                    schema_version: srx_proto::RELEASE_TARGET_METADATA_SCHEMA_VERSION,
+                    channel: channel.clone(),
+                    semver: version.to_owned(),
+                    target: target.to_owned(),
+                    min_allowed_semver: args.min_allowed_semver.clone(),
+                    native_sig_kind: sig_kind,
+                    allowed_ssh_key_sha256s: allowed_ssh_key_sha256s.clone(),
+                }),
+            },
+        );
+    }
+    if release_targets.is_empty() {
+        return Err("no cli-archive entries found in release feed".to_owned());
+    }
+    let targets_count = release_targets.len();
+
+    let now = system_utc_secs();
+    let root_refs: Vec<(&str, &ed25519_dalek::SigningKey)> =
+        root_pairs.iter().map(|(id, k)| (id.as_str(), k)).collect();
+    let mut targets_signers = BTreeMap::new();
+    targets_signers.insert(
+        release_artifact_class(),
+        vec![(tg_pair.0.as_str(), &tg_pair.1)],
+    );
+    let signing_keys = srx_policy::HubSnapshotSigningKeys {
+        root: root_refs,
+        timestamp: vec![(ts_pair.0.as_str(), &ts_pair.1)],
+        snapshot: vec![(sn_pair.0.as_str(), &sn_pair.1)],
+        revocation: vec![(rv_pair.0.as_str(), &rv_pair.1)],
+        targets: targets_signers,
+    };
+    let revocation = srx_proto::TufRevocationMetadata {
+        epoch: args.revocation_epoch,
+        expires_utc_secs: now.saturating_add(args.snapshot_ttl_secs),
+        revoked_key_ids: args.revoked_key_ids,
+        revoked_manifest_sha256s,
+    };
+    let bundle = srx_policy::build_signed_release_trust_bundle(
+        &root,
+        root_chain,
+        &revocation,
+        release_targets,
+        now,
+        now.saturating_add(args.timestamp_ttl_secs),
+        now.saturating_add(args.snapshot_ttl_secs),
+        now.saturating_add(args.targets_ttl_secs),
+        args.timestamp_version,
+        args.snapshot_version,
+        args.targets_version,
+        &signing_keys,
+    )
+    .map_err(|e| format!("build ReleaseTrustBundle failed: {e}"))?;
+    let mut bundle_bytes = serde_json::to_vec_pretty(&bundle)
+        .map_err(|e| format!("serialize ReleaseTrustBundle failed: {e}"))?;
+    bundle_bytes.push(b'\n');
+
+    // Self-verify online before writing to disk.
+    let _verified = verify_release_trust_bundle(
+        &bundle_bytes,
+        &root,
+        None,
+        &TufClientState::default(),
+        now,
+        ReleaseVerifyOptions {
+            mode: ReleaseVerifyMode::Online,
+            last_verified_utc_secs: 0,
+            require_min_root_threshold: root.root.threshold.max(2),
+        },
+    )
+    .map_err(|e| format!("self-verification of ReleaseTrustBundle failed: {e}"))?;
+
+    let out_path = args
+        .out
+        .unwrap_or_else(|| args.dist_dir.join(RELEASE_TRUST_BUNDLE_FILENAME));
+    write_public_release_bundle_atomic(&out_path, &bundle_bytes)?;
+
+    let report = SignReleaseReport {
+        out_path,
+        version: version.to_owned(),
+        channel,
+        root_version: root.version,
+        targets_signed: targets_count,
+        bundle_sha256: sha256_hex_bytes(&bundle_bytes),
+        bundle_bytes: bundle_bytes.len(),
+    };
+    if args.json {
+        let rendered = serde_json::to_string_pretty(&report)
+            .map_err(|e| format!("serialize SignReleaseReport failed: {e}"))?;
+        println!("{rendered}");
+    } else {
+        println!(
+            "Signed {} (v{}, channel '{}', {} targets, sha256 {}).",
+            sanitize_terminal_text(&report.out_path.display().to_string()),
+            sanitize_terminal_text(&report.version),
+            sanitize_terminal_text(&report.channel),
+            report.targets_signed,
+            sanitize_terminal_text(&report.bundle_sha256)
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
+    match args.subcommand {
+        Some(UpdateSubcommand::Rollback {
+            install_prefix,
+            state_dir,
+            force_below_floor,
+            json,
+        }) => {
+            return cmd_update_rollback(install_prefix, state_dir, force_below_floor, json);
+        }
+        Some(UpdateSubcommand::SignRelease(sign_args)) => {
+            return cmd_update_sign_release(sign_args);
+        }
+        None => {}
     }
 
     let org_mdm_active = load_org_mdm_active()?;

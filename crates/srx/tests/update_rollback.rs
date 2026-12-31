@@ -1014,3 +1014,192 @@ fn five_non_rewindable_tables_survive_rollback_and_journal_enforces_0600() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn sign_release_emits_verified_bundle_consumed_by_offline_update() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let srx_exe = env!("CARGO_BIN_EXE_srx");
+    let dir = tmp_dir("sign-release-e2e");
+    let rel_dir = dir.join("dist");
+    let prefix = dir.join("prefix");
+    let state_dir = dir.join("state");
+    let key_dir = dir.join("keys");
+    let stage = dir.join("stage");
+    for p in [
+        rel_dir.clone(),
+        prefix.join("bin"),
+        prefix.join("libexec/sharbh"),
+        state_dir.clone(),
+        key_dir.clone(),
+        stage.join("bin"),
+        stage.join("libexec/sharbh"),
+    ] {
+        fs::create_dir_all(&p).unwrap_or_else(|e| panic!("mkdir {}: {e}", p.display()));
+    }
+
+    fs::write(prefix.join("bin/srx"), b"#!/bin/sh\necho 'srx orig'\n")
+        .unwrap_or_else(|e| panic!("write orig srx: {e}"));
+    fs::write(
+        prefix.join("libexec/sharbh/srxd"),
+        b"#!/bin/sh\necho 'srxd orig'\n",
+    )
+    .unwrap_or_else(|e| panic!("write orig srxd: {e}"));
+    let new_srx = stage.join("bin/srx");
+    let new_srxd = stage.join("libexec/sharbh/srxd");
+    fs::write(&new_srx, b"#!/bin/sh\necho 'srx 9.9.5'\n")
+        .unwrap_or_else(|e| panic!("write new srx: {e}"));
+    fs::write(&new_srxd, b"#!/bin/sh\necho 'srxd 9.9.5'\n")
+        .unwrap_or_else(|e| panic!("write new srxd: {e}"));
+    fs::set_permissions(&new_srx, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| panic!("chmod new srx: {e}"));
+    fs::set_permissions(&new_srxd, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| panic!("chmod new srxd: {e}"));
+
+    let target = current_target_triple();
+    let archive_name = format!("sharbh-cli-v9.9.5-{target}.tar.gz");
+    let archive_path = rel_dir.join(&archive_name);
+    assert!(
+        Command::new("tar")
+            .args(["-czf"])
+            .arg(&archive_path)
+            .args(["-C"])
+            .arg(&stage)
+            .args(["bin", "libexec"])
+            .status()
+            .unwrap_or_else(|e| panic!("tar: {e}"))
+            .success()
+    );
+    let archive_bytes = fs::read(&archive_path).unwrap_or_else(|e| panic!("read arch: {e}"));
+    let archive_sha = sha256_hex(&archive_bytes);
+    let feed_name = "channel-stable.json";
+    let feed_body = format!(
+        "{{\"schema_version\":1,\"version\":\"9.9.5\",\"tag\":\"v9.9.5\",\"channel\":\"stable\",\"published_at\":\"2026-12-31\",\"artifacts\":[{{\"os\":\"macOS\",\"arch\":\"aarch64\",\"kind\":\"cli-archive\",\"target\":\"{target}\",\"filename\":\"{archive_name}\",\"bytes\":{},\"sha256\":\"{archive_sha}\",\"url\":\"{ALLOWED_DOWNLOAD_PREFIX}v9.9.5/{archive_name}\"}}]}}\n",
+        archive_bytes.len()
+    );
+    fs::write(rel_dir.join(feed_name), &feed_body).unwrap_or_else(|e| panic!("write feed: {e}"));
+    let feed_sha = sha256_hex(feed_body.as_bytes());
+    let sums_path = rel_dir.join("SHA256SUMS");
+    fs::write(
+        &sums_path,
+        format!("{archive_sha}  {archive_name}\n{feed_sha}  {feed_name}\n"),
+    )
+    .unwrap_or_else(|e| panic!("write sums: {e}"));
+
+    let ssh_key = key_dir.join("id_ed25519");
+    assert!(
+        Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(&ssh_key)
+            .status()
+            .unwrap_or_else(|e| panic!("keygen: {e}"))
+            .success()
+    );
+    let pub_line = fs::read_to_string(key_dir.join("id_ed25519.pub"))
+        .unwrap_or_else(|e| panic!("read pub: {e}"))
+        .trim()
+        .to_owned();
+    let signers_path = key_dir.join("allowed_signers");
+    fs::write(
+        &signers_path,
+        format!("sarvex@sharbh namespaces=\"file,git\" {pub_line}\n"),
+    )
+    .unwrap_or_else(|e| panic!("write signers: {e}"));
+    assert!(
+        Command::new("ssh-keygen")
+            .args(["-Y", "sign", "-f"])
+            .arg(&ssh_key)
+            .args(["-n", "file"])
+            .arg(&sums_path)
+            .status()
+            .unwrap_or_else(|e| panic!("ssh-keygen sign: {e}"))
+            .success()
+    );
+
+    let keys = TestKeys::from_offset(9);
+    let root = keys.root(1, system_utc_secs() + 30 * 24 * 3600);
+    let root_path = key_dir.join("release-root.json");
+    fs::write(
+        &root_path,
+        serde_json::to_vec(&root).unwrap_or_else(|e| panic!("ser root: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write root: {e}"));
+    let write_seed = |name: &str, sk: &SigningKey, as_hex: bool| -> PathBuf {
+        let p = key_dir.join(name);
+        if as_hex {
+            let mut hex = String::with_capacity(64);
+            for b in sk.to_bytes() {
+                hex.push_str(&format!("{b:02x}"));
+            }
+            fs::write(&p, format!("{hex}\n")).unwrap_or_else(|e| panic!("write seed: {e}"));
+        } else {
+            fs::write(&p, sk.to_bytes()).unwrap_or_else(|e| panic!("write raw seed: {e}"));
+        }
+        p
+    };
+    let r1_p = write_seed("r1.seed", &keys.r1, true);
+    let r2_p = write_seed("r2.seed", &keys.r2, false);
+    let ts_p = write_seed("ts.seed", &keys.ts, true);
+    let sn_p = write_seed("sn.seed", &keys.sn, false);
+    let rv_p = write_seed("rv.seed", &keys.rv, true);
+    let tg_p = write_seed("tg.seed", &keys.tg, false);
+
+    let sign_out = Command::new(srx_exe)
+        .args(["update", "sign-release", "--dist-dir"])
+        .arg(&rel_dir)
+        .args(["--root"])
+        .arg(&root_path)
+        .args(["--root-key", &format!("r1-v1={}", r1_p.display())])
+        .args(["--root-key", &format!("r2-v1={}", r2_p.display())])
+        .args(["--timestamp-key", &format!("ts={}", ts_p.display())])
+        .args(["--snapshot-key", &format!("sn={}", sn_p.display())])
+        .args(["--revocation-key", &format!("rv={}", rv_p.display())])
+        .args(["--targets-key", &format!("tg={}", tg_p.display())])
+        .args(["--signers"])
+        .arg(&signers_path)
+        .args(["--native-sig-kind", "linux_tuf_sigstore"])
+        .args(["--min-allowed-semver", "0.0.1"])
+        .arg("--json")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx sign-release: {e}"));
+    assert!(
+        sign_out.status.success(),
+        "sign-release failed: {}",
+        String::from_utf8_lossy(&sign_out.stderr)
+    );
+    let bundle_path = rel_dir.join("ReleaseTrustBundle.json");
+    assert!(bundle_path.is_file());
+    let mode = fs::symlink_metadata(&bundle_path)
+        .unwrap_or_else(|e| panic!("stat bundle: {e}"))
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o644);
+
+    let upd_out = Command::new(srx_exe)
+        .args(["update", "--channel", "stable", "--from-dir"])
+        .arg(&rel_dir)
+        .args(["--signers"])
+        .arg(&signers_path)
+        .args(["--release-root"])
+        .arg(&root_path)
+        .args(["--install-prefix"])
+        .arg(&prefix)
+        .args(["--state-dir"])
+        .arg(&state_dir)
+        .arg("--yes")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn srx update: {e}"));
+    assert!(
+        upd_out.status.success(),
+        "offline update after sign-release failed: {}",
+        String::from_utf8_lossy(&upd_out.stderr)
+    );
+    assert!(
+        fs::read_to_string(prefix.join("bin/srx"))
+            .unwrap_or_default()
+            .contains("9.9.5")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
