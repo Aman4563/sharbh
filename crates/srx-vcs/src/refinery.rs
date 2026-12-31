@@ -11,7 +11,15 @@ use serde::{Deserialize, Serialize};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{IdempotencyKey, Oid};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+static TIER01_LEAF_CONFLICTS_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Returns cumulative `Tier 0` / `Tier 1` leaf conflicts recorded by [`evaluate_tier0_conflicts`].
+pub fn tier01_leaf_conflicts_total() -> u64 {
+    TIER01_LEAF_CONFLICTS_TOTAL.load(Ordering::Relaxed)
+}
 
 /// Maximum queued items permitted in [`LocalRefineryQueue`].
 pub const MAX_REFINERY_QUEUE_ITEMS: usize = 4_096;
@@ -942,6 +950,9 @@ pub fn evaluate_tier0_conflicts(
             resolved_ns: None,
         });
     }
+    if !conflicts.is_empty() {
+        TIER01_LEAF_CONFLICTS_TOTAL.fetch_add(conflicts.len() as u64, Ordering::Relaxed);
+    }
     conflicts
 }
 
@@ -970,4 +981,23 @@ pub fn tier2_conflicts_from_merge_outcome(
             resolved_ns: None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tier01_counter_tests {
+    use super::*;
+
+    #[test]
+    fn evaluate_tier0_conflicts_increments_leaf_conflict_counter() {
+        let before = tier01_leaf_conflicts_total();
+        let overlap = Tier0IntentOverlap {
+            worktree_a: "wt-a".to_owned(),
+            worktree_b: "wt-b".to_owned(),
+            rel_paths_a: vec!["src/lib.rs".to_owned()],
+            rel_paths_b: vec!["src/lib.rs".to_owned()],
+        };
+        let conflicts = evaluate_tier0_conflicts(&overlap, None, None);
+        assert_eq!(conflicts.len(), 1);
+        assert!(tier01_leaf_conflicts_total() >= before.saturating_add(1));
+    }
 }

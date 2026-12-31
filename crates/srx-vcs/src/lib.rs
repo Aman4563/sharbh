@@ -57,7 +57,7 @@ pub use refinery::{
     ConflictResolutionAction, InMemoryTasteDiffFeed, LocalRefineryQueue, MAX_REFINERY_QUEUE_ITEMS,
     MIN_MERGE_TREE_GIT_VERSION, MergeTreeOutcome, RefineryRecoveryPlan, TIER0_GIT_PROBE_TIMEOUT,
     Tier0IntentOverlap, evaluate_tier0_conflicts, supports_git_merge_tree_write_tree,
-    tier2_conflicts_from_merge_outcome,
+    tier01_leaf_conflicts_total, tier2_conflicts_from_merge_outcome,
 };
 pub use reftable::{
     MAX_REFTABLE_BYTES, MAX_REFTABLE_REFS, MAX_REFTABLE_TABLES, MAX_SYMREF_DEPTH, REFTABLE_MAGIC,

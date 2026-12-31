@@ -1,7 +1,7 @@
 //! Opt-in OTLP exporter mapped to `semconv-genai-dev` (`v1.42.0`, zero phone-home default).
 
 use crate::error::TelemetryError;
-use crate::scrub::scrub_span_event;
+use crate::scrub::{HavoSpanMetrics, scrub_span_event_with_havo};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use srx_proto::{AdeSpanEvent, SpanBucket};
@@ -63,7 +63,18 @@ pub fn map_span_to_otlp_json(
     include_prompt_text: bool,
     stamp_policy_applied: bool,
 ) -> Value {
-    let (clean, _hits) = scrub_span_event(event, include_prompt_text, stamp_policy_applied);
+    map_span_to_otlp_json_with_havo(event, include_prompt_text, stamp_policy_applied, None)
+}
+
+/// Additive [`map_span_to_otlp_json`] variant emitting server-stamped `srx.havo.*` `intValue` strings.
+pub fn map_span_to_otlp_json_with_havo(
+    event: &AdeSpanEvent,
+    include_prompt_text: bool,
+    stamp_policy_applied: bool,
+    havo: Option<&HavoSpanMetrics>,
+) -> Value {
+    let (clean, _hits) =
+        scrub_span_event_with_havo(event, include_prompt_text, stamp_policy_applied, havo);
     let mut attributes = vec![
         json!({ "key": "gen_ai.operation.name", "value": { "stringValue": clean.operation } }),
         json!({ "key": "srx.span.bucket", "value": { "stringValue": bucket_name(clean.bucket) } }),
@@ -83,6 +94,11 @@ pub fn map_span_to_otlp_json(
                 | "gen_ai.usage.output_tokens"
                 | "gen_ai.usage.cache_read.input_tokens"
                 | "gen_ai.usage.cache_creation.input_tokens"
+                | "srx.havo.active_review_ms"
+                | "srx.havo.prompt_interrupts"
+                | "srx.havo.policy_approvals_shown"
+                | "srx.havo.assumptions_overridden"
+                | "srx.havo.verified_outcomes_merged"
         ) && let Ok(parsed) = v.trim().parse::<i64>()
         {
             json!({ "intValue": parsed.to_string() })

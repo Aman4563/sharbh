@@ -86,6 +86,55 @@ impl GixVcsReader {
         ConfigAudit::audit_repo(&self.repo_root)
     }
 
+    /// Counts distinct commits in the last 30 days touching any path in `paths` (`RFC-H1`).
+    ///
+    /// Returns `Ok(0)` for an empty `paths` slice or `max_commits == 0`, and returns
+    /// [`VcsError::Timeout`] when `timeout_ms == 0` or the elapsed wall time exceeds `timeout_ms`.
+    pub fn files_churn_30d(
+        &self,
+        paths: &[&str],
+        max_commits: usize,
+        timeout_ms: u64,
+    ) -> Result<u32, VcsError> {
+        if paths.is_empty() || max_commits == 0 {
+            return Ok(0);
+        }
+        if timeout_ms == 0 {
+            return Err(VcsError::Timeout(0));
+        }
+        for path in paths {
+            if path.is_empty()
+                || path.starts_with('-')
+                || path.chars().any(|c| c == '\0' || c.is_control())
+                || Path::new(path)
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                return Err(VcsError::Io(format!("invalid churn path: {path}")));
+            }
+        }
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let limit_arg = max_commits.to_string();
+        let mut args: Vec<&str> = Vec::with_capacity(6 + paths.len());
+        args.push("log");
+        args.push("--since=30.days");
+        args.push("-n");
+        args.push(&limit_arg);
+        args.push("--format=%H");
+        args.push("--");
+        args.extend_from_slice(paths);
+        let out = self.runner.run_utf8(&self.repo_root, &args, &[])?;
+        if Instant::now() > deadline {
+            return Err(VcsError::Timeout(timeout_ms));
+        }
+        let distinct: BTreeSet<&str> = out
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        Ok(u32::try_from(distinct.len()).unwrap_or(u32::MAX))
+    }
+
     fn open_gix(&self) -> Result<gix::Repository, VcsError> {
         gix::open_opts(&self.repo_root, gix::open::Options::isolated())
             .map_err(|e| VcsError::Io(e.to_string()))
@@ -1164,6 +1213,54 @@ mod tests {
             }
             other => return Err(format!("expected BaseMissingOrShallow, got {other:?}").into()),
         }
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn files_churn_30d_counts_distinct_commits_and_enforces_timeout()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("srx-vcs-churn-{}-{nanos}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let git = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
+            let status = std::process::Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .status()?;
+            if !status.success() {
+                return Err(format!("git {args:?} failed: {status}").into());
+            }
+            Ok(())
+        };
+        git(&["init", "-q"])?;
+        git(&["config", "user.name", "Test User"])?;
+        git(&["config", "user.email", "test@example.com"])?;
+        git(&["config", "commit.gpgsign", "false"])?;
+
+        std::fs::write(dir.join("a.rs"), "fn a() {}\n")?;
+        git(&["add", "a.rs"])?;
+        git(&["commit", "-q", "-m", "c1"])?;
+
+        std::fs::write(dir.join("a.rs"), "fn a() { let _ = 1; }\n")?;
+        std::fs::write(dir.join("b.rs"), "fn b() {}\n")?;
+        git(&["add", "a.rs", "b.rs"])?;
+        git(&["commit", "-q", "-m", "c2"])?;
+
+        let reader = GixVcsReader::open(&dir)?;
+        assert_eq!(reader.files_churn_30d(&[], 2_000, 5_000)?, 0);
+        assert_eq!(
+            reader.files_churn_30d(&["a.rs", "b.rs"], 2_000, 0),
+            Err(VcsError::Timeout(0))
+        );
+        // c1 touched a.rs, c2 touched both a.rs and b.rs => 2 distinct commits.
+        assert_eq!(reader.files_churn_30d(&["a.rs", "b.rs"], 2_000, 5_000)?, 2);
+        assert_eq!(reader.files_churn_30d(&["b.rs"], 2_000, 5_000)?, 1);
+
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

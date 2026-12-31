@@ -29,6 +29,8 @@ fn sample_request(root: &str, paths: Vec<String>) -> VerifyRequest {
         eval_utc: "2026-12-20T12:00:00Z".to_owned(),
         timeout_ms: 5_000,
         rlimit: None,
+        delivery_mode: srx_proto::DeliveryMode::Verified,
+        task_kind: srx_proto::TaskKind::Feature,
     }
 }
 

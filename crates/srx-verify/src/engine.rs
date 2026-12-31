@@ -9,9 +9,9 @@ use sha2::{Digest, Sha384};
 use srx_lint::{DefaultSteLinter, ExternalDictPolicy, LintSeverity, SteGlossary, SteLinter};
 use srx_policy::release;
 use srx_proto::{
-    AssuranceRank, Bucket, BufferRev, ByteOffset, ByteSpan, ContentDigest, Disposition,
-    EvidenceTier, ProtoVersion, Sha384Digest, UnknownReason, Verdict, VerificationEnvelope,
-    VerificationStatus, VerifyLane,
+    AssuranceRank, Bucket, BufferRev, ByteOffset, ByteSpan, ContentDigest, DeliveryMode,
+    Disposition, EvidenceTier, ProtoVersion, Sha384Digest, TaskKind, UnknownReason, Verdict,
+    VerificationEnvelope, VerificationStatus, VerifyLane,
 };
 use srx_sys::{ConfinedDir, NativeFs, OsFs};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -246,6 +246,10 @@ impl VerifyScheduler {
             return Err(VerifyError::InvalidInput(
                 "eval_utc must be a valid RFC 3339 UTC timestamp ending in Z".to_owned(),
             ));
+        }
+
+        if backend.lane() == VerifyLane::Lane0 {
+            enforce_lane0_checkers_first(req)?;
         }
 
         let root = Path::new(&req.worktree_root);
@@ -564,6 +568,51 @@ impl VerifierBackend for SteLintBackend {
             metadata: BTreeMap::new(),
         })
     }
+}
+
+/// Evaluates the `RFC-H1` Section 6 `Checkers-First` requirement matrix and effective mode.
+pub fn requires_checkers_first(
+    delivery_mode: DeliveryMode,
+    task_kind: TaskKind,
+    changed_paths: &[String],
+) -> (bool, DeliveryMode) {
+    let touches_protected = changed_paths
+        .iter()
+        .any(|p| srx_policy::is_review_protected_path(p));
+    let effective_mode = if touches_protected {
+        DeliveryMode::Verified
+    } else {
+        delivery_mode
+    };
+    let required = touches_protected
+        || (effective_mode == DeliveryMode::Verified
+            && matches!(task_kind, TaskKind::Bugfix | TaskKind::Regression));
+    (required, effective_mode)
+}
+
+/// Enforces `Lane 0` `Checkers-First` using the built-in pure-Rust checker map (`.md` via `SteLintBackend`).
+pub fn enforce_lane0_checkers_first(req: &VerifyRequest) -> Result<DeliveryMode, VerifyError> {
+    let (required, effective_mode) =
+        requires_checkers_first(req.delivery_mode, req.task_kind, &req.changed_paths);
+    if !required || req.changed_paths.is_empty() {
+        return Ok(effective_mode);
+    }
+    let mut uncovered_paths: Vec<String> = req
+        .changed_paths
+        .iter()
+        .filter(|rel| {
+            !Path::new(rel.as_str())
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        })
+        .cloned()
+        .collect();
+    uncovered_paths.sort();
+    uncovered_paths.dedup();
+    if !uncovered_paths.is_empty() {
+        return Err(VerifyError::CheckersFirstMissing { uncovered_paths });
+    }
+    Ok(effective_mode)
 }
 
 /// Convenience helper returning a zero `ByteOffset` span.

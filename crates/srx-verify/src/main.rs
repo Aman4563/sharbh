@@ -400,6 +400,8 @@ fn run_cli_verify(args: &[String]) -> Result<ExitCode, String> {
                 eval_utc: eval_utc.clone(),
                 timeout_ms: 30_000,
                 rlimit: None,
+                delivery_mode: srx_proto::DeliveryMode::Verified,
+                task_kind: srx_proto::TaskKind::Feature,
             };
             let report = scheduler
                 .run_backend(&backend, &req, [0u8; 32], [0u8; 32], now_ns)
@@ -1937,6 +1939,8 @@ fn run_lane2_self_test() -> Result<(), String> {
         eval_utc: "2026-12-21T00:00:00Z".to_owned(),
         timeout_ms: 5_000,
         rlimit: None,
+        delivery_mode: srx_proto::DeliveryMode::Verified,
+        task_kind: srx_proto::TaskKind::Feature,
     };
     let killed = parse_cargo_mutants_outcomes(
         r#"{"outcomes":[{"summary":"CaughtMutant","scenario":"src/guard.rs:L1:eq_to_ne"}]}"#,

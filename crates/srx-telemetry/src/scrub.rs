@@ -6,6 +6,18 @@ use srx_proto::{ActiveSpanBuckets, AdeSpanEvent};
 
 /// Maximum attributes retained per scrubbed telemetry span.
 pub const MAX_SPAN_ATTRS: usize = 64;
+/// Number of server-stamped `srx.havo.*` telemetry attributes (`RFC-H1`).
+pub const HAVO_SPAN_ATTR_COUNT: usize = 5;
+
+/// Server-stamped numeric `HAVO` metrics appended after the `"srx."` spoof-drop loop (`RFC-H1`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HavoSpanMetrics {
+    pub active_review_ms: u64,
+    pub prompt_interrupts: u64,
+    pub policy_approvals_shown: u64,
+    pub assumptions_overridden: u64,
+    pub verified_outcomes_merged: u64,
+}
 /// Maximum UTF-8 byte length of a scrubbed span operation name.
 pub const MAX_SPAN_OP_BYTES: usize = 256;
 /// Maximum UTF-8 byte length of a scrubbed span attribute key.
@@ -50,13 +62,28 @@ pub fn scrub_span_event(
     include_prompt_text: bool,
     stamp_policy_applied: bool,
 ) -> (AdeSpanEvent, usize) {
+    scrub_span_event_with_havo(event, include_prompt_text, stamp_policy_applied, None)
+}
+
+/// Additive [`scrub_span_event`] variant appending server-stamped `srx.havo.*` attributes (`RFC-H1`).
+pub fn scrub_span_event_with_havo(
+    event: &AdeSpanEvent,
+    include_prompt_text: bool,
+    stamp_policy_applied: bool,
+    havo: Option<&HavoSpanMetrics>,
+) -> (AdeSpanEvent, usize) {
     let mut redactions = 0usize;
     let (op_raw, op_hits) = scrub_text_value(&event.operation);
     let operation = truncate_utf8(&op_raw, MAX_SPAN_OP_BYTES);
     redactions += op_hits;
 
+    let extra_havo = if havo.is_some() {
+        HAVO_SPAN_ATTR_COUNT
+    } else {
+        0
+    };
     let mut attrs = Vec::with_capacity(
-        event.attrs.len().min(MAX_SPAN_ATTRS) + usize::from(stamp_policy_applied),
+        event.attrs.len().min(MAX_SPAN_ATTRS) + usize::from(stamp_policy_applied) + extra_havo,
     );
     for (k, v) in &event.attrs {
         let stripped_k = strip_control_and_bidi(k);
@@ -98,6 +125,28 @@ pub fn scrub_span_event(
 
     if stamp_policy_applied {
         attrs.push(("srx.policy_applied".to_owned(), "true".to_owned()));
+    }
+    if let Some(m) = havo {
+        attrs.push((
+            "srx.havo.active_review_ms".to_owned(),
+            m.active_review_ms.to_string(),
+        ));
+        attrs.push((
+            "srx.havo.prompt_interrupts".to_owned(),
+            m.prompt_interrupts.to_string(),
+        ));
+        attrs.push((
+            "srx.havo.policy_approvals_shown".to_owned(),
+            m.policy_approvals_shown.to_string(),
+        ));
+        attrs.push((
+            "srx.havo.assumptions_overridden".to_owned(),
+            m.assumptions_overridden.to_string(),
+        ));
+        attrs.push((
+            "srx.havo.verified_outcomes_merged".to_owned(),
+            m.verified_outcomes_merged.to_string(),
+        ));
     }
 
     (

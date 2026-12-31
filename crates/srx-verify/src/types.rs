@@ -3,8 +3,9 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_proto::{
-    AssuranceRank, Bucket, ByteSpan, ChangeId, ContentDigest, Disposition, EvidenceTier,
-    IdempotencyKey, Oid, Sha384Digest, VerificationEnvelope, VerificationStatus, VerifyLane,
+    AssuranceRank, Bucket, ByteSpan, ChangeId, ContentDigest, DeliveryMode, Disposition,
+    EvidenceTier, IdempotencyKey, Oid, Sha384Digest, TaskKind, VerificationEnvelope,
+    VerificationStatus, VerifyLane,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
@@ -109,6 +110,10 @@ pub struct VerifyRequest {
     pub eval_utc: String,
     pub timeout_ms: u64,
     pub rlimit: Option<u64>,
+    #[serde(default)]
+    pub delivery_mode: DeliveryMode,
+    #[serde(default)]
+    pub task_kind: TaskKind,
 }
 
 /// Common trait behind every `Foundation`, `Supersede`, and `Interop` verifier backend.
@@ -149,6 +154,8 @@ pub enum VerifyError {
     Io(String),
     #[error("invalid verification input: {0}")]
     InvalidInput(String),
+    #[error("checkers-first gate failed; uncovered paths: {uncovered_paths:?}")]
+    CheckersFirstMissing { uncovered_paths: Vec<String> },
 }
 
 /// Hard diff-scope ceiling evaluated before PR draft (`W-04`).

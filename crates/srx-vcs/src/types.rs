@@ -295,6 +295,8 @@ pub enum VcsError {
     BootstrapSecretRejected { path: String },
     #[error("VCS subprocess failed (exit {exit_code}): {stderr_tail}")]
     SubprocessFailed { exit_code: i32, stderr_tail: String },
+    #[error("VCS operation timed out after {0} ms")]
+    Timeout(u64),
     #[error("VCS I/O error: {0}")]
     Io(String),
 }

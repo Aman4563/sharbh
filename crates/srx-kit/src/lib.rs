@@ -33,6 +33,7 @@ pub mod composites;
 pub mod controls;
 pub mod density;
 pub mod eval;
+pub mod focus;
 pub mod fonts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hotexit;
@@ -228,6 +229,7 @@ pub use density::{
 pub use eval::{
     EvalCaseSummary, EvalGateStatus, EvalGateView, MAX_EVAL_CASES, MAX_EVAL_LABEL_BYTES,
 };
+pub use focus::{DEFAULT_FOCUS_IDLE_CUTOFF_MS, FocusTimer};
 pub use fonts::{
     DesktopFontProfile, FontFallbackReason, MAX_SIDECAR_FONT_BYTES, ResolvedFontProfile,
     SHARBH_GO_EXPECTED_FILES, SHARBH_NF_EXPECTED_FILES, VerifiedSidecarFont, audit_ttf_cleanroom,

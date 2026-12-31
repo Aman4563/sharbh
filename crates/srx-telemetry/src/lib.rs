@@ -22,7 +22,8 @@ pub use distill::{
 pub use error::TelemetryError;
 pub use otlp::{
     MAX_OTLP_BATCH_SPANS, MAX_OTLP_ENDPOINT_BYTES, MAX_OTLP_HTTP_RESPONSE_BYTES, OtlpExportConfig,
-    export_otlp_batch, map_span_to_otlp_json, send_otlp_batch_http, validate_otlp_endpoint,
+    export_otlp_batch, map_span_to_otlp_json, map_span_to_otlp_json_with_havo,
+    send_otlp_batch_http, validate_otlp_endpoint,
 };
 pub use ring::{
     DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_FILES, DiagTopReport, LocalTelemetryStore, MinuteRollup,
@@ -32,8 +33,9 @@ pub use sarif::{
     MAX_SARIF_FINDINGS, MAX_SARIF_MESSAGE_BYTES, SarifFinding, SarifSeverity, build_sarif_log,
 };
 pub use scrub::{
-    MAX_SPAN_ATTRS, MAX_SPAN_KEY_BYTES, MAX_SPAN_OP_BYTES, MAX_SPAN_VAL_BYTES, scrub_span_event,
-    scrub_text_value, validate_active_span_buckets,
+    HAVO_SPAN_ATTR_COUNT, HavoSpanMetrics, MAX_SPAN_ATTRS, MAX_SPAN_KEY_BYTES, MAX_SPAN_OP_BYTES,
+    MAX_SPAN_VAL_BYTES, scrub_span_event, scrub_span_event_with_havo, scrub_text_value,
+    validate_active_span_buckets,
 };
 pub use srx_proto::{
     ActiveSpanBuckets, AdeSpanEvent, DistillationRecord, ScrubStatus, SourceModelMeta, SpanBucket,
