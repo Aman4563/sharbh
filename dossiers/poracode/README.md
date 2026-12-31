@@ -209,6 +209,7 @@ flowchart LR
 * **Policy-gated app-control MCP (`srx-mcp::app_control`, `srx mcp app-control`):** Connects to live `srxd` RPC with `plan` and `airgap` defaults. Exposes thread steering, handoff, archive, usage, and guarded checkpoint rollback.
 * **Fail-closed remote leases (`srx-remote::forward`, `srx-relay::sni`):** Persists redacted `0600` `FF-003` leases via `forward-check`, `forward-list`, and `forward-revoke`. Validates via `srx relay preview-check`; `srx-relay serve --preview-state-dir --preview-reload-ms` updates routes live.
 * **Transactional SSH env sync (`srx-remote::env_sync`):** Persists `0600` snapshots, diffs, and validates SSH environment changes via `srx machine env-sync`. Operators audit or remove targets via `env-list` and `env-clear`.
+* **Verified WSL and remote layouts (`srx-remote::wsl`, `srx-remote::layout`):** Enforces `vsock`-only SHA-256 WSL checks via `srx machine wsl-check` and declarative layout validation via `srx machine layout-check`.
 * **Parallel blind-oracle experiments (`srx-kernel::experiment`, `srx-oracle::experiment`):** Evaluates isolated candidate worktree arms in parallel via `srx verify experiment`.
 * **Visual action overlays (`srx-computer::overlay`):** Enforces `INV-GUI-10` redaction masks and verifies guard paths via `srx computer self-test` and `srx computer overlay-demo`.
 
