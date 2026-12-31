@@ -1743,6 +1743,7 @@ mod tests {
                 "expected relay_hint rejection for {bad_hint:?}"
             );
         }
+        // v0.1.0 pair path rejects any non-empty relay_hint and accepts None or empty string.
         assert!(
             mint_signed_ticket(
                 &key,
@@ -1751,7 +1752,9 @@ mod tests {
                 Some("https://relay.example.com/ws".to_owned()),
                 2
             )
-            .is_ok()
+            .is_err()
         );
+        assert!(mint_signed_ticket(&key, 60, 1_000, None, 2).is_ok());
+        assert!(mint_signed_ticket(&key, 60, 1_000, Some(String::new()), 3).is_ok());
     }
 }

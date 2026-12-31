@@ -1446,23 +1446,20 @@ fn ver_surf_67_hardening_highlight_workspace_audit_and_remote_tv() {
     assert!(!audit.body.contains("\"logout\""));
     assert!(audit.body.contains("\"file_read\""));
 
-    // 5. Remote bind requires auth on GET /tv and GET /?mode=tv.
-    let remote_srv = std::sync::Arc::new(
-        WebServer::bind(WebSecurityConfig {
-            bind: "0.0.0.0:0".to_owned(),
-            allow_remote: true,
-            workspace_dir: Some(ws.clone()),
-            ..WebSecurityConfig::default()
-        })
-        .unwrap_or_else(|e| panic!("remote bind failed: {e}")),
+    // 5. Non-loopback bind is refused even with allow_remote=true (LAN TLS stays on srx-pair).
+    let remote_err = WebServer::bind(WebSecurityConfig {
+        bind: "0.0.0.0:0".to_owned(),
+        allow_remote: true,
+        workspace_dir: Some(ws.clone()),
+        ..WebSecurityConfig::default()
+    })
+    .err()
+    .unwrap_or_else(|| panic!("expected non-loopback bind refusal"));
+    assert_eq!(remote_err.http_status(), 403);
+    assert!(
+        remote_err.to_string().contains("LAN TLS stays on srx-pair"),
+        "unexpected remote bind error: {remote_err}"
     );
-    let connect_addr = std::net::SocketAddr::from(([127, 0, 0, 1], remote_srv.local_addr().port()));
-    for path in ["/tv", "/?mode=tv"] {
-        let h = spawn_one_shot(std::sync::Arc::clone(&remote_srv));
-        let unauth_tv = send_http(connect_addr, "GET", path, &[], "");
-        let _ = h.join();
-        assert_eq!(unauth_tv.status, 401, "expected 401 for remote {path}");
-    }
 
     let _ = fs::remove_dir_all(&ws);
 }
@@ -1579,7 +1576,10 @@ fn ver_surf_67_daemon_bridge_rbac_and_live_unix_ipc() {
                     continue;
                 };
                 let mut hello_bytes = Vec::with_capacity(36);
-                hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
+                hello_bytes.extend_from_slice(&[
+                    srx_proto::PROTO_MAJOR as u8,
+                    srx_proto::PROTO_MINOR as u8,
+                ]);
                 hello_bytes.extend_from_slice(&[7u8; 32]);
                 hello_bytes.extend_from_slice(&[0, 0]);
                 let sh = RpcEnvelope {
@@ -2145,7 +2145,10 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
             let mut rx = StreamSeqTracker::new();
             if read_wire_frame(&mut stream, true, &mut rx).is_ok() {
                 let mut hello_bytes = Vec::with_capacity(36);
-                hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
+                hello_bytes.extend_from_slice(&[
+                    srx_proto::PROTO_MAJOR as u8,
+                    srx_proto::PROTO_MINOR as u8,
+                ]);
                 hello_bytes.extend_from_slice(&[7u8; 32]);
                 hello_bytes.extend_from_slice(&[0, 0]);
                 let sh = RpcEnvelope {
@@ -2281,7 +2284,10 @@ fn ver_surf_67_hardening_pty_spawn_read_write_and_worktree_diff_guards() {
             let mut rx = StreamSeqTracker::new();
             if read_wire_frame(&mut stream, true, &mut rx).is_ok() {
                 let mut hello_bytes = Vec::with_capacity(36);
-                hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
+                hello_bytes.extend_from_slice(&[
+                    srx_proto::PROTO_MAJOR as u8,
+                    srx_proto::PROTO_MINOR as u8,
+                ]);
                 hello_bytes.extend_from_slice(&[9u8; 32]);
                 hello_bytes.extend_from_slice(&[0, 0]);
                 let sh = RpcEnvelope {
@@ -2523,7 +2529,8 @@ fn plan_mutate_routes_enforce_operator_role_zero_js_and_audit() {
                 continue;
             }
             let mut sh_bytes = Vec::with_capacity(36);
-            sh_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
+            sh_bytes
+                .extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
             sh_bytes.extend_from_slice(&[5u8; 32]);
             sh_bytes.extend_from_slice(&[0u8, 0u8]);
             let sh = RpcEnvelope {
