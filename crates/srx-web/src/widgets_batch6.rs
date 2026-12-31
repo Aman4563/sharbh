@@ -6,6 +6,48 @@ use srx_kit::{
     StepperWizardModel, TabPanelContainerModel, ToastSeverity,
 };
 
+const MAX_TAB_PAGES: usize = 16;
+const MAX_TAB_ROWS: usize = 128;
+const MAX_WIZARD_STEPS: usize = 16;
+
+fn escape_clean_html(input: &str) -> String {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    escape_html(&cleaned)
+}
+
 const fn empty_severity_class(severity: ToastSeverity) -> &'static str {
     match severity {
         ToastSeverity::Pass => "srx-widget-pass",
@@ -30,8 +72,8 @@ pub fn render_split_divider_html(id: &str, model: &SplitDividerModel) -> String 
     };
     format!(
         "<div class=\"srx-widget srx-widget-split-divider{state_cls}\" data-widget-id=\"{id}\" role=\"separator\" aria-orientation=\"{orient}\" aria-valuenow=\"{pct}\" aria-label=\"{label}\">{label}: {pct}%</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     )
 }
 
@@ -51,16 +93,16 @@ pub fn render_search_filter_bar_html(id: &str, model: &SearchFilterBarModel) -> 
     let body = if model.query().is_empty() {
         format!(
             "<span class=\"srx-widget-muted\">{}</span>",
-            escape_html(model.placeholder())
+            escape_clean_html(model.placeholder())
         )
     } else {
-        escape_html(model.query())
+        escape_clean_html(model.query())
     };
     format!(
         "<div class=\"srx-widget srx-widget-search-bar\" data-widget-id=\"{id}\" role=\"search\" aria-label=\"{label}\">\
 <span class=\"srx-widget-muted\">{label}:</span> {body} <span class=\"srx-widget-muted\">({idx}/{count}){flags}</span></div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
         idx = model.match_index(),
         count = model.match_count(),
     )
@@ -77,16 +119,19 @@ pub fn render_empty_state_card_html(id: &str, model: &EmptyStateCardModel) -> St
             } else {
                 "badge srx-widget-muted"
             };
-            format!(" <span class=\"{cls}\">{}</span>", escape_html(action))
+            format!(
+                " <span class=\"{cls}\">{}</span>",
+                escape_clean_html(action)
+            )
         }
         None => String::new(),
     };
     format!(
         "<section class=\"srx-widget srx-widget-empty-state {sev_cls}\" data-widget-id=\"{id}\">\
 <strong>{title}</strong> <p>{body}</p>{action_html}</section>",
-        id = escape_html(id),
-        title = escape_html(model.title()),
-        body = escape_html(model.body()),
+        id = escape_clean_html(id),
+        title = escape_clean_html(model.title()),
+        body = escape_clean_html(model.body()),
     )
 }
 
@@ -101,10 +146,10 @@ pub fn render_tab_panel_container_html(
     let mut out = format!(
         "<div class=\"srx-widget srx-widget-tab-panels\" data-widget-id=\"{id}\">\
 <div role=\"tablist\" aria-label=\"{label}\">",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for (idx, page) in model.pages().iter().enumerate() {
+    for (idx, page) in model.pages().iter().take(MAX_TAB_PAGES).enumerate() {
         let is_sel = idx == active;
         let cls = if page.tab.disabled {
             "badge srx-widget-muted"
@@ -115,12 +160,12 @@ pub fn render_tab_panel_container_html(
         };
         out.push_str(&format!(
             "<span role=\"tab\" aria-selected=\"{is_sel}\" class=\"{cls}\">{}</span>",
-            escape_html(&page.format_marker(is_sel)),
+            escape_clean_html(&page.format_marker(is_sel)),
         ));
     }
     out.push_str("</div><div role=\"tabpanel\">");
-    for line in model.visible_lines(max_rows) {
-        out.push_str(&format!("<div>{}</div>", escape_html(line)));
+    for line in model.visible_lines(max_rows.min(MAX_TAB_ROWS)) {
+        out.push_str(&format!("<div>{}</div>", escape_clean_html(line)));
     }
     out.push_str("</div></div>");
     out
@@ -132,10 +177,10 @@ pub fn render_stepper_wizard_html(id: &str, model: &StepperWizardModel) -> Strin
     let active = model.active_index();
     let mut out = format!(
         "<ol class=\"srx-widget srx-widget-stepper\" data-widget-id=\"{id}\" aria-label=\"{label}\">",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for (idx, step) in model.steps().iter().enumerate() {
+    for (idx, step) in model.steps().iter().take(MAX_WIZARD_STEPS).enumerate() {
         let current_attr = if idx == active {
             " aria-current=\"step\""
         } else {
@@ -146,12 +191,12 @@ pub fn render_stepper_wizard_html(id: &str, model: &StepperWizardModel) -> Strin
         } else {
             format!(
                 " <span class=\"srx-widget-muted\">{}</span>",
-                escape_html(&step.detail)
+                escape_clean_html(&step.detail)
             )
         };
         out.push_str(&format!(
             "<li{current_attr}>{}{}</li>",
-            escape_html(&step.format_row()),
+            escape_clean_html(&step.format_row()),
             detail_html,
         ));
     }
@@ -206,5 +251,42 @@ mod tests {
         assert!(search.handle_escape());
         assert!(search.handle_escape());
         assert!(render_search_filter_bar_html("s", &search).is_empty());
+    }
+
+    #[test]
+    fn batch6_html_presenters_strip_ansi_bidi_and_cap_rows() {
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+        let divider = SplitDividerModel::new(1, hostile, SplitTabOrientation::Row, 5_000, 4);
+        let mut search = SearchFilterBarModel::new(2, hostile, hostile).with_query(hostile);
+        let empty =
+            EmptyStateCardModel::new(3, ToastSeverity::Info, hostile, hostile).with_action(hostile);
+        let tab_rows: Vec<String> = (0..256).map(|i| format!("{hostile}-{i}")).collect();
+        let panel =
+            TabPanelContainerModel::new(4, hostile, vec![TabPanelPage::new(1, hostile, tab_rows)]);
+        let wizard = StepperWizardModel::new(
+            5,
+            hostile,
+            vec![WizardStep::new(1, hostile, hostile).with_status(WizardStepStatus::Active)],
+        );
+
+        let panel_html = render_tab_panel_container_html(hostile, &panel, 500);
+        assert_eq!(panel_html.matches("<div>").count(), MAX_TAB_ROWS);
+
+        for html in [
+            render_split_divider_html(hostile, &divider),
+            render_search_filter_bar_html(hostile, &search),
+            render_empty_state_card_html(hostile, &empty),
+            panel_html,
+            render_stepper_wizard_html(hostile, &wizard),
+        ] {
+            assert!(!html.contains('\x1b'));
+            assert!(!html.contains("spoof"));
+            assert!(!html.chars().any(srx_kit::is_unsafe_ui_char));
+            assert!(html.contains("okclean"));
+        }
+
+        assert!(search.handle_escape());
+        assert!(search.handle_escape());
+        assert!(render_search_filter_bar_html(hostile, &search).is_empty());
     }
 }

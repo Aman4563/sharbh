@@ -7,6 +7,48 @@ use srx_kit::{
     StepperWizardModel, TabPanelContainerModel, ToastSeverity, WizardOrientation,
 };
 
+const MAX_TAB_PAGES: usize = 16;
+const MAX_TAB_ROWS: usize = 128;
+const MAX_WIZARD_STEPS: usize = 16;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn severity_name(severity: ToastSeverity) -> &'static str {
     match severity {
         ToastSeverity::Pass => "pass",
@@ -44,8 +86,8 @@ impl MobileSplitDividerView {
             SplitTabOrientation::Column => "column",
         };
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             orientation: orientation.to_owned(),
             ratio_bp: model.effective_ratio_bp(),
             gap_px: model.gap_px(),
@@ -84,10 +126,10 @@ impl MobileSearchFilterBarView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            placeholder: model.placeholder().to_owned(),
-            query: model.query().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            placeholder: sanitize_mobile_text(model.placeholder()),
+            query: sanitize_mobile_text(model.query()),
             case_sensitive: model.case_sensitive(),
             whole_word: model.whole_word(),
             match_index: model.match_index(),
@@ -123,11 +165,11 @@ impl MobileEmptyStateCardView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
+            id: sanitize_mobile_text(&id.into()),
             severity: severity_name(model.severity()).to_owned(),
-            title: model.title().to_owned(),
-            body: model.body().to_owned(),
-            action_label: model.action_label().map(str::to_owned),
+            title: sanitize_mobile_text(model.title()),
+            body: sanitize_mobile_text(model.body()),
+            action_label: model.action_label().map(sanitize_mobile_text),
             action_disabled: model.is_action_disabled() || form.is_read_only(),
             can_activate: model.can_activate() && !form.is_read_only(),
             read_only: form.is_read_only(),
@@ -173,13 +215,14 @@ impl MobileTabPanelContainerView {
         let pages = model
             .pages()
             .iter()
+            .take(MAX_TAB_PAGES)
             .enumerate()
             .map(|(idx, page)| {
                 let is_sel = idx == active;
                 MobileTabPanelPageView {
                     id: page.tab.id,
-                    label: page.tab.label.clone(),
-                    marker: page.format_marker(is_sel),
+                    label: sanitize_mobile_text(&page.tab.label),
+                    marker: sanitize_mobile_text(&page.format_marker(is_sel)),
                     selected: is_sel,
                     disabled: page.tab.disabled,
                     min_target_pt,
@@ -187,11 +230,15 @@ impl MobileTabPanelContainerView {
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             active_index: active,
             pages,
-            visible_lines: model.visible_lines(max_rows).to_vec(),
+            visible_lines: model
+                .visible_lines(max_rows.min(MAX_TAB_ROWS))
+                .iter()
+                .map(|line| sanitize_mobile_text(line))
+                .collect(),
             read_only: form.is_read_only(),
             min_target_pt,
         }
@@ -234,20 +281,21 @@ impl MobileStepperWizardView {
         let steps = model
             .steps()
             .iter()
+            .take(MAX_WIZARD_STEPS)
             .enumerate()
             .map(|(idx, step)| MobileWizardStepView {
                 id: step.id,
-                label: step.label.clone(),
-                detail: step.detail.clone(),
-                marker: step.status.marker().to_owned(),
-                row_text: step.format_row(),
+                label: sanitize_mobile_text(&step.label),
+                detail: sanitize_mobile_text(&step.detail),
+                marker: sanitize_mobile_text(step.status.marker()),
+                row_text: sanitize_mobile_text(&step.format_row()),
                 active: idx == active,
                 disabled: step.disabled,
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             horizontal: model.orientation() == WizardOrientation::Horizontal,
             active_index: active,
             steps,
@@ -322,5 +370,67 @@ mod tests {
                 Err(e) => panic!("serialize failed: {e}"),
             }
         }
+    }
+
+    #[test]
+    fn batch6_mobile_presenters_strip_ansi_bidi_and_cap_rows() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+
+        let divider = SplitDividerModel::new(1, hostile, SplitTabOrientation::Row, 5_000, 4);
+        let div_view = MobileSplitDividerView::from_model(hostile, &divider, phone);
+        assert_eq!(div_view.id, "okclean");
+        assert_eq!(div_view.label, "okclean");
+
+        let mut search = SearchFilterBarModel::new(2, hostile, hostile).with_query(hostile);
+        let search_view = MobileSearchFilterBarView::from_model(hostile, &search, phone);
+        assert_eq!(search_view.id, "okclean");
+        assert_eq!(search_view.label, "okclean");
+        assert_eq!(search_view.placeholder, "okclean");
+        assert_eq!(search_view.query, "okclean");
+        assert!(search_view.visible);
+        assert!(search.handle_escape());
+        assert!(search.handle_escape());
+        assert!(!MobileSearchFilterBarView::from_model(hostile, &search, phone).visible);
+
+        let empty =
+            EmptyStateCardModel::new(3, ToastSeverity::Info, hostile, hostile).with_action(hostile);
+        let empty_view = MobileEmptyStateCardView::from_model(hostile, &empty, phone);
+        assert_eq!(empty_view.id, "okclean");
+        assert_eq!(empty_view.title, "okclean");
+        assert_eq!(empty_view.body, "okclean");
+        assert_eq!(empty_view.action_label.as_deref(), Some("okclean"));
+
+        let tab_rows: Vec<String> = (0..256).map(|i| format!("{hostile}-{i}")).collect();
+        let panel =
+            TabPanelContainerModel::new(4, hostile, vec![TabPanelPage::new(1, hostile, tab_rows)]);
+        let panel_view = MobileTabPanelContainerView::from_model(hostile, &panel, 500, phone);
+        assert_eq!(panel_view.id, "okclean");
+        assert_eq!(panel_view.label, "okclean");
+        assert_eq!(panel_view.pages[0].label, "okclean");
+        assert_eq!(panel_view.visible_lines.len(), MAX_TAB_ROWS);
+        for line in &panel_view.visible_lines {
+            assert!(!line.contains('\x1b'));
+            assert!(!line.contains("spoof"));
+            assert!(!line.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let wizard = StepperWizardModel::new(
+            5,
+            hostile,
+            vec![WizardStep::new(1, hostile, hostile).with_status(WizardStepStatus::Active)],
+        );
+        let wiz_view = MobileStepperWizardView::from_model(hostile, &wizard, phone);
+        assert_eq!(wiz_view.id, "okclean");
+        assert_eq!(wiz_view.label, "okclean");
+        assert_eq!(wiz_view.steps[0].label, "okclean");
+        assert_eq!(wiz_view.steps[0].detail, "okclean");
+        assert!(!wiz_view.steps[0].row_text.contains('\x1b'));
+        assert!(
+            !wiz_view.steps[0]
+                .row_text
+                .chars()
+                .any(srx_kit::is_unsafe_ui_char)
+        );
     }
 }

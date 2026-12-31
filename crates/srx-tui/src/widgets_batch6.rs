@@ -8,6 +8,48 @@ use srx_kit::{
     StepperWizardModel, TabPanelContainerModel, ToastSeverity, WizardOrientation, WizardStepStatus,
 };
 
+const MAX_TAB_PAGES: usize = 16;
+const MAX_TAB_ROWS: usize = 128;
+const MAX_WIZARD_STEPS: usize = 16;
+
+fn sanitize_tui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Renders a [`SplitDividerModel`] as one non-color-safe ASCII line.
 #[must_use]
 pub fn render_split_divider_line(
@@ -34,7 +76,10 @@ pub fn render_split_divider_line(
         theme.fg
     };
     Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
         Span::styled(format!("{orient} {pct}%{tags}"), style),
     ])
 }
@@ -56,7 +101,7 @@ pub fn render_search_filter_bar_line(
         flags.push_str(" [W]");
     }
     let query_span = if model.query().is_empty() {
-        Span::styled(model.placeholder().to_owned(), theme.muted)
+        Span::styled(sanitize_tui_text(model.placeholder()), theme.muted)
     } else {
         let style = if model.is_disabled() {
             theme.muted
@@ -65,11 +110,14 @@ pub fn render_search_filter_bar_line(
         } else {
             theme.fg
         };
-        Span::styled(model.query().to_owned(), style)
+        Span::styled(sanitize_tui_text(model.query()), style)
     };
     let matches = format!(" ({}/{}){flags}", model.match_index(), model.match_count());
     Some(Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
         query_span,
         Span::styled(matches, theme.muted),
     ]))
@@ -89,8 +137,8 @@ pub fn render_empty_state_card_lines(
     }
     .add_modifier(Modifier::BOLD);
     let mut lines = vec![
-        Line::from(Span::styled(model.title().to_owned(), title_style)),
-        Line::from(Span::styled(model.body().to_owned(), theme.muted)),
+        Line::from(Span::styled(sanitize_tui_text(model.title()), title_style)),
+        Line::from(Span::styled(sanitize_tui_text(model.body()), theme.muted)),
     ];
     if let Some(action) = model.action_label() {
         let action_style = if model.can_activate() {
@@ -99,7 +147,7 @@ pub fn render_empty_state_card_lines(
             theme.muted
         };
         lines.push(Line::from(Span::styled(
-            format!("[{action}]"),
+            format!("[{}]", sanitize_tui_text(action)),
             action_style,
         )));
     }
@@ -114,8 +162,11 @@ pub fn render_tab_panel_container_lines(
     theme: &TuiWidgetTheme,
 ) -> Vec<Line<'static>> {
     let active = model.active_index();
-    let mut spans = vec![Span::styled(format!("{}: ", model.label()), theme.muted)];
-    for (idx, page) in model.pages().iter().enumerate() {
+    let mut spans = vec![Span::styled(
+        format!("{}: ", sanitize_tui_text(model.label())),
+        theme.muted,
+    )];
+    for (idx, page) in model.pages().iter().take(MAX_TAB_PAGES).enumerate() {
         if idx > 0 {
             spans.push(Span::raw(" "));
         }
@@ -127,11 +178,14 @@ pub fn render_tab_panel_container_lines(
         } else {
             theme.fg
         };
-        spans.push(Span::styled(page.format_marker(is_sel), style));
+        spans.push(Span::styled(
+            sanitize_tui_text(&page.format_marker(is_sel)),
+            style,
+        ));
     }
     let mut lines = vec![Line::from(spans)];
-    for row in model.visible_lines(max_rows) {
-        lines.push(Line::from(Span::styled(row.clone(), theme.fg)));
+    for row in model.visible_lines(max_rows.min(MAX_TAB_ROWS)) {
+        lines.push(Line::from(Span::styled(sanitize_tui_text(row), theme.fg)));
     }
     lines
 }
@@ -145,8 +199,11 @@ pub fn render_stepper_wizard_lines(
     let active = model.active_index();
     match model.orientation() {
         WizardOrientation::Horizontal => {
-            let mut spans = vec![Span::styled(format!("{}: ", model.label()), theme.muted)];
-            for (idx, step) in model.steps().iter().enumerate() {
+            let mut spans = vec![Span::styled(
+                format!("{}: ", sanitize_tui_text(model.label())),
+                theme.muted,
+            )];
+            for (idx, step) in model.steps().iter().take(MAX_WIZARD_STEPS).enumerate() {
                 if idx > 0 {
                     spans.push(Span::styled(" -> ", theme.muted));
                 }
@@ -161,16 +218,16 @@ pub fn render_stepper_wizard_lines(
                 } else {
                     theme.fg
                 };
-                spans.push(Span::styled(step.format_row(), style));
+                spans.push(Span::styled(sanitize_tui_text(&step.format_row()), style));
             }
             vec![Line::from(spans)]
         }
         WizardOrientation::Vertical => {
             let mut lines = vec![Line::from(Span::styled(
-                format!("{}:", model.label()),
+                format!("{}:", sanitize_tui_text(model.label())),
                 theme.muted,
             ))];
-            for (idx, step) in model.steps().iter().enumerate() {
+            for (idx, step) in model.steps().iter().take(MAX_WIZARD_STEPS).enumerate() {
                 let style = if step.disabled {
                     theme.muted
                 } else if step.status == WizardStepStatus::Error {
@@ -183,12 +240,12 @@ pub fn render_stepper_wizard_lines(
                     theme.fg
                 };
                 lines.push(Line::from(Span::styled(
-                    format!("  {}", step.format_row()),
+                    format!("  {}", sanitize_tui_text(&step.format_row())),
                     style,
                 )));
                 if !step.detail.is_empty() {
                     lines.push(Line::from(Span::styled(
-                        format!("    {}", step.detail),
+                        format!("    {}", sanitize_tui_text(&step.detail)),
                         theme.muted,
                     )));
                 }
@@ -291,5 +348,67 @@ mod tests {
         let v_lines = render_stepper_wizard_lines(&v_wiz, &theme);
         assert_eq!(v_lines.len(), 5);
         assert!(v_lines[2].to_string().contains("Draft"));
+    }
+
+    #[test]
+    fn batch6_tui_presenters_strip_ansi_bidi_and_cap_rows() {
+        let theme = nocolor_theme();
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+
+        let divider = SplitDividerModel::new(1, hostile, SplitTabOrientation::Row, 5_000, 4);
+        let div_s = render_split_divider_line(&divider, &theme).to_string();
+        assert!(!div_s.contains('\x1b'));
+        assert!(!div_s.contains("spoof"));
+        assert!(!div_s.chars().any(srx_kit::is_unsafe_ui_char));
+        assert!(div_s.contains("okclean"));
+
+        let mut search = SearchFilterBarModel::new(2, hostile, hostile).with_query(hostile);
+        let s_line = match render_search_filter_bar_line(&search, &theme) {
+            Some(line) => line.to_string(),
+            None => panic!("expected visible search bar"),
+        };
+        assert!(!s_line.contains('\x1b'));
+        assert!(!s_line.contains("spoof"));
+        assert!(!s_line.chars().any(srx_kit::is_unsafe_ui_char));
+        assert!(s_line.contains("okclean"));
+        assert!(search.handle_escape());
+        assert!(search.handle_escape());
+        assert!(render_search_filter_bar_line(&search, &theme).is_none());
+
+        let empty =
+            EmptyStateCardModel::new(3, ToastSeverity::Info, hostile, hostile).with_action(hostile);
+        for line in render_empty_state_card_lines(&empty, &theme) {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains("spoof"));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+            assert!(s.contains("okclean"));
+        }
+
+        let tab_rows: Vec<String> = (0..256).map(|i| format!("{hostile}-{i}")).collect();
+        let panel =
+            TabPanelContainerModel::new(4, hostile, vec![TabPanelPage::new(1, hostile, tab_rows)]);
+        let panel_lines = render_tab_panel_container_lines(&panel, 500, &theme);
+        assert_eq!(panel_lines.len(), MAX_TAB_ROWS + 1);
+        for line in panel_lines {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains("spoof"));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let wizard = StepperWizardModel::new(
+            5,
+            hostile,
+            vec![WizardStep::new(1, hostile, hostile).with_status(WizardStepStatus::Active)],
+        )
+        .with_orientation(WizardOrientation::Vertical);
+        for line in render_stepper_wizard_lines(&wizard, &theme) {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains("spoof"));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+            assert!(s.contains("okclean"));
+        }
     }
 }
