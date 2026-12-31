@@ -2342,6 +2342,14 @@ fn validate_roam_invite_redeem_body(body: &[u8]) -> Result<(), &'static str> {
 
 fn validate_orca_post_body(path: &str, body: &[u8]) -> Result<(), &'static str> {
     match path {
+        "/api/v1/runs" => {
+            let parsed: srx_proto::RunCreateReq =
+                serde_json::from_slice(body).map_err(|_| "invalid run create payload")?;
+            if parsed.name.trim().is_empty() {
+                return Err("run name must be non-empty");
+            }
+            Ok(())
+        }
         "/api/v1/runs/update" => {
             let parsed: srx_proto::RunUpdateReq =
                 serde_json::from_slice(body).map_err(|_| "invalid run update payload")?;
@@ -2353,6 +2361,17 @@ fn validate_orca_post_body(path: &str, body: &[u8]) -> Result<(), &'static str> 
             }
             Ok(())
         }
+        "/api/v1/tasks" => {
+            let parsed: srx_proto::TaskCreateReq =
+                serde_json::from_slice(body).map_err(|_| "invalid task create payload")?;
+            if parsed.run_id.trim().is_empty() {
+                return Err("run_id must be non-empty");
+            }
+            if parsed.title.trim().is_empty() {
+                return Err("task title must be non-empty");
+            }
+            Ok(())
+        }
         "/api/v1/tasks/update" => {
             let parsed: srx_proto::TaskUpdateReq =
                 serde_json::from_slice(body).map_err(|_| "invalid task update payload")?;
@@ -2361,6 +2380,20 @@ fn validate_orca_post_body(path: &str, body: &[u8]) -> Result<(), &'static str> 
             }
             if parsed.status == srx_proto::OrchTaskStatus::Dispatched {
                 return Err("task status cannot be set to dispatched directly");
+            }
+            Ok(())
+        }
+        "/api/v1/workers/start" => {
+            let parsed: srx_proto::WorkerStartReq =
+                serde_json::from_slice(body).map_err(|_| "invalid worker start payload")?;
+            if parsed.run_id.trim().is_empty() {
+                return Err("run_id must be non-empty");
+            }
+            if parsed.task_id.trim().is_empty() {
+                return Err("task_id must be non-empty");
+            }
+            if parsed.agent.trim().is_empty() {
+                return Err("agent must be non-empty");
             }
             Ok(())
         }
@@ -2383,6 +2416,23 @@ fn validate_orca_post_body(path: &str, body: &[u8]) -> Result<(), &'static str> 
             }
             Ok(())
         }
+        "/api/v1/inbox/send" => {
+            let parsed: srx_proto::MailboxSendReq =
+                serde_json::from_slice(body).map_err(|_| "invalid mailbox send payload")?;
+            if parsed.run_id.trim().is_empty() {
+                return Err("run_id must be non-empty");
+            }
+            if parsed.sender.trim().is_empty() {
+                return Err("sender must be non-empty");
+            }
+            if parsed.recipient.trim().is_empty() {
+                return Err("recipient must be non-empty");
+            }
+            if parsed.body.trim().is_empty() {
+                return Err("mailbox body must be non-empty");
+            }
+            Ok(())
+        }
         "/api/v1/inbox/check" => {
             let parsed: srx_proto::MailboxCheckReq =
                 serde_json::from_slice(body).map_err(|_| "invalid mailbox check payload")?;
@@ -2391,6 +2441,31 @@ fn validate_orca_post_body(path: &str, body: &[u8]) -> Result<(), &'static str> 
             }
             if parsed.recipient.trim().is_empty() {
                 return Err("recipient must be non-empty");
+            }
+            Ok(())
+        }
+        "/api/v1/gates" => {
+            let parsed: srx_proto::GateCreateReq =
+                serde_json::from_slice(body).map_err(|_| "invalid gate create payload")?;
+            if parsed.run_id.trim().is_empty() {
+                return Err("run_id must be non-empty");
+            }
+            if parsed.question.trim().is_empty() {
+                return Err("gate question must be non-empty");
+            }
+            Ok(())
+        }
+        "/api/v1/gates/resolve" => {
+            let parsed: srx_proto::GateResolveReq =
+                serde_json::from_slice(body).map_err(|_| "invalid gate resolve payload")?;
+            if parsed.gate_id.trim().is_empty() {
+                return Err("gate_id must be non-empty");
+            }
+            if parsed.actor.trim().is_empty() {
+                return Err("gate actor must be non-empty");
+            }
+            if parsed.decision.trim().is_empty() {
+                return Err("gate decision must be non-empty");
             }
             Ok(())
         }
@@ -7235,6 +7310,100 @@ mod opencode_tests {
             "not-json",
         ] {
             assert!(validate_orca_post_body("/api/v1/inbox/check", bad.as_bytes()).is_err());
+        }
+
+        // Remaining 6 Orca POST routes: valid + invalid (blank/malformed).
+        assert!(
+            validate_orca_post_body(
+                "/api/v1/runs",
+                br#"{"name":"r1","worktree_id":null,"max_depth":2}"#,
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#"{"name":"   ","worktree_id":null,"max_depth":2}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/runs", bad.as_bytes()).is_err());
+        }
+
+        assert!(
+            validate_orca_post_body(
+                "/api/v1/tasks",
+                br#"{"run_id":"r1","title":"t1","spec":"","depends_on":[]}"#,
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#"{"run_id":" ","title":"t1","spec":"","depends_on":[]}"#,
+            r#"{"run_id":"r1","title":"  ","spec":"","depends_on":[]}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/tasks", bad.as_bytes()).is_err());
+        }
+
+        assert!(
+            validate_orca_post_body(
+                "/api/v1/workers/start",
+                br#"{"run_id":"r1","task_id":"t1","worktree_id":null,"agent":"claude","command":[],"parent_depth":0}"#,
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#"{"run_id":"","task_id":"t1","worktree_id":null,"agent":"claude","command":[],"parent_depth":0}"#,
+            r#"{"run_id":"r1","task_id":" ","worktree_id":null,"agent":"claude","command":[],"parent_depth":0}"#,
+            r#"{"run_id":"r1","task_id":"t1","worktree_id":null,"agent":" ","command":[],"parent_depth":0}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/workers/start", bad.as_bytes()).is_err());
+        }
+
+        assert!(
+            validate_orca_post_body(
+                "/api/v1/inbox/send",
+                br#"{"run_id":"r1","sender":"op","recipient":"@all","body":"hi"}"#,
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#"{"run_id":" ","sender":"op","recipient":"@all","body":"hi"}"#,
+            r#"{"run_id":"r1","sender":" ","recipient":"@all","body":"hi"}"#,
+            r#"{"run_id":"r1","sender":"op","recipient":" ","body":"hi"}"#,
+            r#"{"run_id":"r1","sender":"op","recipient":"@all","body":" "}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/inbox/send", bad.as_bytes()).is_err());
+        }
+
+        assert!(
+            validate_orca_post_body(
+                "/api/v1/gates",
+                br#"{"run_id":"r1","task_id":null,"question":"ship?","options":["approve"]}"#,
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#"{"run_id":" ","task_id":null,"question":"ship?","options":[]}"#,
+            r#"{"run_id":"r1","task_id":null,"question":"  ","options":[]}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/gates", bad.as_bytes()).is_err());
+        }
+
+        assert!(
+            validate_orca_post_body(
+                "/api/v1/gates/resolve",
+                br#"{"gate_id":"g1","actor":"op","decision":"approve","note":null}"#,
+            )
+            .is_ok()
+        );
+        for bad in [
+            r#"{"gate_id":" ","actor":"op","decision":"approve","note":null}"#,
+            r#"{"gate_id":"g1","actor":" ","decision":"approve","note":null}"#,
+            r#"{"gate_id":"g1","actor":"op","decision":" ","note":null}"#,
+            "not-json",
+        ] {
+            assert!(validate_orca_post_body("/api/v1/gates/resolve", bad.as_bytes()).is_err());
         }
 
         assert!(validate_orca_post_body("/api/v1/status", b"").is_ok());

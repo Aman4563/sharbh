@@ -163,6 +163,56 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
         assert_eq!(st, 400, "run {bad_run}: {body}");
     }
 
+    for (path, payload) in [
+        (
+            "/api/v1/daemon/runs",
+            "{\"name\":\"   \",\"worktree_id\":null,\"max_depth\":2}",
+        ),
+        (
+            "/api/v1/daemon/tasks",
+            "{\"run_id\":\"  \",\"title\":\"t1\",\"spec\":\"\",\"depends_on\":[]}",
+        ),
+        (
+            "/api/v1/daemon/tasks",
+            "{\"run_id\":\"r1\",\"title\":\"  \",\"spec\":\"\",\"depends_on\":[]}",
+        ),
+        (
+            "/api/v1/daemon/workers/start",
+            "{\"run_id\":\"r1\",\"task_id\":\"  \",\"worktree_id\":null,\"agent\":\"claude\",\"command\":[],\"parent_depth\":0}",
+        ),
+        (
+            "/api/v1/daemon/workers/start",
+            "{\"run_id\":\"r1\",\"task_id\":\"t1\",\"worktree_id\":null,\"agent\":\"  \",\"command\":[],\"parent_depth\":0}",
+        ),
+        (
+            "/api/v1/daemon/inbox/send",
+            "{\"run_id\":\"r1\",\"sender\":\"op\",\"recipient\":\"@all\",\"body\":\"  \"}",
+        ),
+        (
+            "/api/v1/daemon/inbox/check",
+            "{\"run_id\":\"  \",\"recipient\":\"@all\",\"mark_read\":false}",
+        ),
+        (
+            "/api/v1/daemon/inbox/check",
+            "{\"run_id\":\"r1\",\"recipient\":\"  \",\"mark_read\":false}",
+        ),
+        (
+            "/api/v1/daemon/gates",
+            "{\"run_id\":\"r1\",\"task_id\":null,\"question\":\"  \",\"options\":[]}",
+        ),
+        (
+            "/api/v1/daemon/gates/resolve",
+            "{\"gate_id\":\"g1\",\"actor\":\"  \",\"decision\":\"approve\",\"note\":null}",
+        ),
+    ] {
+        let (st, body) = call_once(&server, "POST", path, payload, Some(op_tok));
+        assert_eq!(st, 400, "{path} {payload}: {body}");
+        assert!(
+            !body.contains("No --state-dir configured."),
+            "expected fail-fast validation before state_dir on {path}: {body}"
+        );
+    }
+
     // Mint + claim KioskViewer token via single-use invite handoff.
     let (inv_st, inv_body) = call_once(
         &server,

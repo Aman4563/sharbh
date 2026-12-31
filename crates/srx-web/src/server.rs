@@ -18106,6 +18106,9 @@ fn dispatch(
             let parsed: Result<RunCreateReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid run create JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.name.trim().is_empty() {
+                    return Err(WebError::BadRequest("Run name cannot be empty.".to_owned()));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18203,6 +18206,14 @@ fn dispatch(
             let parsed: Result<GateResolveReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid gate resolve JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.gate_id.trim().is_empty()
+                    || req_body.actor.trim().is_empty()
+                    || req_body.decision.trim().is_empty()
+                {
+                    return Err(WebError::BadRequest(
+                        "gate_id, actor, and decision cannot be empty.".to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18264,6 +18275,11 @@ fn dispatch(
             let parsed: Result<GateCreateReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid gate create JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.run_id.trim().is_empty() || req_body.question.trim().is_empty() {
+                    return Err(WebError::BadRequest(
+                        "run_id and question cannot be empty.".to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18397,6 +18413,11 @@ fn dispatch(
             let parsed: Result<TaskCreateReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid task create JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.run_id.trim().is_empty() || req_body.title.trim().is_empty() {
+                    return Err(WebError::BadRequest(
+                        "run_id and title cannot be empty.".to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18525,6 +18546,14 @@ fn dispatch(
             let parsed: Result<WorkerStartReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid worker start JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.run_id.trim().is_empty()
+                    || req_body.task_id.trim().is_empty()
+                    || req_body.agent.trim().is_empty()
+                {
+                    return Err(WebError::BadRequest(
+                        "run_id, task_id, and agent cannot be empty.".to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18656,6 +18685,15 @@ fn dispatch(
             let parsed: Result<MailboxSendReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid inbox send JSON: {e}")));
             match parsed.and_then(|req_body| {
+                if req_body.run_id.trim().is_empty()
+                    || req_body.sender.trim().is_empty()
+                    || req_body.recipient.trim().is_empty()
+                    || req_body.body.trim().is_empty()
+                {
+                    return Err(WebError::BadRequest(
+                        "run_id, sender, recipient, and body cannot be empty.".to_owned(),
+                    ));
+                }
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -18718,6 +18756,11 @@ fn dispatch(
                 );
                 return HttpResponse::err_json(&WebError::Forbidden(
                     "Only Operator sessions can mark inbox messages as read.".to_owned(),
+                ));
+            }
+            if req_body.run_id.trim().is_empty() || req_body.recipient.trim().is_empty() {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "run_id and recipient cannot be empty.".to_owned(),
                 ));
             }
             match cfg.state_dir.as_deref() {

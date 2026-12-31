@@ -6259,6 +6259,108 @@ fn gpui_orca_rpc_helpers_fail_fast_on_dispatched_task_non_terminal_worker_and_bl
         ),
         Err(SurfaceError::TvKioskReadOnly)
     );
+
+    assert!(matches!(
+        desk.create_orca_task("  ".to_owned(), "t".to_owned(), String::new(), Vec::new()),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.create_orca_task("r1".to_owned(), "  ".to_owned(), String::new(), Vec::new()),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.create_orca_gate("  ".to_owned(), None, "ship?".to_owned(), Vec::new()),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.create_orca_gate("r1".to_owned(), None, "  ".to_owned(), Vec::new()),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.start_orca_worker(
+            "  ".to_owned(),
+            "t1".to_owned(),
+            "claude".to_owned(),
+            None,
+            None,
+            None,
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.start_orca_worker(
+            "r1".to_owned(),
+            "  ".to_owned(),
+            "claude".to_owned(),
+            None,
+            None,
+            None,
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.start_orca_worker(
+            "r1".to_owned(),
+            "t1".to_owned(),
+            "  ".to_owned(),
+            None,
+            None,
+            None,
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.send_orca_mailbox("  ".to_owned(), "@all".to_owned(), "hi".to_owned()),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.send_orca_mailbox("r1".to_owned(), "  ".to_owned(), "hi".to_owned()),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.send_orca_mailbox("r1".to_owned(), "@all".to_owned(), "  ".to_owned()),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.check_orca_mailbox("  ".to_owned(), "@all".to_owned(), false),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.check_orca_mailbox("r1".to_owned(), "  ".to_owned(), false),
+        Err(SurfaceError::Platform(_))
+    ));
+
+    assert_eq!(
+        kiosk.create_orca_task(String::new(), String::new(), String::new(), Vec::new()),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.create_orca_gate(String::new(), None, String::new(), Vec::new()),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.start_orca_worker(
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+            None,
+            None,
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.send_orca_mailbox(String::new(), String::new(), String::new()),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert!(matches!(
+        kiosk.check_orca_mailbox("  ".to_owned(), "@all".to_owned(), false),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        kiosk.check_orca_mailbox("r1".to_owned(), "  ".to_owned(), false),
+        Err(SurfaceError::Platform(_))
+    ));
 }
 
 #[test]

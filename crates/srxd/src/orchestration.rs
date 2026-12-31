@@ -1152,6 +1152,9 @@ impl OrchestrationStore {
     }
 
     pub fn task_create(&self, req: &TaskCreateReq) -> Result<TaskRecord, DaemonError> {
+        if req.run_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+        }
         if req.title.trim().is_empty() {
             return Err(DaemonError::BadRequest(
                 "task title cannot be empty".to_owned(),
@@ -1263,6 +1266,11 @@ impl OrchestrationStore {
     }
 
     pub fn task_update(&self, req: &TaskUpdateReq) -> Result<TaskRecord, DaemonError> {
+        if req.task_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "task id cannot be empty".to_owned(),
+            ));
+        }
         if req.status == OrchTaskStatus::Dispatched {
             return Err(DaemonError::BadRequest(
                 "cannot set task status directly to dispatched; use worker_start".to_owned(),
@@ -1328,14 +1336,25 @@ impl OrchestrationStore {
         req: &WorkerStartReq,
         session_id: Option<String>,
     ) -> Result<DispatchRecord, DaemonError> {
+        if req.run_id.trim().is_empty() || req.task_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "run_id and task_id cannot be empty".to_owned(),
+            ));
+        }
         if req.agent.trim().is_empty() {
             return Err(DaemonError::BadRequest("agent cannot be empty".to_owned()));
+        }
+        if req.agent.len() > MAX_ORCH_LABEL_BYTES || has_control_or_bidi(&req.agent) {
+            return Err(DaemonError::BadRequest(format!(
+                "agent must be 1..={MAX_ORCH_LABEL_BYTES} bytes without control or invisible characters"
+            )));
         }
         if let Some(raw_server) = req.target_server.as_deref() {
             let trimmed = raw_server.trim();
             if trimmed.is_empty()
                 || trimmed.len() > 128
                 || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+                || has_control_or_bidi(raw_server)
             {
                 return Err(DaemonError::BadRequest(
                     "target_server must be 1..=128 non-whitespace characters".to_owned(),
@@ -1404,6 +1423,26 @@ impl OrchestrationStore {
         if task_status == "pending" {
             return Err(DaemonError::BadRequest(format!(
                 "task {} has unresolved dependencies (status=pending)",
+                req.task_id
+            )));
+        }
+        if task_status == "dispatched" {
+            return Err(DaemonError::BadRequest(format!(
+                "task {} already has an active dispatch",
+                req.task_id
+            )));
+        }
+        let active_dispatch_id: Option<String> = tx
+            .query_row(
+                "SELECT dispatch_id FROM dispatches WHERE task_id = ?1 AND status = 'dispatched' LIMIT 1",
+                params![req.task_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(store_err)?;
+        if let Some(existing_dispatch) = active_dispatch_id {
+            return Err(DaemonError::BadRequest(format!(
+                "task {} already has unsettled dispatch {existing_dispatch}",
                 req.task_id
             )));
         }
@@ -1485,6 +1524,11 @@ impl OrchestrationStore {
     }
 
     pub fn worker_done(&self, req: &WorkerDoneReq) -> Result<DispatchRecord, DaemonError> {
+        if req.task_id.trim().is_empty() || req.dispatch_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "task_id and dispatch_id cannot be empty".to_owned(),
+            ));
+        }
         if !matches!(
             req.outcome,
             OrchTaskStatus::Completed | OrchTaskStatus::Failed | OrchTaskStatus::Blocked
@@ -1598,6 +1642,9 @@ impl OrchestrationStore {
     }
 
     pub fn mailbox_send(&self, req: &MailboxSendReq) -> Result<MailboxMessage, DaemonError> {
+        if req.run_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+        }
         if req.sender.trim().is_empty()
             || req.recipient.trim().is_empty()
             || req.body.trim().is_empty()
@@ -1712,6 +1759,9 @@ impl OrchestrationStore {
     }
 
     pub fn gate_create(&self, req: &GateCreateReq) -> Result<GateRecord, DaemonError> {
+        if req.run_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest("run id cannot be empty".to_owned()));
+        }
         if req.question.trim().is_empty() {
             return Err(DaemonError::BadRequest(
                 "gate question cannot be empty".to_owned(),
@@ -1805,6 +1855,11 @@ impl OrchestrationStore {
     }
 
     pub fn gate_resolve(&self, req: &GateResolveReq) -> Result<GateResolveResp, DaemonError> {
+        if req.gate_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "gate id cannot be empty".to_owned(),
+            ));
+        }
         if req.actor.trim().is_empty() || req.decision.trim().is_empty() {
             return Err(DaemonError::BadRequest(
                 "gate actor and decision cannot be empty".to_owned(),
@@ -6128,6 +6183,164 @@ mod tests {
                 .unwrap_or_else(|e| panic!("gate_list: {e}")),
             Vec::new()
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn worker_start_blocks_duplicate_active_dispatch_and_control_bidi_agent() {
+        let dir =
+            std::env::temp_dir().join(format!("srxd-orch-w34-dispatch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = dir.join("state");
+        let ws = dir.join("ws");
+        std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+        let store =
+            OrchestrationStore::open(&state, ws).unwrap_or_else(|e| panic!("open store: {e}"));
+
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "w34-dispatch".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+        let task = store
+            .task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "single-dispatch".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task_create: {e}"));
+
+        let oversized_agent = "a".repeat(MAX_ORCH_LABEL_BYTES + 1);
+        for (bad_run, bad_task, bad_agent, bad_srv) in [
+            ("   ", task.id.as_str(), "claude", None),
+            (run.id.as_str(), "   ", "claude", None),
+            (
+                run.id.as_str(),
+                task.id.as_str(),
+                oversized_agent.as_str(),
+                None,
+            ),
+            (run.id.as_str(), task.id.as_str(), "claude\u{202e}", None),
+            (
+                run.id.as_str(),
+                task.id.as_str(),
+                "claude",
+                Some("srv\u{202e}1"),
+            ),
+        ] {
+            assert!(matches!(
+                store.worker_start(
+                    &WorkerStartReq {
+                        run_id: bad_run.to_owned(),
+                        task_id: bad_task.to_owned(),
+                        worktree_id: None,
+                        agent: bad_agent.to_owned(),
+                        command: Vec::new(),
+                        parent_depth: 0,
+                        target_server: bad_srv.map(str::to_owned),
+                        inject_prompt: None,
+                    },
+                    None,
+                ),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        let d1 = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: task.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start d1: {e}"));
+
+        let dup_err = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: task.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .err()
+            .unwrap_or_else(|| panic!("expected active dispatch rejection"));
+        assert!(
+            matches!(&dup_err, DaemonError::BadRequest(msg) if msg.contains("active dispatch")),
+            "unexpected dup_err: {dup_err:?}"
+        );
+
+        // Moving the task back to Ready while d1 is still unsettled must still block redispatch.
+        store
+            .task_update(&TaskUpdateReq {
+                task_id: task.id.clone(),
+                status: OrchTaskStatus::Ready,
+                note: None,
+            })
+            .unwrap_or_else(|e| panic!("task_update ready: {e}"));
+        let unsettled_err = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: task.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .err()
+            .unwrap_or_else(|| panic!("expected unsettled dispatch rejection"));
+        assert!(
+            matches!(&unsettled_err, DaemonError::BadRequest(msg) if msg.contains("unsettled dispatch")),
+            "unexpected unsettled_err: {unsettled_err:?}"
+        );
+
+        // Settling d1 as failed permits a retry dispatch d2.
+        store
+            .worker_done(&WorkerDoneReq {
+                task_id: task.id.clone(),
+                dispatch_id: d1.dispatch_id,
+                outcome: OrchTaskStatus::Failed,
+                summary: "retry".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("worker_done d1: {e}"));
+        let d2 = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id,
+                    task_id: task.id,
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start d2: {e}"));
+        assert_eq!(d2.status, "dispatched");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -167,6 +167,19 @@ impl SharbhDesktopView {
         spec: String,
         depends_on: Vec<String>,
     ) -> Result<TaskRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if run_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "run_id must be non-empty".to_owned(),
+            ));
+        }
+        if title.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "task title must be non-empty".to_owned(),
+            ));
+        }
         let result = self
             .shell
             .dispatch_live_action(DesktopLiveAction::CreateTask(TaskCreateReq {
@@ -230,6 +243,19 @@ impl SharbhDesktopView {
         question: String,
         options: Vec<String>,
     ) -> Result<GateRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if run_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "run_id must be non-empty".to_owned(),
+            ));
+        }
+        if question.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "gate question must be non-empty".to_owned(),
+            ));
+        }
         let result = self
             .shell
             .dispatch_live_action(DesktopLiveAction::CreateGate(GateCreateReq {
@@ -258,6 +284,22 @@ impl SharbhDesktopView {
         target_server: Option<String>,
         inject_prompt: Option<String>,
     ) -> Result<DispatchRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if run_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "run_id must be non-empty".to_owned(),
+            ));
+        }
+        if task_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "task_id must be non-empty".to_owned(),
+            ));
+        }
+        if agent.trim().is_empty() {
+            return Err(SurfaceError::Platform("agent must be non-empty".to_owned()));
+        }
         let result = self
             .shell
             .dispatch_live_action(DesktopLiveAction::StartWorker(WorkerStartReq {
@@ -347,6 +389,24 @@ impl SharbhDesktopView {
         recipient: String,
         body: String,
     ) -> Result<MailboxMessage, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if run_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "run_id must be non-empty".to_owned(),
+            ));
+        }
+        if recipient.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "recipient must be non-empty".to_owned(),
+            ));
+        }
+        if body.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "mailbox body must be non-empty".to_owned(),
+            ));
+        }
         let result = self
             .shell
             .dispatch_live_action(DesktopLiveAction::SendMailbox(MailboxSendReq {
@@ -379,6 +439,16 @@ impl SharbhDesktopView {
         recipient: String,
         mark_read: bool,
     ) -> Result<Vec<MailboxMessage>, SurfaceError> {
+        if run_id.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "run_id must be non-empty".to_owned(),
+            ));
+        }
+        if recipient.trim().is_empty() {
+            return Err(SurfaceError::Platform(
+                "recipient must be non-empty".to_owned(),
+            ));
+        }
         let effective_mark_read = if self.shell.is_kiosk_tv() {
             false
         } else {
