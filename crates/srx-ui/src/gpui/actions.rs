@@ -660,6 +660,10 @@ impl SharbhDesktopView {
             ("Zed: Cycle Theme Mode", "Theme", "refresh"),
             ("Zed: Import Workspace Config (.zed)", "Config", "settings"),
             ("Zed: Revoke Workspace Trust", "Trust", "shield"),
+            ("Zed: Cycle Soft Wrap", "Style", "code"),
+            ("Zed: Cycle Autosave", "Config", "settings"),
+            ("Zed: Cycle Format on Save", "Style", "check"),
+            ("Zed: Cycle Show Whitespaces", "Style", "list"),
             ("Task: Spawn", "Task", "play"),
             ("Task: Rerun Last", "Task", "refresh"),
             ("Debugger: Start (F4)", "Debug", "alert"),
@@ -2790,6 +2794,22 @@ impl SharbhDesktopView {
             }
             "Zed: Revoke Workspace Trust" => {
                 let res = self.execute_palette_action("zed: revoke trust");
+                self.apply_action_status(res);
+            }
+            "Zed: Cycle Soft Wrap" => {
+                let res = self.execute_palette_action("zed: cycle soft wrap");
+                self.apply_action_status(res);
+            }
+            "Zed: Cycle Autosave" => {
+                let res = self.execute_palette_action("zed: cycle autosave");
+                self.apply_action_status(res);
+            }
+            "Zed: Cycle Format on Save" => {
+                let res = self.execute_palette_action("zed: cycle format on save");
+                self.apply_action_status(res);
+            }
+            "Zed: Cycle Show Whitespaces" => {
+                let res = self.execute_palette_action("zed: cycle show whitespaces");
                 self.apply_action_status(res);
             }
             "Task: Spawn" => {
@@ -5239,6 +5259,22 @@ impl SharbhDesktopView {
                 self.apply_zed_theme_mode(mode);
                 self.status_message = format!("Theme mode: {}.", mode.label());
             }
+            "zed: cycle soft wrap" => {
+                let wrap = self.zed_delta.cycle_soft_wrap(kiosk)?;
+                self.status_message = format!("Soft wrap: {wrap:?}.");
+            }
+            "zed: cycle autosave" => {
+                let mode = self.zed_delta.cycle_autosave(kiosk)?;
+                self.status_message = format!("Autosave: {mode:?}.");
+            }
+            "zed: cycle format on save" => {
+                let mode = self.zed_delta.cycle_format_on_save(kiosk)?;
+                self.status_message = format!("Format on save: {mode:?}.");
+            }
+            "zed: cycle show whitespaces" => {
+                let mode = self.zed_delta.cycle_show_whitespaces(kiosk)?;
+                self.status_message = format!("Show whitespaces: {mode:?}.");
+            }
             "zed: import workspace config" => {
                 let Some(root) = self.workspace.root.clone() else {
                     return Err(SurfaceError::Platform(
@@ -7135,6 +7171,19 @@ impl SharbhDesktopView {
                     let _ = self.append_zed_agent_note(raw.trim())?;
                 } else if let Some(raw) = action_id.strip_prefix("editor: inline assistant:") {
                     self.start_inline_assistant_with_prompt(Some(raw.trim()))?;
+                } else if let Some(raw) = action_id.strip_prefix("zed: tab size:") {
+                    let parsed = raw.trim().parse::<usize>().map_err(|_| {
+                        SurfaceError::Platform(format!(
+                            "invalid tab size '{}': expected integer 1..=16",
+                            raw.trim()
+                        ))
+                    })?;
+                    let size = self.zed_delta.set_tab_size(parsed, kiosk)?;
+                    self.status_message = format!("Tab size: {size}.");
+                } else if let Some(label) = action_id.strip_prefix("task: spawn:") {
+                    self.run_zed_task_by_label(label.trim())?;
+                } else if let Some(label) = action_id.strip_prefix("debugger: start:") {
+                    self.start_zed_debug_by_label(label.trim())?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"

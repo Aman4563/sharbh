@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use srx_editor::JsoncDocument;
 use srx_kit::{
-    ImportedZedThemeFamily, SettingScope, SurfaceError, ZedBaseKeymap, ZedDebugConfig,
-    ZedKeymapBinding, ZedLayoutStyle, ZedSettings, ZedSnippetCatalog, ZedThemeMode,
-    import_zed_debug_jsonc, import_zed_keymap_jsonc, import_zed_settings_jsonc,
-    import_zed_snippets_jsonc, merge_zed_settings,
+    ImportedZedThemeFamily, SettingScope, SurfaceError, ZedAutosave, ZedBaseKeymap, ZedDebugConfig,
+    ZedFormatOnSave, ZedKeymapBinding, ZedLayoutStyle, ZedSettings, ZedShowWhitespaces,
+    ZedSnippetCatalog, ZedSoftWrap, ZedThemeMode, import_zed_debug_jsonc, import_zed_keymap_jsonc,
+    import_zed_settings_jsonc, import_zed_snippets_jsonc, merge_zed_settings,
 };
 use srx_policy::{
     LinearSecretMatcher, SecretMatcher, is_invisible_format, validate_relay_authority,
@@ -492,6 +492,87 @@ impl ZedDeltaWorkbench {
     pub fn cycle_theme_mode(&mut self) -> ZedThemeMode {
         self.settings.theme.mode = self.settings.theme.mode.cycle();
         self.settings.theme.mode
+    }
+
+    /// Cycles the active soft-wrap setting (blocked in TV kiosk mode).
+    pub fn cycle_soft_wrap(&mut self, kiosk_tv: bool) -> Result<ZedSoftWrap, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.settings.soft_wrap = match self.settings.soft_wrap {
+            ZedSoftWrap::None => ZedSoftWrap::EditorWidth,
+            ZedSoftWrap::EditorWidth => ZedSoftWrap::PreferredLineLength,
+            ZedSoftWrap::PreferredLineLength => ZedSoftWrap::Bounded,
+            ZedSoftWrap::Bounded => ZedSoftWrap::None,
+        };
+        Ok(self.settings.soft_wrap)
+    }
+
+    /// Cycles the active autosave policy (blocked in TV kiosk mode).
+    pub fn cycle_autosave(&mut self, kiosk_tv: bool) -> Result<ZedAutosave, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.settings.autosave = match self.settings.autosave {
+            ZedAutosave::Off => ZedAutosave::OnFocusChange,
+            ZedAutosave::OnFocusChange => ZedAutosave::OnWindowChange,
+            ZedAutosave::OnWindowChange => ZedAutosave::AfterDelayMs(1_000),
+            ZedAutosave::AfterDelayMs(_) => ZedAutosave::Off,
+        };
+        Ok(self.settings.autosave)
+    }
+
+    /// Cycles the active format-on-save policy (blocked in TV kiosk mode).
+    pub fn cycle_format_on_save(
+        &mut self,
+        kiosk_tv: bool,
+    ) -> Result<ZedFormatOnSave, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.settings.format_on_save = match self.settings.format_on_save {
+            ZedFormatOnSave::On => ZedFormatOnSave::LanguageServer,
+            ZedFormatOnSave::LanguageServer => ZedFormatOnSave::Prettier,
+            ZedFormatOnSave::Prettier => ZedFormatOnSave::Off,
+            ZedFormatOnSave::Off => ZedFormatOnSave::On,
+        };
+        Ok(self.settings.format_on_save)
+    }
+
+    /// Cycles the active whitespace visibility setting (blocked in TV kiosk mode).
+    pub fn cycle_show_whitespaces(
+        &mut self,
+        kiosk_tv: bool,
+    ) -> Result<ZedShowWhitespaces, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.settings.show_whitespaces = match self.settings.show_whitespaces {
+            ZedShowWhitespaces::Selection => ZedShowWhitespaces::Trailing,
+            ZedShowWhitespaces::Trailing => ZedShowWhitespaces::Boundary,
+            ZedShowWhitespaces::Boundary => ZedShowWhitespaces::All,
+            ZedShowWhitespaces::All => ZedShowWhitespaces::None,
+            ZedShowWhitespaces::None => ZedShowWhitespaces::Selection,
+        };
+        Ok(self.settings.show_whitespaces)
+    }
+
+    /// Sets the active editor `tab_size` within `1..=16` (blocked in TV kiosk mode).
+    pub fn set_tab_size(
+        &mut self,
+        tab_size: usize,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if !(1..=16).contains(&tab_size) {
+            return Err(SurfaceError::Platform(
+                "tab_size must be between 1 and 16".to_owned(),
+            ));
+        }
+        self.settings.tab_size = tab_size;
+        Ok(tab_size)
     }
 
     /// Records an immutable edit operation, advances the active virtual worktree,

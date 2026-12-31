@@ -3698,6 +3698,82 @@ fn render_agents_body(
                         )
                     }),
             )
+            .when(!kiosk, |el| {
+                let wrap_label = format!("Wrap: {:?}", view.zed_delta.settings.soft_wrap);
+                let save_label = format!("Save: {:?}", view.zed_delta.settings.autosave);
+                let fmt_label = format!("Fmt: {:?}", view.zed_delta.settings.format_on_save);
+                let ws_label = format!("WS: {:?}", view.zed_delta.settings.show_whitespaces);
+                el.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("insp-zed-soft-wrap")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.execute_palette_action("zed: cycle soft wrap");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child(wrap_label),
+                        )
+                        .child(
+                            div()
+                                .id("insp-zed-autosave")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.execute_palette_action("zed: cycle autosave");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child(save_label),
+                        )
+                        .child(
+                            div()
+                                .id("insp-zed-format-on-save")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("zed: cycle format on save");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child(fmt_label),
+                        )
+                        .child(
+                            div()
+                                .id("insp-zed-whitespaces")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("zed: cycle show whitespaces");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child(ws_label),
+                        ),
+                )
+            })
             .when(
                 !kiosk
                     && (!view.zed_delta.tasks.is_empty()

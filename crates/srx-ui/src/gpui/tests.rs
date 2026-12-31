@@ -15991,3 +15991,127 @@ fn zed_phase40_delta_ops_timeline_and_resolved_comment_reopen_lifecycle()
 
     Ok(())
 }
+
+#[test]
+fn zed_phase42_editor_settings_cycles_and_targeted_task_debug_palette()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_kit::{ZedAutosave, ZedFormatOnSave, ZedShowWhitespaces, ZedSoftWrap};
+
+    let dir = std::env::temp_dir().join(format!("srx-gpui-zed-p42-{}", std::process::id()));
+    let zed_dir = dir.join(".zed");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&zed_dir)?;
+    std::fs::write(
+        zed_dir.join("tasks.json"),
+        r#"[{"label":"Build","command":"cargo","args":["build"]}]"#,
+    )?;
+    std::fs::write(
+        zed_dir.join("debug.json"),
+        r#"[{"label":"Debug App","adapter":"CodeLLDB","request":"launch","program":"target/debug/app"}]"#,
+    )?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    // Full settings cycles return to initial defaults.
+    for expected in [
+        ZedSoftWrap::EditorWidth,
+        ZedSoftWrap::PreferredLineLength,
+        ZedSoftWrap::Bounded,
+        ZedSoftWrap::None,
+    ] {
+        assert!(view.execute_palette_action("zed: cycle soft wrap").is_ok());
+        assert_eq!(view.zed_delta.settings.soft_wrap, expected);
+    }
+    for expected in [
+        ZedAutosave::OnFocusChange,
+        ZedAutosave::OnWindowChange,
+        ZedAutosave::AfterDelayMs(1_000),
+        ZedAutosave::Off,
+    ] {
+        assert!(view.execute_palette_action("zed: cycle autosave").is_ok());
+        assert_eq!(view.zed_delta.settings.autosave, expected);
+    }
+    for expected in [
+        ZedFormatOnSave::LanguageServer,
+        ZedFormatOnSave::Prettier,
+        ZedFormatOnSave::Off,
+        ZedFormatOnSave::On,
+    ] {
+        assert!(
+            view.execute_palette_action("zed: cycle format on save")
+                .is_ok()
+        );
+        assert_eq!(view.zed_delta.settings.format_on_save, expected);
+    }
+    for expected in [
+        ZedShowWhitespaces::Trailing,
+        ZedShowWhitespaces::Boundary,
+        ZedShowWhitespaces::All,
+        ZedShowWhitespaces::None,
+        ZedShowWhitespaces::Selection,
+    ] {
+        assert!(
+            view.execute_palette_action("zed: cycle show whitespaces")
+                .is_ok()
+        );
+        assert_eq!(view.zed_delta.settings.show_whitespaces, expected);
+    }
+
+    // Tab size validates integer range 1..=16.
+    assert!(view.execute_palette_action("zed: tab size:2").is_ok());
+    assert_eq!(view.zed_delta.settings.tab_size, 2);
+    assert!(view.execute_palette_action("zed: tab size:0").is_err());
+    assert!(view.execute_palette_action("zed: tab size:32").is_err());
+    assert!(view.execute_palette_action("zed: tab size:bad").is_err());
+
+    // Targeted task/debugger launch enforces trust and exact label lookup.
+    assert!(view.execute_palette_action("task: spawn:Build").is_err());
+    assert!(
+        view.execute_palette_action("debugger: start:Debug App")
+            .is_err()
+    );
+    view.zed_delta.grant_workspace_trust(false)?;
+    assert!(view.execute_palette_action("task: spawn:Build").is_ok());
+    assert!(
+        view.execute_palette_action("debugger: start:Debug App")
+            .is_ok()
+    );
+    assert!(view.execute_palette_action("task: spawn:Missing").is_err());
+    assert!(
+        view.execute_palette_action("debugger: start:Missing")
+            .is_err()
+    );
+
+    // TV kiosk rejects all mutating Slice 42A actions.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    for cmd in [
+        "zed: cycle soft wrap",
+        "zed: cycle autosave",
+        "zed: cycle format on save",
+        "zed: cycle show whitespaces",
+        "zed: tab size:2",
+        "task: spawn:Build",
+        "debugger: start:Debug App",
+    ] {
+        assert_eq!(
+            kiosk.execute_palette_action(cmd),
+            Err(SurfaceError::TvKioskReadOnly),
+            "expected kiosk refusal for {cmd}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
