@@ -6,6 +6,48 @@ use srx_kit::{
     PresenceStatus, SkeletonPlaceholderModel, format_size_bytes,
 };
 
+const MAX_SKELETON_ROWS: usize = 32;
+const MAX_DROP_FILES: usize = 64;
+const MAX_MARKDOWN_ROWS: usize = 128;
+
+fn escape_clean_html(input: &str) -> String {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    escape_html(&cleaned)
+}
+
 const fn presence_class(status: PresenceStatus) -> &'static str {
     match status {
         PresenceStatus::Online => "srx-widget-pass",
@@ -24,7 +66,7 @@ pub fn render_avatar_badge_html(id: &str, model: &AvatarBadgeModel) -> String {
     } else {
         format!(
             " <span class=\"srx-widget-muted\">({})</span>",
-            escape_html(model.subtitle())
+            escape_clean_html(model.subtitle())
         )
     };
     let disabled_tag = if model.is_disabled() {
@@ -36,10 +78,10 @@ pub fn render_avatar_badge_html(id: &str, model: &AvatarBadgeModel) -> String {
         "<div class=\"srx-widget srx-widget-avatar\" data-widget-id=\"{id}\">\
 <span class=\"badge {status_cls}\">[{initials}]</span> <strong>{name}</strong> \
 <span class=\"badge {status_cls}\">{tag}</span>{subtitle}{disabled_tag}</div>",
-        id = escape_html(id),
-        initials = escape_html(model.initials()),
-        name = escape_html(model.display_name()),
-        tag = escape_html(model.status().tag()),
+        id = escape_clean_html(id),
+        initials = escape_clean_html(model.initials()),
+        name = escape_clean_html(model.display_name()),
+        tag = escape_clean_html(model.status().tag()),
     )
 }
 
@@ -63,9 +105,9 @@ pub fn render_pin_code_input_html(id: &str, model: &PinCodeInputModel) -> String
     format!(
         "<div class=\"srx-widget srx-widget-pin{cls}\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <span class=\"srx-widget-muted\">{label}:</span> <code>{cells}</code>{tags}</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        cells = escape_html(&model.format_cells()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        cells = escape_clean_html(&model.format_cells()),
     )
 }
 
@@ -80,10 +122,10 @@ pub fn render_skeleton_placeholder_html(id: &str, model: &SkeletonPlaceholderMod
     let mut out = format!(
         "<div class=\"srx-widget srx-widget-skeleton\" data-widget-id=\"{id}\" aria-busy=\"true\" aria-label=\"{label}\">\
 <span class=\"srx-widget-muted\">{label} [loading]</span><ul>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for idx in 0..model.rows() {
+    for idx in 0..model.rows().min(MAX_SKELETON_ROWS) {
         let bps = SkeletonPlaceholderModel::row_width_bps(idx);
         out.push_str(&format!(
             "<li class=\"srx-widget-skeleton-row\" data-width-bps=\"{bps}\"></li>"
@@ -104,18 +146,18 @@ pub fn render_file_drop_zone_html(id: &str, model: &FileDropZoneModel) -> String
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-drop-zone{cls}\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div><span class=\"srx-widget-muted\">{label}</span> <span class=\"badge\">{count} files</span></div><ul>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
         count = model.files().len(),
     );
     if model.files().is_empty() {
         out.push_str("<li class=\"srx-widget-muted\">(no files)</li>");
     } else {
-        for file in model.files() {
+        for file in model.files().iter().take(MAX_DROP_FILES) {
             out.push_str(&format!(
                 "<li>{} <span class=\"srx-widget-muted\">({})</span></li>",
-                escape_html(&file.name),
-                escape_html(&format_size_bytes(file.size_bytes)),
+                escape_clean_html(&file.name),
+                escape_clean_html(&format_size_bytes(file.size_bytes)),
             ));
         }
     }
@@ -133,11 +175,11 @@ pub fn render_markdown_viewer_html(
     let mut out = format!(
         "<article class=\"srx-widget srx-widget-markdown\" data-widget-id=\"{id}\" aria-label=\"{title}\">\
 <div class=\"srx-widget-muted\">{title} ({total} lines)</div><ul>",
-        id = escape_html(id),
-        title = escape_html(model.title()),
+        id = escape_clean_html(id),
+        title = escape_clean_html(model.title()),
         total = model.lines().len(),
     );
-    for row in model.visible_lines(max_rows) {
+    for row in model.visible_lines(max_rows.min(MAX_MARKDOWN_ROWS)) {
         let cls = match row.kind {
             MarkdownBlockKind::Heading1
             | MarkdownBlockKind::Heading2
@@ -148,7 +190,7 @@ pub fn render_markdown_viewer_html(
         };
         out.push_str(&format!(
             "<li class=\"{cls}\">{}</li>",
-            escape_html(&row.format_row()),
+            escape_clean_html(&row.format_row()),
         ));
     }
     out.push_str("</ul></article>");
@@ -192,5 +234,53 @@ mod tests {
 
         skel.set_active(false);
         assert!(render_skeleton_placeholder_html("skel", &skel).is_empty());
+    }
+
+    #[test]
+    fn batch9_html_presenters_strip_ansi_bidi_mask_pin_and_cap_rows() {
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}<script>alert(1)</script>";
+        let avatar = AvatarBadgeModel::new(10, hostile, PresenceStatus::Online)
+            .with_initials(hostile)
+            .with_subtitle(hostile);
+        let mut pin = PinCodeInputModel::new(11, hostile, 4).with_masked(true);
+        assert!(pin.push_char('7'));
+        assert!(pin.push_char('2'));
+        let skel = SkeletonPlaceholderModel::new(12, hostile, SkeletonVariant::Lines, 64);
+        let mut drop_zone = FileDropZoneModel::new(13, hostile);
+        for i in 0..80 {
+            let _ = drop_zone.try_add_file(i + 1, &format!("f{i}.txt"), 1024);
+        }
+        let md_src = (0..200)
+            .map(|i| format!("{hostile}-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let md = MarkdownViewerModel::new(14, hostile, &md_src);
+
+        let pin_html = render_pin_code_input_html(hostile, &pin);
+        assert!(pin_html.contains("[*] [*]"));
+        assert!(!pin_html.contains(">7<"));
+        assert!(!pin_html.contains(">2<"));
+
+        let skel_html = render_skeleton_placeholder_html(hostile, &skel);
+        assert!(skel_html.matches("<li ").count() <= MAX_SKELETON_ROWS);
+        let drop_html = render_file_drop_zone_html(hostile, &drop_zone);
+        assert!(drop_html.matches("<li>").count() <= MAX_DROP_FILES);
+        let md_html = render_markdown_viewer_html(hostile, &md, 500);
+        assert_eq!(md_html.matches("<li ").count(), MAX_MARKDOWN_ROWS);
+
+        for html in [
+            render_avatar_badge_html(hostile, &avatar),
+            pin_html,
+            skel_html,
+            drop_html,
+            md_html,
+        ] {
+            assert!(!html.contains('\x1b'));
+            assert!(!html.contains('\u{202E}'));
+            assert!(!html.contains('\u{200B}'));
+            assert!(!html.contains("<script"));
+            assert!(!html.contains("style="));
+            assert!(!html.contains("javascript:"));
+        }
     }
 }

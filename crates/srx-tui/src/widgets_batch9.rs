@@ -8,6 +8,48 @@ use srx_kit::{
     PresenceStatus, SkeletonPlaceholderModel, format_size_bytes,
 };
 
+const MAX_SKELETON_ROWS: usize = 32;
+const MAX_DROP_FILES: usize = 64;
+const MAX_MARKDOWN_ROWS: usize = 128;
+
+fn sanitize_tui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn width_bar_ascii(width_bps: u16) -> String {
     const CELLS: usize = 12;
     let filled = (usize::from(width_bps.min(10_000)) * CELLS) / 10_000;
@@ -35,13 +77,19 @@ pub fn render_avatar_badge_line(model: &AvatarBadgeModel, theme: &TuiWidgetTheme
         theme.fg
     };
     let mut spans = vec![
-        Span::styled(format!("[{}] ", model.initials()), status_style),
-        Span::styled(model.display_name().to_owned(), name_style),
-        Span::styled(format!(" {}", model.status().tag()), status_style),
+        Span::styled(
+            format!("[{}] ", sanitize_tui_text(model.initials())),
+            status_style,
+        ),
+        Span::styled(sanitize_tui_text(model.display_name()), name_style),
+        Span::styled(
+            format!(" {}", sanitize_tui_text(model.status().tag())),
+            status_style,
+        ),
     ];
     if !model.subtitle().is_empty() {
         spans.push(Span::styled(
-            format!(" ({})", model.subtitle()),
+            format!(" ({})", sanitize_tui_text(model.subtitle())),
             theme.muted,
         ));
     }
@@ -74,8 +122,14 @@ pub fn render_pin_code_input_line(
         theme.fg
     };
     Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
-        Span::styled(format!("{}{tags}", model.format_cells()), style),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
+        Span::styled(
+            format!("{}{tags}", sanitize_tui_text(&model.format_cells())),
+            style,
+        ),
     ])
 }
 
@@ -89,10 +143,10 @@ pub fn render_skeleton_placeholder_lines(
         return Vec::new();
     }
     let mut lines = vec![Line::from(Span::styled(
-        format!("{} [loading]", model.label()),
+        format!("{} [loading]", sanitize_tui_text(model.label())),
         theme.muted,
     ))];
-    for idx in 0..model.rows() {
+    for idx in 0..model.rows().min(MAX_SKELETON_ROWS) {
         let bps = SkeletonPlaceholderModel::row_width_bps(idx);
         lines.push(Line::from(Span::styled(
             format!("  [{}]", width_bar_ascii(bps)),
@@ -123,7 +177,7 @@ pub fn render_file_drop_zone_lines(
     let mut lines = vec![Line::from(Span::styled(
         format!(
             "{} ({} files){disabled_tag}",
-            model.label(),
+            sanitize_tui_text(model.label()),
             model.files().len()
         ),
         header_style,
@@ -133,7 +187,7 @@ pub fn render_file_drop_zone_lines(
         return lines;
     }
     let active = model.active_index();
-    for (idx, file) in model.files().iter().enumerate() {
+    for (idx, file) in model.files().iter().take(MAX_DROP_FILES).enumerate() {
         let marker = if model.is_focused() && idx == active && !model.is_disabled() {
             "[>]"
         } else {
@@ -149,8 +203,8 @@ pub fn render_file_drop_zone_lines(
         lines.push(Line::from(Span::styled(
             format!(
                 "  {marker} {} ({})",
-                file.name,
-                format_size_bytes(file.size_bytes)
+                sanitize_tui_text(&file.name),
+                sanitize_tui_text(&format_size_bytes(file.size_bytes))
             ),
             style,
         )));
@@ -171,10 +225,14 @@ pub fn render_markdown_viewer_lines(
         theme.muted
     };
     let mut lines = vec![Line::from(Span::styled(
-        format!("{} ({} lines)", model.title(), model.lines().len()),
+        format!(
+            "{} ({} lines)",
+            sanitize_tui_text(model.title()),
+            model.lines().len()
+        ),
         header_style,
     ))];
-    for row in model.visible_lines(max_rows) {
+    for row in model.visible_lines(max_rows.min(MAX_MARKDOWN_ROWS)) {
         let style = match row.kind {
             MarkdownBlockKind::Heading1
             | MarkdownBlockKind::Heading2
@@ -183,7 +241,10 @@ pub fn render_markdown_viewer_lines(
             MarkdownBlockKind::Quote => theme.warn,
             MarkdownBlockKind::Bullet | MarkdownBlockKind::Paragraph => theme.fg,
         };
-        lines.push(Line::from(Span::styled(row.format_row(), style)));
+        lines.push(Line::from(Span::styled(
+            sanitize_tui_text(&row.format_row()),
+            style,
+        )));
     }
     lines
 }
@@ -250,5 +311,53 @@ mod tests {
         assert!(md_lines[1].to_string().contains("# Heading"));
         assert!(md_lines[2].to_string().contains("* item"));
         assert!(md_lines[3].to_string().contains("> quote"));
+    }
+
+    #[test]
+    fn batch9_presenters_strip_ansi_bidi_mask_pin_and_cap_rows() {
+        let theme = nocolor_theme();
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}safe";
+
+        let avatar = AvatarBadgeModel::new(10, hostile, PresenceStatus::Online)
+            .with_initials(hostile)
+            .with_subtitle(hostile);
+        let mut pin = PinCodeInputModel::new(11, hostile, 4).with_masked(true);
+        assert!(pin.push_char('6'));
+        assert!(pin.push_char('3'));
+        let skel = SkeletonPlaceholderModel::new(12, hostile, SkeletonVariant::Lines, 64);
+        let mut drop_zone = FileDropZoneModel::new(13, hostile);
+        for i in 0..80 {
+            let _ = drop_zone.try_add_file(i + 1, &format!("f{i}.txt"), 1024);
+        }
+        let md_src = (0..200)
+            .map(|i| format!("{hostile}-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let md = MarkdownViewerModel::new(14, hostile, &md_src);
+
+        let pin_text = render_pin_code_input_line(&pin, &theme).to_string();
+        assert!(pin_text.contains("[*] [*]"));
+        assert!(!pin_text.contains('6'));
+        assert!(!pin_text.contains('3'));
+
+        let skel_lines = render_skeleton_placeholder_lines(&skel, &theme);
+        assert!(skel_lines.len() <= MAX_SKELETON_ROWS + 1);
+        let drop_lines = render_file_drop_zone_lines(&drop_zone, &theme);
+        assert!(drop_lines.len() <= MAX_DROP_FILES + 1);
+        let md_lines = render_markdown_viewer_lines(&md, 500, &theme);
+        assert_eq!(md_lines.len(), MAX_MARKDOWN_ROWS + 1);
+
+        let mut all_text = vec![
+            render_avatar_badge_line(&avatar, &theme).to_string(),
+            pin_text,
+        ];
+        all_text.extend(skel_lines.into_iter().map(|l| l.to_string()));
+        all_text.extend(drop_lines.into_iter().map(|l| l.to_string()));
+        all_text.extend(md_lines.into_iter().map(|l| l.to_string()));
+        for text in all_text {
+            assert!(!text.contains('\x1b'));
+            assert!(!text.contains('\u{202E}'));
+            assert!(!text.contains('\u{200B}'));
+        }
     }
 }

@@ -7,6 +7,49 @@ use srx_kit::{
     SkeletonPlaceholderModel, SkeletonVariant, format_size_bytes,
 };
 
+const MAX_SKELETON_ROWS: usize = 32;
+const MAX_DROP_FILES: usize = 64;
+const MAX_DROP_EXTENSIONS: usize = 32;
+const MAX_MARKDOWN_ROWS: usize = 128;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn presence_name(status: PresenceStatus) -> &'static str {
     match status {
         PresenceStatus::Online => "online",
@@ -49,12 +92,12 @@ impl MobileAvatarBadgeView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            display_name: model.display_name().to_owned(),
-            initials: model.initials().to_owned(),
-            subtitle: model.subtitle().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            display_name: sanitize_mobile_text(model.display_name()),
+            initials: sanitize_mobile_text(model.initials()),
+            subtitle: sanitize_mobile_text(model.subtitle()),
             status: presence_name(model.status()).to_owned(),
-            status_tag: model.status().tag().to_owned(),
+            status_tag: sanitize_mobile_text(model.status().tag()),
             interactive: model.is_interactive() && !form.is_read_only(),
             disabled: model.is_disabled(),
             read_only: form.is_read_only(),
@@ -87,12 +130,12 @@ impl MobilePinCodeInputView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             length: model.length(),
             filled_count: model.filled_count(),
             masked: model.is_masked(),
-            formatted_cells: model.format_cells(),
+            formatted_cells: sanitize_mobile_text(&model.format_cells()),
             disabled: model.is_disabled() || form.is_read_only(),
             invalid: model.is_invalid(),
             read_only: form.is_read_only(),
@@ -121,18 +164,19 @@ impl MobileSkeletonPlaceholderView {
         model: &SkeletonPlaceholderModel,
         form: MobileSurfaceForm,
     ) -> Self {
+        let capped_rows = model.rows().min(MAX_SKELETON_ROWS);
         let row_widths_bps = if model.is_active() {
-            (0..model.rows())
+            (0..capped_rows)
                 .map(SkeletonPlaceholderModel::row_width_bps)
                 .collect()
         } else {
             Vec::new()
         };
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             variant: skeleton_variant_name(model.variant()).to_owned(),
-            rows: model.rows(),
+            rows: capped_rows,
             active: model.is_active(),
             row_widths_bps,
             read_only: form.is_read_only(),
@@ -172,17 +216,23 @@ impl MobileFileDropZoneView {
         let files = model
             .files()
             .iter()
+            .take(MAX_DROP_FILES)
             .map(|f| MobileDroppedFileView {
                 id: f.id,
-                name: f.name.clone(),
+                name: sanitize_mobile_text(&f.name),
                 size_bytes: f.size_bytes,
-                size_display: format_size_bytes(f.size_bytes),
+                size_display: sanitize_mobile_text(&format_size_bytes(f.size_bytes)),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            allowed_extensions: model.allowed_extensions().to_vec(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            allowed_extensions: model
+                .allowed_extensions()
+                .iter()
+                .take(MAX_DROP_EXTENSIONS)
+                .map(|ext| sanitize_mobile_text(ext))
+                .collect(),
             files,
             disabled: model.is_disabled() || form.is_read_only(),
             read_only: form.is_read_only(),
@@ -219,17 +269,17 @@ impl MobileMarkdownViewerView {
         form: MobileSurfaceForm,
     ) -> Self {
         let lines = model
-            .visible_lines(max_rows)
+            .visible_lines(max_rows.min(MAX_MARKDOWN_ROWS))
             .iter()
             .map(|row| MobileMarkdownLineView {
                 kind: format!("{:?}", row.kind),
-                text: row.text.clone(),
-                row_text: row.format_row(),
+                text: sanitize_mobile_text(&row.text),
+                row_text: sanitize_mobile_text(&row.format_row()),
             })
             .collect();
         Self {
-            id: id.into(),
-            title: model.title().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            title: sanitize_mobile_text(model.title()),
             total_lines: model.lines().len(),
             lines,
             read_only: form.is_read_only(),
@@ -293,6 +343,60 @@ mod tests {
                 Ok(json) => {
                     assert!(!json.is_empty());
                     assert!(!json.contains("\"52\""));
+                }
+                Err(e) => panic!("serialize failed: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn batch9_snapshots_strip_ansi_bidi_mask_pin_and_cap_rows() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}safe";
+
+        let avatar = AvatarBadgeModel::new(10, hostile, PresenceStatus::Online)
+            .with_initials(hostile)
+            .with_subtitle(hostile);
+        let mut pin = PinCodeInputModel::new(11, hostile, 4).with_masked(true);
+        assert!(pin.push_char('9'));
+        assert!(pin.push_char('4'));
+        let skel = SkeletonPlaceholderModel::new(12, hostile, SkeletonVariant::Lines, 64);
+        let mut drop_zone = FileDropZoneModel::new(13, hostile);
+        for i in 0..80 {
+            let _ = drop_zone.try_add_file(i + 1, &format!("f{i}.txt"), 1024);
+        }
+        let md_src = (0..200)
+            .map(|i| format!("{hostile}-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let md = MarkdownViewerModel::new(14, hostile, &md_src);
+
+        let av_view = MobileAvatarBadgeView::from_model(hostile, &avatar, phone);
+        let pin_view = MobilePinCodeInputView::from_model(hostile, &pin, phone);
+        let sk_view = MobileSkeletonPlaceholderView::from_model(hostile, &skel, phone);
+        let dz_view = MobileFileDropZoneView::from_model(hostile, &drop_zone, phone);
+        let md_view = MobileMarkdownViewerView::from_model(hostile, &md, 500, phone);
+
+        assert!(pin_view.formatted_cells.contains("[*] [*]"));
+        assert!(!pin_view.formatted_cells.contains('9'));
+        assert!(!pin_view.formatted_cells.contains('4'));
+        assert!(sk_view.row_widths_bps.len() <= MAX_SKELETON_ROWS);
+        assert!(dz_view.files.len() <= MAX_DROP_FILES);
+        assert_eq!(md_view.lines.len(), MAX_MARKDOWN_ROWS);
+
+        for res in [
+            serde_json::to_string(&av_view),
+            serde_json::to_string(&pin_view),
+            serde_json::to_string(&sk_view),
+            serde_json::to_string(&dz_view),
+            serde_json::to_string(&md_view),
+        ] {
+            match res {
+                Ok(json) => {
+                    assert!(!json.contains("\\u001b"));
+                    assert!(!json.contains('\u{202E}'));
+                    assert!(!json.contains('\u{200B}'));
+                    assert!(!json.contains("\"94\""));
                 }
                 Err(e) => panic!("serialize failed: {e}"),
             }
