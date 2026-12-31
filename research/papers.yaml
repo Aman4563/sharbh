@@ -622,6 +622,31 @@
   relation: validate
   sharbh_components: "srx-dream, srx-verify"
   summary: SDPO turns rich textual environment feedback into dense self-teacher token distillation without an external reward model.
+- id: 10.14722/ndss.2026.230675
+  canonical_id: doi:10.14722/ndss.2026.230675
+  channel: doi
+  title: Prompt Injection Attack to Tool Selection in LLM Agents
+  authors:
+    - Jiawen Shi
+    - Zenghui Yuan
+    - Guiyao Tie
+    - Pan Zhou
+    - Neil Gong
+    - Lichao Sun
+  published: 2026-01-01
+  venue: Proceedings 2026 Network and Distributed System Security Symposium
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.14722/ndss.2026.230675
+  pdf_url: null
+  doi: 10.14722/ndss.2026.230675
+  domain: agents
+  subdomain: tool-selection-injection
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-agent, srx-mcp"
+  summary: "This NDSS 2026 paper introduces ToolHijacker, a no-box two-phase prompt injection attack on tool selection in LLM agents."
 - id: 10.18653/2026.emnlp-main.2396
   canonical_id: doi:10.18653/2026.emnlp-main.2396
   channel: doi
@@ -1988,6 +2013,33 @@
   relation: baseline
   sharbh_components: "srx-flow, srx-oracle"
   summary: "This EMNLP 2026 benchmark grades six LLM judges over 3,808 tool-calling DAG instances across six topologies and three difficulty tiers."
+- id: 10.18653/v1/2026.acl-long.1819
+  canonical_id: doi:10.18653/v1/2026.acl-long.1819
+  channel: doi
+  title: "BlindGuard: Safeguarding LLM-based Multi-Agent Systems under Unknown Attacks"
+  authors:
+    - Rui Miao
+    - Yixin Liu
+    - Yili Wang
+    - Xu Shen
+    - Yue Tan
+    - Yiwei Dai
+    - Shirui Pan
+    - Xin Wang
+  published: 2026-01-01
+  venue: "Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2026.acl-long.1819
+  pdf_url: null
+  doi: 10.18653/v1/2026.acl-long.1819
+  domain: orchestration
+  subdomain: multi-agent-propagation-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-flow, srx-kernel"
+  summary: "This ACL 2026 paper introduces BlindGuard, an unsupervised graph detector for unknown propagation attacks across LLM multi-agent topologies."
 - id: 10.18653/v1/2026.acl-long.270
   canonical_id: doi:10.18653/v1/2026.acl-long.270
   channel: doi
@@ -3384,6 +3436,31 @@
   relation: threat
   sharbh_components: "srx-sandbox, srx-policy"
   summary: CVE-Bench evaluates autonomous LLM agents against 40 critical real-world web vulnerabilities inside isolated sandboxes.
+- id: 10.1145/3696443.3708920
+  canonical_id: doi:10.1145/3696443.3708920
+  channel: doi
+  title: "Cage: Hardware-Accelerated Safe WebAssembly"
+  authors:
+    - Martin Fink
+    - Dimitrios Stavrakakis
+    - Dennis Sprokholt
+    - Soham Chakraborty
+    - Jan-Erik Ekberg
+    - Pramod Bhatotia
+  published: 2025-03-01
+  venue: Proceedings of the 23rd ACM/IEEE International Symposium on Code Generation and Optimization
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3696443.3708920
+  pdf_url: null
+  doi: 10.1145/3696443.3708920
+  domain: security
+  subdomain: intra-wasm-memory-corruption
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-sandbox, srx-wasm"
+  summary: "This CGO 2025 paper introduces Cage, which uses Arm MTE and PAC to block memory corruption inside WebAssembly modules."
 - id: 2406.13352v3
   canonical_id: arxiv:2406.13352
   channel: arxiv
@@ -4366,6 +4443,28 @@
   relation: baseline
   sharbh_components: "srx-verify, srx-oracle"
   summary: VeruSAGE-Bench curates 849 system-level proof tasks from eight Verus-verified Rust systems to evaluate formal proof agents.
+- id: 10.1145/3764860.3768333
+  canonical_id: doi:10.1145/3764860.3768333
+  channel: doi
+  title: "From Rust Till Run: Extending Memory Safety From Rust to Cryptographic Assembly"
+  authors:
+    - Shai Caspin
+    - Nikhil Pimpalkhare
+    - Amit Levy
+  published: 2025-10-13
+  venue: Proceedings of the 13th Workshop on Programming Languages and Operating Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3764860.3768333
+  pdf_url: null
+  doi: 10.1145/3764860.3768333
+  domain: verification
+  subdomain: unsafe-rust-crypto-assembly
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-verify, srx-proto"
+  summary: "This PLOS 2025 paper introduces CLAMS, a compile-time symbolic checker for hand-written cryptographic assembly linked into Rust."
 - id: 10.1145/3759425.3763390
   canonical_id: doi:10.1145/3759425.3763390
   channel: doi
@@ -5140,6 +5239,27 @@
   relation: baseline
   sharbh_components: "srx-index, srx-agent"
   summary: This Findings of EMNLP 2026 paper introduces LOCOMO-CONV to baseline context-driven memory lookup without explicit user questions.
+- id: 10.18653/2026.findings-emnlp.1312
+  canonical_id: doi:10.18653/2026.findings-emnlp.1312
+  channel: doi
+  title: Query-Efficient Memory Injection Attacks on LLM Agents
+  authors:
+    - Yicong Tan
+    - Yang Zhang
+  published: 2026-01-01
+  venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.findings-emnlp.1312
+  pdf_url: null
+  doi: 10.18653/2026.findings-emnlp.1312
+  domain: memory
+  subdomain: memory-injection-attack
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-memory, srx-kernel"
+  summary: "This EMNLP 2026 Findings paper introduces AMIA, a query-efficient memory injection attack across single-agent and multi-agent LLM memory systems."
 - id: 10.18653/2026.findings-emnlp.2222
   canonical_id: doi:10.18653/2026.findings-emnlp.2222
   channel: doi
@@ -6606,6 +6726,32 @@
   relation: adopt
   sharbh_components: srx-llm
   summary: This ACM GetMobile 2025 article presents activation-aware weight quantization to protect salient weights during on-device 4-bit LLM compression.
+- id: 10.14722/ndss.2025.241772
+  canonical_id: doi:10.14722/ndss.2025.241772
+  channel: doi
+  title: "I Know What You Asked: Prompt Leakage via KV-Cache Sharing in Multi-Tenant LLM Serving"
+  authors:
+    - Guanlong Wu
+    - Zheng Zhang
+    - Jianyu Niu
+    - Weili Wang
+    - Yao Zhang
+    - Ye Wu
+    - Yinqian Zhang
+  published: 2025-01-01
+  venue: Proceedings 2025 Network and Distributed System Security Symposium
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.14722/ndss.2025.241772
+  pdf_url: null
+  doi: 10.14722/ndss.2025.241772
+  domain: decoding
+  subdomain: kv-cache-prompt-leakage
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-llm, srx-agent"
+  summary: "This NDSS 2025 paper introduces PROMPTPEEK, a side-channel attack that leaks prompts across tenants via shared KV caches."
 - id: 10.18653/v1/2025.acl-long.1304
   canonical_id: doi:10.18653/v1/2025.acl-long.1304
   channel: doi
@@ -7106,6 +7252,31 @@
   relation: counterpoint
   sharbh_components: "srx-collab, srx-store"
   summary: This Data Science and Engineering 2026 paper evaluates ACC branch-and-merge database sync against local-first CRDT and Merkle-tree baselines.
+- id: 10.1016/j.jpdc.2026.105404
+  canonical_id: doi:10.1016/j.jpdc.2026.105404
+  channel: doi
+  title: "Half a Century of Distributed Byzantine Fault-Tolerant Consensus: Design Principles and Evolutionary Pathways"
+  authors:
+    - Huanyu Wu
+    - Chentao Yue
+    - Yixuan Fan
+    - Yonghui Li
+    - David Flynn
+    - Lei Zhang
+  published: 2026-12-01
+  venue: Journal of Parallel and Distributed Computing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1016/j.jpdc.2026.105404
+  pdf_url: null
+  doi: 10.1016/j.jpdc.2026.105404
+  domain: crdt
+  subdomain: byzantine-consensus-threat-survey
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-collab, srx-mesh"
+  summary: "This JPDC 2026 survey reviews fifty years of Byzantine fault-tolerant consensus design, message costs, and dynamic adversary limits."
 - id: 2612.25200v1
   canonical_id: arxiv:2612.25200
   channel: arxiv
@@ -8692,6 +8863,31 @@
   relation: threat
   sharbh_components: "srx-verify, srx-relay"
   summary: This NDSS 2026 paper builds MerCuriuzz to expose 14 previously unknown logical vulnerabilities across 16 QUIC implementations.
+- id: 10.1109/acsac67867.2025.00062
+  canonical_id: doi:10.1109/acsac67867.2025.00062
+  channel: doi
+  title: "WAFFLED: Exploiting Parsing Discrepancies to Bypass Web Application Firewalls"
+  authors:
+    - Seyed Ali Akhavani
+    - Bahruz Jabiyev
+    - Ben Kallus
+    - Cem Topcuoglu
+    - Sergey Bratus
+    - Engin Kirda
+  published: 2025-12-08
+  venue: 2025 IEEE Annual Computer Security Applications Conference (ACSAC)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/acsac67867.2025.00062
+  pdf_url: null
+  doi: 10.1109/acsac67867.2025.00062
+  domain: fuzzing
+  subdomain: parser-discrepancy-bypass
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-verify, srx-proxy"
+  summary: "This ACSAC 2025 paper introduces WAFFLED, a grammar-based HTTP body fuzzer that exposes parser-discrepancy bypasses against web application firewalls."
 - id: 10.1145/3719027.3765055
   canonical_id: doi:10.1145/3719027.3765055
   channel: doi
@@ -9568,6 +9764,32 @@
   relation: threat
   sharbh_components: "srx-ui, srx-mcp, srx-flow"
   summary: "This Systematization of Knowledge analyzes prompt injection across IDE coding assistants, skill files, tools, and MCP ecosystems. It classifies 42 attack techniques and shows ad-hoc filters fail against adaptive attacks."
+- id: 10.18653/v1/2026.acl-long.521
+  canonical_id: doi:10.18653/v1/2026.acl-long.521
+  channel: doi
+  title: "XOXO: Stealthy Cross-Origin Context Poisoning Attacks against AI Coding Assistants"
+  authors:
+    - Adam Štorek
+    - Mukur Gupta
+    - Noopur Bhatt
+    - Aditya Gupta
+    - Janie Kim
+    - Prashast Srivastava
+    - Suman Jana
+  published: 2026-01-01
+  venue: "Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2026.acl-long.521
+  pdf_url: null
+  doi: 10.18653/v1/2026.acl-long.521
+  domain: editor
+  subdomain: cross-origin-context-poisoning
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-editor, srx-agent"
+  summary: "This ACL 2026 paper introduces XOXO, a stealthy attack that poisons cross-origin context for AI coding assistants."
 - id: 10.18653/v1/2026.acl-long.786
   canonical_id: doi:10.18653/v1/2026.acl-long.786
   channel: doi
@@ -10522,6 +10744,28 @@
   relation: counterpoint
   sharbh_components: "srx-verify, srx-pty"
   summary: This audit scores twelve canonical LLM agent and static benchmark papers across five reproducibility disclosure fields. Agent benchmarks disclose far less about inference cost and harness environments than classical benchmarks.
+- id: 10.1007/s10664-025-10758-3
+  canonical_id: doi:10.1007/s10664-025-10758-3
+  channel: doi
+  title: "LLMs as Hackers: Autonomous Linux Privilege Escalation Attacks"
+  authors:
+    - Andreas Happe
+    - Aaron Kaplan
+    - Jürgen Cito
+  published: 2026-05-01
+  venue: Empirical Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1007/s10664-025-10758-3
+  pdf_url: null
+  doi: 10.1007/s10664-025-10758-3
+  domain: terminal
+  subdomain: autonomous-privilege-escalation
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-pty, srx-sandbox"
+  summary: This Empirical Software Engineering 2026 paper evaluates autonomous LLM agents on Linux privilege escalation with the hackingBuddyGPT harness.
 - id: "2601.11868"
   canonical_id: arxiv:2601.11868
   channel: arxiv
@@ -11815,6 +12059,27 @@
   relation: threat
   sharbh_components: srx-relay
   summary: This IEEE CNSM 2025 paper shows user-space QUIC peers steal unfair bandwidth via congestion control parameter changes.
+- id: 10.23919/tma66427.2025.11097014
+  canonical_id: doi:10.23919/tma66427.2025.11097014
+  channel: doi
+  title: A Study of Deployed Defenses Against Reflected Amplification Attacks in QUIC
+  authors:
+    - Aurélien Buchet
+    - Cristel Pelsser
+  published: 2025-06-10
+  venue: 2025 9th Network Traffic Measurement and Analysis Conference (TMA)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.23919/tma66427.2025.11097014
+  pdf_url: null
+  doi: 10.23919/tma66427.2025.11097014
+  domain: transport
+  subdomain: quic-amplification-threat
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-proto, srx-relay"
+  summary: This TMA 2025 study scans deployed QUIC and HTTP/3 servers to test compliance with the 3x anti-amplification limit.
 - id: 10.1145/3730985
   canonical_id: doi:10.1145/3730985
   channel: doi
@@ -12884,6 +13149,31 @@
   relation: adopt
   sharbh_components: srx-voice
   summary: This AIMLSystems 2025 paper profiles voice-to-voice latency and shows that fewer TTS RVQ iterations cut latency in half.
+- id: 10.1145/3708821.3733881
+  canonical_id: doi:10.1145/3708821.3733881
+  channel: doi
+  title: "ClearMask: Noise-Free and Naturalness-Preserving Protection Against Voice Deepfake Attacks"
+  authors:
+    - Yuanda Wang
+    - Bocheng Chen
+    - Hanqing Guo
+    - Guangjing Wang
+    - Weikang Ding
+    - Qiben Yan
+  published: 2025-08-25
+  venue: Proceedings of the 20th ACM Asia Conference on Computer and Communications Security
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3708821.3733881
+  pdf_url: null
+  doi: 10.1145/3708821.3733881
+  domain: voice
+  subdomain: voice-deepfake-defense
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-voice, srx-surfaces"
+  summary: "This AsiaCCS 2025 paper introduces ClearMask, a selective frequency filter and acoustic mask against voice deepfake attacks."
 - id: 10.21437/interspeech.2025-2660
   canonical_id: doi:10.21437/interspeech.2025-2660
   channel: doi
