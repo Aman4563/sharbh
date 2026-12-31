@@ -12618,36 +12618,40 @@ fn dispatch(
                 .map(String::as_str)
                 .filter(|s| !s.trim().is_empty())
                 .and_then(|s| s.parse::<u32>().ok());
+            let pair_req = PairCreateReq { surface, ttl_secs };
             let notice_res = match &cfg.state_dir {
-                Some(sd) => match create_daemon_pair(sd, &PairCreateReq { surface, ttl_secs }) {
-                    Ok(pair) => {
-                        record_audit(
-                            auth,
-                            now_ns,
-                            "daemon_pair_create",
-                            &session.role,
-                            &pair.surface,
-                            "OK",
-                        );
-                        (
-                            "alert-ok",
-                            format!(
-                                "One-time {} pairing ticket (not saved): {}",
-                                pair.surface, pair.ticket_code
-                            ),
-                        )
-                    }
-                    Err(e) => {
-                        record_audit(
-                            auth,
-                            now_ns,
-                            "daemon_pair_create",
-                            &session.role,
-                            "form",
-                            "DENY",
-                        );
-                        ("alert-bad", e.to_string())
-                    }
+                Some(sd) => match validate_web_pair_create_request(&pair_req) {
+                    Ok(()) => match create_daemon_pair(sd, &pair_req) {
+                        Ok(pair) => {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "daemon_pair_create",
+                                &session.role,
+                                &pair.surface,
+                                "OK",
+                            );
+                            (
+                                "alert-ok",
+                                format!(
+                                    "One-time {} pairing ticket (not saved): {}",
+                                    pair.surface, pair.ticket_code
+                                ),
+                            )
+                        }
+                        Err(e) => {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "daemon_pair_create",
+                                &session.role,
+                                "form",
+                                "DENY",
+                            );
+                            ("alert-bad", e.to_string())
+                        }
+                    },
+                    Err(msg) => ("alert-bad", msg.to_owned()),
                 },
                 None => (
                     "alert-warn",
@@ -12709,35 +12713,36 @@ fn dispatch(
                 .get("device_id")
                 .map(|s| s.trim().to_owned())
                 .unwrap_or_default();
+            let revoke_req = PairRevokeReq {
+                device_id: device_id.clone(),
+            };
             let notice_res = match &cfg.state_dir {
-                Some(sd) => match revoke_daemon_pair(
-                    sd,
-                    &PairRevokeReq {
-                        device_id: device_id.clone(),
+                Some(sd) => match validate_web_pair_revoke_request(&revoke_req) {
+                    Ok(()) => match revoke_daemon_pair(sd, &revoke_req) {
+                        Ok(()) => {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "daemon_pair_revoke",
+                                &session.role,
+                                &device_id,
+                                "OK",
+                            );
+                            ("alert-ok", format!("Paired device '{device_id}' revoked."))
+                        }
+                        Err(e) => {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "daemon_pair_revoke",
+                                &session.role,
+                                &device_id,
+                                "DENY",
+                            );
+                            ("alert-bad", e.to_string())
+                        }
                     },
-                ) {
-                    Ok(()) => {
-                        record_audit(
-                            auth,
-                            now_ns,
-                            "daemon_pair_revoke",
-                            &session.role,
-                            &device_id,
-                            "OK",
-                        );
-                        ("alert-ok", format!("Paired device '{device_id}' revoked."))
-                    }
-                    Err(e) => {
-                        record_audit(
-                            auth,
-                            now_ns,
-                            "daemon_pair_revoke",
-                            &session.role,
-                            &device_id,
-                            "DENY",
-                        );
-                        ("alert-bad", e.to_string())
-                    }
+                    Err(msg) => ("alert-bad", msg.to_owned()),
                 },
                 None => (
                     "alert-warn",
@@ -19194,23 +19199,24 @@ fn dispatch(
             let probe = PolicyProbeInput::default();
             let device_id = form.get("device_id").cloned().unwrap_or_default();
             let approve = form.get("approve").map(String::as_str) != Some("false");
+            let approve_req = PairApproveReq {
+                device_id,
+                approve,
+                actor: format!("web:{}", session.sas_code),
+            };
             let notice = match cfg.state_dir.as_deref() {
-                Some(sd) => match approve_daemon_pair(
-                    sd,
-                    &PairApproveReq {
-                        device_id,
-                        approve,
-                        actor: format!("web:{}", session.sas_code),
-                    },
-                ) {
-                    Ok(rec) => (
-                        "alert-ok",
-                        format!(
-                            "Device {} approved={} revoked={}.",
-                            rec.id, rec.approved, rec.revoked
+                Some(sd) => match validate_web_pair_approve_request(&approve_req) {
+                    Ok(()) => match approve_daemon_pair(sd, &approve_req) {
+                        Ok(rec) => (
+                            "alert-ok",
+                            format!(
+                                "Device {} approved={} revoked={}.",
+                                rec.id, rec.approved, rec.revoked
+                            ),
                         ),
-                    ),
-                    Err(e) => ("alert-bad", e.to_string()),
+                        Err(e) => ("alert-bad", e.to_string()),
+                    },
+                    Err(msg) => ("alert-bad", msg.to_owned()),
                 },
                 None => ("alert-warn", "No --state-dir configured.".to_owned()),
             };
@@ -23794,7 +23800,15 @@ fn dispatch(
                     "No --state-dir configured.".to_owned(),
                 ));
             };
-            match list_daemon_diff_comments(sd, &DiffCommentListReq::default()) {
+            let list_req = DiffCommentListReq {
+                file_path: req.query.get("file_path").cloned(),
+                session_id: req.query.get("session_id").cloned(),
+                worktree_id: req.query.get("worktree_id").cloned(),
+            };
+            if let Err(msg) = validate_web_diff_comment_list_request(&list_req) {
+                return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+            }
+            match list_daemon_diff_comments(sd, &list_req) {
                 Ok(resp) => {
                     record_audit(
                         auth,
@@ -24256,23 +24270,27 @@ fn dispatch(
                             .map(|s| s.trim())
                             .filter(|s| !s.is_empty())
                             .map(ToOwned::to_owned);
-                        match create_daemon_chat_session(
-                            sd,
-                            &ChatSessionCreateReq {
-                                agent_mode: Some(agent_mode),
-                                parent_session_id: parent_session_id.clone(),
-                                ..ChatSessionCreateReq::default()
+                        let create_req = ChatSessionCreateReq {
+                            agent_mode: Some(agent_mode),
+                            parent_session_id: parent_session_id.clone(),
+                            ..ChatSessionCreateReq::default()
+                        };
+                        match validate_web_chat_session_create_request(&create_req) {
+                            Ok(()) => match create_daemon_chat_session(sd, &create_req) {
+                                Ok(s) => {
+                                    let msg = if let Some(parent) = parent_session_id {
+                                        format!(
+                                            "Forked chat session {} from {parent}.",
+                                            s.session_id
+                                        )
+                                    } else {
+                                        format!("Created chat session {}.", s.session_id)
+                                    };
+                                    ("alert-ok", msg)
+                                }
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(s) => {
-                                let msg = if let Some(parent) = parent_session_id {
-                                    format!("Forked chat session {} from {parent}.", s.session_id)
-                                } else {
-                                    format!("Created chat session {}.", s.session_id)
-                                };
-                                ("alert-ok", msg)
-                            }
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/update" => {
@@ -24292,23 +24310,24 @@ fn dispatch(
                             .map(|s| s.trim())
                             .filter(|s| !s.is_empty())
                             .map(ToOwned::to_owned);
-                        match update_daemon_chat_session(
-                            sd,
-                            &ChatSessionUpdateReq {
-                                session_id,
-                                title,
-                                archived,
-                                agent_mode,
-                            },
-                        ) {
-                            Ok(s) => (
-                                "alert-ok",
-                                format!(
-                                    "Updated session {} (title=\"{}\", archived={}, mode={}).",
-                                    s.session_id, s.title, s.archived, s.agent_mode
+                        let update_req = ChatSessionUpdateReq {
+                            session_id,
+                            title,
+                            archived,
+                            agent_mode,
+                        };
+                        match validate_web_session_update_request(&update_req) {
+                            Ok(()) => match update_daemon_chat_session(sd, &update_req) {
+                                Ok(s) => (
+                                    "alert-ok",
+                                    format!(
+                                        "Updated session {} (title=\"{}\", archived={}, mode={}).",
+                                        s.session_id, s.title, s.archived, s.agent_mode
+                                    ),
                                 ),
-                            ),
-                            Err(e) => ("alert-bad", e.to_string()),
+                                Err(e) => ("alert-bad", e.to_string()),
+                            },
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/prompt" | "/workspace/daemon/chat/btw" => {
@@ -24329,27 +24348,31 @@ fn dispatch(
                             .get("model_id")
                             .cloned()
                             .filter(|s| !s.trim().is_empty());
-                        match send_daemon_chat_prompt(
-                            sd,
-                            &ChatPromptReq {
-                                session_id,
-                                prompt,
-                                delivery,
-                                agent_mode,
-                                model_id,
-                                attachments: Vec::new(),
-                                btw: is_btw,
+                        let prompt_req = ChatPromptReq {
+                            session_id,
+                            prompt,
+                            delivery,
+                            agent_mode,
+                            model_id,
+                            attachments: Vec::new(),
+                            btw: is_btw,
+                        };
+                        match validate_web_chat_prompt_request(&prompt_req) {
+                            Ok(()) => match send_daemon_chat_prompt(sd, &prompt_req) {
+                                Ok(r) => (
+                                    "alert-ok",
+                                    if r.btw {
+                                        format!("/btw answer: {}", r.assistant_text)
+                                    } else {
+                                        format!(
+                                            "Prompt sent ({:?}): {}",
+                                            delivery, r.assistant_text
+                                        )
+                                    },
+                                ),
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(r) => (
-                                "alert-ok",
-                                if r.btw {
-                                    format!("/btw answer: {}", r.assistant_text)
-                                } else {
-                                    format!("Prompt sent ({:?}): {}", delivery, r.assistant_text)
-                                },
-                            ),
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/revert" => {
@@ -24361,30 +24384,36 @@ fn dispatch(
                             Some("redo") => RevertPhaseDto::Redo,
                             _ => RevertPhaseDto::Undo,
                         };
-                        match revert_daemon_chat(
-                            sd,
-                            &ChatRevertReq {
-                                session_id,
-                                phase,
-                                target_node_id: None,
-                                expected_worktree_digest: None,
+                        let revert_req = ChatRevertReq {
+                            session_id,
+                            phase,
+                            target_node_id: None,
+                            expected_worktree_digest: None,
+                        };
+                        match validate_web_chat_revert_request(&revert_req) {
+                            Ok(()) => match revert_daemon_chat(sd, &revert_req) {
+                                Ok(r) => {
+                                    ("alert-ok", format!("Revert completed: phase={}.", r.phase))
+                                }
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(r) => ("alert-ok", format!("Revert completed: phase={}.", r.phase)),
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/compact" => {
                         let session_id = form.get("session_id").cloned().unwrap_or_default();
-                        match compact_daemon_chat(
-                            sd,
-                            &ChatCompactReq {
-                                session_id,
-                                target_ratio_pct: None,
+                        let compact_req = ChatCompactReq {
+                            session_id,
+                            target_ratio_pct: None,
+                        };
+                        match validate_web_chat_compact_request(&compact_req) {
+                            Ok(()) => match compact_daemon_chat(sd, &compact_req) {
+                                Ok(r) => {
+                                    ("alert-ok", format!("Compacted session {}.", r.session_id))
+                                }
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(r) => ("alert-ok", format!("Compacted session {}.", r.session_id)),
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/pins/sync" => {
@@ -24394,18 +24423,19 @@ fn dispatch(
                         } else {
                             PinSyncAction::Toggle
                         };
-                        match sync_daemon_pins(
-                            sd,
-                            &PinSyncReq {
-                                action,
-                                session_ids: vec![session_id],
+                        let pin_req = PinSyncReq {
+                            action,
+                            session_ids: vec![session_id],
+                        };
+                        match validate_web_pin_sync_request(&pin_req) {
+                            Ok(()) => match sync_daemon_pins(sd, &pin_req) {
+                                Ok(r) => (
+                                    "alert-ok",
+                                    format!("Synced pins: {} pinned.", r.pinned_ids.len()),
+                                ),
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(r) => (
-                                "alert-ok",
-                                format!("Synced pins: {} pinned.", r.pinned_ids.len()),
-                            ),
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/diff-comments/add" => {
@@ -24447,24 +24477,25 @@ fn dispatch(
                             let content_hash = srx_policy::hub::sha256_hex_lower(
                                 format!("{file_path}:{line_start}:{body}").as_bytes(),
                             );
-                            match add_daemon_diff_comment(
-                                sd,
-                                &DiffCommentAddReq {
-                                    worktree_id: None,
-                                    file_path,
-                                    content_hash,
-                                    line_start,
-                                    line_end,
-                                    author: session.sas_code.clone(),
-                                    body,
-                                    session_id: None,
+                            let comment_req = DiffCommentAddReq {
+                                worktree_id: None,
+                                file_path,
+                                content_hash,
+                                line_start,
+                                line_end,
+                                author: session.sas_code.clone(),
+                                body,
+                                session_id: None,
+                            };
+                            match validate_web_diff_comment_request(&comment_req) {
+                                Ok(()) => match add_daemon_diff_comment(sd, &comment_req) {
+                                    Ok(c) => (
+                                        "alert-ok",
+                                        format!("Added diff comment {}.", c.annotation_id),
+                                    ),
+                                    Err(e) => ("alert-bad", e.to_string()),
                                 },
-                            ) {
-                                Ok(c) => (
-                                    "alert-ok",
-                                    format!("Added diff comment {}.", c.annotation_id),
-                                ),
-                                Err(e) => ("alert-bad", e.to_string()),
+                                Err(msg) => ("alert-bad", msg.to_owned()),
                             }
                         } else {
                             ("alert-bad", "Invalid relative file path.".to_owned())
@@ -24476,59 +24507,68 @@ fn dispatch(
                             form.get("resolved").map(String::as_str),
                             Some("true") | Some("1")
                         );
-                        match resolve_daemon_diff_comment(
-                            sd,
-                            &DiffCommentResolveReq {
-                                annotation_id: annotation_id.clone(),
-                                resolved,
+                        let resolve_req = DiffCommentResolveReq {
+                            annotation_id: annotation_id.clone(),
+                            resolved,
+                        };
+                        match validate_web_diff_comment_resolve_request(&resolve_req) {
+                            Ok(()) => match resolve_daemon_diff_comment(sd, &resolve_req) {
+                                Ok(r) => {
+                                    let verb = if r.resolved { "Resolved" } else { "Reopened" };
+                                    (
+                                        "alert-ok",
+                                        format!("{verb} diff comment {}.", r.annotation_id),
+                                    )
+                                }
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(r) => {
-                                let verb = if r.resolved { "Resolved" } else { "Reopened" };
-                                (
-                                    "alert-ok",
-                                    format!("{verb} diff comment {}.", r.annotation_id),
-                                )
-                            }
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/interrupt" => {
                         let session_id = form.get("session_id").cloned().unwrap_or_default();
-                        match interrupt_daemon_chat(
-                            sd,
-                            &ChatSessionIdReq {
-                                session_id: session_id.clone(),
+                        let id_req = ChatSessionIdReq {
+                            session_id: session_id.clone(),
+                        };
+                        match validate_web_session_id_request(&id_req) {
+                            Ok(()) => match interrupt_daemon_chat(sd, &id_req) {
+                                Ok(()) => {
+                                    ("alert-ok", format!("Interrupted session {session_id}."))
+                                }
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(()) => ("alert-ok", format!("Interrupted session {session_id}.")),
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/delete" => {
                         let session_id = form.get("session_id").cloned().unwrap_or_default();
-                        match delete_daemon_chat(
-                            sd,
-                            &ChatSessionIdReq {
-                                session_id: session_id.clone(),
+                        let id_req = ChatSessionIdReq {
+                            session_id: session_id.clone(),
+                        };
+                        match validate_web_session_id_request(&id_req) {
+                            Ok(()) => match delete_daemon_chat(sd, &id_req) {
+                                Ok(()) => ("alert-ok", format!("Archived session {session_id}.")),
+                                Err(e) => ("alert-bad", e.to_string()),
                             },
-                        ) {
-                            Ok(()) => ("alert-ok", format!("Archived session {session_id}.")),
-                            Err(e) => ("alert-bad", e.to_string()),
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/export" => {
                         let session_id = form.get("session_id").cloned().unwrap_or_default();
-                        match export_daemon_chat(sd, &ChatSessionIdReq { session_id }) {
-                            Ok(exp) => (
-                                "alert-ok",
-                                format!(
-                                    "Exported sanitized session ({} nodes, sha256={}).",
-                                    exp.nodes.len(),
-                                    exp.sha256_hex
+                        let id_req = ChatSessionIdReq { session_id };
+                        match validate_web_session_id_request(&id_req) {
+                            Ok(()) => match export_daemon_chat(sd, &id_req) {
+                                Ok(exp) => (
+                                    "alert-ok",
+                                    format!(
+                                        "Exported sanitized session ({} nodes, sha256={}).",
+                                        exp.nodes.len(),
+                                        exp.sha256_hex
+                                    ),
                                 ),
-                            ),
-                            Err(e) => ("alert-bad", e.to_string()),
+                                Err(e) => ("alert-bad", e.to_string()),
+                            },
+                            Err(msg) => ("alert-bad", msg.to_owned()),
                         }
                     }
                     "/workspace/daemon/chat/move" => {
@@ -24584,21 +24624,24 @@ fn dispatch(
                         let session_id = form.get("session_id").cloned().unwrap_or_default();
                         let inbox_id_raw = form.get("inbox_id").cloned().unwrap_or_default();
                         match inbox_id_raw.trim().parse::<i64>() {
-                            Ok(inbox_id) => match cancel_daemon_chat_inbox(
-                                sd,
-                                &ChatInboxCancelReq {
+                            Ok(inbox_id) => {
+                                let cancel_req = ChatInboxCancelReq {
                                     session_id: session_id.clone(),
                                     inbox_id,
-                                },
-                            ) {
-                                Ok(cancelled) => (
-                                    "alert-ok",
-                                    format!(
-                                        "Cancelled inbox item {inbox_id} for {session_id} (cancelled={cancelled})."
-                                    ),
-                                ),
-                                Err(e) => ("alert-bad", e.to_string()),
-                            },
+                                };
+                                match validate_web_chat_inbox_cancel_request(&cancel_req) {
+                                    Ok(()) => match cancel_daemon_chat_inbox(sd, &cancel_req) {
+                                        Ok(cancelled) => (
+                                            "alert-ok",
+                                            format!(
+                                                "Cancelled inbox item {inbox_id} for {session_id} (cancelled={cancelled})."
+                                            ),
+                                        ),
+                                        Err(e) => ("alert-bad", e.to_string()),
+                                    },
+                                    Err(msg) => ("alert-bad", msg.to_owned()),
+                                }
+                            }
                             Err(_) => ("alert-bad", "inbox_id must be an integer.".to_owned()),
                         }
                     }
@@ -30280,6 +30323,42 @@ mod editor_web_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn wave29_web_validates_diff_comment_list_filters_fail_closed() {
+        assert!(
+            validate_web_diff_comment_list_request(&DiffCommentListReq {
+                file_path: Some("src/lib.rs".to_owned()),
+                session_id: Some("s1".to_owned()),
+                worktree_id: Some("wt-1".to_owned()),
+            })
+            .is_ok()
+        );
+        for bad in [
+            DiffCommentListReq {
+                file_path: Some("../escape".to_owned()),
+                session_id: None,
+                worktree_id: None,
+            },
+            DiffCommentListReq {
+                file_path: Some("/abs/path".to_owned()),
+                session_id: None,
+                worktree_id: None,
+            },
+            DiffCommentListReq {
+                file_path: None,
+                session_id: Some("bad id".to_owned()),
+                worktree_id: None,
+            },
+            DiffCommentListReq {
+                file_path: None,
+                session_id: None,
+                worktree_id: Some("wt\u{202E}1".to_owned()),
+            },
+        ] {
+            assert!(validate_web_diff_comment_list_request(&bad).is_err());
+        }
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -30855,6 +30934,35 @@ fn validate_web_pair_approve_request(req: &PairApproveReq) -> Result<(), &'stati
     let actor = req.actor.trim();
     if actor.is_empty() || actor.chars().count() > 128 || has_unsafe_web_form_char(&req.actor) {
         return Err("actor is invalid.");
+    }
+    Ok(())
+}
+
+fn validate_web_diff_comment_list_request(req: &DiffCommentListReq) -> Result<(), &'static str> {
+    if let Some(raw) = req.file_path.as_deref().filter(|s| !s.trim().is_empty()) {
+        let trimmed = raw.trim();
+        if trimmed.chars().count() > 512
+            || trimmed.starts_with('/')
+            || raw.contains('\\')
+            || raw.contains("..")
+            || has_unsafe_web_form_char(raw)
+        {
+            return Err("file_path is invalid.");
+        }
+    }
+    if let Some(raw) = req.session_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        let trimmed = raw.trim();
+        if trimmed.chars().count() > 128
+            || trimmed.chars().any(char::is_whitespace)
+            || has_unsafe_web_form_char(raw)
+        {
+            return Err("session_id is invalid.");
+        }
+    }
+    if let Some(raw) = req.worktree_id.as_deref().filter(|s| !s.trim().is_empty())
+        && (raw.trim().chars().count() > 128 || has_unsafe_web_form_char(raw))
+    {
+        return Err("worktree_id is invalid.");
     }
     Ok(())
 }

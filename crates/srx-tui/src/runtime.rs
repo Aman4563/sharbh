@@ -1868,6 +1868,54 @@ fn validate_tui_pin_ids(ids: &[&str]) -> Result<Vec<String>, &'static str> {
     Ok(out)
 }
 
+fn validate_tui_session_import(
+    snap: &srx_proto::ChatSessionExportResp,
+) -> Result<(), &'static str> {
+    if snap.schema_version != 1 {
+        return Err("unsupported session export schema_version");
+    }
+    if snap.nodes.len() > 1_024 {
+        return Err("imported session exceeds 1024 node cap");
+    }
+    let repo = snap.session.repo_id.trim();
+    if repo.is_empty()
+        || repo.chars().count() > 256
+        || repo.contains("..")
+        || has_unsafe_tui_field_char(&snap.session.repo_id)
+    {
+        return Err("imported session repo_id is invalid");
+    }
+    if has_unsafe_tui_field_char(&snap.session.agent_mode)
+        || !matches!(
+            snap.session.agent_mode.trim().to_ascii_lowercase().as_str(),
+            "build" | "plan" | "general" | "explore"
+        )
+    {
+        return Err("imported session agent_mode is invalid");
+    }
+    let hash = snap.sha256_hex.trim();
+    if hash.len() != 64
+        || has_unsafe_tui_field_char(&snap.sha256_hex)
+        || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("imported session sha256_hex is invalid");
+    }
+    for node in &snap.nodes {
+        if has_unsafe_tui_field_char(&node.role)
+            || !matches!(
+                node.role.trim().to_ascii_lowercase().as_str(),
+                "user" | "assistant" | "system" | "tool"
+            )
+        {
+            return Err("imported node role is invalid");
+        }
+        if node.content.len() > 256 * 1024 {
+            return Err("imported node content exceeds 256 KiB cap");
+        }
+    }
+    Ok(())
+}
+
 pub fn sanitize_tui_diff_comment_path(raw: &str) -> Option<String> {
     let mut trimmed = raw.trim();
     while let Some(rest) = trimmed.strip_prefix("./") {
@@ -3628,7 +3676,13 @@ pub fn dispatch_submitted_line(
                 return TuiLoopAction::Continue;
             };
             let session_id = if !rest.is_empty() {
-                rest.to_owned()
+                match validate_tui_opencode_id(rest) {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[delete] Refused: {msg}."));
+                        return TuiLoopAction::Continue;
+                    }
+                }
             } else {
                 match b.list_chat_sessions() {
                     Ok(rows) => match resolve_active_chat_session(app, &rows) {
@@ -3685,6 +3739,10 @@ pub fn dispatch_submitted_line(
                     return TuiLoopAction::Continue;
                 }
             };
+            if let Err(msg) = validate_tui_session_import(&snapshot) {
+                app.push_chat_line(&format!("[import] Refused: {msg}."));
+                return TuiLoopAction::Continue;
+            }
             match b.import_chat_session(&snapshot) {
                 Ok(s) => app.push_chat_line(&format!(
                     "[import] imported {} (tainted={})",
@@ -3765,7 +3823,13 @@ pub fn dispatch_submitted_line(
                 return TuiLoopAction::Continue;
             };
             let parent_id = if !rest.is_empty() {
-                rest.to_owned()
+                match validate_tui_opencode_id(rest) {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[fork] Refused: {msg}."));
+                        return TuiLoopAction::Continue;
+                    }
+                }
             } else {
                 match b.list_chat_sessions() {
                     Ok(rows) => match resolve_active_chat_session(app, &rows) {
@@ -11454,6 +11518,61 @@ mod sublime_runtime_tests {
         assert!(validate_tui_pin_ids(&["s1", "bad id"]).is_err());
         let too_many: Vec<&str> = vec!["s1"; 129];
         assert!(validate_tui_pin_ids(&too_many).is_err());
+    }
+
+    #[test]
+    fn wave29_tui_session_import_validator_fail_closed() {
+        let ok = srx_proto::ChatSessionExportResp {
+            schema_version: 1,
+            sanitized: true,
+            session: srx_proto::ChatSessionRecord {
+                session_id: "s1".to_owned(),
+                parent_session_id: None,
+                repo_id: "repo-core".to_owned(),
+                title: "Wave 29".to_owned(),
+                agent_mode: "Build".to_owned(),
+                autonomy_mode: "Manual".to_owned(),
+                sandbox_tier: "Standard".to_owned(),
+                egress_tier: "AirgapLocal".to_owned(),
+                tainted: false,
+                archived: false,
+                created_ns: 0,
+                updated_ns: 0,
+                worktree_id: None,
+                terminal_session_id: None,
+                browser_profile_id: None,
+            },
+            nodes: vec![srx_proto::ChatNodeRecord {
+                node_id: "n1".to_owned(),
+                session_id: "s1".to_owned(),
+                turn_index: 0,
+                role: "user".to_owned(),
+                content: "hello".to_owned(),
+                model_id: None,
+                reasoning: None,
+                trust_rank: 0,
+                tainted: false,
+                payload_cas_hex: "0".repeat(64),
+                created_ns: 0,
+            }],
+            sha256_hex: "a".repeat(64),
+        };
+        assert!(validate_tui_session_import(&ok).is_ok());
+        let mut bad_ver = ok.clone();
+        bad_ver.schema_version = 2;
+        assert!(validate_tui_session_import(&bad_ver).is_err());
+        let mut bad_repo = ok.clone();
+        bad_repo.session.repo_id = "../escape".to_owned();
+        assert!(validate_tui_session_import(&bad_repo).is_err());
+        let mut bad_mode = ok.clone();
+        bad_mode.session.agent_mode = "Root".to_owned();
+        assert!(validate_tui_session_import(&bad_mode).is_err());
+        let mut bad_hash = ok.clone();
+        bad_hash.sha256_hex = "short".to_owned();
+        assert!(validate_tui_session_import(&bad_hash).is_err());
+        let mut bad_role = ok;
+        bad_role.nodes[0].role = "kernel".to_owned();
+        assert!(validate_tui_session_import(&bad_role).is_err());
     }
 
     #[test]

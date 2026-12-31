@@ -374,7 +374,14 @@ pub fn run_chat_prompt(
     if trimmed == "/undo" || trimmed == "/redo" {
         return run_chat_restore(trimmed, session_id, continue_last, json, dir);
     }
-    let sid = match session_id {
+    let (validated_sid, validated_model, agent_mode, mode) = validate_cli_chat_prompt(
+        &prompt,
+        session_id.as_deref(),
+        model_id.as_deref(),
+        &agent_mode,
+        delivery,
+    )?;
+    let sid = match validated_sid {
         Some(id) => id,
         None if continue_last => {
             let list: Vec<ChatSessionRecord> =
@@ -409,16 +416,12 @@ pub fn run_chat_prompt(
             created.session_id
         }
     };
-    let mode = match delivery.to_ascii_lowercase().as_str() {
-        "queue" => InboxDeliveryMode::Queue,
-        _ => InboxDeliveryMode::Steer,
-    };
     let req = ChatPromptReq {
         session_id: sid.clone(),
         prompt,
         delivery: mode,
         agent_mode,
-        model_id,
+        model_id: validated_model,
         attachments: Vec::new(),
         btw,
     };
@@ -559,7 +562,13 @@ fn run_chat_restore(
     dir: PathBuf,
 ) -> Result<(), String> {
     let sid = match session_id {
-        Some(id) => id,
+        Some(id) => {
+            let clean = validate_cli_session_id(&id)?;
+            if clean.contains('/') || clean.contains('\\') || clean.contains("..") {
+                return Err("session_id must not contain path separators or '..'.".to_owned());
+            }
+            clean
+        }
         None if continue_last => {
             let list: Vec<ChatSessionRecord> =
                 client::rpc_call_empty(&dir, SocketPlane::Client, CMD_CHAT_SESSION_LIST)?;
@@ -1275,6 +1284,8 @@ pub fn run_auth(action: AuthAction) -> Result<(), String> {
             proxy_bin,
             state_dir,
         } => {
+            let provider = validate_cli_auth_ident(&provider, "provider")?;
+            let label = validate_cli_auth_ident(&label, "label")?;
             let ref_supplied = keyring_ref.is_some();
             let raw_ref =
                 keyring_ref.unwrap_or_else(|| format!("keychain://srx-{provider}/{label}"));
@@ -1342,30 +1353,38 @@ pub fn run_auth(action: AuthAction) -> Result<(), String> {
             provider,
             label,
             state_dir,
-        } => (
-            state_dir,
-            AuthProviderReq {
-                action: "logout".to_owned(),
-                provider_id: Some(provider),
-                account_label: Some(label),
-                keyring_ref: None,
-            },
-            false,
-        ),
+        } => {
+            let provider = validate_cli_auth_ident(&provider, "provider")?;
+            let label = validate_cli_auth_ident(&label, "label")?;
+            (
+                state_dir,
+                AuthProviderReq {
+                    action: "logout".to_owned(),
+                    provider_id: Some(provider),
+                    account_label: Some(label),
+                    keyring_ref: None,
+                },
+                false,
+            )
+        }
         AuthAction::Switch {
             provider,
             label,
             state_dir,
-        } => (
-            state_dir,
-            AuthProviderReq {
-                action: "switch".to_owned(),
-                provider_id: Some(provider),
-                account_label: Some(label),
-                keyring_ref: None,
-            },
-            false,
-        ),
+        } => {
+            let provider = validate_cli_auth_ident(&provider, "provider")?;
+            let label = validate_cli_auth_ident(&label, "label")?;
+            (
+                state_dir,
+                AuthProviderReq {
+                    action: "switch".to_owned(),
+                    provider_id: Some(provider),
+                    account_label: Some(label),
+                    keyring_ref: None,
+                },
+                false,
+            )
+        }
     };
     let dir = default_state_dir(state_dir);
     let resp: AuthProviderResp = match client::rpc_call(
@@ -3316,6 +3335,67 @@ fn validate_cli_pair_surface(surface: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
+fn validate_cli_chat_prompt(
+    prompt: &str,
+    session_id: Option<&str>,
+    model_id: Option<&str>,
+    agent_mode: &str,
+    delivery: &str,
+) -> Result<(Option<String>, Option<String>, String, InboxDeliveryMode), String> {
+    if prompt.trim().is_empty() || prompt.len() > 256 * 1024 {
+        return Err("Prompt must be 1..=262144 bytes.".to_owned());
+    }
+    let clean_sid = match session_id {
+        Some(raw) => {
+            let clean = validate_cli_session_id(raw)?;
+            if clean.contains('/') || clean.contains('\\') || clean.contains("..") {
+                return Err("session_id must not contain path separators or '..'.".to_owned());
+            }
+            Some(clean)
+        }
+        None => None,
+    };
+    let clean_model = match model_id.filter(|s| !s.trim().is_empty()) {
+        Some(raw) => {
+            let m = raw.trim();
+            if m.chars().count() > 128
+                || m.chars().any(char::is_whitespace)
+                || has_unsafe_cli_char(raw)
+            {
+                return Err("model_id is invalid.".to_owned());
+            }
+            Some(m.to_owned())
+        }
+        None => None,
+    };
+    let clean_mode = validate_cli_agent_mode(agent_mode)?;
+    if has_unsafe_cli_char(delivery) {
+        return Err("delivery contains invalid characters.".to_owned());
+    }
+    let clean_delivery = match delivery.trim().to_ascii_lowercase().as_str() {
+        "" | "steer" => InboxDeliveryMode::Steer,
+        "queue" => InboxDeliveryMode::Queue,
+        _ => return Err("Invalid delivery mode; expected steer or queue.".to_owned()),
+    };
+    Ok((clean_sid, clean_model, clean_mode, clean_delivery))
+}
+
+fn validate_cli_auth_ident(raw: &str, field: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if has_unsafe_cli_char(raw)
+        || trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err(format!(
+            "{field} must be 1..=64 ASCII [A-Za-z0-9._:-] characters."
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -3764,6 +3844,40 @@ mod tests {
         let too_long = "a".repeat(33);
         for bad in ["", "   ", "ios&admin=1", "ios\u{202E}1", &too_long] {
             assert!(super::validate_cli_pair_surface(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn wave29_cli_chat_prompt_and_auth_ident_validators_fail_closed() {
+        assert!(
+            super::validate_cli_chat_prompt(
+                "check status",
+                Some("sess-1"),
+                Some("local-qwen"),
+                "plan",
+                "queue",
+            )
+            .is_ok()
+        );
+        assert!(super::validate_cli_chat_prompt("   ", None, None, "Build", "steer").is_err());
+        assert!(
+            super::validate_cli_chat_prompt("hi", Some("../escape"), None, "Build", "steer")
+                .is_err()
+        );
+        assert!(
+            super::validate_cli_chat_prompt("hi", None, Some("bad model"), "Build", "steer")
+                .is_err()
+        );
+        assert!(super::validate_cli_chat_prompt("hi", None, None, "Root", "steer").is_err());
+        assert!(super::validate_cli_chat_prompt("hi", None, None, "Build", "drop").is_err());
+        assert_eq!(
+            super::validate_cli_auth_ident(" openai ", "provider")
+                .ok()
+                .as_deref(),
+            Some("openai")
+        );
+        for bad in ["", "   ", "bad/provider", "bad id", "a\u{202E}b"] {
+            assert!(super::validate_cli_auth_ident(bad, "provider").is_err());
         }
     }
 }

@@ -1569,6 +1569,22 @@ async fn handle_client(
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
     }
 
+    if req.method == "GET"
+        && req.path == "/api/v1/diffs/comments"
+        && let Err(msg) = validate_gateway_diff_comment_list_query(&req.query)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/approvals/decide"
+        && let Err(msg) = validate_gateway_approval_decide_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
     if req.method == "POST" && req.path == "/api/v1/worktrees/apply-patch" {
         return handle_apply_patch_request(&mut stream, &config, &req.body, origin.as_deref())
             .await;
@@ -6612,6 +6628,64 @@ fn validate_gateway_pool_action_body(body: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn validate_gateway_diff_comment_list_query(
+    query: &BTreeMap<String, String>,
+) -> Result<(), &'static str> {
+    if let Some(raw) = query.get("file_path").filter(|s| !s.trim().is_empty()) {
+        let trimmed = raw.trim();
+        if trimmed.chars().count() > 512
+            || trimmed.starts_with('/')
+            || raw.contains('\\')
+            || raw.contains("..")
+            || has_unsafe_gateway_field_char(raw)
+        {
+            return Err("file_path is invalid");
+        }
+    }
+    if let Some(raw) = query.get("session_id").filter(|s| !s.trim().is_empty()) {
+        let trimmed = raw.trim();
+        if trimmed.chars().count() > 128
+            || trimmed.chars().any(char::is_whitespace)
+            || has_unsafe_gateway_field_char(raw)
+        {
+            return Err("session_id is invalid");
+        }
+    }
+    if let Some(raw) = query.get("worktree_id").filter(|s| !s.trim().is_empty())
+        && (raw.trim().chars().count() > 128 || has_unsafe_gateway_field_char(raw))
+    {
+        return Err("worktree_id is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_approval_decide_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::ApprovalDecideReq =
+        serde_json::from_slice(body).map_err(|_| "invalid approval decide payload")?;
+    let aid = req.approval_id.trim();
+    if aid.is_empty()
+        || aid.chars().count() > 128
+        || aid.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.approval_id)
+    {
+        return Err("approval_id is invalid");
+    }
+    let actor = req.actor.trim();
+    if actor.is_empty() || actor.chars().count() > 128 || has_unsafe_gateway_field_char(&req.actor)
+    {
+        return Err("actor is invalid");
+    }
+    if let Some(note) = req.note.as_deref()
+        && (note.len() > 4_096
+            || note.chars().any(|c| {
+                (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c)
+            }))
+    {
+        return Err("approval note is invalid");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod opencode_tests {
     use super::*;
@@ -9376,6 +9450,52 @@ mod opencode_tests {
         assert!(
             validate_gateway_pool_action_body(
                 br#"{"action":"reset","provider":"bad/provider","account_fp":"fp1"}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn wave29_gateway_validates_diff_comment_list_query_and_approval_decide_fail_closed() {
+        let mut q = BTreeMap::new();
+        q.insert("file_path".to_owned(), "src/lib.rs".to_owned());
+        q.insert("session_id".to_owned(), "s1".to_owned());
+        q.insert("worktree_id".to_owned(), "wt-1".to_owned());
+        assert!(validate_gateway_diff_comment_list_query(&q).is_ok());
+
+        for (k, v) in [
+            ("file_path", "../escape"),
+            ("file_path", "/abs/path"),
+            ("file_path", "src\\lib.rs"),
+            ("session_id", "bad id"),
+            ("worktree_id", "wt\u{202E}1"),
+        ] {
+            let mut bad = BTreeMap::new();
+            bad.insert(k.to_owned(), v.to_owned());
+            assert!(validate_gateway_diff_comment_list_query(&bad).is_err());
+        }
+
+        assert!(
+            validate_gateway_approval_decide_body(
+                br#"{"approval_id":"a1","allow":true,"actor":"operator","note":"ok\nline2"}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_approval_decide_body(
+                br#"{"approval_id":"bad id","allow":true,"actor":"operator"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_approval_decide_body(
+                br#"{"approval_id":"a1","allow":true,"actor":"   "}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_approval_decide_body(
+                br#"{"approval_id":"a1","allow":true,"actor":"operator","note":"bad\u202enote"}"#
             )
             .is_err()
         );
