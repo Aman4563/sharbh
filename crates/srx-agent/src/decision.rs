@@ -514,25 +514,56 @@ pub struct DecisionRequest {
     pub task_kind: srx_proto::TaskKind,
 }
 
+const MAX_PROMPT_TEXT_BYTES: usize = 512;
+
+fn is_protected_or_unsafe_decision_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed != raw || raw.chars().any(srx_proto::is_invisible_or_control) {
+        return true;
+    }
+    let norm = raw.replace('\\', "/");
+    if norm.split('/').any(|seg| seg == "..") {
+        return true;
+    }
+    srx_policy::is_review_protected_path(&norm)
+}
+
+fn sanitize_prompt_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(MAX_PROMPT_TEXT_BYTES));
+    for ch in raw.chars() {
+        let mapped = if matches!(ch, '\r' | '\n' | '\t') {
+            ' '
+        } else if srx_proto::is_invisible_or_control(ch) {
+            continue;
+        } else {
+            ch
+        };
+        if out.len().saturating_add(mapped.len_utf8()) > MAX_PROMPT_TEXT_BYTES {
+            break;
+        }
+        out.push(mapped);
+    }
+    out
+}
+
 /// Classifies a [`DecisionRequest`] fail-closed (`RFC-H1` Section 5).
 ///
 /// Only AST-verified `FormatOnly` and `DocsOnly` decisions outside protected paths and
 /// protected reachability roots return [`srx_proto::Reversibility::Reversible`].
-pub fn classify_reversibility(
-    req: &DecisionRequest,
-    safe_mode: bool,
-) -> srx_proto::Reversibility {
+pub fn classify_reversibility(req: &DecisionRequest, safe_mode: bool) -> srx_proto::Reversibility {
     if safe_mode
+        || req.graph_completeness != srx_proto::GraphCompleteness::Exact
         || !matches!(
             req.category,
             DecisionCategory::FormatOnly | DecisionCategory::DocsOnly
         )
-        || req.ast_category_ref.is_none()
+        || req.ast_category_ref.is_none_or(|r| r == [0u8; 32])
+        || req.changed_paths.is_empty()
         || !req.reached_protected_roots.is_empty()
         || req
             .changed_paths
             .iter()
-            .any(|p| srx_policy::is_review_protected_path(p))
+            .any(|p| is_protected_or_unsafe_decision_path(p))
     {
         return srx_proto::Reversibility::HardToReverse;
     }
@@ -561,10 +592,17 @@ impl ReversibilityPromptBatch {
         let mut batches = Vec::new();
         let mut current = Vec::with_capacity(MAX_REVERSIBILITY_PROMPT_BATCH);
         for item in items {
-            let question = if item.prompt.trim().is_empty() {
-                format!("Approve decision '{}'?", item.decision_key)
+            let clean_prompt = sanitize_prompt_text(&item.prompt);
+            let question = if clean_prompt.trim().is_empty() {
+                let clean_key = sanitize_prompt_text(&item.decision_key);
+                let label = if clean_key.trim().is_empty() {
+                    "unnamed"
+                } else {
+                    clean_key.trim()
+                };
+                format!("Approve decision '{label}'?")
             } else {
-                item.prompt
+                clean_prompt
             };
             current.push(crate::orchestrator::AskQuestionItem {
                 question,
@@ -624,13 +662,10 @@ impl SessionDeliveryState {
     }
 
     /// Observes `changed_paths` and locks the session to `Verified` if any path is protected.
-    pub fn observe_changed_paths(
-        &mut self,
-        changed_paths: &[String],
-    ) -> srx_proto::DeliveryMode {
+    pub fn observe_changed_paths(&mut self, changed_paths: &[String]) -> srx_proto::DeliveryMode {
         if changed_paths
             .iter()
-            .any(|p| srx_policy::is_review_protected_path(p))
+            .any(|p| is_protected_or_unsafe_decision_path(p))
         {
             self.mode = srx_proto::DeliveryMode::Verified;
             self.locked_verified = true;
@@ -721,11 +756,8 @@ mod havo_decision_tests {
     fn reversibility_prompt_batch_chunks_at_most_five_valid_items() {
         assert!(ReversibilityPromptBatch::chunk_into_batches(Vec::new()).is_empty());
 
-        for (count, expected_lens) in [
-            (5usize, vec![5usize]),
-            (6, vec![5, 1]),
-            (11, vec![5, 5, 1]),
-        ] {
+        for (count, expected_lens) in [(5usize, vec![5usize]), (6, vec![5, 1]), (11, vec![5, 5, 1])]
+        {
             let items: Vec<DecisionRequest> = (0..count)
                 .map(|i| {
                     let mut req = sample_req(DecisionCategory::Other, &format!("d:{i}"));
@@ -768,5 +800,57 @@ mod havo_decision_tests {
             scratch.set_mode(DeliveryMode::Verified).ok(),
             Some(DeliveryMode::Verified)
         );
+    }
+
+    #[test]
+    fn classify_and_delivery_fail_closed_on_incomplete_graph_zero_ref_and_unsafe_paths() {
+        let mut partial = sample_req(DecisionCategory::FormatOnly, "fmt:partial");
+        partial.graph_completeness = GraphCompleteness::Partial;
+        assert_eq!(
+            classify_reversibility(&partial, false),
+            Reversibility::HardToReverse
+        );
+
+        let mut zero_ref = sample_req(DecisionCategory::FormatOnly, "fmt:zero");
+        zero_ref.ast_category_ref = Some([0u8; 32]);
+        assert_eq!(
+            classify_reversibility(&zero_ref, false),
+            Reversibility::HardToReverse
+        );
+
+        let mut empty_paths = sample_req(DecisionCategory::FormatOnly, "fmt:empty");
+        empty_paths.changed_paths.clear();
+        assert_eq!(
+            classify_reversibility(&empty_paths, false),
+            Reversibility::HardToReverse
+        );
+
+        for bad_path in [
+            r"crates\srx-policy\policies\baseline.cedar",
+            "../src/lib.rs",
+            "src/\u{202E}lib.rs",
+        ] {
+            let mut req = sample_req(DecisionCategory::FormatOnly, "fmt:bad-path");
+            req.changed_paths = vec![bad_path.to_owned()];
+            assert_eq!(
+                classify_reversibility(&req, false),
+                Reversibility::HardToReverse,
+                "must fail closed for {bad_path:?}"
+            );
+            let mut st = SessionDeliveryState::new(DeliveryMode::Scratch);
+            assert_eq!(
+                st.observe_changed_paths(&[bad_path.to_owned()]),
+                DeliveryMode::Verified,
+                "must lock Verified for {bad_path:?}"
+            );
+            assert!(st.is_locked_verified());
+        }
+
+        let mut hostile = sample_req(DecisionCategory::Other, "k\u{202E}\x1b");
+        hostile.prompt = "Approve \u{202E}this\x1b?".to_owned();
+        let batches = ReversibilityPromptBatch::chunk_into_batches(vec![hostile]);
+        let q = &batches[0].questions[0].question;
+        assert!(!q.contains('\u{202E}'));
+        assert!(!q.contains('\x1b'));
     }
 }
