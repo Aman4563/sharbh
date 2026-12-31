@@ -10370,6 +10370,7 @@ impl DaemonRuntime {
         Ok(EditorOpenResponse {
             wait_handle_id,
             error_code: 0,
+            host_rev: 0,
         })
     }
 
