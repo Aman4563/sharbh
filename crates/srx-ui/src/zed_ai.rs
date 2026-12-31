@@ -487,6 +487,74 @@ impl AgentProfileKind {
             Self::Minimal => Self::Write,
         }
     }
+
+    pub fn parse_label(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "write" => Some(Self::Write),
+            "ask" => Some(Self::Ask),
+            "minimal" => Some(Self::Minimal),
+            _ => None,
+        }
+    }
+}
+
+fn is_valid_mention_rel_path(path: &str) -> bool {
+    use std::path::{Component, Path};
+    if path.is_empty()
+        || path.len() > 1_024
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+    {
+        return false;
+    }
+    !Path::new(path).components().any(|c| {
+        matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    })
+}
+
+fn is_valid_mention_token(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+}
+
+/// Parses safe `@file:<path>`, `@symbol:<name>`, `@rules:<name>`, `@diagnostics`, and `@diff`
+/// mentions from an Agent Panel note, deduplicating while preserving first-seen order.
+pub fn parse_context_mentions(text: &str) -> Vec<ContextMention> {
+    let mut out = Vec::new();
+    for raw in text.split_ascii_whitespace() {
+        if out.len() >= MAX_AGENT_MESSAGE_MENTIONS {
+            break;
+        }
+        let token = raw.trim_end_matches([',', ';', ')', ']']);
+        let mention = if token == "@diagnostics" {
+            Some(ContextMention::Diagnostics)
+        } else if token == "@diff" {
+            Some(ContextMention::Diff)
+        } else if let Some(path) = token.strip_prefix("@file:") {
+            is_valid_mention_rel_path(path).then(|| ContextMention::File(path.to_owned()))
+        } else if let Some(name) = token.strip_prefix("@symbol:") {
+            is_valid_mention_token(name).then(|| ContextMention::Symbol(name.to_owned()))
+        } else if let Some(name) = token.strip_prefix("@rules:") {
+            is_valid_mention_token(name).then(|| ContextMention::Rules(name.to_owned()))
+        } else {
+            None
+        };
+        if let Some(m) = mention
+            && !out.contains(&m)
+        {
+            out.push(m);
+        }
+    }
+    out
 }
 
 /// Structured context mention attached to an Agent Panel prompt.
@@ -537,6 +605,26 @@ impl AgentPanelController {
         }
         self.profile = self.profile.cycle();
         Ok(self.profile)
+    }
+
+    pub fn set_profile(
+        &mut self,
+        profile: AgentProfileKind,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.profile = profile;
+        Ok(())
+    }
+
+    pub fn clear_transcript(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.transcript.clear();
+        Ok(())
     }
 
     pub fn transcript(&self) -> &VecDeque<AgentPanelMessage> {

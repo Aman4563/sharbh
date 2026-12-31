@@ -15635,3 +15635,139 @@ fn gpui_sublime_wave6c_sorts_unique_tab_csv_oct_sql_punct_and_line_select_dup()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase39_agent_profile_mentions_transcript_and_inline_prompt_lifecycle()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::zed_ai::{AgentProfileKind, ContextMention, parse_context_mentions};
+
+    let parsed = parse_context_mentions(
+        "Check @file:src/main.rs, @symbol:run; @diagnostics @diff @rules:ste100 \
+         @file:src/main.rs @file:../etc/passwd @symbol:bad\x07tok @rules:ok\u{200B}bad",
+    );
+    assert_eq!(
+        parsed,
+        vec![
+            ContextMention::File("src/main.rs".to_owned()),
+            ContextMention::Symbol("run".to_owned()),
+            ContextMention::Diagnostics,
+            ContextMention::Diff,
+            ContextMention::Rules("ste100".to_owned()),
+        ]
+    );
+
+    let dir = std::env::temp_dir().join(format!("srx-gpui-zed-p39-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/lib.rs"), "pub fn alpha() {}\n")?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("src/lib.rs")?;
+
+    // Profile switching stays synced across zed_agent and oc and enforces tool boundaries.
+    assert!(view.execute_palette_action("agent: set profile:ask").is_ok());
+    assert_eq!(view.zed_agent.profile, AgentProfileKind::Ask);
+    assert_eq!(view.oc.agent_profile, AgentProfileKind::Ask);
+    assert!(matches!(
+        view.authorize_zed_agent_tool("edit_file", true)?,
+        srx_policy::PolicyVerdict::Forbid { .. }
+    ));
+
+    assert!(
+        view.execute_palette_action("agent: set profile:minimal")
+            .is_ok()
+    );
+    assert_eq!(view.zed_agent.profile, AgentProfileKind::Minimal);
+    assert_eq!(view.oc.agent_profile, AgentProfileKind::Minimal);
+    assert!(matches!(
+        view.authorize_zed_agent_tool("read_file", false)?,
+        srx_policy::PolicyVerdict::Forbid { .. }
+    ));
+
+    assert!(
+        view.execute_palette_action("agent: set profile:write")
+            .is_ok()
+    );
+    assert_eq!(view.zed_agent.profile, AgentProfileKind::Write);
+    assert_eq!(view.oc.agent_profile, AgentProfileKind::Write);
+    assert!(
+        view.execute_palette_action("agent: set profile:unknown")
+            .is_err()
+    );
+
+    // Note parsing stores mentions and clear transcript empties the ring.
+    assert!(
+        view.execute_palette_action("agent: note:Check @diff @diagnostics @file:src/lib.rs")
+            .is_ok()
+    );
+    assert_eq!(view.zed_agent.transcript().len(), 1);
+    let msg = view
+        .zed_agent
+        .transcript()
+        .front()
+        .ok_or("missing agent transcript entry")?;
+    assert!(msg.mentions.contains(&ContextMention::Diff));
+    assert!(msg.mentions.contains(&ContextMention::Diagnostics));
+    assert!(
+        msg.mentions
+            .contains(&ContextMention::File("src/lib.rs".to_owned()))
+    );
+    assert!(
+        view.execute_palette_action("agent: clear transcript")
+            .is_ok()
+    );
+    assert!(view.zed_agent.transcript().is_empty());
+
+    // Inline Assistant dynamic prompt starts gen 1, regenerates to gen 2, and accepts.
+    assert!(
+        view.execute_palette_action("editor: inline assistant:Extract helper")
+            .is_ok()
+    );
+    let d1 = view.zed_inline.draft().ok_or("missing inline draft")?;
+    assert_eq!(d1.prompt, "Extract helper");
+    assert_eq!(d1.generation, 1);
+    assert!(
+        view.execute_palette_action("editor: inline assistant regenerate")
+            .is_ok()
+    );
+    assert_eq!(view.zed_inline.draft().map(|d| d.generation), Some(2));
+    assert!(
+        view.execute_palette_action("editor: inline assistant accept")
+            .is_ok()
+    );
+    assert!(view.zed_inline.draft().is_none());
+
+    // TV kiosk denies all mutating Slice 39A actions.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("agent: set profile:ask"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("agent: note:test"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("agent: clear transcript"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("editor: inline assistant:refactor"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -677,6 +677,7 @@ impl SharbhDesktopView {
             ),
             ("Agent: Check Tool Policy", "Agent", "shield"),
             ("Agent: Append Transcript Note", "Agent", "chat"),
+            ("Agent: Clear Transcript", "Agent", "trash"),
             ("Delta: Fork Virtual Worktree", "Delta", "fork"),
             ("Delta: Switch Virtual Worktree", "Delta", "git-branch"),
             ("Delta: Rewind Virtual Worktree", "Delta", "history"),
@@ -2829,6 +2830,10 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("agent: append note");
                 self.apply_action_status(res);
             }
+            "Agent: Clear Transcript" => {
+                let res = self.execute_palette_action("agent: clear transcript");
+                self.apply_action_status(res);
+            }
             "Delta: Fork Virtual Worktree" => {
                 let res = self.execute_palette_action("delta: fork worktree");
                 self.apply_action_status(res);
@@ -3936,25 +3941,13 @@ impl SharbhDesktopView {
                     return Err(SurfaceError::TvKioskReadOnly);
                 }
                 let custom = self.editor_line_buf.trim().to_owned();
-                let note = if custom.is_empty() {
-                    "Check active document".to_owned()
-                } else {
-                    custom.clone()
-                };
-                let mentions = self
-                    .workspace
-                    .active_doc
-                    .as_ref()
-                    .map(|d| vec![crate::zed_ai::ContextMention::File(d.rel_path.clone())])
-                    .unwrap_or_default();
-                self.zed_agent.push_message("user", note, mentions, kiosk)?;
+                let _ = self.append_zed_agent_note(&custom)?;
                 if !custom.is_empty() {
                     self.editor_line_buf.clear();
                 }
-                self.status_message = format!(
-                    "Agent transcript entries: {}.",
-                    self.zed_agent.transcript().len()
-                );
+            }
+            "agent: clear transcript" => {
+                self.clear_zed_agent_transcript()?;
             }
             "prediction: accept full" => {
                 if kiosk {
@@ -5256,64 +5249,7 @@ impl SharbhDesktopView {
                 self.insert_zed_snippet_by_query(None)?;
             }
             "editor: inline assistant start" => {
-                if kiosk {
-                    return Err(SurfaceError::TvKioskReadOnly);
-                }
-                let Some(doc) = self.workspace.active_doc.as_ref() else {
-                    return Err(SurfaceError::Platform(
-                        "no active editor document".to_owned(),
-                    ));
-                };
-                let primary_sel = doc
-                    .cursors
-                    .selections
-                    .get(doc.cursors.primary)
-                    .filter(|s| !s.is_empty());
-                let (start_byte, end_byte) = if let Some(sel) = primary_sel {
-                    let s_ch = srx_editor::CharOffset(sel.anchor.0.min(sel.head.0));
-                    let e_ch = srx_editor::CharOffset(sel.anchor.0.max(sel.head.0));
-                    let s_b = doc
-                        .buffer
-                        .char_to_byte(s_ch)
-                        .unwrap_or(srx_editor::ByteOffset(0))
-                        .0 as usize;
-                    let e_b = doc
-                        .buffer
-                        .char_to_byte(e_ch)
-                        .unwrap_or(srx_editor::ByteOffset(0))
-                        .0 as usize;
-                    (s_b.min(e_b), s_b.max(e_b))
-                } else if let Some(range) = doc.buffer.line_byte_range(doc.cursor_line as u64) {
-                    (range.start.0 as usize, range.end.0 as usize)
-                } else {
-                    (0, 0)
-                };
-                let selected = doc
-                    .buffer
-                    .slice_utf8(
-                        srx_editor::ByteOffset(start_byte as u64)
-                            ..srx_editor::ByteOffset(end_byte as u64),
-                    )
-                    .unwrap_or_default();
-                let rev = doc.buffer.rev();
-                let raw_prompt = self.editor_line_buf.trim();
-                let raw_prompt = if raw_prompt.is_empty() {
-                    "Refactor active line"
-                } else {
-                    raw_prompt
-                };
-                let prompt = crate::zed_runtime::sanitize_runtime_output(raw_prompt, 256);
-                let proposed = propose_inline_assistant_transform(&selected, &prompt, 1);
-                self.zed_inline.start(
-                    prompt.clone(),
-                    rev,
-                    start_byte,
-                    end_byte,
-                    proposed,
-                    kiosk,
-                )?;
-                self.mark_region_dirty(PartRegion::MainStage);
-                self.status_message = format!("Inline Assistant ready (gen 1): {prompt}");
+                self.start_inline_assistant_with_prompt(None)?;
             }
             "editor: inline assistant regenerate" => {
                 if kiosk {
@@ -7158,6 +7094,12 @@ impl SharbhDesktopView {
                         ))
                     })?;
                     self.reopen_delta_comment_by_id(cid)?;
+                } else if let Some(raw) = action_id.strip_prefix("agent: set profile:") {
+                    let _ = self.set_zed_agent_profile_by_name(raw.trim())?;
+                } else if let Some(raw) = action_id.strip_prefix("agent: note:") {
+                    let _ = self.append_zed_agent_note(raw.trim())?;
+                } else if let Some(raw) = action_id.strip_prefix("editor: inline assistant:") {
+                    self.start_inline_assistant_with_prompt(Some(raw.trim()))?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -9223,6 +9165,132 @@ impl SharbhDesktopView {
     ) -> Result<srx_policy::PolicyVerdict, SurfaceError> {
         self.zed_agent
             .authorize_tool_call(tool_name, mutating, self.shell.is_kiosk_tv())
+    }
+
+    /// Sets the active Zed Agent Panel profile by name (`write`, `ask`, or `minimal`).
+    pub fn set_zed_agent_profile_by_name(
+        &mut self,
+        raw: &str,
+    ) -> Result<crate::zed_ai::AgentProfileKind, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let profile = crate::zed_ai::AgentProfileKind::parse_label(raw).ok_or_else(|| {
+            SurfaceError::Platform(format!(
+                "unknown agent profile '{raw}': expected write, ask, or minimal"
+            ))
+        })?;
+        self.zed_agent.set_profile(profile, kiosk)?;
+        self.oc.agent_profile = profile;
+        self.status_message = format!("Agent Panel profile: {}.", profile.label());
+        Ok(profile)
+    }
+
+    /// Clears the Zed Agent Panel transcript ring.
+    pub fn clear_zed_agent_transcript(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        self.zed_agent.clear_transcript(kiosk)?;
+        self.status_message = "Cleared Agent Panel transcript.".to_owned();
+        Ok(())
+    }
+
+    /// Appends a user note with parsed `@` context mentions to the Agent Panel transcript.
+    pub fn append_zed_agent_note(&mut self, raw_note: &str) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let trimmed = raw_note.trim();
+        let note = if trimmed.is_empty() {
+            "Check active document".to_owned()
+        } else {
+            crate::zed_runtime::sanitize_runtime_output(
+                trimmed,
+                crate::zed_ai::MAX_AGENT_MESSAGE_BYTES,
+            )
+        };
+        let mut mentions = crate::zed_ai::parse_context_mentions(&note);
+        if let Some(doc) = self.workspace.active_doc.as_ref() {
+            let active_mention = crate::zed_ai::ContextMention::File(doc.rel_path.clone());
+            if !mentions.contains(&active_mention)
+                && mentions.len() < crate::zed_ai::MAX_AGENT_MESSAGE_MENTIONS
+            {
+                mentions.push(active_mention);
+            }
+        }
+        self.zed_agent.push_message("user", note, mentions, kiosk)?;
+        let count = self.zed_agent.transcript().len();
+        self.status_message = format!("Agent transcript entries: {count}.");
+        Ok(count)
+    }
+
+    /// Starts the selection-scoped Inline Assistant draft using `custom_prompt` or editor input.
+    pub fn start_inline_assistant_with_prompt(
+        &mut self,
+        custom_prompt: Option<&str>,
+    ) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_ref() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let primary_sel = doc
+            .cursors
+            .selections
+            .get(doc.cursors.primary)
+            .filter(|s| !s.is_empty());
+        let (start_byte, end_byte) = if let Some(sel) = primary_sel {
+            let s_ch = srx_editor::CharOffset(sel.anchor.0.min(sel.head.0));
+            let e_ch = srx_editor::CharOffset(sel.anchor.0.max(sel.head.0));
+            let s_b = doc
+                .buffer
+                .char_to_byte(s_ch)
+                .unwrap_or(srx_editor::ByteOffset(0))
+                .0 as usize;
+            let e_b = doc
+                .buffer
+                .char_to_byte(e_ch)
+                .unwrap_or(srx_editor::ByteOffset(0))
+                .0 as usize;
+            (s_b.min(e_b), s_b.max(e_b))
+        } else if let Some(range) = doc.buffer.line_byte_range(doc.cursor_line as u64) {
+            (range.start.0 as usize, range.end.0 as usize)
+        } else {
+            (0, 0)
+        };
+        let selected = doc
+            .buffer
+            .slice_utf8(
+                srx_editor::ByteOffset(start_byte as u64)..srx_editor::ByteOffset(end_byte as u64),
+            )
+            .unwrap_or_default();
+        let rev = doc.buffer.rev();
+        let raw_prompt = custom_prompt
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                let buf = self.editor_line_buf.trim();
+                (!buf.is_empty()).then_some(buf)
+            })
+            .unwrap_or("Refactor active line");
+        let prompt = crate::zed_runtime::sanitize_runtime_output(raw_prompt, 256);
+        let proposed = propose_inline_assistant_transform(&selected, &prompt, 1);
+        self.zed_inline.start(
+            prompt.clone(),
+            rev,
+            start_byte,
+            end_byte,
+            proposed,
+            kiosk,
+        )?;
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.status_message = format!("Inline Assistant ready (gen 1): {prompt}");
+        Ok(())
     }
 
     /// Records a local history snapshot for the active document.

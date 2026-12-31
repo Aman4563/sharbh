@@ -2807,10 +2807,244 @@ fn render_agents_body(
                                             cx.notify();
                                         }))
                                         .child("Cycle"),
-                                ),
+                                )
+                                .child(
+                                    div()
+                                        .id("insp-zed-agent-note")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res =
+                                                this.execute_palette_action("agent: append note");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Note"),
+                                )
+                                .when(!view.zed_agent.transcript().is_empty(), |row| {
+                                    row.child(
+                                        div()
+                                            .id("insp-zed-agent-clear")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.fg_muted))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let res = this.execute_palette_action(
+                                                    "agent: clear transcript",
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Clear"),
+                                    )
+                                }),
                         )
                     }),
             )
+            .children(
+                view.zed_agent
+                    .transcript()
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .map(|msg| {
+                        let suffix = if msg.mentions.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" +{} @", msg.mentions.len())
+                        };
+                        let line = format!("[{}] {}{}", msg.role, msg.text, suffix);
+                        div()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(line)
+                    }),
+            )
+            .when(!kiosk, |el| {
+                if let Some(draft) = view.zed_inline.draft() {
+                    let label = format!("Inline (gen {}): {}", draft.generation, draft.prompt);
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id("insp-zed-inline-accept")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let res = this.execute_palette_action(
+                                                    "editor: inline assistant accept",
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Accept"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("insp-zed-inline-regen")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let res = this.execute_palette_action(
+                                                    "editor: inline assistant regenerate",
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Regen"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("insp-zed-inline-reject")
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.fg_muted))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let res = this.execute_palette_action(
+                                                    "editor: inline assistant reject",
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Reject"),
+                                    ),
+                            ),
+                    )
+                } else {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("insp-zed-inline-start")
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.execute_palette_action(
+                                            "editor: inline assistant start",
+                                        );
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Inline"),
+                            ),
+                    )
+                }
+            })
+            .when(!kiosk && view.zed_prediction.active().is_some(), |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("insp-zed-pred-accept")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("prediction: accept full");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Accept"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-zed-pred-word")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("prediction: accept next word");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Word"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-zed-pred-line")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("prediction: accept next line");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Line"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-zed-pred-dismiss")
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.fg_muted))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.execute_palette_action("prediction: dismiss");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Dismiss"),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex()
