@@ -10075,6 +10075,8 @@ fn dispatch(
                 blame_result: None,
                 recent_ops: Vec::new(),
                 open_comments: Vec::new(),
+                resolved_comments: Vec::new(),
+                zed_inventory: Vec::new(),
                 peer_cursors: Vec::new(),
             };
             if let Some(sd) = cfg.state_dir.as_deref()
@@ -10122,6 +10124,24 @@ fn dispatch(
                             .as_deref()
                             .is_none_or(|tid| c.thread_id == tid)
                     })
+                    .take(10)
+                    .map(|c| {
+                        format!(
+                            "{}:{} ({}): {}",
+                            c.file_path, c.line_1based, c.author, c.body
+                        )
+                    })
+                    .collect();
+                summary.resolved_comments = snap
+                    .comments
+                    .iter()
+                    .filter(|c| c.resolved)
+                    .filter(|c| {
+                        filter_thread
+                            .as_deref()
+                            .is_none_or(|tid| c.thread_id == tid)
+                    })
+                    .rev()
                     .take(10)
                     .map(|c| {
                         format!(
@@ -10234,6 +10254,67 @@ fn dispatch(
                         summary.relative_line_numbers = imported.settings.relative_line_numbers;
                         summary.stripped_unsafe_keys = imported.ignored_unsafe_keys;
                     }
+                }
+                let zed_dir = root.join(".zed");
+                if let Ok(bytes) = srx_sys::read_regular_file_capped(
+                    &zed_dir.join("snippets.json"),
+                    256 * 1024,
+                    "zed snippets",
+                ) && let Ok(raw) = String::from_utf8(bytes)
+                    && let Ok(cat) = srx_kit::import_zed_snippets_jsonc(&raw)
+                {
+                    summary.zed_inventory.push(format!(
+                        "snippets.json: {} snippet(s)",
+                        cat.entries().len()
+                    ));
+                }
+                if let Ok(bytes) = srx_sys::read_regular_file_capped(
+                    &zed_dir.join("tasks.json"),
+                    256 * 1024,
+                    "zed tasks",
+                ) && let Ok(raw) = String::from_utf8(bytes)
+                    && let Ok(stripped) = srx_editor::JsoncDocument::strip_comments(&raw)
+                    && let Ok(val) = serde_json::from_str::<serde_json::Value>(&stripped)
+                    && let Some(items) = val.as_array()
+                {
+                    let mut task_count = 0usize;
+                    for item in items.iter().take(128) {
+                        let Some(obj) = item.as_object() else {
+                            continue;
+                        };
+                        if let (Some(label), Some(_cmd)) = (
+                            obj.get("label").and_then(serde_json::Value::as_str),
+                            obj.get("command").and_then(serde_json::Value::as_str),
+                        ) {
+                            task_count += 1;
+                            if obj.contains_key("env") {
+                                let flag = format!("task:{label}:env");
+                                if !summary.stripped_unsafe_keys.contains(&flag) {
+                                    summary.stripped_unsafe_keys.push(flag);
+                                }
+                            }
+                        }
+                    }
+                    summary.zed_inventory.push(format!(
+                        "tasks.json: {task_count} passive task(s) (trust required)"
+                    ));
+                }
+                if let Ok(bytes) = srx_sys::read_regular_file_capped(
+                    &zed_dir.join("debug.json"),
+                    256 * 1024,
+                    "zed debug",
+                ) && let Ok(raw) = String::from_utf8(bytes)
+                    && let Ok(dbg) = srx_kit::import_zed_debug_jsonc(&raw)
+                {
+                    for key in dbg.ignored_unsafe_keys {
+                        if !summary.stripped_unsafe_keys.contains(&key) {
+                            summary.stripped_unsafe_keys.push(key);
+                        }
+                    }
+                    summary.zed_inventory.push(format!(
+                        "debug.json: {} debug config(s) (trust required)",
+                        dbg.configs.len()
+                    ));
                 }
             }
             HttpResponse::html(200, render_delta_thread_page(cfg.egress, &summary))

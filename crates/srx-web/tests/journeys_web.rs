@@ -136,6 +136,8 @@ fn sample_delta_summary(
         blame_result: None,
         recent_ops: Vec::new(),
         open_comments: Vec::new(),
+        resolved_comments: Vec::new(),
+        zed_inventory: Vec::new(),
         peer_cursors: Vec::new(),
     }
 }
@@ -167,6 +169,33 @@ fn j05_review_web_delta_diff() {
     assert!(html.contains("2 worktrees"));
     assert!(!html.contains("<script"));
     emit_receipt("web.jsonl", "J05", "web", "j05_web_review");
+}
+
+#[test]
+fn delta_thread_page_renders_escaped_resolved_comments_and_zed_inventory() {
+    let empty_html =
+        render_delta_thread_page(EgressTier::AirgapLocal, &sample_delta_summary(false, 0, 0));
+    assert!(empty_html.contains("No resolved review comments."));
+    assert!(empty_html.contains("No .zed snippets, tasks, or debug configs detected."));
+    assert!(!empty_html.contains("<script"));
+
+    let mut summary = sample_delta_summary(true, 1, 2);
+    summary
+        .resolved_comments
+        .push("src/lib.rs:4 (alice): <script>alert(1)</script> fixed".to_owned());
+    summary
+        .zed_inventory
+        .push("snippets.json: 2 snippet(s)".to_owned());
+    summary
+        .zed_inventory
+        .push("tasks.json: <img src=x onerror=alert(1)> 1 passive task(s)".to_owned());
+    let html = render_delta_thread_page(EgressTier::AirgapLocal, &summary);
+    assert!(html.contains("Resolved Review Comments"));
+    assert!(html.contains("Workspace .zed Inventory (Passive)"));
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
+    assert!(html.contains("snippets.json: 2 snippet(s)"));
+    assert!(!html.contains("<script"));
 }
 
 #[test]

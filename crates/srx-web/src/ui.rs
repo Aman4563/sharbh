@@ -8164,6 +8164,8 @@ pub struct DeltaWebSummary {
     pub blame_result: Option<String>,
     pub recent_ops: Vec<String>,
     pub open_comments: Vec<String>,
+    pub resolved_comments: Vec<String>,
+    pub zed_inventory: Vec<String>,
     pub peer_cursors: Vec<String>,
 }
 
@@ -8254,6 +8256,26 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
             .collect();
         format!("<ul>{}</ul>", items.join(""))
     };
+    let resolved_comments_html = if summary.resolved_comments.is_empty() {
+        "<p class=\"muted\">No resolved review comments.</p>".to_owned()
+    } else {
+        let items: Vec<String> = summary
+            .resolved_comments
+            .iter()
+            .map(|c| format!("<li>{}</li>", html_escape(c)))
+            .collect();
+        format!("<ul>{}</ul>", items.join(""))
+    };
+    let zed_inventory_html = if summary.zed_inventory.is_empty() {
+        "<p class=\"muted\">No .zed snippets, tasks, or debug configs detected.</p>".to_owned()
+    } else {
+        let items: Vec<String> = summary
+            .zed_inventory
+            .iter()
+            .map(|item| format!("<li><code>{}</code></li>", html_escape(item)))
+            .collect();
+        format!("<ul>{}</ul>", items.join(""))
+    };
     let cursors_html = if summary.peer_cursors.is_empty() {
         "<p class=\"muted\">No active remote peer cursors.</p>".to_owned()
     } else {
@@ -8295,8 +8317,12 @@ pub fn render_delta_thread_page(egress: EgressTier, summary: &DeltaWebSummary) -
 {ops_html}\n\
 <h2>Open Review Comments</h2>\n\
 {comments_html}\n\
+<h2>Resolved Review Comments</h2>\n\
+{resolved_comments_html}\n\
 <h2>Multiplayer Thread Peer Cursors</h2>\n\
 {cursors_html}\n\
+<h2>Workspace .zed Inventory (Passive)</h2>\n\
+{zed_inventory_html}\n\
 <p>Read-only over paired <code>srxd</code>. Mutations are rejected on <code>/delta</code>.</p>\n\
 </section>\n",
         html_escape(&summary.workspace_name),
