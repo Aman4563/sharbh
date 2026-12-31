@@ -15256,7 +15256,10 @@ fn ui_event_frames_drive_palette_summon_deep_link_confirm_and_kiosk_guard() {
         topic: "ui".to_owned(),
         payload_json: r#"{"kind":"palette_summon","query":"review\u202e\ndiff"}"#.to_owned(),
     };
-    assert_eq!(view.apply_ui_event_frames(&[summon_frame.clone()]), 1);
+    assert_eq!(
+        view.apply_ui_event_frames(std::slice::from_ref(&summon_frame)),
+        1
+    );
     assert!(view.palette_open);
     assert_eq!(view.palette_query, "reviewdiff");
     assert!(view.canvas_hint_dismissed);
