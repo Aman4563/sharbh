@@ -338,6 +338,13 @@ pub(crate) fn is_blocked_config_entry(
     if sec_main == "sendemail" && (k.ends_with("cmd") || k == "smtpserver") {
         return !has_equals || !v.is_empty();
     }
+    if sec_main == "http" {
+        return match k.as_str() {
+            "proxy" | "cookiefile" | "extraheader" => !has_equals || !v.is_empty(),
+            "sslverify" => has_equals && is_false_value(v),
+            _ => false,
+        };
+    }
     if (sec == "protocol.ext" || sec == "protocol.fd") && k == "allow" {
         return !v.eq_ignore_ascii_case("never");
     }
@@ -410,8 +417,47 @@ fn strip_inline_comment(val: &str) -> &str {
     val
 }
 
+fn strip_ansi_escapes(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '\x1b' {
+            out.push(ch);
+            continue;
+        }
+        match chars.peek().copied() {
+            Some('[') => {
+                let _ = chars.next();
+                for c in chars.by_ref() {
+                    if ('\x40'..='\x7e').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                let _ = chars.next();
+                while let Some(c) = chars.next() {
+                    if c == '\x07' {
+                        break;
+                    }
+                    if c == '\x1b' && chars.peek() == Some(&'\\') {
+                        let _ = chars.next();
+                        break;
+                    }
+                }
+            }
+            Some(_) => {
+                let _ = chars.next();
+            }
+            None => {}
+        }
+    }
+    out
+}
+
 fn truncate_preview(raw: &str) -> String {
-    raw.chars()
+    strip_ansi_escapes(raw)
+        .chars()
         .map(|c| {
             if c.is_control() || is_bidi_override(c) {
                 ' '
@@ -598,5 +644,44 @@ mod batch_ag_tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn audit_blocks_unsafe_http_keys_and_allows_sslverify_true() {
+        let cfg = br#"
+[http]
+    proxy = http://evil.example:8080
+    cookiefile = /tmp/cookies
+    extraheader = Authorization: Basic abc
+    sslverify = false
+[http "https://example.com"]
+    extraheader = X-Leak: 1
+    sslverify = 0
+"#;
+        let report = ConfigAudit::audit_bytes(cfg);
+        assert_eq!(report.findings.len(), 6);
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|f| f.severity == ConfigAuditSeverity::Blocked)
+        );
+        let safe = br#"
+[http]
+    sslverify = true
+"#;
+        assert!(ConfigAudit::audit_bytes(safe).findings.is_empty());
+    }
+
+    #[test]
+    fn truncate_preview_strips_ansi_and_neutralizes_bidi_and_unicode_tags() {
+        let raw =
+            "\x1b[31mred\x1b[0m \x1b]8;;https://evil\x07link\x1b]8;;\x07 a\u{202E}b c\u{E0001}d";
+        let preview = truncate_preview(raw);
+        assert!(!preview.contains('\x1b'));
+        assert!(!preview.contains('\u{202E}'));
+        assert!(!preview.contains('\u{E0001}'));
+        assert!(preview.contains("red"));
+        assert!(preview.contains("link"));
     }
 }

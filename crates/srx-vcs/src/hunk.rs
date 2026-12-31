@@ -180,6 +180,21 @@ fn validate_hunk_payload(hunk: &GutterDiffHunk) -> Result<(), VcsError> {
             "hunk line count exceeds MAX_GUTTER_DIFF_LINES".to_owned(),
         ));
     }
+    if hunk.old_count > 0 && hunk.old_start == 0 {
+        return Err(VcsError::Io(
+            "invalid hunk old_start 0 for non-empty old_count".to_owned(),
+        ));
+    }
+    if hunk.new_count > 0 && hunk.new_start == 0 {
+        return Err(VcsError::Io(
+            "invalid hunk new_start 0 for non-empty new_count".to_owned(),
+        ));
+    }
+    if hunk.old_start.checked_add(hunk.old_count).is_none()
+        || hunk.new_start.checked_add(hunk.new_count).is_none()
+    {
+        return Err(VcsError::Io("hunk line range overflows usize".to_owned()));
+    }
     for line in hunk.old_lines.iter().chain(hunk.new_lines.iter()) {
         if line.contains('\n') || line.contains('\r') || line.contains('\0') {
             return Err(VcsError::Io(
@@ -436,19 +451,34 @@ fn is_disallowed_remote_ip(ip: std::net::IpAddr) -> bool {
                 || v4.is_unspecified()
                 || v4.is_private()
                 || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || a >= 240
                 || (a == 100 && (64..=127).contains(&b))
         }
         std::net::IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return is_disallowed_remote_ip(std::net::IpAddr::V4(v4));
             }
-            let seg0 = v6.segments()[0];
+            let segs = v6.segments();
             v6.is_loopback()
                 || v6.is_unspecified()
-                || (seg0 & 0xfe00) == 0xfc00
-                || (seg0 & 0xffc0) == 0xfe80
+                || v6.is_multicast()
+                || segs[0..6] == [0, 0, 0, 0, 0, 0]
+                || (segs[0] & 0xfe00) == 0xfc00
+                || (segs[0] & 0xffc0) == 0xfe80
         }
     }
+}
+
+fn validate_strict_port(port: &str) -> Result<u16, VcsError> {
+    if port.is_empty() || port.starts_with('0') || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(VcsError::Io("invalid remote port".to_owned()));
+    }
+    port.parse::<u16>()
+        .ok()
+        .filter(|&p| p > 0)
+        .ok_or_else(|| VcsError::Io("invalid remote port".to_owned()))
 }
 
 fn parse_remote_host_and_repo(remote_url: &str) -> Result<(String, String), VcsError> {
@@ -476,14 +506,28 @@ fn parse_remote_host_and_repo(remote_url: &str) -> Result<(String, String), VcsE
         let (authority, path) = rest
             .split_once('/')
             .ok_or_else(|| VcsError::Io("remote SSH URL missing repo path".to_owned()))?;
-        let host_port = authority
-            .rsplit_once('@')
-            .map(|(_, h)| h)
-            .unwrap_or(authority);
-        let host = host_port
-            .split_once(':')
-            .map(|(h, _)| h)
-            .unwrap_or(host_port);
+        let host_port = if let Some((userinfo, hp)) = authority.split_once('@') {
+            if userinfo.is_empty()
+                || hp.contains('@')
+                || !userinfo
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+            {
+                return Err(VcsError::Io("invalid SSH userinfo".to_owned()));
+            }
+            hp
+        } else {
+            authority
+        };
+        let host = if let Some((h, port)) = host_port.split_once(':') {
+            if port.contains(':') {
+                return Err(VcsError::Io("invalid remote port".to_owned()));
+            }
+            let _ = validate_strict_port(port)?;
+            h
+        } else {
+            host_port
+        };
         (host.to_owned(), path.to_owned())
     } else if let Some(rest) = trimmed.strip_prefix("git@") {
         let (host, path) = rest
@@ -509,9 +553,10 @@ fn parse_remote_host_and_repo(remote_url: &str) -> Result<(String, String), VcsE
     }
     let bare_host = match clean_host.split_once(':') {
         Some((h, port)) => {
-            if port.contains(':') || port.is_empty() || !port.parse::<u16>().is_ok_and(|p| p > 0) {
+            if port.contains(':') {
                 return Err(VcsError::Io("invalid remote port".to_owned()));
             }
+            let _ = validate_strict_port(port)?;
             h
         }
         None => clean_host.as_str(),
@@ -724,4 +769,70 @@ pub fn group_hunks_deterministically(
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_remote_rejects_bad_ssh_ports_userinfo_signed_ports_and_multicast() {
+        assert_eq!(
+            parse_remote_host_and_repo("ssh://git@github.com:22/org/repo.git").ok(),
+            Some(("github.com".to_owned(), "org/repo".to_owned()))
+        );
+        for bad in [
+            "ssh://git@github.com:0/org/repo",
+            "ssh://git@github.com:+22/org/repo",
+            "ssh://git@github.com:bad/org/repo",
+            "ssh://@github.com/org/repo",
+            "ssh://user:pass@github.com/org/repo",
+            "ssh://a@b@github.com/org/repo",
+            "https://github.com:+443/org/repo",
+            "https://github.com:0443/org/repo",
+            "https://224.0.0.1/org/repo",
+            "https://239.255.255.250/org/repo",
+        ] {
+            assert!(
+                parse_remote_host_and_repo(bad).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_hunk_payload_rejects_zero_start_and_overflow() {
+        let zero_old = GutterDiffHunk {
+            old_start: 0,
+            old_count: 1,
+            new_start: 1,
+            new_count: 0,
+            kind: GutterHunkKind::Deleted,
+            old_lines: vec!["a".to_owned()],
+            new_lines: vec![],
+        };
+        assert!(validate_hunk_payload(&zero_old).is_err());
+
+        let zero_new = GutterDiffHunk {
+            old_start: 1,
+            old_count: 0,
+            new_start: 0,
+            new_count: 1,
+            kind: GutterHunkKind::Added,
+            old_lines: vec![],
+            new_lines: vec!["a".to_owned()],
+        };
+        assert!(validate_hunk_payload(&zero_new).is_err());
+
+        let overflow_old = GutterDiffHunk {
+            old_start: usize::MAX,
+            old_count: 1,
+            new_start: 1,
+            new_count: 0,
+            kind: GutterHunkKind::Deleted,
+            old_lines: vec!["a".to_owned()],
+            new_lines: vec![],
+        };
+        assert!(validate_hunk_payload(&overflow_old).is_err());
+    }
 }

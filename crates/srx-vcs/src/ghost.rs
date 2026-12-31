@@ -17,10 +17,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const LEDGER_FILE: &str = "ledger.json";
 const MAX_LEDGER_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_LEDGER_ENTRIES: usize = 4_096;
+const MAX_ODB_SCAN_ENTRIES: usize = 16_384;
 /// Maximum untracked regular file size staged into a `ghost-odb` snapshot (`2 MiB`).
 pub const MAX_GHOST_UNTRACKED_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const STAGE_BATCH_SIZE: usize = 64;
 static TMP_INDEX_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn bump_odb_scan_count(scanned: &mut usize) -> Result<(), VcsError> {
+    *scanned = scanned.saturating_add(1);
+    if *scanned > MAX_ODB_SCAN_ENTRIES {
+        return Err(VcsError::Io(format!(
+            "ghost-odb directory entry count exceeds cap {MAX_ODB_SCAN_ENTRIES}"
+        )));
+    }
+    Ok(())
+}
 
 /// Rejects filesystem roots (`/`, Windows drive roots) and `$HOME` / `$USERPROFILE`.
 pub fn validate_ghost_worktree_root(worktree: &Path) -> Result<PathBuf, VcsError> {
@@ -711,9 +722,11 @@ impl GhostOdbManager {
         }
         self.write_ledger(&kept)?;
 
+        let mut scanned = 0usize;
         for item in fs::read_dir(&self.config.odb_root)
             .map_err(|e| VcsError::Io(format!("read ghost-odb failed: {e}")))?
         {
+            bump_odb_scan_count(&mut scanned)?;
             let item = item.map_err(|e| VcsError::Io(format!("ghost-odb entry failed: {e}")))?;
             let name = item.file_name().to_string_lossy().into_owned();
             if name.starts_with("tmp-idx-")
@@ -1094,4 +1107,17 @@ fn stage_worktree_respecting_gitignore_and_cap(
 
 fn change_id_hex(id: &ChangeId) -> String {
     id.0.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bump_odb_scan_count_enforces_entry_cap() {
+        let mut scanned = MAX_ODB_SCAN_ENTRIES - 1;
+        assert!(bump_odb_scan_count(&mut scanned).is_ok());
+        assert_eq!(scanned, MAX_ODB_SCAN_ENTRIES);
+        assert!(bump_odb_scan_count(&mut scanned).is_err());
+    }
 }
