@@ -40,8 +40,11 @@ protected crates/srx/src/main.rs
 protected crates/srx-agent/src/lib.rs
 protected crates/srx-llm/src/lib.rs
 protected crates/srx-wasm/src/lib.rs
-protected crates/srx-proxy/src/lib.rs
-protected crates/srx-xtask/src/main.rs
+protected crates/srx-sandbox/src/bin/srx_proxy.rs
+protected tools/srx-xtask/src/tdd.rs
+protected crates/srx-sandbox-sys/src/lib.rs
+protected crates/srx-proto-sys/src/lib.rs
+protected tools/srx-pqc-sys/src/lib.rs
 
 # Adversarial fail-closed paths
 protected ../crates/srx-kit/src/lib.rs

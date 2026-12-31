@@ -81,6 +81,9 @@ fn bootstrap_home_rejects_repo_and_worktrees_and_enforces_state_bounds() {
         schema_version: 1,
         min_generation: 2,
         active_manifest_sha256: "ab".repeat(32),
+        srx_xtask_sha256: "11".repeat(32),
+        srx_verify_sha256: "22".repeat(32),
+        srx_flow_sha256: "33".repeat(32),
         trust_root_version: 1,
         last_verified_utc_secs: 1_800_000_000,
         frozen: false,
@@ -92,6 +95,12 @@ fn bootstrap_home_rejects_repo_and_worktrees_and_enforces_state_bounds() {
     );
     assert!(parse_bootstrap_state_toml(&format!("{rendered}extra = 1\n")).is_err());
     assert!(parse_bootstrap_state_toml(&"a".repeat(17 * 1024)).is_err());
+    let missing_pin = rendered
+        .lines()
+        .filter(|l| !l.starts_with("srx_verify_sha256"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(parse_bootstrap_state_toml(&missing_pin).is_err());
 }
 
 #[test]
@@ -132,6 +141,35 @@ fn launcher_verifies_permissions_symlinks_freeze_promote_and_recover_n2() {
     assert_eq!(st2.min_generation, 2);
     assert!(verify_n1_bundle(&repo.0, Some(&home.0), None).is_ok());
 
+    // Tampering 1 byte in n-minus-1/srx-verify fails closed BEFORE executing srx-verify.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let vbin = home.0.join("n-minus-1").join("srx-verify");
+        let orig = fs::read(&vbin).unwrap_or_else(|e| panic!("read srx-verify: {e}"));
+        let mut tampered = orig.clone();
+        if let Some(b) = tampered.last_mut() {
+            *b ^= 0x01;
+        }
+        fs::set_permissions(&vbin, fs::Permissions::from_mode(0o644))
+            .unwrap_or_else(|e| panic!("chmod writable: {e}"));
+        fs::write(&vbin, &tampered).unwrap_or_else(|e| panic!("write tampered: {e}"));
+        fs::set_permissions(&vbin, fs::Permissions::from_mode(0o555))
+            .unwrap_or_else(|e| panic!("chmod 555: {e}"));
+        let err = verify_n1_bundle(&repo.0, Some(&home.0), None)
+            .err()
+            .unwrap_or_default();
+        assert!(
+            err.contains("SHA-256 digest mismatch"),
+            "expected SHA-256 mismatch error, got: {err}"
+        );
+        fs::set_permissions(&vbin, fs::Permissions::from_mode(0o644))
+            .unwrap_or_else(|e| panic!("chmod restore: {e}"));
+        fs::write(&vbin, &orig).unwrap_or_else(|e| panic!("restore srx-verify: {e}"));
+        fs::set_permissions(&vbin, fs::Permissions::from_mode(0o555))
+            .unwrap_or_else(|e| panic!("chmod 555 restore: {e}"));
+    }
+
     // Symlink check rejects symlinked file.
     #[cfg(unix)]
     {
@@ -168,8 +206,14 @@ fn launcher_verifies_permissions_symlinks_freeze_promote_and_recover_n2() {
 #[test]
 fn env_scrub_eval_policy_and_receipt_trailer_work() {
     assert!(scrubbed_child_env(None, &[("GITHUB_TOKEN", "x".to_owned())]).is_err());
+    assert!(scrubbed_child_env(None, &[("API_KEY", "x".to_owned())]).is_err());
     assert!(scrubbed_child_env(None, &[("RUSTC_WRAPPER", "evil".to_owned())]).is_err());
+    assert!(scrubbed_child_env(None, &[("RUSTFLAGS", "-C link-arg=evil".to_owned())]).is_err());
+    assert!(scrubbed_child_env(None, &[("LD_PRELOAD", "/evil.so".to_owned())]).is_err());
     assert!(scrubbed_child_env(None, &[("DYLD_INSERT_LIBRARIES", "x".to_owned())]).is_err());
+    assert!(scrubbed_child_env(None, &[("SSH_AUTH_SOCK", "/tmp/ssh".to_owned())]).is_err());
+    assert!(scrubbed_child_env(None, &[("GIT_CONFIG_COUNT", "1".to_owned())]).is_err());
+    assert!(scrubbed_child_env(None, &[("GIT_CONFIG_KEY_0", "core.hooksPath".to_owned())]).is_err());
     assert!(
         scrubbed_child_env(
             None,
@@ -177,9 +221,19 @@ fn env_scrub_eval_policy_and_receipt_trailer_work() {
         )
         .is_err()
     );
-    let ok = scrubbed_child_env(None, &[("CARGO_TARGET_DIR", "/tmp/t".to_owned())])
-        .unwrap_or_else(|e| panic!("scrubbed ok: {e}"));
+    let ok = scrubbed_child_env(
+        None,
+        &[
+            ("CARGO_TARGET_DIR", "/tmp/t".to_owned()),
+            ("HOME", "/tmp/sandbox-home".to_owned()),
+            ("CARGO_INCREMENTAL", "0".to_owned()),
+            ("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("scrubbed ok: {e}"));
     assert!(ok.iter().any(|(k, v)| k == "CARGO_TARGET_DIR" && v == "/tmp/t"));
+    assert!(ok.iter().any(|(k, v)| k == "HOME" && v == "/tmp/sandbox-home"));
+    assert!(ok.iter().any(|(k, v)| k == "CARGO_INCREMENTAL" && v == "0"));
 
     // Policy denies --verify-cmd under SRX_SELF_HOST=1 or protected path changes.
     assert!(

@@ -186,14 +186,14 @@ pub fn is_bootstrap_protected_path(rel_path: &str) -> bool {
     if segments.len() < 2 {
         return false;
     }
-    const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen"];
+    const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen", "srx-pqc-sys"];
     const BOOTSTRAP_CRATES: &[&str] = &[
         "srx",
         "srx-agent",
         "srx-llm",
         "srx-wasm",
-        "srx-proxy",
-        "srx-xtask",
+        "srx-sandbox-sys",
+        "srx-proto-sys",
     ];
     (segments[0] == "tools" && BOOTSTRAP_TOOLS.contains(&segments[1]))
         || (segments[0] == "crates" && BOOTSTRAP_CRATES.contains(&segments[1]))

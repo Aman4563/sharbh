@@ -2,10 +2,10 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Implemented (Waves 1–2A: `4f79df316`, `7be4016bd`)
+* **Status:** Implemented (Waves 1–2B: `4f79df316`, `7be4016bd`, plus Wave 2B hardening)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-31`
-* **References:** [Design Index](./README.md) | [RFC-H1 Attention](./attention.md) | [Roadmap](./roadmap.md) | [Testing Architecture](./testing.md) | [Updater Rollback](./updater.md) | [Assurance](./assurance.md) | [Workflows](./workflows.md) | [ADR-0028: Testing](../adr/0028-testing.md) | [ADR-0034: Rings](../adr/0034-rings.md) | [ADR-0040: Convergence](../adr/0040-convergence.md) | [ADR-0042: Bootstrap](../adr/0042-bootstrap.md) | [Core Principles](../principles/README.md) | [Verify Spec](../specs/verify.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [Design Index](./README.md) | [RFC-H1 Attention](./attention.md) | [Review](./review.md) | [Roadmap](./roadmap.md) | [Testing Architecture](./testing.md) | [Updater Rollback](./updater.md) | [Assurance](./assurance.md) | [Workflows](./workflows.md) | [ADR-0009: Two-Track](../adr/0009-shulini.md) | [ADR-0020: Commercial](../adr/0020-commercial.md) | [ADR-0028: Testing](../adr/0028-testing.md) | [ADR-0034: Rings](../adr/0034-rings.md) | [ADR-0040: Convergence](../adr/0040-convergence.md) | [ADR-0041: Schema](../adr/0041-schema.md) | [ADR-0042: Bootstrap](../adr/0042-bootstrap.md) | [ADR-0045: Attention](../adr/0045-attention.md) | [Core Principles](../principles/README.md) | [Verify Spec](../specs/verify.md) | [Workspace Rules](../AGENTS.md)
 
 ---
 
@@ -119,21 +119,24 @@ flowchart TD
 Store all self-host verifier artifacts outside every Git checkout and worktree root.
 
 * **Location:** `$SRX_BOOTSTRAP_HOME` (default `~/.local/share/sharbh/bootstrap/`). Reject any path inside the repository root, `.git`, or `~/Knowledge/worktrees/`.
-* **Permissions:** Directory mode `0700` owned by current UID. Files inside `n-minus-1/` and `n-minus-2/` use mode `0555` (read and execute only). State files use mode `0600`.
+* **Permissions:** Directory mode `0700` owned by current UID. Files inside `n-minus-1/` and `n-minus-2/` use mode `0555`. State files use mode `0600`. These modes block accidental edits; same-UID host compromise stays out of scope until Checkpoint `0C-B` (separate UID, `fexecve`, `chattr +i`, or `chflags schg`).
 * **Layout:**
   * `$SRX_BOOTSTRAP_HOME/n-minus-1/{srx-xtask,srx-verify,srx-flow}`
   * `$SRX_BOOTSTRAP_HOME/n-minus-1/bootstrap-manifest.dsse.json`
   * `$SRX_BOOTSTRAP_HOME/n-minus-2/{srx-xtask,srx-verify,srx-flow,bootstrap-manifest.dsse.json}`
   * `$SRX_BOOTSTRAP_HOME/bootstrap-state.toml`
   * `$SRX_BOOTSTRAP_HOME/FREEZE` (optional kill-switch file)
-* **`bootstrap-state.toml` fields (`#[serde(deny_unknown_fields)]`, `<= 16 KiB`):**
+* **`bootstrap-state.toml` fields (strict `std`-only parser in `tools/srx-flow/src/bootstrap.rs`, `<= 16 KiB`):**
   * `schema_version: u32` (`1`)
   * `min_generation: u64` (monotonic floor)
   * `active_manifest_sha256: String` (`64` lowercase hex chars)
+  * `srx_xtask_sha256: String` (`64` lowercase hex chars; pinned before `exec`)
+  * `srx_verify_sha256: String` (`64` lowercase hex chars; breaks circular `srx-verify` self-check)
+  * `srx_flow_sha256: String` (`64` lowercase hex chars; pinned before `exec`)
   * `trust_root_version: u64` (monotonic anti-rollback anchor)
   * `last_verified_utc_secs: i64`
   * `frozen: bool`
-* **Pre-exec verification:** Open the manifest and every binary with `O_NOFOLLOW | O_NONBLOCK`. Confirm `fmeta.dev() == meta.dev()` and `fmeta.ino() == meta.ino()`. Confirm regular file, owner UID match, and zero group or world write bits. Verify binary SHA-256 digests in constant time before `exec`.
+* **Pre-exec verification:** Open the manifest and every binary with `O_NOFOLLOW` and `O_NONBLOCK` on Unix. Confirm `fmeta.dev() == meta.dev()` and `fmeta.ino() == meta.ino()`. Confirm regular file, owner UID match, and zero group or world write bits. Verify each binary against its pinned SHA-256 digest in `bootstrap-state.toml` in constant time before `exec` (`n-minus-1/srx-verify` never checks its own initial hash).
 * **Crypto boundary:** `tools/srx-flow` remains zero-dependency. It computes SHA-256 with its pure-Rust helper (`queue.rs::sha256_bytes`) and invokes `n-minus-1/srx-verify bootstrap-manifest --verify` out-of-process to check `ed25519_dalek` `DSSE` signatures.
 
 ### 2. `ed25519_dalek` `DSSE` v1.0 Schemas (`crates/srx-verify/src/dsse.rs`)
@@ -152,11 +155,11 @@ Reuse current `OfflineProofBundle`, `InTotoStatement`, `DsseEnvelope`, `TrustRoo
 
 Define one authoritative path predicate in `crates/srx-policy/src/paths.rs::is_bootstrap_protected_path(rel_path: &str) -> bool`. It extends `is_review_protected_path(rel_path)` with:
 
-* `tools/srx-xtask/`, `tools/srx-flow/`, and `tools/srx-docgen/`
-* `crates/srx/`, `crates/srx-agent/`, `crates/srx-llm/`, `crates/srx-wasm/`, and `crates/srx-proxy/`
-* `Cargo.lock` (already covered by `is_review_protected_path`; retain explicitly in parity vectors)
+* `tools/srx-xtask/`, `tools/srx-flow/`, `tools/srx-docgen/`, and `tools/srx-pqc-sys/`
+* `crates/srx/`, `crates/srx-agent/`, `crates/srx-llm/`, `crates/srx-wasm/`, `crates/srx-sandbox-sys/`, and `crates/srx-proto-sys/`
+* `Cargo.lock` (already covered by `is_review_protected_path`; `srx-proxy` lives inside `crates/srx-sandbox/src/bin/srx_proxy.rs`)
 
-Because `tools/srx-xtask` and `tools/srx-flow` stay zero-dependency, mirror the exact protected-path list in `tools/srx-xtask/src/tdd.rs::is_trust_sensitive_path` and `tools/srx-flow/src/guard.rs`. Add a parity unit test that loads one shared golden fixture list and fails if any implementation drifts.
+Because `tools/srx-xtask` and `tools/srx-flow` stay zero-dependency, `tools/srx-xtask/src/tdd.rs::is_trust_sensitive_path` and `tools/srx-flow/src/bootstrap.rs::is_bootstrap_protected_path` match this exact list and canonicalizer. Shared vectors live in `.srx/bootstrap-protected-paths.golden` and run in all three test suites.
 
 When any changed file in `base_oid..candidate_oid` matches `is_bootstrap_protected_path`:
 
@@ -171,16 +174,16 @@ Update `tools/srx-flow/src/queue.rs::eval_subset` and `promote_execute`:
 
 1. **Freeze check:** Abort immediately if `$SRX_BOOTSTRAP_HOME/FREEZE` exists or if `bootstrap-state.toml` sets `frozen = true`. Also honor `org_policy_state` monotonic epochs when `srxd` runs (`org_scope = 'bootstrap:selfhost'`).
 2. **Static-before-build order:** Run `N-1` `srx-verify` lexical checks (`assert-delta`, `assert-balance`, `scan-allow`) and `is_bootstrap_protected_path` before `cargo` executes candidate code.
-3. **Environment scrubbing:** Call `cmd.env_clear()`. Pass only an explicit minimal allowlist: `PATH`, `HOME`, `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_TARGET_DIR`, `TMPDIR`, and `SRX_BOOTSTRAP_HOME`. Strip `RUSTC_WRAPPER`, `RUSTC_WORKSPACE_WRAPPER`, `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_TARGET_*_RUNNER`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_*`, `GIT_CONFIG_PARAMETERS`, `SSH_AUTH_SOCK`, and every `*_KEY` or `*_TOKEN` variable.
-4. **Sandbox containment:** Run candidate `cargo check` and `cargo test` with `--offline` inside `srx-jail` and `AirgapLocal`. Mount `$SRX_BOOTSTRAP_HOME` read-only. Hide `~/.ssh`, `~/.gnupg`, and signing keys from the child process.
+3. **Environment scrubbing:** Call `cmd.env_clear()`. Pass only `PATH`, `HOME` (ephemeral empty `0700` sandbox directory under `N-1`), `CARGO_HOME`, `CARGO_INCREMENTAL=0`, `RUSTUP_HOME`, `CARGO_TARGET_DIR`, `TMPDIR`, `SRX_BOOTSTRAP_HOME`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` on Unix, and required Windows runtime keys (`SYSTEMROOT`, `COMSPEC`, `USERPROFILE`, `PATHEXT`, `TEMP`, `TMP`, `LOCALAPPDATA`). Block `RUSTC_WRAPPER`, `RUSTFLAGS`, `LD_PRELOAD`, `DYLD_*`, `SSH_AUTH_SOCK`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_EXEC_PATH`, `*_RUNNER`, `*_KEY`, `*_TOKEN`, and `*_SECRET`.
+4. **Sandbox containment:** Run candidate checks with an ephemeral sandbox `HOME` on all three OSes. Strict `srx-jail` mount and network isolation runs on Linux; macOS Seatbelt and Windows Job Objects report `BestEffort` (`0C-B` tracks strict cross-OS sandboxing).
 5. **Dual-generation rule:** Never let candidate-built binaries judge the candidate commit. After `N-1` passes, an optional non-authoritative `N` self-smoke can record telemetry only.
 6. **Signed promotion trailer:** Extend `promote_manifest` and `promote_execute` to attach `Bootstrap-Receipt: blake3:<hex>` beside `Refinery-Attestation: sha256:<hex>`.
-7. **CI `tdd-replay` parity (`.github/workflows/ci.yml`):** Verify `MERGE_BASE` commit SSH signature with `git verify-commit` against `.srx/allowed_signers` before checkout into `$RUNNER_TEMP/srx-gate-src`. Build `srx-xtask`, `srx-verify`, and `srx-flow` from `MERGE_BASE`, record binary SHA-256 digests, and run `srx-xtask tdd verify-range` with the scrubbed allowlist.
+7. **CI `tdd-replay` parity (`.github/workflows/ci.yml`):** Extract `.srx/allowed_signers` from `$BASE_SHA` into `$RUNNER_TEMP/srx-gate/allowed_signers` (never from candidate PR `HEAD`). Run `git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$GATE_BIN/allowed_signers" verify-commit "$MERGE_BASE"` before checkout into `$RUNNER_TEMP/srx-gate-src`. Build `srx-xtask`, `srx-verify`, and `srx-flow` from `MERGE_BASE`. Hash all three binaries into `$GATE_BIN/SHA256SUMS`. Run `srx-xtask tdd verify-range` with `env -i` and `CARGO_INCREMENTAL=0`. Include `tools/srx-flow/**` in the `rust-cache` key.
 
 ### 5. Recovery, Freeze Switch, and Track B Isolation
 
 * **`n-minus-2` recovery:** Keep one prior generation in `$SRX_BOOTSTRAP_HOME/n-minus-2/`. Recovery runs only via explicit human `srx-flow bootstrap recover-n2 --reason <text>`. It records the compromised key in `TrustRoot::revoked_key_ids`, appends an `OperatorOverride` audit entry, and does not silently lower `min_generation` without explicit operator confirmation.
-* **Freeze SLA:** `FREEZE` check executes at start of `step`, before `eval_subset` spawns `cargo`, and before `promote_execute` runs `git push`. That enforces a `< 5 s` halt window.
+* **Freeze check and `0C-B` deferrals:** `FREEZE` check executes at start of `step`, inside `eval_subset`, in `promote-slot`, and before `promote_execute` pushes. Mid-build process-group cancellation (`< 5 s`), `srx-audit.db` `"srx_bootstrap_v1"` writer/outbox, `org_policy_state` `'bootstrap:selfhost'` scope/IPC, `quorum_m >= 2` multi-maintainer ceremonies, `SqliteNonceReplayStore`, and `srx-policy::hub` consolidation wait for Checkpoint `0C-B`.
 * **Track B isolation:** Keep `tools/srx-xtask/src/sn.rs::run_bootstrap_stage2` (`Shulni` ISO C11 fixed-point bootstrap) completely separate per [ADR-0009](../adr/0009-shulini.md).
 
 ## Alternatives Considered
@@ -194,7 +197,7 @@ Update `tools/srx-flow/src/queue.rs::eval_subset` and `promote_execute`:
 ### Alternative B: Keep Checkpoint `0C` Inside `RFC-H1` (`design/attention.md`)
 
 * **Pros:** One combined document for self-improvement and attention metrics.
-* **Cons:** Couples host-level bootstrap trust to `HAVO` `KERNEL_V19_DDL` (`91` tables) and slows both reviews.
+* **Cons:** Couples host-level bootstrap trust to `HAVO` `KERNEL_V21_DDL` (`94` tables, [ADR-0045](../adr/0045-attention.md)) and slows both reviews.
 * **Reason for Rejection:** Rejected in `RFC-H1` Rounds 1–5. Separate RFC and ADR keep both boundaries small and auditable.
 
 ### Alternative C: Link `ed25519-dalek` Directly Inside `tools/srx-flow` and `tools/srx-xtask`
@@ -206,13 +209,13 @@ Update `tools/srx-flow/src/queue.rs::eval_subset` and `promote_execute`:
 ### Alternative D: Store Bootstrap State Inside `srx-kernel.db` or Put `SSHSIG` in `DSSE`
 
 * **Pros:** Reuses SQLite kernel tables or Git SSH signatures directly.
-* **Cons:** Ties bootstrap anti-rollback state to `srx-kernel.db` migrations (`v1 -> v18`). Mixes Git transport keys with `in-toto` provenance envelopes.
-* **Reason for Rejection:** Sidecar `bootstrap-state.toml` and `ed25519_dalek` `DSSE` match `design/updater.md` and `crates/srx-verify/src/dsse.rs`.
+* **Cons:** Ties bootstrap anti-rollback state to `srx-kernel.db` migrations (`v1 -> v21`). Mixes Git transport keys with `in-toto` provenance envelopes.
+* **Reason for Rejection:** Sidecar `bootstrap-state.toml` keeps bootstrap state out of `srx-kernel.db`. Note that [updater.md](./updater.md) uses `crates/srx-policy/src/hub.rs`, while Checkpoint `0C` Waves 1–2 extended `crates/srx-verify/src/dsse.rs`. Checkpoint `0C-B` tracks unifying both onto `hub.rs`.
 
 ### Alternative E: Require Diverse Double-Compiling (`rustc` vs. Alternate Compiler) in `0C`
 
 * **Pros:** Defends against Ken Thompson trusting-trust compiler backdoors.
-* **Cons:** No production alternate Rust `1.92+` `Edition 2024` compiler exists today.
+* **Cons:** As of `2026-12-31`, no alternate compiler supports Rust `1.92+` and `Edition 2024` for production builds.
 * **Reason for Rejection:** Deferred to a future reproducible-build RFC once an alternate compiler supports the workspace baseline.
 
 ## Strategic Analysis Frameworks
@@ -229,7 +232,7 @@ Update `tools/srx-flow/src/queue.rs::eval_subset` and `promote_execute`:
 | Category | Threat | Mitigation |
 | :--- | :--- | :--- |
 | **Spoofing** | Forged `bootstrap-manifest.dsse.json` or unsigned `MERGE_BASE` commit. | `ed25519_dalek` `DSSE` quorum check (`TrustRoot`) plus CI `git verify-commit` against `.srx/allowed_signers`. |
-| **Tampering** | Candidate edit modifies its own verifier or swaps `n-minus-1` via symlink. | External `0700`/`0555` bundle, `O_NOFOLLOW | O_NONBLOCK`, `(dev, ino)` match, constant-time SHA-256 pre-exec check. |
+| **Tampering** | Candidate edit modifies its own verifier or swaps `n-minus-1/` via symlink. | External `0700`/`0555` bundle, `O_NOFOLLOW` and `O_NONBLOCK`, `(dev, ino)` match, and pinned constant-time SHA-256 pre-exec check. |
 | **Repudiation** | Unrecorded self-host promotion or emergency `n-minus-2` fallback. | `BootstrapEvalReceipt` (`DSSE`), `Bootstrap-Receipt` Git trailer, and `srx-audit.db` `srx_bootstrap_v1` / `OperatorOverride` row. |
 | **Information Disclosure** | Candidate `build.rs` reads `~/.ssh`, signing keys, or `*_TOKEN` env vars. | `env_clear()` allowlist, `srx-jail`, read-only `$SRX_BOOTSTRAP_HOME`, and `AirgapLocal` `--offline`. |
 | **Denial of Service** | Bad `G+1` generation stalls all self-host merges. | Retained `n-minus-2` fallback slot, explicit `recover-n2`, and `< 5 s` `FREEZE` kill-switch. |
@@ -238,13 +241,13 @@ Update `tools/srx-flow/src/queue.rs::eval_subset` and `promote_execute`:
 ### 3. Competitive Positioning and TCO
 
 * **Differentiation:** Most agentic tools let an agent run tests and commit hooks from the modified worktree. Sharbh enforces an external, signed `N-1` judge with zero new runtime dependencies.
-* **Resource cost:** `0 B` resident daemon RSS. Verification runs only during `srx-flow step`, `promote-execute`, and CI `tdd-replay`.
+* **Resource cost:** `0 B` added daemon RSS. Verification runs only during `srx-flow step`, `promote-execute`, and CI `tdd-replay`.
 * **Operational cost:** Zero SaaS custody fees. Maintainers pay only the time cost of one offline human signing step per verifier generation.
 
 ### 4. Jobs-to-be-Done, Personas, and Switching Costs
 
 * **Core maintainer (`Sarvex`):** Needs safe self-host runs so agents edit Sharbh and cannot weaken gates. Low switch cost via one `bootstrap init` command.
-* **Security engineer / CISO:** Needs machine-checkable proof that agentic builds cannot approve themselves. Maps directly to `SOC 2` change-control and `in-toto`/`DSSE` evidence.
+* **Security engineer / CISO:** Needs machine-checkable proof that agent builds cannot approve themselves. Produces `in-toto`/`DSSE` evidence that supports `SOC 2` change-control audits.
 * **External contributor:** Submits PRs against `CiTier 1` without local signing keys. Zero added friction.
 
 ### 5. Failure-Mode and Effects Analysis (FMEA)
@@ -337,3 +340,4 @@ Update `tools/srx-flow/src/queue.rs::eval_subset` and `promote_execute`:
 
 * **Wave 1 (`4f79df316`):** Implemented `.srx/bootstrap-protected-paths.golden`, `srx-policy::is_bootstrap_protected_path`, `srx-verify` `DSSE` v1.0 bootstrap manifests and eval receipts, and CLI subcommands (`bootstrap-manifest`, `bootstrap-eval`).
 * **Wave 2A (`7be4016bd`):** Implemented `srx-xtask` `is_trust_sensitive_path` parity and manifest digest verification, `srx-flow` `bootstrap` launcher (`resolve_bootstrap_home`, permissions, `O_NOFOLLOW`, `FREEZE`, `promote-slot`, `recover-n2`, scrubbed env, `Bootstrap-Receipt` trailer), and `.github/workflows/ci.yml` `tdd-replay` `git verify-commit` signature verification.
+* **Wave 2B (Round 1 EGM hardening):** Pinned `$BASE_SHA:.srx/allowed_signers` and added `tools/srx-flow/**` cache key plus `CARGO_INCREMENTAL=0` in `.github/workflows/ci.yml`; added mandatory per-binary SHA-256 pins (`srx_xtask_sha256`, `srx_verify_sha256`, `srx_flow_sha256`) in `BootstrapState` checked before executing `n-minus-1/srx-verify`; added ephemeral `0700` sandbox `HOME` and Git config isolation in `queue.rs::eval_subset`; removed nonexistent `crates/srx-proxy` and `crates/srx-xtask` paths and added `srx-sandbox-sys`, `srx-proto-sys`, and `tools/srx-pqc-sys`; synced `KERNEL_V21_DDL` (`94` tables), `ADR-0045`, `STRIDE` table formatting, and `0C-B` deferrals.

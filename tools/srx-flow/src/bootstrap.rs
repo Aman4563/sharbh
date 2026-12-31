@@ -77,10 +77,25 @@ pub const SCRUBBED_ENV_ALLOWLIST: &[&str] = &[
     "PATH",
     "HOME",
     "CARGO_HOME",
+    "CARGO_INCREMENTAL",
     "RUSTUP_HOME",
     "CARGO_TARGET_DIR",
     "TMPDIR",
     "SRX_BOOTSTRAP_HOME",
+    #[cfg(windows)]
+    "SYSTEMROOT",
+    #[cfg(windows)]
+    "COMSPEC",
+    #[cfg(windows)]
+    "USERPROFILE",
+    #[cfg(windows)]
+    "PATHEXT",
+    #[cfg(windows)]
+    "TEMP",
+    #[cfg(windows)]
+    "TMP",
+    #[cfg(windows)]
+    "LOCALAPPDATA",
 ];
 
 fn is_forbidden_env_key(key: &str) -> bool {
@@ -94,8 +109,14 @@ fn is_forbidden_env_key(key: &str) -> bool {
             | "LD_PRELOAD"
             | "LD_LIBRARY_PATH"
             | "GIT_CONFIG_PARAMETERS"
+            | "GIT_CONFIG_COUNT"
+            | "GIT_DIR"
+            | "GIT_WORK_TREE"
+            | "GIT_EXEC_PATH"
             | "SSH_AUTH_SOCK"
     ) || upper.starts_with("DYLD_")
+        || upper.starts_with("GIT_CONFIG_KEY_")
+        || upper.starts_with("GIT_CONFIG_VALUE_")
         || (upper.starts_with("CARGO_TARGET_") && upper.ends_with("_RUNNER"))
         || upper.ends_with("_KEY")
         || upper.ends_with("_TOKEN")
@@ -241,11 +262,13 @@ pub fn is_bootstrap_protected_path(rel_path: &str) -> bool {
         return true;
     }
     if segments.len() >= 2 {
-        const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen"];
+        const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen", "srx-pqc-sys"];
         const PROTECTED_CRATES: &[&str] = &[
             "srx-policy",
             "srx-sandbox",
+            "srx-sandbox-sys",
             "srx-proto",
+            "srx-proto-sys",
             "srx-store",
             "srx-vcs",
             "srxd",
@@ -258,8 +281,6 @@ pub fn is_bootstrap_protected_path(rel_path: &str) -> bool {
             "srx-agent",
             "srx-llm",
             "srx-wasm",
-            "srx-proxy",
-            "srx-xtask",
         ];
         if (segments[0] == "tools" && BOOTSTRAP_TOOLS.contains(&segments[1]))
             || (segments[0] == "crates" && PROTECTED_CRATES.contains(&segments[1]))
@@ -276,9 +297,35 @@ pub struct BootstrapState {
     pub schema_version: u32,
     pub min_generation: u64,
     pub active_manifest_sha256: String,
+    pub srx_xtask_sha256: String,
+    pub srx_verify_sha256: String,
+    pub srx_flow_sha256: String,
     pub trust_root_version: u64,
     pub last_verified_utc_secs: i64,
     pub frozen: bool,
+}
+
+impl BootstrapState {
+    /// Returns the pinned lowercase SHA-256 digest for a binary in [`BOOTSTRAP_BINARIES`].
+    pub fn expected_binary_sha256(&self, name: &str) -> Option<&str> {
+        match name {
+            "srx-xtask" => Some(&self.srx_xtask_sha256),
+            "srx-verify" => Some(&self.srx_verify_sha256),
+            "srx-flow" => Some(&self.srx_flow_sha256),
+            _ => None,
+        }
+    }
+}
+
+fn parse_quoted_hex_64(key: &str, val: &str) -> Result<String, String> {
+    let inner = val
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .ok_or_else(|| format!("{key} must be a quoted string"))?;
+    if !is_hex_64(inner) {
+        return Err(format!("{key} must be 64 hex chars"));
+    }
+    Ok(inner.to_ascii_lowercase())
 }
 
 /// Parses `bootstrap-state.toml` strictly (rejecting unknown keys, duplicates, and >16 KiB).
@@ -292,6 +339,9 @@ pub fn parse_bootstrap_state_toml(raw: &str) -> Result<BootstrapState, String> {
     let mut schema_version: Option<u32> = None;
     let mut min_generation: Option<u64> = None;
     let mut active_manifest_sha256: Option<String> = None;
+    let mut srx_xtask_sha256: Option<String> = None;
+    let mut srx_verify_sha256: Option<String> = None;
+    let mut srx_flow_sha256: Option<String> = None;
     let mut trust_root_version: Option<u64> = None;
     let mut last_verified_utc_secs: Option<i64> = None;
     let mut frozen: Option<bool> = None;
@@ -323,14 +373,16 @@ pub fn parse_bootstrap_state_toml(raw: &str) -> Result<BootstrapState, String> {
                 );
             }
             "active_manifest_sha256" => {
-                let inner = val
-                    .strip_prefix('"')
-                    .and_then(|s| s.strip_suffix('"'))
-                    .ok_or_else(|| "active_manifest_sha256 must be a quoted string".to_owned())?;
-                if !is_hex_64(inner) {
-                    return Err("active_manifest_sha256 must be 64 hex chars".to_owned());
-                }
-                active_manifest_sha256 = Some(inner.to_ascii_lowercase());
+                active_manifest_sha256 = Some(parse_quoted_hex_64(key, val)?);
+            }
+            "srx_xtask_sha256" => {
+                srx_xtask_sha256 = Some(parse_quoted_hex_64(key, val)?);
+            }
+            "srx_verify_sha256" => {
+                srx_verify_sha256 = Some(parse_quoted_hex_64(key, val)?);
+            }
+            "srx_flow_sha256" => {
+                srx_flow_sha256 = Some(parse_quoted_hex_64(key, val)?);
             }
             "trust_root_version" => {
                 trust_root_version = Some(
@@ -366,6 +418,11 @@ pub fn parse_bootstrap_state_toml(raw: &str) -> Result<BootstrapState, String> {
         min_generation: min_generation.ok_or_else(|| "missing min_generation".to_owned())?,
         active_manifest_sha256: active_manifest_sha256
             .ok_or_else(|| "missing active_manifest_sha256".to_owned())?,
+        srx_xtask_sha256: srx_xtask_sha256
+            .ok_or_else(|| "missing srx_xtask_sha256".to_owned())?,
+        srx_verify_sha256: srx_verify_sha256
+            .ok_or_else(|| "missing srx_verify_sha256".to_owned())?,
+        srx_flow_sha256: srx_flow_sha256.ok_or_else(|| "missing srx_flow_sha256".to_owned())?,
         trust_root_version: trust_root_version
             .ok_or_else(|| "missing trust_root_version".to_owned())?,
         last_verified_utc_secs: last_verified_utc_secs
@@ -381,12 +438,18 @@ pub fn render_bootstrap_state_toml(state: &BootstrapState) -> String {
         "schema_version = {}\n\
 min_generation = {}\n\
 active_manifest_sha256 = \"{}\"\n\
+srx_xtask_sha256 = \"{}\"\n\
+srx_verify_sha256 = \"{}\"\n\
+srx_flow_sha256 = \"{}\"\n\
 trust_root_version = {}\n\
 last_verified_utc_secs = {}\n\
 frozen = {}\n",
         state.schema_version,
         state.min_generation,
         state.active_manifest_sha256.to_ascii_lowercase(),
+        state.srx_xtask_sha256.to_ascii_lowercase(),
+        state.srx_verify_sha256.to_ascii_lowercase(),
+        state.srx_flow_sha256.to_ascii_lowercase(),
         state.trust_root_version,
         state.last_verified_utc_secs,
         state.frozen
@@ -694,11 +757,14 @@ pub fn verify_n1_bundle(
     )?;
     for name in BOOTSTRAP_BINARIES {
         let bin_path = n1_dir.join(name);
+        let expected_sha = state
+            .expected_binary_sha256(name)
+            .ok_or_else(|| format!("missing pinned SHA-256 for binary '{name}'"))?;
         let _ = open_and_verify_file_nofollow(
             &bin_path,
             true,
             MAX_BOOTSTRAP_BINARY_BYTES,
-            None,
+            Some(expected_sha),
         )?;
     }
     if let Some(tr_path) = trust_root {
@@ -868,6 +934,9 @@ pub fn cmd_bootstrap_promote_slot(
         &manifest_bytes,
         0o444,
     )?;
+    let mut srx_xtask_sha256 = String::new();
+    let mut srx_verify_sha256 = String::new();
+    let mut srx_flow_sha256 = String::new();
     for name in BOOTSTRAP_BINARIES {
         let bin_bytes = open_and_verify_file_nofollow(
             &source_dir.join(name),
@@ -875,12 +944,22 @@ pub fn cmd_bootstrap_promote_slot(
             MAX_BOOTSTRAP_BINARY_BYTES,
             None,
         )?;
+        let sha = crate::report::sha256_hex(&bin_bytes)?;
+        match *name {
+            "srx-xtask" => srx_xtask_sha256 = sha,
+            "srx-verify" => srx_verify_sha256 = sha,
+            "srx-flow" => srx_flow_sha256 = sha,
+            _ => {}
+        }
         write_file_mode(&n1.join(name), &bin_bytes, 0o555)?;
     }
     let next_state = BootstrapState {
         schema_version: 1,
         min_generation: new_generation,
         active_manifest_sha256: manifest_sha,
+        srx_xtask_sha256,
+        srx_verify_sha256,
+        srx_flow_sha256,
         trust_root_version,
         last_verified_utc_secs: now_secs(),
         frozen: false,
@@ -927,6 +1006,25 @@ pub fn cmd_bootstrap_recover_n2(
     }
     fs::rename(&n2, &n1).map_err(|e| format!("restore n-minus-2 -> n-minus-1: {e}"))?;
 
+    let mut srx_xtask_sha256 = String::new();
+    let mut srx_verify_sha256 = String::new();
+    let mut srx_flow_sha256 = String::new();
+    for name in BOOTSTRAP_BINARIES {
+        let bin_bytes = open_and_verify_file_nofollow(
+            &n1.join(name),
+            true,
+            MAX_BOOTSTRAP_BINARY_BYTES,
+            None,
+        )?;
+        let sha = crate::report::sha256_hex(&bin_bytes)?;
+        match *name {
+            "srx-xtask" => srx_xtask_sha256 = sha,
+            "srx-verify" => srx_verify_sha256 = sha,
+            "srx-flow" => srx_flow_sha256 = sha,
+            _ => {}
+        }
+    }
+
     let state_path = home.join("bootstrap-state.toml");
     let prev = if fs::symlink_metadata(&state_path).is_ok() {
         let raw_bytes =
@@ -939,6 +1037,9 @@ pub fn cmd_bootstrap_recover_n2(
             schema_version: 1,
             min_generation: 1,
             active_manifest_sha256: manifest_sha.clone(),
+            srx_xtask_sha256: srx_xtask_sha256.clone(),
+            srx_verify_sha256: srx_verify_sha256.clone(),
+            srx_flow_sha256: srx_flow_sha256.clone(),
             trust_root_version: 1,
             last_verified_utc_secs: now_secs(),
             frozen: false,
@@ -946,6 +1047,9 @@ pub fn cmd_bootstrap_recover_n2(
     };
     let restored = BootstrapState {
         active_manifest_sha256: manifest_sha.clone(),
+        srx_xtask_sha256,
+        srx_verify_sha256,
+        srx_flow_sha256,
         last_verified_utc_secs: now_secs(),
         frozen: false,
         ..prev

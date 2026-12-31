@@ -339,11 +339,13 @@ pub fn is_trust_sensitive_path(rel: &str) -> bool {
         return true;
     }
     if segments.len() >= 2 {
-        const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen"];
+        const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen", "srx-pqc-sys"];
         const PROTECTED_CRATES: &[&str] = &[
             "srx-policy",
             "srx-sandbox",
+            "srx-sandbox-sys",
             "srx-proto",
+            "srx-proto-sys",
             "srx-store",
             "srx-vcs",
             "srxd",
@@ -356,8 +358,6 @@ pub fn is_trust_sensitive_path(rel: &str) -> bool {
             "srx-agent",
             "srx-llm",
             "srx-wasm",
-            "srx-proxy",
-            "srx-xtask",
         ];
         if (segments[0] == "tools" && BOOTSTRAP_TOOLS.contains(&segments[1]))
             || (segments[0] == "crates" && PROTECTED_CRATES.contains(&segments[1]))

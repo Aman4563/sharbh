@@ -738,6 +738,48 @@ fn eval_subset(
         None
     };
 
+    struct EphemeralSandboxHome(Option<PathBuf>);
+    impl Drop for EphemeralSandboxHome {
+        fn drop(&mut self) {
+            if let Some(dir) = self.0.take() {
+                let _ = fs::remove_dir_all(dir);
+            }
+        }
+    }
+    let sandbox_home_guard = if n1_home.is_some() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = env::temp_dir().join(format!(
+            "srx-flow-sandbox-home-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).map_err(|_| FailureAttribution::ToolchainFault)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+                .map_err(|_| FailureAttribution::ToolchainFault)?;
+        }
+        EphemeralSandboxHome(Some(dir))
+    } else {
+        EphemeralSandboxHome(None)
+    };
+    let mut base_extra: Vec<(&str, String)> = vec![
+        ("CARGO_INCREMENTAL", "0".to_owned()),
+        ("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
+    ];
+    #[cfg(unix)]
+    base_extra.push(("GIT_CONFIG_GLOBAL", "/dev/null".to_owned()));
+    if let Some(ref sdir) = sandbox_home_guard.0 {
+        let s = sdir.to_string_lossy().into_owned();
+        base_extra.push(("HOME", s.clone()));
+        #[cfg(windows)]
+        base_extra.push(("USERPROFILE", s));
+    }
+
     let fold_report =
         fold_changelog_fragments(stage, false).map_err(|_| FailureAttribution::CodeDefect)?;
 
@@ -753,7 +795,8 @@ fn eval_subset(
             c.args(["xtask", "docs", "sync"]);
             c
         };
-        let extra_env = [("CARGO_TARGET_DIR", tools_target.to_string_lossy().into_owned())];
+        let mut extra_env = base_extra.clone();
+        extra_env.push(("CARGO_TARGET_DIR", tools_target.to_string_lossy().into_owned()));
         crate::bootstrap::apply_scrubbed_env(&mut sync_cmd, n1_home.as_deref(), &extra_env)
             .map_err(|_| FailureAttribution::ToolchainFault)?;
         sync_cmd.current_dir(stage);
@@ -800,10 +843,11 @@ fn eval_subset(
 
     if let Some(cmd) = verify_cmd {
         let env_vars = build_env_for_stage_repo(&repo_id, &state_root, stage);
-        let extra: Vec<(&str, String)> = env_vars
+        let mut extra: Vec<(&str, String)> = env_vars
             .iter()
             .map(|(k, v)| (k.as_str(), v.clone()))
             .collect();
+        extra.extend(base_extra.iter().cloned());
         let mut verify = Command::new("sh");
         verify.args(["-c", cmd]).current_dir(stage);
         crate::bootstrap::apply_scrubbed_env(&mut verify, n1_home.as_deref(), &extra)
