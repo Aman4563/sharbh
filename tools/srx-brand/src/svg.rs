@@ -18,12 +18,12 @@ fn build_slot_map(spec: &BrandSpec, palette: &ThemePalette, variant: SvgVariant)
     let fg_mut = ThemePalette::hex(palette.fg_muted);
     let accent = ThemePalette::hex(palette.accent_primary);
 
-    let (eff_bg, eff_fg) = match variant {
-        SvgVariant::Light | SvgVariant::PrintLight => (fg_pri.clone(), bg_rec.clone()),
-        _ => (bg_rec.clone(), fg_pri.clone()),
+    let (eff_bg, eff_canvas, eff_fg) = match variant {
+        SvgVariant::Light | SvgVariant::PrintLight => (fg_pri.clone(), fg_pri.clone(), bg_rec.clone()),
+        _ => (bg_rec.clone(), bg_can.clone(), fg_pri.clone()),
     };
     map.insert("bg_recessed".to_owned(), eff_bg);
-    map.insert("bg_canvas".to_owned(), bg_can);
+    map.insert("bg_canvas".to_owned(), eff_canvas);
     map.insert("fg_primary".to_owned(), eff_fg);
     map.insert("fg_muted".to_owned(), fg_mut);
     map.insert("accent_primary".to_owned(), accent);
@@ -75,6 +75,54 @@ fn extract_attr_value<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
     Some(&tag[start..end])
 }
 
+fn extract_svg_inner(svg: &str) -> Option<&str> {
+    let svg_start = svg.find("<svg")?;
+    let open_end = svg[svg_start..].find('>')? + svg_start + 1;
+    let close_start = svg.rfind("</svg>")?;
+    if open_end > close_start {
+        return None;
+    }
+    Some(svg[open_end..close_start].trim())
+}
+
+fn wrap_mono_variant(rendered: &str, palette: &ThemePalette, spec: &BrandSpec, variant: SvgVariant) -> String {
+    let Some(inner) = extract_svg_inner(rendered) else {
+        return rendered.to_owned();
+    };
+    let bg_rec = ThemePalette::hex(palette.bg_recessed);
+    let bg_can = ThemePalette::hex(palette.bg_canvas);
+    let fg_pri = ThemePalette::hex(palette.fg_primary);
+    let accent = ThemePalette::hex(palette.accent_primary);
+    match variant {
+        SvgVariant::Small if rendered.contains("currentColor") => {
+            let body = inner.replace("currentColor", &fg_pri);
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" width=\"256\" height=\"256\" role=\"img\" aria-label=\"Small optical mark\"><rect x=\"12\" y=\"12\" width=\"232\" height=\"232\" rx=\"54\" fill=\"{bg_can}\" stroke=\"{accent}\" stroke-width=\"4\" />{body}</svg>"
+            )
+        }
+        SvgVariant::PrintDark if rendered.contains("currentColor") => {
+            let body = inner.replace("currentColor", &fg_pri);
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" width=\"256\" height=\"256\" role=\"img\" aria-label=\"Geometric emblem on dark substrate\">{body}</svg>"
+            )
+        }
+        SvgVariant::PrintLight if rendered.contains("currentColor") => {
+            let body = inner.replace("currentColor", &bg_rec);
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" width=\"256\" height=\"256\" role=\"img\" aria-label=\"Geometric emblem on light substrate\">{body}</svg>"
+            )
+        }
+        SvgVariant::PrintSticker if !rendered.contains("<g id=\"cut-contour\">") => {
+            let body = inner.replace("currentColor", &fg_pri);
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 300 300\" width=\"300\" height=\"300\" role=\"img\" aria-label=\"Die-cut sticker artwork with bleed and cut contour\"><g id=\"artwork\"><rect x=\"10\" y=\"10\" width=\"280\" height=\"280\" rx=\"64\" fill=\"{bg_can}\" /><g transform=\"translate(22 22)\">{body}</g></g><g id=\"cut-contour\"><rect x=\"22\" y=\"22\" width=\"256\" height=\"256\" rx=\"54\" fill=\"none\" stroke=\"{}\" stroke-width=\"0.5\" /></g></svg>",
+                spec.cut_contour
+            )
+        }
+        _ => rendered.to_owned(),
+    }
+}
+
 /// Substitutes `data-slot` colors into an SVG plate and normalizes line endings to LF.
 pub fn render_svg_plate(
     plate_svg: &str,
@@ -116,7 +164,7 @@ pub fn render_svg_plate(
         pos = close;
     }
     out.push_str(&normalized[pos..]);
-    Ok(out)
+    Ok(wrap_mono_variant(&out, palette, spec, variant))
 }
 
 fn has_tag(lower: &str, tag: &str) -> bool {

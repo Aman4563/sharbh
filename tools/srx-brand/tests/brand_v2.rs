@@ -328,6 +328,19 @@ fn svg_security_print_flatness_and_hex_drift() -> Result<(), String> {
 
     let hex_bad = "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect fill=\"#123456\"/></svg>";
     assert!(validate_svg_hex_palette("brand/assets/x.svg", hex_bad, &spec, &palette).err().unwrap_or_default().contains("[BRAND_HEX_DRIFT]"));
+
+    let mono_plate = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><g fill=\"currentColor\"><path d=\"M64 64 H192 V192 H64 Z\"/></g></svg>";
+    for (variant, out_rel) in [
+        (srx_brand::spec::SvgVariant::Mono, "brand/assets/mono.svg"),
+        (srx_brand::spec::SvgVariant::Small, "brand/assets/mark-sm.svg"),
+        (srx_brand::spec::SvgVariant::PrintDark, "brand/print/mark-dark.svg"),
+        (srx_brand::spec::SvgVariant::PrintLight, "brand/print/mark-light.svg"),
+        (srx_brand::spec::SvgVariant::PrintSticker, "brand/print/sticker-diecut.svg"),
+    ] {
+        let out = render_svg_plate(mono_plate, &spec, &palette, variant)?;
+        validate_svg_security(out_rel, &out, variant.is_print(), &spec.cut_contour)?;
+        validate_svg_hex_palette(out_rel, &out, &spec, &palette)?;
+    }
     Ok(())
 }
 
