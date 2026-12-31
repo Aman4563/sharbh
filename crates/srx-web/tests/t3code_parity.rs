@@ -1197,3 +1197,189 @@ fn all_srx_web_html_shells_load_app_css_without_broken_root_path() {
         }
     }
 }
+
+fn send_http_raw_with_headers(
+    addr: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    extra_headers: &[(&str, &str)],
+    body: &str,
+) -> (u16, std::collections::BTreeMap<String, String>, String) {
+    let mut stream = TcpStream::connect(addr).unwrap_or_else(|e| panic!("connect failed: {e}"));
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    );
+    for (k, v) in extra_headers {
+        req.push_str(k);
+        req.push_str(": ");
+        req.push_str(v);
+        req.push_str("\r\n");
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    stream
+        .write_all(req.as_bytes())
+        .unwrap_or_else(|e| panic!("write failed: {e}"));
+    let mut raw = String::new();
+    stream
+        .read_to_string(&mut raw)
+        .unwrap_or_else(|e| panic!("read failed: {e}"));
+    let (head, body_part) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let mut lines = head.lines();
+    let status = lines
+        .next()
+        .unwrap_or("HTTP/1.1 0")
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    let mut headers = std::collections::BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+        }
+    }
+    (status, headers, body_part.to_owned())
+}
+
+#[test]
+fn workspace_nav_and_rfc_post_handoff_authenticate_review_contracts_repro() {
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        root_dir: None,
+        workspace_dir: None,
+        state_dir: None,
+        relay_urls: Vec::new(),
+        egress: EgressTier::AirgapLocal,
+        allow_remote: false,
+        surface_config_path: None,
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
+    let addr = server.local_addr();
+
+    // 1. /pair/local returns 200 with zero Set-Cookie and renders all 6 Workspace POST nav forms.
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (pair_st, pair_hdrs, op_html) =
+        send_http_raw_with_headers(addr, "POST", "/pair/local", &[], "");
+    let _ = h.join();
+    assert_eq!(pair_st, 200);
+    assert!(!pair_hdrs.contains_key("set-cookie"));
+    for action in [
+        "action=\"/browser\"",
+        "action=\"/spaces\"",
+        "action=\"/frontier\"",
+        "action=\"/review\"",
+        "action=\"/contracts\"",
+        "action=\"/repro\"",
+    ] {
+        assert!(
+            op_html.contains(action),
+            "missing {action} in Workspace nav"
+        );
+    }
+    let op_tok = extract_hidden_token(&op_html);
+    let op_form = format!("session_token={}", url_encode_simple(&op_tok));
+
+    // 2. Unauthenticated and invalid POSTs fail closed with 401 and no Set-Cookie.
+    for path in ["/review", "/contracts", "/repro"] {
+        for body in ["", "session_token=invalid-token"] {
+            let h = spawn_one_shot(Arc::clone(&server));
+            let (st, hdrs, _) = send_http_raw_with_headers(
+                addr,
+                "POST",
+                path,
+                &[("Content-Type", "application/x-www-form-urlencoded")],
+                body,
+            );
+            let _ = h.join();
+            assert_eq!(st, 401, "expected 401 on {path}");
+            assert!(!hdrs.contains_key("set-cookie"));
+        }
+    }
+
+    // 3. Valid Operator form POST redirects via 303 with HttpOnly SameSite=Strict cookie.
+    for (path, heading) in [
+        ("/review", "Sharbh Review Queue"),
+        ("/contracts", "Cross-Repo Contracts"),
+        ("/repro", "Incident Replays"),
+    ] {
+        let h = spawn_one_shot(Arc::clone(&server));
+        let (st, hdrs, _) = send_http_raw_with_headers(
+            addr,
+            "POST",
+            path,
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &op_form,
+        );
+        let _ = h.join();
+        assert_eq!(st, 303, "expected 303 on {path}");
+        assert_eq!(hdrs.get("location").map(String::as_str), Some(path));
+        let set_cookie = hdrs
+            .get("set-cookie")
+            .unwrap_or_else(|| panic!("missing Set-Cookie on {path}"));
+        assert!(set_cookie.contains("srx_session="));
+        assert!(set_cookie.contains("HttpOnly"));
+        assert!(set_cookie.contains("SameSite=Strict"));
+        let cookie_pair = set_cookie.split(';').next().unwrap_or("");
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let (get_st, _, get_body) =
+            send_http_raw_with_headers(addr, "GET", path, &[("Cookie", cookie_pair)], "");
+        let _ = h.join();
+        assert_eq!(get_st, 200, "expected 200 on GET {path}");
+        assert!(get_body.contains(heading), "missing heading on GET {path}");
+        assert!(get_body.contains("href=\"/assets/app.css\""));
+        assert!(get_body.contains("href=\"/assets/theme/sharbh/dark/std.css\""));
+        let lower = get_body.to_ascii_lowercase();
+        assert!(!lower.contains("<script"));
+        assert!(!lower.contains("style="));
+    }
+
+    // 4. Observer handoff succeeds into read-only /contracts view.
+    let op_bearer = format!("Bearer {op_tok}");
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (inv_st, inv_body) = send_http(
+        addr,
+        "POST",
+        "/api/v1/workspace/invite",
+        &[
+            ("Content-Type", "application/json"),
+            ("Authorization", &op_bearer),
+        ],
+        r#"{"role":"Observer","ttl_secs":60}"#,
+    );
+    let _ = h.join();
+    assert_eq!(inv_st, 200);
+    let iv: Value = serde_json::from_str(&inv_body).unwrap_or_else(|e| panic!("{e}"));
+    let handoff = iv["handoff_path"].as_str().unwrap_or("").to_owned();
+
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (_, obs_html) = send_http(addr, "POST", &handoff, &[], "");
+    let _ = h.join();
+    let obs_tok = extract_hidden_token(&obs_html);
+    let obs_form = format!("session_token={}", url_encode_simple(&obs_tok));
+
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (obs_post_st, obs_hdrs, _) = send_http_raw_with_headers(
+        addr,
+        "POST",
+        "/contracts",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &obs_form,
+    );
+    let _ = h.join();
+    assert_eq!(obs_post_st, 303);
+    let obs_cookie = obs_hdrs
+        .get("set-cookie")
+        .unwrap_or_else(|| panic!("missing Set-Cookie for Observer"))
+        .split(';')
+        .next()
+        .unwrap_or("");
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (obs_get_st, _, obs_body) =
+        send_http_raw_with_headers(addr, "GET", "/contracts", &[("Cookie", obs_cookie)], "");
+    let _ = h.join();
+    assert_eq!(obs_get_st, 200);
+    assert!(obs_body.contains("Read-only session: changes are disabled."));
+}

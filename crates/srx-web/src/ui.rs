@@ -2651,7 +2651,16 @@ fn render_shell(
 <button type=\"submit\" class=\"nav-btn\">Spaces</button></form>\
 <form method=\"post\" action=\"/frontier\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
-<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>"
+<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>\
+<form method=\"post\" action=\"/review\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
+<button type=\"submit\" class=\"nav-btn\">Review</button></form>\
+<form method=\"post\" action=\"/contracts\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
+<button type=\"submit\" class=\"nav-btn\">Contracts</button></form>\
+<form method=\"post\" action=\"/repro\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
+<button type=\"submit\" class=\"nav-btn\">Repro</button></form>"
             )
         } else {
             "<a href=\"/browser\">Browser</a><a href=\"/spaces\">Spaces</a><a href=\"/frontier\">Frontier</a>".to_owned()

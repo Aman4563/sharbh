@@ -1836,7 +1836,9 @@ fn dispatch(
             }
         }
         ("GET", "/review") => handle_review_queue_get(req, cfg, auth, now_ns),
+        ("POST", "/review") => handle_rfc_nav_post("/review", req, cfg, auth, now_ns),
         ("GET", "/repro") => handle_repro_list_get(req, cfg, auth, now_ns),
+        ("POST", "/repro") => handle_rfc_nav_post("/repro", req, cfg, auth, now_ns),
         ("GET", path)
             if path
                 .strip_prefix("/repro/")
@@ -1859,6 +1861,7 @@ fn dispatch(
         }
         ("POST", "/repro/shadow") => handle_repro_shadow_post(req, cfg, auth, now_ns),
         ("GET", "/contracts") => handle_contracts_list_get(req, cfg, auth, now_ns),
+        ("POST", "/contracts") => handle_rfc_nav_post("/contracts", req, cfg, auth, now_ns),
         ("GET", path)
             if path
                 .strip_prefix("/contracts/")
@@ -27533,6 +27536,50 @@ fn resolve_review_session(
         ));
     };
     Ok((token, session, used_bearer))
+}
+
+/// Validates a Workspace zero-JS form `session_token` (or Bearer/cookie fallback),
+/// binds the `HttpOnly; SameSite=Strict` review session cookie, and redirects via PRG `303`.
+fn handle_rfc_nav_post(
+    target_path: &'static str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let form = parse_form(&req.body);
+    let token = form
+        .get("session_token")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| bearer_token(&req.headers).map(str::to_owned))
+        .or_else(|| crate::security::extract_session_cookie(&req.headers).map(str::to_owned));
+    let Some(token) = token else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Unauthorized("Authentication required for review routes.".to_owned()),
+        );
+    };
+    let valid = auth
+        .lock()
+        .ok()
+        .and_then(|mut a| a.get_session(&token, now_ns))
+        .is_some();
+    if !valid {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+        );
+    }
+    let set_cookie = match crate::security::build_session_set_cookie_header(&token) {
+        Ok(hdr) => hdr,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let mut resp = HttpResponse::see_other(target_path);
+    resp.headers.push(("Set-Cookie", set_cookie));
+    resp
 }
 
 fn require_review_operator(session: &crate::security::WebSessionSummary) -> Result<(), WebError> {
