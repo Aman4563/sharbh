@@ -21,6 +21,15 @@ use std::sync::Arc;
 pub const BENCH_SCHEMA: &str = "sharbh.adebench/v1";
 /// Maximum size of a corpus file.
 const MAX_CORPUS_BYTES: u64 = 1024 * 1024;
+const MAX_HISTORY_EVENTS: usize = 10_000;
+const MAX_BENCH_TASKS: usize = 2_000;
+const MAX_ID_BYTES: usize = 128;
+const MAX_QUERY_BYTES: usize = 1_024;
+
+fn has_unsafe_control_or_bidi(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+}
 
 /// Failure to load or run a corpus. A low score is not an error.
 #[derive(Debug, thiserror::Error)]
@@ -85,6 +94,9 @@ pub struct BenchCorpus {
 impl BenchCorpus {
     /// Parses and validates a TOML corpus.
     pub fn parse(text: &str) -> Result<Self, BenchError> {
+        if text.len() as u64 > MAX_CORPUS_BYTES {
+            return Err(BenchError::Corpus("file exceeds 1 MiB".to_owned()));
+        }
         let corpus: Self = toml::from_str(text).map_err(|e| BenchError::Corpus(e.to_string()))?;
         corpus.validate()?;
         Ok(corpus)
@@ -92,11 +104,51 @@ impl BenchCorpus {
 
     /// Reads a corpus file of at most 1 MiB.
     pub fn load(path: &Path) -> Result<Self, BenchError> {
+        use std::path::Component;
+
+        if path.as_os_str().is_empty()
+            || path
+                .to_string_lossy()
+                .chars()
+                .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+            || path.components().any(|c| matches!(c, Component::ParentDir))
+        {
+            return Err(BenchError::Corpus(
+                "corpus path is empty, traverses parent, or contains control/invisible chars"
+                    .to_owned(),
+            ));
+        }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+            && let Ok(parent_meta) = std::fs::symlink_metadata(parent)
+            && (parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir())
+        {
+            return Err(BenchError::Corpus(
+                "corpus parent directory must not be a symlink".to_owned(),
+            ));
+        }
+        let file = srx_sys::open_regular_read_nofollow(path)
+            .map_err(|e| BenchError::Read(std::io::Error::other(e.to_string())))?;
+        let meta = file.metadata()?;
+        if !meta.file_type().is_file() {
+            return Err(BenchError::Corpus(
+                "corpus path must be a regular file".to_owned(),
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1 {
+                return Err(BenchError::Corpus(
+                    "corpus file must not have multiple hardlinks".to_owned(),
+                ));
+            }
+        }
+        if meta.len() > MAX_CORPUS_BYTES {
+            return Err(BenchError::Corpus("file exceeds 1 MiB".to_owned()));
+        }
         let mut text = String::new();
-        srx_sys::open_regular_read_nofollow(path)
-            .map_err(|e| BenchError::Read(std::io::Error::other(e.to_string())))?
-            .take(MAX_CORPUS_BYTES + 1)
-            .read_to_string(&mut text)?;
+        file.take(MAX_CORPUS_BYTES + 1).read_to_string(&mut text)?;
         if text.len() as u64 > MAX_CORPUS_BYTES {
             return Err(BenchError::Corpus("file exceeds 1 MiB".to_owned()));
         }
@@ -111,17 +163,47 @@ impl BenchCorpus {
         if !(1..=MAX_SEARCH_LIMIT).contains(&self.limit) {
             return fail(format!("limit must be 1..={MAX_SEARCH_LIMIT}"));
         }
+        if self.history.len() > MAX_HISTORY_EVENTS {
+            return fail(format!("history exceeds {MAX_HISTORY_EVENTS} events"));
+        }
+        if self.tasks.len() > MAX_BENCH_TASKS {
+            return fail(format!("tasks exceed {MAX_BENCH_TASKS} entries"));
+        }
         for event in &self.history {
+            if event.key.trim().is_empty()
+                || event.key.len() > MAX_ID_BYTES
+                || has_unsafe_control_or_bidi(&event.key)
+            {
+                return fail("history event key is invalid".to_owned());
+            }
             event_ns(&event.at)?;
         }
         let mut ids = BTreeSet::new();
         for task in &self.tasks {
             let id = &task.id;
+            if id.is_empty()
+                || id.len() > MAX_ID_BYTES
+                || id.chars().any(|c| {
+                    c.is_whitespace() || c.is_control() || srx_proto::is_invisible_format(c)
+                })
+            {
+                return fail("task id is invalid".to_owned());
+            }
             if !ids.insert(id) {
                 return fail(format!("duplicate task id {id}"));
             }
-            for date in task.since.iter().chain(&task.until) {
-                event_ns(date)?;
+            if task.query.trim().is_empty()
+                || task.query.len() > MAX_QUERY_BYTES
+                || has_unsafe_control_or_bidi(&task.query)
+            {
+                return fail(format!("{id}: query is invalid"));
+            }
+            let since_ns = task.since.as_deref().map(event_ns).transpose()?;
+            let until_ns = task.until.as_deref().map(event_ns).transpose()?;
+            if let (Some(s), Some(u)) = (since_ns, until_ns)
+                && s > u
+            {
+                return fail(format!("{id}: since date is after until date"));
             }
             let mut phrases = task.expect.iter().chain(&task.absent);
             if task.category == Category::Abstention {
@@ -258,6 +340,17 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+fn days_in_month(year: i64, month: i64) -> i64 {
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
 /// Unix nanoseconds at UTC midnight of a `YYYY-MM-DD` date.
 fn event_ns(date: &str) -> Result<i64, BenchError> {
     let invalid = || BenchError::Corpus(format!("date {date:?} is not YYYY-MM-DD"));
@@ -273,7 +366,8 @@ fn event_ns(date: &str) -> Result<i64, BenchError> {
     if parts.next().is_some()
         || !(1970..=2200).contains(&year)
         || !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
+        || day < 1
+        || day > days_in_month(year, month)
     {
         return Err(invalid());
     }
@@ -302,8 +396,84 @@ mod tests {
             event_ns("2026-12-30").ok(),
             Some(1_798_588_800 * 1_000_000_000)
         );
-        for bad in ["2026-13-01", "2026-1-01", "2026-01-01-1", "20260101"] {
+        for bad in [
+            "2026-13-01",
+            "2026-1-01",
+            "2026-01-01-1",
+            "20260101",
+            "2026-02-29",
+            "2026-02-31",
+            "2026-04-31",
+            "2026-11-31",
+        ] {
             assert!(event_ns(bad).is_err(), "{bad}");
         }
+        assert!(event_ns("2024-02-29").is_ok());
+    }
+
+    #[test]
+    fn parse_rejects_oversized_unsafe_ids_empty_fields_and_inverted_dates() {
+        let oversized = "#".repeat(MAX_CORPUS_BYTES as usize + 1);
+        assert!(matches!(
+            BenchCorpus::parse(&oversized),
+            Err(BenchError::Corpus(_))
+        ));
+
+        let base = |history: &str, task: &str| {
+            format!(
+                "schema = \"sharbh.adebench/v1\"\nlimit = 5\nhistory = [{history}]\ntasks = [{task}]\n"
+            )
+        };
+        let ok_hist = r#"{ key = "a", at = "2026-01-01", text = "ok" }"#;
+        let ok_task = r#"{ id = "1", category = "door", query = "ok", expect = ["ok"] }"#;
+
+        assert!(BenchCorpus::parse(&base(ok_hist, ok_task)).is_ok());
+        assert!(
+            BenchCorpus::parse(&base(
+                r#"{ key = " ", at = "2026-01-01", text = "ok" }"#,
+                ok_task
+            ))
+            .is_err()
+        );
+        for bad_task in [
+            r#"{ id = "a b", category = "door", query = "ok", expect = ["ok"] }"#,
+            "{ id = \"a\u{202E}b\", category = \"door\", query = \"ok\", expect = [\"ok\"] }",
+            r#"{ id = "1", category = "door", query = "   ", expect = ["ok"] }"#,
+            r#"{ id = "1", category = "time", query = "ok", expect = ["ok"], since = "2026-05-01", until = "2026-04-01" }"#,
+        ] {
+            assert!(
+                BenchCorpus::parse(&base(ok_hist, bad_task)).is_err(),
+                "must reject: {bad_task}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_rejects_hardlink_and_symlink_parent() {
+        let dir = std::env::temp_dir().join(format!("srx-bench-hardening-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let real = dir.join("real");
+        std::fs::create_dir_all(&real).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let corpus = real.join("corpus.toml");
+        let body = "schema = \"sharbh.adebench/v1\"\nlimit = 5\nhistory = []\ntasks = []\n";
+        std::fs::write(&corpus, body).unwrap_or_else(|e| panic!("write: {e}"));
+        assert!(BenchCorpus::load(&corpus).is_ok());
+
+        let sym_parent = dir.join("sym");
+        std::os::unix::fs::symlink(&real, &sym_parent).unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(matches!(
+            BenchCorpus::load(&sym_parent.join("corpus.toml")),
+            Err(BenchError::Corpus(_))
+        ));
+
+        let alias = real.join("alias.toml");
+        std::fs::hard_link(&corpus, &alias).unwrap_or_else(|e| panic!("hardlink: {e}"));
+        assert!(matches!(
+            BenchCorpus::load(&corpus),
+            Err(BenchError::Corpus(_))
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
