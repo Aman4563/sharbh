@@ -23,6 +23,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 pub const INCIDENT_BUNDLE_V1_MAGIC: &str = "srx.repro.bundle/v1";
 /// Maximum number of JSON/NDJSON spans kept in one causal slice.
 pub const MAX_CAUSAL_SLICE_SPANS: usize = 512;
+const MAX_REPRO_ID_BYTES: usize = 256;
+const MAX_SCRUB_DEPTH: usize = 64;
+const MAX_NDJSON_SCAN_LINES: usize = 16_384;
 
 /// Ephemeral 256-bit key used for one incident's format-preserving pseudonymization.
 ///
@@ -33,9 +36,10 @@ pub struct EphemeralFppKey([u8; 32]);
 impl EphemeralFppKey {
     /// Generates a fresh 256-bit key from OS randomness (`Uuid::now_v7`).
     pub fn generate() -> Self {
-        let mut seed = [0u8; 32];
-        seed[..16].copy_from_slice(Uuid::now_v7().as_bytes());
-        seed[16..].copy_from_slice(Uuid::now_v7().as_bytes());
+        let mut seed = [0u8; 64];
+        for chunk in seed.as_chunks_mut::<16>().0 {
+            chunk.copy_from_slice(Uuid::now_v7().as_bytes());
+        }
         let key = blake3::derive_key("srx.repro.fpp/v1", &seed);
         seed.zeroize();
         Self(key)
@@ -194,7 +198,32 @@ pub fn pseudonymize_value(key: &EphemeralFppKey, raw: &str) -> (String, u32) {
     (redacted, hits)
 }
 
-fn scrub_json_value(key: &EphemeralFppKey, val: &mut Value, dropped_fields: &mut u32) {
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_owned();
+    }
+    let mut end = 0usize;
+    for (idx, ch) in s.char_indices() {
+        let next = idx.saturating_add(ch.len_utf8());
+        if next > max_bytes {
+            break;
+        }
+        end = next;
+    }
+    s[..end].to_owned()
+}
+
+fn scrub_json_value(
+    key: &EphemeralFppKey,
+    val: &mut Value,
+    dropped_fields: &mut u32,
+    depth: usize,
+) {
+    if depth >= MAX_SCRUB_DEPTH {
+        *val = Value::String("[TRUNCATED:DEPTH]".to_owned());
+        *dropped_fields = dropped_fields.saturating_add(1);
+        return;
+    }
     match val {
         Value::String(s) => {
             let (scrubbed, hits) = pseudonymize_value(key, s);
@@ -203,7 +232,7 @@ fn scrub_json_value(key: &EphemeralFppKey, val: &mut Value, dropped_fields: &mut
         }
         Value::Array(items) => {
             for item in items {
-                scrub_json_value(key, item, dropped_fields);
+                scrub_json_value(key, item, dropped_fields, depth + 1);
             }
         }
         Value::Object(map) => {
@@ -214,11 +243,18 @@ fn scrub_json_value(key: &EphemeralFppKey, val: &mut Value, dropped_fields: &mut
                     || lower.contains("secret")
                     || lower.contains("authorization")
                     || lower.contains("api_key")
+                    || lower.contains("apikey")
                     || lower.contains("token")
+                    || lower.contains("cookie")
+                    || lower.contains("private_key")
+                    || lower.contains("credential")
+                    || lower.contains("access_key")
+                    || lower.contains("secret_key")
+                    || lower.contains("bearer")
                 {
                     keys_to_redact.push(k.clone());
                 } else {
-                    scrub_json_value(key, v, dropped_fields);
+                    scrub_json_value(key, v, dropped_fields, depth + 1);
                 }
             }
             for k in keys_to_redact {
@@ -297,17 +333,38 @@ fn parse_trace_records(raw_slice: &[u8], target_trace_id: &str) -> Result<Vec<Va
             vec![single]
         }
     } else {
-        let mut lines = Vec::new();
+        let mut scanned = 0usize;
         for line in trimmed.lines() {
             let l = line.trim();
             if l.is_empty() {
                 continue;
             }
-            lines.push(serde_json::from_str::<Value>(l).map_err(|e| {
+            if scanned >= MAX_NDJSON_SCAN_LINES {
+                return Err(VerifyError::InvalidInput(format!(
+                    "NDJSON causal slice exceeds {MAX_NDJSON_SCAN_LINES} lines"
+                )));
+            }
+            scanned = scanned.saturating_add(1);
+            let rec = serde_json::from_str::<Value>(l).map_err(|e| {
                 VerifyError::InvalidInput(format!("invalid NDJSON causal slice line: {e}"))
-            })?);
+            })?;
+            let tid = rec
+                .get("trace_id")
+                .or_else(|| rec.get("traceId"))
+                .and_then(Value::as_str);
+            if tid == Some(target_trace_id) {
+                matched.push(rec);
+                if matched.len() >= MAX_CAUSAL_SLICE_SPANS {
+                    break;
+                }
+            }
         }
-        lines
+        if matched.is_empty() {
+            return Err(VerifyError::InvalidInput(format!(
+                "no spans matched trace_id '{target_trace_id}'"
+            )));
+        }
+        return Ok(matched);
     };
     for rec in candidates {
         let tid = rec
@@ -334,7 +391,8 @@ fn contains_canary(text: &str, canaries: &[&str]) -> bool {
 }
 
 fn build_distilled_summary(trace_id: &str, span_count: usize, spans: &[Value]) -> String {
-    let mut summary = format!("trace={trace_id} spans={span_count}");
+    let clean_trace = sanitize_text(trace_id);
+    let mut summary = format!("trace={clean_trace} spans={span_count}");
     for span in spans.iter().take(4) {
         if let Some(name) = span.get("name").and_then(Value::as_str) {
             let clean = sanitize_text(name);
@@ -345,8 +403,7 @@ fn build_distilled_summary(trace_id: &str, span_count: usize, spans: &[Value]) -
             summary.push_str(&next);
         }
     }
-    summary.truncate(MAX_REPRO_SUMMARY_BYTES);
-    summary
+    truncate_utf8_bytes(&summary, MAX_REPRO_SUMMARY_BYTES)
 }
 
 /// Slices only spans matching `trace_id`, rejects raw binary dumps, runs ephemeral FPP
@@ -355,6 +412,17 @@ fn build_distilled_summary(trace_id: &str, span_count: usize, spans: &[Value]) -
 pub fn slice_causal_trace_bundle(
     input: &SliceTraceInput<'_>,
 ) -> Result<SealedReproBundle, VerifyError> {
+    let clean_trace_id = sanitize_text(input.trace_id);
+    let clean_repo_id = sanitize_text(input.repo_id);
+    if clean_trace_id.is_empty()
+        || clean_trace_id.len() > MAX_REPRO_ID_BYTES
+        || clean_repo_id.is_empty()
+        || clean_repo_id.len() > MAX_REPRO_ID_BYTES
+    {
+        return Err(VerifyError::InvalidInput(format!(
+            "trace_id and repo_id must be 1..={MAX_REPRO_ID_BYTES} bytes after sanitization"
+        )));
+    }
     if input.raw_slice_bytes.is_empty() || input.raw_slice_bytes.len() > MAX_REPRO_SLICE_BYTES {
         return Err(VerifyError::InvalidInput(format!(
             "raw slice size must be 1..={MAX_REPRO_SLICE_BYTES} bytes"
@@ -370,14 +438,14 @@ pub fn slice_causal_trace_bundle(
     let slice_json = serde_json::to_vec(&spans)
         .map_err(|e| VerifyError::InvalidInput(format!("encode causal slice: {e}")))?;
     let slice_digest = ContentDigest::compute(&slice_json);
-    let scope = format!("repro:{}", input.repo_id);
+    let scope = format!("repro:{clean_repo_id}");
 
     let mut dropped_fields = 0u32;
     let declass_id = match input.scrub_mode {
         ScrubMode::PseudonymizedEphemeral => {
             let fpp_key = EphemeralFppKey::generate();
             for span in &mut spans {
-                scrub_json_value(&fpp_key, span, &mut dropped_fields);
+                scrub_json_value(&fpp_key, span, &mut dropped_fields, 0);
             }
             drop(fpp_key);
             None
@@ -446,7 +514,7 @@ pub fn slice_causal_trace_bundle(
         duration_ms: 0,
     };
     let meta = ReplayTapeV2Meta {
-        tape_id: format!("repro-{}", input.trace_id),
+        tape_id: format!("repro-{clean_trace_id}"),
         session_id: input.session_id,
         branch_id: input.branch_id,
         fork_turn_seq: 0,
@@ -634,7 +702,7 @@ pub fn compute_shadow_corpus_diff(
         )));
     }
     let mut sorted = cases.to_vec();
-    sorted.sort_by_key(|c| c.tape_sha256);
+    sorted.sort_by_key(|c| (c.tape_sha256, c.repro_id));
 
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"srx.shadow.diff/v1\0");
@@ -680,4 +748,105 @@ pub fn compute_shadow_corpus_diff(
         counterfactual_diff_digest: *hasher.finalize().as_bytes(),
         diverged_repro_ids,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distilled_summary_truncates_utf8_safely_and_strips_bidi_and_controls() {
+        let trace = "t\u{202E}1\x1b";
+        let mut long_name = "é".repeat(MAX_REPRO_SUMMARY_BYTES);
+        long_name.push('\u{202E}');
+        let spans = vec![serde_json::json!({ "name": long_name })];
+        let summary = build_distilled_summary(trace, 1, &spans);
+        assert!(summary.len() <= MAX_REPRO_SUMMARY_BYTES);
+        assert!(summary.starts_with("trace=t1 spans=1"));
+        assert!(!summary.contains('\u{202E}'));
+        assert!(!summary.contains('\x1b'));
+
+        let direct = truncate_utf8_bytes(&"é".repeat(3000), MAX_REPRO_SUMMARY_BYTES);
+        assert!(direct.len() <= MAX_REPRO_SUMMARY_BYTES);
+        assert!(direct.chars().all(|c| c == 'é'));
+    }
+
+    #[test]
+    fn scrub_json_value_bounds_depth_and_redacts_extra_sensitive_keys() {
+        let key = EphemeralFppKey::from_bytes([0x5a; 32]);
+        let mut val = serde_json::json!("leaf");
+        for _ in 0..80 {
+            val = serde_json::json!([val]);
+        }
+        let mut dropped = 0u32;
+        scrub_json_value(&key, &mut val, &mut dropped, 0);
+        assert!(dropped >= 1);
+
+        let mut secrets = serde_json::json!({
+            "session_cookie": "sid=abc",
+            "ssh_private_key": "pem-data",
+            "apikey": "k123",
+            "user_credential": "pw",
+        });
+        let mut redactions = 0u32;
+        scrub_json_value(&key, &mut secrets, &mut redactions, 0);
+        assert_eq!(redactions, 4);
+        assert_eq!(secrets["session_cookie"], "[REDACTED:FPP]");
+        assert_eq!(secrets["ssh_private_key"], "[REDACTED:FPP]");
+        assert_eq!(secrets["apikey"], "[REDACTED:FPP]");
+        assert_eq!(secrets["user_credential"], "[REDACTED:FPP]");
+    }
+
+    #[test]
+    fn shadow_corpus_diff_is_order_independent_on_duplicate_tape_sha256() {
+        let a = ShadowCaseResult {
+            repro_id: [1u8; 16],
+            tape_sha256: [0xaa; 32],
+            base_outcome: ReproOutcome::ReproducedRed,
+            head_outcome: ReproOutcome::FixedGreen,
+            norm_digest_equal: false,
+        };
+        let b = ShadowCaseResult {
+            repro_id: [2u8; 16],
+            tape_sha256: [0xaa; 32],
+            base_outcome: ReproOutcome::ReproducedRed,
+            head_outcome: ReproOutcome::ReproducedRed,
+            norm_digest_equal: true,
+        };
+        let d1 = compute_shadow_corpus_diff([9u8; 16], &[a.clone(), b.clone()], None)
+            .unwrap_or_else(|e| panic!("d1: {e}"));
+        let d2 = compute_shadow_corpus_diff([9u8; 16], &[b, a], None)
+            .unwrap_or_else(|e| panic!("d2: {e}"));
+        assert_eq!(d1.counterfactual_diff_digest, d2.counterfactual_diff_digest);
+        assert_eq!(d1.diverged_repro_ids, d2.diverged_repro_ids);
+    }
+
+    #[test]
+    fn slice_causal_trace_bundle_rejects_empty_or_oversized_ids() {
+        let vk = [0u8; 32];
+        let oversized = "x".repeat(MAX_REPRO_ID_BYTES + 1);
+        for (trace_id, repo_id) in [
+            ("", "sharbh"),
+            ("trace-1", ""),
+            (oversized.as_str(), "sharbh"),
+            ("trace-1", oversized.as_str()),
+        ] {
+            let err = slice_causal_trace_bundle(&SliceTraceInput {
+                trace_id,
+                repo_id,
+                session_id: [1u8; 16],
+                branch_id: [2u8; 16],
+                raw_slice_bytes: br#"[{"trace_id":"trace-1"}]"#,
+                scrub_mode: ScrubMode::PseudonymizedEphemeral,
+                declassification_receipt: None,
+                receipt_verifying_key: &vk,
+                now_ns: 1,
+                source_date_epoch: 1_700_000_000,
+                canary_tokens: &[],
+                expected_exit_code: 1,
+                worktree_oid: [3u8; 32],
+            });
+            assert!(matches!(err, Err(VerifyError::InvalidInput(_))));
+        }
+    }
 }
