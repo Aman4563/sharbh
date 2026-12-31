@@ -6624,6 +6624,8 @@ mod ipc_worker_tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             }))
             .unwrap_or_else(|e| panic!("pool action: {e}"));
         let _s4 = client.refresh().unwrap_or_else(|e| panic!("refresh4: {e}"));

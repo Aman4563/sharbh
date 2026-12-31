@@ -25654,6 +25654,8 @@ fn dispatch(
                             trust_ring,
                             expected_token_epoch: None,
                             surface_kind: Some("web".to_owned()),
+                            scope: None,
+                            session_id: None,
                         };
                         if let Err(msg) = validate_web_pool_action_request(&pool_req) {
                             record_audit(

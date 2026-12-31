@@ -6073,6 +6073,8 @@ pub fn dispatch_submitted_line(
                             trust_ring: ring,
                             expected_token_epoch: None,
                             surface_kind: None,
+                            scope: None,
+                            session_id: None,
                         };
                         match b.pool_action(&req) {
                             Ok(r) => {

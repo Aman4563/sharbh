@@ -821,6 +821,10 @@ pub struct PoolActionReq {
     pub expected_token_epoch: Option<u64>,
     #[serde(default)]
     pub surface_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 /// Response payload for `CMD_POOL_ACTION` (`0x032E`, `CapFlags::QUOTA_POOL_V1`).
@@ -1524,5 +1528,46 @@ mod pool_exhaustion_tests {
             .unwrap_or_else(|| panic!("expected fallback window"));
         assert_eq!(picked_fallback.account_fp, "fp2");
         assert_eq!(picked_fallback.window_kind, "rolling_5h");
+    }
+
+    #[test]
+    fn pool_action_req_scope_wire_roundtrip() {
+        let legacy = r#"{"action":"switch","provider":"openai","account_fp":"fp1","trust_ring":null,"expected_token_epoch":null,"surface_kind":null}"#;
+        let decoded: PoolActionReq =
+            serde_json::from_str(legacy).unwrap_or_else(|e| panic!("legacy decode: {e}"));
+        assert_eq!(decoded.scope, None);
+        assert_eq!(decoded.session_id, None);
+
+        let encoded =
+            serde_json::to_string(&decoded).unwrap_or_else(|e| panic!("legacy encode: {e}"));
+        assert!(!encoded.contains("\"scope\""));
+        assert!(!encoded.contains("\"session_id\""));
+
+        let scoped = PoolActionReq {
+            action: "switch".into(),
+            provider: "anthropic".into(),
+            account_fp: "deadbeef0001".into(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: Some("desktop_gui".into()),
+            scope: Some("pin_thread".into()),
+            session_id: Some("sess-123".into()),
+        };
+        let scoped_json =
+            serde_json::to_string(&scoped).unwrap_or_else(|e| panic!("scoped encode: {e}"));
+        let scoped_back: PoolActionReq =
+            serde_json::from_str(&scoped_json).unwrap_or_else(|e| panic!("scoped decode: {e}"));
+        assert_eq!(scoped_back, scoped);
+
+        let next_turn = PoolActionReq {
+            scope: Some("next_turn".into()),
+            ..scoped
+        };
+        let next_json =
+            serde_json::to_string(&next_turn).unwrap_or_else(|e| panic!("next_turn encode: {e}"));
+        let next_back: PoolActionReq =
+            serde_json::from_str(&next_json).unwrap_or_else(|e| panic!("next_turn decode: {e}"));
+        assert_eq!(next_back.scope.as_deref(), Some("next_turn"));
+        assert_eq!(next_back.session_id.as_deref(), Some("sess-123"));
     }
 }

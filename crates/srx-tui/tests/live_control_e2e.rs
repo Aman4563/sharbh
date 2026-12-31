@@ -1523,6 +1523,8 @@ done\n",
             trust_ring: None,
             expected_token_epoch: None,
             surface_kind: None,
+            scope: None,
+            session_id: None,
         })
         .unwrap_or_else(|e| panic!("encode switch: {e}"));
         let _ = client

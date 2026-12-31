@@ -6959,6 +6959,8 @@ mod approval_binding_tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("tui".to_owned()),
+                scope: None,
+                session_id: None,
             })
             .unwrap_or_else(|e| panic!("pool action: {e}"));
         let _ = bridge

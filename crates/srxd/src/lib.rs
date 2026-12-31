@@ -1223,6 +1223,7 @@ pub struct DaemonRuntime {
     org_last_wall_ns: Mutex<BTreeMap<String, i64>>,
     pub(crate) rpc_lanes: rpc_lanes::RpcLanes,
     pub(crate) quota_revision: AtomicU64,
+    pub(crate) session_account_overrides: Mutex<BTreeMap<String, SessionAccountOverride>>,
     opencode_revert_staged: Mutex<BTreeMap<[u8; 16], u32>>,
     opencode_revert_undo_stack: Mutex<BTreeMap<[u8; 16], Vec<opencode::RevertFrame>>>,
     index_worker: Mutex<index_worker::LazyIndexWorker>,
@@ -1239,6 +1240,13 @@ pub struct DaemonRuntime {
     pub(crate) workflow_parity: workflow_parity::WorkflowParityState,
     liveness_cache: Mutex<LivenessCache>,
     pub(crate) restore_keys: Arc<dyn srx_store::CheckpointKeyStore>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SessionAccountOverride {
+    pub provider: String,
+    pub account_fp: String,
+    pub one_shot: bool,
 }
 
 struct InlineEditSessionState {
@@ -1814,6 +1822,7 @@ impl DaemonRuntime {
             org_last_wall_ns: Mutex::new(BTreeMap::new()),
             rpc_lanes: rpc_lanes::RpcLanes::new(),
             quota_revision: AtomicU64::new(initial_quota_rev),
+            session_account_overrides: Mutex::new(BTreeMap::new()),
             opencode_revert_staged: Mutex::new(BTreeMap::new()),
             opencode_revert_undo_stack: Mutex::new(BTreeMap::new()),
             index_worker: Mutex::new(index_worker::LazyIndexWorker::new(index_db_path)),

@@ -182,6 +182,8 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             },
         );
         assert!(drain_resp.ok);
@@ -195,6 +197,8 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             },
         );
         assert!(undrain_resp.ok);
@@ -209,6 +213,8 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
                 trust_ring: Some("org_zdr".to_owned()),
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             },
         );
         assert!(ring_resp.ok);
@@ -222,6 +228,8 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
                 trust_ring: None,
                 expected_token_epoch: Some(999_999),
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             },
         );
         assert!(!cas_fail.ok);
@@ -236,6 +244,8 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             },
         );
         assert!(reset_ok.ok);
@@ -249,9 +259,53 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             },
         );
         assert!(switch_ok.ok);
+
+        let pin_ok = call_action(
+            &mut client,
+            PoolActionReq {
+                action: "switch".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: work_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("desktop_gui".to_owned()),
+                scope: Some("pin_thread".to_owned()),
+                session_id: Some("sess-live-pin".to_owned()),
+            },
+        );
+        assert!(pin_ok.ok);
+        assert_eq!(pin_ok.detail, "account pinned for thread");
+
+        let qsum_after_pin_bytes = client
+            .call_raw(CMD_QUOTA_SUMMARY, Vec::new())
+            .unwrap_or_else(|e| panic!("CMD_QUOTA_SUMMARY post-pin: {e}"));
+        let qsum_after_pin: QuotaSummaryResp = serde_json::from_slice(&qsum_after_pin_bytes)
+            .unwrap_or_else(|e| panic!("decode qsum_after_pin: {e}"));
+        assert_eq!(
+            qsum_after_pin.active_account_fp.as_deref(),
+            Some(backup_fp.as_str())
+        );
+
+        let next_ok = call_action(
+            &mut client,
+            PoolActionReq {
+                action: "switch".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: work_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("desktop_gui".to_owned()),
+                scope: Some("next_turn".to_owned()),
+                session_id: Some("sess-live-next".to_owned()),
+            },
+        );
+        assert!(next_ok.ok);
+        assert_eq!(next_ok.detail, "account queued for next turn");
 
         // Confirm faults cleared on work-seat.
         let pstat2_bytes = client
@@ -274,6 +328,8 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
             trust_ring: None,
             expected_token_epoch: None,
             surface_kind: Some("tv_kiosk".to_owned()),
+            scope: None,
+            session_id: None,
         })
         .unwrap_or_else(|e| panic!("encode kiosk req: {e}"));
         assert!(
@@ -653,6 +709,8 @@ async fn live_srxd_active_account_cross_provider_switch_and_drain_failover() {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             })
             .unwrap_or_else(|e| panic!("encode action: {e}"));
             let out = c
@@ -819,6 +877,8 @@ async fn live_srxd_fences_stale_pool_sync_and_seeds_quota_revision_across_restar
                     trust_ring: ring.map(str::to_owned),
                     expected_token_epoch: None,
                     surface_kind: Some("desktop_gui".to_owned()),
+                    scope: None,
+                    session_id: None,
                 })
                 .unwrap_or_else(|e| panic!("encode action: {e}"));
                 let out = c

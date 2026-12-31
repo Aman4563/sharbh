@@ -2853,6 +2853,8 @@ mod unix_desktop_tests {
             trust_ring: None,
             expected_token_epoch: None,
             surface_kind: None,
+            scope: None,
+            session_id: None,
         })
         .unwrap_or_else(|e| panic!("encode switch: {e}"));
         let _ = client
@@ -2900,6 +2902,8 @@ mod unix_desktop_tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("desktop_gui".to_owned()),
+                scope: None,
+                session_id: None,
             }))
             .unwrap_or_else(|e| panic!("desktop switch to backup: {e}"));
         assert!(matches!(
@@ -2926,6 +2930,8 @@ mod unix_desktop_tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("tv_kiosk".to_owned()),
+                scope: None,
+                session_id: None,
             }));
         assert!(kiosk_denied.is_err(), "srxd must deny tv_kiosk pool action");
 

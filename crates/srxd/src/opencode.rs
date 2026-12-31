@@ -2584,6 +2584,8 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+        let mut mutated_aid: Option<[u8; 16]> = None;
+        let mut removed_account: Option<(String, String)> = None;
         let status = match req.action.to_ascii_lowercase().as_str() {
             "list" => "listed",
             "login" | "add" => {
@@ -2625,6 +2627,7 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                     now_ns,
                 )
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
+                mutated_aid = Some(aid);
                 "stored_ref"
             }
             "logout" | "remove" => {
@@ -2643,6 +2646,10 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                         .remove_llm_account_ref(provider.trim(), &safe_label)
                         .map_err(|e| DaemonError::Store(e.to_string()))?;
                 }
+                removed_account = Some((
+                    provider.trim().to_owned(),
+                    srx_proto::account_fingerprint(aid),
+                ));
                 "removed"
             }
             "switch" => {
@@ -2661,6 +2668,7 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                         .set_active_llm_account(provider.trim(), &safe_label, now_ns)
                         .map_err(|e| DaemonError::Store(e.to_string()))?;
                 }
+                mutated_aid = Some(aid);
                 "switched"
             }
             other => {
@@ -2672,9 +2680,26 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         let rows = db
             .list_llm_account_refs()
             .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let mutated_rev = if status != "listed" {
+            let rev = self
+                .quota_revision
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                + 1;
+            if let Some(aid) = mutated_aid {
+                let _ = db
+                    .stamp_llm_account_pool_epoch(aid, rev, now_ns)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+            }
+            Some(rev)
+        } else {
+            None
+        };
         drop(db);
-        if status != "listed" {
-            let _ = self.bump_quota_revision();
+        if let Some((prov, fp)) = removed_account {
+            self.clear_session_overrides_for_account(&prov, &fp);
+        }
+        if let Some(rev) = mutated_rev {
+            self.publish_quota_revision(rev);
             if matches!(status, "stored_ref" | "removed") {
                 let _ = self.chat_workers.bump_proxy_reload_epoch();
             }
@@ -2786,7 +2811,7 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
     /// Selects the active account across all providers: healthy non-draining with remaining quota
     /// and no future cooldown first, then healthy non-cooldown (draining/empty), then faulted or
     /// cooling down; tie-broken by newest `updated_ns`.
-    fn select_active_pool_account<'a>(
+    pub(crate) fn select_active_pool_account<'a>(
         accounts: &'a [srx_proto::LlmPoolHydrateAccountDto],
         quotas: &[srx_proto::QuotaWindowStatusDto],
         now_ns: i64,
@@ -2891,6 +2916,71 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
         })
     }
 
+    pub(crate) fn set_session_account_override(
+        &self,
+        session_id: String,
+        provider: String,
+        account_fp: String,
+        one_shot: bool,
+    ) {
+        const MAX_SESSION_ACCOUNT_OVERRIDES: usize = 256;
+        if let Ok(mut map) = self.session_account_overrides.lock() {
+            if !map.contains_key(&session_id)
+                && map.len() >= MAX_SESSION_ACCOUNT_OVERRIDES
+                && let Some(oldest_key) = map.keys().next().cloned()
+            {
+                map.remove(&oldest_key);
+            }
+            map.insert(
+                session_id,
+                crate::SessionAccountOverride {
+                    provider,
+                    account_fp,
+                    one_shot,
+                },
+            );
+        }
+    }
+
+    pub(crate) fn peek_session_account_override(
+        &self,
+        session_id: &str,
+    ) -> Option<(String, String, bool)> {
+        self.session_account_overrides
+            .lock()
+            .ok()?
+            .get(session_id)
+            .map(|ov| (ov.provider.clone(), ov.account_fp.clone(), ov.one_shot))
+    }
+
+    pub(crate) fn resolve_session_account_override(
+        &self,
+        session_id: &str,
+        consume_one_shot: bool,
+    ) -> Option<(String, String)> {
+        let mut map = self.session_account_overrides.lock().ok()?;
+        let ov = map.get(session_id)?;
+        let out = (ov.provider.clone(), ov.account_fp.clone());
+        if consume_one_shot && ov.one_shot {
+            map.remove(session_id);
+        }
+        Some(out)
+    }
+
+    pub(crate) fn clear_session_account_override(&self, session_id: &str) {
+        if let Ok(mut map) = self.session_account_overrides.lock() {
+            map.remove(session_id);
+        }
+    }
+
+    pub(crate) fn clear_session_overrides_for_account(&self, provider: &str, account_fp: &str) {
+        if let Ok(mut map) = self.session_account_overrides.lock() {
+            map.retain(|_, ov| {
+                !(ov.provider.eq_ignore_ascii_case(provider) && ov.account_fp == account_fp)
+            });
+        }
+    }
+
     /// Executes an operator action on one account matching `(provider, account_fp)` (`CMD_POOL_ACTION`).
     pub fn handle_pool_action(
         &self,
@@ -2925,6 +3015,42 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
             "reset" | "drain" | "undrain" | "set_ring" | "switch" | "advance_epoch"
         ) {
             return Err(DaemonError::BadRequest("unknown pool action".to_owned()));
+        }
+        let validated_scope = match req.scope.as_deref() {
+            Some(raw) => {
+                validate_pool_text(raw, 32, "scope")?;
+                let norm = raw.trim().to_ascii_lowercase();
+                if !matches!(norm.as_str(), "default" | "pin_thread" | "next_turn") {
+                    return Err(DaemonError::BadRequest("invalid scope".to_owned()));
+                }
+                Some(norm)
+            }
+            None => None,
+        };
+        let validated_session_id = match req.session_id.as_deref() {
+            Some(raw) => {
+                validate_pool_text(raw, 128, "session_id")?;
+                let trimmed = raw.trim();
+                validate_pool_ascii_ident(trimmed, 128, "session_id")?;
+                Some(trimmed.to_owned())
+            }
+            None => None,
+        };
+        let is_scoped_override = matches!(
+            validated_scope.as_deref(),
+            Some("pin_thread") | Some("next_turn")
+        );
+        if is_scoped_override {
+            if action != "switch" {
+                return Err(DaemonError::BadRequest(
+                    "scope requires switch action".to_owned(),
+                ));
+            }
+            if validated_session_id.is_none() {
+                return Err(DaemonError::BadRequest(
+                    "session_id required for scoped switch".to_owned(),
+                ));
+            }
         }
         let validated_ring = if action == "set_ring" {
             let ring = req
@@ -2972,6 +3098,37 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 detail: "token_epoch conflict".to_owned(),
             });
         }
+        if is_scoped_override {
+            let sid = validated_session_id
+                .as_deref()
+                .ok_or_else(|| DaemonError::BadRequest("session_id required for scoped switch".to_owned()))?;
+            let one_shot = validated_scope.as_deref() == Some("next_turn");
+            drop(db);
+            self.set_session_account_override(
+                sid.to_owned(),
+                target.provider.clone(),
+                target_fp.clone(),
+                one_shot,
+            );
+            let rev = self
+                .quota_revision
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                + 1;
+            self.publish_quota_revision(rev);
+            let detail = if one_shot {
+                "account queued for next turn".to_owned()
+            } else {
+                "account pinned for thread".to_owned()
+            };
+            return Ok(srx_proto::PoolActionResp {
+                ok: true,
+                action,
+                account_fp: target_fp,
+                token_epoch: next_epoch,
+                quota_revision: rev,
+                detail,
+            });
+        }
         let detail = match action.as_str() {
             "reset" => {
                 let _ = db
@@ -3003,6 +3160,9 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 let _ = db
                     .set_active_llm_account(&target.provider, &target.handle_label, now_ns)
                     .map_err(|e| DaemonError::Store(e.to_string()))?;
+                if let Some(sid) = validated_session_id.as_deref() {
+                    self.clear_session_account_override(sid);
+                }
                 "active account switched".to_owned()
             }
             "advance_epoch" => {
@@ -3538,6 +3698,8 @@ mod tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("tv_kiosk".to_owned()),
+                scope: None,
+                session_id: None,
             }),
             Err(DaemonError::Policy(_))
         ));
@@ -3548,6 +3710,8 @@ mod tests {
             trust_ring: None,
             expected_token_epoch: None,
             surface_kind: None,
+            scope: None,
+            session_id: None,
         })?;
         assert!(drain_ok.ok);
         let ring_ok = rt.handle_pool_action(&srx_proto::PoolActionReq {
@@ -3557,6 +3721,8 @@ mod tests {
             trust_ring: Some("org_zdr".to_owned()),
             expected_token_epoch: None,
             surface_kind: None,
+            scope: None,
+            session_id: None,
         })?;
         assert!(ring_ok.ok);
         let cas_fail = rt.handle_pool_action(&srx_proto::PoolActionReq {
@@ -3566,6 +3732,8 @@ mod tests {
             trust_ring: None,
             expected_token_epoch: Some(99),
             surface_kind: None,
+            scope: None,
+            session_id: None,
         })?;
         assert!(!cas_fail.ok);
         assert_eq!(cas_fail.detail, "token_epoch conflict");
@@ -3576,6 +3744,8 @@ mod tests {
             trust_ring: None,
             expected_token_epoch: Some(0),
             surface_kind: None,
+            scope: None,
+            session_id: None,
         })?;
         assert!(cas_ok.ok && cas_ok.token_epoch == 1);
         let qsum = rt.handle_quota_summary()?;
@@ -3687,6 +3857,8 @@ mod tests {
                     trust_ring: None,
                     expected_token_epoch: None,
                     surface_kind: Some(s.to_owned()),
+                    scope: None,
+                    session_id: None,
                 }),
                 Err(DaemonError::Policy(_))
             ));
@@ -3699,6 +3871,8 @@ mod tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: None,
+                scope: None,
+                session_id: None,
             }),
             Err(DaemonError::BadRequest(_))
         ));
@@ -3710,6 +3884,8 @@ mod tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("cli\u{E0061}tag".to_owned()),
+                scope: None,
+                session_id: None,
             }),
             Err(DaemonError::BadRequest(_))
         ));
@@ -3721,6 +3897,8 @@ mod tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: None,
+                scope: None,
+                session_id: None,
             }),
             Err(DaemonError::BadRequest(_))
         ));
@@ -3732,6 +3910,8 @@ mod tests {
                 trust_ring: None,
                 expected_token_epoch: None,
                 surface_kind: Some("cli\u{202e}spoof".to_owned()),
+                scope: None,
+                session_id: None,
             }),
             Err(DaemonError::BadRequest(_))
         ));
@@ -3742,6 +3922,8 @@ mod tests {
             trust_ring: None,
             expected_token_epoch: None,
             surface_kind: None,
+            scope: None,
+            session_id: None,
         });
         assert!(
             matches!(unk, Err(DaemonError::BadRequest(ref m)) if !m.contains("SECRET_RAW_ACTION")),
@@ -4806,6 +4988,175 @@ mod tests {
         let fallback = DaemonRuntime::select_active_pool_account(&pair_bad, &[], now_ns)
             .unwrap_or_else(|| panic!("expected deterministic fallback"));
         assert_eq!(fallback.provider, "openai");
+    }
+
+    #[test]
+    fn scoped_pool_switch_overrides_validate_preserve_default_and_clean_up_on_logout()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = std::env::temp_dir().join(format!("srxd-scoped-ov-{}", uuid::Uuid::now_v7()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let _ = rt.handle_auth_provider(&AuthProviderReq {
+            action: "login".to_owned(),
+            provider_id: Some("openai".to_owned()),
+            account_label: Some("default".to_owned()),
+            keyring_ref: Some("keychain:sharbh/openai-default".to_owned()),
+        })?;
+        let _ = rt.handle_auth_provider(&AuthProviderReq {
+            action: "login".to_owned(),
+            provider_id: Some("anthropic".to_owned()),
+            account_label: Some("pin".to_owned()),
+            keyring_ref: Some("keychain:sharbh/anthropic-pin".to_owned()),
+        })?;
+        let openai_fp =
+            srx_proto::account_fingerprint(srx_proto::canonical_account_id("openai", "default"));
+        let anth_fp =
+            srx_proto::account_fingerprint(srx_proto::canonical_account_id("anthropic", "pin"));
+
+        // Ensure global default is openai/default.
+        let _ = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "switch".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: openai_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+            scope: Some("default".to_owned()),
+            session_id: None,
+        })?;
+        let before = rt.handle_quota_summary()?;
+        assert_eq!(before.active_account_fp.as_deref(), Some(openai_fp.as_str()));
+
+        // Validation errors.
+        for bad_req in [
+            srx_proto::PoolActionReq {
+                action: "switch".to_owned(),
+                provider: "anthropic".to_owned(),
+                account_fp: anth_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: None,
+                scope: Some("bogus".to_owned()),
+                session_id: Some("sess-1".to_owned()),
+            },
+            srx_proto::PoolActionReq {
+                action: "drain".to_owned(),
+                provider: "anthropic".to_owned(),
+                account_fp: anth_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: None,
+                scope: Some("pin_thread".to_owned()),
+                session_id: Some("sess-1".to_owned()),
+            },
+            srx_proto::PoolActionReq {
+                action: "switch".to_owned(),
+                provider: "anthropic".to_owned(),
+                account_fp: anth_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: None,
+                scope: Some("next_turn".to_owned()),
+                session_id: None,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_pool_action(&bad_req),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        // pin_thread leaves global active account unchanged and persists across turns.
+        let pin_resp = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "switch".to_owned(),
+            provider: "anthropic".to_owned(),
+            account_fp: anth_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+            scope: Some("pin_thread".to_owned()),
+            session_id: Some("sess-pin".to_owned()),
+        })?;
+        assert!(pin_resp.ok);
+        assert_eq!(pin_resp.detail, "account pinned for thread");
+        let after_pin = rt.handle_quota_summary()?;
+        assert_eq!(
+            after_pin.active_account_fp.as_deref(),
+            Some(openai_fp.as_str())
+        );
+        assert_eq!(
+            rt.resolve_session_account_override("sess-pin", true),
+            Some(("anthropic".to_owned(), anth_fp.clone()))
+        );
+        assert_eq!(
+            rt.resolve_session_account_override("sess-pin", true),
+            Some(("anthropic".to_owned(), anth_fp.clone()))
+        );
+
+        // next_turn consumes once and leaves global active account unchanged.
+        let next_resp = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "switch".to_owned(),
+            provider: "anthropic".to_owned(),
+            account_fp: anth_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+            scope: Some("next_turn".to_owned()),
+            session_id: Some("sess-once".to_owned()),
+        })?;
+        assert!(next_resp.ok);
+        assert_eq!(next_resp.detail, "account queued for next turn");
+        assert_eq!(
+            rt.resolve_session_account_override("sess-once", true),
+            Some(("anthropic".to_owned(), anth_fp.clone()))
+        );
+        assert_eq!(rt.resolve_session_account_override("sess-once", true), None);
+
+        // default switch with session_id clears the session override.
+        let _ = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "switch".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: openai_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+            scope: Some("default".to_owned()),
+            session_id: Some("sess-pin".to_owned()),
+        })?;
+        assert_eq!(rt.peek_session_account_override("sess-pin"), None);
+
+        // Logout clears session overrides for the removed account and fences pool_epoch.
+        let _ = rt.handle_pool_action(&srx_proto::PoolActionReq {
+            action: "switch".to_owned(),
+            provider: "anthropic".to_owned(),
+            account_fp: anth_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+            scope: Some("pin_thread".to_owned()),
+            session_id: Some("sess-logout".to_owned()),
+        })?;
+        let pre_login_rev = rt
+            .quota_revision
+            .load(std::sync::atomic::Ordering::Acquire);
+        let _ = rt.handle_auth_provider(&AuthProviderReq {
+            action: "logout".to_owned(),
+            provider_id: Some("anthropic".to_owned()),
+            account_label: Some("pin".to_owned()),
+            keyring_ref: None,
+        })?;
+        assert_eq!(rt.peek_session_account_override("sess-logout"), None);
+        assert!(
+            rt.quota_revision
+                .load(std::sync::atomic::Ordering::Acquire)
+                > pre_login_rev
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
     }
 
     #[test]
