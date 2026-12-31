@@ -1389,6 +1389,121 @@ mod unix_mcp_live_tests {
             r_guard[1]
         );
 
+        // 11. Live usage summary, model switch, secret-scrubbed steer queue, and queue list.
+        let switch_req = format!(
+            r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"srx.thread.switch_model","arguments":{{"thread_id":"{thread_id}","provider":"codex","model":"gpt-5","reason":"parity"}}}}}}"#
+        );
+        let queue_push_req = format!(
+            r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"srx.thread.queue_push","arguments":{{"thread_id":"{thread_id}","mode":"steer","prompt":"check token=sk-proj-1234567890abcdefghijklmnop"}}}}}}"#
+        );
+        let queue_list_req = format!(
+            r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"srx.thread.queue_list","arguments":{{"thread_id":"{thread_id}"}}}}}}"#
+        );
+        let r_steer = run_app_control_ndjson(
+            &approved_args,
+            &[
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"srx.usage.summary","arguments":{}}}"#,
+                &switch_req,
+                &queue_push_req,
+                &queue_list_req,
+            ],
+        )?;
+        assert_eq!(r_steer.len(), 4);
+        assert!(
+            !is_denied_response(&r_steer[0]),
+            "usage.summary failed: {}",
+            r_steer[0]
+        );
+        assert!(
+            r_steer[0]["result"]["structuredContent"]["active_model"].is_string()
+                && r_steer[0]["result"]["structuredContent"]["circuit_breaker_state"].is_string(),
+            "usage.summary missing expected fields: {}",
+            r_steer[0]
+        );
+        assert!(
+            !is_denied_response(&r_steer[1]),
+            "thread.switch_model failed: {}",
+            r_steer[1]
+        );
+        assert_eq!(
+            r_steer[1]["result"]["structuredContent"]["provider"].as_str(),
+            Some("codex")
+        );
+        assert_eq!(
+            r_steer[1]["result"]["structuredContent"]["model"].as_str(),
+            Some("gpt-5")
+        );
+        assert!(
+            !is_denied_response(&r_steer[2]),
+            "thread.queue_push failed: {}",
+            r_steer[2]
+        );
+        assert!(
+            !r_steer[2].to_string().contains("sk-proj-"),
+            "queue_push leaked secret: {}",
+            r_steer[2]
+        );
+        assert!(
+            !is_denied_response(&r_steer[3]),
+            "thread.queue_list failed: {}",
+            r_steer[3]
+        );
+        let q_items = r_steer[3]["result"]["structuredContent"]
+            .as_array()
+            .ok_or("queue_list missing array")?;
+        assert_eq!(q_items.len(), 1);
+        assert_eq!(q_items[0]["mode"].as_str(), Some("steer"));
+
+        // 12. CLI `srx thread revert --revert-files` must also fail closed on shared checkout.
+        let peer_thread_id = r_ho[0]["result"]["structuredContent"]["target_thread"]["thread_id"]
+            .as_str()
+            .ok_or("missing handoff target thread_id")?
+            .to_owned();
+        let cli_deny = run_srx(&[
+            "thread",
+            "revert",
+            &thread_id,
+            &cp_id,
+            "--revert-files",
+            "--state-dir",
+            &state_str,
+        ])?;
+        assert!(
+            !cli_deny.status.success(),
+            "expected srx thread revert --revert-files to fail closed on shared checkout"
+        );
+        let cli_stderr = String::from_utf8_lossy(&cli_deny.stderr);
+        assert!(
+            cli_stderr.contains("shares checkout"),
+            "expected shares checkout error from CLI, got: {cli_stderr}"
+        );
+
+        // 13. Dirty repo, archive peer thread, then verify revert_files=true restores v2-checkpoint.
+        std::fs::write(repo_dir.join("hello.txt"), "v4-after-handoff\n")?;
+        let archive_req = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"srx.thread.archive","arguments":{{"thread_id":"{peer_thread_id}"}}}}}}"#
+        );
+        let r_unblock = run_app_control_ndjson(&approved_args, &[&archive_req, &rev_files_req])?;
+        assert_eq!(r_unblock.len(), 2);
+        assert!(
+            !is_denied_response(&r_unblock[0]),
+            "thread.archive failed: {}",
+            r_unblock[0]
+        );
+        assert_eq!(
+            r_unblock[0]["result"]["structuredContent"]["status"].as_str(),
+            Some("archived")
+        );
+        assert!(
+            !is_denied_response(&r_unblock[1]),
+            "expected revert_files=true to succeed after peer archive: {}",
+            r_unblock[1]
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo_dir.join("hello.txt"))?,
+            "v2-checkpoint\n"
+        );
+
         Ok(())
     }
 }

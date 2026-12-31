@@ -15,8 +15,8 @@ use srx_proto::{
     SocketPlane, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
     ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq,
     ThreadEnvMode, ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq,
-    ThreadQueueMode, ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp,
-    WorktreeRecord,
+    ThreadQueueMode, ThreadQueuePushReq, ThreadRecord, ThreadStatus, ThreadSwitchModelReq,
+    UsageSummaryResp, WorktreeRecord,
 };
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -446,6 +446,9 @@ pub enum ThreadAction {
         revert_files: bool,
         #[arg(long)]
         expected_tree: Option<String>,
+        /// Override the fail-closed guard that blocks file rollback when another active thread shares the checkout.
+        #[arg(long)]
+        allow_shared_checkout: bool,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -1149,10 +1152,16 @@ pub fn cmd_thread(action: ThreadAction) -> Result<(), String> {
             checkpoint_id,
             revert_files,
             expected_tree,
+            allow_shared_checkout,
             state_dir,
             json,
         } => {
             let dir = state_dir.unwrap_or_else(default_state_dir);
+            if revert_files && !allow_shared_checkout {
+                let threads: Vec<ThreadRecord> =
+                    rpc_call_empty(&dir, SocketPlane::Client, CMD_THREAD_LIST)?;
+                check_shared_checkout_conflict(&threads, &id)?;
+            }
             let resp: ThreadCheckpointRevertResp = rpc_call(
                 &dir,
                 SocketPlane::Client,
@@ -1188,6 +1197,26 @@ pub fn cmd_thread(action: ThreadAction) -> Result<(), String> {
             emit(&rec, json, &format!("archived thread {}", rec.id))
         }
     }
+}
+
+fn check_shared_checkout_conflict(
+    threads: &[ThreadRecord],
+    target_thread_id: &str,
+) -> Result<(), String> {
+    let Some(target) = threads.iter().find(|t| t.id == target_thread_id) else {
+        return Err(format!("thread not found: {target_thread_id}"));
+    };
+    if let Some(other) = threads.iter().find(|other| {
+        other.id != target_thread_id
+            && other.status == ThreadStatus::Active
+            && other.worktree_id == target.worktree_id
+    }) {
+        return Err(format!(
+            "checkpoint file revert blocked: active peer thread '{}' shares checkout; isolate in a worktree, archive peer thread first, or pass --allow-shared-checkout",
+            other.id
+        ));
+    }
+    Ok(())
 }
 
 fn validate_cli_file_path(path: &Path, label: &str) -> Result<(), String> {
@@ -1573,5 +1602,48 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn shared_checkout_conflict_blocks_active_peer_and_allows_archived_or_isolated_peer() {
+        let mk = |id: &str, status: ThreadStatus, worktree_id: Option<&str>| ThreadRecord {
+            id: id.to_owned(),
+            title: id.to_owned(),
+            provider: "claude".to_owned(),
+            model: "sonnet-4".to_owned(),
+            env_mode: ThreadEnvMode::Local,
+            worktree_id: worktree_id.map(str::to_owned),
+            session_id: None,
+            status,
+            turn_count: 0,
+            queued_count: 0,
+            created_ns: 0,
+            updated_ns: 0,
+        };
+
+        let missing = check_shared_checkout_conflict(&[mk("t1", ThreadStatus::Active, None)], "t2");
+        assert!(missing.is_err());
+
+        let shared_active = [
+            mk("t1", ThreadStatus::Active, None),
+            mk("t2", ThreadStatus::Active, None),
+        ];
+        let err = check_shared_checkout_conflict(&shared_active, "t1")
+            .err()
+            .unwrap_or_default();
+        assert!(err.contains("shares checkout"));
+        assert!(err.contains("t2"));
+
+        let archived_peer = [
+            mk("t1", ThreadStatus::Active, None),
+            mk("t2", ThreadStatus::Archived, None),
+        ];
+        assert!(check_shared_checkout_conflict(&archived_peer, "t1").is_ok());
+
+        let isolated_peer = [
+            mk("t1", ThreadStatus::Active, Some("wt-1")),
+            mk("t2", ThreadStatus::Active, Some("wt-2")),
+        ];
+        assert!(check_shared_checkout_conflict(&isolated_peer, "t1").is_ok());
     }
 }
