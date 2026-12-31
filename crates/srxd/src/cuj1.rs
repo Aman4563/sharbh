@@ -814,14 +814,37 @@ fn credential_from_secret(env_key: &str, secret: String) -> Option<VaultCredenti
     })
 }
 
-fn read_vault_credential(state_dir: &Path) -> Option<VaultCredential> {
+fn infer_provider_from_model_id(model_id: &str) -> Option<&'static str> {
+    let m = model_id.trim().to_ascii_lowercase();
+    if m.starts_with("anthropic/") || m.starts_with("claude") {
+        Some("anthropic")
+    } else if m.starts_with("openai/")
+        || m.starts_with("gpt-")
+        || m.starts_with("gpt4")
+        || m.starts_with("o1")
+        || m.starts_with("o3")
+        || m.starts_with("o4")
+        || m.starts_with("chatgpt")
+        || m.starts_with("codex")
+    {
+        Some("openai")
+    } else {
+        None
+    }
+}
+
+fn read_vault_credential_for_model(state_dir: &Path, model_id: &str) -> Option<VaultCredential> {
     let vault = state_dir.join("byok");
     let vault_meta = fs::symlink_metadata(&vault).ok()?;
     if vault_meta.file_type().is_symlink() || !vault_meta.is_dir() {
         return None;
     }
     let keys = srx_sandbox_sys::PROVIDER_API_KEY_ENV;
-    let ordered = [keys.get(1).copied(), keys.first().copied()];
+    let ordered = if infer_provider_from_model_id(model_id) == Some("openai") {
+        [keys.first().copied(), keys.get(1).copied()]
+    } else {
+        [keys.get(1).copied(), keys.first().copied()]
+    };
     for env_key in ordered.into_iter().flatten() {
         if provider_route(env_key).is_none() {
             continue;
@@ -850,6 +873,11 @@ fn read_vault_credential(state_dir: &Path) -> Option<VaultCredential> {
         }
     }
     None
+}
+
+#[cfg(test)]
+fn read_vault_credential(state_dir: &Path) -> Option<VaultCredential> {
+    read_vault_credential_for_model(state_dir, "")
 }
 
 fn provider_env_for_name(provider: &str) -> Option<&'static str> {
@@ -886,24 +914,93 @@ fn keychain_credential_from_ref(env_key: &str, auth_kind: &str) -> Option<VaultC
     })
 }
 
-fn read_keyring_credential(runtime: &DaemonRuntime) -> Option<VaultCredential> {
-    let rows = {
-        let db = runtime.kernel_db.lock().ok()?;
-        db.list_llm_account_refs().ok()?
-    };
-    for row in rows {
-        let Some(env_key) = provider_env_for_name(&row.provider) else {
-            continue;
-        };
-        if let Some(cred) = keychain_credential_from_ref(env_key, &row.auth_kind) {
+fn read_keyring_credential_for_turn(
+    runtime: &DaemonRuntime,
+    session_id: &str,
+    model_id: &str,
+    consume_one_shot: bool,
+) -> Option<VaultCredential> {
+    let hydrated = runtime.handle_llm_pool_hydrate().ok()?;
+    let now_ns = SystemClock.now_ns();
+    let usable: Vec<srx_proto::LlmPoolHydrateAccountDto> = hydrated
+        .accounts
+        .into_iter()
+        .filter(|a| {
+            let Some(env_key) = provider_env_for_name(&a.provider) else {
+                return false;
+            };
+            keychain_credential_from_ref(env_key, &a.auth_kind).is_some()
+        })
+        .collect();
+    if let Some((ov_prov, ov_fp)) =
+        runtime.resolve_session_account_override(session_id, consume_one_shot)
+        && let Some(pinned) = usable.iter().find(|a| {
+            a.provider.eq_ignore_ascii_case(&ov_prov)
+                && a.account_fp == ov_fp
+                && matches!(
+                    srx_proto::effective_pool_account_status_raw(
+                        &a.status,
+                        a.cooldown_until_ns,
+                        now_ns,
+                    ),
+                    "healthy" | "active"
+                )
+        })
+        && let Some(env_key) = provider_env_for_name(&pinned.provider)
+        && let Some(cred) = keychain_credential_from_ref(env_key, &pinned.auth_kind)
+    {
+        return Some(cred);
+    }
+
+    let healthy: Vec<srx_proto::LlmPoolHydrateAccountDto> = usable
+        .into_iter()
+        .filter(|a| {
+            matches!(
+                srx_proto::effective_pool_account_status_raw(
+                    &a.status,
+                    a.cooldown_until_ns,
+                    now_ns,
+                ),
+                "healthy" | "active"
+            )
+        })
+        .collect();
+    if healthy.is_empty() {
+        return None;
+    }
+
+    if let Some(pref) = infer_provider_from_model_id(model_id) {
+        let preferred: Vec<srx_proto::LlmPoolHydrateAccountDto> = healthy
+            .iter()
+            .filter(|a| a.provider.eq_ignore_ascii_case(pref))
+            .cloned()
+            .collect();
+        if let Some(picked) =
+            DaemonRuntime::select_active_pool_account(&preferred, &hydrated.quotas, now_ns)
+            && let Some(env_key) = provider_env_for_name(&picked.provider)
+            && let Some(cred) = keychain_credential_from_ref(env_key, &picked.auth_kind)
+        {
             return Some(cred);
         }
     }
-    None
+
+    let picked = DaemonRuntime::select_active_pool_account(&healthy, &hydrated.quotas, now_ns)?;
+    let env_key = provider_env_for_name(&picked.provider)?;
+    keychain_credential_from_ref(env_key, &picked.auth_kind)
 }
 
-fn read_cloud_credential(runtime: &DaemonRuntime) -> Option<VaultCredential> {
-    read_vault_credential(&runtime.config.state_dir).or_else(|| read_keyring_credential(runtime))
+fn read_cloud_credential_for_turn(
+    runtime: &DaemonRuntime,
+    session_id: &str,
+    model_id: &str,
+    consume_one_shot: bool,
+) -> Option<VaultCredential> {
+    if runtime.peek_session_account_override(session_id).is_some() {
+        return read_keyring_credential_for_turn(runtime, session_id, model_id, consume_one_shot)
+            .or_else(|| read_vault_credential_for_model(&runtime.config.state_dir, model_id));
+    }
+    read_vault_credential_for_model(&runtime.config.state_dir, model_id)
+        .or_else(|| read_keyring_credential_for_turn(runtime, session_id, model_id, consume_one_shot))
 }
 
 struct CloudProxyGuard {
@@ -1630,7 +1727,7 @@ impl DaemonRuntime {
         {
             endpoint
         } else if !offline_mode {
-            if let Some(cred) = read_cloud_credential(self) {
+            if let Some(cred) = read_cloud_credential_for_turn(self, session_id, model_id, true) {
                 match spawn_cloud_proxy(&self.config.state_dir, &cred) {
                     Ok(guard) => {
                         let endpoint = ("127.0.0.1".to_owned(), guard.port, guard.protocol.clone());
@@ -4863,6 +4960,171 @@ mod tests {
             "symlink should be untouched"
         );
         assert!(real.join("keep.txt").is_file(), "symlink target must stay");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn read_cloud_credential_for_turn_ranks_pool_honors_model_and_applies_session_overrides() {
+        let base = std::env::temp_dir().join(format!("srxd-cred-pool-{}", uuid::Uuid::now_v7()));
+        let ws = base.join("ws");
+        let st = base.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = crate::DaemonRuntime::open(crate::DaemonConfig::zero_config(st, ws))
+            .unwrap_or_else(|e| panic!("open runtime: {e}"));
+        let now_ns = srx_sys::OsClock::now_ns(&srx_sys::SystemClock);
+
+        let anth_id = srx_proto::canonical_account_id("anthropic", "work");
+        let anth_fp = srx_proto::account_fingerprint(anth_id);
+        let oai_id = srx_proto::canonical_account_id("openai", "work");
+
+        // Quarantined anthropic must be skipped in favor of healthy openai (no alphabetical bias).
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .unwrap_or_else(|e| panic!("lock kernel_db: {e}"));
+            db.sync_llm_account(
+                anth_id,
+                "anthropic",
+                "work",
+                "keychain:sharbh/anth-work",
+                "quarantined",
+                Some("403_forbidden"),
+                3,
+                0,
+                None,
+                1,
+                now_ns,
+            )
+            .unwrap_or_else(|e| panic!("sync anth: {e}"));
+            db.sync_llm_account(
+                oai_id,
+                "openai",
+                "work",
+                "keychain:sharbh/oai-work",
+                "healthy",
+                None,
+                0,
+                0,
+                None,
+                1,
+                now_ns.saturating_sub(1_000_000),
+            )
+            .unwrap_or_else(|e| panic!("sync oai: {e}"));
+        }
+        let picked = super::read_cloud_credential_for_turn(&rt, "sess-1", "default-model", true)
+            .unwrap_or_else(|| panic!("expected healthy openai credential"));
+        assert_eq!(picked.protocol, "openai");
+        assert_eq!(picked.slot(), "keychain://sharbh/oai-work");
+
+        // Recover anthropic with older updated_ns than openai: generic picks openai,
+        // claude-* picks anthropic, gpt-* picks openai.
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .unwrap_or_else(|e| panic!("lock kernel_db: {e}"));
+            db.sync_llm_account(
+                anth_id,
+                "anthropic",
+                "work",
+                "keychain:sharbh/anth-work",
+                "healthy",
+                None,
+                0,
+                0,
+                None,
+                1,
+                now_ns.saturating_sub(5_000_000),
+            )
+            .unwrap_or_else(|e| panic!("recover anth: {e}"));
+        }
+        let generic = super::read_cloud_credential_for_turn(&rt, "sess-2", "sharbh-default", true)
+            .unwrap_or_else(|| panic!("expected openai for generic"));
+        assert_eq!(generic.protocol, "openai");
+        let claude = super::read_cloud_credential_for_turn(&rt, "sess-2", "claude-sonnet-4", true)
+            .unwrap_or_else(|| panic!("expected anthropic for claude"));
+        assert_eq!(claude.protocol, "anthropic");
+        let gpt = super::read_cloud_credential_for_turn(&rt, "sess-2", "gpt-5", true)
+            .unwrap_or_else(|| panic!("expected openai for gpt"));
+        assert_eq!(gpt.protocol, "openai");
+
+        // pin_thread persists across turns and honors a draining account.
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .unwrap_or_else(|e| panic!("lock kernel_db: {e}"));
+            db.set_llm_account_draining(anth_id, true, now_ns)
+                .unwrap_or_else(|e| panic!("drain anth: {e}"));
+        }
+        rt.set_session_account_override("sess-pin".to_owned(), "anthropic".to_owned(), anth_fp.clone(), false);
+        for _ in 0..2 {
+            let pinned = super::read_cloud_credential_for_turn(&rt, "sess-pin", "gpt-5", true)
+                .unwrap_or_else(|| panic!("expected pinned draining anthropic"));
+            assert_eq!(pinned.protocol, "anthropic");
+            assert_eq!(pinned.slot(), "keychain://sharbh/anth-work");
+        }
+
+        // next_turn applies once when consume_one_shot=true, then reverts to model/global ranking.
+        rt.set_session_account_override("sess-once".to_owned(), "anthropic".to_owned(), anth_fp, true);
+        let first_turn = super::read_cloud_credential_for_turn(&rt, "sess-once", "gpt-5", true)
+            .unwrap_or_else(|| panic!("expected one-shot anthropic"));
+        assert_eq!(first_turn.protocol, "anthropic");
+        let second_turn = super::read_cloud_credential_for_turn(&rt, "sess-once", "gpt-5", true)
+            .unwrap_or_else(|| panic!("expected fallback openai"));
+        assert_eq!(second_turn.protocol, "openai");
+
+        // Quarantined pinned account falls back safely; elapsed cooldown recovers.
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .unwrap_or_else(|e| panic!("lock kernel_db: {e}"));
+            db.sync_llm_account(
+                anth_id,
+                "anthropic",
+                "work",
+                "keychain:sharbh/anth-work",
+                "quarantined",
+                Some("403_forbidden"),
+                3,
+                0,
+                None,
+                1,
+                now_ns,
+            )
+            .unwrap_or_else(|e| panic!("quarantine anth: {e}"));
+        }
+        let fb = super::read_cloud_credential_for_turn(&rt, "sess-pin", "claude-sonnet-4", true)
+            .unwrap_or_else(|| panic!("expected fallback to openai"));
+        assert_eq!(fb.protocol, "openai");
+
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .unwrap_or_else(|e| panic!("lock kernel_db: {e}"));
+            db.sync_llm_account(
+                oai_id,
+                "openai",
+                "work",
+                "keychain:sharbh/oai-work",
+                "cooldown",
+                Some("429_rate_limit"),
+                1,
+                0,
+                Some(now_ns.saturating_sub(1_000_000)),
+                1,
+                now_ns,
+            )
+            .unwrap_or_else(|e| panic!("expired cd oai: {e}"));
+        }
+        let recovered = super::read_cloud_credential_for_turn(&rt, "sess-rec", "gpt-5", true)
+            .unwrap_or_else(|| panic!("expected elapsed cooldown openai to recover"));
+        assert_eq!(recovered.protocol, "openai");
+        assert_eq!(recovered.slot(), "keychain://sharbh/oai-work");
+
         let _ = fs::remove_dir_all(&base);
     }
 }
