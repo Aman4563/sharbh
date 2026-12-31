@@ -25373,7 +25373,7 @@ fn dispatch(
                             surface_kind: Some("web".to_owned()),
                         };
                         match run_daemon_pool_action(sd, &pool_req) {
-                            Ok(r) => {
+                            Ok(r) if r.ok => {
                                 record_audit(
                                     auth,
                                     now_ns,
@@ -25387,6 +25387,23 @@ fn dispatch(
                                     format!(
                                         "Pool action '{}' applied to {} (epoch={}, rev={}).",
                                         r.action, r.account_fp, r.token_epoch, r.quota_revision
+                                    ),
+                                )
+                            }
+                            Ok(r) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "ssr_pool_action",
+                                    &session.role,
+                                    &r.account_fp,
+                                    "DENY",
+                                );
+                                (
+                                    "alert-bad",
+                                    format!(
+                                        "Pool action '{}' rejected: {} (epoch={}, rev={}).",
+                                        r.action, r.detail, r.token_epoch, r.quota_revision
                                     ),
                                 )
                             }

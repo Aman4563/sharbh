@@ -5336,6 +5336,33 @@ fn quota_rotation_divider_exhaustion_summary_and_override_scope() {
     kiosk.status_message.clear();
     kiosk.run_quota_pool_set_ring("openai", "fp1111111111", "org_zdr");
     assert!(kiosk.status_message.contains("Read-only TV kiosk"));
+
+    // Rejected PoolActionResp (ok: false) reports failure instead of claiming success.
+    let mut err_view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(!err_view.apply_pool_action_resp(&srx_proto::PoolActionResp {
+        ok: false,
+        action: "advance_epoch".to_owned(),
+        account_fp: "fp1111111111".to_owned(),
+        token_epoch: 2,
+        quota_revision: 5,
+        detail: "token_epoch conflict".to_owned(),
+    }));
+    assert_eq!(
+        err_view.status_message,
+        "Pool action failed: token_epoch conflict"
+    );
+    assert!(err_view.apply_pool_action_resp(&srx_proto::PoolActionResp {
+        ok: true,
+        action: "drain".to_owned(),
+        account_fp: "fp1111111111".to_owned(),
+        token_epoch: 2,
+        quota_revision: 6,
+        detail: "account marked draining".to_owned(),
+    }));
+    assert_eq!(
+        err_view.status_message,
+        "Pool action 'drain' applied to fp1111111111 (rev 6)."
+    );
 }
 
 #[test]

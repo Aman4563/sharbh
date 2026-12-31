@@ -1622,7 +1622,7 @@ impl SharbhDesktopView {
             return;
         };
         self.run_quota_pool_action("switch", &notice.provider, &notice.from_account_fp);
-        if !self.shell.is_kiosk_tv() {
+        if !self.shell.is_kiosk_tv() && !self.status_message.starts_with("Pool action failed") {
             self.dismiss_rotation_notice();
         }
     }
@@ -1633,7 +1633,7 @@ impl SharbhDesktopView {
             return;
         };
         self.run_quota_pool_action("drain", &notice.to_provider, &notice.to_account_fp);
-        if !self.shell.is_kiosk_tv() {
+        if !self.shell.is_kiosk_tv() && !self.status_message.starts_with("Pool action failed") {
             self.dismiss_rotation_notice();
         }
     }
@@ -1646,6 +1646,20 @@ impl SharbhDesktopView {
     /// Updates an account's Trust Ring via `srxd` (`CMD_POOL_ACTION set_ring`, blocked in TV kiosk).
     pub fn run_quota_pool_set_ring(&mut self, provider: &str, account_fp: &str, trust_ring: &str) {
         self.dispatch_quota_pool_action("set_ring", provider, account_fp, Some(trust_ring));
+    }
+
+    /// Applies a `PoolActionResp` to `status_message`, returning `true` when accepted.
+    pub(crate) fn apply_pool_action_resp(&mut self, resp: &srx_proto::PoolActionResp) -> bool {
+        if resp.ok {
+            self.status_message = format!(
+                "Pool action '{}' applied to {} (rev {}).",
+                resp.action, resp.account_fp, resp.quota_revision
+            );
+            true
+        } else {
+            self.status_message = format!("Pool action failed: {}", resp.detail);
+            false
+        }
     }
 
     fn dispatch_quota_pool_action(
@@ -1672,10 +1686,7 @@ impl SharbhDesktopView {
             .dispatch_live_action(DesktopLiveAction::PoolAction(req))
         {
             Ok(crate::daemon::DesktopLiveResult::PoolAction(resp)) => {
-                self.status_message = format!(
-                    "Pool action '{}' applied to {} (rev {}).",
-                    resp.action, resp.account_fp, resp.quota_revision
-                );
+                let _ = self.apply_pool_action_resp(&resp);
                 self.refresh_daemon();
             }
             Ok(_) => {
