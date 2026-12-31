@@ -1,4 +1,4 @@
-//! Typed rewind-partition registry for all `srx-kernel.db` tables (`KERNEL_V20_TABLE_COUNT = 91`).
+//! Typed rewind-partition registry for all `srx-kernel.db` tables (`KERNEL_V21_TABLE_COUNT = 94`).
 //!
 //! `srx-audit.db` stays frozen at `user_version = 1` (`7` tables, `14` triggers) and is outside
 //! this registry. Classifications follow `specs/kernel.md` §3.6, §6.1, §6.6, `ADR-0015`,
@@ -15,7 +15,7 @@ pub enum TableRewindClass {
     WatermarkMerge,
 }
 
-/// Complete sorted registry of all `91` live `srx-kernel.db` tables at `KERNEL_V20`.
+/// Complete sorted registry of all `94` live `srx-kernel.db` tables at `KERNEL_V21`.
 pub const KERNEL_TABLE_PARTITIONS: &[(&str, TableRewindClass)] = &[
     ("activity_events", TableRewindClass::NonRewindable),
     ("ai_blame_spans", TableRewindClass::Rewindable),
@@ -43,6 +43,7 @@ pub const KERNEL_TABLE_PARTITIONS: &[(&str, TableRewindClass)] = &[
     ("file_edit_intents", TableRewindClass::Rewindable),
     ("file_turn_checkpoints", TableRewindClass::Rewindable),
     ("ghost_commits", TableRewindClass::NonRewindable),
+    ("havo_attention_rollups", TableRewindClass::NonRewindable),
     ("holistic_checkpoints", TableRewindClass::NonRewindable),
     ("idempotency_keys", TableRewindClass::Rewindable),
     (
@@ -103,6 +104,8 @@ pub const KERNEL_TABLE_PARTITIONS: &[(&str, TableRewindClass)] = &[
     ("sync_queue", TableRewindClass::NonRewindable),
     ("task_leases", TableRewindClass::Rewindable),
     ("taste_diff_events", TableRewindClass::Rewindable),
+    ("taste_event_dedup", TableRewindClass::NonRewindable),
+    ("taste_priors", TableRewindClass::NonRewindable),
     ("thread_pins", TableRewindClass::NonRewindable),
     ("tool_exec_journal", TableRewindClass::Rewindable),
     ("unified_loop_runs", TableRewindClass::Rewindable),
@@ -139,7 +142,7 @@ mod tests {
         KERNEL_V4_DDL, KERNEL_V5_DDL, KERNEL_V6_DDL, KERNEL_V7_DDL, KERNEL_V8_DDL, KERNEL_V9_DDL,
         KERNEL_V10_DDL, KERNEL_V11_DDL, KERNEL_V12_DDL, KERNEL_V13_DDL, KERNEL_V14_DDL,
         KERNEL_V15_DDL, KERNEL_V16_DDL, KERNEL_V17_DDL, KERNEL_V18_DDL, KERNEL_V19_DDL,
-        KERNEL_V20_DDL, KERNEL_V20_TABLE_COUNT,
+        KERNEL_V20_DDL, KERNEL_V21_DDL, KERNEL_V21_TABLE_COUNT,
     };
     use rusqlite::Connection;
     use std::collections::BTreeSet;
@@ -163,7 +166,7 @@ mod tests {
              {KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n\
              {KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\n\
              {KERNEL_V15_DDL}\n{KERNEL_V16_DDL}\nPRAGMA foreign_keys = OFF;\n{KERNEL_V17_DDL}\n\
-             PRAGMA foreign_keys = ON;\n{KERNEL_V18_DDL}\n{KERNEL_V19_DDL}\n{KERNEL_V20_DDL}"
+             PRAGMA foreign_keys = ON;\n{KERNEL_V18_DDL}\n{KERNEL_V19_DDL}\n{KERNEL_V20_DDL}\n{KERNEL_V21_DDL}"
         ))
         .unwrap_or_else(|e| panic!("apply ddl: {e}"));
 
@@ -178,7 +181,7 @@ mod tests {
             .map(|r| r.unwrap_or_else(|e| panic!("row: {e}")))
             .collect();
 
-        assert_eq!(live.len(), KERNEL_V20_TABLE_COUNT);
+        assert_eq!(live.len(), KERNEL_V21_TABLE_COUNT);
         let expected: BTreeSet<String> = seen.iter().map(|s| (*s).to_owned()).collect();
         assert_eq!(expected, live);
     }

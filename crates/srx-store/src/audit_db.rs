@@ -2855,32 +2855,40 @@ fn normalize_ext_jcs(raw: &str) -> Result<String, KernelError> {
     if trimmed.is_empty() {
         return Ok("{}".into());
     }
-    let canonical = canonicalize_json_str(trimmed)?;
+    let parsed = srx_kernel::parse_json_no_duplicate_keys(
+        trimmed.as_bytes(),
+        srx_kernel::MAX_JSON_DEPTH,
+    )
+    .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+    let Some(map) = parsed.as_object() else {
+        return Err(KernelError::Storage("ext_jcs must be a JSON object".into()));
+    };
+    let canonical = to_jcs(&parsed)?;
     if canonical.len() > MAX_AUDIT_EXT_JCS_BYTES {
         return Err(KernelError::Storage(format!(
             "audit ext_jcs exceeds {MAX_AUDIT_EXT_JCS_BYTES} bytes"
         )));
     }
-    if !canonical.starts_with('{') {
-        return Err(KernelError::Storage("ext_jcs must be a JSON object".into()));
-    }
-    if canonical.contains(srx_kernel::FINOPS_EXT_JCS_KEY) {
+    if map.contains_key(srx_kernel::FINOPS_EXT_JCS_KEY) {
         srx_kernel::FinOpsExtV1::extract_from_ext_jcs(&canonical)?;
     }
-    if canonical.contains(srx_kernel::ASSURANCE_EXT_JCS_KEY) {
+    if map.contains_key(srx_kernel::ASSURANCE_EXT_JCS_KEY) {
         srx_kernel::AssuranceExtV1::extract_from_ext_jcs(&canonical)?;
     }
-    if canonical.contains(srx_kernel::REVIEW_PROOF_EXT_JCS_KEY) {
+    if map.contains_key(srx_kernel::REVIEW_PROOF_EXT_JCS_KEY) {
         srx_kernel::ReviewProofExtV1::extract_from_ext_jcs(&canonical)?;
     }
-    if canonical.contains(srx_kernel::CONTRACT_EXT_JCS_KEY) {
+    if map.contains_key(srx_kernel::CONTRACT_EXT_JCS_KEY) {
         srx_kernel::ContractExtV1::extract_from_ext_jcs(&canonical)?;
     }
-    if canonical.contains(srx_kernel::TWIN_EXT_JCS_KEY) {
+    if map.contains_key(srx_kernel::TWIN_EXT_JCS_KEY) {
         srx_kernel::TwinExtV1::extract_from_ext_jcs(&canonical)?;
     }
-    if canonical.contains(srx_kernel::CONTEXT_RECEIPT_EXT_JCS_KEY) {
+    if map.contains_key(srx_kernel::CONTEXT_RECEIPT_EXT_JCS_KEY) {
         srx_kernel::ContextReceiptExtV1::extract_from_ext_jcs(&canonical)?;
+    }
+    if map.contains_key(srx_kernel::HAVO_EXT_JCS_KEY) {
+        srx_kernel::HavoExtV1::extract_from_ext_jcs(&canonical)?;
     }
     Ok(canonical)
 }
@@ -2927,19 +2935,43 @@ type RawAuditRowWithExt = (
 
 impl AuditLedger for AuditStore {
     fn append_idempotent(&self, entry: &AuditOutboxEntry) -> Result<AuditEvent, KernelError> {
+        let trimmed = entry.payload_jcs.trim();
         let mut merged = "{}".to_owned();
-        if let Some(review_ext) =
-            srx_kernel::ReviewProofExtV1::extract_from_ext_jcs(&entry.payload_jcs)?
-        {
-            merged = review_ext.merge_into_ext_jcs(&merged)?;
-        }
-        if let Some(contract_ext) =
-            srx_kernel::ContractExtV1::extract_from_ext_jcs(&entry.payload_jcs)?
-        {
-            merged = contract_ext.merge_into_ext_jcs(&merged)?;
-        }
-        if let Some(twin_ext) = srx_kernel::TwinExtV1::extract_from_ext_jcs(&entry.payload_jcs)? {
-            merged = twin_ext.merge_into_ext_jcs(&merged)?;
+        if !trimmed.is_empty() {
+            let parsed = srx_kernel::parse_json_no_duplicate_keys(
+                trimmed.as_bytes(),
+                srx_kernel::MAX_JSON_DEPTH,
+            )
+            .map_err(|e| KernelError::Storage(format!("invalid outbox payload_jcs JSON: {e}")))?;
+            let Some(map) = parsed.as_object() else {
+                return Err(KernelError::Storage(
+                    "outbox payload_jcs must be a JSON object".into(),
+                ));
+            };
+            if map.contains_key(srx_kernel::REVIEW_PROOF_EXT_JCS_KEY)
+                && let Some(review_ext) =
+                    srx_kernel::ReviewProofExtV1::extract_from_ext_jcs(&entry.payload_jcs)?
+            {
+                merged = review_ext.merge_into_ext_jcs(&merged)?;
+            }
+            if map.contains_key(srx_kernel::CONTRACT_EXT_JCS_KEY)
+                && let Some(contract_ext) =
+                    srx_kernel::ContractExtV1::extract_from_ext_jcs(&entry.payload_jcs)?
+            {
+                merged = contract_ext.merge_into_ext_jcs(&merged)?;
+            }
+            if map.contains_key(srx_kernel::TWIN_EXT_JCS_KEY)
+                && let Some(twin_ext) =
+                    srx_kernel::TwinExtV1::extract_from_ext_jcs(&entry.payload_jcs)?
+            {
+                merged = twin_ext.merge_into_ext_jcs(&merged)?;
+            }
+            if map.contains_key(srx_kernel::HAVO_EXT_JCS_KEY)
+                && let Some(havo_ext) =
+                    srx_kernel::HavoExtV1::extract_from_ext_jcs(&entry.payload_jcs)?
+            {
+                merged = havo_ext.merge_into_ext_jcs(&merged)?;
+            }
         }
         self.append_event_with_ext(entry, &merged)
     }

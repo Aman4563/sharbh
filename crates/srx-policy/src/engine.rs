@@ -383,6 +383,29 @@ pub fn match_approved_mirror_origin(url: &str, approved_prefix: &str) -> Result<
             .is_some_and(|tail| tail.starts_with('/')))
 }
 
+/// Sidecar lexicographic HAVO and taste-prior policy attributes (`RFC-H1`, `design/attention.md`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HavoPolicyContext {
+    pub actor_plane: String,
+    pub session_tainted: bool,
+    pub is_readonly_peer: bool,
+    pub decision_reversibility: String,
+}
+
+impl Default for HavoPolicyContext {
+    fn default() -> Self {
+        Self {
+            actor_plane: String::new(),
+            session_tainted: false,
+            is_readonly_peer: false,
+            decision_reversibility: "HardToReverse".to_owned(),
+        }
+    }
+}
+
 /// Sidecar causal incident reproducer attributes (`RFC-C1`, `design/repro.md`).
 ///
 /// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
@@ -1436,6 +1459,7 @@ impl CedarPolicyEngine {
         review: &ReviewPolicyContext,
         contract: &ContractPolicyContext,
         repro: &ReproPolicyContext,
+        havo: &HavoPolicyContext,
         update_release: Option<&UpdateReleasePolicyContext>,
         task_env: &TaskEnvPolicyContext,
     ) -> Result<Context, PolicyError> {
@@ -1714,6 +1738,22 @@ impl CedarPolicyEngine {
                 "envHostIsLoopback".to_owned(),
                 RestrictedExpression::new_bool(task_env.env_host_is_loopback),
             ),
+            (
+                "actorPlane".to_owned(),
+                RestrictedExpression::new_string(havo.actor_plane.clone()),
+            ),
+            (
+                "sessionTainted".to_owned(),
+                RestrictedExpression::new_bool(havo.session_tainted),
+            ),
+            (
+                "isReadonlyPeer".to_owned(),
+                RestrictedExpression::new_bool(havo.is_readonly_peer),
+            ),
+            (
+                "decisionReversibility".to_owned(),
+                RestrictedExpression::new_string(havo.decision_reversibility.clone()),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1743,6 +1783,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1771,6 +1812,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1799,6 +1841,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1830,6 +1873,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1858,6 +1902,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1886,6 +1931,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1914,6 +1960,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1942,6 +1989,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1970,6 +2018,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1998,6 +2047,7 @@ impl CedarPolicyEngine {
             review,
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2026,6 +2076,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             contract,
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2054,6 +2105,36 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             repro,
+            &HavoPolicyContext::default(),
+            None,
+            None,
+            &TaskEnvPolicyContext::default(),
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar HAVO and taste-prior attributes (`RFC-H1`).
+    pub fn evaluate_with_havo_attrs(
+        &self,
+        request: &PolicyRequest,
+        havo: &HavoPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
+            havo,
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2082,6 +2163,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             Some(deep_link),
             None,
             &TaskEnvPolicyContext::default(),
@@ -2110,6 +2192,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             Some(update_release),
             &TaskEnvPolicyContext::default(),
@@ -2138,6 +2221,7 @@ impl CedarPolicyEngine {
             &ReviewPolicyContext::default(),
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
             None,
             None,
             task_env,
@@ -2161,6 +2245,7 @@ impl CedarPolicyEngine {
         review: &ReviewPolicyContext,
         contract: &ContractPolicyContext,
         repro: &ReproPolicyContext,
+        havo: &HavoPolicyContext,
         deep_link: Option<&DeepLinkEntityAttrs>,
         update_release: Option<&UpdateReleasePolicyContext>,
         task_env: &TaskEnvPolicyContext,
@@ -2204,6 +2289,7 @@ impl CedarPolicyEngine {
             review,
             contract,
             repro,
+            havo,
             update_release,
             task_env,
         )?;

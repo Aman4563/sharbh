@@ -12,7 +12,8 @@ use crate::ddl::{
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
     KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, KERNEL_V19_DDL,
-    KERNEL_V19_USER_VERSION, KERNEL_V20_DDL, KERNEL_V20_USER_VERSION, apply_pragmas,
+    KERNEL_V19_USER_VERSION, KERNEL_V20_DDL, KERNEL_V20_USER_VERSION, KERNEL_V21_DDL,
+    KERNEL_V21_TABLE_COUNT, KERNEL_V21_USER_VERSION, apply_pragmas,
     is_invisible_format, open_db_nofollow,
     open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
@@ -23,7 +24,8 @@ use srx_kernel::{
     AuditCategory, AuditOutboxEntry, ByteOffset, CONTRACT_EXT_SCHEMA_VER, CampaignId, ChangeId,
     CheckpointCoordinator, CheckpointId, CheckpointPhase, ConfigLayer, ConflictPolicy,
     ContentDigest, ContractExtV1, DagEdge, DagNode, DagStore, EdgeKind, EffectClass, GcReport,
-    Generation, HolisticCheckpoint, IdempotencyKey, IdempotencyOutcome, KernelError, LeaseId,
+    Generation, HAVO_EXT_SCHEMA_VER, HavoExtKind, HavoExtV1, HolisticCheckpoint, IdempotencyKey,
+    IdempotencyOutcome, KernelError, LeaseId,
     LeaseOrigin, LeaseRecord, LeaseState, MAX_SYNC_QUEUE_LIST_LIMIT, MicroUsd, NodeKind, NodeState,
     Oid, OutboxSeq, PluginFaultRecord, PortLease, PortLeaseRegistry, PressureLevel,
     REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo, ResourceGrant, ResourceLeaseBroker,
@@ -39,12 +41,16 @@ use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
     AUTOCLEAR_GLOBAL_SCOPE_ID, ConflictSeverity, ConflictState, ConflictTier, ContractBatchState,
     ContractRepoDraft, ContractRepoState, ContractStage, ContractTargetKind,
-    DismissedFeedbackRecord, EvalStatus, GraphCompleteness, MAX_DISPOSITION_REASON_BYTES,
-    MAX_FREEZE_REASON_BYTES, MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId,
+    DismissedFeedbackRecord, EscapeSeverity, EvalStatus, GraphCompleteness, HavoEscapeRecordReq,
+    HavoSampleReportReq, HavoSurface, MAX_DISPOSITION_REASON_BYTES, MAX_FREEZE_REASON_BYTES,
+    MAX_HAVO_SUMMARY_ROWS, MAX_TASTE_KEY_BYTES, MAX_TASTE_LIST, MAX_TASTE_PRIORS_PER_REPO,
+    MAX_TASTE_VALUE_BYTES, MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId,
     PlanOverlayMismatch, PluginCrlState, PluginLifecycleState, PluginRevocationTargetKind,
-    ReplayExecMode, ReplayTurnRecordV2, ReproOutcome, ReviewDisposition, ReviewTier,
+    ReplayExecMode, ReplayTurnRecordV2, ReproOutcome, Reversibility, ReviewDisposition, ReviewTier,
     ReviewUnitSummary, ScrubMode, SemanticConflict, ShadowOutboxEntry, ShadowOutboxState,
-    TrustRank, is_bidi_override, validate_contract_staging_ref, validate_w3c_traceparent,
+    TasteEventKind, TasteEventRecordReq, TasteEventRecordResp, TasteMutateAction,
+    TastePriorMutateReq, TastePriorMutateResp, TastePriorV1, TrustRank, is_bidi_override,
+    validate_contract_staging_ref, validate_w3c_traceparent,
 };
 use srx_sys::OsFs as _;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1977,6 +1983,11 @@ impl KernelStore {
             }
             if current_ver < KERNEL_V20_USER_VERSION
                 && let Err(e) = apply_v20_migration(&conn, backup_path_created.as_deref(), now_ns)
+            {
+                return restore_backup(conn, backup_path_created, e);
+            }
+            if current_ver < KERNEL_V21_USER_VERSION
+                && let Err(e) = apply_v21_migration(&conn, backup_path_created.as_deref(), now_ns)
             {
                 return restore_backup(conn, backup_path_created, e);
             }
@@ -15978,6 +15989,839 @@ pub fn is_fixed_utc_offset_tz(tz: &str) -> bool {
         hh < 12 || (hh == 12 && mm == 0)
     }
 }
+
+
+/// Aggregated rows returned by [`KernelStore::query_havo_summary`] (`RFC-H1`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HavoSummaryRows {
+    /// Per-`(task_id, change_id)` summed `(active_review_ms, prompt_interrupts)` excluding
+    /// `WebZeroJs` and `p0_p1_escape = 1` rows.
+    pub measured_groups: Vec<(u64, u64)>,
+    pub measured_non_web_events: u64,
+    pub total_non_web_events: u64,
+    pub web_zero_js_count: u64,
+    pub policy_approvals_shown: u64,
+    pub p0_p1_escapes: u64,
+    pub truncated: bool,
+}
+
+fn taste_org_scope(repo_root_hash: &[u8; 32]) -> String {
+    format!("taste:{}", hex_lower(repo_root_hash))
+}
+
+fn validate_taste_decision_key(raw: &str) -> Result<(), KernelError> {
+    if raw.is_empty() || raw.len() > MAX_TASTE_KEY_BYTES {
+        return Err(KernelError::InvalidInput(format!(
+            "decision_key must be 1..={MAX_TASTE_KEY_BYTES} bytes"
+        )));
+    }
+    if !raw
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b':' | b'_' | b'-'))
+    {
+        return Err(KernelError::InvalidInput(
+            "decision_key must use ASCII [a-z0-9:_-]".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn canonicalize_taste_default_value(raw: &str) -> Result<String, KernelError> {
+    if raw.contains('\n') || raw.contains('\r') || raw.contains("<!--") || raw.contains("-->") {
+        return Err(KernelError::InvalidInput(
+            "default_value contains forbidden newline or HTML comment delimiters".to_owned(),
+        ));
+    }
+    if raw
+        .chars()
+        .any(|c| c.is_control() || is_invisible_format(c) || is_bidi_override(c))
+    {
+        return Err(KernelError::InvalidInput(
+            "default_value contains forbidden control, invisible, or BiDi characters".to_owned(),
+        ));
+    }
+    let trimmed = raw.trim_matches(|c: char| c.is_ascii_whitespace());
+    let mut collapsed = String::with_capacity(trimmed.len());
+    let mut prev_space = false;
+    for ch in trimmed.chars() {
+        if ch == ' ' {
+            if !prev_space {
+                collapsed.push(' ');
+                prev_space = true;
+            }
+        } else {
+            collapsed.push(ch);
+            prev_space = false;
+        }
+    }
+    if collapsed.is_empty() || collapsed.len() > MAX_TASTE_VALUE_BYTES {
+        return Err(KernelError::InvalidInput(format!(
+            "default_value must be 1..={MAX_TASTE_VALUE_BYTES} bytes"
+        )));
+    }
+    if !LinearSecretMatcher::new()
+        .find_matches(collapsed.as_bytes())
+        .is_empty()
+    {
+        return Err(KernelError::InvalidInput(
+            "default_value rejected by secret matcher".to_owned(),
+        ));
+    }
+    Ok(collapsed)
+}
+
+fn havo_checked_i64(field: &str, value: u64) -> Result<i64, KernelError> {
+    i64::try_from(value)
+        .map_err(|_| KernelError::InvalidInput(format!("{field} exceeds i64::MAX")))
+}
+
+fn enqueue_havo_audit_tx(
+    tx: &rusqlite::Transaction<'_>,
+    category: AuditCategory,
+    actor: &str,
+    ext: &HavoExtV1,
+    now_ns: i64,
+) -> Result<[u8; 16], KernelError> {
+    let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+    let event_id = Uuid::now_v7();
+    tx.execute(
+        "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            event_id.as_bytes().as_slice(),
+            audit_category_name(category),
+            actor,
+            payload_jcs,
+            now_ns,
+        ],
+    )
+    .map_err(|e| KernelError::Storage(format!("enqueue havo audit_outbox: {e}")))?;
+    Ok(*event_id.as_bytes())
+}
+
+/// Runs the additive `v20 -> v21` migration (`RFC-H1`, `design/attention.md`).
+fn apply_v21_migration(
+    conn: &Connection,
+    backup_path: Option<&Path>,
+    now_ns: i64,
+) -> Result<(), KernelError> {
+    conn.execute_batch("BEGIN IMMEDIATE;")
+        .map_err(|e| KernelError::Storage(format!("kernel v20->v21 begin failed: {e}")))?;
+    let inner = (|| -> Result<(), KernelError> {
+        let live_ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read user_version failed: {e}")))?;
+        if live_ver > KERNEL_SCHEMA_VERSION {
+            return Err(KernelError::Storage(format!(
+                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+            )));
+        }
+        if live_ver == KERNEL_V20_USER_VERSION {
+            conn.execute_batch(KERNEL_V21_DDL)
+                .map_err(|e| KernelError::Storage(format!("kernel v20->v21 ddl failed: {e}")))?;
+            conn.execute_batch(&format!("PRAGMA user_version = {KERNEL_V21_USER_VERSION};"))
+                .map_err(|e| {
+                    KernelError::Storage(format!("kernel v20->v21 set user_version: {e}"))
+                })?;
+            let live_tables: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| KernelError::Storage(format!("kernel v20->v21 table count: {e}")))?;
+            if usize::try_from(live_tables).ok() != Some(KERNEL_V21_TABLE_COUNT) {
+                return Err(KernelError::Storage(format!(
+                    "kernel v20->v21 expected {KERNEL_V21_TABLE_COUNT} tables, found {live_tables}"
+                )));
+            }
+            if let Some(bpath) = backup_path {
+                let bstr = bpath.to_string_lossy().into_owned();
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration backup path: {e}")))?;
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration completed_ns: {e}")))?;
+            }
+        }
+        Ok(())
+    })();
+    match inner {
+        Ok(()) => conn
+            .execute_batch("COMMIT;")
+            .map_err(|e| KernelError::Storage(format!("kernel v20->v21 commit failed: {e}"))),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+impl KernelStore {
+    /// Inserts one immutable `havo_attention_rollups` row (`INSERT OR IGNORE`).
+    ///
+    /// Returns `Ok(true)` when deduplicated (already existed), `Ok(false)` when newly inserted.
+    pub fn record_havo_event(
+        &self,
+        req: &HavoSampleReportReq,
+        derived_tier: ReviewTier,
+        surface_measured: bool,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::InvalidInput(
+                "now_ns must be positive".to_owned(),
+            ));
+        }
+        if req.repo_id.is_empty() || req.repo_id.len() > 256 {
+            return Err(KernelError::InvalidInput(
+                "repo_id must be 1..=256 bytes".to_owned(),
+            ));
+        }
+        let measured = if req.surface == HavoSurface::WebZeroJs {
+            0i64
+        } else {
+            i64::from(surface_measured)
+        };
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "INSERT OR IGNORE INTO havo_attention_rollups (
+                    source_event_id, task_id, change_id, session_id, review_id,
+                    repo_id, surface, surface_measured, obligation_kind, tier,
+                    active_review_ms, human_wait_ms, prompt_interrupts,
+                    policy_approvals_shown, assumptions_overridden, override_kind,
+                    cost_micro_usd, verified_outcome_digest, p0_p1_escape,
+                    escape_incident_id, created_ns
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 0, NULL, ?19)",
+                params![
+                    req.source_event_id.as_slice(),
+                    req.task_id.as_slice(),
+                    req.change_id.as_slice(),
+                    req.session_id.as_slice(),
+                    req.review_id.as_ref().map(<[u8; 16]>::as_slice),
+                    req.repo_id,
+                    req.surface.as_str(),
+                    measured,
+                    req.obligation_kind.as_str(),
+                    derived_tier.as_str(),
+                    havo_checked_i64("active_review_ms", req.active_review_ms)?,
+                    havo_checked_i64("human_wait_ms", req.human_wait_ms)?,
+                    i64::from(req.prompt_interrupts),
+                    i64::from(req.policy_approvals_shown),
+                    i64::from(req.assumptions_overridden),
+                    req.override_kind.as_str(),
+                    havo_checked_i64("cost_micro_usd", req.cost_micro_usd)?,
+                    req.verified_outcome_digest
+                        .as_ref()
+                        .map(<[u8; 32]>::as_slice),
+                    now_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("record_havo_event: {e}")))?;
+        Ok(changed == 0)
+    }
+
+    /// Inserts one `P0/P1` escape rollup row (`INSERT OR IGNORE`, zero duration deltas) and
+    /// enqueues `HavoExtKind::HavoEscape` under `AuditCategory::OperatorOverride`.
+    ///
+    /// Returns `Ok(true)` when deduplicated, `Ok(false)` when newly inserted.
+    pub fn record_havo_escape_event(
+        &self,
+        req: &HavoEscapeRecordReq,
+        derived_tier: ReviewTier,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::InvalidInput(
+                "now_ns must be positive".to_owned(),
+            ));
+        }
+        if req.repo_id.is_empty() || req.repo_id.len() > 256 {
+            return Err(KernelError::InvalidInput(
+                "repo_id must be 1..=256 bytes".to_owned(),
+            ));
+        }
+        let ext = HavoExtV1 {
+            schema_ver: HAVO_EXT_SCHEMA_VER,
+            kind: HavoExtKind::HavoEscape,
+            decision_key: None,
+            reset_epoch: None,
+            escape_incident_id: Some(req.escape_incident_id.clone()),
+        };
+        ext.validate()?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin record_havo_escape_event: {e}")))?;
+        let zero16 = [0u8; 16];
+        let changed = tx
+            .execute(
+                "INSERT OR IGNORE INTO havo_attention_rollups (
+                    source_event_id, task_id, change_id, session_id, review_id,
+                    repo_id, surface, surface_measured, obligation_kind, tier,
+                    active_review_ms, human_wait_ms, prompt_interrupts,
+                    policy_approvals_shown, assumptions_overridden, override_kind,
+                    cost_micro_usd, verified_outcome_digest, p0_p1_escape,
+                    escape_incident_id, created_ns
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'Cli', 0, 'DeterministicCheck', ?7, 0, 0, 0, 0, 0, 'None', 0, NULL, 1, ?8, ?9)",
+                params![
+                    req.source_event_id.as_slice(),
+                    zero16.as_slice(),
+                    zero16.as_slice(),
+                    zero16.as_slice(),
+                    req.review_id.as_slice(),
+                    req.repo_id,
+                    derived_tier.as_str(),
+                    req.escape_incident_id,
+                    now_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("record_havo_escape_event insert: {e}")))?;
+        if changed > 0 {
+            let actor = match req.severity {
+                EscapeSeverity::P0 => "havo-escape:p0",
+                EscapeSeverity::P1 => "havo-escape:p1",
+            };
+            enqueue_havo_audit_tx(&tx, AuditCategory::OperatorOverride, actor, &ext, now_ns)?;
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit record_havo_escape_event: {e}")))?;
+        Ok(changed == 0)
+    }
+
+    /// Queries bounded `havo_attention_rollups` summary rows plus unbounded indexed escape count.
+    pub fn query_havo_summary(
+        &self,
+        repo_id: &str,
+        since_ns: i64,
+        max_rows: usize,
+    ) -> Result<HavoSummaryRows, KernelError> {
+        let cap = max_rows.clamp(1, MAX_HAVO_SUMMARY_ROWS);
+        let probe = havo_checked_i64("max_rows", (cap as u64).saturating_add(1))?;
+        let conn = self.lock()?;
+        let p0_p1_escapes: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM havo_attention_rollups
+                 WHERE repo_id = ?1 AND created_ns >= ?2 AND p0_p1_escape = 1",
+                params![repo_id, since_ns],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("query_havo_summary escapes: {e}")))?;
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT task_id, change_id, surface, surface_measured,
+                        active_review_ms, prompt_interrupts, policy_approvals_shown,
+                        p0_p1_escape
+                 FROM havo_attention_rollups
+                 WHERE repo_id = ?1 AND created_ns >= ?2
+                 ORDER BY created_ns DESC, source_event_id ASC
+                 LIMIT ?3",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare query_havo_summary: {e}")))?;
+        let mut rows = stmt
+            .query(params![repo_id, since_ns, probe])
+            .map_err(|e| KernelError::Storage(format!("exec query_havo_summary: {e}")))?;
+
+        let mut seen = 0usize;
+        let mut truncated = false;
+        let mut groups: BTreeMap<(Vec<u8>, Vec<u8>), (u64, u64)> = BTreeMap::new();
+        let mut measured_non_web_events = 0u64;
+        let mut total_non_web_events = 0u64;
+        let mut web_zero_js_count = 0u64;
+        let mut policy_approvals_shown = 0u64;
+
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| KernelError::Storage(format!("row query_havo_summary: {e}")))?
+        {
+            if seen == cap {
+                truncated = true;
+                break;
+            }
+            seen += 1;
+            let task_id: Vec<u8> = row
+                .get(0)
+                .map_err(|e| KernelError::Storage(format!("havo task_id: {e}")))?;
+            let change_id: Vec<u8> = row
+                .get(1)
+                .map_err(|e| KernelError::Storage(format!("havo change_id: {e}")))?;
+            let surface: String = row
+                .get(2)
+                .map_err(|e| KernelError::Storage(format!("havo surface: {e}")))?;
+            let surface_measured: i64 = row
+                .get(3)
+                .map_err(|e| KernelError::Storage(format!("havo surface_measured: {e}")))?;
+            let active_ms: i64 = row
+                .get(4)
+                .map_err(|e| KernelError::Storage(format!("havo active_review_ms: {e}")))?;
+            let interrupts: i64 = row
+                .get(5)
+                .map_err(|e| KernelError::Storage(format!("havo prompt_interrupts: {e}")))?;
+            let approvals: i64 = row
+                .get(6)
+                .map_err(|e| KernelError::Storage(format!("havo policy_approvals_shown: {e}")))?;
+            let is_escape: i64 = row
+                .get(7)
+                .map_err(|e| KernelError::Storage(format!("havo p0_p1_escape: {e}")))?;
+
+            policy_approvals_shown =
+                policy_approvals_shown.saturating_add(u64::try_from(approvals).unwrap_or(0));
+            if is_escape != 0 {
+                continue;
+            }
+            if surface == HavoSurface::WebZeroJs.as_str() {
+                web_zero_js_count = web_zero_js_count.saturating_add(1);
+                continue;
+            }
+            total_non_web_events = total_non_web_events.saturating_add(1);
+            if surface_measured != 0 {
+                measured_non_web_events = measured_non_web_events.saturating_add(1);
+                let entry = groups.entry((task_id, change_id)).or_insert((0, 0));
+                entry.0 = entry
+                    .0
+                    .saturating_add(u64::try_from(active_ms).unwrap_or(0));
+                entry.1 = entry
+                    .1
+                    .saturating_add(u64::try_from(interrupts).unwrap_or(0));
+            }
+        }
+
+        Ok(HavoSummaryRows {
+            measured_groups: groups.into_values().collect(),
+            measured_non_web_events,
+            total_non_web_events,
+            web_zero_js_count,
+            policy_approvals_shown,
+            p0_p1_escapes: u64::try_from(p0_p1_escapes).unwrap_or(0),
+            truncated,
+        })
+    }
+
+    /// Lists `taste_priors` for one repository ordered `updated_ns DESC, decision_key ASC`.
+    pub fn list_taste_priors(
+        &self,
+        repo_root_hash: &[u8; 32],
+        include_forgotten: bool,
+        limit: usize,
+    ) -> Result<Vec<TastePriorV1>, KernelError> {
+        let cap = havo_checked_i64("limit", limit.min(MAX_TASTE_LIST) as u64)?;
+        let conn = self.lock()?;
+        let sql = if include_forgotten {
+            "SELECT decision_key, default_value, reversibility, accept_count, reject_count,
+                    pinned_rule_id, forgotten_ns, reset_epoch, updated_ns
+             FROM taste_priors
+             WHERE repo_root_hash = ?1
+             ORDER BY updated_ns DESC, decision_key ASC
+             LIMIT ?2"
+        } else {
+            "SELECT decision_key, default_value, reversibility, accept_count, reject_count,
+                    pinned_rule_id, forgotten_ns, reset_epoch, updated_ns
+             FROM taste_priors
+             WHERE repo_root_hash = ?1 AND forgotten_ns IS NULL
+             ORDER BY updated_ns DESC, decision_key ASC
+             LIMIT ?2"
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| KernelError::Storage(format!("prepare list_taste_priors: {e}")))?;
+        let iter = stmt
+            .query_map(params![repo_root_hash.as_slice(), cap], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<i64>>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, i64>(8)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_taste_priors: {e}")))?;
+        let mut out = Vec::new();
+        for item in iter {
+            let (key, val, rev_s, acc, rej, pin, forgotten, epoch, updated) =
+                item.map_err(|e| KernelError::Storage(format!("row list_taste_priors: {e}")))?;
+            let reversibility = Reversibility::parse_str(&rev_s).ok_or_else(|| {
+                KernelError::Storage(format!("invalid taste_priors reversibility '{rev_s}'"))
+            })?;
+            out.push(TastePriorV1 {
+                decision_key: key,
+                default_value: val,
+                reversibility,
+                accept_count: u64::try_from(acc).unwrap_or(0),
+                reject_count: u64::try_from(rej).unwrap_or(0),
+                pinned_rule_id: pin,
+                forgotten_ns: forgotten,
+                reset_epoch: u64::try_from(epoch).unwrap_or(0),
+                updated_ns: updated,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Reads the repository `taste_priors` `reset_epoch` from `org_policy_state` (`0` if absent).
+    pub fn get_taste_reset_epoch(&self, repo_root_hash: &[u8; 32]) -> Result<u64, KernelError> {
+        let scope = taste_org_scope(repo_root_hash);
+        let conn = self.lock()?;
+        let raw: Option<i64> = conn
+            .query_row(
+                "SELECT policy_epoch FROM org_policy_state WHERE org_scope = ?1",
+                params![scope],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_taste_reset_epoch: {e}")))?;
+        match raw {
+            None => Ok(0),
+            Some(v) => u64::try_from(v)
+                .map_err(|_| KernelError::Storage("negative taste reset_epoch".to_owned())),
+        }
+    }
+
+    /// Applies one deduplicated `taste_priors` feedback event transactionally (`0x0DF3`).
+    pub fn record_taste_event_tx(
+        &self,
+        req: &TasteEventRecordReq,
+        derived_rev: Reversibility,
+        now_ns: i64,
+    ) -> Result<TasteEventRecordResp, KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::InvalidInput(
+                "now_ns must be positive".to_owned(),
+            ));
+        }
+        validate_taste_decision_key(&req.decision_key)?;
+        let canon_val = canonicalize_taste_default_value(&req.default_value)?;
+        let scope = taste_org_scope(&req.repo_root_hash);
+
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin record_taste_event_tx: {e}")))?;
+        let current_epoch: u64 = tx
+            .query_row(
+                "SELECT policy_epoch FROM org_policy_state WHERE org_scope = ?1",
+                params![scope],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read taste reset_epoch: {e}")))?
+            .map(|v| u64::try_from(v).unwrap_or(0))
+            .unwrap_or(0);
+        if req.expected_reset_epoch != current_epoch {
+            return Err(KernelError::PolicyDenied(format!(
+                "taste reset_epoch mismatch: expected {}, current {current_epoch}",
+                req.expected_reset_epoch
+            )));
+        }
+
+        let dedup_hit: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM taste_event_dedup WHERE repo_root_hash = ?1 AND source_event_id = ?2",
+                params![req.repo_root_hash.as_slice(), req.source_event_id.as_slice()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("check taste_event_dedup: {e}")))?;
+        if dedup_hit.is_some() {
+            let counts: Option<(i64, i64)> = tx
+                .query_row(
+                    "SELECT accept_count, reject_count FROM taste_priors
+                     WHERE repo_root_hash = ?1 AND decision_key = ?2",
+                    params![req.repo_root_hash.as_slice(), req.decision_key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| KernelError::Storage(format!("read deduped taste prior: {e}")))?;
+            let (acc, rej) = counts.unwrap_or((0, 0));
+            return Ok(TasteEventRecordResp {
+                deduped: true,
+                accept_count: u64::try_from(acc).unwrap_or(0),
+                reject_count: u64::try_from(rej).unwrap_or(0),
+                reset_epoch: current_epoch,
+            });
+        }
+
+        let existing: Option<(String, String, i64, i64, Option<i64>)> = tx
+            .query_row(
+                "SELECT default_value, reversibility, accept_count, reject_count, forgotten_ns
+                 FROM taste_priors
+                 WHERE repo_root_hash = ?1 AND decision_key = ?2",
+                params![req.repo_root_hash.as_slice(), req.decision_key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("load taste_priors row: {e}")))?;
+
+        let (next_val, next_rev, next_acc, next_rej) = match existing {
+            Some((_, _, _, _, Some(_))) => {
+                return Err(KernelError::PolicyDenied(
+                    "taste prior is forgotten".to_owned(),
+                ));
+            }
+            Some((old_val, old_rev_s, old_acc_i, old_rej_i, None)) => {
+                let old_rev = Reversibility::parse_str(&old_rev_s)
+                    .unwrap_or(Reversibility::HardToReverse);
+                let old_acc = u64::try_from(old_acc_i).unwrap_or(0);
+                let old_rej = u64::try_from(old_rej_i).unwrap_or(0);
+                let eff_rev = old_rev.max_restrictive(derived_rev);
+                match req.kind {
+                    TasteEventKind::Accept if old_val == canon_val => {
+                        (old_val, eff_rev, old_acc.saturating_add(1), old_rej)
+                    }
+                    TasteEventKind::Accept => (canon_val, eff_rev, 1, old_rej),
+                    TasteEventKind::Reject if old_val == canon_val => {
+                        (old_val, eff_rev, old_acc, old_rej.saturating_add(1))
+                    }
+                    TasteEventKind::UndoToast if old_val == canon_val => (
+                        old_val,
+                        eff_rev,
+                        old_acc.saturating_sub(1),
+                        old_rej.saturating_add(1),
+                    ),
+                    TasteEventKind::Reject | TasteEventKind::UndoToast => {
+                        return Err(KernelError::InvalidInput("StaleDefault".to_owned()));
+                    }
+                }
+            }
+            None => {
+                let total: i64 = tx
+                    .query_row(
+                        "SELECT COUNT(*) FROM taste_priors WHERE repo_root_hash = ?1",
+                        params![req.repo_root_hash.as_slice()],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| KernelError::Storage(format!("count taste_priors: {e}")))?;
+                if total as usize >= MAX_TASTE_PRIORS_PER_REPO {
+                    return Err(KernelError::InvalidInput(format!(
+                        "taste_priors quota {MAX_TASTE_PRIORS_PER_REPO} reached"
+                    )));
+                }
+                match req.kind {
+                    TasteEventKind::Accept => (canon_val, derived_rev, 1u64, 0u64),
+                    TasteEventKind::Reject | TasteEventKind::UndoToast => {
+                        return Err(KernelError::InvalidInput("StaleDefault".to_owned()));
+                    }
+                }
+            }
+        };
+
+        tx.execute(
+            "INSERT INTO taste_event_dedup (repo_root_hash, source_event_id, created_ns)
+             VALUES (?1, ?2, ?3)",
+            params![
+                req.repo_root_hash.as_slice(),
+                req.source_event_id.as_slice(),
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert taste_event_dedup: {e}")))?;
+
+        tx.execute(
+            "INSERT INTO taste_priors (
+                repo_root_hash, decision_key, default_value, reversibility,
+                accept_count, reject_count, pinned_rule_id, forgotten_ns,
+                reset_epoch, updated_ns
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?8)
+            ON CONFLICT(repo_root_hash, decision_key) DO UPDATE SET
+                default_value = excluded.default_value,
+                reversibility = excluded.reversibility,
+                accept_count = excluded.accept_count,
+                reject_count = excluded.reject_count,
+                reset_epoch = excluded.reset_epoch,
+                updated_ns = excluded.updated_ns",
+            params![
+                req.repo_root_hash.as_slice(),
+                req.decision_key,
+                next_val,
+                next_rev.as_str(),
+                havo_checked_i64("accept_count", next_acc)?,
+                havo_checked_i64("reject_count", next_rej)?,
+                havo_checked_i64("reset_epoch", current_epoch)?,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert taste_priors: {e}")))?;
+
+        let ext = HavoExtV1 {
+            schema_ver: HAVO_EXT_SCHEMA_VER,
+            kind: HavoExtKind::TasteEvent,
+            decision_key: Some(req.decision_key.clone()),
+            reset_epoch: Some(current_epoch),
+            escape_incident_id: None,
+        };
+        enqueue_havo_audit_tx(&tx, AuditCategory::PolicyDecision, "havo:taste", &ext, now_ns)?;
+
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit record_taste_event_tx: {e}")))?;
+
+        Ok(TasteEventRecordResp {
+            deduped: false,
+            accept_count: next_acc,
+            reject_count: next_rej,
+            reset_epoch: current_epoch,
+        })
+    }
+
+    /// Runs `PinRule`, `Forget`, or `ResetAll` against `taste_priors` transactionally (`0x0DF4`).
+    pub fn mutate_taste_prior_tx(
+        &self,
+        req: &TastePriorMutateReq,
+        now_ns: i64,
+    ) -> Result<TastePriorMutateResp, KernelError> {
+        if now_ns <= 0 {
+            return Err(KernelError::InvalidInput(
+                "now_ns must be positive".to_owned(),
+            ));
+        }
+        let scope = taste_org_scope(&req.repo_root_hash);
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin mutate_taste_prior_tx: {e}")))?;
+        let current_epoch: u64 = tx
+            .query_row(
+                "SELECT policy_epoch FROM org_policy_state WHERE org_scope = ?1",
+                params![scope],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read taste reset_epoch: {e}")))?
+            .map(|v| u64::try_from(v).unwrap_or(0))
+            .unwrap_or(0);
+        if req.expected_reset_epoch != current_epoch {
+            return Err(KernelError::PolicyDenied(format!(
+                "taste reset_epoch mismatch: expected {}, current {current_epoch}",
+                req.expected_reset_epoch
+            )));
+        }
+
+        let (new_epoch, audit_key) = match req.action {
+            TasteMutateAction::Forget => {
+                let key = req.decision_key.as_deref().ok_or_else(|| {
+                    KernelError::InvalidInput("Forget requires decision_key".to_owned())
+                })?;
+                validate_taste_decision_key(key)?;
+                let changed = tx
+                    .execute(
+                        "UPDATE taste_priors SET forgotten_ns = ?1, updated_ns = ?1
+                         WHERE repo_root_hash = ?2 AND decision_key = ?3",
+                        params![now_ns, req.repo_root_hash.as_slice(), key],
+                    )
+                    .map_err(|e| KernelError::Storage(format!("forget taste prior: {e}")))?;
+                if changed == 0 {
+                    return Err(KernelError::InvalidInput(
+                        "taste prior not found".to_owned(),
+                    ));
+                }
+                (current_epoch, Some(key.to_owned()))
+            }
+            TasteMutateAction::PinRule => {
+                let key = req.decision_key.as_deref().ok_or_else(|| {
+                    KernelError::InvalidInput("PinRule requires decision_key".to_owned())
+                })?;
+                validate_taste_decision_key(key)?;
+                let rule_id = req.pinned_rule_id.as_deref().ok_or_else(|| {
+                    KernelError::InvalidInput("PinRule requires pinned_rule_id".to_owned())
+                })?;
+                if rule_id.trim().is_empty() || rule_id.len() > 128 {
+                    return Err(KernelError::InvalidInput(
+                        "pinned_rule_id must be 1..=128 bytes".to_owned(),
+                    ));
+                }
+                let changed = tx
+                    .execute(
+                        "UPDATE taste_priors SET pinned_rule_id = ?1, updated_ns = ?2
+                         WHERE repo_root_hash = ?3 AND decision_key = ?4 AND forgotten_ns IS NULL",
+                        params![rule_id, now_ns, req.repo_root_hash.as_slice(), key],
+                    )
+                    .map_err(|e| KernelError::Storage(format!("pin taste prior: {e}")))?;
+                if changed == 0 {
+                    return Err(KernelError::PolicyDenied(
+                        "taste prior missing or forgotten".to_owned(),
+                    ));
+                }
+                (current_epoch, Some(key.to_owned()))
+            }
+            TasteMutateAction::ResetAll => {
+                let next_epoch = current_epoch.checked_add(1).ok_or_else(|| {
+                    KernelError::Storage("taste reset_epoch overflow".to_owned())
+                })?;
+                let next_epoch_i64 = havo_checked_i64("policy_epoch", next_epoch)?;
+                if current_epoch == 0 {
+                    tx.execute(
+                        "INSERT INTO org_policy_state (
+                            org_scope, signer_set_epoch, policy_epoch, not_after_ns,
+                            max_wall_ns, elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns
+                        ) VALUES (?1, 0, ?2, ?3, 0, 0, 0, 0, ?4)",
+                        params![scope, next_epoch_i64, i64::MAX, now_ns],
+                    )
+                    .map_err(|e| KernelError::Storage(format!("bootstrap taste epoch: {e}")))?;
+                } else {
+                    tx.execute(
+                        "UPDATE org_policy_state SET policy_epoch = ?1, updated_ns = ?2
+                         WHERE org_scope = ?3",
+                        params![next_epoch_i64, now_ns, scope],
+                    )
+                    .map_err(|e| KernelError::Storage(format!("bump taste epoch: {e}")))?;
+                }
+                tx.execute(
+                    "UPDATE taste_priors
+                     SET accept_count = 0, reject_count = 0, forgotten_ns = NULL,
+                         reset_epoch = ?1, updated_ns = ?2
+                     WHERE repo_root_hash = ?3",
+                    params![next_epoch_i64, now_ns, req.repo_root_hash.as_slice()],
+                )
+                .map_err(|e| KernelError::Storage(format!("reset taste priors: {e}")))?;
+                (next_epoch, None)
+            }
+        };
+
+        let ext = HavoExtV1 {
+            schema_ver: HAVO_EXT_SCHEMA_VER,
+            kind: HavoExtKind::TasteMutate,
+            decision_key: audit_key,
+            reset_epoch: Some(new_epoch),
+            escape_incident_id: None,
+        };
+        let audit_event_id = enqueue_havo_audit_tx(
+            &tx,
+            AuditCategory::PolicyDecision,
+            "havo:taste-mutate",
+            &ext,
+            now_ns,
+        )?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit mutate_taste_prior_tx: {e}")))?;
+
+        Ok(TastePriorMutateResp {
+            reset_epoch: new_epoch,
+            audit_event_id,
+        })
+    }
+
+    /// Removes `taste_event_dedup` rows strictly older than `cutoff_ns` (`90 d` retention).
+    pub fn prune_taste_event_dedup(&self, cutoff_ns: i64) -> Result<u64, KernelError> {
+        let conn = self.lock()?;
+        let removed = conn
+            .execute(
+                "DELETE FROM taste_event_dedup WHERE created_ns < ?1",
+                params![cutoff_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("prune_taste_event_dedup: {e}")))?;
+        Ok(removed as u64)
+    }
+}
+
 
 #[cfg(test)]
 mod local_automation_tests {

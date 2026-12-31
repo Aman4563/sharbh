@@ -13,6 +13,7 @@ pub mod contract;
 pub mod daemon_rpc;
 pub mod frontier;
 pub mod gateway;
+pub mod havo;
 #[cfg(feature = "ed25519")]
 pub mod gateway_attestation;
 pub mod hub;
@@ -55,6 +56,7 @@ pub use contract::*;
 pub use daemon_rpc::*;
 pub use frontier::*;
 pub use gateway::*;
+pub use havo::*;
 #[cfg(feature = "ed25519")]
 pub use gateway_attestation::*;
 pub use hub::*;

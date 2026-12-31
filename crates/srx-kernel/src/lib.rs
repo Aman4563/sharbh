@@ -31,7 +31,8 @@ use uuid::Uuid;
 
 // Canonical shared contracts re-exported from srx-proto and srx-policy.
 pub use srx_policy::{
-    LinearSecretMatcher, PolicyEngine, PolicyVerdict, ReportPolicyError, SecretMatcher,
+    LinearSecretMatcher, MAX_JSON_DEPTH, PolicyEngine, PolicyVerdict, ReportPolicyError,
+    SecretMatcher, parse_json_no_duplicate_keys,
 };
 pub use srx_proto::{
     ApprovalReceipt, AutonomyMode, ByteOffset, ChangeId, CharOffset, ConfigLayer, ConflictPolicy,

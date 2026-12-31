@@ -64,6 +64,10 @@ namespace Srx {
         reproAirgapOnly: Bool,
         reproHasDeclassReceipt: Bool,
         envHostIsLoopback: Bool,
+        actorPlane: String,
+        sessionTainted: Bool,
+        isReadonlyPeer: Bool,
+        decisionReversibility: String,
     };
 
     entity User;
@@ -206,6 +210,12 @@ namespace Srx {
     };
 
     action IngestReproBundle, RunReproOffline, RunShadowReplay, DeclassifyRepro appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [Repo, File],
+        context: SecurityContext
+    };
+
+    action ReadHavoSummary, ReportHavoSample, BackfillHavoEscape, ListTastePriors, RecordTasteEvent, MutateTastePrior appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [Repo, File],
         context: SecurityContext

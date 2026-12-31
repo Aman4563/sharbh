@@ -440,8 +440,11 @@ pub const KERNEL_V19_USER_VERSION: u32 = 19;
 /// `srx-kernel.db` schema version for Multica v0.19.0 solo workflow parity (`ADR-0044`, `design/multica.md`).
 pub const KERNEL_V20_USER_VERSION: u32 = 20;
 
-/// Active `srx-kernel.db` schema version (`user_version = 20`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V20_USER_VERSION;
+/// `srx-kernel.db` schema version for lexicographic HAVO and taste priors (`RFC-H1`, `design/attention.md`).
+pub const KERNEL_V21_USER_VERSION: u32 = 21;
+
+/// Active `srx-kernel.db` schema version (`user_version = 21`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V21_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -499,6 +502,9 @@ pub const KERNEL_V19_TABLE_COUNT: usize = 89;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 20` (`89 + 2`).
 pub const KERNEL_V20_TABLE_COUNT: usize = 91;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 21` (`91 + 3`).
+pub const KERNEL_V21_TABLE_COUNT: usize = 94;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1343,6 +1349,70 @@ CREATE TABLE wakeup_windows (
 
 CREATE INDEX idx_wakeup_rules_task_enabled ON wakeup_rules (task_id, enabled);
 CREATE INDEX idx_wakeup_rules_next_fire ON wakeup_rules (next_fire_ns) WHERE enabled = 1;
+"#;
+
+/// Additive `v20 -> v21` tables and monotonic trigger for lexicographic HAVO and taste priors (`RFC-H1`).
+/// Intentionally omits `IF NOT EXISTS` so a corrupt pre-existing table fails the migration
+/// transaction and restores the backup intact.
+pub const KERNEL_V21_DDL: &str = r#"
+CREATE TABLE havo_attention_rollups (
+    source_event_id BLOB PRIMARY KEY CHECK (length(source_event_id) = 16),
+    task_id BLOB NOT NULL CHECK (length(task_id) = 16),
+    change_id BLOB NOT NULL CHECK (length(change_id) = 16),
+    session_id BLOB NOT NULL CHECK (length(session_id) = 16),
+    review_id BLOB NULL CHECK (review_id IS NULL OR length(review_id) = 16),
+    repo_id TEXT NOT NULL CHECK (length(repo_id) > 0 AND length(repo_id) <= 256),
+    surface TEXT NOT NULL CHECK (surface IN ('Cli','Tui','Desktop','WebZeroJs')),
+    surface_measured INTEGER NOT NULL CHECK (surface_measured IN (0, 1)),
+    obligation_kind TEXT NOT NULL CHECK (obligation_kind IN ('FormatOnly','DocsOnly','ScipExactRename','DeterministicCheck','FormalProof')),
+    tier TEXT NOT NULL CHECK (tier IN ('AutoVerified','StandardReview','WalkthroughRequired')),
+    active_review_ms INTEGER NOT NULL CHECK (active_review_ms >= 0 AND active_review_ms <= 86400000),
+    human_wait_ms INTEGER NOT NULL CHECK (human_wait_ms >= 0),
+    prompt_interrupts INTEGER NOT NULL CHECK (prompt_interrupts >= 0 AND prompt_interrupts <= 100),
+    policy_approvals_shown INTEGER NOT NULL CHECK (policy_approvals_shown >= 0 AND policy_approvals_shown <= 100),
+    assumptions_overridden INTEGER NOT NULL CHECK (assumptions_overridden >= 0 AND assumptions_overridden <= 100),
+    override_kind TEXT NOT NULL CHECK (override_kind IN ('None','AcceptRisk','BreakGlass','Unfreeze')),
+    cost_micro_usd INTEGER NOT NULL CHECK (cost_micro_usd >= 0),
+    verified_outcome_digest BLOB NULL CHECK (verified_outcome_digest IS NULL OR length(verified_outcome_digest) = 32),
+    p0_p1_escape INTEGER NOT NULL DEFAULT 0 CHECK (p0_p1_escape IN (0, 1)),
+    escape_incident_id TEXT NULL CHECK (escape_incident_id IS NULL OR (length(escape_incident_id) > 0 AND length(escape_incident_id) <= 128)),
+    created_ns INTEGER NOT NULL CHECK (created_ns > 0),
+    CHECK (p0_p1_escape = 0 OR escape_incident_id IS NOT NULL)
+) STRICT;
+CREATE INDEX idx_havo_rollups_repo_time ON havo_attention_rollups (repo_id, created_ns);
+CREATE INDEX idx_havo_rollups_task_change ON havo_attention_rollups (task_id, change_id);
+CREATE INDEX idx_havo_rollups_review ON havo_attention_rollups (review_id) WHERE review_id IS NOT NULL;
+CREATE INDEX idx_havo_rollups_escapes ON havo_attention_rollups (repo_id, created_ns) WHERE p0_p1_escape = 1;
+
+CREATE TABLE taste_priors (
+    repo_root_hash BLOB NOT NULL CHECK (length(repo_root_hash) = 32),
+    decision_key TEXT NOT NULL CHECK (length(decision_key) > 0 AND length(decision_key) <= 128),
+    default_value TEXT NOT NULL CHECK (length(default_value) > 0 AND length(default_value) <= 128),
+    reversibility TEXT NOT NULL CHECK (reversibility IN ('Reversible','HardToReverse')),
+    accept_count INTEGER NOT NULL DEFAULT 0 CHECK (accept_count >= 0),
+    reject_count INTEGER NOT NULL DEFAULT 0 CHECK (reject_count >= 0),
+    pinned_rule_id TEXT NULL CHECK (pinned_rule_id IS NULL OR length(pinned_rule_id) <= 128),
+    forgotten_ns INTEGER NULL CHECK (forgotten_ns IS NULL OR forgotten_ns > 0),
+    reset_epoch INTEGER NOT NULL DEFAULT 0 CHECK (reset_epoch >= 0),
+    updated_ns INTEGER NOT NULL CHECK (updated_ns > 0),
+    PRIMARY KEY (repo_root_hash, decision_key)
+) STRICT;
+
+CREATE TABLE taste_event_dedup (
+    repo_root_hash BLOB NOT NULL CHECK (length(repo_root_hash) = 32),
+    source_event_id BLOB NOT NULL CHECK (length(source_event_id) = 16),
+    created_ns INTEGER NOT NULL CHECK (created_ns > 0),
+    PRIMARY KEY (repo_root_hash, source_event_id)
+) STRICT;
+CREATE INDEX idx_taste_dedup_created ON taste_event_dedup (created_ns);
+
+CREATE TRIGGER trg_org_policy_state_taste_monotonic
+BEFORE UPDATE ON org_policy_state
+WHEN OLD.org_scope LIKE 'taste:%'
+ AND NEW.policy_epoch < OLD.policy_epoch
+BEGIN
+    SELECT RAISE(ABORT, 'srx-kernel.db org_policy_state taste reset_epoch is monotonic');
+END;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

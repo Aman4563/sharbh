@@ -41,6 +41,7 @@ pub use ddl::{
     KERNEL_V17_TABLE_COUNT, KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_TABLE_COUNT,
     KERNEL_V18_USER_VERSION, KERNEL_V19_DDL, KERNEL_V19_TABLE_COUNT, KERNEL_V19_USER_VERSION,
     KERNEL_V20_DDL, KERNEL_V20_TABLE_COUNT, KERNEL_V20_USER_VERSION,
+    KERNEL_V21_DDL, KERNEL_V21_TABLE_COUNT, KERNEL_V21_USER_VERSION,
     open_db_nofollow, prepare_db_and_sidecars_0600, store_custody_fence_contention_total,
     verify_sidecars_0600_lstat,
 };
@@ -55,7 +56,7 @@ pub use kernel_db::{
     BotMemoryIndexRecord, BotTriggerRecord, CONTRACT_BATCH_CAS_OWNER_KIND, CacheLedgerRecord,
     CloudLeaseRecord, CohortSoakRow, ConsumedReceiptRecord, ContractBatchRepoRow, ContractBatchRow,
     DebugHypothesisRecord, DebugProbeRecord, DiffAnnotationRow, EVAL_RUN_CAS_OWNER_KIND,
-    EvalRunRow, FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HubTapSyncReport,
+    EvalRunRow, FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HavoSummaryRows, HubTapSyncReport,
     ImportedTranscriptManifestRecord, IncidentReproducerInsert, IncidentReproducerRow, KernelStore,
     LlmAccountQuotaRow, LlmAccountRefRow, LlmPoolHydrationRow, LocalAutomationExplain,
     LocalAutomationRecord,

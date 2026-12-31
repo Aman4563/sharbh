@@ -281,6 +281,9 @@ pub const EXT_CAP_CONTRACTS_V1: &str = "contracts_v1";
 /// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for incident reproducers (`RFC-C1`).
 pub const EXT_CAP_REPRO_V1: &str = "repro_v1";
 
+/// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for lexicographic HAVO and taste priors (`RFC-H1`).
+pub const EXT_CAP_HAVO_V1: &str = "havo_v1";
+
 /// Maximum number of capability tokens inside one `EXT_TAG_CAP_EXT_V2` payload.
 pub const CAP_EXT_V2_MAX_TOKENS: usize = 64;
 
@@ -694,6 +697,7 @@ pub mod rpc_kind {
     pub const CMD_MESH_LIST_PEERS: u16 = 0x0B0D;
     pub const CMD_MESH_UPDATE_PEER_TRUST: u16 = 0x0B0E;
     pub const CMD_MESH_HEARTBEAT: u16 = 0x0B0F;
+    // 0x0BE0..=0x0BFF reserved for srx-dream.
     pub const DREAM_START: u16 = 0x0BE0;
     pub const DESIGN_RANGE_START: u16 = 0x0C00;
     pub const PAIR_START: u16 = 0x0D01;
@@ -791,8 +795,18 @@ pub mod rpc_kind {
     pub const CMD_CONTRACT_BATCH_VERIFY: u16 = 0x0DE8;
     pub const CMD_CONTRACT_BATCH_ADVANCE: u16 = 0x0DE9;
     pub const CMD_CONTRACT_BATCH_REVERT: u16 = 0x0DEA;
-    // 0x0DEB..=0x0DEF reserved; 0x0DF0..=0x0DFF stays free.
+    // 0x0DEB..=0x0DEF reserved.
     pub const SDLC_RANGE_END: u16 = 0x0DEF;
+    // Lexicographic HAVO, taste priors, and escape recording RPCs (`RFC-H1`, `EXT_CAP_HAVO_V1`, `0x0DF0..=0x0DF5`).
+    pub const HAVO_RANGE_START: u16 = 0x0DF0;
+    pub const CMD_HAVO_SUMMARY_GET: u16 = 0x0DF0;
+    pub const CMD_HAVO_SAMPLE_REPORT: u16 = 0x0DF1;
+    pub const CMD_TASTE_PRIOR_LIST: u16 = 0x0DF2;
+    pub const CMD_TASTE_EVENT_RECORD: u16 = 0x0DF3;
+    pub const CMD_TASTE_PRIOR_MUTATE: u16 = 0x0DF4;
+    pub const CMD_HAVO_ESCAPE_RECORD: u16 = 0x0DF5;
+    pub const HAVO_RANGE_END: u16 = 0x0DF5;
+    // 0x0DF6..=0x0DFF reserved (0x0DF6..=0x0DF7 reserved for RFC-H1C).
     pub const DRIVE_RANGE_START: u16 = 0x0E00;
     pub const DRIVE_RANGE_END: u16 = 0x0EFF;
     // Unified plugin ecosystem (`ADR-0015`, `FF-169`, `0x0F00..=0x0FFF`).

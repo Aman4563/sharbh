@@ -275,7 +275,11 @@ forbid (
         Srx::Action::"ProximitySync",
         Srx::Action::"DispatchMeshJob",
         Srx::Action::"OffloadInference",
-        Srx::Action::"ServeInferenceShard"
+        Srx::Action::"ServeInferenceShard",
+        Srx::Action::"ReportHavoSample",
+        Srx::Action::"BackfillHavoEscape",
+        Srx::Action::"RecordTasteEvent",
+        Srx::Action::"MutateTastePrior"
     ],
     resource
 ) when {
@@ -1009,6 +1013,51 @@ forbid (
 ) when {
     context.axes.egressTier == "AirgapLocal" &&
     !context.envHostIsLoopback
+};
+
+// RFC-H1 Invariant 1: Deny taste writes and escape backfill from non-human or untrusted principals.
+@id("inv-havo-1")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"RecordTasteEvent",
+        Srx::Action::"MutateTastePrior",
+        Srx::Action::"BackfillHavoEscape"
+    ],
+    resource
+) when {
+    principal is Srx::Agent ||
+    principal is Srx::Worker ||
+    principal is Srx::Plugin ||
+    (principal is Srx::Peer && (!principal.verified || principal.revoked))
+};
+
+// RFC-H1 Invariant 2: Deny HAVO and taste mutations from read-only or kiosk peers.
+@id("inv-havo-2")
+forbid (
+    principal is Srx::Peer,
+    action in [
+        Srx::Action::"ReportHavoSample",
+        Srx::Action::"RecordTasteEvent",
+        Srx::Action::"MutateTastePrior",
+        Srx::Action::"BackfillHavoEscape"
+    ],
+    resource
+) when {
+    principal.surfaceKind == "TvKiosk" ||
+    principal.role == "KioskViewer" ||
+    principal.role == "Observer" ||
+    context.isReadonlyPeer
+};
+
+// RFC-H1 Invariant 3: Scope P0/P1 escape backfill strictly to the Admin socket plane.
+@id("inv-havo-3")
+forbid (
+    principal,
+    action == Srx::Action::"BackfillHavoEscape",
+    resource
+) when {
+    context.actorPlane != "Admin"
 };
 
 // Baseline permit allowing safe operations unless a forbid invariant fires.

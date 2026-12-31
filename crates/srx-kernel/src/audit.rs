@@ -224,6 +224,84 @@ pub struct SwarmComputeReceiptInput {
     pub created_ns: i64,
 }
 
+/// Extracts one namespaced top-level entry from `ext_jcs` after rejecting duplicate JSON keys.
+pub fn extract_namespaced_ext_jcs(
+    ext_jcs: &str,
+    key: &str,
+) -> Result<Option<serde_json::Value>, KernelError> {
+    let trimmed = ext_jcs.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+        return Err(KernelError::Storage(format!(
+            "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+        )));
+    }
+    let parsed = srx_policy::parse_json_no_duplicate_keys(
+        trimmed.as_bytes(),
+        srx_policy::MAX_JSON_DEPTH,
+    )
+    .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+    let Some(map) = parsed.as_object() else {
+        return Err(KernelError::Storage(
+            "ext_jcs must be a JSON object".to_owned(),
+        ));
+    };
+    Ok(map.get(key).cloned())
+}
+
+/// Merges one namespaced top-level entry into `ext_jcs`, rejecting duplicate keys and collisions.
+pub fn merge_namespaced_ext_jcs(
+    ext_jcs: &str,
+    key: &str,
+    value: serde_json::Value,
+    max_bytes: usize,
+) -> Result<String, KernelError> {
+    let entry_jcs = crate::to_jcs(&value)?;
+    if entry_jcs.len() > max_bytes {
+        return Err(KernelError::Storage(format!(
+            "{key} exceeds {max_bytes} bytes"
+        )));
+    }
+    let trimmed = ext_jcs.trim();
+    if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+        return Err(KernelError::Storage(format!(
+            "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+        )));
+    }
+    let mut obj = if trimmed.is_empty() {
+        serde_json::Map::new()
+    } else {
+        let parsed = srx_policy::parse_json_no_duplicate_keys(
+            trimmed.as_bytes(),
+            srx_policy::MAX_JSON_DEPTH,
+        )
+        .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+        match parsed {
+            serde_json::Value::Object(map) => map,
+            _ => {
+                return Err(KernelError::Storage(
+                    "ext_jcs must be a JSON object".to_owned(),
+                ));
+            }
+        }
+    };
+    if obj.contains_key(key) {
+        return Err(KernelError::Storage(format!(
+            "ext_jcs key collision on '{key}'"
+        )));
+    }
+    obj.insert(key.to_owned(), value);
+    let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
+    if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+        return Err(KernelError::Storage(format!(
+            "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+        )));
+    }
+    Ok(canonical)
+}
+
 /// JSON namespace key for versioned FinOps metadata inside `compute_receipts.ext_jcs` (`SEAM-04`).
 pub const FINOPS_EXT_JCS_KEY: &str = "srx_finops_v1";
 /// Supported schema version for [`FinOpsExtV1`].
@@ -364,60 +442,22 @@ impl FinOpsExtV1 {
     /// Merges `"srx_finops_v1"` into an existing `ext_jcs` object and returns canonical JCS.
     pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
         self.validate()?;
-        let trimmed = existing_ext_jcs.trim();
-        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        let mut obj = if trimmed.is_empty() {
-            serde_json::Map::new()
-        } else {
-            let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-            match parsed {
-                serde_json::Value::Object(map) => map,
-                _ => {
-                    return Err(KernelError::Storage(
-                        "ext_jcs must be a JSON object".to_owned(),
-                    ));
-                }
-            }
-        };
         let finops_val = serde_json::to_value(self)
             .map_err(|e| KernelError::Storage(format!("serialize srx_finops_v1: {e}")))?;
-        obj.insert(FINOPS_EXT_JCS_KEY.to_owned(), finops_val);
-        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
-        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        Ok(canonical)
+        merge_namespaced_ext_jcs(
+            existing_ext_jcs,
+            FINOPS_EXT_JCS_KEY,
+            finops_val,
+            MAX_COMPUTE_EXT_JCS_BYTES,
+        )
     }
 
     /// Extracts and validates `"srx_finops_v1"` if present in an `ext_jcs` JSON object.
     pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
-        let trimmed = ext_jcs.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        let parsed: serde_json::Value = serde_json::from_str(trimmed)
-            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-        let Some(map) = parsed.as_object() else {
-            return Err(KernelError::Storage(
-                "ext_jcs must be a JSON object".to_owned(),
-            ));
-        };
-        let Some(raw_finops) = map.get(FINOPS_EXT_JCS_KEY) else {
+        let Some(raw_finops) = extract_namespaced_ext_jcs(ext_jcs, FINOPS_EXT_JCS_KEY)? else {
             return Ok(None);
         };
-        let finops: Self = serde_json::from_value(raw_finops.clone())
+        let finops: Self = serde_json::from_value(raw_finops)
             .map_err(|e| KernelError::Storage(format!("invalid srx_finops_v1: {e}")))?;
         finops.validate()?;
         Ok(Some(finops))
@@ -557,55 +597,22 @@ impl ReviewProofExtV1 {
     /// Merges `"srx_review_proof_v1"` into an existing `ext_jcs` object and returns canonical JCS.
     pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
         self.validate()?;
-        let trimmed = existing_ext_jcs.trim();
-        let mut obj = if trimmed.is_empty() {
-            serde_json::Map::new()
-        } else {
-            let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-            match parsed {
-                serde_json::Value::Object(map) => map,
-                _ => {
-                    return Err(KernelError::Storage(
-                        "ext_jcs must be a JSON object".to_owned(),
-                    ));
-                }
-            }
-        };
         let val = serde_json::to_value(self)
             .map_err(|e| KernelError::Storage(format!("serialize srx_review_proof_v1: {e}")))?;
-        obj.insert(REVIEW_PROOF_EXT_JCS_KEY.to_owned(), val);
-        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
-        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        Ok(canonical)
+        merge_namespaced_ext_jcs(
+            existing_ext_jcs,
+            REVIEW_PROOF_EXT_JCS_KEY,
+            val,
+            MAX_REVIEW_PROOF_EXT_JCS_BYTES,
+        )
     }
 
     /// Extracts and validates `"srx_review_proof_v1"` if present in an `ext_jcs` JSON object.
     pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
-        let trimmed = ext_jcs.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        let parsed: serde_json::Value = serde_json::from_str(trimmed)
-            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-        let Some(map) = parsed.as_object() else {
-            return Err(KernelError::Storage(
-                "ext_jcs must be a JSON object".to_owned(),
-            ));
-        };
-        let Some(raw) = map.get(REVIEW_PROOF_EXT_JCS_KEY) else {
+        let Some(raw) = extract_namespaced_ext_jcs(ext_jcs, REVIEW_PROOF_EXT_JCS_KEY)? else {
             return Ok(None);
         };
-        let ext: Self = serde_json::from_value(raw.clone())
+        let ext: Self = serde_json::from_value(raw)
             .map_err(|e| KernelError::Storage(format!("invalid srx_review_proof_v1: {e}")))?;
         ext.validate()?;
         Ok(Some(ext))
@@ -787,55 +794,22 @@ impl ContractExtV1 {
     /// Merges `"srx_contract_v1"` into an existing `ext_jcs` object and returns canonical JCS.
     pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
         self.validate()?;
-        let trimmed = existing_ext_jcs.trim();
-        let mut obj = if trimmed.is_empty() {
-            serde_json::Map::new()
-        } else {
-            let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-            match parsed {
-                serde_json::Value::Object(map) => map,
-                _ => {
-                    return Err(KernelError::Storage(
-                        "ext_jcs must be a JSON object".to_owned(),
-                    ));
-                }
-            }
-        };
         let val = serde_json::to_value(self)
             .map_err(|e| KernelError::Storage(format!("serialize srx_contract_v1: {e}")))?;
-        obj.insert(CONTRACT_EXT_JCS_KEY.to_owned(), val);
-        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
-        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        Ok(canonical)
+        merge_namespaced_ext_jcs(
+            existing_ext_jcs,
+            CONTRACT_EXT_JCS_KEY,
+            val,
+            MAX_CONTRACT_EXT_JCS_BYTES,
+        )
     }
 
     /// Extracts and validates `"srx_contract_v1"` if present in an `ext_jcs` JSON object.
     pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
-        let trimmed = ext_jcs.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        let parsed: serde_json::Value = serde_json::from_str(trimmed)
-            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-        let Some(map) = parsed.as_object() else {
-            return Err(KernelError::Storage(
-                "ext_jcs must be a JSON object".to_owned(),
-            ));
-        };
-        let Some(raw) = map.get(CONTRACT_EXT_JCS_KEY) else {
+        let Some(raw) = extract_namespaced_ext_jcs(ext_jcs, CONTRACT_EXT_JCS_KEY)? else {
             return Ok(None);
         };
-        let ext: Self = serde_json::from_value(raw.clone())
+        let ext: Self = serde_json::from_value(raw)
             .map_err(|e| KernelError::Storage(format!("invalid srx_contract_v1: {e}")))?;
         ext.validate()?;
         Ok(Some(ext))
@@ -994,61 +968,194 @@ impl TwinExtV1 {
     /// Merges `"srx_twin_v1"` into an existing `ext_jcs` JSON object and returns canonical JCS.
     pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
         self.validate()?;
-        let trimmed = existing_ext_jcs.trim();
-        let mut obj = if trimmed.is_empty() {
-            serde_json::Map::new()
-        } else {
-            let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-            match parsed {
-                serde_json::Value::Object(map) => map,
-                _ => {
-                    return Err(KernelError::Storage(
-                        "ext_jcs must be a JSON object".to_owned(),
-                    ));
-                }
-            }
-        };
         let val = serde_json::to_value(self)
             .map_err(|e| KernelError::Storage(format!("serialize srx_twin_v1: {e}")))?;
-        obj.insert(TWIN_EXT_JCS_KEY.to_owned(), val);
-        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
-        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        Ok(canonical)
+        merge_namespaced_ext_jcs(
+            existing_ext_jcs,
+            TWIN_EXT_JCS_KEY,
+            val,
+            MAX_TWIN_EXT_JCS_BYTES,
+        )
     }
 
     /// Extracts and validates `"srx_twin_v1"` if present in an `ext_jcs` JSON object.
     pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
-        let trimmed = ext_jcs.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        let parsed: serde_json::Value = serde_json::from_str(trimmed)
-            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-        let Some(map) = parsed.as_object() else {
-            return Err(KernelError::Storage(
-                "ext_jcs must be a JSON object".to_owned(),
-            ));
-        };
-        let Some(raw) = map.get(TWIN_EXT_JCS_KEY) else {
+        let Some(raw) = extract_namespaced_ext_jcs(ext_jcs, TWIN_EXT_JCS_KEY)? else {
             return Ok(None);
         };
-        let ext: Self = serde_json::from_value(raw.clone())
+        let ext: Self = serde_json::from_value(raw)
             .map_err(|e| KernelError::Storage(format!("invalid srx_twin_v1: {e}")))?;
         ext.validate()?;
         Ok(Some(ext))
     }
 
     /// Extracts `"srx_twin_v1"` from an `audit_outbox.payload_jcs` JSON object.
+    pub fn extract_from_payload_jcs(payload_jcs: &str) -> Result<Option<String>, KernelError> {
+        let Some(ext) = Self::extract_from_ext_jcs(payload_jcs)? else {
+            return Ok(None);
+        };
+        Ok(Some(ext.merge_into_ext_jcs("{}")?))
+    }
+}
+
+/// JSON namespace key for versioned HAVO and taste audit metadata inside `ext_jcs` (`RFC-H1`).
+pub const HAVO_EXT_JCS_KEY: &str = "srx_havo_v1";
+/// Supported schema version for [`HavoExtV1`].
+pub const HAVO_EXT_SCHEMA_VER: u32 = 1;
+/// Maximum serialized byte size of the `"srx_havo_v1"` entry (`2 KiB`).
+pub const MAX_HAVO_EXT_JCS_BYTES: usize = 2048;
+
+/// Event discriminator for [`HavoExtV1`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HavoExtKind {
+    TasteEvent,
+    TasteMutate,
+    HavoEscape,
+}
+
+/// Versioned HAVO and taste audit metadata stored under `audit_events.ext_jcs["srx_havo_v1"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HavoExtV1 {
+    pub schema_ver: u32,
+    pub kind: HavoExtKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_epoch: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escape_incident_id: Option<String>,
+}
+
+fn validate_havo_decision_key(raw: &str) -> Result<(), KernelError> {
+    if raw.is_empty() || raw.len() > 128 {
+        return Err(KernelError::Storage(
+            "srx_havo_v1 decision_key must be 1..=128 bytes".to_owned(),
+        ));
+    }
+    if !raw
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b':' | b'_' | b'-'))
+    {
+        return Err(KernelError::Storage(
+            "srx_havo_v1 decision_key must use ASCII [a-z0-9:_-]".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+impl HavoExtV1 {
+    /// Validates required/forbidden fields per [`HavoExtKind`], bounds, and secret hygiene.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.schema_ver != HAVO_EXT_SCHEMA_VER {
+            return Err(KernelError::Storage(format!(
+                "srx_havo_v1 schema_ver must equal {HAVO_EXT_SCHEMA_VER}"
+            )));
+        }
+        match self.kind {
+            HavoExtKind::TasteEvent => {
+                let key = self.decision_key.as_deref().ok_or_else(|| {
+                    KernelError::Storage("srx_havo_v1 TasteEvent requires decision_key".to_owned())
+                })?;
+                validate_havo_decision_key(key)?;
+                if self.reset_epoch.is_none() {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 TasteEvent requires reset_epoch".to_owned(),
+                    ));
+                }
+                if self.escape_incident_id.is_some() {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 TasteEvent forbids escape_incident_id".to_owned(),
+                    ));
+                }
+            }
+            HavoExtKind::TasteMutate => {
+                if self.reset_epoch.is_none() {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 TasteMutate requires reset_epoch".to_owned(),
+                    ));
+                }
+                if let Some(key) = self.decision_key.as_deref() {
+                    validate_havo_decision_key(key)?;
+                }
+                if self.escape_incident_id.is_some() {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 TasteMutate forbids escape_incident_id".to_owned(),
+                    ));
+                }
+            }
+            HavoExtKind::HavoEscape => {
+                if self.decision_key.is_some() || self.reset_epoch.is_some() {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 HavoEscape forbids decision_key and reset_epoch".to_owned(),
+                    ));
+                }
+                let incident = self.escape_incident_id.as_deref().ok_or_else(|| {
+                    KernelError::Storage(
+                        "srx_havo_v1 HavoEscape requires escape_incident_id".to_owned(),
+                    )
+                })?;
+                if incident.trim().is_empty() || incident.len() > 128 {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 escape_incident_id must be 1..=128 bytes".to_owned(),
+                    ));
+                }
+                if incident.chars().any(|c| {
+                    c.is_control() || crate::is_invisible_format(c) || crate::is_bidi_override(c)
+                }) {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 escape_incident_id contains forbidden control or invisible characters"
+                            .to_owned(),
+                    ));
+                }
+                if !crate::LinearSecretMatcher::new()
+                    .find_matches(incident.as_bytes())
+                    .is_empty()
+                {
+                    return Err(KernelError::Storage(
+                        "srx_havo_v1 escape_incident_id contains potential secret material"
+                            .to_owned(),
+                    ));
+                }
+            }
+        }
+        let encoded = crate::to_jcs(
+            &serde_json::to_value(self)
+                .map_err(|e| KernelError::Storage(format!("serialize srx_havo_v1: {e}")))?,
+        )?;
+        if encoded.len() > MAX_HAVO_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_havo_v1 exceeds {MAX_HAVO_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Merges `"srx_havo_v1"` into an existing `ext_jcs` object, rejecting collisions.
+    pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
+        self.validate()?;
+        let val = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_havo_v1: {e}")))?;
+        merge_namespaced_ext_jcs(
+            existing_ext_jcs,
+            HAVO_EXT_JCS_KEY,
+            val,
+            MAX_HAVO_EXT_JCS_BYTES,
+        )
+    }
+
+    /// Extracts and validates `"srx_havo_v1"` if present in an `ext_jcs` JSON object.
+    pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
+        let Some(raw) = extract_namespaced_ext_jcs(ext_jcs, HAVO_EXT_JCS_KEY)? else {
+            return Ok(None);
+        };
+        let ext: Self = serde_json::from_value(raw)
+            .map_err(|e| KernelError::Storage(format!("invalid srx_havo_v1: {e}")))?;
+        ext.validate()?;
+        Ok(Some(ext))
+    }
+
+    /// Extracts `"srx_havo_v1"` from an `audit_outbox.payload_jcs` JSON object.
     pub fn extract_from_payload_jcs(payload_jcs: &str) -> Result<Option<String>, KernelError> {
         let Some(ext) = Self::extract_from_ext_jcs(payload_jcs)? else {
             return Ok(None);
@@ -1141,59 +1248,20 @@ impl AssuranceExtV1 {
         self.validate()?;
         let assure_val = serde_json::to_value(self)
             .map_err(|e| KernelError::Storage(format!("serialize srx_assure_v1: {e}")))?;
-        let assure_jcs = crate::to_jcs(&assure_val)?;
-        if assure_jcs.len() > MAX_ASSURANCE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "srx_assure_v1 exceeds {MAX_ASSURANCE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        let trimmed = existing_ext_jcs.trim();
-        let mut obj = if trimmed.is_empty() {
-            serde_json::Map::new()
-        } else {
-            let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-            match parsed {
-                serde_json::Value::Object(map) => map,
-                _ => {
-                    return Err(KernelError::Storage(
-                        "ext_jcs must be a JSON object".to_owned(),
-                    ));
-                }
-            }
-        };
-        obj.insert(ASSURANCE_EXT_JCS_KEY.to_owned(), assure_val);
-        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
-        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        Ok(canonical)
+        merge_namespaced_ext_jcs(
+            existing_ext_jcs,
+            ASSURANCE_EXT_JCS_KEY,
+            assure_val,
+            MAX_ASSURANCE_EXT_JCS_BYTES,
+        )
     }
 
     /// Extracts and validates `"srx_assure_v1"` if present in an `ext_jcs` JSON object.
     pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
-        let trimmed = ext_jcs.trim();
-        if trimmed.is_empty() {
-            return Ok(None);
-        }
-        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
-            return Err(KernelError::Storage(format!(
-                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
-            )));
-        }
-        let parsed: serde_json::Value = serde_json::from_str(trimmed)
-            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
-        let Some(map) = parsed.as_object() else {
-            return Err(KernelError::Storage(
-                "ext_jcs must be a JSON object".to_owned(),
-            ));
-        };
-        let Some(raw_assure) = map.get(ASSURANCE_EXT_JCS_KEY) else {
+        let Some(raw_assure) = extract_namespaced_ext_jcs(ext_jcs, ASSURANCE_EXT_JCS_KEY)? else {
             return Ok(None);
         };
-        let raw_jcs = crate::to_jcs(raw_assure)?;
+        let raw_jcs = crate::to_jcs(&raw_assure)?;
         if raw_jcs.len() > MAX_ASSURANCE_EXT_JCS_BYTES {
             return Err(KernelError::Storage(format!(
                 "srx_assure_v1 exceeds {MAX_ASSURANCE_EXT_JCS_BYTES} bytes"
@@ -1608,6 +1676,62 @@ mod assurance_tests {
         let mut bad_hex = ext;
         bad_hex.bundle_blake3 = Some("E".repeat(64));
         assert!(bad_hex.validate().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn havo_ext_matrix_duplicate_keys_and_collision_rejection() -> Result<(), KernelError> {
+        let ev = HavoExtV1 {
+            schema_ver: HAVO_EXT_SCHEMA_VER,
+            kind: HavoExtKind::TasteEvent,
+            decision_key: Some("fmt:trailing_comma".to_owned()),
+            reset_epoch: Some(1),
+            escape_incident_id: None,
+        };
+        let merged = ev.merge_into_ext_jcs(r#"{"other":1}"#)?;
+        assert_eq!(HavoExtV1::extract_from_ext_jcs(&merged)?, Some(ev.clone()));
+        assert_eq!(
+            HavoExtV1::extract_from_payload_jcs(&merged)?,
+            Some(ev.merge_into_ext_jcs("{}")?)
+        );
+        // Collision must fail closed instead of silently overwriting.
+        assert!(ev.merge_into_ext_jcs(&merged).is_err());
+        // Duplicate keys at any depth must fail closed.
+        let dup = r#"{"other":1,"other":2}"#;
+        assert!(extract_namespaced_ext_jcs(dup, "other").is_err());
+        assert!(ev.merge_into_ext_jcs(dup).is_err());
+
+        // TasteMutate allows omitted decision_key for ResetAll.
+        let reset = HavoExtV1 {
+            schema_ver: HAVO_EXT_SCHEMA_VER,
+            kind: HavoExtKind::TasteMutate,
+            decision_key: None,
+            reset_epoch: Some(2),
+            escape_incident_id: None,
+        };
+        assert!(reset.validate().is_ok());
+
+        // HavoEscape requires incident id and forbids decision_key/reset_epoch.
+        let esc = HavoExtV1 {
+            schema_ver: HAVO_EXT_SCHEMA_VER,
+            kind: HavoExtKind::HavoEscape,
+            decision_key: None,
+            reset_epoch: None,
+            escape_incident_id: Some("inc-2026-01".to_owned()),
+        };
+        assert!(esc.validate().is_ok());
+
+        let mut bad_esc = esc.clone();
+        bad_esc.reset_epoch = Some(1);
+        assert!(bad_esc.validate().is_err());
+
+        let mut secret_esc = esc;
+        secret_esc.escape_incident_id = Some("sk-proj-1234567890abcdefghijklmnop".to_owned());
+        assert!(secret_esc.validate().is_err());
+
+        let mut bad_key = ev;
+        bad_key.decision_key = Some("FMT:BadKey".to_owned());
+        assert!(bad_key.validate().is_err());
         Ok(())
     }
 }
