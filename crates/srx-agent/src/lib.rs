@@ -88,7 +88,8 @@ pub use keys::{KeychainCheckpointKeys, os_checkpoint_keys};
 pub use loop_exec::{
     AgentLoopConfig, AgentLoopRunner, AgentRunOutcome, AgentToolCall, AgentTurnEvent, ApprovalGate,
     ApprovalGateDecision, ApprovalGateRequest, BuiltinWorkspaceTools, FileApprovalGate,
-    OsCommandRunner, extract_tool_calls,
+    OsCommandRunner, build_context_receipt_ext_v1, extract_tool_calls,
+    merge_context_receipt_into_ext_jcs,
 };
 pub use orchestrator::{
     AskQuestionAnswer, AskQuestionBatch, AskQuestionItem, ForkLineage, ForkTarget,

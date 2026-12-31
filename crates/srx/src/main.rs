@@ -288,6 +288,26 @@ enum CoreCommands {
         #[command(subcommand)]
         action: Box<orca_cli::WorktreeAction>,
     },
+    /// Manage event-driven wakeup rules (`ADR-0044`).
+    Wakeup {
+        #[command(subcommand)]
+        action: Box<WakeupAction>,
+    },
+    /// Inspect local draft-only cron automations (`ADR-0044`).
+    Autopilot {
+        #[command(subcommand)]
+        action: Box<AutopilotAction>,
+    },
+    /// Inspect task DAG Step Fence status (`ADR-0044`).
+    Dag {
+        #[command(subcommand)]
+        action: Box<DagAction>,
+    },
+    /// Manage digest-approved loopback task environments (`ADR-0044`).
+    Env {
+        #[command(subcommand)]
+        action: Box<EnvActionCli>,
+    },
     /// Manage multi-agent orchestration runs.
     Run {
         #[command(subcommand)]
@@ -717,7 +737,7 @@ enum AgentCommands {
         action: Box<antigravity_cli::WorkflowsAction>,
     },
     /// Check for or apply SSHSIG-verified Sharbh updates (origin-aware, explicit-only).
-    Update(update::UpdateArgs),
+    Update(Box<update::UpdateArgs>),
     /// Summon the desktop Command Palette or run a read-only paginated query (`0x00F4`/`0x00F6`).
     Palette {
         #[arg(long)]
@@ -1328,6 +1348,136 @@ enum DaemonAction {
     Stop {
         #[arg(long)]
         state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Drain workers and increment reload generation (`ADR-0044`).
+    Reload {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        force: bool,
+        #[arg(long, default_value_t = srx_proto::DEFAULT_RELOAD_DEADLINE_MS)]
+        deadline_ms: u32,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum WakeupAction {
+    Upsert {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        wakeup_id: Option<String>,
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        task_id: String,
+        #[arg(long)]
+        trigger_kind: String,
+        #[arg(long)]
+        predicate_jcs: String,
+        #[arg(long, default_value_t = 3)]
+        max_fires: u32,
+        #[arg(long, default_value_t = 15)]
+        cooldown_secs: u32,
+        #[arg(long)]
+        deadline_ns: Option<i64>,
+        #[arg(long, default_value_t = true)]
+        enabled: bool,
+        #[arg(long)]
+        human_confirmed_reset: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    List {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    Delete {
+        wakeup_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Explain {
+        wakeup_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AutopilotAction {
+    Explain {
+        automation_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DagAction {
+    FenceStatus {
+        task_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum EnvActionCli {
+    Approve {
+        env_name: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        manifest_blake3_hex: String,
+        #[arg(long)]
+        json: bool,
+    },
+    Start {
+        env_name: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        manifest_blake3_hex: String,
+        #[arg(long)]
+        json: bool,
+    },
+    Stop {
+        env_name: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    List {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        workspace_id: String,
         #[arg(long)]
         json: bool,
     },
@@ -2439,6 +2589,22 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 orca_cli::cmd_worktree(*action)?;
                 Ok(ExitCode::SUCCESS)
             }
+            CoreCommands::Wakeup { action } => {
+                cmd_wakeup(*action)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            CoreCommands::Autopilot { action } => {
+                cmd_autopilot(*action)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            CoreCommands::Dag { action } => {
+                cmd_dag(*action)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            CoreCommands::Env { action } => {
+                cmd_env(*action)?;
+                Ok(ExitCode::SUCCESS)
+            }
             CoreCommands::Run { action } => {
                 orca_cli::cmd_run(*action)?;
                 Ok(ExitCode::SUCCESS)
@@ -2746,7 +2912,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 antigravity_cli::cmd_workflows(*action)?;
                 Ok(ExitCode::SUCCESS)
             }
-            AgentCommands::Update(args) => update::cmd_update(args),
+            AgentCommands::Update(args) => update::cmd_update(*args),
             AgentCommands::Palette {
                 query,
                 json,
@@ -5098,7 +5264,280 @@ fn cmd_daemon(action: DaemonAction) -> Result<(), String> {
                 &format!("srxd shutdown sent to {}", dir.join("admin.sock").display()),
             )
         }
+        DaemonAction::Reload {
+            state_dir,
+            dry_run,
+            force,
+            deadline_ms,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: srx_proto::DrainReloadResp = client::rpc_call(
+                &dir,
+                srx_proto::SocketPlane::Admin,
+                srx_proto::CMD_DAEMON_DRAIN_RELOAD,
+                &srx_proto::DrainReloadReq {
+                    dry_run,
+                    deadline_ms,
+                    force,
+                },
+            )?;
+            print_typed_or_json(
+                &resp,
+                json,
+                &format!(
+                    "reload_gen={} active_ptys={} resumable_leases={} force_required={}",
+                    resp.reload_gen,
+                    resp.active_ptys,
+                    resp.resumable_leases,
+                    resp.force_required
+                ),
+            )
+        }
     }
+}
+
+fn print_typed_or_json<T: serde::Serialize>(
+    val: &T,
+    json: bool,
+    text: &str,
+) -> Result<(), String> {
+    let encoded = serde_json::to_value(val).map_err(|e| format!("serialize output: {e}"))?;
+    print_or_json(&encoded, json, text)
+}
+
+fn cmd_wakeup(action: WakeupAction) -> Result<(), String> {
+    match action {
+        WakeupAction::Upsert {
+            state_dir,
+            wakeup_id,
+            workspace_id,
+            task_id,
+            trigger_kind,
+            predicate_jcs,
+            max_fires,
+            cooldown_secs,
+            deadline_ns,
+            enabled,
+            human_confirmed_reset,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: srx_proto::WakeupRuleDto = client::rpc_call(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::CMD_WAKEUP_UPSERT,
+                &srx_proto::WakeupUpsertReq {
+                    wakeup_id,
+                    workspace_id,
+                    task_id,
+                    trigger_kind,
+                    predicate_jcs,
+                    max_fires,
+                    cooldown_secs,
+                    deadline_ns,
+                    enabled,
+                    human_confirmed_reset,
+                },
+            )?;
+            print_typed_or_json(&resp, json, &format!("wakeup {}", resp.wakeup_id))
+        }
+        WakeupAction::List {
+            state_dir,
+            workspace_id,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: Vec<srx_proto::WakeupRuleDto> = client::rpc_call(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::CMD_WAKEUP_LIST,
+                &srx_proto::WakeupListReq { workspace_id },
+            )?;
+            print_typed_or_json(&resp, json, &format!("{} wakeup rule(s)", resp.len()))
+        }
+        WakeupAction::Delete {
+            wakeup_id,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: srx_proto::EmptyOk = client::rpc_call(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::CMD_WAKEUP_DELETE,
+                &srx_proto::WakeupDeleteReq {
+                    wakeup_id: wakeup_id.clone(),
+                },
+            )?;
+            print_typed_or_json(&resp, json, &format!("deleted wakeup {wakeup_id}"))
+        }
+        WakeupAction::Explain {
+            wakeup_id,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: srx_proto::WakeupExplainDto = client::rpc_call(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::CMD_WAKEUP_EXPLAIN,
+                &srx_proto::WakeupExplainReq { wakeup_id },
+            )?;
+            print_typed_or_json(
+                &resp,
+                json,
+                &format!(
+                    "{} decision={} pass_count={} hour_fires={} breaker_paused={}",
+                    resp.wakeup_id,
+                    resp.last_decision_code,
+                    resp.pass_count,
+                    resp.workspace_hour_fires,
+                    resp.breaker_paused
+                ),
+            )
+        }
+    }
+}
+
+fn cmd_autopilot(action: AutopilotAction) -> Result<(), String> {
+    match action {
+        AutopilotAction::Explain {
+            automation_id,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: srx_proto::AutopilotExplainDto = client::rpc_call(
+                &dir,
+                srx_proto::SocketPlane::Client,
+                srx_proto::CMD_AUTOPILOT_EXPLAIN,
+                &srx_proto::AutopilotExplainReq { automation_id },
+            )?;
+            print_typed_or_json(
+                &resp,
+                json,
+                &format!(
+                    "{} tz={:?} draft_only={} paused_reason={:?}",
+                    resp.automation_id, resp.timezone, resp.draft_only, resp.paused_reason
+                ),
+            )
+        }
+    }
+}
+
+fn cmd_dag(action: DagAction) -> Result<(), String> {
+    match action {
+        DagAction::FenceStatus {
+            task_id,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let db_path = dir.join("srx-kernel.db");
+            let task_uuid = uuid::Uuid::parse_str(task_id.trim())
+                .map_err(|_| format!("invalid task_id UUID '{task_id}'"))?;
+            let store = srx_store::KernelStore::open_read_only(&db_path)
+                .map_err(|e| format!("open kernel db read-only: {e}"))?;
+            let fence = store
+                .get_step_fence(*task_uuid.as_bytes())
+                .map_err(|e| format!("read step fence: {e}"))?
+                .unwrap_or(srx_kernel::StepFenceState {
+                    step_seq: 0,
+                    expected_step: None,
+                    state_blake3: None,
+                });
+            let dto = srx_proto::StepFenceStatusDto {
+                task_id: task_uuid.to_string(),
+                step_seq: fence.step_seq,
+                expected_step: fence.expected_step,
+                state_blake3_hex: fence.state_blake3.as_ref().map(|d| {
+                    d.iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<Vec<_>>()
+                        .join("")
+                }),
+            };
+            print_typed_or_json(
+                &dto,
+                json,
+                &format!("{} step_seq={}", dto.task_id, dto.step_seq),
+            )
+        }
+    }
+}
+
+fn cmd_env(action: EnvActionCli) -> Result<(), String> {
+    let (dir, req, json) = match action {
+        EnvActionCli::Approve {
+            env_name,
+            state_dir,
+            workspace_id,
+            manifest_blake3_hex,
+            json,
+        } => (
+            state_dir.unwrap_or_else(default_state_dir),
+            srx_proto::EnvControlReq {
+                action: srx_proto::EnvAction::Approve,
+                workspace_id,
+                env_name: Some(env_name),
+                manifest_blake3_hex: Some(manifest_blake3_hex),
+            },
+            json,
+        ),
+        EnvActionCli::Start {
+            env_name,
+            state_dir,
+            workspace_id,
+            manifest_blake3_hex,
+            json,
+        } => (
+            state_dir.unwrap_or_else(default_state_dir),
+            srx_proto::EnvControlReq {
+                action: srx_proto::EnvAction::Start,
+                workspace_id,
+                env_name: Some(env_name),
+                manifest_blake3_hex: Some(manifest_blake3_hex),
+            },
+            json,
+        ),
+        EnvActionCli::Stop {
+            env_name,
+            state_dir,
+            workspace_id,
+            json,
+        } => (
+            state_dir.unwrap_or_else(default_state_dir),
+            srx_proto::EnvControlReq {
+                action: srx_proto::EnvAction::Stop,
+                workspace_id,
+                env_name: Some(env_name),
+                manifest_blake3_hex: None,
+            },
+            json,
+        ),
+        EnvActionCli::List {
+            state_dir,
+            workspace_id,
+            json,
+        } => (
+            state_dir.unwrap_or_else(default_state_dir),
+            srx_proto::EnvControlReq {
+                action: srx_proto::EnvAction::List,
+                workspace_id,
+                env_name: None,
+                manifest_blake3_hex: None,
+            },
+            json,
+        ),
+    };
+    let resp: srx_proto::EnvControlResp = client::rpc_call(
+        &dir,
+        srx_proto::SocketPlane::Client,
+        srx_proto::CMD_ENV_CONTROL,
+        &req,
+    )?;
+    print_typed_or_json(&resp, json, &format!("{} env(s)", resp.envs.len()))
 }
 
 fn resolve_cli_chrome_posture(

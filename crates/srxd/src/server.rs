@@ -3698,7 +3698,15 @@ fn extract_req_id(ext_bytes: &[u8]) -> Option<u64> {
     if ext_bytes.is_empty() {
         return None;
     }
-    let entries = decode_ext_tlv(ext_bytes, &[EXT_TAG_REQ_ID, EXT_TAG_IDENTITY_CTX]).ok()?;
+    let entries = decode_ext_tlv(
+        ext_bytes,
+        &[
+            EXT_TAG_REQ_ID,
+            EXT_TAG_IDENTITY_CTX,
+            srx_proto::version::EXT_TAG_TRACE_CTX,
+        ],
+    )
+    .ok()?;
     let entry = entries.into_iter().find(|e| e.tag == EXT_TAG_REQ_ID)?;
     let arr: [u8; 8] = entry.value.as_slice().try_into().ok()?;
     Some(u64::from_le_bytes(arr))

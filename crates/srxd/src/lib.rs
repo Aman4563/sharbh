@@ -41,6 +41,7 @@ pub mod spaces;
 mod spend;
 pub mod sup;
 pub mod viewport;
+pub mod workflow_parity;
 
 pub use pty_mgr::pty_utf8_carry_flushes_total;
 pub use srx_proto::{CMD_SESSION_READ_V2, SessionReadV2Req, SessionReadV2Resp};
@@ -1229,6 +1230,7 @@ pub struct DaemonRuntime {
     pub(crate) client_telemetry: Mutex<BTreeMap<String, srx_proto::ClientTelemetryPush>>,
     pub(crate) eval_campaigns: Mutex<BTreeMap<[u8; 16], [u8; 16]>>,
     pub(crate) sdlc_state: Mutex<sdlc::SdlcRuntimeState>,
+    pub(crate) workflow_parity: workflow_parity::WorkflowParityState,
     liveness_cache: Mutex<LivenessCache>,
 }
 
@@ -1816,6 +1818,7 @@ impl DaemonRuntime {
             client_telemetry: Mutex::new(BTreeMap::new()),
             eval_campaigns: Mutex::new(BTreeMap::new()),
             sdlc_state: Mutex::new(sdlc::SdlcRuntimeState::default()),
+            workflow_parity: workflow_parity::WorkflowParityState::default(),
             liveness_cache: Mutex::new(LivenessCache::default()),
         };
         cuj1::reap_worktree_leases(&runtime);
@@ -2560,7 +2563,8 @@ impl DaemonRuntime {
             | CapFlags::LOCAL_RULES_V1.bits()
             | CapFlags::CHAT_STREAM_V1.bits()
             | CapFlags::ASSURANCE_V1.bits()
-            | CapFlags::SUMMON_DISPATCH_V1.bits(),
+            | CapFlags::SUMMON_DISPATCH_V1.bits()
+            | CapFlags::WORKFLOW_PARITY_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -2840,6 +2844,12 @@ impl DaemonRuntime {
             }
             CMD_TASK_UPDATE => {
                 let req: TaskUpdateReq = decode_json(&env.body_bytes)?;
+                self.enforce_step_fence(
+                    &req.task_id,
+                    req.expected_step_seq,
+                    req.expected_step.as_deref(),
+                    req.expected_state_blake3.as_deref(),
+                )?;
                 encode_json(&self.orch.task_update(&req)?)
             }
             CMD_TASK_LIST => {
@@ -2899,6 +2909,12 @@ impl DaemonRuntime {
             }
             CMD_WORKER_DONE => {
                 let req: WorkerDoneReq = decode_json(&env.body_bytes)?;
+                self.enforce_step_fence(
+                    &req.task_id,
+                    req.expected_step_seq,
+                    req.expected_step.as_deref(),
+                    req.expected_state_blake3.as_deref(),
+                )?;
                 encode_json(&self.orch.worker_done(&req)?)
             }
             CMD_WORKER_LIST => {
@@ -5423,6 +5439,21 @@ impl DaemonRuntime {
                     decode_json(&env.body_bytes)?
                 };
                 encode_json(&self.handle_repro_inspect(plane, &req)?)
+            }
+            srx_proto::CMD_DAEMON_DRAIN_RELOAD => {
+                self.handle_daemon_drain_reload(&env.body_bytes, SystemClock.now_ns())
+            }
+            srx_proto::CMD_WAKEUP_UPSERT => {
+                self.handle_wakeup_upsert(&env.body_bytes, SystemClock.now_ns())
+            }
+            srx_proto::CMD_WAKEUP_LIST => self.handle_wakeup_list(&env.body_bytes),
+            srx_proto::CMD_WAKEUP_DELETE => self.handle_wakeup_delete(&env.body_bytes),
+            srx_proto::CMD_WAKEUP_EXPLAIN => {
+                self.handle_wakeup_explain(&env.body_bytes, SystemClock.now_ns())
+            }
+            srx_proto::CMD_AUTOPILOT_EXPLAIN => self.handle_autopilot_explain(&env.body_bytes),
+            srx_proto::CMD_ENV_CONTROL => {
+                self.handle_env_control(&env.body_bytes, SystemClock.now_ns())
             }
             rpc_kind::CMD_REPRO_SHADOW_REPLAY => {
                 let req: srx_proto::ReproShadowReplayReq = decode_json(&env.body_bytes)?;

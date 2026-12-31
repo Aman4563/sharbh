@@ -6709,3 +6709,48 @@ mod cut_tool_call_tests {
         assert!(!note.contains("read_file"));
     }
 }
+
+/// Builds a `K-INV-12` redacted [`srx_kernel::ContextReceiptExtV1`] using `BLAKE3` (`ADR-0044`).
+///
+/// Secret-bearing fields are redacted before hashing and counted in `redacted_fields`; the receipt
+/// row itself is never dropped.
+pub fn build_context_receipt_ext_v1(
+    system_prompt: &str,
+    context_bundle: &str,
+    tool_schema: &str,
+) -> Result<srx_kernel::ContextReceiptExtV1, srx_kernel::KernelError> {
+    use srx_policy::SecretMatcher as _;
+
+    let matcher = crate::prompt::cached_secret_matcher();
+    let (clean_sys, hits_sys) = matcher.redact(system_prompt);
+    let (clean_ctx, hits_ctx) = matcher.redact(context_bundle);
+    let (clean_tools, hits_tools) = matcher.redact(tool_schema);
+    let input_bytes = (system_prompt.len() as u64)
+        .saturating_add(context_bundle.len() as u64)
+        .saturating_add(tool_schema.len() as u64);
+    let redacted_fields = u32::from(hits_sys > 0)
+        .saturating_add(u32::from(hits_ctx > 0))
+        .saturating_add(u32::from(hits_tools > 0));
+    let receipt = srx_kernel::ContextReceiptExtV1 {
+        schema_ver: srx_kernel::CONTEXT_RECEIPT_EXT_SCHEMA_VER,
+        system_prompt_blake3: blake3::hash(clean_sys.as_bytes()).to_hex().to_string(),
+        context_bundle_blake3: blake3::hash(clean_ctx.as_bytes()).to_hex().to_string(),
+        tool_schema_blake3: blake3::hash(clean_tools.as_bytes()).to_hex().to_string(),
+        input_bytes,
+        redacted_fields,
+    };
+    receipt.validate()?;
+    Ok(receipt)
+}
+
+/// Builds a redacted [`srx_kernel::ContextReceiptExtV1`] and merges it into `existing_ext_jcs`
+/// alongside sibling keys such as `"srx_finops_v1"`.
+pub fn merge_context_receipt_into_ext_jcs(
+    existing_ext_jcs: &str,
+    system_prompt: &str,
+    context_bundle: &str,
+    tool_schema: &str,
+) -> Result<String, srx_kernel::KernelError> {
+    let receipt = build_context_receipt_ext_v1(system_prompt, context_bundle, tool_schema)?;
+    receipt.merge_into_ext_jcs(existing_ext_jcs)
+}
