@@ -3576,11 +3576,11 @@ fn plugin_verify_hub_wasi_delegates_to_srx_wasm_and_enforces_fail_closed()
     let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
 
     let plugin_manifest =
-        build_signed_test_plugin_manifest("cli-hub-wasi", world, wasm_digest, &sk)?;
+        build_signed_test_plugin_manifest("acme/cli-hub-wasi", world, wasm_digest, &sk)?;
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-wasi".to_owned(),
+        id: "acme/cli-hub-wasi".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -3588,7 +3588,11 @@ fn plugin_verify_hub_wasi_delegates_to_srx_wasm_and_enforces_fail_closed()
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex.clone()],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -3657,7 +3661,7 @@ fn plugin_verify_hub_wasi_delegates_to_srx_wasm_and_enforces_fail_closed()
     );
     let parsed: serde_json::Value = serde_json::from_slice(&ok.stdout)?;
     assert_eq!(parsed["verified"], true);
-    assert_eq!(parsed["plugin_id"], "cli-hub-wasi");
+    assert_eq!(parsed["plugin_id"], "acme/cli-hub-wasi");
     assert_eq!(parsed["world"], world);
     assert_eq!(parsed["sha256"], wasm_hex);
 
@@ -3750,11 +3754,11 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
 );"#;
     let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
     let plugin_manifest =
-        build_signed_test_plugin_manifest("cli-hub-invoke", world, wasm_digest, &sk)?;
+        build_signed_test_plugin_manifest("acme/cli-hub-invoke", world, wasm_digest, &sk)?;
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-invoke".to_owned(),
+        id: "acme/cli-hub-invoke".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -3762,7 +3766,11 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
         byte_size: ADD_WASM_FIXTURE.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex.clone()],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -3857,7 +3865,7 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
     );
     let parsed: serde_json::Value = serde_json::from_slice(&ok.stdout)?;
     assert_eq!(parsed["ok"], true);
-    assert_eq!(parsed["plugin_id"], "cli-hub-invoke");
+    assert_eq!(parsed["plugin_id"], "acme/cli-hub-invoke");
     assert_eq!(parsed["values"], serde_json::json!([42]));
     assert!(parsed["fuel_used"].as_u64().unwrap_or(0) > 0);
     assert_eq!(
@@ -3911,11 +3919,11 @@ fn plugin_hub_wasi_enforces_require_sigstore_end_to_end() -> Result<(), Box<dyn 
 );"#;
     let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
     let plugin_manifest =
-        build_signed_test_plugin_manifest("cli-hub-req-sigstore", world, wasm_digest, &sk)?;
+        build_signed_test_plugin_manifest("acme/cli-hub-req-sigstore", world, wasm_digest, &sk)?;
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
-        id: "cli-hub-req-sigstore".to_owned(),
+        id: "acme/cli-hub-req-sigstore".to_owned(),
         class: srx_proto::HubArtifactClass::WasiPlugin,
         version: "2.0.0".to_owned(),
         license_spdx: "Apache-2.0".to_owned(),
@@ -3923,7 +3931,11 @@ fn plugin_hub_wasi_enforces_require_sigstore_end_to_end() -> Result<(), Box<dyn 
         byte_size: ADD_WASM_FIXTURE.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex.clone()],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {

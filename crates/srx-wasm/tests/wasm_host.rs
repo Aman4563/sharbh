@@ -725,7 +725,11 @@ fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex.clone()],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -885,7 +889,11 @@ fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex.clone()],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -1160,7 +1168,11 @@ fn srx_wasm_cli_invoke_hub_plugin_seeds_cas_emits_scrubbed_event_and_rejects_bad
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![srx_policy::sha256_hex_lower(&wasm)],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -1481,7 +1493,11 @@ fn srx_wasm_cli_invoke_hub_plugin_roundtrips_outliner_proposals_and_enforces_ced
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -1706,7 +1722,11 @@ fn srx_wasm_cli_invoke_hub_plugin_roundtrips_ui_slot_patches_and_enforces_cedar_
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -2003,7 +2023,11 @@ fn srx_wasm_cli_invoke_hub_plugin_tool_host_fails_closed_and_blocks_cross_world_
             byte_size: wasm.len() as u64,
             chunk_size: 65_536,
             chunk_sha256s: vec![wasm_hex.clone()],
-            mirrors: Vec::new(),
+            mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
             canonical_chat_template: None,
             is_blind_holdout: false,
             wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -2247,7 +2271,11 @@ fn srx_wasm_cli_invoke_hub_plugin_outliner_read_and_query_enforces_cedar_and_rej
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -2491,7 +2519,11 @@ fn srx_wasm_cli_verify_and_invoke_hub_plugin_enforces_offline_sigstore_bundle()
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex.clone()],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -2937,7 +2969,11 @@ fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and
         byte_size: wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![wasm_hex],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
@@ -3135,7 +3171,11 @@ fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and
         byte_size: bad_wasm.len() as u64,
         chunk_size: 65_536,
         chunk_sha256s: vec![bad_hex],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {

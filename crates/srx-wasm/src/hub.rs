@@ -574,7 +574,11 @@ mod tests {
             byte_size: wasm.len() as u64,
             chunk_size: 65_536,
             chunk_sha256s: vec![sha256_hex_lower(wasm)],
-            mirrors: Vec::new(),
+            mirrors: vec![srx_proto::MirrorLocator {
+                url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+                commit_oid: None,
+                provider: "r2".to_owned(),
+            }],
             canonical_chat_template: None,
             is_blind_holdout: false,
             wasi_capability_proof: Some(WasiCapabilityProof {

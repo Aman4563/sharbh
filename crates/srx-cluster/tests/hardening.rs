@@ -579,7 +579,11 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         byte_size: 1024,
         chunk_size: 65_536,
         chunk_sha256s: vec![artifact_hex.clone()],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: blind,
         wasi_capability_proof: Some(WasiCapabilityProof {
@@ -881,7 +885,11 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         byte_size: 1024,
         chunk_size: 65_536,
         chunk_sha256s: vec![sha256],
-        mirrors: Vec::new(),
+        mirrors: vec![srx_proto::MirrorLocator {
+            url: "https://hub.sharbh.dev/plugins/test-plugin.wasm".to_owned(),
+            commit_oid: None,
+            provider: "r2".to_owned(),
+        }],
         canonical_chat_template: None,
         is_blind_holdout: false,
         wasi_capability_proof: Some(WasiCapabilityProof {
