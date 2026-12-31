@@ -173,6 +173,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/switchblade.md](./design/switchblade.md) — Deep-link ingress and fast palette summon.\n\
              * [design/contracts.md](./design/contracts.md) — Cross-repo contracts and expand-migrate-contract DAGs.\n\
              * [design/repro.md](./design/repro.md) — Causal incident reproducers and counterfactual replay.\n\
+             * [design/twin.md](./design/twin.md) — Stateful runtime twins via `Mandrh` `fork_world()` and scrubbed `OTLP` ingestion (`RFC-C2`).\n\
              * [design/editorial.md](./design/editorial.md) — Five-site editorial redesign (draft).\n\
              * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.\n\
              * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).\n\
@@ -298,6 +299,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Deep-link ingress and palette summon:** [design/switchblade.md](./design/switchblade.md)\n\
              * **Cross-repo contracts:** [design/contracts.md](./design/contracts.md)\n\
              * **Causal incident reproducers:** [design/repro.md](./design/repro.md)\n\
+             * **Stateful runtime twins (`RFC-C2`):** [design/twin.md](./design/twin.md)\n\
              * **Five-site editorial redesign (draft):** [design/editorial.md](./design/editorial.md)\n\
              * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)\n\
              * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)\n\

@@ -1163,6 +1163,7 @@ capabilities:
     design_docs:
       - design/contracts.md
       - design/repro.md
+      - design/twin.md
       - design/reality.md
       - design/review.md
     specs:

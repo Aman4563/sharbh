@@ -1583,6 +1583,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "storage" => Some("Guide &middot; Disk-Bounded Workflow"),
         "contracts" => Some("Guide &middot; Cross-Repo Contracts"),
         "repro" => Some("Guide &middot; Causal Incident Reproducers"),
+        "twin" => Some("Guide &middot; Runtime Twins"),
         "switchblade" => Some("Guide &middot; Deep-Link &amp; Palette Summon"),
         "editorial" => Some("Guide &middot; Editorial Redesign"),
         "branding" => Some("Guide &middot; Brand Identity"),
