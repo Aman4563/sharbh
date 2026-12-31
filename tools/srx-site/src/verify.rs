@@ -15,6 +15,7 @@ pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
 pub const LANDSCAPE_GZIP_HARD_CAP: usize = 204_800;
 pub const INDEX_RAW_HARD_CAP: usize = 131_072;
 pub const SITE_CSS_GZIP_HARD_CAP: usize = 20_480;
+pub const FEATURES_CSS_GZIP_HARD_CAP: usize = 4_096;
 pub const NX_CSS_GZIP_HARD_CAP: usize = 10_240;
 pub const EXPECTED_NX_CSS_SHA256: &str =
     "341095fba1f2b8b85c35266bb3ace7ca048c5381bbb30c7b749f445f879df3ec";
@@ -42,6 +43,7 @@ pub struct VerifyStats {
     pub flagship_js_file_count: usize,
     pub flagship_wasm_file_count: usize,
     pub tools_page_gzip_bytes: usize,
+    pub features_page_gzip_bytes: usize,
     pub tier1_js_bytes: u64,
     pub total_bytes: u64,
     pub broken_link_count: usize,
@@ -475,6 +477,14 @@ pub fn verify_site_all(
                     )));
                 }
             }
+            if stem == "features" {
+                let gz_len = deterministic_gzip_len(css.as_bytes())?;
+                if gz_len > FEATURES_CSS_GZIP_HARD_CAP {
+                    return Err(SiteError::BudgetExceeded(format!(
+                        "assets/{file_name} gzip size {gz_len} B exceeds {FEATURES_CSS_GZIP_HARD_CAP} B cap."
+                    )));
+                }
+            }
             if stem == "nx" {
                 nx_count += 1;
                 let digest = srx_research::sha256::sha256_hex(css.as_bytes());
@@ -717,7 +727,8 @@ pub fn verify_site_all(
         let is_raw_corpus_page = rel_out.starts_with("docs/")
             || rel_out.starts_with("specs/")
             || rel_out.starts_with("adr/")
-            || rel_out.starts_with("features/")
+            || (rel_out.starts_with("features/")
+                && (target == SiteTarget::GhPages || rel_out != "features/index.html"))
             || rel_out.starts_with("guides/")
             || rel_out.starts_with("audit/")
             || rel_out.starts_with("tools/")
@@ -822,6 +833,15 @@ pub fn verify_site_all(
                     check_pre_ga_html_links(&index_html, "index.html")?;
                 }
                 check_zone1_terms("index.html", &strip_style_and_svg(&index_html))?;
+                check_front_door_internal_ids("index.html", &strip_style_and_svg(&index_html))?;
+                let features_path = out_dir.join("features/index.html");
+                if features_path.is_file() {
+                    let features_html = fs::read_to_string(&features_path)?;
+                    let features_visible = strip_style_and_svg(&features_html);
+                    check_zone1_terms("features/index.html", &features_visible)?;
+                    check_front_door_internal_ids("features/index.html", &features_visible)?;
+                    check_no_legacy_org_urls("features/index.html", &features_html)?;
+                }
             }
         }
     }
@@ -836,6 +856,20 @@ pub fn verify_site_all(
             return Err(SiteError::BudgetExceeded(format!(
                 "/tools/index.html gzip size {gz} B exceeds {TOOLS_GZIP_HARD_CAP} B cap."
             )));
+        }
+        gz
+    } else {
+        0
+    };
+    let features_path = out_dir.join("features/index.html");
+    let features_gzip = if features_path.is_file() {
+        let bytes =
+            crate::read_regular_bytes_capped(&features_path, crate::MAX_SITE_BINARY_FILE_BYTES)?;
+        let gz = deterministic_gzip_len(&bytes)?;
+        if gz > PAGE_GZIP_SOFT_WARN {
+            eprintln!(
+                "WARN: /features/index.html gzip size {gz} B exceeds soft target {PAGE_GZIP_SOFT_WARN} B."
+            );
         }
         gz
     } else {
@@ -862,6 +896,7 @@ pub fn verify_site_all(
         flagship_js_file_count: flagship_js_rels.len(),
         flagship_wasm_file_count: flagship_wasm_rels.len(),
         tools_page_gzip_bytes: tools_gzip,
+        features_page_gzip_bytes: features_gzip,
         tier1_js_bytes,
         total_bytes,
         broken_link_count: broken,
@@ -2589,6 +2624,15 @@ fn contains_word_ci(haystack_lower: &str, needle_lower: &str) -> bool {
         i = abs + needle_lower.len();
     }
     false
+}
+
+fn check_front_door_internal_ids(rel_out: &str, text: &str) -> Result<(), SiteError> {
+    if let Some(tok) = srx_docgen::features::find_front_door_internal_id(text) {
+        return Err(SiteError::SecurityViolation(format!(
+            "{rel_out} contains internal identifier '{tok}' in visible front-door text."
+        )));
+    }
+    Ok(())
 }
 
 fn check_zone1_terms(rel_out: &str, text: &str) -> Result<(), SiteError> {

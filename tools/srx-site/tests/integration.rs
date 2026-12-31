@@ -850,14 +850,14 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "ed-topo-svg",
         "ed-table",
         "ed-cta-band",
-        "Built today vs. release targets",
+        "Core pillars built today vs. release targets",
         "https://prangri.dev/",
         "https://shulni.dev/",
         "https://mandrh.dev/",
         "Tantrh",
         "srx-sandbox",
-        "&lt; 15 MiB",
-        "&lt; 50 MiB",
+        "Explore All Features",
+        "capabilities across",
     ] {
         assert!(web_home.contains(needle), "web home missing '{needle}'");
     }
@@ -5257,7 +5257,7 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     if let Some((_, nav_rest)) = home.split_once("<nav")
         && let Some((nav_body, _)) = nav_rest.split_once("</nav>")
     {
-        for req in ["Docs", "Tools", "Specs", "Brand", "Learn"] {
+        for req in ["Features", "Docs", "Tools", "Specs", "Learn"] {
             assert!(
                 nav_body.contains(&format!(">{req}</a>")),
                 "top nav missing pure-product link '{req}'"

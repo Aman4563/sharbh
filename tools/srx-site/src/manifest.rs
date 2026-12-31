@@ -43,6 +43,12 @@ pub struct BuildManifest {
     pub flagship_wasm_gzip_bytes: Option<usize>,
     pub flagship_boot_js_gzip_bytes: Option<usize>,
     pub tools_page_gzip_bytes: usize,
+    pub features_page_gzip_bytes: usize,
+    pub feature_catalog_count: usize,
+    pub feature_built_today_count: usize,
+    pub feature_v0_1_0_count: usize,
+    pub feature_staged_count: usize,
+    pub feature_draft_rfc_count: usize,
     pub cli_commands: usize,
     pub diagnostics: usize,
     pub total_bytes: u64,
@@ -154,6 +160,30 @@ impl BuildManifest {
         obj.set(
             "tools_page_gzip_bytes",
             JsonValue::Int(self.tools_page_gzip_bytes as i64),
+        );
+        obj.set(
+            "features_page_gzip_bytes",
+            JsonValue::Int(self.features_page_gzip_bytes as i64),
+        );
+        obj.set(
+            "feature_catalog_count",
+            JsonValue::Int(self.feature_catalog_count as i64),
+        );
+        obj.set(
+            "feature_built_today_count",
+            JsonValue::Int(self.feature_built_today_count as i64),
+        );
+        obj.set(
+            "feature_v0_1_0_count",
+            JsonValue::Int(self.feature_v0_1_0_count as i64),
+        );
+        obj.set(
+            "feature_staged_count",
+            JsonValue::Int(self.feature_staged_count as i64),
+        );
+        obj.set(
+            "feature_draft_rfc_count",
+            JsonValue::Int(self.feature_draft_rfc_count as i64),
         );
         obj.set("cli_commands", JsonValue::Int(self.cli_commands as i64));
         obj.set("diagnostics", JsonValue::Int(self.diagnostics as i64));
@@ -286,6 +316,12 @@ mod tests {
             flagship_wasm_gzip_bytes: None,
             flagship_boot_js_gzip_bytes: None,
             tools_page_gzip_bytes: 0,
+            features_page_gzip_bytes: 0,
+            feature_catalog_count: 0,
+            feature_built_today_count: 0,
+            feature_v0_1_0_count: 0,
+            feature_staged_count: 0,
+            feature_draft_rfc_count: 0,
             cli_commands: 0,
             diagnostics: 0,
             total_bytes: 0,

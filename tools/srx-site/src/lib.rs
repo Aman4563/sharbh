@@ -4,6 +4,7 @@ pub mod contain;
 pub mod contain_og;
 pub mod diagrams;
 pub mod error;
+pub mod features_page;
 #[allow(dead_code)]
 #[path = "../../../crates/srx-icons/src/file_icons.rs"]
 pub(crate) mod file_icons;
@@ -537,6 +538,38 @@ pub fn build_site_with_replay(
         opts.pitch_media_dir.as_deref(),
         opts.fonts_dir.as_deref(),
     )?;
+    let (
+        feature_catalog_count,
+        feature_built_today_count,
+        feature_v0_1_0_count,
+        feature_staged_count,
+        feature_draft_rfc_count,
+    ) = if let Some(Ok(cat)) = data.facts.features_catalog.as_ref() {
+        let feat_css = crate::features_page::render_features_css(cat);
+        crate::theme::write_hashed_css(&opts.out.join("assets"), "features", feat_css.as_bytes())?;
+        use srx_docgen::features::CapabilityMaturity;
+        (
+            cat.capabilities.len(),
+            cat.capabilities
+                .iter()
+                .filter(|c| c.maturity == CapabilityMaturity::BuiltToday)
+                .count(),
+            cat.capabilities
+                .iter()
+                .filter(|c| c.maturity == CapabilityMaturity::V010)
+                .count(),
+            cat.capabilities
+                .iter()
+                .filter(|c| c.maturity == CapabilityMaturity::Staged)
+                .count(),
+            cat.capabilities
+                .iter()
+                .filter(|c| c.maturity == CapabilityMaturity::DraftRfc)
+                .count(),
+        )
+    } else {
+        (0, 0, 0, 0, 0)
+    };
     let tokens_required = tokens_ref.ok_or_else(|| {
         SiteError::InvalidManifest(
             "build_site requires parsed BrandTokens for contain_og (fail-closed).".to_owned(),
@@ -640,6 +673,12 @@ pub fn build_site_with_replay(
         flagship_wasm_gzip_bytes: flagship_assets.as_ref().map(|a| a.wasm_gzip_bytes),
         flagship_boot_js_gzip_bytes: flagship_assets.as_ref().map(|a| a.boot_js_gzip_bytes),
         tools_page_gzip_bytes: stats.tools_page_gzip_bytes,
+        features_page_gzip_bytes: stats.features_page_gzip_bytes,
+        feature_catalog_count,
+        feature_built_today_count,
+        feature_v0_1_0_count,
+        feature_staged_count,
+        feature_draft_rfc_count,
         cli_commands: data.ref_facts.cmds.len(),
         diagnostics: data.ref_facts.diags.len(),
         total_bytes: stats.total_bytes,

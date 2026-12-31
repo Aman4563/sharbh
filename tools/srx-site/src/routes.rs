@@ -19,7 +19,7 @@ use std::fs;
 use std::path::Path;
 
 const GH_PAGES_CSP: &str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
-const WEBSITE_HEADERS_BASE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/*\n  ! Cache-Control\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/site.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/nx.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/interactive.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/arcade.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/studio.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n\n/install.sh\n  Cache-Control: no-cache, must-revalidate\n\n/install.ps1\n  Cache-Control: no-cache, must-revalidate\n";
+const WEBSITE_HEADERS_BASE: &str = "/*\n  Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self'; media-src 'none'; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n  Cache-Control: no-cache, must-revalidate\n  X-Frame-Options: DENY\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/*\n  ! Cache-Control\n  Cache-Control: public, max-age=300, must-revalidate\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/site.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/nx.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/interactive.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/features.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/arcade.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/studio.*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/build-manifest.json\n  Cache-Control: no-cache, must-revalidate\n\n/install.sh\n  Cache-Control: no-cache, must-revalidate\n\n/install.ps1\n  Cache-Control: no-cache, must-revalidate\n";
 const WEBSITE_HEADERS_PLAY_GAME_BLOCK: &str = "\n/learn/play/:game/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
 const WEBSITE_REDIRECTS: &str = "/audit/* /tools/:splat 301\n/download /downloads/ 301\n/games /learn/play/ 301\n/games/* /learn/play/:splat 301\n/docs/features/matrix/ /matrix/ 301\n/docs/features/matrix /matrix/ 301\n/docs/guides/roadmap/ /roadmap/ 301\n/docs/guides/roadmap /roadmap/ 301\n/rscode /ide/ 301\n/rscode/ /ide/ 301\n/investors https://tantrh.com/investors/ 301\n/investors/* https://tantrh.com/investors/ 301\n";
 
@@ -42,6 +42,9 @@ fn gh_pages_mirror_canonical_path(route: &str) -> String {
     } else {
         format!("/{route}")
     };
+    if normalized == "/features/" {
+        return "/features/".to_owned();
+    }
     for prefix in [
         "/specs/",
         "/adr/",
@@ -268,12 +271,12 @@ impl UrlResolver {
 }
 
 #[derive(Debug, Clone)]
-struct DocPrefix {
-    guides: &'static str,
+pub(crate) struct DocPrefix {
+    pub(crate) guides: &'static str,
     principles: &'static str,
-    specs: &'static str,
+    pub(crate) specs: &'static str,
     adr: &'static str,
-    features: &'static str,
+    pub(crate) features: &'static str,
     research: &'static str,
 }
 
@@ -551,10 +554,10 @@ fn page_shell_with_meta(
     };
     let nav_items: &[(&str, &str)] = match target {
         SiteTarget::Website => &[
+            ("/features/", "Features"),
             ("/docs/", "Docs"),
             ("/tools/", "Tools"),
             ("/docs/specs/", "Specs"),
-            ("/brand/", "Brand"),
             ("/learn/", "Learn"),
         ],
         SiteTarget::GhPages => &[
@@ -591,7 +594,12 @@ fn page_shell_with_meta(
     } else {
         robots_meta(target).to_owned()
     };
-    let studio_css_link = if matches!(route, "/brand/" | "/learn/studio/" | "/fonts/") {
+    let studio_css_link = if route == "/features/" && resolver.css_files.contains_key("features") {
+        format!(
+            "<link rel=\"stylesheet\" href=\"{}\">\n",
+            html_escape(&resolver.asset("features.css"))
+        )
+    } else if matches!(route, "/brand/" | "/learn/studio/" | "/fonts/") {
         let mut s = format!(
             "<link rel=\"stylesheet\" href=\"{}\">\n",
             html_escape(&resolver.asset("studio.css"))
@@ -793,7 +801,7 @@ fn page_shell_with_meta(
     };
     let footer_labs_li = match target {
         SiteTarget::Website => format!(
-            "<li><a href=\"{}\">Sharbh Labs (Act-2)</a></li>",
+            "<li><a href=\"{}\">Sharbh Labs</a></li>",
             html_escape(&resolver.href("/labs/"))
         ),
         SiteTarget::GhPages => String::new(),
@@ -1569,6 +1577,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "mandrh" => Some("Guide &middot; Agentic OS Substrate"),
         "vyuha" => Some("Guide &middot; Sharbh Vyuha"),
         "convergence" => Some("Guide &middot; Convergence Architecture"),
+        "bootstrap" => Some("Guide &middot; Bootstrap Verifier"),
         "optics" => Some("Guide &middot; Flagship Cinema Optics"),
         "attention" => Some("Guide &middot; Attention &amp; Speculation"),
         "storage" => Some("Guide &middot; Disk-Bounded Workflow"),
@@ -1868,10 +1877,25 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         .and_then(|r| r.as_ref().ok())
         .map(|n| n.positioning.tagline.as_str())
         .unwrap_or("Local-first pure-Rust runtime that isolates code agents with OS sandboxes, Cedar policies, scoped credential proxies, and instant /undo rollback.");
-    let mut llms = format!(
-        "# Sharbh\n\n> {tagline} Version: {}.\n\n## Core Principles\n",
-        data.facts.version
-    );
+    let mut llms = format!("# Sharbh\n\n> {tagline} Version: {}.\n", data.facts.version);
+    if let Some(Ok(cat)) = data.facts.features_catalog.as_ref() {
+        use srx_docgen::features::CapabilityMaturity;
+        let built = cat
+            .capabilities
+            .iter()
+            .filter(|c| c.maturity == CapabilityMaturity::BuiltToday)
+            .count();
+        llms.push_str(&format!(
+            "\n## Product Capabilities\n- [All Sharbh Features]({}) — {} capabilities across {} domains ({built} built today in source)\n",
+            resolver.canonical("/features/"),
+            cat.capabilities.len(),
+            cat.domains.len()
+        ));
+        for d in &cat.domains {
+            llms.push_str(&format!("- **{}**: {}\n", d.title, d.summary));
+        }
+    }
+    llms.push_str("\n## Core Principles\n");
     for d in &data.principles_docs {
         llms.push_str(&format!(
             "- [{}]({})\n",
@@ -1928,6 +1952,33 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/workflows/", "Multi-Surface Workflows"),
         ("/showcase/", "Morph Fidelity Showcase"),
         ("/learn/studio/", "Developer Proof Studio (4-Tab Rust-WASM)"),
+        ("/config/", "Settings & DX Reference"),
+        ("/migrate/opencode/", "OpenCode Migration Guide"),
+        ("/t3code/", "T3 Code Full-Surface Parity"),
+        ("/migrate/t3code/", "T3 Code Migration Guide"),
+        ("/roam/", "Pi Roam Full-Surface Parity"),
+        ("/migrate/roam/", "Pi Roam Migration Guide"),
+        ("/zed/", "Zed & Zed Delta Parity"),
+        ("/migrate/zed/", "Zed & Zed Delta Migration Guide"),
+        ("/migrate/orca/", "ORCA Migration Guide"),
+        ("/migrate/vscode/", "VS Code & RSCode Migration Guide"),
+        ("/migrate/sublime/", "Sublime Text Migration Guide"),
+        ("/migrate/logseq/", "Logseq Migration Guide"),
+        ("/editor/", "Native Editor Parity"),
+        ("/outliner/", "Native Outliner & Logseq Parity"),
+        ("/ide/", "Native IDE & RSCode Parity"),
+        ("/antigravity/", "Antigravity Full-Surface Parity"),
+        ("/migrate/antigravity/", "Antigravity Migration Guide"),
+        (
+            "/customizations/",
+            "Customizations, Rules, Skills, Hooks & MCP",
+        ),
+        ("/enterprise/", "Enterprise Security & Policy"),
+    ] {
+        llms.push_str(&format!("- [{label}]({})\n", resolver.canonical(route)));
+    }
+    llms.push_str("\n## Interactive Labs & Arcade\n");
+    for (route, label) in [
         (
             "/learn/play/metro/",
             "Metro Rail — 3D Containment Lab (WebGL2 PBR)",
@@ -2080,28 +2131,6 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
             "/learn/play/rover/",
             "Cyber Rover — 3D Containment Lab (WebGL2 PBR)",
         ),
-        ("/config/", "Settings & DX Reference"),
-        ("/migrate/opencode/", "OpenCode Migration Guide"),
-        ("/t3code/", "T3 Code Full-Surface Parity"),
-        ("/migrate/t3code/", "T3 Code Migration Guide"),
-        ("/roam/", "Pi Roam Full-Surface Parity"),
-        ("/migrate/roam/", "Pi Roam Migration Guide"),
-        ("/zed/", "Zed & Zed Delta Parity"),
-        ("/migrate/zed/", "Zed & Zed Delta Migration Guide"),
-        ("/migrate/orca/", "ORCA Migration Guide"),
-        ("/migrate/vscode/", "VS Code & RSCode Migration Guide"),
-        ("/migrate/sublime/", "Sublime Text Migration Guide"),
-        ("/migrate/logseq/", "Logseq Migration Guide"),
-        ("/editor/", "Native Editor Parity"),
-        ("/outliner/", "Native Outliner & Logseq Parity"),
-        ("/ide/", "Native IDE & RSCode Parity"),
-        ("/antigravity/", "Antigravity Full-Surface Parity"),
-        ("/migrate/antigravity/", "Antigravity Migration Guide"),
-        (
-            "/customizations/",
-            "Customizations, Rules, Skills, Hooks & MCP",
-        ),
-        ("/enterprise/", "Enterprise Security & Policy"),
     ] {
         llms.push_str(&format!("- [{label}]({})\n", resolver.canonical(route)));
     }
@@ -2576,18 +2605,29 @@ fn build_gh_pages(
             resolver,
         ),
     );
-    insert(
-        "/features/",
-        "Feature Specs",
-        "Sharbh feature specs.",
-        &render_doc_index_table(
+    let features_body = if let Some(Ok(cat)) = data.facts.features_catalog.as_ref() {
+        crate::features_page::render_features_page(
+            cat,
+            &data.feature_docs,
+            SiteTarget::GhPages,
+            &p,
+            resolver,
+        )
+    } else {
+        render_doc_index_table(
             SiteTarget::GhPages,
             "Feature Specifications",
             "Complete subsystem specs across terminal, editor, tokens, VCS, and voice.",
             &data.feature_docs,
             p.features,
             resolver,
-        ),
+        )
+    };
+    insert(
+        "/features/",
+        "Features",
+        "Complete Sharbh feature catalog and subsystem specification index.",
+        &features_body,
     );
 
     insert(
@@ -2796,16 +2836,6 @@ fn build_gh_pages(
             "Native IDE & RSCode Parity",
             "Complete clean-room pure-Rust IDE parity with RSCode across views, workflows, UX, DX, settings, and six surfaces.",
             &render_ide_parity_body(resolver, SiteTarget::GhPages, &p),
-        ),
-    );
-    pages.insert(
-        "/features/outliner/".to_owned(),
-        page_shell(
-            &ctx,
-            "/features/outliner/",
-            "Native Outliner & Logseq Parity",
-            "Clean-room pure-Rust dual-grammar outliner, lazy SQLite graph index, and passive Logseq migration across six surfaces.",
-            &crate::pages::render_outliner_page(resolver, is_pre_ga(data), SiteTarget::GhPages),
         ),
     );
     pages.insert(
@@ -3068,13 +3098,9 @@ fn build_website(
 <div class=\"ed-diagram-frame\">{}</div>\n\
 </section>\n\
 <section class=\"home-band\" data-band=\"5\">\n\
-<div class=\"ed-sec-head\"><div><p class=\"ed-eyebrow\">MATURITY</p><h2>Built today vs. release targets</h2><p>Pre-binary budgets stay separate from verified source-build artifacts.</p></div><a class=\"btn btn-secondary\" href=\"{}\">Roadmap</a></div>\n\
-<div class=\"ed-table-wrap\"><table class=\"ed-table\"><thead><tr><th>Capability</th><th>Status</th><th>Evidence or Target</th></tr></thead><tbody>\n\
-<tr><td>Pure-Rust workspace</td><td><span class=\"ed-status ed-status--built\">Built Today</span></td><td>{} crates on stable Rust, Apache-2.0, zero Docker</td></tr>\n\
-<tr><td>Cedar policy &amp; sandbox</td><td><span class=\"ed-status ed-status--built\">Built Today</span></td><td><code>srx-policy</code>, <code>srx-sandbox</code> (Landlock, Seatbelt, AppContainer)</td></tr>\n\
-<tr><td>CAS <code>/undo</code> &amp; audit tools</td><td><span class=\"ed-status ed-status--built\">Built Today</span></td><td><code>srx-store</code>, {} dossiers, {} papers, 0 B Tier-1 JS</td></tr>\n\
-<tr><td>CLI &amp; TUI binary runtime</td><td><span class=\"ed-status ed-status--target\">Target</span></td><td><code>v0.1.0</code> exit gate: <code>srxd &lt; 50 MiB</code>, <code>srx-pty &lt; 15 MiB</code></td></tr>\n\
-<tr><td>Desktop, web &amp; mobile</td><td><span class=\"ed-status ed-status--target\">Target</span></td><td>Signed installers (<code>SHA256SUMS.sig</code>) and blind E2EE relay</td></tr>\n\
+<div class=\"ed-sec-head\"><div><p class=\"ed-eyebrow\">CAPABILITIES</p><h2>Core pillars built today vs. release targets</h2><p>{}</p></div><a class=\"btn btn-primary\" href=\"{}\">Explore All Features</a></div>\n\
+<div class=\"ed-table-wrap\"><table class=\"ed-table\"><thead><tr><th>Pillar</th><th>Status</th><th>Coverage</th></tr></thead><tbody>\n\
+{}\
 </tbody></table></div>\n\
 </section>\n\
 <section id=\"verify-locally\" class=\"home-band\" data-band=\"6\">\n\
@@ -3097,10 +3123,27 @@ fn build_website(
         html_escape(&resolver.href("/build-manifest.json")),
         html_escape(&resolver.href("/contain/")),
         render_ipc_topology_static_svg(),
-        html_escape(&resolver.href("/roadmap/")),
-        data.workspace_crate_count,
-        data.facts.dossiers.total,
-        data.catalog.papers.len(),
+        if let Some(Ok(cat)) = data.facts.features_catalog.as_ref() {
+            use srx_docgen::features::CapabilityMaturity;
+            let built = cat
+                .capabilities
+                .iter()
+                .filter(|c| c.maturity == CapabilityMaturity::BuiltToday)
+                .count();
+            format!(
+                "{} capabilities across {} domains ({built} built today in source). Pre-binary targets stay clearly labeled.",
+                cat.capabilities.len(),
+                cat.domains.len()
+            )
+        } else {
+            "Pre-binary budgets stay separate from verified source-build artifacts.".to_owned()
+        },
+        html_escape(&resolver.href("/features/")),
+        if let Some(Ok(cat)) = data.facts.features_catalog.as_ref() {
+            crate::features_page::render_home_band5_rows(cat, resolver)
+        } else {
+            String::new()
+        },
         html_escape(&resolver.href("/contain/")),
     );
     let web_home_json_ld = render_home_json_ld(
@@ -3207,6 +3250,21 @@ fn build_website(
         "Sharbh feature specs.",
         &features_index,
     );
+    if let Some(Ok(cat)) = data.facts.features_catalog.as_ref() {
+        let web_features_body = crate::features_page::render_features_page(
+            cat,
+            &data.feature_docs,
+            SiteTarget::Website,
+            &p,
+            resolver,
+        );
+        insert(
+            "/features/",
+            "Features",
+            "Every Sharbh capability across containment, editing, orchestration, verification, collaboration, and six surfaces.",
+            &web_features_body,
+        );
+    }
     insert(
         &format!("{}/", p.research),
         "Research Briefs",
@@ -6348,6 +6406,14 @@ mod canonical_url_tests {
             "https://sharbh.dev/docs/specs/"
         );
         assert_eq!(
+            canonical_url(SiteTarget::GhPages, &gh, "/features/"),
+            "https://sharbh.dev/features/"
+        );
+        assert_eq!(
+            canonical_url(SiteTarget::GhPages, &gh, "/features/security/"),
+            "https://sharbh.dev/docs/features/security/"
+        );
+        assert_eq!(
             canonical_url(SiteTarget::GhPages, &gh, "/audit/alacritty/"),
             "https://sharbh.dev/tools/alacritty/"
         );
@@ -6385,6 +6451,7 @@ mod canonical_url_tests {
                 "/assets/site.*",
                 "/assets/nx.*",
                 "/assets/interactive.*",
+                "/assets/features.*",
                 "/assets/arcade.*",
                 "/assets/flagship.*",
                 "/assets/pitch.*",
