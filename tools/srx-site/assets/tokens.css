@@ -43,9 +43,9 @@
   --srx-syn-op: #CFD5DE;
   --srx-diff-add: #86EFAC;
   --srx-diff-del: #FCA5A5;
-  --srx-shadow-lg: none;
-  --srx-shadow-md: none;
-  --srx-shadow-glow: none;
+  --srx-shadow-lg: var(--nx-shadow-lg);
+  --srx-shadow-md: var(--nx-shadow-md);
+  --srx-shadow-glow: var(--nx-shadow-glow);
   --srx-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --srx-spring: linear(0, 0.015, 0.06, 0.24, 0.56, 0.88, 1.04, 1.07, 1.04, 1.01, 0.996, 1);
   --srx-font-sans: "SF Pro Text", "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -289,7 +289,6 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 @media (min-width: 1440px) {
   .header-inner { max-width: 1440px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1rem; }
 }
-.home-band + .home-band { margin-top: var(--srx-section-gap); }
 
 /* --- Native HTML Popover Top-Layer (Theme Studio & Quick Jump) --- */
 [popover] {
@@ -1874,12 +1873,6 @@ table code { overflow-wrap: normal; white-space: nowrap; }
   color: var(--srx-ink);
 }
 .ed-snippet code { font-family: inherit; background: none; border: 0; padding: 0; color: inherit; }
-
-/* Mobile padding floor */
-@media (max-width: 767px) {
-  .home-band { padding-block: 2.75rem; }
-  .home-band[data-band="1"] { padding-block: 2rem; }
-}
 
 /* 4-column hairline footer */
 .site-footer {

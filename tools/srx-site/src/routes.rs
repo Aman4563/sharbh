@@ -1593,7 +1593,6 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "games" => Some("Guide &middot; Games Rationalization"),
         "updater" => Some("Guide &middot; Release Signatures &amp; Rollback"),
         "font" => Some("Guide &middot; Nerd Font Suite"),
-        "ingress" => Some("Guide &middot; Edge Ingress &amp; Automation"),
         "minimal" => Some("Guide &middot; Minimalistic Interface"),
         "reality" => Some("Guide &middot; Reality-to-Proof ADE"),
         "toolkit" => Some("Guide &middot; Toolkit &amp; Golden Vectors"),
