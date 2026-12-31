@@ -1441,6 +1441,37 @@ impl WebEditorIsland {
         self.session.cursors.collapse_to_last_cursor()
     }
 
+    /// Selects each touched line's non-whitespace content (excluding leading spaces/tabs and EOL).
+    pub fn select_line_contents(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .select_line_contents(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Extends each selection head to end of line (`to_end`) or smart beginning of line.
+    pub fn select_to_line_boundary(&mut self, to_end: bool) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .select_to_line_boundary(&self.session.buffer, to_end)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Duplicates each non-empty non-overlapping selection inline right after itself.
+    pub fn duplicate_selections(&mut self) -> Result<usize, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_duplicate_selections_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.apply_cursor_edits("editor.duplicate_selections", edits, after, false)?;
+        Ok(count)
+    }
+
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
     pub fn column_box_select(
         &mut self,
@@ -3128,6 +3159,38 @@ mod issue_1291_tests {
             c.session.cursors.selections[0].ordered(),
             (srx_editor::CharOffset(0), srx_editor::CharOffset(5))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wave6c_web_editor_island_sorts_unique_tab_csv_oct_sql_punct_and_line_select_dup()
+    -> Result<(), WebError> {
+        let mut s1 = WebEditorIsland::open_text("s1.txt", "2 a\n10 b\n1 c\n");
+        s1.sort_lines(LinePermuteOp::SortNumericDesc)?;
+        assert_eq!(s1.text(), "10 b\n2 a\n1 c\n");
+
+        let mut uq = WebEditorIsland::open_text("uq.txt", "a\nb\na\nc\n");
+        uq.sort_lines(LinePermuteOp::KeepUniqueOnly)?;
+        assert_eq!(uq.text(), "b\nc\n");
+
+        let mut jt = WebEditorIsland::open_text("jt.txt", " one\n\n two \n");
+        jt.sort_lines(LinePermuteOp::JoinLinesTab)?;
+        assert_eq!(jt.text(), "one\ttwo\n");
+
+        let mut o = WebEditorIsland::open_text("o.txt", "64");
+        o.select_all();
+        assert!(o.transform_text_codec(TextCodecOp::DecToOct)?);
+        assert_eq!(o.text(), "0o100");
+        o.select_all();
+        assert!(o.transform_text_codec(TextCodecOp::OctToDec)?);
+        assert_eq!(o.text(), "64");
+
+        let mut ln = WebEditorIsland::open_text("ln.txt", "  hi  ");
+        assert!(ln.select_line_contents()?);
+        assert!(ln.select_to_line_boundary(false)?);
+        assert!(ln.select_to_line_boundary(true)?);
+        assert_eq!(ln.duplicate_selections()?, 1);
+        assert_eq!(ln.text(), "  hi  hi  ");
         Ok(())
     }
 }

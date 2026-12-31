@@ -740,6 +740,12 @@ impl SharbhDesktopView {
                 "Quoted lines with backticks.".to_owned()
             }
             srx_editor::LinePermuteOp::JoinLinesSpace => "Joined lines with space.".to_owned(),
+            srx_editor::LinePermuteOp::SortNumericDesc => {
+                "Sorted lines (numeric descending).".to_owned()
+            }
+            srx_editor::LinePermuteOp::SortByWordCount => "Sorted lines by word count.".to_owned(),
+            srx_editor::LinePermuteOp::KeepUniqueOnly => "Kept unique lines only.".to_owned(),
+            srx_editor::LinePermuteOp::JoinLinesTab => "Joined lines with tab.".to_owned(),
         };
         Ok(())
     }
@@ -1857,6 +1863,62 @@ impl SharbhDesktopView {
             }
             "editor.keep_last_cursor" => {
                 let _ = self.keep_last_cursor();
+                Ok(true)
+            }
+            "editor.sort_lines_numeric_desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNumericDesc)?;
+                Ok(true)
+            }
+            "editor.sort_lines_by_word_count" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortByWordCount)?;
+                Ok(true)
+            }
+            "editor.keep_unique_only" => {
+                self.sort_lines(srx_editor::LinePermuteOp::KeepUniqueOnly)?;
+                Ok(true)
+            }
+            "editor.join_lines_tab" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesTab)?;
+                Ok(true)
+            }
+            "editor.csv_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::CsvUnescape)?;
+                Ok(true)
+            }
+            "editor.dec_to_oct" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToOct)?;
+                Ok(true)
+            }
+            "editor.oct_to_dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::OctToDec)?;
+                Ok(true)
+            }
+            "editor.sql_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::SqlEscape)?;
+                Ok(true)
+            }
+            "editor.sql_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::SqlUnescape)?;
+                Ok(true)
+            }
+            "editor.strip_punctuation" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripPunctuation)?;
+                Ok(true)
+            }
+            "editor.select_line_contents" => {
+                let _ = self.select_line_contents()?;
+                Ok(true)
+            }
+            "editor.select_to_bol" => {
+                let _ = self.select_to_line_boundary(false)?;
+                Ok(true)
+            }
+            "editor.select_to_eol" => {
+                let _ = self.select_to_line_boundary(true)?;
+                Ok(true)
+            }
+            "editor.duplicate_selections" => {
+                let _ = self.duplicate_selections()?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4647,6 +4709,12 @@ impl SharbhDesktopView {
                 srx_editor::TextCodecOp::BinToDec => "Converted binary to decimal.",
                 srx_editor::TextCodecOp::AsciiFold => "Folded Unicode to ASCII.",
                 srx_editor::TextCodecOp::CsvEscape => "Escaped RFC 4180 CSV field.",
+                srx_editor::TextCodecOp::CsvUnescape => "Unescaped RFC 4180 CSV field.",
+                srx_editor::TextCodecOp::DecToOct => "Converted decimal to octal.",
+                srx_editor::TextCodecOp::OctToDec => "Converted octal to decimal.",
+                srx_editor::TextCodecOp::SqlEscape => "SQL-escaped single-quoted literal.",
+                srx_editor::TextCodecOp::SqlUnescape => "SQL-unescaped single-quoted literal.",
+                srx_editor::TextCodecOp::StripPunctuation => "Stripped ASCII punctuation.",
             }
             .to_owned()
         } else {
@@ -5126,6 +5194,59 @@ impl SharbhDesktopView {
             "Only one cursor active.".to_owned()
         };
         changed
+    }
+
+    /// Selects each touched line's non-whitespace content (excluding leading spaces/tabs and EOL).
+    pub fn select_line_contents(&mut self) -> Result<bool, SurfaceError> {
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.select_line_contents()?
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Selected line contents.".to_owned()
+        } else {
+            "Line contents already selected.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Extends each selection head to end of line (`to_end`) or smart beginning of line.
+    pub fn select_to_line_boundary(&mut self, to_end: bool) -> Result<bool, SurfaceError> {
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.select_to_line_boundary(to_end)?
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if to_end {
+            "Selected to line end.".to_owned()
+        } else {
+            "Selected to line start.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Duplicates each non-empty non-overlapping selection inline right after itself.
+    pub fn duplicate_selections(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.duplicate_selections(kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Duplicated {count} selection(s).");
+        Ok(count)
     }
 
     /// Strips leading spaces and tabs from every line in the active document.

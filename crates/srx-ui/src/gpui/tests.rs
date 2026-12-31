@@ -15376,3 +15376,133 @@ fn gpui_sublime_wave6b_sorts_backtick_join_radix_ascii_csv_and_cursor_bounds()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn gpui_sublime_wave6c_sorts_unique_tab_csv_oct_sql_punct_and_line_select_dup()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave6c-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/s1.txt"), "2 a\n10 b\n1 c\n")?;
+    std::fs::write(dir.join("src/s2.txt"), "one two three\na\nx y\n")?;
+    std::fs::write(dir.join("src/uq.txt"), "a\nb\na\nc\nb\n")?;
+    std::fs::write(dir.join("src/jt.txt"), " one\n\n two \n")?;
+    std::fs::write(dir.join("src/csv.txt"), "\"a, \"\"b\"\"\"")?;
+    std::fs::write(dir.join("src/oct.txt"), "64")?;
+    std::fs::write(dir.join("src/sql.txt"), "O'Reilly")?;
+    std::fs::write(dir.join("src/p.txt"), "hi, world! (ok?)")?;
+    std::fs::write(dir.join("src/ln.txt"), "  alpha  ")?;
+    std::fs::write(dir.join("src/dup.txt"), "ab cd")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/s1.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.sort_lines_numeric_desc")?);
+    assert_eq!(active_text(&view), "10 b\n2 a\n1 c\n");
+
+    view.open_workspace_file("src/s2.txt")?;
+    assert!(
+        view.execute_palette_action("editor: sort lines by word count")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "a\nx y\none two three\n");
+
+    view.open_workspace_file("src/uq.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.keep_unique_only")?);
+    assert_eq!(active_text(&view), "c\n");
+
+    view.open_workspace_file("src/jt.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.join_lines_tab")?);
+    assert_eq!(active_text(&view), "one\ttwo\n");
+
+    view.open_workspace_file("src/csv.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.csv_unescape")?);
+    assert_eq!(active_text(&view), "a, \"b\"");
+
+    view.open_workspace_file("src/oct.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.dec_to_oct")?);
+    assert_eq!(active_text(&view), "0o100");
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.oct_to_dec")?);
+    assert_eq!(active_text(&view), "64");
+
+    view.open_workspace_file("src/sql.txt")?;
+    assert!(view.select_all_in_active_doc());
+    assert!(view.dispatch_sublime_command_id("editor.sql_escape")?);
+    assert_eq!(active_text(&view), "'O''Reilly'");
+    assert!(view.select_all_in_active_doc());
+    assert!(view.execute_palette_action("editor: sql unescape").is_ok());
+    assert_eq!(active_text(&view), "O'Reilly");
+
+    view.open_workspace_file("src/p.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.strip_punctuation")?);
+    assert_eq!(active_text(&view), "hi world ok");
+
+    view.open_workspace_file("src/ln.txt")?;
+    assert!(view.dispatch_sublime_command_id("editor.select_line_contents")?);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_editor::CharOffset(2), srx_editor::CharOffset(9)))
+    );
+    assert!(view.dispatch_sublime_command_id("editor.select_to_bol")?);
+    assert!(view.dispatch_sublime_command_id("editor.select_to_eol")?);
+
+    view.open_workspace_file("src/dup.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors.selections = vec![
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(0),
+                head: srx_editor::CharOffset(2),
+                preferred_col: None,
+            },
+            srx_editor::CursorSelection {
+                anchor: srx_editor::CharOffset(3),
+                head: srx_editor::CharOffset(5),
+                preferred_col: None,
+            },
+        ];
+    }
+    assert_eq!(view.duplicate_selections()?, 2);
+    assert_eq!(active_text(&view), "abab cdcd");
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/ln.txt")?;
+    assert!(kiosk.select_line_contents().is_ok());
+    assert!(kiosk.select_to_line_boundary(true).is_ok());
+    assert_eq!(
+        kiosk.duplicate_selections(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

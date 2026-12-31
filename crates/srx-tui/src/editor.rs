@@ -1645,6 +1645,62 @@ impl TuiEditorState {
         changed
     }
 
+    /// Selects each touched line's non-whitespace content (excluding leading spaces/tabs and EOL).
+    pub fn select_line_contents(&mut self) -> Result<bool, TuiError> {
+        let changed = self
+            .session
+            .cursors
+            .select_line_contents(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.status_message = if changed {
+            "Selected line contents.".to_owned()
+        } else {
+            "Line contents already selected.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Extends each selection head to end of line (`to_end`) or smart beginning of line.
+    pub fn select_to_line_boundary(&mut self, to_end: bool) -> Result<bool, TuiError> {
+        let changed = self
+            .session
+            .cursors
+            .select_to_line_boundary(&self.session.buffer, to_end)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.status_message = if to_end {
+            "Selected to line end.".to_owned()
+        } else {
+            "Selected to line start.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Duplicates each non-empty non-overlapping selection inline right after itself.
+    pub fn duplicate_selections(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Duplicate selections blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_duplicate_selections_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.apply_line_op_edits("editor.duplicate_selections", edits, after)?;
+        Ok(count)
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -3425,6 +3481,48 @@ impl TuiEditorState {
             "editor.keep_last_cursor" => {
                 let _ = self.keep_last_cursor();
             }
+            "editor.sort_lines_numeric_desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNumericDesc)?;
+            }
+            "editor.sort_lines_by_word_count" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortByWordCount)?;
+            }
+            "editor.keep_unique_only" => {
+                self.sort_lines(srx_editor::LinePermuteOp::KeepUniqueOnly)?;
+            }
+            "editor.join_lines_tab" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesTab)?;
+            }
+            "editor.csv_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::CsvUnescape)?;
+            }
+            "editor.dec_to_oct" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToOct)?;
+            }
+            "editor.oct_to_dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::OctToDec)?;
+            }
+            "editor.sql_escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::SqlEscape)?;
+            }
+            "editor.sql_unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::SqlUnescape)?;
+            }
+            "editor.strip_punctuation" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripPunctuation)?;
+            }
+            "editor.select_line_contents" => {
+                let _ = self.select_line_contents()?;
+            }
+            "editor.select_to_bol" => {
+                let _ = self.select_to_line_boundary(false)?;
+            }
+            "editor.select_to_eol" => {
+                let _ = self.select_to_line_boundary(true)?;
+            }
+            "editor.duplicate_selections" => {
+                let _ = self.duplicate_selections()?;
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -5020,6 +5118,60 @@ ensure_newline_at_eof_on_save = true
             Some("editor.bin_to_dec".to_owned())
         );
         assert_eq!(km.text(), "10");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave6c_sorts_unique_tab_csv_oct_sql_punct_and_line_select_dup()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s1 = TuiEditorState::open_text("s1.txt", "2 a\n10 b\n1 c\n");
+        s1.sort_lines(srx_editor::LinePermuteOp::SortNumericDesc)?;
+        assert_eq!(s1.text(), "10 b\n2 a\n1 c\n");
+
+        let mut uq = TuiEditorState::open_text("uq.txt", "a\nb\na\nc\n");
+        uq.sort_lines(srx_editor::LinePermuteOp::KeepUniqueOnly)?;
+        assert_eq!(uq.text(), "b\nc\n");
+
+        let mut jt = TuiEditorState::open_text("jt.txt", " one\n\n two \n");
+        jt.sort_lines(srx_editor::LinePermuteOp::JoinLinesTab)?;
+        assert_eq!(jt.text(), "one\ttwo\n");
+
+        let mut o = TuiEditorState::open_text("o.txt", "64");
+        o.select_all();
+        assert!(o.transform_text_codec(srx_editor::TextCodecOp::DecToOct)?);
+        assert_eq!(o.text(), "0o100");
+        o.select_all();
+        assert!(o.transform_text_codec(srx_editor::TextCodecOp::OctToDec)?);
+        assert_eq!(o.text(), "64");
+
+        let mut p = TuiEditorState::open_text("p.txt", "hi, world!");
+        assert!(p.transform_text_codec(srx_editor::TextCodecOp::StripPunctuation)?);
+        assert_eq!(p.text(), "hi world");
+
+        let mut dup = TuiEditorState::open_text("d.txt", "ab");
+        dup.select_all();
+        assert_eq!(dup.duplicate_selections()?, 1);
+        assert_eq!(dup.text(), "abab");
+
+        let mut km = TuiEditorState::open_text("km.txt", "O'Reilly");
+        km.import_sublime_keymap(
+            r#"[
+                { "keys": ["super+alt+e"], "command": "sql_escape" },
+                { "keys": ["super+alt+u"], "command": "sql_unescape" }
+            ]"#,
+        )?;
+        km.select_all();
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+e")?,
+            Some("editor.sql_escape".to_owned())
+        );
+        assert_eq!(km.text(), "'O''Reilly'");
+        km.select_all();
+        assert_eq!(
+            km.dispatch_imported_sublime_chord("Primary+Alt+u")?,
+            Some("editor.sql_unescape".to_owned())
+        );
+        assert_eq!(km.text(), "O'Reilly");
         Ok(())
     }
 }

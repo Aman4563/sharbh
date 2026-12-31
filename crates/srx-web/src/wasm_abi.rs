@@ -139,6 +139,9 @@ pub const CMD_SHRINK_SELECTIONS: u32 = 87;
 pub const CMD_EXPAND_SELECTIONS: u32 = 88;
 pub const CMD_KEEP_FIRST_CURSOR: u32 = 89;
 pub const CMD_KEEP_LAST_CURSOR: u32 = 90;
+pub const CMD_SELECT_LINE_CONTENTS: u32 = 91;
+pub const CMD_SELECT_TO_LINE_BOUNDARY: u32 = 92;
+pub const CMD_DUPLICATE_SELECTIONS: u32 = 93;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1463,6 +1466,10 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     27 => LinePermuteOp::SortNaturalDesc,
                     28 => LinePermuteOp::QuoteLinesBacktick,
                     29 => LinePermuteOp::JoinLinesSpace,
+                    30 => LinePermuteOp::SortNumericDesc,
+                    31 => LinePermuteOp::SortByWordCount,
+                    32 => LinePermuteOp::KeepUniqueOnly,
+                    33 => LinePermuteOp::JoinLinesTab,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1755,6 +1762,12 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     31 => TextCodecOp::BinToDec,
                     32 => TextCodecOp::AsciiFold,
                     33 => TextCodecOp::CsvEscape,
+                    34 => TextCodecOp::CsvUnescape,
+                    35 => TextCodecOp::DecToOct,
+                    36 => TextCodecOp::OctToDec,
+                    37 => TextCodecOp::SqlEscape,
+                    38 => TextCodecOp::SqlUnescape,
+                    39 => TextCodecOp::StripPunctuation,
                     _ => return RC_OUT_OF_RANGE,
                 };
                 island
@@ -1936,6 +1949,27 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 host.last_count = u32::from(island.keep_last_cursor());
                 Ok(None)
             }
+            CMD_SELECT_LINE_CONTENTS => island
+                .select_line_contents()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_SELECT_TO_LINE_BOUNDARY => island
+                .select_to_line_boundary(arg != 0)
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_DUPLICATE_SELECTIONS => island
+                .duplicate_selections()
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -2840,6 +2874,38 @@ mod tests {
         assert_eq!(srx_web_editor_exec_command(CMD_EXPAND_SELECTIONS, 0), RC_OK);
         assert_eq!(srx_web_editor_exec_command(CMD_KEEP_FIRST_CURSOR, 0), RC_OK);
         assert_eq!(srx_web_editor_exec_command(CMD_KEEP_LAST_CURSOR, 0), RC_OK);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave6c_wasm_abi_sorts_unique_tab_csv_oct_sql_punct_and_line_select_dup() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let init = b"c.txt64";
+        assert_eq!(wasm_abi_write_input(init), RC_OK);
+        assert_eq!(srx_web_editor_open(5, (init.len() - 5) as u32), RC_OK);
+        for op in 30..=33 {
+            assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, op), RC_OK);
+        }
+        for op in 34..=39 {
+            assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, op), RC_OK);
+        }
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_SELECT_LINE_CONTENTS, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_SELECT_TO_LINE_BOUNDARY, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_SELECT_TO_LINE_BOUNDARY, 1),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_DUPLICATE_SELECTIONS, 0),
+            RC_OK
+        );
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

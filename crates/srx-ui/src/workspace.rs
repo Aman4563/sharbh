@@ -2659,6 +2659,53 @@ impl EditorDocument {
         changed
     }
 
+    /// Selects each touched line's non-whitespace content (excluding leading spaces/tabs and EOL).
+    pub fn select_line_contents(&mut self) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .select_line_contents(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
+    }
+
+    /// Extends each selection head to end of line (`to_end`) or smart beginning of line.
+    pub fn select_to_line_boundary(&mut self, to_end: bool) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .select_to_line_boundary(&self.buffer, to_end)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
+    }
+
+    /// Duplicates each non-empty non-overlapping selection inline right after itself.
+    pub fn duplicate_selections(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_duplicate_selections_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let count = edits.len();
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.duplicate_selections", edits, after)?;
+        Ok(count)
+    }
+
     /// Toggles a trailing `suffix` character (for example `,` or `;`) on every non-blank
     /// touched line.
     pub fn toggle_line_suffix(

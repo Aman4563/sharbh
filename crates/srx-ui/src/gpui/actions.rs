@@ -478,6 +478,20 @@ impl SharbhDesktopView {
             ("Editor: Expand Selections", "Sublime", "chevron-right"),
             ("Editor: Keep First Cursor", "Sublime", "list"),
             ("Editor: Keep Last Cursor", "Sublime", "list"),
+            ("Editor: Sort Lines (Numeric Desc)", "Sublime", "list"),
+            ("Editor: Sort Lines by Word Count", "Sublime", "list"),
+            ("Editor: Keep Unique Lines Only", "Sublime", "list"),
+            ("Editor: Join Lines with Tab", "Sublime", "code"),
+            ("Editor: CSV Unescape", "Sublime", "code"),
+            ("Editor: Decimal to Octal", "Sublime", "code"),
+            ("Editor: Octal to Decimal", "Sublime", "code"),
+            ("Editor: SQL Escape", "Sublime", "code"),
+            ("Editor: SQL Unescape", "Sublime", "code"),
+            ("Editor: Strip Punctuation", "Sublime", "trash"),
+            ("Editor: Select Line Contents", "Sublime", "code"),
+            ("Editor: Select to Line Start", "Sublime", "chevron-left"),
+            ("Editor: Select to Line End", "Sublime", "chevron-right"),
+            ("Editor: Duplicate Selections", "Sublime", "plus"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1975,6 +1989,62 @@ impl SharbhDesktopView {
             }
             "Editor: Keep Last Cursor" => {
                 let res = self.execute_palette_action("editor: keep last cursor");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines (Numeric Desc)" => {
+                let res = self.execute_palette_action("editor: sort lines numeric desc");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines by Word Count" => {
+                let res = self.execute_palette_action("editor: sort lines by word count");
+                self.apply_action_status(res);
+            }
+            "Editor: Keep Unique Lines Only" => {
+                let res = self.execute_palette_action("editor: keep unique only");
+                self.apply_action_status(res);
+            }
+            "Editor: Join Lines with Tab" => {
+                let res = self.execute_palette_action("editor: join lines tab");
+                self.apply_action_status(res);
+            }
+            "Editor: CSV Unescape" => {
+                let res = self.execute_palette_action("editor: csv unescape");
+                self.apply_action_status(res);
+            }
+            "Editor: Decimal to Octal" => {
+                let res = self.execute_palette_action("editor: dec to oct");
+                self.apply_action_status(res);
+            }
+            "Editor: Octal to Decimal" => {
+                let res = self.execute_palette_action("editor: oct to dec");
+                self.apply_action_status(res);
+            }
+            "Editor: SQL Escape" => {
+                let res = self.execute_palette_action("editor: sql escape");
+                self.apply_action_status(res);
+            }
+            "Editor: SQL Unescape" => {
+                let res = self.execute_palette_action("editor: sql unescape");
+                self.apply_action_status(res);
+            }
+            "Editor: Strip Punctuation" => {
+                let res = self.execute_palette_action("editor: strip punctuation");
+                self.apply_action_status(res);
+            }
+            "Editor: Select Line Contents" => {
+                let res = self.execute_palette_action("editor: select line contents");
+                self.apply_action_status(res);
+            }
+            "Editor: Select to Line Start" => {
+                let res = self.execute_palette_action("editor: select to bol");
+                self.apply_action_status(res);
+            }
+            "Editor: Select to Line End" => {
+                let res = self.execute_palette_action("editor: select to eol");
+                self.apply_action_status(res);
+            }
+            "Editor: Duplicate Selections" => {
+                let res = self.execute_palette_action("editor: duplicate selections");
                 self.apply_action_status(res);
             }
             "Editor: Delete Unbookmarked Lines" => {
@@ -3725,6 +3795,48 @@ impl SharbhDesktopView {
             }
             "editor: keep last cursor" => {
                 let _ = self.keep_last_cursor();
+            }
+            "editor: sort lines numeric desc" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortNumericDesc)?;
+            }
+            "editor: sort lines by word count" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortByWordCount)?;
+            }
+            "editor: keep unique only" => {
+                self.sort_lines(srx_editor::LinePermuteOp::KeepUniqueOnly)?;
+            }
+            "editor: join lines tab" => {
+                self.sort_lines(srx_editor::LinePermuteOp::JoinLinesTab)?;
+            }
+            "editor: csv unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::CsvUnescape)?;
+            }
+            "editor: dec to oct" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::DecToOct)?;
+            }
+            "editor: oct to dec" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::OctToDec)?;
+            }
+            "editor: sql escape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::SqlEscape)?;
+            }
+            "editor: sql unescape" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::SqlUnescape)?;
+            }
+            "editor: strip punctuation" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::StripPunctuation)?;
+            }
+            "editor: select line contents" => {
+                let _ = self.select_line_contents()?;
+            }
+            "editor: select to bol" => {
+                let _ = self.select_to_line_boundary(false)?;
+            }
+            "editor: select to eol" => {
+                let _ = self.select_to_line_boundary(true)?;
+            }
+            "editor: duplicate selections" => {
+                let _ = self.duplicate_selections()?;
             }
             "editor: unwrap delimiters" => {
                 let _ = self.unwrap_delimiters()?;
