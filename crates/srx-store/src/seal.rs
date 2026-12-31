@@ -22,6 +22,11 @@ impl CheckpointKey {
     pub fn new(bytes: [u8; 32]) -> Self {
         Self(Zeroizing::new(bytes))
     }
+
+    /// Generates a random 256-bit checkpoint key from the OS CSPRNG.
+    pub fn generate() -> Result<Self, KernelError> {
+        Ok(Self::new(random::<32>()?))
+    }
 }
 
 impl Deref for CheckpointKey {
@@ -84,6 +89,24 @@ pub(crate) fn open(key: &CheckpointKey, aad: &[u8], sealed: &[u8]) -> Result<Vec
     cipher(key)?
         .decrypt(&nonce, Payload { msg: body, aad })
         .map_err(|_| denied())
+}
+
+/// Encrypts `plain` under `key` with a fresh random nonce and associated data `aad`.
+pub fn seal_checkpoint_bytes(
+    key: &CheckpointKey,
+    aad: &[u8],
+    plain: &[u8],
+) -> Result<Vec<u8>, KernelError> {
+    seal(key, aad, plain)
+}
+
+/// Decrypts bytes produced by [`seal_checkpoint_bytes`], failing closed on wrong key, tamper, or AAD mismatch.
+pub fn open_checkpoint_bytes(
+    key: &CheckpointKey,
+    aad: &[u8],
+    sealed: &[u8],
+) -> Result<Vec<u8>, KernelError> {
+    open(key, aad, sealed)
 }
 
 #[cfg(test)]

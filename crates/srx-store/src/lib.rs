@@ -82,7 +82,7 @@ pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
 pub use partitions::{
     KERNEL_TABLE_PARTITIONS, TableRewindClass, table_rewind_class, tables_in_class,
 };
-pub use seal::{CheckpointKey, CheckpointKeyStore};
+pub use seal::{CheckpointKey, CheckpointKeyStore, open_checkpoint_bytes, seal_checkpoint_bytes};
 pub use spaces_db::{SPACES_V1_DDL, SPACES_V1_USER_VERSION, SpacesStore};
 pub use srx_kernel::{SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore};
 pub use srx_proto::{

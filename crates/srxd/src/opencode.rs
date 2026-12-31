@@ -1578,6 +1578,9 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                             changed.join(", ")
                         )));
                     }
+                    // Restore files before mutating chat nodes so keyring/decryption
+                    // failures leave both the workspace and transcript untouched.
+                    self.cuj1_undo_restore_point(&req.session_id)?;
                 }
                 let staged_turn = {
                     let mut staged = self.opencode_revert_staged.lock().map_err(|_| {
@@ -1675,10 +1678,8 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 }
             }
         };
-        if matches!(req.phase, RevertPhaseDto::Undo) {
-            let _ = self.cuj1_undo_restore_point(&req.session_id);
-        } else if matches!(req.phase, RevertPhaseDto::Redo) {
-            let _ = self.cuj1_redo_restore_point(&req.session_id);
+        if matches!(req.phase, RevertPhaseDto::Redo) {
+            self.cuj1_redo_restore_point(&req.session_id)?;
         }
         Ok(ChatRevertResp {
             session_id: req.session_id.clone(),
@@ -4011,7 +4012,11 @@ mod tests {
         let ws = tmp.join("ws");
         let st = tmp.join("state");
         fs::create_dir_all(ws.join("src"))?;
-        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st.clone(), ws.clone()))?;
+        let keys = std::sync::Arc::new(crate::restore::KeychainRestoreKeys::new(
+            srx_sandbox_sys::keychain::InMemoryKeychainStore::new(),
+        ));
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st.clone(), ws.clone()))?
+            .with_restore_keys(keys);
 
         let sess = rt.handle_chat_session_create(&ChatSessionCreateReq {
             title: Some("undo-test".to_owned()),
@@ -4037,28 +4042,10 @@ mod tests {
             2
         );
 
-        // Build a Restore Point on disk: the agent turn changed src/app.rs.
+        // Build an encrypted v2 Restore Point on disk: the agent turn changed src/app.rs.
         let pre: &[u8] = b"fn main() {}\n";
         let post: &[u8] = b"fn main() { work(); }\n";
-        let rp = st.join("restore-points");
-        let cas = st.join("restore-cas");
-        let stem = format!("{}-1", sess.session_id);
-        let pre_dir = rp.join(format!("{stem}.pre")).join("src");
-        fs::create_dir_all(&pre_dir)?;
-        fs::create_dir_all(&cas)?;
-        fs::write(pre_dir.join("app.rs"), pre)?;
-        let hex = blake3::hash(pre).to_hex().to_string();
-        fs::write(cas.join(&hex), pre)?;
-        let manifest = serde_json::json!({
-            "schema": "sharbh.restore-point/v1",
-            "session_id": sess.session_id,
-            "head": "deadbeef",
-            "created_ns": 1u64,
-            "pre_cas": { "src/app.rs": hex },
-            "created_paths": Vec::<String>::new(),
-        })
-        .to_string();
-        fs::write(rp.join(format!("{stem}.json")), manifest)?;
+        fs::write(ws.join("src/app.rs"), pre)?;
         let diff = "\
 --- a/src/app.rs
 +++ b/src/app.rs
@@ -4066,7 +4053,18 @@ mod tests {
 -fn main() {}
 +fn main() { work(); }
 ";
-        fs::write(rp.join(format!("{stem}.diff")), diff)?;
+        rt.cuj1_save_restore_point(&sess.session_id, &ws, diff)?;
+        let rp = st.join("restore-points");
+        let prefix = format!("{}-", sess.session_id);
+        let stem = fs::read_dir(&rp)?
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .find_map(|n| {
+                n.starts_with(&prefix)
+                    .then(|| n.strip_suffix(".json").map(str::to_owned))
+                    .flatten()
+            })
+            .ok_or("missing saved restore point manifest")?;
         // Post-turn state record (what `record_post_state` writes after apply).
         let post_hex = blake3::hash(post).to_hex().to_string();
         let post_rec = serde_json::json!({ "src/app.rs": post_hex }).to_string();

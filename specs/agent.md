@@ -883,6 +883,16 @@ Mutable agent tables (`session_inbox`, `instruction_blob`, `instruction_state`, 
 * **Fail closed:** There is no plaintext path. When the keyring is not available, `srx-agent` blocks each file edit and each undo. A missing or wrong key blocks the undo. The store does not replace a missing key while checkpoints exist. `srx-agent checkpoints` lists turns without the key.
 * **Headless hosts:** A Linux host or CI job without a session bus and a Secret Service has no keyring. A macOS session with a locked keychain (for example SSH) has the same result. File edits fail there. The operator can unlock or provide a keyring, or set `--ephemeral-checkpoints`. That flag writes no checkpoint to disk and gives no `/undo` after the process stops.
 
+**`srxd` Restore Points (`#1685`):**
+
+* `srxd` writes Restore Points to `<state_dir>/restore-points/` and `<state_dir>/restore-cas/` with schema `sharbh.restore-point/v2`.
+* Each pre-image and its `blake3` digest are encrypted with `AES-256-GCM` under a `0700` directory and `0600` `.enc` files.
+* The OS keyring stores one random key for each `<state_dir>` under service `sharbh.restore-points`.
+* There is no plaintext fallback when the keyring is unavailable. Save and undo both fail closed.
+* Legacy plaintext `sharbh.restore-point/v1` records are refused on undo.
+* To encrypt legacy records in place, run `srxd --migrate-plaintext-restore-points --state-dir <dir>`.
+* To delete legacy plaintext records, `*.pre` directories, and unencrypted CAS blobs, run `srxd --purge-plaintext-restore-points --state-dir <dir>`.
+
 ### 3.3 Wire Protocols (`ACP v2`, `MCP`, `cacheRetention`, VRAM Lease)
 
 | Channel | Protocol / Framing | Key Fields / Methods | Policy Rule |

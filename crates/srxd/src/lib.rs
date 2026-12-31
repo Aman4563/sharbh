@@ -31,6 +31,7 @@ pub mod ptc_crypto;
 pub mod ptc_mcp;
 pub mod pty_mgr;
 pub mod repro;
+pub mod restore;
 pub mod review;
 pub mod roam;
 pub mod rpc_lanes;
@@ -1232,6 +1233,7 @@ pub struct DaemonRuntime {
     pub(crate) sdlc_state: Mutex<sdlc::SdlcRuntimeState>,
     pub(crate) workflow_parity: workflow_parity::WorkflowParityState,
     liveness_cache: Mutex<LivenessCache>,
+    pub(crate) restore_keys: Arc<dyn srx_store::CheckpointKeyStore>,
 }
 
 struct InlineEditSessionState {
@@ -1820,9 +1822,16 @@ impl DaemonRuntime {
             sdlc_state: Mutex::new(sdlc::SdlcRuntimeState::default()),
             workflow_parity: workflow_parity::WorkflowParityState::default(),
             liveness_cache: Mutex::new(LivenessCache::default()),
+            restore_keys: restore::os_restore_keys(),
         };
         cuj1::reap_worktree_leases(&runtime);
         Ok(runtime)
+    }
+
+    /// Overrides the keyring custody backend used for `srxd` Restore Points (tests).
+    pub fn with_restore_keys(mut self, keys: Arc<dyn srx_store::CheckpointKeyStore>) -> Self {
+        self.restore_keys = keys;
+        self
     }
 
     /// Returns the number of running lazy `L2`–`L4` workers (`0` on cold boot).

@@ -60,6 +60,8 @@ async fn run() -> ExitCode {
     let mut once_ready_print = false;
     let mut safe_mode = false;
     let mut no_plugins = false;
+    let mut migrate_restore = false;
+    let mut purge_restore = false;
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -77,7 +79,7 @@ async fn run() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
                 println!(
-                    "srxd - Resident control-plane daemon\nUSAGE: srxd [--state-dir <path>] [--workspace <path>] [--install-prefix <path>] [--egress <airgap|lan|internet>] [--safe-mode] [--no-plugins] [--once-ready-print]"
+                    "srxd - Resident control-plane daemon\nUSAGE: srxd [--state-dir <path>] [--workspace <path>] [--install-prefix <path>] [--egress <airgap|lan|internet>] [--safe-mode] [--no-plugins] [--once-ready-print | --migrate-plaintext-restore-points | --purge-plaintext-restore-points]"
                 );
                 return ExitCode::SUCCESS;
             }
@@ -137,6 +139,14 @@ async fn run() -> ExitCode {
                 no_plugins = true;
                 i += 1;
             }
+            "--migrate-plaintext-restore-points" => {
+                migrate_restore = true;
+                i += 1;
+            }
+            "--purge-plaintext-restore-points" => {
+                purge_restore = true;
+                i += 1;
+            }
             other => {
                 eprintln!("ERROR: unknown flag: {}", sanitize_err_token(other));
                 return ExitCode::FAILURE;
@@ -144,7 +154,52 @@ async fn run() -> ExitCode {
         }
     }
 
+    if migrate_restore && purge_restore {
+        eprintln!(
+            "ERROR: --migrate-plaintext-restore-points and --purge-plaintext-restore-points are mutually exclusive"
+        );
+        return ExitCode::FAILURE;
+    }
+
     let state_dir = state_dir_opt.unwrap_or_else(default_state_dir);
+    if migrate_restore {
+        return match srxd::restore::migrate_plaintext_restore_points(
+            &state_dir,
+            srxd::restore::os_restore_keys().as_ref(),
+        ) {
+            Ok(report) => {
+                println!(
+                    "restore migration complete: manifests_migrated={} blobs_encrypted={} pre_dirs_removed={} plaintext_blobs_removed={}",
+                    report.manifests_migrated,
+                    report.blobs_encrypted,
+                    report.pre_dirs_removed,
+                    report.plaintext_blobs_removed
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("ERROR: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if purge_restore {
+        return match srxd::restore::purge_plaintext_restore_points(&state_dir) {
+            Ok(report) => {
+                println!(
+                    "restore purge complete: manifests_removed={} pre_dirs_removed={} plaintext_blobs_removed={}",
+                    report.manifests_removed,
+                    report.pre_dirs_removed,
+                    report.plaintext_blobs_removed
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("ERROR: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let workspace_root = workspace_opt.unwrap_or_else(|| PathBuf::from("."));
     let boot_log_dir = state_dir.clone();
     let install_prefix = install_prefix_opt.or_else(infer_standalone_install_prefix);

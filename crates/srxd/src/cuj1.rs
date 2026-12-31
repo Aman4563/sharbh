@@ -1703,73 +1703,50 @@ impl DaemonRuntime {
         self.config.workspace_root.clone()
     }
 
-    fn cuj1_save_restore_point(
+    pub fn cuj1_save_restore_point(
         &self,
         session_id: &str,
         workspace: &Path,
         diff: &str,
     ) -> Result<(), DaemonError> {
-        let dir = self.config.state_dir.join("restore-points");
-        srx_sys::ensure_clean_dir(&dir, "restore points dir")
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
         let head =
             git_output(workspace, &["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".to_owned());
         let now_ns = SystemClock.now_ns();
-        let stem = format!("{session_id}-{now_ns}");
-        let pre_dir = dir.join(format!("{stem}.pre"));
-        srx_sys::ensure_clean_dir(&pre_dir, "restore pre dir")
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-        let cas_dir = self.config.state_dir.join("restore-cas");
-        srx_sys::ensure_clean_dir(&cas_dir, "restore cas dir")
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-        let mut pre_cas = BTreeMap::new();
-        let mut created_paths: Vec<String> = Vec::new();
-        for rel in diff_paths(diff) {
-            let src = workspace.join(&rel);
-            match fs::symlink_metadata(&src) {
-                Ok(meta) if meta.file_type().is_file() && !meta.file_type().is_symlink() => {
-                    if let Ok(bytes) = srx_sys::read_regular_file_capped(
-                        &src,
-                        MAX_CUJ1_ARTIFACT_BYTES,
-                        "restore pre-image",
-                    ) {
-                        let dest = pre_dir.join(&rel);
-                        write_regular_atomic(&dest, &bytes, "restore pre-image")?;
-                        let hex = blake3::hash(&bytes).to_hex().to_string();
-                        write_regular_atomic(&cas_dir.join(&hex), &bytes, "restore cas blob")?;
-                        pre_cas.insert(rel, hex);
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    created_paths.push(rel);
-                }
-                _ => {}
-            }
-        }
-        let body = serde_json::json!({
-            "schema": "sharbh.restore-point/v1",
-            "session_id": session_id,
-            "head": head.trim(),
-            "created_ns": now_ns,
-            "pre_cas": pre_cas,
-            "created_paths": created_paths,
-        })
-        .to_string();
-        write_flag(&dir.join(format!("{stem}.json")), &body)?;
-        write_flag(&dir.join(format!("{stem}.diff")), diff)?;
-        Ok(())
+        let rel_paths = diff_paths(diff);
+        crate::restore::save_encrypted_restore_point(
+            &self.config.state_dir,
+            workspace,
+            session_id,
+            head.trim(),
+            now_ns,
+            &rel_paths,
+            diff,
+            self.restore_keys.as_ref(),
+        )
     }
 
     /// Restores workspace files from the latest Restore Point for `session_id`.
     pub fn cuj1_undo_restore_point(&self, session_id: &str) -> Result<bool, DaemonError> {
         let workspace = self.resolve_session_workspace(session_id);
-        apply_restore_point(&self.config.state_dir, &workspace, session_id, true)
+        apply_restore_point(
+            &self.config.state_dir,
+            &workspace,
+            session_id,
+            true,
+            self.restore_keys.as_ref(),
+        )
     }
 
     /// Re-applies the latest Restore Point patch for `session_id`.
     pub fn cuj1_redo_restore_point(&self, session_id: &str) -> Result<bool, DaemonError> {
         let workspace = self.resolve_session_workspace(session_id);
-        apply_restore_point(&self.config.state_dir, &workspace, session_id, false)
+        apply_restore_point(
+            &self.config.state_dir,
+            &workspace,
+            session_id,
+            false,
+            self.restore_keys.as_ref(),
+        )
     }
 
     /// Lists the files an undo would overwrite or delete for the latest Restore
@@ -1777,7 +1754,12 @@ impl DaemonRuntime {
     /// byte-exact.
     pub fn cuj1_undo_changed_files(&self, session_id: &str) -> Result<Vec<String>, DaemonError> {
         let workspace = self.resolve_session_workspace(session_id);
-        undo_changed_files(&self.config.state_dir, &workspace, session_id)
+        undo_changed_files(
+            &self.config.state_dir,
+            &workspace,
+            session_id,
+            self.restore_keys.as_ref(),
+        )
     }
 }
 
@@ -1871,6 +1853,7 @@ fn apply_restore_point(
     workspace: &Path,
     session_id: &str,
     undo: bool,
+    keys: &dyn srx_store::CheckpointKeyStore,
 ) -> Result<bool, DaemonError> {
     let dir = state_dir.join("restore-points");
     let Some(stem) = latest_restore_stem(&dir, session_id) else {
@@ -1878,20 +1861,18 @@ fn apply_restore_point(
     };
     if undo {
         let manifest_path = dir.join(format!("{stem}.json"));
-        let pre_dir = dir.join(format!("{stem}.pre"));
-        if pre_dir.is_dir() {
-            restore_pre_images(workspace, &pre_dir)?;
-            remove_created_restore_paths(workspace, &manifest_path)?;
-            return Ok(true);
+        let raw = read_utf8_capped(&manifest_path, MAX_CUJ1_ARTIFACT_BYTES, "restore manifest")?;
+        let manifest: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
+            DaemonError::BadRequest(format!("Undo refused. Restore Point manifest invalid: {e}"))
+        })?;
+        if manifest.get("schema").and_then(serde_json::Value::as_str)
+            != Some(crate::restore::RESTORE_POINT_SCHEMA_V2)
+        {
+            return Err(DaemonError::BadRequest(
+                crate::restore::LEGACY_PLAINTEXT_HINT.to_owned(),
+            ));
         }
-        if restore_cas_pre_images(state_dir, workspace, &manifest_path)? {
-            remove_created_restore_paths(workspace, &manifest_path)?;
-            return Ok(true);
-        }
-        let diff_path = dir.join(format!("{stem}.diff"));
-        if let Ok(diff) = read_utf8_capped(&diff_path, MAX_CUJ1_ARTIFACT_BYTES, "restore diff") {
-            apply_diff_reverse(workspace, &diff).map_err(DaemonError::Io)?;
-        }
+        crate::restore::restore_encrypted_pre_images(state_dir, workspace, &stem, &manifest, keys)?;
         remove_created_restore_paths(workspace, &manifest_path)?;
         return Ok(true);
     }
@@ -1954,29 +1935,29 @@ fn is_unsafe_rel(rel: &str) -> bool {
             .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
 }
 
-/// Reads the Restore Point manifest into the pre-image digests (`pre_cas`, keyed
-/// by path) and the agent-created paths. It drops unsafe entries. It returns
-/// `None` when the manifest is unreadable or has no `pre_cas` field.
-fn restore_manifest(manifest_path: &Path) -> Option<(BTreeMap<String, String>, Vec<String>)> {
-    let mut pre = BTreeMap::new();
-    let mut created = Vec::new();
+/// Reads target relative paths from a Restore Point manifest (`pre_blobs` or
+/// `pre_cas`, plus `created_paths`). Drops unsafe entries.
+fn restore_target_paths(manifest_path: &Path) -> Option<Vec<String>> {
     let raw = read_utf8_capped(manifest_path, MAX_CUJ1_ARTIFACT_BYTES, "restore manifest").ok()?;
     let parsed = serde_json::from_str::<serde_json::Value>(&raw).ok()?;
-    for (rel, digest) in parsed.get("pre_cas")?.as_object()? {
-        if let Some(hex) = digest.as_str()
-            && !is_unsafe_rel(rel)
-        {
-            pre.insert(rel.clone(), hex.to_owned());
+    let mut out = Vec::new();
+    let pre_obj = parsed
+        .get("pre_blobs")
+        .or_else(|| parsed.get("pre_cas"))
+        .and_then(|v| v.as_object())?;
+    for rel in pre_obj.keys() {
+        if !is_unsafe_rel(rel) && !out.iter().any(|seen| seen == rel) {
+            out.push(rel.clone());
         }
     }
     if let Some(items) = parsed.get("created_paths").and_then(|v| v.as_array()) {
         for rel in items.iter().filter_map(|v| v.as_str()) {
-            if !is_unsafe_rel(rel) {
-                created.push(rel.to_owned());
+            if !is_unsafe_rel(rel) && !out.iter().any(|seen| seen == rel) {
+                out.push(rel.to_owned());
             }
         }
     }
-    Some((pre, created))
+    Some(out)
 }
 
 /// Records the on-disk state of each restore target for the latest Restore Point
@@ -1992,11 +1973,11 @@ fn record_post_state(
     let Some(stem) = latest_restore_stem(&dir, session_id) else {
         return Ok(());
     };
-    let Some((pre, created)) = restore_manifest(&dir.join(format!("{stem}.json"))) else {
+    let Some(targets) = restore_target_paths(&dir.join(format!("{stem}.json"))) else {
         return Ok(());
     };
     let mut map = serde_json::Map::new();
-    for rel in pre.keys().chain(created.iter()) {
+    for rel in &targets {
         match file_state(&workspace.join(rel)) {
             FileState::Absent => {
                 map.insert(rel.clone(), serde_json::Value::String("absent".to_owned()));
@@ -2043,21 +2024,26 @@ fn undo_changed_files(
     state_dir: &Path,
     workspace: &Path,
     session_id: &str,
+    keys: &dyn srx_store::CheckpointKeyStore,
 ) -> Result<Vec<String>, DaemonError> {
     let dir = state_dir.join("restore-points");
     let Some(stem) = latest_restore_stem(&dir, session_id) else {
         return Ok(Vec::new());
     };
-    let Some((pre, created)) = restore_manifest(&dir.join(format!("{stem}.json"))) else {
-        // Without the manifest the pre-images cannot be compared, so an undo would
-        // overwrite the files unchecked.
-        if dir.join(format!("{stem}.pre")).is_dir() {
-            return Err(DaemonError::BadRequest(
-                "Undo refused. The Restore Point record is not readable.".to_owned(),
-            ));
-        }
-        return Ok(Vec::new());
+    let manifest_path = dir.join(format!("{stem}.json"));
+    let Ok(raw) = read_utf8_capped(&manifest_path, MAX_CUJ1_ARTIFACT_BYTES, "restore manifest")
+    else {
+        return Err(DaemonError::BadRequest(
+            "Undo refused. The Restore Point record is not readable.".to_owned(),
+        ));
     };
+    let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Err(DaemonError::BadRequest(
+            "Undo refused. The Restore Point record is not readable.".to_owned(),
+        ));
+    };
+    let (pre, created) =
+        crate::restore::load_encrypted_pre_digests(state_dir, &stem, &manifest, keys)?;
     let post = read_post_state(&dir.join(format!("{stem}.post")));
     // The undo targets are the files it writes: modified or deleted files from the
     // pre-image store, and agent-created files that an undo deletes.
@@ -2091,64 +2077,6 @@ fn undo_changed_files(
     changed.sort();
     changed.dedup();
     Ok(changed)
-}
-
-fn restore_pre_images(workspace: &Path, pre_dir: &Path) -> Result<(), DaemonError> {
-    fn walk(workspace: &Path, pre_dir: &Path, rel: &Path) -> Result<(), DaemonError> {
-        let current = pre_dir.join(rel);
-        let entries = fs::read_dir(&current).map_err(|e| DaemonError::Io(e.to_string()))?;
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let child_rel = rel.join(&name);
-            let meta =
-                fs::symlink_metadata(entry.path()).map_err(|e| DaemonError::Io(e.to_string()))?;
-            if meta.file_type().is_symlink() {
-                continue;
-            }
-            if meta.file_type().is_dir() {
-                walk(workspace, pre_dir, &child_rel)?;
-                continue;
-            }
-            if !meta.file_type().is_file() {
-                continue;
-            }
-            let dest = workspace.join(&child_rel);
-            let bytes = srx_sys::read_regular_file_capped(
-                &entry.path(),
-                MAX_CUJ1_ARTIFACT_BYTES,
-                "restore pre-image",
-            )
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-            write_regular_atomic(&dest, &bytes, "restore workspace file")?;
-        }
-        Ok(())
-    }
-    walk(workspace, pre_dir, Path::new(""))
-}
-
-fn apply_diff_reverse(workspace: &Path, diff: &str) -> Result<(), String> {
-    let mut child = Command::new("git")
-        .args(["apply", "--reverse", "--whitespace=nowarn", "-"])
-        .current_dir(workspace)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(diff.as_bytes())
-            .map_err(|e| e.to_string())?;
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
-    }
 }
 
 fn apply_diff(workspace: &Path, diff: &str) -> Result<(), String> {
@@ -2671,50 +2599,6 @@ fn latest_receipt_digest(dir: &Path) -> Option<String> {
         .map(|s| s.trim().to_owned())
 }
 
-fn restore_cas_pre_images(
-    state_dir: &Path,
-    workspace: &Path,
-    json_path: &Path,
-) -> Result<bool, DaemonError> {
-    let Ok(raw) = read_utf8_capped(json_path, MAX_CUJ1_ARTIFACT_BYTES, "restore metadata") else {
-        return Ok(false);
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return Ok(false);
-    };
-    let Some(map) = value.get("pre_cas").and_then(|v| v.as_object()) else {
-        return Ok(false);
-    };
-    if map.is_empty() {
-        return Ok(false);
-    }
-    let cas_dir = state_dir.join("restore-cas");
-    for (rel, digest) in map {
-        let Some(hex) = digest.as_str() else {
-            continue;
-        };
-        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(DaemonError::BadRequest(
-                "restore CAS digest is invalid".to_owned(),
-            ));
-        }
-        if rel.contains("..") || rel.starts_with('/') {
-            return Err(DaemonError::BadRequest(
-                "restore CAS path is invalid".to_owned(),
-            ));
-        }
-        let bytes = srx_sys::read_regular_file_capped(
-            &cas_dir.join(hex),
-            MAX_CUJ1_ARTIFACT_BYTES,
-            "restore cas blob",
-        )
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-        let dest = workspace.join(rel);
-        write_regular_atomic(&dest, &bytes, "restore workspace file")?;
-    }
-    Ok(true)
-}
-
 /// Returns the `ADE-04` action bucket for `session_id`.
 pub fn session_action_bucket(state_dir: &Path, session_id: &str, tainted: bool) -> &'static str {
     if tainted {
@@ -2906,37 +2790,48 @@ mod tests {
         }
     }
 
-    /// Writes a Restore Point manifest. `pre_cas` holds the real `blake3` digest of
-    /// each pre-image. `created_paths` lists agent-created files.
+    fn test_restore_keys()
+    -> crate::restore::KeychainRestoreKeys<srx_sandbox_sys::keychain::InMemoryKeychainStore> {
+        crate::restore::KeychainRestoreKeys::new(
+            srx_sandbox_sys::keychain::InMemoryKeychainStore::new(),
+        )
+    }
+
+    /// Writes an encrypted `v2` Restore Point manifest using `keys`.
     fn seed_manifest(
         state: &std::path::Path,
+        ws: &std::path::Path,
         session: &str,
         pre: &[(&str, &[u8])],
         created: &[&str],
+        keys: &dyn srx_store::CheckpointKeyStore,
     ) {
-        let rp = state.join("restore-points");
-        let _ = fs::create_dir_all(&rp);
-        let mut pre_cas = serde_json::Map::new();
+        let mut rels = Vec::new();
         for (rel, bytes) in pre {
-            pre_cas.insert(
-                (*rel).to_owned(),
-                serde_json::Value::String(blake3::hash(bytes).to_hex().to_string()),
-            );
+            let dest = ws.join(rel);
+            if let Some(parent) = dest.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(&dest, bytes);
+            rels.push((*rel).to_owned());
         }
-        let manifest = serde_json::json!({
-            "schema": "sharbh.restore-point/v1",
-            "session_id": session,
-            "head": "deadbeef",
-            "created_ns": 100u64,
-            "pre_cas": pre_cas,
-            "created_paths": created,
-        })
-        .to_string();
-        let _ = fs::write(rp.join(format!("{session}-100.json")), manifest);
+        for rel in created {
+            let _ = fs::remove_file(ws.join(rel));
+            rels.push((*rel).to_owned());
+        }
+        crate::restore::save_encrypted_restore_point(
+            state, ws, session, "deadbeef", 100, &rels, "", keys,
+        )
+        .unwrap_or_else(|e| panic!("seed encrypted restore point: {e}"));
     }
 
-    fn changed_for(state: &std::path::Path, ws: &std::path::Path, session: &str) -> Vec<String> {
-        super::undo_changed_files(state, ws, session)
+    fn changed_for(
+        state: &std::path::Path,
+        ws: &std::path::Path,
+        session: &str,
+        keys: &dyn srx_store::CheckpointKeyStore,
+    ) -> Vec<String> {
+        super::undo_changed_files(state, ws, session, keys)
             .unwrap_or_else(|e| panic!("undo_changed_files: {e}"))
     }
 
@@ -2944,12 +2839,12 @@ mod tests {
     fn undo_changed_files_refuses_a_damaged_manifest() {
         let state = utmp("st-damaged");
         let ws = utmp("ws-damaged");
-        seed_manifest(&state, "sess", &[("a.txt", b"old\n")], &[]);
+        let keys = test_restore_keys();
+        seed_manifest(&state, &ws, "sess", &[("a.txt", b"old\n")], &[], &keys);
         let rp = state.join("restore-points");
-        let _ = fs::create_dir_all(rp.join("sess-100.pre"));
-        assert!(super::undo_changed_files(&state, &ws, "sess").is_ok());
+        assert!(super::undo_changed_files(&state, &ws, "sess", &keys).is_ok());
         let _ = fs::write(rp.join("sess-100.json"), "{ damaged");
-        assert!(super::undo_changed_files(&state, &ws, "sess").is_err());
+        assert!(super::undo_changed_files(&state, &ws, "sess", &keys).is_err());
         clean(&[state, ws]);
     }
 
@@ -2957,11 +2852,18 @@ mod tests {
     fn undo_changed_files_is_empty_when_file_untouched() {
         let state = utmp("st-untouched");
         let ws = utmp("ws-untouched");
-        let _ = fs::create_dir_all(ws.join("src"));
+        let keys = test_restore_keys();
+        seed_manifest(
+            &state,
+            &ws,
+            "sess",
+            &[("src/lib.rs", b"alpha\nbeta\n")],
+            &[],
+            &keys,
+        );
         let _ = fs::write(ws.join("src/lib.rs"), b"alpha\nBETA2\n");
-        seed_manifest(&state, "sess", &[("src/lib.rs", b"alpha\nbeta\n")], &[]);
         super::record_post_state(&state, &ws, "sess").unwrap_or_else(|e| panic!("record: {e}"));
-        assert!(changed_for(&state, &ws, "sess").is_empty());
+        assert!(changed_for(&state, &ws, "sess", &keys).is_empty());
         clean(&[state, ws]);
     }
 
@@ -2969,13 +2871,20 @@ mod tests {
     fn undo_changed_files_flags_a_later_user_edit() {
         let state = utmp("st-edit");
         let ws = utmp("ws-edit");
-        let _ = fs::create_dir_all(ws.join("src"));
+        let keys = test_restore_keys();
+        seed_manifest(
+            &state,
+            &ws,
+            "sess",
+            &[("src/lib.rs", b"l1\nl2\n")],
+            &[],
+            &keys,
+        );
         let _ = fs::write(ws.join("src/lib.rs"), b"l1\nAGENT2\n");
-        seed_manifest(&state, "sess", &[("src/lib.rs", b"l1\nl2\n")], &[]);
         super::record_post_state(&state, &ws, "sess").unwrap_or_else(|e| panic!("record: {e}"));
         let _ = fs::write(ws.join("src/lib.rs"), b"l1\nUSER\n");
         assert_eq!(
-            changed_for(&state, &ws, "sess"),
+            changed_for(&state, &ws, "sess", &keys),
             vec!["src/lib.rs".to_owned()]
         );
         clean(&[state, ws]);
@@ -3009,8 +2918,9 @@ mod tests {
     fn undo_changed_files_is_empty_without_a_restore_point() {
         let state = utmp("st-none");
         let ws = utmp("ws-none");
+        let keys = test_restore_keys();
         let _ = fs::create_dir_all(&ws);
-        assert!(changed_for(&state, &ws, "sess").is_empty());
+        assert!(changed_for(&state, &ws, "sess", &keys).is_empty());
         clean(&[state, ws]);
     }
 
@@ -3020,13 +2930,13 @@ mod tests {
         // allowed: the live file matches the pre-image an undo would write.
         let state = utmp("st-twice");
         let ws = utmp("ws-twice");
-        let _ = fs::create_dir_all(ws.join("src"));
+        let keys = test_restore_keys();
         let pre: &[u8] = b"base\n";
+        seed_manifest(&state, &ws, "sess", &[("src/lib.rs", pre)], &[], &keys);
         let _ = fs::write(ws.join("src/lib.rs"), b"changed\n");
-        seed_manifest(&state, "sess", &[("src/lib.rs", pre)], &[]);
         super::record_post_state(&state, &ws, "sess").unwrap_or_else(|e| panic!("record: {e}"));
         let _ = fs::write(ws.join("src/lib.rs"), pre);
-        assert!(changed_for(&state, &ws, "sess").is_empty());
+        assert!(changed_for(&state, &ws, "sess", &keys).is_empty());
         clean(&[state, ws]);
     }
 
@@ -3036,16 +2946,16 @@ mod tests {
         // the live file matches the pre-image. Otherwise it fails closed.
         let state = utmp("st-nopost");
         let ws = utmp("ws-nopost");
-        let _ = fs::create_dir_all(ws.join("src"));
+        let keys = test_restore_keys();
         let pre: &[u8] = b"base\n";
+        seed_manifest(&state, &ws, "sess", &[("src/lib.rs", pre)], &[], &keys);
         let _ = fs::write(ws.join("src/lib.rs"), b"turn-output\n");
-        seed_manifest(&state, "sess", &[("src/lib.rs", pre)], &[]);
         assert_eq!(
-            changed_for(&state, &ws, "sess"),
+            changed_for(&state, &ws, "sess", &keys),
             vec!["src/lib.rs".to_owned()]
         );
         let _ = fs::write(ws.join("src/lib.rs"), pre);
-        assert!(changed_for(&state, &ws, "sess").is_empty());
+        assert!(changed_for(&state, &ws, "sess", &keys).is_empty());
         clean(&[state, ws]);
     }
 
@@ -3055,13 +2965,14 @@ mod tests {
         // already-deleted created file is also safe.
         let state = utmp("st-cre");
         let ws = utmp("ws-cre");
+        let keys = test_restore_keys();
         let _ = fs::create_dir_all(&ws);
+        seed_manifest(&state, &ws, "sess", &[], &["new.txt"], &keys);
         let _ = fs::write(ws.join("new.txt"), b"agent\n");
-        seed_manifest(&state, "sess", &[], &["new.txt"]);
         super::record_post_state(&state, &ws, "sess").unwrap_or_else(|e| panic!("record: {e}"));
-        assert!(changed_for(&state, &ws, "sess").is_empty());
+        assert!(changed_for(&state, &ws, "sess", &keys).is_empty());
         let _ = fs::remove_file(ws.join("new.txt"));
-        assert!(changed_for(&state, &ws, "sess").is_empty());
+        assert!(changed_for(&state, &ws, "sess", &keys).is_empty());
         clean(&[state, ws]);
     }
 
@@ -3071,13 +2982,17 @@ mod tests {
         // A capped read would fail and look absent. The streamed digest sees it.
         let state = utmp("st-grow");
         let ws = utmp("ws-grow");
+        let keys = test_restore_keys();
         let _ = fs::create_dir_all(&ws);
+        seed_manifest(&state, &ws, "sess", &[], &["new.txt"], &keys);
         let _ = fs::write(ws.join("new.txt"), b"agent\n");
-        seed_manifest(&state, "sess", &[], &["new.txt"]);
         super::record_post_state(&state, &ws, "sess").unwrap_or_else(|e| panic!("record: {e}"));
         let big = vec![b'x'; (super::MAX_CUJ1_ARTIFACT_BYTES as usize) + 1];
         let _ = fs::write(ws.join("new.txt"), &big);
-        assert_eq!(changed_for(&state, &ws, "sess"), vec!["new.txt".to_owned()]);
+        assert_eq!(
+            changed_for(&state, &ws, "sess", &keys),
+            vec!["new.txt".to_owned()]
+        );
         clean(&[state, ws]);
     }
 
@@ -3088,15 +3003,19 @@ mod tests {
         // does not delete the link and the link target survives.
         let state = utmp("st-sym");
         let ws = utmp("ws-sym");
+        let keys = test_restore_keys();
         let _ = fs::create_dir_all(&ws);
-        let _ = fs::write(ws.join("new.txt"), b"agent\n");
         let target = ws.join("secret.txt");
         let _ = fs::write(&target, b"keep me\n");
-        seed_manifest(&state, "sess", &[], &["new.txt"]);
+        seed_manifest(&state, &ws, "sess", &[], &["new.txt"], &keys);
+        let _ = fs::write(ws.join("new.txt"), b"agent\n");
         super::record_post_state(&state, &ws, "sess").unwrap_or_else(|e| panic!("record: {e}"));
         let _ = fs::remove_file(ws.join("new.txt"));
         let _ = std::os::unix::fs::symlink(&target, ws.join("new.txt"));
-        assert_eq!(changed_for(&state, &ws, "sess"), vec!["new.txt".to_owned()]);
+        assert_eq!(
+            changed_for(&state, &ws, "sess", &keys),
+            vec!["new.txt".to_owned()]
+        );
         assert_eq!(fs::read(&target).unwrap_or_default(), b"keep me\n");
         clean(&[state, ws]);
     }
@@ -3218,47 +3137,18 @@ mod tests {
         fs::write(ws.join("edit.txt"), "v1").ok();
         fs::write(ws.join("del.txt"), "old").ok();
 
-        let rp_dir = state.join("restore-points");
-        let stem = "sess-u-42";
-        let pre_dir = rp_dir.join(format!("{stem}.pre"));
-        let cas_dir = state.join("restore-cas");
-        fs::create_dir_all(&pre_dir).ok();
-        fs::create_dir_all(&cas_dir).ok();
-        let mut pre_cas = std::collections::BTreeMap::new();
-        let mut created_paths = Vec::new();
-        for rel in &paths {
-            let src = ws.join(rel);
-            match fs::symlink_metadata(&src) {
-                Ok(meta) if meta.file_type().is_file() => {
-                    let bytes = fs::read(&src).unwrap_or_default();
-                    let hex = blake3::hash(&bytes).to_hex().to_string();
-                    fs::write(pre_dir.join(rel), &bytes).ok();
-                    fs::write(cas_dir.join(&hex), &bytes).ok();
-                    pre_cas.insert(rel.clone(), hex);
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    created_paths.push(rel.clone());
-                }
-                _ => {}
-            }
-        }
-        let manifest = serde_json::json!({
-            "schema": "sharbh.restore-point/v1",
-            "session_id": "sess-u",
-            "head": "deadbeef",
-            "created_ns": 42,
-            "pre_cas": pre_cas,
-            "created_paths": created_paths,
-        })
-        .to_string();
-        fs::write(rp_dir.join(format!("{stem}.json")), manifest).ok();
+        let keys = test_restore_keys();
+        crate::restore::save_encrypted_restore_point(
+            &state, &ws, "sess-u", "deadbeef", 42, &paths, diff, &keys,
+        )
+        .unwrap_or_else(|e| panic!("save encrypted restore point: {e}"));
 
         // Simulate applied agent patch: edit modified, del removed, new created.
         fs::write(ws.join("edit.txt"), "v2").ok();
         let _ = fs::remove_file(ws.join("del.txt"));
         fs::write(ws.join("new.txt"), "created").ok();
 
-        let ok = super::apply_restore_point(&state, &ws, "sess-u", true)
+        let ok = super::apply_restore_point(&state, &ws, "sess-u", true, &keys)
             .unwrap_or_else(|e| panic!("undo failed: {e}"));
         assert!(ok);
         assert_eq!(
@@ -3509,7 +3399,8 @@ mod tests {
             state.clone(),
             ws_a.clone(),
         ))
-        .unwrap_or_else(|e| panic!("runtime: {e}"));
+        .unwrap_or_else(|e| panic!("runtime: {e}"))
+        .with_restore_keys(std::sync::Arc::new(test_restore_keys()));
         let ws_b_canon = fs::canonicalize(&ws_b).unwrap_or_else(|e| panic!("canon ws_b: {e}"));
         let sess = rt
             .handle_chat_session_create(&srx_proto::ChatSessionCreateReq {
