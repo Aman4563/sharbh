@@ -274,6 +274,11 @@ pub fn validate_roam_plugin_name(name: &str, is_builtin: bool) -> Result<(), Roa
     Ok(())
 }
 
+fn has_forbidden_manifest_chars(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_control() || is_bidi_override(c) || is_invisible_format(c))
+}
+
 /// Validates a plain-JSON `plugin.json` manifest strictly against `MANIFEST_BOUNDS` without
 /// running any plugin code. Returns `(manifest, unknown_field_warnings)`.
 pub fn validate_roam_plugin_manifest(
@@ -327,22 +332,39 @@ pub fn validate_roam_plugin_manifest(
                 "third-party plugin manifests require version".to_owned(),
             ));
         }
-        (false, Some(v)) if v.trim().is_empty() || v.len() > ROAM_PLUGIN_VERSION_MAX => {
+        (false, Some(v))
+            if v.trim().is_empty()
+                || v.len() > ROAM_PLUGIN_VERSION_MAX
+                || has_forbidden_manifest_chars(v) =>
+        {
             return Err(RoamPolicyError::InvalidInput(format!(
-                "plugin version length must be 1..={ROAM_PLUGIN_VERSION_MAX}"
+                "plugin version must be 1..={ROAM_PLUGIN_VERSION_MAX} printable characters"
             )));
         }
         _ => {}
     }
-    if manifest.title.trim().is_empty() || manifest.title.len() > ROAM_PLUGIN_TITLE_MAX {
+    if manifest.title.trim().is_empty()
+        || manifest.title.len() > ROAM_PLUGIN_TITLE_MAX
+        || has_forbidden_manifest_chars(&manifest.title)
+    {
         return Err(RoamPolicyError::InvalidInput(format!(
-            "plugin title length must be 1..={ROAM_PLUGIN_TITLE_MAX}"
+            "plugin title must be 1..={ROAM_PLUGIN_TITLE_MAX} printable characters"
         )));
     }
-    if manifest.description.trim().is_empty() || manifest.description.len() > ROAM_PLUGIN_DESC_MAX {
+    if manifest.description.trim().is_empty()
+        || manifest.description.len() > ROAM_PLUGIN_DESC_MAX
+        || has_forbidden_manifest_chars(&manifest.description)
+    {
         return Err(RoamPolicyError::InvalidInput(format!(
-            "plugin description length must be 1..={ROAM_PLUGIN_DESC_MAX}"
+            "plugin description must be 1..={ROAM_PLUGIN_DESC_MAX} printable characters"
         )));
+    }
+    if let Some(icon) = manifest.icon.as_deref()
+        && (icon.trim().is_empty() || icon.len() > 64 || has_forbidden_manifest_chars(icon))
+    {
+        return Err(RoamPolicyError::InvalidInput(
+            "plugin icon must be 1..=64 printable characters".to_owned(),
+        ));
     }
     if !matches!(manifest.default.as_str(), "on" | "off") {
         return Err(RoamPolicyError::InvalidInput(
@@ -652,6 +674,34 @@ mod roam_policy_tests {
         ]);
         assert_eq!(dup_rows[0].verdict, RoamPluginVerdict::Refused);
         assert_eq!(dup_rows[1].verdict, RoamPluginVerdict::Refused);
+    }
+
+    #[test]
+    fn plugin_manifest_rejects_control_bidi_and_invalid_icon() {
+        let policy = RoamPluginDevicePolicyDto::default();
+        let ok_icon = br#"{"name":"acme.icon","version":"1.0.0","title":"Icon","description":"Valid icon.","icon":"spark"}"#;
+        assert!(validate_roam_plugin_manifest(ok_icon, false, &policy).is_ok());
+
+        let blank_icon = br#"{"name":"acme.icon","version":"1.0.0","title":"Icon","description":"Blank icon.","icon":"  "}"#;
+        assert!(validate_roam_plugin_manifest(blank_icon, false, &policy).is_err());
+
+        let long_icon = format!(
+            r#"{{"name":"acme.icon","version":"1.0.0","title":"Icon","description":"Long icon.","icon":"{}"}}"#,
+            "a".repeat(65)
+        );
+        assert!(validate_roam_plugin_manifest(long_icon.as_bytes(), false, &policy).is_err());
+
+        let ctrl_icon = "{\"name\":\"acme.icon\",\"version\":\"1.0.0\",\"title\":\"Icon\",\"description\":\"Ctrl icon.\",\"icon\":\"ok\\u001b\"}";
+        assert!(validate_roam_plugin_manifest(ctrl_icon.as_bytes(), false, &policy).is_err());
+
+        let bidi_title = "{\"name\":\"acme.bidi\",\"version\":\"1.0.0\",\"title\":\"Bad\\u202e\",\"description\":\"BiDi title.\"}";
+        assert!(validate_roam_plugin_manifest(bidi_title.as_bytes(), false, &policy).is_err());
+
+        let ctrl_ver = "{\"name\":\"acme.ver\",\"version\":\"1.0\\u001b\",\"title\":\"Ver\",\"description\":\"Ctrl ver.\"}";
+        assert!(validate_roam_plugin_manifest(ctrl_ver.as_bytes(), false, &policy).is_err());
+
+        let ctrl_desc = "{\"name\":\"acme.desc\",\"version\":\"1.0.0\",\"title\":\"Desc\",\"description\":\"Bad\\u001b\"}";
+        assert!(validate_roam_plugin_manifest(ctrl_desc.as_bytes(), false, &policy).is_err());
     }
 
     #[test]

@@ -109,6 +109,11 @@ impl DaemonRuntime {
                 "global root place cannot have a parent".to_owned(),
             ));
         }
+        if place_id == "global" && req.archived {
+            return Err(DaemonError::BadRequest(
+                "global root place cannot be archived".to_owned(),
+            ));
+        }
         if parent_id == Some(place_id) {
             return Err(DaemonError::BadRequest(
                 "place cannot be its own parent".to_owned(),
@@ -122,9 +127,32 @@ impl DaemonRuntime {
         let (clean_title, _) = scrub_roam_text(&stored.title);
         stored.title = clean_title;
         stored.updated_ns = ts;
-        self.lock_roam_kernel()?
-            .upsert_roam_place(&stored, ts)
-            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        {
+            let k = self.lock_roam_kernel()?;
+            if let Some(pid) = parent_id {
+                let existing = k
+                    .list_roam_places(true, MAX_ROAM_LIST_LIMIT)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                let mut cur = Some(pid);
+                let mut visited = std::collections::BTreeSet::new();
+                while let Some(anc_id) = cur {
+                    if anc_id == place_id {
+                        return Err(DaemonError::BadRequest(
+                            "place parent would create a cycle".to_owned(),
+                        ));
+                    }
+                    if visited.len() >= 64 || !visited.insert(anc_id) {
+                        break;
+                    }
+                    cur = existing
+                        .iter()
+                        .find(|p| p.place_id == anc_id)
+                        .and_then(|p| p.parent_id.as_deref());
+                }
+            }
+            k.upsert_roam_place(&stored, ts)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+        }
         self.publish_daemon_event(
             "roam.place",
             serde_json::json!({ "place_id": stored.place_id, "title": stored.title }).to_string(),
@@ -143,6 +171,11 @@ impl DaemonRuntime {
                 "thing_id and place_id must be non-empty".to_owned(),
             ));
         }
+        if thing_id.starts_with("plugin:") {
+            return Err(DaemonError::BadRequest(
+                "thing_id prefix 'plugin:' is reserved for daemon plugin overrides".to_owned(),
+            ));
+        }
         if req.title.trim().is_empty() {
             return Err(DaemonError::BadRequest(
                 "thing title must be non-empty".to_owned(),
@@ -155,6 +188,9 @@ impl DaemonRuntime {
             )));
         }
         let ts = now_ns();
+        if place_id == "global" {
+            self.ensure_global_roam_place(ts)?;
+        }
         let mut stored = req.clone();
         stored.thing_id = thing_id.to_owned();
         stored.place_id = place_id.to_owned();
@@ -2977,6 +3013,87 @@ mod roam_daemon_tests {
             "unexpected overview: {}",
             info.overview
         );
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn place_and_thing_upsert_block_global_archive_cycles_and_plugin_prefix()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("roam-wave34-invariants")?;
+
+        assert!(
+            rt.handle_roam_place_upsert(&RoamPlaceDto {
+                place_id: "global".to_owned(),
+                parent_id: None,
+                kind: RoamPlaceKind::Global,
+                title: "Global".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: true,
+                archived: true,
+                updated_ns: 0,
+            })
+            .is_err()
+        );
+
+        rt.handle_roam_place_upsert(&RoamPlaceDto {
+            place_id: "p-a".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "A".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 0,
+        })?;
+        rt.handle_roam_place_upsert(&RoamPlaceDto {
+            place_id: "p-b".to_owned(),
+            parent_id: Some("p-a".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "B".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 0,
+        })?;
+        assert!(
+            rt.handle_roam_place_upsert(&RoamPlaceDto {
+                place_id: "p-a".to_owned(),
+                parent_id: Some("p-b".to_owned()),
+                kind: RoamPlaceKind::Project,
+                title: "A".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: false,
+                archived: false,
+                updated_ns: 0,
+            })
+            .is_err()
+        );
+
+        assert!(
+            rt.handle_roam_thing_upsert(&RoamThingDto {
+                thing_id: " plugin:srx.canvas ".to_owned(),
+                place_id: "global".to_owned(),
+                kind: srx_proto::RoamThingKind::SessionDefaults,
+                inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                title: "Spoof".to_owned(),
+                payload_json: "{\"enabled\":false}".to_owned(),
+                updated_ns: 0,
+            })
+            .is_err()
+        );
+        let plugins = rt.handle_roam_plugin_list()?;
+        let canvas = plugins
+            .plugins
+            .iter()
+            .find(|p| p.name == "srx.canvas")
+            .ok_or("missing srx.canvas")?;
+        assert_eq!(canvas.verdict, srx_proto::RoamPluginVerdict::Active);
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

@@ -840,5 +840,55 @@ mod unix_roam_web_e2e {
             "place_id=../etc&action=append&tool=text&text=hi",
         );
         assert_eq!(bad_canvas_place.status, 400);
+
+        let bad_inherit = call(
+            &server,
+            addr,
+            "POST",
+            "/places/create",
+            &form_hdr,
+            "title=Bad&inherit_things=bogus",
+        );
+        assert_eq!(bad_inherit.status, 400);
+
+        let bad_dry_run = call(
+            &server,
+            addr,
+            "POST",
+            "/places/move",
+            &form_hdr,
+            "place_id=p-web-1&target_parent_id=global&dry_run=bogus",
+        );
+        assert_eq!(bad_dry_run.status, 400);
+
+        let bad_granted_role = call(
+            &server,
+            addr,
+            "POST",
+            "/inbox/respond",
+            &form_hdr,
+            "request_id=r-1&decision=submitted&granted_role=superadmin",
+        );
+        assert_eq!(bad_granted_role.status, 400);
+
+        let bad_max_uses = call(
+            &server,
+            addr,
+            "POST",
+            "/invites/create",
+            &form_hdr,
+            "scope_place_id=global&role=participant&max_uses=-1",
+        );
+        assert_eq!(bad_max_uses.status, 400);
+
+        let bad_ttl_secs = call(
+            &server,
+            addr,
+            "POST",
+            "/invites/create",
+            &form_hdr,
+            "scope_place_id=global&role=participant&ttl_secs=abc",
+        );
+        assert_eq!(bad_ttl_secs.status, 400);
     }
 }

@@ -8549,6 +8549,10 @@ fn dispatch(
                 .map(|s| s.trim())
                 .filter(|s| {
                     !s.is_empty()
+                        && s.len() <= 128
+                        && *s != "."
+                        && *s != ".."
+                        && !s.contains("..")
                         && s.bytes()
                             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
                 })
@@ -8713,33 +8717,59 @@ fn dispatch(
                             .filter(|s| !s.is_empty())
                             .unwrap_or("global")
                             .to_owned();
-                        let inherit_things = form
+                        let inherit_res = match form
                             .get("inherit_things")
-                            .map(|v| v != "0" && v != "false")
-                            .unwrap_or(true);
-                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceDto>(
-                            sd,
-                            srx_proto::CMD_ROAM_PLACE_UPSERT,
-                            Some(&srx_proto::RoamPlaceDto {
-                                place_id: id,
-                                parent_id: Some(parent_id),
-                                kind: srx_proto::RoamPlaceKind::Project,
-                                title: title.to_owned(),
-                                private_flag: false,
-                                inherit_things,
-                                pinned: false,
-                                archived: false,
-                                updated_ns: now_ns,
-                            }),
-                        )
-                        .map(|_| "/places".to_owned())
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            None | Some("") | Some("true") | Some("1") => Ok(true),
+                            Some("false") | Some("0") => Ok(false),
+                            Some(other) => Err(WebError::BadRequest(format!(
+                                "Invalid inherit_things flag '{other}'; expected true or false."
+                            ))),
+                        };
+                        match inherit_res {
+                            Ok(inherit_things) => {
+                                crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceDto>(
+                                    sd,
+                                    srx_proto::CMD_ROAM_PLACE_UPSERT,
+                                    Some(&srx_proto::RoamPlaceDto {
+                                        place_id: id,
+                                        parent_id: Some(parent_id),
+                                        kind: srx_proto::RoamPlaceKind::Project,
+                                        title: title.to_owned(),
+                                        private_flag: false,
+                                        inherit_things,
+                                        pinned: false,
+                                        archived: false,
+                                        updated_ns: now_ns,
+                                    }),
+                                )
+                                .map(|_| "/places".to_owned())
+                            }
+                            Err(e) => Err(e),
+                        }
                     }
                 }
                 "/places/move" => match (form.get("place_id"), form.get("target_parent_id")) {
                     (Some(pid), Some(target))
                         if !pid.trim().is_empty() && !target.trim().is_empty() =>
                     {
-                        let dry_run = form.get("dry_run").is_some_and(|v| v == "1" || v == "true");
+                        let dry_run_res = match form
+                            .get("dry_run")
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .as_deref()
+                        {
+                            None | Some("") | Some("false") | Some("0") => Ok(false),
+                            Some("true") | Some("1") => Ok(true),
+                            Some(other) => Err(WebError::BadRequest(format!(
+                                "Invalid dry_run flag '{other}'; expected true or false."
+                            ))),
+                        };
+                        let dry_run = match dry_run_res {
+                            Ok(v) => v,
+                            Err(e) => return HttpResponse::err_html(cfg.egress, &e),
+                        };
                         let res = crate::daemon::call_daemon_roam_json::<
                             _,
                             srx_proto::RoamPlaceMoveResp,
@@ -9242,16 +9272,20 @@ fn dispatch(
                             .get("decision")
                             .map(String::as_str)
                             .unwrap_or("declined");
-                        let granted_role = form
+                        let granted_role_res = match form
                             .get("granted_role")
                             .map(|s| s.trim().to_ascii_lowercase())
-                            .and_then(|s| match s.as_str() {
-                                "viewer" => Some(srx_proto::RoamRole::Viewer),
-                                "participant" => Some(srx_proto::RoamRole::Participant),
-                                "editor" => Some(srx_proto::RoamRole::Editor),
-                                "admin" => Some(srx_proto::RoamRole::Admin),
-                                _ => None,
-                            });
+                            .as_deref()
+                        {
+                            None | Some("") => Ok(None),
+                            Some("viewer") => Ok(Some(srx_proto::RoamRole::Viewer)),
+                            Some("participant") => Ok(Some(srx_proto::RoamRole::Participant)),
+                            Some("editor") => Ok(Some(srx_proto::RoamRole::Editor)),
+                            Some("admin") => Ok(Some(srx_proto::RoamRole::Admin)),
+                            Some(other) => Err(WebError::BadRequest(format!(
+                                "Invalid granted_role '{other}'."
+                            ))),
+                        };
                         let approval_receipt_id = form
                             .get("approval_receipt_id")
                             .map(|s| s.trim())
@@ -9261,20 +9295,26 @@ fn dispatch(
                             .get("response_text")
                             .map(|s| s.trim().to_owned())
                             .unwrap_or_default();
-                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInboxItemDto>(
-                            sd,
-                            srx_proto::CMD_ROAM_INBOX_RESPOND,
-                            Some(&srx_proto::RoamInboxRespondReq {
-                                request_id: request_id.trim().to_owned(),
-                                decision: decision.to_owned(),
-                                response_text,
-                                granted_role,
-                                approval_receipt_id,
-                                is_tv_kiosk: false,
-                                ..srx_proto::RoamInboxRespondReq::default()
-                            }),
-                        )
-                        .map(|_| "/inbox".to_owned())
+                        match granted_role_res {
+                            Ok(granted_role) => crate::daemon::call_daemon_roam_json::<
+                                _,
+                                srx_proto::RoamInboxItemDto,
+                            >(
+                                sd,
+                                srx_proto::CMD_ROAM_INBOX_RESPOND,
+                                Some(&srx_proto::RoamInboxRespondReq {
+                                    request_id: request_id.trim().to_owned(),
+                                    decision: decision.to_owned(),
+                                    response_text,
+                                    granted_role,
+                                    approval_receipt_id,
+                                    is_tv_kiosk: false,
+                                    ..srx_proto::RoamInboxRespondReq::default()
+                                }),
+                            )
+                            .map(|_| "/inbox".to_owned()),
+                            Err(e) => Err(e),
+                        }
                     }
                     _ => Err(WebError::BadRequest("request_id is required.".to_owned())),
                 },
@@ -9439,16 +9479,20 @@ fn dispatch(
                         .filter(|s| !s.is_empty())
                         .unwrap_or("global")
                         .to_owned();
-                    let ttl_secs = form
-                        .get("ttl_secs")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(3600);
-                    let max_uses = form
-                        .get("max_uses")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(0);
-                    match role_res {
-                        Ok(role) => {
+                    let ttl_res = match form.get("ttl_secs").map(|s| s.trim()) {
+                        None | Some("") => Ok(3600u64),
+                        Some(v) => v
+                            .parse::<u64>()
+                            .map_err(|_| WebError::BadRequest(format!("Invalid ttl_secs '{v}'."))),
+                    };
+                    let max_uses_res = match form.get("max_uses").map(|s| s.trim()) {
+                        None | Some("") => Ok(0u32),
+                        Some(v) => v
+                            .parse::<u32>()
+                            .map_err(|_| WebError::BadRequest(format!("Invalid max_uses '{v}'."))),
+                    };
+                    match (role_res, ttl_res, max_uses_res) {
+                        (Ok(role), Ok(ttl_secs), Ok(max_uses)) => {
                             crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInviteDto>(
                                 sd,
                                 srx_proto::CMD_ROAM_INVITE_CREATE,
@@ -9463,7 +9507,7 @@ fn dispatch(
                             )
                             .map(|_| "/invites".to_owned())
                         }
-                        Err(e) => Err(e),
+                        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
                     }
                 }
                 _ => Err(WebError::BadRequest(
