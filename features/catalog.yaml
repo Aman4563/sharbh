@@ -851,6 +851,7 @@ capabilities:
       - /workflows/
     design_docs:
       - design/bots.md
+      - design/ingress.md
     specs:
       - specs/agent.md
       - features/bots.md
