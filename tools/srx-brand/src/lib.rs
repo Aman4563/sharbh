@@ -448,6 +448,14 @@ pub fn check_brand(opts: CheckOptions<'_>) -> Result<CheckSummary, String> {
     let palette = load_theme_palette(root, &spec)?;
     check_no_symlink_ancestors(root, MANIFEST_REL_PATH)?;
     let m_raw = read_regular_utf8_capped(&join_rel(root, MANIFEST_REL_PATH)?, MAX_SPEC_BYTES * 8)?;
+    if peek_manifest_schema_version(&m_raw)? == MANIFEST_SCHEMA_V1 {
+        if !opts.strict {
+            return check_brand_v1_transitional(opts);
+        }
+        return Err(
+            "[BRAND_DRIFT] brand/manifest.yaml is schema_version 1 while brand/spec.yaml exists. Run 'srx-brand sync --repo .'.".to_owned(),
+        );
+    }
     let manifest = parse_manifest_v2_yaml(&m_raw)?;
     if manifest.pillar != spec.pillar || manifest.zone != spec.zone {
         return Err("[BRAND_DRIFT] Manifest pillar or zone differs from brand/spec.yaml.".to_owned());

@@ -465,6 +465,33 @@ fn transitional_v1_manifest_check_and_drift() -> Result<(), String> {
     .ok_or("expected pillar mismatch")?;
     assert!(mismatch.contains("[BRAND_SPEC_INVALID]"), "{mismatch}");
 
+    // Phase 1 additive coexistence: spec.yaml alongside transitional v1 manifest.yaml
+    fs::create_dir_all(root.join("brand/themes")).map_err(|e| format!("{e}"))?;
+    fs::write(
+        root.join("brand/themes/test.toml"),
+        "[themes.test-dark.chrome]\nbg_recessed = \"#100408\"\nbg_canvas = \"#180C10\"\nfg_primary = \"#F8FAFC\"\nfg_muted = \"#94A3B8\"\naccent_primary = \"#DC820A\"\n",
+    )
+    .map_err(|e| format!("{e}"))?;
+    let spec_yaml = sample_spec_yaml("zone2", "null", "sharbh", "")
+        .replace("mirrors:\n\n", "mirrors: []\n");
+    fs::write(root.join(SPEC_REL_PATH), spec_yaml).map_err(|e| format!("{e}"))?;
+
+    let coex_ok = check_brand(CheckOptions {
+        repo_root: &root,
+        strict: false,
+        pillar_deprecated: None,
+    })?;
+    assert_eq!(coex_ok.schema_version, 1);
+
+    let coex_err = check_brand(CheckOptions {
+        repo_root: &root,
+        strict: true,
+        pillar_deprecated: None,
+    })
+    .err()
+    .ok_or("expected BRAND_DRIFT under strict mode")?;
+    assert!(coex_err.contains("[BRAND_DRIFT]"), "{coex_err}");
+
     let _ = fs::remove_dir_all(&root);
     Ok(())
 }
