@@ -113,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           base="https://tantrh.github.io/sharbh"
-          for path in "/" "/specs/" "/adr/" "/research/" "/audit/" "/fonts/" "/llms.txt" "/llms-full.txt" "/rss.xml"; do
+          for path in "/" "/features/" "/specs/" "/adr/" "/research/" "/audit/" "/fonts/" "/llms.txt" "/llms-full.txt" "/rss.xml"; do
             code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}${path}")
             echo "${base}${path} -> HTTP ${code}"
             test "$code" -eq 200

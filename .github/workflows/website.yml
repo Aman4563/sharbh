@@ -308,6 +308,8 @@ jobs:
           test -f dist/website/_redirects
           test -f dist/website/fonts/index.html
           ls dist/website/assets/fonts/*.woff >/dev/null
+          test -f dist/website/features/index.html
+          ls dist/website/assets/features.*.css >/dev/null
           test -f dist/website/contain/index.html
           test -f dist/website/contain/replay/index.html
           test -f dist/website/assets/replay/verify.js
@@ -446,7 +448,7 @@ jobs:
             echo "ERROR: build-manifest.json did not match git_sha=${GITHUB_SHA}"
             exit 1
           fi
-          for path in "/" "/docs/" "/tools/" "/tools/alacritty/" "/matrix/" "/learn/" "/learn/studio/" "/learn/play/cedar/" "/learn/play/undo/" "/learn/play/tokens/" "/learn/play/lattice/" "/learn/play/swarm/" "/learn/play/voice/" "/learn/play/metro/" "/learn/play/vault/" "/learn/play/breaker/" "/learn/play/bastion/" "/learn/play/pinball/" "/learn/play/drift/" "/learn/play/vanguard/" "/learn/play/green/" "/learn/play/billiards/" "/learn/play/bowling/" "/learn/play/hockey/" "/learn/play/stack/" "/learn/play/maze/" "/learn/play/cycle/" "/learn/play/roll/" "/learn/play/cross/" "/learn/play/tank/" "/learn/play/hop/" "/learn/play/invade/" "/learn/play/bomber/" "/learn/play/meteor/" "/learn/play/missile/" "/learn/play/lander/" "/learn/play/viper/" "/learn/play/vortex/" "/learn/play/dig/" "/learn/play/defend/" "/learn/play/joust/" "/learn/play/climb/" "/learn/play/blitz/" "/learn/play/slice/" "/learn/play/burst/" "/learn/play/dash/" "/learn/play/slide/" "/learn/play/vial/" "/learn/play/raid/" "/learn/play/lode/" "/learn/play/rover/" "/contain/" "/contain/exfil/" "/contain/replay/" "/assets/replay/verify.js" "/brand/" "/fonts/" "/benchmarks/" "/labs/" "/showcase/" "/llms.txt" "/rss.xml" "/assets/arcade/srx_arcade.wasm" "/assets/arcade/boot.js"; do
+          for path in "/" "/features/" "/docs/" "/tools/" "/tools/alacritty/" "/matrix/" "/learn/" "/learn/studio/" "/learn/play/cedar/" "/learn/play/undo/" "/learn/play/tokens/" "/learn/play/lattice/" "/learn/play/swarm/" "/learn/play/voice/" "/learn/play/metro/" "/learn/play/vault/" "/learn/play/breaker/" "/learn/play/bastion/" "/learn/play/pinball/" "/learn/play/drift/" "/learn/play/vanguard/" "/learn/play/green/" "/learn/play/billiards/" "/learn/play/bowling/" "/learn/play/hockey/" "/learn/play/stack/" "/learn/play/maze/" "/learn/play/cycle/" "/learn/play/roll/" "/learn/play/cross/" "/learn/play/tank/" "/learn/play/hop/" "/learn/play/invade/" "/learn/play/bomber/" "/learn/play/meteor/" "/learn/play/missile/" "/learn/play/lander/" "/learn/play/viper/" "/learn/play/vortex/" "/learn/play/dig/" "/learn/play/defend/" "/learn/play/joust/" "/learn/play/climb/" "/learn/play/blitz/" "/learn/play/slice/" "/learn/play/burst/" "/learn/play/dash/" "/learn/play/slide/" "/learn/play/vial/" "/learn/play/raid/" "/learn/play/lode/" "/learn/play/rover/" "/contain/" "/contain/exfil/" "/contain/replay/" "/assets/replay/verify.js" "/brand/" "/fonts/" "/benchmarks/" "/labs/" "/showcase/" "/llms.txt" "/rss.xml" "/assets/arcade/srx_arcade.wasm" "/assets/arcade/boot.js"; do
             code="000"
             for route_try in 1 2 3 4 5 6; do
               code=$(curl -sS -o /dev/null -w "%{http_code}" "${base}${path}")
@@ -549,6 +551,8 @@ jobs:
             og_hdrs=$(curl -sSI "${base}/assets/${og_rel}")
             echo "$og_hdrs" | grep -qi "content-type: image/png"
           done
+          features_hdrs=$(curl -sSI "${base}/features/")
+          echo "$features_hdrs" | grep -qi "script-src 'none';"
           contain_hdrs=$(curl -sSI "${base}/contain/")
           echo "$contain_hdrs" | grep -qi "script-src 'none';"
           replay_hdrs=$(curl -sSI "${base}/contain/replay/")

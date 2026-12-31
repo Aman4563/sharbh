@@ -57,7 +57,7 @@ Prior `M0`–`M5` work already landed `0 B JS`, `script-src 'none'`, content-has
 
 * **Given**: A visitor arrives at `https://sharbh.dev/` on a `1280x800` display in OS Light or Dark mode with zero cached assets.
 * **When**: The page loads (`0 B JS`, `script-src 'none'`, zero webfont download for headings/body/code).
-* **Then**: The visitor sees a transparent vector SVG mark, a crisp `56–60px` header (`Docs`, `Tools`, `Specs`, `Brand`, `GitHub`), a left-aligned asymmetric hero (`<= 680px` tall) with a 2-line sans-serif `H1`, 1-sentence plain-English lead, 2 crisp `4–6px` buttons, and a static `<pre><code>` diptych comparing an uncontained agent against Sharbh (`DENY`, `0 B leaked`, `/undo` restored)—with zero serif glyphs, zero photo backdrop, zero internal IDs, and zero radio-pill tabs.
+* **Then**: The visitor sees a transparent vector SVG mark, a crisp `56–60px` header (`Features`, `Docs`, `Tools`, `Specs`, `Learn`, `GitHub`), a left-aligned asymmetric hero (`<= 680px` tall) with a 2-line sans-serif `H1`, 1-sentence plain-English lead, 2 crisp `4–6px` buttons, and a static `<pre><code>` diptych comparing an uncontained agent against Sharbh (`DENY`, `0 B leaked`, `/undo` restored)—with zero serif glyphs, zero photo backdrop, zero internal IDs, and zero radio-pill tabs.
 
 ### CUJ 2: Moving From Homepage to `/docs/` and `/brand/` Without Visual Shock
 
@@ -163,7 +163,7 @@ Each site supplies **one** calibrated `--accent` / `--accent-ink` pair (verified
   2. **Unified v2 cut (`pn-web`):** Refactor `prangri/crates/pn-web/src/components.css` into thin editorial `nx.<sha12>.css` v2 (`<= 8 KiB` gz, zero pills/morph/density/hover-lift). Move heavy demo widgets (`.nx-stepper`, `.nx-compare`, `.nx-gauges`, `.nx-bento`) into route-scoped `interactive.<sha12>.css`. Add a temporary `allowed_nx_css_sha256: [v1, v2]` list in `Tantrh/tantrh/site-parity.yaml`, roll out sibling repos atomically, then tighten strictly to `[v2]`.
 * **Canonical 5-Domain Header (`56–60px`, opaque `var(--bg)`, `1px` bottom rule):**
   * *Left:* Transparent vector SVG mark (`24–28px` from `brand/print/mark-{dark,light}.svg`, simplified if `256×256` print facets alias below `32px`), preceded by quiet monospace `TANTRH /` link on the four product sites.
-  * *Center (identical on desktop & mobile drawer):* `tantrh.com`: `Platform`, `Architecture`, `Research`, `Security`, `Investors`. Product sites: `Docs`, single-slot catalog (`Tools` / `Crates` / `Waves` / `Gates`), `Specs`, `Brand`, optional `Learn` (zero `Play` arcade links in primary nav).
+  * *Center (identical on desktop & mobile drawer):* `tantrh.com`: `Platform`, `Architecture`, `Research`, `Security`, `Investors`. `sharbh.dev`: `Features`, `Docs`, `Tools`, `Specs`, `Learn` (`Brand` remains in footer and Docs Hub; route-scoped `features.<sha12>.css <= 4 KiB` gz loads only on `/features/`). Other product sites: `Docs`, single-slot catalog (`Crates` / `Waves` / `Gates`), `Specs`, `Brand`, optional `Learn` (zero `Play` arcade links in primary nav).
   * *Right:* `GitHub` icon link only. Polarity follows OS `prefers-color-scheme` (`color-scheme: light dark`); no resetting manual toggle in header.
 * **Canonical Footer:** 4-column `1px` hairline grid across all five domains; Column 4 always renders the **Tantrh Suite** index (`tantrh.com`, `sharbh.dev`, `prangri.dev`, `shulni.dev`, `mandrh.dev`, `/investors/`, `/security/`), plus a quiet wire-footprint colophon (`0 B JS · <N> KiB CSS · script-src 'none' · <sha7>`).
 
