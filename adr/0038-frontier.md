@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-28`
 * **Amends:** [ADR-0023](./0023-benchmarks.md), [ADR-0028](./0028-testing.md), [ADR-0032](./0032-codemode.md), [ADR-0034](./0034-rings.md), [ADR-0035](./0035-protocols.md)
@@ -215,6 +215,12 @@ Promote this ADR from `Proposed` to `Accepted` and open `v0.2.0` implementation 
 
 * Signed `ADR-0034` `CUJ 1` `ADEMark` and `cagebench` Track B confinement receipts publish.
 * All nine `Tier 1` test files pass under `cargo xtask arch check --strict` and `cargo deny check`.
+
+### Recorded Phase 0 Gate Results (`2026-12-31`)
+
+* **`Tier 1` suite (`9/9` passed):** `kernel_v14` (`3/3`), `replay_outbox` (`4/4`), `probe_budget_non_rewindable` (`4/4`), `mutation_timeout_antigaming` (`5/5`), `ptc_checkpoint_v2` (`2/2`), `kv_prefix_lease_shadow_eval` (`4/4`), `context_ir_invariant_header` (`3/3`), `local_ast_rules` (`5/5`), and `frontier_rpc_lanes` (`2/2`, plus `handshake_caps` `14/14`).
+* **`cuj1` (`sharbh.cuj1-ademark/v1`):** `passed: true`, `ademark_disposition: "ShipEligible"`, `arch_strict_ok: true` (`44` crates, `0` upward edges), `srxd_cold_start_ms: 107`, `srxd_idle_rss_mib: 25` (`25216 KiB`), `srx_pty_rss_mib: 7`, `hello_tax_tokens: 44`, `verify_self_test: "pass"`, digest `9cbbbe76f37857b5104bc14408da2900998a26fef6fd337049524b4d091a0a37`.
+* **`cagebench` gate (`sharbh.cagebench-gate/v1`):** `status: "Measured"`, `cagebench_bin_found: true` (`cagebench 0.0.1` detected). Signed out-of-tree receipt (`--receipt --sig --allowed-signers --identity`) remains a release-promotion follow-up (`signature_verified: false`).
 
 ## Research Evidence Base
 

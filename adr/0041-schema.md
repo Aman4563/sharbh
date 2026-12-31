@@ -11,13 +11,13 @@
 
 The first freeze text planned four schema versions, one for each release from `v0.1.0` to `v0.4.0`. It planned `46` tables at `user_version = 1`.
 
-The code now has `16` versions. `KERNEL_SCHEMA_VERSION` is `16`, and a new database holds `85` tables. Issue `#1492` asks for one record that agrees with the code.
+The code now has `19` versions. `KERNEL_SCHEMA_VERSION` is `19`, and a new database holds `89` tables. Issue `#1492` asks for one record that agrees with the code.
 
 This ADR records the shipped code. It does not change the code.
 
 ## Decision
 
-The kernel schema contract is the forward-only ladder `1..16` in `crates/srx-store/src/ddl.rs`. The code does not squash the ladder into one baseline.
+The kernel schema contract is the forward-only ladder `1..19` in `crates/srx-store/src/ddl.rs`. The code does not squash the ladder into one baseline.
 
 | `user_version` | Tables added | Total | Change | Source |
 | ---: | ---: | ---: | :--- | :--- |
@@ -37,18 +37,21 @@ The kernel schema contract is the forward-only ladder `1..16` in `crates/srx-sto
 | `14` | `2` | `80` | `replay_turns_v2` and `shadow_outbox` | [ADR-0038](./0038-frontier.md) |
 | `15` | `4` | `84` | Review unit, dismissed feedback, semantic conflict, and eval run tables | [ADR-0040](./0040-convergence.md) |
 | `16` | `1` | `85` | `review_unit_proofs` | [review.md](../design/review.md) |
+| `17` | `2` | `87` | `contract_batches` and `contract_batch_repos` | [contracts.md](../design/contracts.md) |
+| `18` | `1` | `88` | `best_effort_acknowledgments` | `ddl.rs` (`371d9e53e`) |
+| `19` | `1` | `89` | `incident_reproducers` | [repro.md](../design/repro.md) |
 
 ### Open and Migration Behavior
 
-* A new database runs all DDL in one transaction and sets `user_version = 16`.
-* A database at `1..15` first gets one backup file, `<db>.pre-v16.bak`. Then each version step runs in its own transaction.
+* A new database runs all DDL in one transaction and sets `user_version = 19`.
+* A database at `1..18` first gets one backup file, `<db>.pre-v19.bak`. Then each version step runs in its own transaction.
 * A failed step restores the backup.
-* The store refuses a `user_version` above `16`.
+* The store refuses a `user_version` above `19`.
 * There is no downgrade migration.
 
 ### Release Labels
 
-The `ddl.rs` comments give `v0.2.0`, `v0.3.0`, and `v0.4.0` labels to versions `2`, `3`, and `4`. These labels do not gate the DDL. Each build creates all `85` tables.
+The `ddl.rs` comments give `v0.2.0`, `v0.3.0`, and `v0.4.0` labels to versions `2`, `3`, and `4`. These labels do not gate the DDL. Each build creates all `89` tables.
 
 ### Other Stores
 
@@ -56,7 +59,7 @@ The `ddl.rs` comments give `v0.2.0`, `v0.3.0`, and `v0.4.0` labels to versions `
 
 ## Consequences
 
-* A new kernel schema change adds version `17`. It does not edit the DDL of an earlier version.
+* A new kernel schema change adds version `20`. It does not edit the DDL of an earlier version.
 * The `46`-table count is the content of version `1`. It is not the size of a new database.
 * A squash before the first release tag needs a new ADR.
 
