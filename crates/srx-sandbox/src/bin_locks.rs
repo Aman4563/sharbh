@@ -105,31 +105,69 @@ impl BinLockStore {
         &self.entries
     }
 
-    /// Loads `bin-locks.toml` with symlink and size checks. Missing files return an empty store.
+    /// Loads `bin-locks.toml` with symlink, permission, hardlink, and size checks. Missing files return an empty store.
     pub fn load(path: &Path) -> Result<Self, SandboxError> {
         srx_sys::validate_clean_dir_path(path, "bin-locks path")
             .map_err(|e| SandboxError::PolicyDenied(format!("invalid bin-locks path: {e}")))?;
-        match fs::symlink_metadata(path) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                    return Err(SandboxError::PolicyDenied(
-                        "bin-locks.toml must be a non-symlink regular file".to_owned(),
-                    ));
-                }
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+            && let Ok(parent_meta) = fs::symlink_metadata(parent)
+            && (parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir())
+        {
+            return Err(SandboxError::PolicyDenied(
+                "bin-locks parent directory must be a non-symlink directory".to_owned(),
+            ));
+        }
+        let mut opts = fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+        }
+        let file = match opts.open(path) {
+            Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::new()),
             Err(e) => {
-                return Err(SandboxError::HelperSpawnFailed(format!(
-                    "stat bin-locks.toml failed: {e}"
+                return Err(SandboxError::PolicyDenied(format!(
+                    "open bin-locks.toml failed: {e}"
                 )));
             }
+        };
+        let meta = file
+            .metadata()
+            .map_err(|e| SandboxError::PolicyDenied(format!("stat bin-locks.toml failed: {e}")))?;
+        if !meta.file_type().is_file() {
+            return Err(SandboxError::PolicyDenied(
+                "bin-locks.toml must be a non-symlink regular file".to_owned(),
+            ));
         }
-        let bytes = srx_sys::read_regular_file_capped(
-            path,
-            MAX_BIN_LOCKS_FILE_BYTES as u64,
-            "bin-locks.toml",
-        )
-        .map_err(|e| SandboxError::PolicyDenied(format!("read bin-locks.toml failed: {e}")))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.nlink() != 1 || (meta.mode() & 0o077) != 0 {
+                return Err(SandboxError::PolicyDenied(
+                    "bin-locks.toml must be owner-only 0600 with a single link".to_owned(),
+                ));
+            }
+        }
+        let max_bytes = MAX_BIN_LOCKS_FILE_BYTES as u64;
+        if meta.len() > max_bytes {
+            return Err(SandboxError::BodyTooLarge {
+                actual: meta.len(),
+                limit: max_bytes,
+            });
+        }
+        let mut bytes = Vec::new();
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|e| SandboxError::PolicyDenied(format!("read bin-locks.toml failed: {e}")))?;
+        if bytes.len() > MAX_BIN_LOCKS_FILE_BYTES {
+            return Err(SandboxError::BodyTooLarge {
+                actual: bytes.len() as u64,
+                limit: max_bytes,
+            });
+        }
         let text = String::from_utf8(bytes).map_err(|e| {
             SandboxError::PolicyDenied(format!("bin-locks.toml must be valid UTF-8: {e}"))
         })?;
@@ -209,6 +247,18 @@ impl BinLockStore {
     ) -> Result<PinVerifyOutcome, SandboxError> {
         validate_tool_id(&policy.tool_id)?;
         if let Some(existing) = self.entries.get(&policy.tool_id).cloned() {
+            if existing.auto_pinned && !policy.allows_tofu_auto_pin() {
+                return Err(SandboxError::PolicyDenied(format!(
+                    "auto-pinned tool '{}' requires explicit pin before non-read-only, networked, or repo-declared launch",
+                    policy.tool_id
+                )));
+            }
+            if existing.read_only && !policy.read_only {
+                return Err(SandboxError::PolicyDenied(format!(
+                    "read-only pin for tool '{}' requires explicit non-read-only pin before launch",
+                    policy.tool_id
+                )));
+            }
             verify_canonical_binary_nofollow(&existing.canonical_path, &existing.sha256)?;
             return Ok(PinVerifyOutcome::Verified(existing));
         }
@@ -362,12 +412,38 @@ pub fn resolve_and_hash_binary(candidate: &Path) -> Result<(PathBuf, String), Sa
     Ok((canonical, encode_hex_lower(&digest)))
 }
 
+fn ensure_no_symlink_ancestors(path: &Path, label: &str) -> Result<(), SandboxError> {
+    for anc in path.ancestors().skip(1) {
+        if anc.as_os_str().is_empty() {
+            break;
+        }
+        match fs::symlink_metadata(anc) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err(SandboxError::PolicyDenied(format!(
+                        "{label} ancestor '{}' must be a non-symlink directory",
+                        anc.display()
+                    )));
+                }
+            }
+            Err(e) => {
+                return Err(SandboxError::PolicyDenied(format!(
+                    "stat {label} ancestor '{}' failed: {e}",
+                    anc.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Opens `canonical_path` with `O_NOFOLLOW` and verifies its SHA-256 matches `expected_sha256`.
 pub fn verify_canonical_binary_nofollow(
     canonical_path: &Path,
     expected_sha256: &str,
 ) -> Result<(), SandboxError> {
     validate_abs_clean_path(canonical_path, "canonical binary path")?;
+    ensure_no_symlink_ancestors(canonical_path, "canonical binary path")?;
     let expected = decode_sha256_lower(expected_sha256)?;
     let actual = hash_regular_binary_nofollow(canonical_path)?;
     if !bool::from(actual.ct_eq(&expected)) {
@@ -892,6 +968,103 @@ mod tests {
         assert!(BinLockStore::parse_toml(&format!("{encoded}# \u{202e}")).is_ok());
         let ctrl_str = encoded.replace("lsp:alpha", "lsp:\u{202e}alpha");
         assert!(BinLockStore::parse_toml(&ctrl_str).is_err());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_rejects_permissive_hardlinked_and_symlink_parent_lockfile() -> Result<(), String> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = test_temp_dir("load-hardening")?;
+        let state = dir.join("state");
+        let lock_path = state.join(BIN_LOCKS_FILENAME);
+        let store = BinLockStore::new();
+        store.save(&lock_path).map_err(|e| e.to_string())?;
+        assert!(BinLockStore::load(&lock_path).is_ok());
+
+        // Permissive mode rejected.
+        fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o644))
+            .map_err(|e| e.to_string())?;
+        assert!(BinLockStore::load(&lock_path).is_err());
+
+        // Hardlink rejected.
+        fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| e.to_string())?;
+        let alias = state.join("alias.toml");
+        fs::hard_link(&lock_path, &alias).map_err(|e| e.to_string())?;
+        assert!(BinLockStore::load(&lock_path).is_err());
+        let _ = fs::remove_file(&alias);
+
+        // Symlinked parent dir rejected.
+        let sym_state = dir.join("sym-state");
+        symlink(&state, &sym_state).map_err(|e| e.to_string())?;
+        assert!(BinLockStore::load(&sym_state.join(BIN_LOCKS_FILENAME)).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_blocks_pin_privilege_escalation_and_symlink_ancestors() -> Result<(), String> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = test_temp_dir("escalate")?;
+        let bin = dir.join("tool-bin");
+        fs::write(&bin, b"safe-bytes").map_err(|e| e.to_string())?;
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+
+        let mut store = BinLockStore::new();
+        let ro_policy = BinLockPolicy {
+            tool_id: "lsp:local".to_owned(),
+            provenance: ToolProvenance::OperatorLocal,
+            read_only: true,
+            egress_tier: EgressTier::AirgapLocal,
+        };
+        let _ = store
+            .resolve_or_verify(&ro_policy, &bin, 10)
+            .map_err(|e| e.to_string())?;
+
+        // Escalating an auto-pinned read-only airgapped tool fails closed.
+        for escalated in [
+            BinLockPolicy {
+                read_only: false,
+                ..ro_policy.clone()
+            },
+            BinLockPolicy {
+                egress_tier: EgressTier::InternetRelay,
+                ..ro_policy.clone()
+            },
+            BinLockPolicy {
+                provenance: ToolProvenance::RepoDeclared,
+                ..ro_policy.clone()
+            },
+        ] {
+            assert!(store.resolve_or_verify(&escalated, &bin, 11).is_err());
+        }
+
+        // Escalating an explicit read-only pin to read_only=false also fails closed.
+        let _ = store
+            .pin_explicit("mcp:ro", &bin, true, 12)
+            .map_err(|e| e.to_string())?;
+        let rw_policy = BinLockPolicy {
+            tool_id: "mcp:ro".to_owned(),
+            provenance: ToolProvenance::OperatorLocal,
+            read_only: false,
+            egress_tier: EgressTier::AirgapLocal,
+        };
+        assert!(store.resolve_or_verify(&rw_policy, &bin, 13).is_err());
+
+        // Symlinked ancestor directory rejected during verify_canonical_binary_nofollow.
+        let canon = fs::canonicalize(&bin).map_err(|e| e.to_string())?;
+        let real_parent = canon.parent().ok_or_else(|| "expected parent".to_owned())?;
+        let sym_parent = dir.join("sym-parent");
+        symlink(real_parent, &sym_parent).map_err(|e| e.to_string())?;
+        let (_, sha) = resolve_and_hash_binary(&bin).map_err(|e| e.to_string())?;
+        assert!(verify_canonical_binary_nofollow(&sym_parent.join("tool-bin"), &sha).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
 }
