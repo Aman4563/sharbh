@@ -757,6 +757,49 @@ impl TuiZedDeltaState {
                 c.resolved = true;
                 Ok(format!("[delta] resolved comment #{id}"))
             }
+            "reopen" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                let id: u64 = parts
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| "usage: /delta reopen <id>".to_owned())?;
+                let Some(c) = self.comments.iter_mut().find(|c| c.id == id) else {
+                    return Err(format!("comment not found: {id}"));
+                };
+                c.resolved = false;
+                Ok(format!("[delta] reopened comment #{id}"))
+            }
+            "delete" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                let target = parts.next().unwrap_or("");
+                if target.is_empty() {
+                    return Err("usage: /delta delete <worktree_id>".to_owned());
+                }
+                if target == "vwt-main" {
+                    return Err("cannot delete primary virtual worktree (vwt-main)".to_owned());
+                }
+                if !self.worktrees.contains_key(target) {
+                    return Err(format!(
+                        "unknown virtual worktree: {}",
+                        scrub_text(target, 64)
+                    ));
+                }
+                self.worktrees.remove(target);
+                if self.active_worktree_id == target {
+                    self.active_worktree_id = "vwt-main".to_owned();
+                    if let Some(main_wt) = self.worktrees.get("vwt-main") {
+                        self.active_thread_id = main_wt.thread_id.clone();
+                    }
+                }
+                Ok(format!(
+                    "[delta] deleted virtual worktree {target} (active: {})",
+                    self.active_worktree_id
+                ))
+            }
             "worktrees" => {
                 let list = self
                     .worktrees
@@ -1058,5 +1101,46 @@ mod tests {
             .run_delta_command("comments all", true)
             .unwrap_or_default();
         assert!(all.contains("check") && all.contains("fixed"), "got: {all}");
+    }
+
+    #[test]
+    fn tui_zed_phase39_delta_delete_worktree_and_reopen_comment() {
+        let mut st = TuiZedDeltaState::default();
+
+        // Worktree delete refuses vwt-main and missing ids, resets active to vwt-main, rejects kiosk.
+        assert!(st.run_delta_command("fork exp", false).is_ok());
+        let forked_id = st.active_worktree_id.clone();
+        assert_ne!(forked_id, "vwt-main");
+        assert!(st.run_delta_command("delete vwt-main", false).is_err());
+        assert!(st.run_delta_command("delete vwt-missing", false).is_err());
+        assert!(
+            st.run_delta_command(&format!("delete {forked_id}"), true)
+                .is_err()
+        );
+        let deleted = st
+            .run_delta_command(&format!("delete {forked_id}"), false)
+            .unwrap_or_default();
+        assert!(deleted.contains(&forked_id), "got: {deleted}");
+        assert_eq!(st.active_worktree_id, "vwt-main");
+
+        // Comment resolve hides from open list; reopen restores it; unknown id and kiosk fail.
+        assert!(
+            st.run_delta_command("comment src/lib.rs:9 revisit", false)
+                .is_ok()
+        );
+        assert!(st.run_delta_command("resolve 1", false).is_ok());
+        assert!(
+            !st.run_delta_command("comments", false)
+                .unwrap_or_default()
+                .contains("revisit")
+        );
+        assert!(st.run_delta_command("reopen 999", false).is_err());
+        assert!(st.run_delta_command("reopen 1", true).is_err());
+        assert!(st.run_delta_command("reopen 1", false).is_ok());
+        assert!(
+            st.run_delta_command("comments", false)
+                .unwrap_or_default()
+                .contains("revisit")
+        );
     }
 }
