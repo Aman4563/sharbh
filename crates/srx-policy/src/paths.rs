@@ -164,6 +164,39 @@ pub fn is_review_protected_path(rel_path: &str) -> bool {
     segments.len() >= 2 && segments[0] == "crates" && REVIEW_PROTECTED_CRATES.contains(&segments[1])
 }
 
+/// Returns `true` when `rel_path` matches a protected path for Checkpoint `0C` self-host bootstrap.
+///
+/// Covers everything in [`is_review_protected_path`] (and [`is_protected_path`]) plus the
+/// zero-dependency tool roots and agent/CLI/LLM/Wasm/proxy crates (`design/bootstrap.md`).
+pub fn is_bootstrap_protected_path(rel_path: &str) -> bool {
+    if is_review_protected_path(rel_path) {
+        return true;
+    }
+    let mut normalized = rel_path;
+    while let Some(rest) = normalized
+        .strip_prefix("./")
+        .or_else(|| normalized.strip_prefix('/'))
+    {
+        normalized = rest;
+    }
+    let lower = normalized.to_ascii_lowercase();
+    let segments: Vec<&str> = lower.split('/').collect();
+    if segments.len() < 2 {
+        return false;
+    }
+    const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen"];
+    const BOOTSTRAP_CRATES: &[&str] = &[
+        "srx",
+        "srx-agent",
+        "srx-llm",
+        "srx-wasm",
+        "srx-proxy",
+        "srx-xtask",
+    ];
+    (segments[0] == "tools" && BOOTSTRAP_TOOLS.contains(&segments[1]))
+        || (segments[0] == "crates" && BOOTSTRAP_CRATES.contains(&segments[1]))
+}
+
 /// Returns `true` when `rel_path` is a safe relative path confined inside a File Graph vault.
 ///
 /// Rejects traversal (`..`), absolute paths, backslashes, drive prefixes, control/Bidi chars,

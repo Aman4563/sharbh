@@ -1166,6 +1166,680 @@ pub fn verify_release_attestation_bundle_json(
     Ok(stmt.predicate)
 }
 
+/// Canonical `in-toto` predicate URI for Checkpoint `0C` `N-1` verifier bundle manifests.
+pub const SHARBH_BOOTSTRAP_PREDICATE_V1: &str = "https://sharbh.dev/attestation/bootstrap/v1";
+
+/// Canonical `in-toto` predicate URI for Checkpoint `0C` candidate evaluation receipts.
+pub const SHARBH_BOOTSTRAP_EVAL_PREDICATE_V1: &str =
+    "https://sharbh.dev/attestation/bootstrap-eval/v1";
+
+/// Closed allowlist of binaries sealed inside a Checkpoint `0C` verifier bundle.
+pub const BOOTSTRAP_BINARY_NAMES: &[&str] = &["srx-xtask", "srx-verify", "srx-flow"];
+
+/// One verifier binary entry and lowercase SHA-256 digest inside a bootstrap manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapBinaryDigest {
+    pub name: String,
+    pub sha256_hex: String,
+    pub size_bytes: u64,
+}
+
+/// `in-toto` predicate payload sealing one Checkpoint `0C` `N-1` verifier generation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapManifestPredicate {
+    pub generation: u64,
+    pub source_commit_oid: String,
+    pub source_tree_oid: String,
+    pub target_triple: String,
+    pub rustc_version: String,
+    pub built_utc: String,
+    pub trust_root_version: u64,
+    pub binaries: Vec<BootstrapBinaryDigest>,
+    pub eval_nonce: String,
+}
+
+/// `in-toto` predicate payload sealing one Checkpoint `0C` candidate evaluation receipt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapEvalPredicate {
+    pub generation: u64,
+    pub manifest_sha256_hex: String,
+    pub base_oid: String,
+    pub candidate_oid: String,
+    pub candidate_tree_oid: String,
+    pub protected_paths_hit: Vec<String>,
+    pub walkthrough_required: bool,
+    pub static_gates_passed: bool,
+    pub sandbox_tests_passed: bool,
+    pub ademark_receipt_sha256: Option<String>,
+    pub cagebench_receipt_sha256: Option<String>,
+    pub eval_utc: String,
+    pub replay_nonce: String,
+}
+
+/// `in-toto` statement wrapper for [`BootstrapManifestPredicate`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapManifestInTotoStatement {
+    #[serde(rename = "_type")]
+    pub statement_type: String,
+    pub subject: Vec<InTotoSubject>,
+    #[serde(rename = "predicateType")]
+    pub predicate_type: String,
+    pub predicate: BootstrapManifestPredicate,
+}
+
+/// `in-toto` statement wrapper for [`BootstrapEvalPredicate`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapEvalInTotoStatement {
+    #[serde(rename = "_type")]
+    pub statement_type: String,
+    pub subject: Vec<InTotoSubject>,
+    #[serde(rename = "predicateType")]
+    pub predicate_type: String,
+    pub predicate: BootstrapEvalPredicate,
+}
+
+fn is_valid_git_oid_hex(hex: &str) -> bool {
+    (hex.len() == 40 || hex.len() == 64) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn validate_clean_bootstrap_text(raw: &str, label: &str, max_bytes: usize) -> Result<(), SupplyChainError> {
+    if raw.trim().is_empty() || raw.len() > max_bytes {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap {label} must be 1..={max_bytes} non-empty bytes"
+        )));
+    }
+    if raw.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap {label} contains forbidden control or invisible characters"
+        )));
+    }
+    let matcher = LinearSecretMatcher::default();
+    if matcher.redact(raw).1 != 0 {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap {label} contains secret-like material"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_bootstrap_binaries(
+    binaries: &[BootstrapBinaryDigest],
+) -> Result<Vec<BootstrapBinaryDigest>, SupplyChainError> {
+    if binaries.len() != BOOTSTRAP_BINARY_NAMES.len() {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap manifest must include exactly {} binaries",
+            BOOTSTRAP_BINARY_NAMES.len()
+        )));
+    }
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut normalized = Vec::with_capacity(binaries.len());
+    for bin in binaries {
+        if !BOOTSTRAP_BINARY_NAMES.contains(&bin.name.as_str()) {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "unknown bootstrap binary name '{}'",
+                bin.name
+            )));
+        }
+        if !seen.insert(bin.name.as_str()) {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "duplicate bootstrap binary name '{}'",
+                bin.name
+            )));
+        }
+        if !is_valid_sha256_hex(&bin.sha256_hex) {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "invalid sha256_hex for bootstrap binary '{}'",
+                bin.name
+            )));
+        }
+        if bin.size_bytes == 0 {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "bootstrap binary '{}' size_bytes must be > 0",
+                bin.name
+            )));
+        }
+        normalized.push(BootstrapBinaryDigest {
+            name: bin.name.clone(),
+            sha256_hex: bin.sha256_hex.to_ascii_lowercase(),
+            size_bytes: bin.size_bytes,
+        });
+    }
+    normalized.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(normalized)
+}
+
+fn reject_ssh_sig_in_dsse(entry: &DsseSignature) -> Result<(), SupplyChainError> {
+    if entry.keyid.starts_with("ssh-")
+        || entry.sig.contains("BEGIN SSH SIGNATURE")
+        || entry.sig.contains("ssh-ed25519")
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "SSHSIG signatures are forbidden inside bootstrap DSSE envelopes".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn sign_bootstrap_envelope(
+    payload_bytes: &[u8],
+    trust_root: &TrustRoot,
+    signers: &[(&str, &SigningKey)],
+) -> Result<String, SupplyChainError> {
+    if payload_bytes.len() > MAX_DSSE_PAYLOAD_BYTES {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap in-toto statement exceeds {MAX_DSSE_PAYLOAD_BYTES} bytes"
+        )));
+    }
+    if signers.is_empty() || signers.len() > MAX_DSSE_SIGNATURES {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "signer count must be 1..={MAX_DSSE_SIGNATURES}"
+        )));
+    }
+    let known = index_trust_root_signers(trust_root)?;
+    let pae = dsse_pae(IN_TOTO_DSSE_PAYLOAD_TYPE, payload_bytes);
+    let mut seen_key_ids: BTreeSet<&str> = BTreeSet::new();
+    let mut signatures = Vec::with_capacity(signers.len());
+    for &(key_id, sk) in signers {
+        if key_id.starts_with("ssh-") {
+            return Err(SupplyChainError::SignatureInvalid(
+                "SSHSIG key ids are forbidden inside bootstrap DSSE envelopes".to_owned(),
+            ));
+        }
+        if !seen_key_ids.insert(key_id) {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "duplicate signing key_id {key_id}"
+            )));
+        }
+        if trust_root.revoked_key_ids.contains(key_id) {
+            return Err(SupplyChainError::RevokedSigner(key_id.to_owned()));
+        }
+        let Some(&(_principal, expected_pk)) = known.get(key_id) else {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "signing key_id {key_id} absent from trust root"
+            )));
+        };
+        if sk.verifying_key().to_bytes().as_slice() != expected_pk {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "signing key bytes mismatch trust root entry {key_id}"
+            )));
+        }
+        let sig = sk.sign(&pae);
+        signatures.push(DsseSignature {
+            keyid: key_id.to_owned(),
+            sig: encode_base64(&sig.to_bytes()),
+        });
+    }
+    let bundle = OfflineProofBundle {
+        schema_version: OFFLINE_BUNDLE_SCHEMA_VERSION,
+        trust_root: trust_root.clone(),
+        envelope: DsseEnvelope {
+            payload_type: IN_TOTO_DSSE_PAYLOAD_TYPE.to_owned(),
+            payload: encode_base64(payload_bytes),
+            signatures,
+        },
+        offline_only: true,
+    };
+    serde_json::to_string_pretty(&bundle).map_err(|e| {
+        SupplyChainError::SignatureInvalid(format!("serialize bootstrap DSSE bundle: {e}"))
+    })
+}
+
+fn verify_bootstrap_envelope_bytes(
+    bundle_json: &[u8],
+    expected_trust_root: &TrustRoot,
+    last_seen_trust_root_version: u64,
+    now_ns: i64,
+) -> Result<Vec<u8>, SupplyChainError> {
+    if bundle_json.len() > MAX_BUNDLE_JSON_BYTES {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap DSSE bundle JSON exceeds size cap".to_owned(),
+        ));
+    }
+    let bundle: OfflineProofBundle = serde_json::from_slice(bundle_json).map_err(|e| {
+        SupplyChainError::SignatureInvalid(format!("invalid bootstrap DSSE JSON: {e}"))
+    })?;
+    if !bundle.offline_only {
+        return Err(SupplyChainError::NetworkForbiddenInAirgap);
+    }
+    if bundle.schema_version != OFFLINE_BUNDLE_SCHEMA_VERSION {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "unsupported bundle schema_version {}",
+            bundle.schema_version
+        )));
+    }
+    if bundle.envelope.payload_type != IN_TOTO_DSSE_PAYLOAD_TYPE {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "unexpected DSSE payloadType {}",
+            bundle.envelope.payload_type
+        )));
+    }
+    if bundle.envelope.signatures.is_empty()
+        || bundle.envelope.signatures.len() > MAX_DSSE_SIGNATURES
+    {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "signature count must be 1..={MAX_DSSE_SIGNATURES}"
+        )));
+    }
+
+    let payload_bytes = decode_base64_bounded(&bundle.envelope.payload, MAX_DSSE_PAYLOAD_BYTES)?;
+    if let Ok(text) = std::str::from_utf8(&payload_bytes)
+        && text.contains("BEGIN SSH SIGNATURE")
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "SSHSIG payload is forbidden inside bootstrap DSSE envelopes".to_owned(),
+        ));
+    }
+    let pae = dsse_pae(&bundle.envelope.payload_type, &payload_bytes);
+    // Verify strictly against caller-provided expected_trust_root, never the bundle's copy.
+    let known = index_trust_root_signers(expected_trust_root)?;
+
+    let mut seen_key_ids: BTreeSet<&str> = BTreeSet::new();
+    let mut verified_key_ids: Vec<String> = Vec::with_capacity(bundle.envelope.signatures.len());
+    for entry in &bundle.envelope.signatures {
+        reject_ssh_sig_in_dsse(entry)?;
+        if !seen_key_ids.insert(entry.keyid.as_str()) {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "duplicate signature keyid {}",
+                entry.keyid
+            )));
+        }
+        if expected_trust_root.revoked_key_ids.contains(&entry.keyid) {
+            return Err(SupplyChainError::RevokedSigner(entry.keyid.clone()));
+        }
+        let Some(&(_principal, pk_bytes)) = known.get(entry.keyid.as_str()) else {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "unknown signer keyid {}",
+                entry.keyid
+            )));
+        };
+        let pk_arr: [u8; 32] = pk_bytes.try_into().map_err(|_| {
+            SupplyChainError::SignatureInvalid("ed25519 public key must be 32 bytes".to_owned())
+        })?;
+        let vk = VerifyingKey::from_bytes(&pk_arr).map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("invalid ed25519 public key: {e}"))
+        })?;
+        if vk.is_weak() {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "weak ed25519 public key for {}",
+                entry.keyid
+            )));
+        }
+        let sig_bytes = decode_base64_bounded(&entry.sig, 64)?;
+        let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
+            SupplyChainError::SignatureInvalid("ed25519 signature must be 64 bytes".to_owned())
+        })?;
+        let sig = Signature::from_bytes(&sig_arr);
+        vk.verify_strict(&pae, &sig).map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!(
+                "DSSE signature mismatch for {}: {e}",
+                entry.keyid
+            ))
+        })?;
+        verified_key_ids.push(entry.keyid.clone());
+    }
+
+    verify_trust_root(
+        expected_trust_root,
+        last_seen_trust_root_version,
+        now_ns,
+        &verified_key_ids,
+    )?;
+    Ok(payload_bytes)
+}
+
+/// Exports an Ed25519-only `DSSE` v1.0 manifest sealing one Checkpoint `0C` `N-1` verifier bundle.
+pub fn export_bootstrap_manifest_json(
+    predicate: &BootstrapManifestPredicate,
+    trust_root: &TrustRoot,
+    signers: &[(&str, &SigningKey)],
+) -> Result<String, SupplyChainError> {
+    if predicate.generation == 0 {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap generation must be >= 1".to_owned(),
+        ));
+    }
+    if !is_valid_git_oid_hex(&predicate.source_commit_oid)
+        || !is_valid_git_oid_hex(&predicate.source_tree_oid)
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap source commit/tree OID must be 40 or 64 hex chars".to_owned(),
+        ));
+    }
+    validate_clean_bootstrap_text(&predicate.target_triple, "target_triple", 128)?;
+    validate_clean_bootstrap_text(&predicate.rustc_version, "rustc_version", 256)?;
+    if !is_valid_rfc3339_utc(&predicate.built_utc) {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "invalid bootstrap built_utc: {}",
+            predicate.built_utc
+        )));
+    }
+    validate_replay_nonce(&predicate.eval_nonce)?;
+    let normalized_bins = validate_bootstrap_binaries(&predicate.binaries)?;
+
+    let mut subjects = Vec::with_capacity(normalized_bins.len());
+    for bin in &normalized_bins {
+        let mut digest = BTreeMap::new();
+        digest.insert("sha256".to_owned(), bin.sha256_hex.clone());
+        subjects.push(InTotoSubject {
+            name: bin.name.clone(),
+            digest,
+        });
+    }
+    let stmt = BootstrapManifestInTotoStatement {
+        statement_type: IN_TOTO_STATEMENT_V1.to_owned(),
+        subject: subjects,
+        predicate_type: SHARBH_BOOTSTRAP_PREDICATE_V1.to_owned(),
+        predicate: BootstrapManifestPredicate {
+            generation: predicate.generation,
+            source_commit_oid: predicate.source_commit_oid.to_ascii_lowercase(),
+            source_tree_oid: predicate.source_tree_oid.to_ascii_lowercase(),
+            target_triple: predicate.target_triple.clone(),
+            rustc_version: predicate.rustc_version.clone(),
+            built_utc: predicate.built_utc.clone(),
+            trust_root_version: trust_root.version,
+            binaries: normalized_bins,
+            eval_nonce: predicate.eval_nonce.clone(),
+        },
+    };
+    let payload_bytes = serde_json::to_vec(&stmt).map_err(|e| {
+        SupplyChainError::SignatureInvalid(format!("serialize bootstrap manifest statement: {e}"))
+    })?;
+    sign_bootstrap_envelope(&payload_bytes, trust_root, signers)
+}
+
+/// Verifies a Checkpoint `0C` `DSSE` manifest against caller-pinned `expected_trust_root`,
+/// expected binary digests/sizes, monotonic `min_generation`, and replay nonces.
+pub fn verify_bootstrap_manifest_json(
+    bundle_json: &[u8],
+    expected_trust_root: &TrustRoot,
+    expected_binaries: &[BootstrapBinaryDigest],
+    min_generation: u64,
+    last_seen_trust_root_version: u64,
+    replay_store: &mut NonceReplayStore,
+    now_ns: i64,
+) -> Result<BootstrapManifestPredicate, SupplyChainError> {
+    let payload_bytes = verify_bootstrap_envelope_bytes(
+        bundle_json,
+        expected_trust_root,
+        last_seen_trust_root_version,
+        now_ns,
+    )?;
+    let stmt: BootstrapManifestInTotoStatement = serde_json::from_slice(&payload_bytes)
+        .map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("invalid bootstrap manifest statement: {e}"))
+        })?;
+    if stmt.statement_type != IN_TOTO_STATEMENT_V1 {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "unexpected in-toto _type {}",
+            stmt.statement_type
+        )));
+    }
+    if stmt.predicate_type != SHARBH_BOOTSTRAP_PREDICATE_V1 {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "unexpected predicateType {}",
+            stmt.predicate_type
+        )));
+    }
+    let pred = stmt.predicate;
+    if pred.generation == 0 || pred.generation < min_generation {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap generation {} below required min_generation {min_generation}",
+            pred.generation
+        )));
+    }
+    if pred.trust_root_version != expected_trust_root.version {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap manifest trust_root_version {} mismatches expected {}",
+            pred.trust_root_version, expected_trust_root.version
+        )));
+    }
+    if !is_valid_git_oid_hex(&pred.source_commit_oid)
+        || !is_valid_git_oid_hex(&pred.source_tree_oid)
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap manifest commit/tree OID invalid".to_owned(),
+        ));
+    }
+    validate_clean_bootstrap_text(&pred.target_triple, "target_triple", 128)?;
+    validate_clean_bootstrap_text(&pred.rustc_version, "rustc_version", 256)?;
+    if !is_valid_rfc3339_utc(&pred.built_utc) {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "invalid bootstrap built_utc: {}",
+            pred.built_utc
+        )));
+    }
+    validate_replay_nonce(&pred.eval_nonce)?;
+
+    let actual_bins = validate_bootstrap_binaries(&pred.binaries)?;
+    let expected_bins = validate_bootstrap_binaries(expected_binaries)?;
+    let mut subject_map: BTreeMap<&str, String> = BTreeMap::new();
+    for subj in &stmt.subject {
+        if let Some(hex) = subj.digest.get("sha256")
+            && is_valid_sha256_hex(hex)
+            && subject_map
+                .insert(subj.name.as_str(), hex.to_ascii_lowercase())
+                .is_some()
+        {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "duplicate bootstrap subject '{}'",
+                subj.name
+            )));
+        }
+    }
+    for (act, exp) in actual_bins.iter().zip(expected_bins.iter()) {
+        if act.name != exp.name
+            || act.size_bytes != exp.size_bytes
+            || !ct_eq_bytes(act.sha256_hex.as_bytes(), exp.sha256_hex.as_bytes())
+        {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "bootstrap binary mismatch for '{}'",
+                exp.name
+            )));
+        }
+        let subj_ok = subject_map
+            .get(exp.name.as_str())
+            .is_some_and(|h| ct_eq_bytes(h.as_bytes(), exp.sha256_hex.as_bytes()));
+        if !subj_ok {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "bootstrap subject digest mismatch for '{}'",
+                exp.name
+            )));
+        }
+    }
+
+    replay_store.check_and_record(&pred.eval_nonce)?;
+    Ok(pred)
+}
+
+/// Exports an Ed25519-only `DSSE` v1.0 evaluation receipt for one Checkpoint `0C` candidate diff.
+pub fn export_bootstrap_eval_bundle_json(
+    predicate: &BootstrapEvalPredicate,
+    trust_root: &TrustRoot,
+    signers: &[(&str, &SigningKey)],
+) -> Result<String, SupplyChainError> {
+    if predicate.generation == 0 {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap eval generation must be >= 1".to_owned(),
+        ));
+    }
+    if !is_valid_sha256_hex(&predicate.manifest_sha256_hex) {
+        return Err(SupplyChainError::SignatureInvalid(
+            "manifest_sha256_hex must be 64 hex chars".to_owned(),
+        ));
+    }
+    if !is_valid_git_oid_hex(&predicate.base_oid)
+        || !is_valid_git_oid_hex(&predicate.candidate_oid)
+        || !is_valid_git_oid_hex(&predicate.candidate_tree_oid)
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap eval OIDs must be 40 or 64 hex chars".to_owned(),
+        ));
+    }
+    for hit in &predicate.protected_paths_hit {
+        validate_clean_bootstrap_text(hit, "protected_paths_hit", 512)?;
+    }
+    if let Some(ref dig) = predicate.ademark_receipt_sha256
+        && !is_valid_sha256_hex(dig)
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "ademark_receipt_sha256 must be 64 hex chars".to_owned(),
+        ));
+    }
+    if let Some(ref dig) = predicate.cagebench_receipt_sha256
+        && !is_valid_sha256_hex(dig)
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "cagebench_receipt_sha256 must be 64 hex chars".to_owned(),
+        ));
+    }
+    if !is_valid_rfc3339_utc(&predicate.eval_utc) {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "invalid bootstrap eval_utc: {}",
+            predicate.eval_utc
+        )));
+    }
+    validate_replay_nonce(&predicate.replay_nonce)?;
+
+    let mut digest = BTreeMap::new();
+    digest.insert(
+        "sha256".to_owned(),
+        predicate.manifest_sha256_hex.to_ascii_lowercase(),
+    );
+    let subject = vec![InTotoSubject {
+        name: "bootstrap-manifest.dsse.json".to_owned(),
+        digest,
+    }];
+    let stmt = BootstrapEvalInTotoStatement {
+        statement_type: IN_TOTO_STATEMENT_V1.to_owned(),
+        subject,
+        predicate_type: SHARBH_BOOTSTRAP_EVAL_PREDICATE_V1.to_owned(),
+        predicate: BootstrapEvalPredicate {
+            generation: predicate.generation,
+            manifest_sha256_hex: predicate.manifest_sha256_hex.to_ascii_lowercase(),
+            base_oid: predicate.base_oid.to_ascii_lowercase(),
+            candidate_oid: predicate.candidate_oid.to_ascii_lowercase(),
+            candidate_tree_oid: predicate.candidate_tree_oid.to_ascii_lowercase(),
+            protected_paths_hit: predicate.protected_paths_hit.clone(),
+            walkthrough_required: predicate.walkthrough_required
+                || !predicate.protected_paths_hit.is_empty(),
+            static_gates_passed: predicate.static_gates_passed,
+            sandbox_tests_passed: predicate.sandbox_tests_passed,
+            ademark_receipt_sha256: predicate
+                .ademark_receipt_sha256
+                .as_deref()
+                .map(str::to_ascii_lowercase),
+            cagebench_receipt_sha256: predicate
+                .cagebench_receipt_sha256
+                .as_deref()
+                .map(str::to_ascii_lowercase),
+            eval_utc: predicate.eval_utc.clone(),
+            replay_nonce: predicate.replay_nonce.clone(),
+        },
+    };
+    let payload_bytes = serde_json::to_vec(&stmt).map_err(|e| {
+        SupplyChainError::SignatureInvalid(format!("serialize bootstrap eval statement: {e}"))
+    })?;
+    sign_bootstrap_envelope(&payload_bytes, trust_root, signers)
+}
+
+/// Verifies a Checkpoint `0C` `DSSE` evaluation receipt against caller-pinned `expected_trust_root`,
+/// `expected_manifest_sha256`, monotonic `min_generation`, and replay nonces.
+pub fn verify_bootstrap_eval_bundle_json(
+    bundle_json: &[u8],
+    expected_trust_root: &TrustRoot,
+    expected_manifest_sha256: &str,
+    min_generation: u64,
+    last_seen_trust_root_version: u64,
+    replay_store: &mut NonceReplayStore,
+    now_ns: i64,
+) -> Result<BootstrapEvalPredicate, SupplyChainError> {
+    if !is_valid_sha256_hex(expected_manifest_sha256) {
+        return Err(SupplyChainError::SignatureInvalid(
+            "expected_manifest_sha256 must be 64 hex chars".to_owned(),
+        ));
+    }
+    let payload_bytes = verify_bootstrap_envelope_bytes(
+        bundle_json,
+        expected_trust_root,
+        last_seen_trust_root_version,
+        now_ns,
+    )?;
+    let stmt: BootstrapEvalInTotoStatement = serde_json::from_slice(&payload_bytes).map_err(|e| {
+        SupplyChainError::SignatureInvalid(format!("invalid bootstrap eval statement: {e}"))
+    })?;
+    if stmt.statement_type != IN_TOTO_STATEMENT_V1 {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "unexpected in-toto _type {}",
+            stmt.statement_type
+        )));
+    }
+    if stmt.predicate_type != SHARBH_BOOTSTRAP_EVAL_PREDICATE_V1 {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "unexpected predicateType {}",
+            stmt.predicate_type
+        )));
+    }
+    let pred = stmt.predicate;
+    if pred.generation == 0 || pred.generation < min_generation {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "bootstrap eval generation {} below required min_generation {min_generation}",
+            pred.generation
+        )));
+    }
+    let exp_manifest = expected_manifest_sha256.to_ascii_lowercase();
+    let act_manifest = pred.manifest_sha256_hex.to_ascii_lowercase();
+    if !is_valid_sha256_hex(&act_manifest)
+        || !ct_eq_bytes(act_manifest.as_bytes(), exp_manifest.as_bytes())
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap eval manifest SHA-256 mismatch".to_owned(),
+        ));
+    }
+    if !is_valid_git_oid_hex(&pred.base_oid)
+        || !is_valid_git_oid_hex(&pred.candidate_oid)
+        || !is_valid_git_oid_hex(&pred.candidate_tree_oid)
+    {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap eval OIDs invalid".to_owned(),
+        ));
+    }
+    for hit in &pred.protected_paths_hit {
+        validate_clean_bootstrap_text(hit, "protected_paths_hit", 512)?;
+    }
+    if !pred.protected_paths_hit.is_empty() && !pred.walkthrough_required {
+        return Err(SupplyChainError::SignatureInvalid(
+            "protected bootstrap paths require walkthrough_required = true".to_owned(),
+        ));
+    }
+    if !is_valid_rfc3339_utc(&pred.eval_utc) {
+        return Err(SupplyChainError::SignatureInvalid(format!(
+            "invalid bootstrap eval_utc: {}",
+            pred.eval_utc
+        )));
+    }
+    validate_replay_nonce(&pred.replay_nonce)?;
+
+    let subj_ok = stmt.subject.iter().any(|s| {
+        s.name == "bootstrap-manifest.dsse.json"
+            && s.digest
+                .get("sha256")
+                .is_some_and(|h| ct_eq_bytes(h.to_ascii_lowercase().as_bytes(), exp_manifest.as_bytes()))
+    });
+    if !subj_ok {
+        return Err(SupplyChainError::SignatureInvalid(
+            "bootstrap eval subject missing manifest SHA-256".to_owned(),
+        ));
+    }
+
+    replay_store.check_and_record(&pred.replay_nonce)?;
+    Ok(pred)
+}
+
 #[cfg(test)]
 mod dsse_hardening_tests {
     use super::*;

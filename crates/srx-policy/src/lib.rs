@@ -90,8 +90,8 @@ pub use local_rules::{
 };
 pub use paths::{
     ActorPrincipal, FileMeta, PathCheckFs, PathPolicyError, TRANSIENT_GIT_RELPATH_ALLOWLIST,
-    is_allowlisted_transient_git_relpath, is_blob_pointer_path, is_protected_path,
-    is_protected_write_path, is_review_protected_path, is_safe_vault_rel_path,
+    is_allowlisted_transient_git_relpath, is_blob_pointer_path, is_bootstrap_protected_path,
+    is_protected_path, is_protected_write_path, is_review_protected_path, is_safe_vault_rel_path,
     is_sensitive_search_path, validate_linked_worktree_gitfile,
 };
 pub use quorum::{

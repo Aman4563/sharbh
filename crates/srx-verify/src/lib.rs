@@ -56,15 +56,19 @@ pub use contracts::{
     ProtoContractSpec, check_export_signature_skew, check_openapi_skew, check_protobuf_skew,
 };
 pub use dsse::{
+    BOOTSTRAP_BINARY_NAMES, BootstrapBinaryDigest, BootstrapEvalInTotoStatement,
+    BootstrapEvalPredicate, BootstrapManifestInTotoStatement, BootstrapManifestPredicate,
     DsseEnvelope, DsseSignature, IN_TOTO_DSSE_PAYLOAD_TYPE, IN_TOTO_STATEMENT_V1, InTotoStatement,
     InTotoSubject, MAX_BUNDLE_JSON_BYTES, MAX_DSSE_PAYLOAD_BYTES, MAX_DSSE_SIGNATURES,
     MAX_REPLAY_NONCES, NonceReplayStore, OFFLINE_BUNDLE_SCHEMA_VERSION, OfflineProofBundle,
     ReleaseArtifactDigest, ReleaseAttestationPredicate, ReleaseInTotoStatement,
+    SHARBH_BOOTSTRAP_EVAL_PREDICATE_V1, SHARBH_BOOTSTRAP_PREDICATE_V1,
     SHARBH_RELEASE_PREDICATE_V1, SHARBH_VERIFY_PREDICATE_V1, VerificationPredicate,
-    decode_base64_strict, dsse_pae, encode_base64, export_offline_proof_bundle,
+    decode_base64_strict, dsse_pae, encode_base64, export_bootstrap_eval_bundle_json,
+    export_bootstrap_manifest_json, export_offline_proof_bundle,
     export_offline_proof_bundle_json, export_release_attestation_bundle_json,
-    verify_offline_proof_bundle, verify_offline_proof_bundle_json,
-    verify_release_attestation_bundle_json,
+    verify_bootstrap_eval_bundle_json, verify_bootstrap_manifest_json, verify_offline_proof_bundle,
+    verify_offline_proof_bundle_json, verify_release_attestation_bundle_json,
 };
 pub use engine::{
     MAX_VERIFY_CACHE_ENTRIES, MAX_VERIFY_HASH_FILE_BYTES, MAX_VERIFY_PATHS, SteLintBackend,

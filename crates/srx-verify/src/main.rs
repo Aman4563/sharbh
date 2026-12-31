@@ -37,14 +37,16 @@ use srx_verify::{
     evaluate_mutation_report, evaluate_mutation_report_envelope, evaluate_new_code_gate,
     evaluate_pqc_constant_time, evaluate_replay_token_run, evaluate_rp2350_pqc_budget,
     evaluate_sca_reachability, evaluate_smt_policy_proof, evaluate_suppression_event,
-    evaluate_verus_proof, export_offline_proof_bundle, export_release_attestation_bundle_json,
+    evaluate_verus_proof, export_bootstrap_eval_bundle_json, export_bootstrap_manifest_json,
+    export_offline_proof_bundle, export_release_attestation_bundle_json,
     extract_tree_borrows_advisories, generate_cyclonedx_16_sbom_json,
     generate_workspace_cyclonedx_16_sbom_json, hash_confined_tree_sha384, ingest_incident_alert,
     ingest_sarif_bytes, is_valid_rfc3339_utc, mutation_tree_digest, normalized_code_token_hash,
     parse_cargo_metadata_components, parse_deferred_register, record_replay_tape,
     replay_tape_offline, run_cedar_invariant_witness_checks, run_cvc5_formal_proof,
     scan_disallowed_method_allows, scan_patch_antigaming, scan_secrets_lane0,
-    sign_suppression_event, validate_lean4_proof_source, verify_hybrid_release_manifest,
+    sign_suppression_event, validate_lean4_proof_source, verify_bootstrap_eval_bundle_json,
+    verify_bootstrap_manifest_json, verify_hybrid_release_manifest,
     verify_hybrid_release_manifest_persistent, verify_offline_proof_bundle,
     verify_release_attestation_bundle_json,
 };
@@ -88,6 +90,12 @@ fn print_help() {
     );
     println!(
         "  srx-verify attest --verify-release <bundle.json> --sbom <path> --sha256sums <path> [--json]"
+    );
+    println!(
+        "  srx-verify bootstrap-manifest (--emit --generation <N> --source-commit <oid> --source-tree <oid> --target-triple <str> --rustc-version <str> --built-utc <rfc3339> --bin <name>=<path>... --out <path> [--trust-root <path>] (--signing-key-hex-env <VAR> | --ephemeral-test-key) | --verify <bundle.json> --trust-root <path> --min-generation <N> (--dir <dir> | --bin <name>=<path>...)) [--json]"
+    );
+    println!(
+        "  srx-verify bootstrap-eval (--emit --manifest <path> --generation <N> --base <oid> --candidate <oid> --tree <oid> [--protected-paths <csv>] [--static-ok] [--sandbox-ok] --eval-utc <rfc3339> --out <path> [--trust-root <path>] (--signing-key-hex-env <VAR> | --ephemeral-test-key) | --verify <bundle.json> --manifest <path> --trust-root <path> --min-generation <N>) [--json]"
     );
     println!(
         "  srx-verify cedar-proof [--cvc5 <path> --cvc5-sha256 <hex>] [--timeout-ms <ms>] [--policy <path>] [--emit-smt2 <path>] [--json]"
@@ -2778,6 +2786,20 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        ["bootstrap-manifest", ..] => match run_cli_bootstrap_manifest(&args[1..]) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        ["bootstrap-eval", ..] => match run_cli_bootstrap_eval(&args[1..]) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                ExitCode::FAILURE
+            }
+        },
         ["cedar-proof", ..] => match run_cli_cedar_proof(&args[1..]) {
             Ok(code) => code,
             Err(e) => {
@@ -4136,6 +4158,450 @@ fn run_cli_attest(args: &[String]) -> Result<ExitCode, String> {
             verified.version,
             verified.artifacts.len(),
             verified.sbom_sha256_hex
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn load_bootstrap_trust_root(path: &Path) -> Result<TrustRoot, String> {
+    let raw = read_capped_file(path, 256 * 1024, "trust-root")?;
+    serde_json::from_slice(&raw).map_err(|e| format!("invalid trust-root JSON: {e}"))
+}
+
+fn hash_bootstrap_bin(name: &str, path: &Path) -> Result<srx_verify::BootstrapBinaryDigest, String> {
+    const MAX_BOOTSTRAP_BIN_BYTES: u64 = 256 * 1024 * 1024;
+    let bytes = read_capped_file(path, MAX_BOOTSTRAP_BIN_BYTES, name)?;
+    let size_bytes = u64::try_from(bytes.len()).unwrap_or(0);
+    Ok(srx_verify::BootstrapBinaryDigest {
+        name: name.to_owned(),
+        sha256_hex: sha256_hex(&bytes),
+        size_bytes,
+    })
+}
+
+fn parse_bin_flag_pair(raw: &str) -> Result<(String, PathBuf), String> {
+    let (name, path) = raw
+        .split_once('=')
+        .ok_or_else(|| format!("--bin expects <name>=<path>, got '{raw}'"))?;
+    if !srx_verify::BOOTSTRAP_BINARY_NAMES.contains(&name) {
+        return Err(format!("unknown bootstrap binary name '{name}'"));
+    }
+    if path.trim().is_empty() {
+        return Err(format!("empty path for --bin '{name}'"));
+    }
+    Ok((name.to_owned(), PathBuf::from(path)))
+}
+
+fn resolve_bootstrap_signer(
+    signing_env: Option<&str>,
+    ephemeral: bool,
+    trust_root_opt: Option<TrustRoot>,
+    now_ns: i64,
+) -> Result<(String, ed25519_dalek::SigningKey, TrustRoot), String> {
+    use ed25519_dalek::SigningKey;
+    let (key_id, principal, seed) = match (signing_env, ephemeral) {
+        (Some(var_name), false) => {
+            let raw = env::var(var_name)
+                .map_err(|_| format!("missing signing key env var '{var_name}'"))?;
+            (
+                "sharbh-bootstrap-ed25519".to_owned(),
+                "bootstrap@sharbh.dev".to_owned(),
+                decode_hex_32(&raw, var_name)?,
+            )
+        }
+        (None, true) => (
+            "sharbh-bootstrap-ephemeral-k1".to_owned(),
+            "ephemeral-bootstrap@sharbh.dev".to_owned(),
+            [0x53u8; 32],
+        ),
+        _ => {
+            return Err(
+                "bootstrap --emit requires exactly one of --signing-key-hex-env or --ephemeral-test-key"
+                    .to_owned(),
+            );
+        }
+    };
+    let sk = SigningKey::from_bytes(&seed);
+    let tr = match trust_root_opt {
+        Some(existing) => {
+            let matched = existing
+                .signers
+                .iter()
+                .find(|s| s.public_key_bytes.as_slice() == sk.verifying_key().to_bytes().as_slice());
+            let kid = matched
+                .map(|s| s.key_id.clone())
+                .unwrap_or_else(|| key_id.clone());
+            return Ok((kid, sk, existing));
+        }
+        None => TrustRoot {
+            version: 1,
+            not_before_ns: 0,
+            expires_ns: now_ns.saturating_add(365_i64 * 86_400 * 1_000_000_000),
+            quorum_m: 1,
+            signers: vec![TrustRootSigner {
+                key_id: key_id.clone(),
+                principal_nfc: principal,
+                public_key_bytes: sk.verifying_key().to_bytes().to_vec(),
+            }],
+            revoked_key_ids: BTreeSet::new(),
+        },
+    };
+    Ok((key_id, sk, tr))
+}
+
+fn run_cli_bootstrap_manifest(args: &[String]) -> Result<ExitCode, String> {
+    let mut emit = false;
+    let mut verify_path: Option<PathBuf> = None;
+    let mut generation: Option<u64> = None;
+    let mut min_generation: u64 = 1;
+    let mut source_commit: Option<String> = None;
+    let mut source_tree: Option<String> = None;
+    let mut target_triple: Option<String> = None;
+    let mut rustc_version: Option<String> = None;
+    let mut built_utc: Option<String> = None;
+    let mut trust_root_path: Option<PathBuf> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut dir_path: Option<PathBuf> = None;
+    let mut signing_env: Option<String> = None;
+    let mut ephemeral = false;
+    let mut as_json = false;
+    let mut bins: Vec<(String, PathBuf)> = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--emit" => emit = true,
+            "--ephemeral-test-key" => ephemeral = true,
+            "--json" => as_json = true,
+            "--verify" => set_once(
+                &mut verify_path,
+                PathBuf::from(next_flag(args, &mut i, "--verify")?),
+                "--verify",
+            )?,
+            "--generation" => {
+                let v = next_flag(args, &mut i, "--generation")?
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --generation: {e}"))?;
+                set_once(&mut generation, v, "--generation")?;
+            }
+            "--min-generation" => {
+                min_generation = next_flag(args, &mut i, "--min-generation")?
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --min-generation: {e}"))?;
+            }
+            "--source-commit" => set_once(
+                &mut source_commit,
+                next_flag(args, &mut i, "--source-commit")?.to_owned(),
+                "--source-commit",
+            )?,
+            "--source-tree" => set_once(
+                &mut source_tree,
+                next_flag(args, &mut i, "--source-tree")?.to_owned(),
+                "--source-tree",
+            )?,
+            "--target-triple" => set_once(
+                &mut target_triple,
+                next_flag(args, &mut i, "--target-triple")?.to_owned(),
+                "--target-triple",
+            )?,
+            "--rustc-version" => set_once(
+                &mut rustc_version,
+                next_flag(args, &mut i, "--rustc-version")?.to_owned(),
+                "--rustc-version",
+            )?,
+            "--built-utc" => set_once(
+                &mut built_utc,
+                next_flag(args, &mut i, "--built-utc")?.to_owned(),
+                "--built-utc",
+            )?,
+            "--trust-root" => set_once(
+                &mut trust_root_path,
+                PathBuf::from(next_flag(args, &mut i, "--trust-root")?),
+                "--trust-root",
+            )?,
+            "--out" => set_once(
+                &mut out_path,
+                PathBuf::from(next_flag(args, &mut i, "--out")?),
+                "--out",
+            )?,
+            "--dir" => set_once(
+                &mut dir_path,
+                PathBuf::from(next_flag(args, &mut i, "--dir")?),
+                "--dir",
+            )?,
+            "--signing-key-hex-env" => set_once(
+                &mut signing_env,
+                next_flag(args, &mut i, "--signing-key-hex-env")?.to_owned(),
+                "--signing-key-hex-env",
+            )?,
+            "--bin" => {
+                bins.push(parse_bin_flag_pair(next_flag(args, &mut i, "--bin")?)?);
+            }
+            other => return Err(format!("unknown bootstrap-manifest flag '{other}'")),
+        }
+        i += 1;
+    }
+    if emit == verify_path.is_some() {
+        return Err("bootstrap-manifest requires exactly one of --emit or --verify".to_owned());
+    }
+    if let Some(dir) = dir_path {
+        if !bins.is_empty() {
+            return Err("bootstrap-manifest accepts --dir or --bin, not both".to_owned());
+        }
+        for name in srx_verify::BOOTSTRAP_BINARY_NAMES {
+            bins.push(((*name).to_owned(), dir.join(name)));
+        }
+    }
+    let mut digests = Vec::with_capacity(bins.len());
+    for (name, path) in &bins {
+        digests.push(hash_bootstrap_bin(name, path)?);
+    }
+    let now_ns = host_utc_now_ns();
+    if emit {
+        let gen_num = generation.ok_or_else(|| "missing --generation".to_owned())?;
+        let commit = source_commit.ok_or_else(|| "missing --source-commit".to_owned())?;
+        let tree = source_tree.ok_or_else(|| "missing --source-tree".to_owned())?;
+        let triple = target_triple.ok_or_else(|| "missing --target-triple".to_owned())?;
+        let rustc = rustc_version.ok_or_else(|| "missing --rustc-version".to_owned())?;
+        let utc = built_utc.ok_or_else(|| "missing --built-utc".to_owned())?;
+        let out = out_path.ok_or_else(|| "missing --out".to_owned())?;
+        let existing_tr = match trust_root_path {
+            Some(ref p) => Some(load_bootstrap_trust_root(p)?),
+            None => None,
+        };
+        let (key_id, sk, tr) =
+            resolve_bootstrap_signer(signing_env.as_deref(), ephemeral, existing_tr, now_ns)?;
+        let pred = srx_verify::BootstrapManifestPredicate {
+            generation: gen_num,
+            source_commit_oid: commit,
+            source_tree_oid: tree,
+            target_triple: triple,
+            rustc_version: rustc,
+            built_utc: utc,
+            trust_root_version: tr.version,
+            binaries: digests,
+            eval_nonce: format!("bman-{gen_num}-{now_ns}"),
+        };
+        let json_str = export_bootstrap_manifest_json(&pred, &tr, &[(&key_id, &sk)])
+            .map_err(|e| format!("emit bootstrap manifest failed: {e}"))?;
+        write_confined_atomic_file(&out, json_str.as_bytes(), "bootstrap-manifest")?;
+        if as_json {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": true, "generation": gen_num, "out": out.to_string_lossy() })
+            );
+        } else {
+            println!(
+                "srx-verify bootstrap-manifest OK: emitted gen={gen_num} out={}",
+                out.display()
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let bundle_path = verify_path.ok_or_else(|| "missing --verify path".to_owned())?;
+    let tr_path = trust_root_path.ok_or_else(|| "missing --trust-root path".to_owned())?;
+    let tr = load_bootstrap_trust_root(&tr_path)?;
+    let bundle_bytes = read_capped_file(&bundle_path, 2 * 1024 * 1024, "bootstrap-manifest")?;
+    let mut nonces = NonceReplayStore::new(64);
+    let verified = verify_bootstrap_manifest_json(
+        &bundle_bytes,
+        &tr,
+        &digests,
+        min_generation,
+        0,
+        &mut nonces,
+        now_ns,
+    )
+    .map_err(|e| format!("bootstrap manifest verification failed: {e}"))?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({ "ok": true, "generation": verified.generation, "trust_root_version": verified.trust_root_version })
+        );
+    } else {
+        println!(
+            "srx-verify bootstrap-manifest OK: verified gen={} trust_root_v={}",
+            verified.generation, verified.trust_root_version
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_cli_bootstrap_eval(args: &[String]) -> Result<ExitCode, String> {
+    let mut emit = false;
+    let mut verify_path: Option<PathBuf> = None;
+    let mut manifest_path: Option<PathBuf> = None;
+    let mut generation: Option<u64> = None;
+    let mut min_generation: u64 = 1;
+    let mut base_oid: Option<String> = None;
+    let mut candidate_oid: Option<String> = None;
+    let mut tree_oid: Option<String> = None;
+    let mut protected_csv: Option<String> = None;
+    let mut static_ok = false;
+    let mut sandbox_ok = false;
+    let mut eval_utc: Option<String> = None;
+    let mut trust_root_path: Option<PathBuf> = None;
+    let mut out_path: Option<PathBuf> = None;
+    let mut signing_env: Option<String> = None;
+    let mut ephemeral = false;
+    let mut as_json = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--emit" => emit = true,
+            "--static-ok" => static_ok = true,
+            "--sandbox-ok" => sandbox_ok = true,
+            "--ephemeral-test-key" => ephemeral = true,
+            "--json" => as_json = true,
+            "--verify" => set_once(
+                &mut verify_path,
+                PathBuf::from(next_flag(args, &mut i, "--verify")?),
+                "--verify",
+            )?,
+            "--manifest" => set_once(
+                &mut manifest_path,
+                PathBuf::from(next_flag(args, &mut i, "--manifest")?),
+                "--manifest",
+            )?,
+            "--generation" => {
+                let v = next_flag(args, &mut i, "--generation")?
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --generation: {e}"))?;
+                set_once(&mut generation, v, "--generation")?;
+            }
+            "--min-generation" => {
+                min_generation = next_flag(args, &mut i, "--min-generation")?
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --min-generation: {e}"))?;
+            }
+            "--base" => set_once(
+                &mut base_oid,
+                next_flag(args, &mut i, "--base")?.to_owned(),
+                "--base",
+            )?,
+            "--candidate" => set_once(
+                &mut candidate_oid,
+                next_flag(args, &mut i, "--candidate")?.to_owned(),
+                "--candidate",
+            )?,
+            "--tree" => set_once(
+                &mut tree_oid,
+                next_flag(args, &mut i, "--tree")?.to_owned(),
+                "--tree",
+            )?,
+            "--protected-paths" => set_once(
+                &mut protected_csv,
+                next_flag(args, &mut i, "--protected-paths")?.to_owned(),
+                "--protected-paths",
+            )?,
+            "--eval-utc" => set_once(
+                &mut eval_utc,
+                next_flag(args, &mut i, "--eval-utc")?.to_owned(),
+                "--eval-utc",
+            )?,
+            "--trust-root" => set_once(
+                &mut trust_root_path,
+                PathBuf::from(next_flag(args, &mut i, "--trust-root")?),
+                "--trust-root",
+            )?,
+            "--out" => set_once(
+                &mut out_path,
+                PathBuf::from(next_flag(args, &mut i, "--out")?),
+                "--out",
+            )?,
+            "--signing-key-hex-env" => set_once(
+                &mut signing_env,
+                next_flag(args, &mut i, "--signing-key-hex-env")?.to_owned(),
+                "--signing-key-hex-env",
+            )?,
+            other => return Err(format!("unknown bootstrap-eval flag '{other}'")),
+        }
+        i += 1;
+    }
+    if emit == verify_path.is_some() {
+        return Err("bootstrap-eval requires exactly one of --emit or --verify".to_owned());
+    }
+    let m_path = manifest_path.ok_or_else(|| "missing --manifest path".to_owned())?;
+    let manifest_bytes = read_capped_file(&m_path, 2 * 1024 * 1024, "bootstrap-manifest")?;
+    let manifest_sha256_hex = sha256_hex(&manifest_bytes);
+    let now_ns = host_utc_now_ns();
+    if emit {
+        let gen_num = generation.ok_or_else(|| "missing --generation".to_owned())?;
+        let base = base_oid.ok_or_else(|| "missing --base".to_owned())?;
+        let cand = candidate_oid.ok_or_else(|| "missing --candidate".to_owned())?;
+        let tree = tree_oid.ok_or_else(|| "missing --tree".to_owned())?;
+        let utc = eval_utc.ok_or_else(|| "missing --eval-utc".to_owned())?;
+        let out = out_path.ok_or_else(|| "missing --out".to_owned())?;
+        let protected_paths_hit: Vec<String> = protected_csv
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let walkthrough_required = !protected_paths_hit.is_empty();
+        let existing_tr = match trust_root_path {
+            Some(ref p) => Some(load_bootstrap_trust_root(p)?),
+            None => None,
+        };
+        let (key_id, sk, tr) =
+            resolve_bootstrap_signer(signing_env.as_deref(), ephemeral, existing_tr, now_ns)?;
+        let pred = srx_verify::BootstrapEvalPredicate {
+            generation: gen_num,
+            manifest_sha256_hex,
+            base_oid: base,
+            candidate_oid: cand,
+            candidate_tree_oid: tree,
+            protected_paths_hit,
+            walkthrough_required,
+            static_gates_passed: static_ok,
+            sandbox_tests_passed: sandbox_ok,
+            ademark_receipt_sha256: None,
+            cagebench_receipt_sha256: None,
+            eval_utc: utc,
+            replay_nonce: format!("beval-{gen_num}-{now_ns}"),
+        };
+        let json_str = export_bootstrap_eval_bundle_json(&pred, &tr, &[(&key_id, &sk)])
+            .map_err(|e| format!("emit bootstrap eval failed: {e}"))?;
+        write_confined_atomic_file(&out, json_str.as_bytes(), "bootstrap-eval")?;
+        if as_json {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": true, "generation": gen_num, "out": out.to_string_lossy() })
+            );
+        } else {
+            println!(
+                "srx-verify bootstrap-eval OK: emitted gen={gen_num} out={}",
+                out.display()
+            );
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let bundle_path = verify_path.ok_or_else(|| "missing --verify path".to_owned())?;
+    let tr_path = trust_root_path.ok_or_else(|| "missing --trust-root path".to_owned())?;
+    let tr = load_bootstrap_trust_root(&tr_path)?;
+    let bundle_bytes = read_capped_file(&bundle_path, 2 * 1024 * 1024, "bootstrap-eval")?;
+    let mut nonces = NonceReplayStore::new(64);
+    let verified = verify_bootstrap_eval_bundle_json(
+        &bundle_bytes,
+        &tr,
+        &manifest_sha256_hex,
+        min_generation,
+        0,
+        &mut nonces,
+        now_ns,
+    )
+    .map_err(|e| format!("bootstrap eval verification failed: {e}"))?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({ "ok": true, "generation": verified.generation, "walkthrough_required": verified.walkthrough_required })
+        );
+    } else {
+        println!(
+            "srx-verify bootstrap-eval OK: verified gen={} walkthrough_required={}",
+            verified.generation, verified.walkthrough_required
         );
     }
     Ok(ExitCode::SUCCESS)

@@ -1,0 +1,61 @@
+# Shared golden parity vectors for Checkpoint 0C is_bootstrap_protected_path.
+# Format: <protected|safe> <rel_path>
+# Consumed by crates/srx-policy, tools/srx-xtask, and tools/srx-flow.
+
+# Base is_protected_path
+protected .cargo/config.toml
+protected .githooks/pre-commit
+protected .github/workflows/ci.yml
+protected .srx/allowed_signers
+protected Cargo.toml
+protected deny.toml
+protected build.rs
+protected crates/srx-sys/build.rs
+protected AGENTS.md
+protected rust-toolchain.toml
+protected .env
+
+# is_review_protected_path extensions
+protected Cargo.lock
+protected crates/srx-store/src/ddl.rs
+protected crates/srx-store/migrations/01.sql
+protected crates/srx-web/src/auth/mod.rs
+protected crates/srx-policy/src/lib.rs
+protected crates/srx-sandbox/src/lib.rs
+protected crates/srx-proto/src/lib.rs
+protected crates/srx-store/src/lib.rs
+protected crates/srx-vcs/src/lib.rs
+protected crates/srxd/src/main.rs
+protected crates/srx-verify/src/main.rs
+protected crates/srx-oracle/src/lib.rs
+protected crates/srx-kernel/src/lib.rs
+protected crates/srx-sys/src/lib.rs
+protected crates/srx-web/src/lib.rs
+
+# New is_bootstrap_protected_path extensions
+protected tools/srx-xtask/src/tdd.rs
+protected tools/srx-flow/src/queue.rs
+protected tools/srx-docgen/src/main.rs
+protected crates/srx/src/main.rs
+protected crates/srx-agent/src/lib.rs
+protected crates/srx-llm/src/lib.rs
+protected crates/srx-wasm/src/lib.rs
+protected crates/srx-proxy/src/lib.rs
+protected crates/srx-xtask/src/main.rs
+
+# Adversarial fail-closed paths
+protected ../crates/srx-kit/src/lib.rs
+protected crates/srx-kit/src/lib.rs:stream
+protected crates\srx-kit\src\lib.rs
+protected crates/srx-kit/src/lib.rs.
+
+# Safe non-protected paths
+safe crates/srx-kit/src/lib.rs
+safe crates/srx-editor/src/buffer.rs
+safe crates/srx-tui/src/app.rs
+safe crates/srx-icons/src/lib.rs
+safe crates/srx-telemetry/src/otlp.rs
+safe design/bootstrap.md
+safe adr/0042-bootstrap.md
+safe dossiers/README.md
+safe CHANGELOG.d/fix.md
