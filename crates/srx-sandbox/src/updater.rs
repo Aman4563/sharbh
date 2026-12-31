@@ -156,9 +156,30 @@ pub fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
 }
 
 const MAX_OCPATCH_VERSION_BYTES: usize = 128;
+const MAX_PROXY_URL_BYTES: usize = 2048;
+const MAX_PROXY_ENDPOINT_BYTES: usize = 256;
+
+fn sanitize_url_for_error(raw: &str) -> String {
+    const MAX_CHARS: usize = 256;
+    let mut out = String::new();
+    for (idx, ch) in raw.chars().enumerate() {
+        if idx >= MAX_CHARS {
+            out.push_str("...");
+            break;
+        }
+        if ch.is_control() || crate::broker::is_bidi_or_invisible_control(ch) {
+            out.push_str(&format!("\\u{{{:04X}}}", ch as u32));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
 
 fn is_loopback_proxy_url(url: &str, expected_endpoint: &str) -> bool {
-    if url.contains('#')
+    if url.len() > MAX_PROXY_URL_BYTES
+        || expected_endpoint.len() > MAX_PROXY_ENDPOINT_BYTES
+        || url.contains('#')
         || url.chars().any(|c| {
             c.is_control()
                 || c.is_whitespace()
@@ -204,11 +225,16 @@ fn is_loopback_proxy_url(url: &str, expected_endpoint: &str) -> bool {
     let Some(after) = lower.strip_prefix(&expected) else {
         return false;
     };
-    if after.contains('#') {
+    if after.starts_with("//") || after.contains('#') {
         return false;
     }
     let path_part = after.split('?').next().unwrap_or(after);
-    if path_part.split('/').any(|seg| seg == "..") {
+    if path_part.contains("%2e")
+        || path_part.contains("%2f")
+        || path_part.contains("%5c")
+        || path_part.contains("%00")
+        || path_part.split('/').any(|seg| seg == "..")
+    {
         return false;
     }
     after.is_empty()
@@ -227,7 +253,7 @@ pub fn verify_ocpatch_manifest(
     }
     if !is_loopback_proxy_url(fetch_via_proxy_url, &policy.proxy_endpoint) {
         return Err(OcpatchError::ProxyRequired {
-            url: fetch_via_proxy_url.to_owned(),
+            url: sanitize_url_for_error(fetch_via_proxy_url),
         });
     }
     if manifest.version.is_empty()

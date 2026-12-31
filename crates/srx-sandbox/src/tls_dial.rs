@@ -8,6 +8,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const UPSTREAM_IO_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_PINNED_HOST_IPS: usize = 32;
+const MAX_TLS_HOST_BYTES: usize = 253;
+
+fn validate_tls_host(host: &str) -> Result<(), SandboxError> {
+    if host.is_empty()
+        || host.len() > MAX_TLS_HOST_BYTES
+        || host != host.trim()
+        || host.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || crate::broker::is_bidi_or_invisible_control(c)
+        })
+    {
+        return Err(SandboxError::PolicyDenied(
+            "invalid TLS host: must be 1..=253 trimmed bytes without control or BiDi chars".into(),
+        ));
+    }
+    Ok(())
+}
 
 /// Resolves `host:port` and validates every returned IP against SSRF rules before dialing.
 pub async fn resolve_and_pin_host_ips(
@@ -22,6 +39,12 @@ pub async fn resolve_and_pin_host_ips(
             rule: "airgap_local_denied".to_owned(),
         });
     }
+    if port == 0 {
+        return Err(SandboxError::PolicyDenied(
+            "outbound TLS port must be non-zero".into(),
+        ));
+    }
+    validate_tls_host(host)?;
     parse_and_check_host_ip(host, egress_tier, allow_lan_rfc1918)?;
     let resolved = tokio::time::timeout(UPSTREAM_IO_TIMEOUT, tokio::net::lookup_host((host, port)))
         .await
@@ -32,7 +55,9 @@ pub async fn resolve_and_pin_host_ips(
     let mut addrs = Vec::new();
     for addr in resolved {
         check_ip_allowed(addr.ip(), egress_tier, allow_lan_rfc1918)?;
-        addrs.push(addr);
+        if !addrs.contains(&addr) && addrs.len() < MAX_PINNED_HOST_IPS {
+            addrs.push(addr);
+        }
     }
     if addrs.is_empty() {
         return Err(SandboxError::SsrfBlocked {
@@ -49,12 +74,19 @@ pub async fn connect_pinned_tls_to_addr(
     sni_host: &str,
     tls_config: Arc<rustls::ClientConfig>,
 ) -> Result<tokio_rustls::client::TlsStream<tokio::net::TcpStream>, SandboxError> {
+    if addr.port() == 0 {
+        return Err(SandboxError::PolicyDenied(
+            "outbound TLS port must be non-zero".into(),
+        ));
+    }
+    validate_tls_host(sni_host)?;
     let server_name = ServerName::try_from(sni_host.to_owned())
         .map_err(|e| SandboxError::PolicyDenied(format!("invalid TLS server name: {e}")))?;
     let tcp = tokio::time::timeout(UPSTREAM_IO_TIMEOUT, tokio::net::TcpStream::connect(addr))
         .await
         .map_err(|_| SandboxError::HelperSpawnFailed("TLS TCP connect timed out".into()))?
         .map_err(|e| SandboxError::HelperSpawnFailed(format!("TLS TCP connect failed: {e}")))?;
+    let _ = tcp.set_nodelay(true);
     let connector = tokio_rustls::TlsConnector::from(tls_config);
     tokio::time::timeout(UPSTREAM_IO_TIMEOUT, connector.connect(server_name, tcp))
         .await
@@ -148,3 +180,54 @@ trait PipeOk: Sized {
     }
 }
 impl PipeOk for rustls::ClientConfig {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
+
+    #[tokio::test]
+    async fn resolve_and_connect_reject_zero_port_and_unsafe_hosts() {
+        let oversized = "a".repeat(MAX_TLS_HOST_BYTES + 1);
+        assert!(matches!(
+            resolve_and_pin_host_ips("example.com", 0, EgressTier::InternetRelay, false).await,
+            Err(SandboxError::PolicyDenied(_))
+        ));
+        for bad_host in [
+            "",
+            " example.com",
+            "example.com\t",
+            "bad\u{202E}example.com",
+            "bad\x1bhost",
+            oversized.as_str(),
+        ] {
+            assert!(
+                matches!(
+                    resolve_and_pin_host_ips(bad_host, 443, EgressTier::InternetRelay, false).await,
+                    Err(SandboxError::PolicyDenied(_))
+                ),
+                "expected PolicyDenied for host {bad_host:?}"
+            );
+        }
+
+        let cfg = match build_rustls_client_config() {
+            Ok(c) => Arc::new(c),
+            Err(e) => panic!("build rustls config failed: {e}"),
+        };
+        let zero_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+        assert!(matches!(
+            connect_pinned_tls_to_addr(zero_addr, "example.com", Arc::clone(&cfg)).await,
+            Err(SandboxError::PolicyDenied(_))
+        ));
+        let valid_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 443);
+        for bad_host in ["", " example.com", "bad\u{202E}.com", oversized.as_str()] {
+            assert!(
+                matches!(
+                    connect_pinned_tls_to_addr(valid_addr, bad_host, Arc::clone(&cfg)).await,
+                    Err(SandboxError::PolicyDenied(_))
+                ),
+                "expected PolicyDenied for sni_host {bad_host:?}"
+            );
+        }
+    }
+}

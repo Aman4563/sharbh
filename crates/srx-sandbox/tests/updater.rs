@@ -383,3 +383,51 @@ fn ocpatch_rejects_leading_zero_port_invisibles_traversal_zero_digests_and_key_c
         Err(OcpatchError::InvalidSignature)
     ));
 }
+
+#[test]
+fn ocpatch_rejects_encoded_traversal_protocol_relative_oversized_and_sanitizes_errors() {
+    let (policy, manifest, base, patch, _target) = build_signed_fixture();
+    let oversized_url = format!("http://127.0.0.1:43123/{}", "a".repeat(2048));
+    for bad_url in [
+        "http://127.0.0.1:43123//evil.com/p",
+        "http://127.0.0.1:43123/%2e%2e/secret",
+        "http://127.0.0.1:43123/%2Fetc/passwd",
+        "http://127.0.0.1:43123/p%5csecret",
+        "http://127.0.0.1:43123/p%00",
+        oversized_url.as_str(),
+    ] {
+        assert!(
+            matches!(
+                apply_ocpatch_v1(
+                    &policy,
+                    &manifest,
+                    bad_url,
+                    &base,
+                    &patch,
+                    &IdentityDecompressor
+                ),
+                Err(OcpatchError::ProxyRequired { .. })
+            ),
+            "expected ProxyRequired for {bad_url:?}"
+        );
+    }
+
+    let dirty_url = "http://127.0.0.1:43123/updates/\x1b[31m\u{202E}bad.ocpatch";
+    let err = apply_ocpatch_v1(
+        &policy,
+        &manifest,
+        dirty_url,
+        &base,
+        &patch,
+        &IdentityDecompressor,
+    );
+    match err {
+        Err(OcpatchError::ProxyRequired { url }) => {
+            assert!(!url.contains('\x1b'));
+            assert!(!url.contains('\u{202E}'));
+            assert!(url.contains("\\u{001B}"));
+            assert!(url.contains("\\u{202E}"));
+        }
+        other => panic!("expected ProxyRequired, got {other:?}"),
+    }
+}
