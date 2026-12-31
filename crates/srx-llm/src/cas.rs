@@ -7,6 +7,7 @@ use srx_proto::{
     HUB_PROVENANCE_SCHEMA_VERSION, HubTrustTier, ModelImportResponse, WeightProvenance,
 };
 use std::collections::BTreeSet;
+#[cfg(not(unix))]
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -98,23 +99,79 @@ fn ensure_private_dir(path: &Path) -> Result<(), LlmError> {
 }
 
 fn create_temp_file(path: &Path) -> Result<std::fs::File, LlmError> {
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
-        opts.mode(0o600).custom_flags(flags);
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_meta =
+        std::fs::symlink_metadata(parent).map_err(|e| LlmError::WeightDigestMismatch {
+            expected: "regular non-symlink parent dir".to_owned(),
+            actual: e.to_string(),
+        })?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular non-symlink parent dir".to_owned(),
+            actual: "symlink or non-directory".to_owned(),
+        });
     }
-    let file = opts.open(path).map_err(|e| LlmError::TransportFailed {
-        detail: format!("create temp file {}: {e}", path.display()),
-    })?;
-    let meta = file.metadata().map_err(|e| LlmError::TransportFailed {
-        detail: format!("fstat temp file {}: {e}", path.display()),
-    })?;
+    if let Ok(m) = std::fs::symlink_metadata(path)
+        && (m.file_type().is_symlink() || !m.file_type().is_file())
+    {
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular file".to_owned(),
+            actual: "symlink or non-regular file".to_owned(),
+        });
+    }
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, openat};
+        let name = path.file_name().ok_or_else(|| LlmError::TransportFailed {
+            detail: format!("create temp file {}: missing file name", path.display()),
+        })?;
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(|e| LlmError::TransportFailed {
+            detail: format!("open temp parent {}: {e}", parent.display()),
+        })?;
+        let fd = openat(
+            &dir_fd,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::RUSR | Mode::WUSR,
+        )
+        .map_err(|e| LlmError::TransportFailed {
+            detail: format!("create temp file {}: {e}", path.display()),
+        })?;
+        std::fs::File::from(fd)
+    };
+    #[cfg(not(unix))]
+    let file = {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        opts.open(path).map_err(|e| LlmError::TransportFailed {
+            detail: format!("create temp file {}: {e}", path.display()),
+        })?
+    };
+    let meta = match file.metadata() {
+        Ok(m) => m,
+        Err(e) => {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(LlmError::TransportFailed {
+                detail: format!("stat temp file {}: {e}", path.display()),
+            });
+        }
+    };
     if !meta.file_type().is_file() {
-        return Err(LlmError::TransportFailed {
-            detail: format!("temp file {} is not a regular file", path.display()),
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(LlmError::WeightDigestMismatch {
+            expected: "regular file".to_owned(),
+            actual: "non-regular temp file".to_owned(),
         });
     }
     Ok(file)
@@ -1251,7 +1308,7 @@ fn open_regular_nofollow(path: &Path) -> Result<std::fs::File, LlmError> {
         let dir_fd = openat(
             rustix::fs::CWD,
             parent,
-            OFlags::RDONLY | OFlags::DIRECTORY,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
             Mode::empty(),
         )
         .map_err(|e| LlmError::WeightDigestMismatch {
@@ -1285,12 +1342,27 @@ fn open_regular_nofollow(path: &Path) -> Result<std::fs::File, LlmError> {
     }
     #[cfg(not(unix))]
     {
-        let link_meta =
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let parent_meta =
+            std::fs::symlink_metadata(parent).map_err(|e| LlmError::WeightDigestMismatch {
+                expected: "regular non-symlink parent dir".to_owned(),
+                actual: e.to_string(),
+            })?;
+        if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+            return Err(LlmError::WeightDigestMismatch {
+                expected: "regular non-symlink parent dir".to_owned(),
+                actual: "symlink or non-directory".to_owned(),
+            });
+        }
+        let path_meta =
             std::fs::symlink_metadata(path).map_err(|e| LlmError::WeightDigestMismatch {
                 expected: "regular non-symlink file".to_owned(),
                 actual: e.to_string(),
             })?;
-        if link_meta.file_type().is_symlink() || !link_meta.file_type().is_file() {
+        if path_meta.file_type().is_symlink() || !path_meta.file_type().is_file() {
             return Err(LlmError::WeightDigestMismatch {
                 expected: "regular non-symlink file".to_owned(),
                 actual: "symlink or non-regular file".to_owned(),
@@ -2440,6 +2512,51 @@ mod tests {
             let link = dir.join("link.tmp");
             std::os::unix::fs::symlink(&p, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
             assert!(create_temp_file(&link).is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cas_temp_and_open_enforce_0600_and_reject_symlinks() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-llm-cas-test-{}-{}",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let target = dir.join("blob.tmp");
+        let mut f = create_temp_file(&target).unwrap_or_else(|e| panic!("create_temp_file: {e}"));
+        f.write_all(b"gguf-test")
+            .unwrap_or_else(|e| panic!("write: {e}"));
+        drop(f);
+
+        let mut rf =
+            open_regular_nofollow(&target).unwrap_or_else(|e| panic!("open_regular_nofollow: {e}"));
+        let mut buf = Vec::new();
+        rf.read_to_end(&mut buf)
+            .unwrap_or_else(|e| panic!("read: {e}"));
+        assert_eq!(buf, b"gguf-test");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = std::fs::symlink_metadata(&target).unwrap_or_else(|e| panic!("stat: {e}"));
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+
+            let sym_file = dir.join("sym-blob");
+            std::os::unix::fs::symlink(&target, &sym_file)
+                .unwrap_or_else(|e| panic!("symlink file: {e}"));
+            assert!(open_regular_nofollow(&sym_file).is_err());
+            assert!(create_temp_file(&sym_file).is_err());
+
+            let sym_dir = dir.join("sym-dir");
+            std::os::unix::fs::symlink(&dir, &sym_dir)
+                .unwrap_or_else(|e| panic!("symlink dir: {e}"));
+            assert!(open_regular_nofollow(&sym_dir.join("blob.tmp")).is_err());
+            assert!(create_temp_file(&sym_dir.join("new.tmp")).is_err());
         }
 
         let _ = std::fs::remove_dir_all(&dir);

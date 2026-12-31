@@ -218,12 +218,28 @@ impl std::fmt::Debug for HyperLocalClient {
 }
 
 const MAX_UPSTREAM_PATH_BYTES: usize = 512;
+const MAX_REQUEST_ID_BYTES: usize = 256;
+
+fn validate_request_id(req_id: &str) -> Result<&str, LlmError> {
+    if req_id.is_empty()
+        || req_id.len() > MAX_REQUEST_ID_BYTES
+        || req_id
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || is_bidi_override(c))
+    {
+        return Err(LlmError::TransportFailed {
+            detail: "invalid x-request-id header value".to_owned(),
+        });
+    }
+    Ok(req_id)
+}
 
 fn validate_upstream_path(path: &str) -> Result<&str, LlmError> {
     let lower = path.to_ascii_lowercase();
     if path.is_empty()
         || path.len() > MAX_UPSTREAM_PATH_BYTES
         || !path.starts_with('/')
+        || path.starts_with("//")
         || path.contains("..")
         || path.contains(['?', '#', '\\'])
         || lower.contains("%2e")
@@ -763,9 +779,11 @@ impl HyperLocalClient {
         anthropic_version: bool,
     ) -> Result<hyper::Response<hyper::body::Incoming>, LlmError> {
         reject_control_chars(path, "request path")?;
-        if !path.starts_with('/') || path.chars().any(char::is_whitespace) {
+        if !path.starts_with('/') || path.starts_with("//") || path.chars().any(char::is_whitespace)
+        {
             return Err(LlmError::TransportFailed {
-                detail: "request path must start with '/' and contain no whitespace".to_owned(),
+                detail: "request path must start with a single '/' and contain no whitespace"
+                    .to_owned(),
             });
         }
         if let Some(h) = host_override {
@@ -773,6 +791,9 @@ impl HyperLocalClient {
         }
         if let Some(r) = receipt_hdr {
             reject_control_chars(r, "declassification_receipt_b64")?;
+        }
+        if let Some(req_id) = request_id {
+            validate_request_id(req_id)?;
         }
         let host_val = host_override.unwrap_or(&self.host_header);
 
@@ -2125,5 +2146,48 @@ mod batch4_extras_tests {
         let proxy_json: serde_json::Value = serde_json::from_str(&proxy_body)?;
         assert_eq!(proxy_json["prompt_cache_key"], "ab".repeat(32));
         Ok(())
+    }
+
+    #[test]
+    fn validate_upstream_path_rejects_protocol_relative_and_control_chars() {
+        assert_eq!(
+            validate_upstream_path("/v1/messages").ok(),
+            Some("/v1/messages")
+        );
+        for bad in [
+            "//evil.example/v1/messages",
+            "/v1/messages\r\n",
+            "/v1/a b",
+            "/v1/\u{202E}messages",
+            "/v1/\u{E0001}messages",
+        ] {
+            assert!(
+                validate_upstream_path(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_request_id_rejects_control_whitespace_and_bidi() {
+        assert_eq!(
+            validate_request_id("req-1234_abc").ok(),
+            Some("req-1234_abc")
+        );
+        let too_long = "a".repeat(MAX_REQUEST_ID_BYTES + 1);
+        for bad in [
+            "",
+            "req 1",
+            "req\r\n1",
+            "req\0id",
+            "req\u{202E}id",
+            "req\u{E0001}id",
+            too_long.as_str(),
+        ] {
+            assert!(
+                validate_request_id(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
     }
 }
