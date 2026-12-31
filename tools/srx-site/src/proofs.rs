@@ -1413,6 +1413,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Blocks password managers, Estop allowlist mutation, and Alt/Ctrl+Esc chords in srx-computer (133ea67b1), hardens srx-collab doc caps, non-zero IDs, and PlanShardIndex ANSI/reserved guards (1c08df7fe, b48b8c291, 201ae90af), hardens FinOpsExtV1 (656db1f2f), deduplicates converged VCS lanes and caps blame_ai reads (6d169e50d, a1fb30b87), enforces AirgapSurfaceView::validate and DTN consistency (6a7848908, 092587e8f), and fixes roam random invite slugs and live counts (2c99275c1).",
         local_cmd: "cargo test -p srx-computer --lib",
     },
+    Act1ProofAnchor {
+        title: "536 Verified Papers, 1,174 Dossiers, Wave 31-32 Lode/Rover, & nx.css v3",
+        commit_ref: "2ed682da4",
+        anchor_rel: "research/catalog.yaml",
+        boundary: "Admits 12 peer-reviewed T1 baseline DOIs reaching 536 verified research papers (324 peer-reviewed, 656 claims, >=41 papers and >=8 baseline per domain, 2ed682da4), registers Wave 116 CI/release/testing dossiers reaching 1,174 dossiers (2218b9168), ships Wave 31 Cyber Lode Kata 37 (148-game quartet parity, 5dc5fd047) and Wave 32 Cyber Rover Kata 38 (b5ba320be), and restores hardware-adaptive morphing nx.css v3 on sharbh.dev (70d8575a3).",
+        local_cmd: "cargo xtask research check",
+    },
+    Act1ProofAnchor {
+        title: "Cedar RequireApproval Pause/Resume, Two-Tier Draining Quota, & Live Switchblade",
+        commit_ref: "fca7a2a98",
+        anchor_rel: "crates/srx-agent/src/loop_exec.rs",
+        boundary: "Pauses and resumes Cedar RequireApproval tool calls via ApprovalGate and --approval-dir (fca7a2a98), bridges 0x00CE ApprovalRequired in srxd (8a6415ba3), auto-opens ApprovalModal with payload_blake3 binding in srx-tui (e41b96dfb), wires two-tier Draining soft-cap hysteresis and is_quota_window_expired across all surfaces (19ed15db8, 8e19fb612, d15aadf66), and wires live srxd UI push subscriber for Switchblade (110edb039, 1f5d756c3).",
+        local_cmd: "cargo test -p srx-agent --lib",
+    },
+    Act1ProofAnchor {
+        title: "Updater Waves A-B (ADR-0043), ADR-0042 Bootstrap RFC, Wave 6B Editor, & 44/44 srx-sys",
+        commit_ref: "55f148659",
+        anchor_rel: "adr/0043-updater.md",
+        boundary: "Implements Updater Waves A-B release trust bundle, UpdateRelease policy, N-1 rollback slot, Boot Watchdog, and ADR-0043 (55f148659, ac8e90d0b), drafts Checkpoint 0C bootstrap security RFC and ADR-0042 (b298cc9b4), ships Wave 6B editor line/codec/cursor ops (cf19dc152, d7d416a57), OpenCode Wave 27 (15760bd6f), 44/44 clippy-ratchet srx-sys migration (f575e6928, 37ae9acd3), and Prangri M32/M33 fuzz-smoke parity (8250e9064, f774f813d).",
+        local_cmd: "cargo test -p srx-kernel --lib",
+    },
+    Act1ProofAnchor {
+        title: "RFC-C1 Causal Incident Reproducers (/repro), RFC-C2 Twins, Vault Rasters, & 60-Shard Mutants",
+        commit_ref: "929f48c08",
+        anchor_rel: "crates/srx-verify/src/repro.rs",
+        boundary: "Implements RFC-C1 causal incident reproducers with L0 wire contract, TwinExtV1, KERNEL_V19_DDL, causal trace slicer, FPP scrubber, shadow diff, oracle runner, srxd RPCs, CLI, 0 B JS /repro, and TUI/GPUI actions (929f48c08, 27d7ebf7b, 34fc0daba, 290fae5f9), unifies dark-theme srx-web shell (6d8f02880), specifies RFC-C2 runtime twins (5319398d6), adds inline vault raster assets (356639e15), and expands nightly-mutants to 60 shards (cdc8610c0).",
+        local_cmd: "cargo test -p srx-verify --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1459,7 +1487,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 200);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 204);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1720,6 +1748,10 @@ mod tests {
             "Roboto Mono v3.000",
             "16 registry languages",
             "FinOpsExtV1",
+            "536 verified research papers",
+            "ApprovalGate",
+            "ADR-0043",
+            "RFC-C1 causal incident reproducers",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
