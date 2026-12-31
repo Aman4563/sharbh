@@ -43,7 +43,7 @@ jobs:
       - name: Verify Sharbh brand manifest and derived assets
         env:
           SRX_NO_PREBUILT: "1"
-        run: cargo xtask brand check --allow-untracked --repo .
+        run: cargo xtask brand check --strict --repo .
 
   dispatch-pillars:
     needs: [check-brand]
