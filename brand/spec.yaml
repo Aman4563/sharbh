@@ -1,0 +1,79 @@
+schema_version: 2
+pillar: sharbh
+zone: zone2
+zone1_denylist: null
+theme_file: brand/themes/sharbh.toml
+theme_section: "[themes.sharbh-dark.chrome]"
+rim_rgb: [56, 189, 248]
+artwork_stops: ["#86EFAC", "#16A34A", "#15803D", "#7DD3FC", "#38BDF8", "#0369A1", "#E11D48", "#10B981", "#ED9C0A"]
+cut_contour: "#EC008C"
+master:
+  path: brand/masters/foundry-subject.png
+  min_width: 2560
+  focal_rect: [0.14, 0.14, 0.72, 0.72]
+  target_fill_ratio: [0.58, 0.84]
+  icon_fill_ratio: [0.62, 0.84]
+  max_centroid_offset: 0.04
+plates:
+  emblem_full: brand/plates/emblem-full.svg
+  emblem_mono: brand/plates/emblem-mono.svg
+  lockup_dark: brand/plates/lockup-dark.svg
+  lockup_light: brand/plates/lockup-light.svg
+  trinity_lockup_dark: brand/plates/trinity-lockup-dark.svg
+  trinity_lockup_light: brand/plates/trinity-lockup-light.svg
+  lockup_overlay_png: brand/plates/lockup-overlay.png
+  trinity_overlay_png: brand/plates/trinity-overlay.png
+svg_outputs:
+  - { plate: emblem_full, out: brand/assets/mark.svg, variant: dark }
+  - { plate: emblem_full, out: brand/assets/mark-light.svg, variant: light }
+  - { plate: emblem_mono, out: brand/assets/mark-sm.svg, variant: small }
+  - { plate: emblem_mono, out: brand/assets/mono.svg, variant: mono }
+  - { plate: lockup_dark, out: brand/assets/lockup-dark.svg, variant: dark }
+  - { plate: lockup_light, out: brand/assets/lockup-light.svg, variant: light }
+  - { plate: trinity_lockup_dark, out: brand/assets/trinity-lockup-dark.svg, variant: dark }
+  - { plate: trinity_lockup_light, out: brand/assets/trinity-lockup-light.svg, variant: light }
+  - { plate: emblem_mono, out: brand/print/mark-dark.svg, variant: print_dark }
+  - { plate: emblem_mono, out: brand/print/mark-light.svg, variant: print_light }
+  - { plate: emblem_mono, out: brand/print/sticker-diecut.svg, variant: print_sticker }
+curated:
+  - { path: brand/assets/demo.gif, source_master: null }
+  - { path: brand/assets/emblem.jpg, source_master: null }
+  - { path: brand/assets/face.jpg, source_master: null }
+  - { path: brand/assets/hero.jpg, source_master: null }
+  - { path: brand/assets/trinity-banner.jpg, source_master: null }
+  - { path: brand/wallpapers/desktop-sharbh-2560x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/desktop-sharbh-mandara-2560x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/desktop-sharbh-obsidian-2560x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/desktop-sharbh-vanguard-2560x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/desktop-trinity-2560x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/desktop-trinity-balanced-2560x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/desktop-trinity-obsidian-2560x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-sharbh-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-sharbh-crest-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-sharbh-mandara-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-sharbh-obsidian-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-sharbh-vanguard-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-trinity-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-trinity-balanced-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/mobile-trinity-obsidian-1290x2796.jpg, source_master: null }
+  - { path: brand/wallpapers/ultrawide-sharbh-3440x1440.jpg, source_master: null }
+  - { path: brand/wallpapers/ultrawide-trinity-3440x1440.jpg, source_master: null }
+delegated:
+  - { path: brand/tokens.toml, owner: srx-docgen }
+  - { path: brand/narrative.yaml, owner: docs }
+  - { prefix: brand/themes/, owner: srx-docgen }
+  - { prefix: brand/community/, owner: community }
+  - { prefix: brand/fonts/, owner: srx-font }
+  - { path: brand/shop/catalog.yaml, owner: shop }
+  - { path: brand/generated/tokens.rs, owner: srx-docgen }
+  - { path: brand/generated/community.rs, owner: srx-docgen }
+  - { path: brand/assets/budgets-dark.svg, owner: srx-docgen }
+  - { path: brand/assets/budgets-light.svg, owner: srx-docgen }
+  - { path: brand/assets/terminal-dark.svg, owner: srx-docgen }
+  - { path: brand/assets/terminal-light.svg, owner: srx-docgen }
+  - { path: brand/assets/topology-dark.svg, owner: srx-docgen }
+  - { path: brand/assets/topology-light.svg, owner: srx-docgen }
+  - { path: brand/assets/typography-dark.svg, owner: srx-docgen }
+  - { path: brand/assets/typography-light.svg, owner: srx-docgen }
+  - { glob: "brand/**/*.md", owner: docs }
+mirrors: []
