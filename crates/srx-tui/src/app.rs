@@ -3087,15 +3087,14 @@ impl TuiApp {
                         .or_else(|| p.accounts.iter().find(|a| a.account_fp == *prev_fp))
                 });
                 let reason = if let Some(acct) = prev_acct {
+                    let eff = srx_proto::effective_pool_account_status(acct, now_ns);
                     if let Some(code) = acct.reason_code.as_deref().filter(|s| !s.is_empty()) {
                         code
-                    } else if acct.status == "quarantined" {
+                    } else if eff == "quarantined" {
                         "quarantined"
-                    } else if matches!(acct.status.as_str(), "reauth_required" | "auth_expired") {
-                        acct.status.as_str()
-                    } else if acct.status == "cooldown"
-                        || acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns)
-                    {
+                    } else if matches!(eff, "reauth_required" | "auth_expired") {
+                        eff
+                    } else if eff == "cooldown" {
                         "cooldown"
                     } else if acct.draining {
                         "draining"

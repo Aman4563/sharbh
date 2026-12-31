@@ -1205,6 +1205,10 @@ enum LlmPoolAction {
         #[arg(long)]
         account: String,
         #[arg(long)]
+        scope: Option<String>,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
@@ -7695,9 +7699,11 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
         LlmPoolAction::Switch {
             provider,
             account,
+            scope,
+            session,
             state_dir,
             json,
-        } => dispatch_pool_action(state_dir, "switch", provider, account, None, json),
+        } => dispatch_pool_action_scoped(state_dir, "switch", provider, account, None, scope, session, json),
         LlmPoolAction::Reset {
             provider,
             account,
@@ -7732,6 +7738,20 @@ fn dispatch_pool_action(
     trust_ring: Option<String>,
     json: bool,
 ) -> ExitCode {
+    dispatch_pool_action_scoped(state_dir, action, provider, account_fp, trust_ring, None, None, json)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch_pool_action_scoped(
+    state_dir: Option<PathBuf>,
+    action: &str,
+    provider: String,
+    account_fp: String,
+    trust_ring: Option<String>,
+    scope: Option<String>,
+    session_id: Option<String>,
+    json: bool,
+) -> ExitCode {
     let dir = state_dir.unwrap_or_else(default_state_dir);
     let req = srx_proto::PoolActionReq {
         action: action.to_owned(),
@@ -7740,6 +7760,8 @@ fn dispatch_pool_action(
         trust_ring,
         expected_token_epoch: None,
         surface_kind: None,
+        scope,
+        session_id,
     };
     let resp: srx_proto::PoolActionResp = match client::rpc_call_structured(
         &dir,
@@ -9185,6 +9207,48 @@ mod llm_pool_cli_tests {
         assert!(exhausted.contains("1 cooldown"));
         // Account has both a 14m cooldown and an exhausted window resetting in 15m; per-account max is 15m 0s.
         assert!(exhausted.contains("15m 0s"));
+    }
+
+    #[test]
+    fn llm_pool_switch_cli_parses_scope_and_session() {
+        let cli = Cli::try_parse_from([
+            "srx",
+            "llm",
+            "pool",
+            "switch",
+            "--provider",
+            "openai",
+            "--account",
+            "deadbeef0001",
+            "--scope",
+            "pin_thread",
+            "--session",
+            "sess-1",
+        ])
+        .unwrap_or_else(|e| panic!("parse switch args: {e}"));
+        let Some(cmd) = cli.command else {
+            panic!("expected command");
+        };
+        let Commands::Platform(PlatformCommands::Llm { action }) = *cmd else {
+            panic!("expected Platform::Llm");
+        };
+        let LlmAction::Pool {
+            action:
+                LlmPoolAction::Switch {
+                    provider,
+                    account,
+                    scope,
+                    session,
+                    ..
+                },
+        } = *action
+        else {
+            panic!("expected Llm::Pool::Switch");
+        };
+        assert_eq!(provider, "openai");
+        assert_eq!(account, "deadbeef0001");
+        assert_eq!(scope.as_deref(), Some("pin_thread"));
+        assert_eq!(session.as_deref(), Some("sess-1"));
     }
 
     #[test]

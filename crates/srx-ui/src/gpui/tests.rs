@@ -5363,6 +5363,68 @@ fn quota_rotation_divider_exhaustion_summary_and_override_scope() {
         err_view.status_message,
         "Pool action 'drain' applied to fp1111111111 (rev 6)."
     );
+
+    // Elapsed cooldown trigger reports "pool rotation" rather than stale "rate-limit cooldown".
+    let past_ns = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(i64::MAX)
+    .saturating_sub(60_000_000_000);
+    let mut rec_view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    rec_view.last_active_account = Some((
+        "openai".to_owned(),
+        "fp1111111111".to_owned(),
+        "work".to_owned(),
+    ));
+    let mut rec_live = rec_view.shell.live_state().clone();
+    rec_live.quota_summary = Some(srx_proto::QuotaSummaryResp {
+        quota_revision: 7,
+        active_provider: Some("openai".to_owned()),
+        active_account_fp: Some("fp2222222222".to_owned()),
+        quarantined_accounts: 0,
+        draining_accounts: 0,
+        windows: Vec::new(),
+    });
+    rec_live.pool_status = Some(srx_proto::PoolStatusResp {
+        quota_revision: 7,
+        accounts: vec![srx_proto::PoolAccountStatusDto {
+            account_fp: "fp1111111111".to_owned(),
+            provider: "openai".to_owned(),
+            handle_label: "work".to_owned(),
+            auth_kind: "oauth".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            status: "cooldown".to_owned(),
+            draining: false,
+            reason_code: None,
+            consecutive_faults: 0,
+            weight: 100,
+            token_epoch: 1,
+            cooldown_until_ns: Some(past_ns),
+            updated_ns: past_ns,
+        }],
+    });
+    rec_view.shell.set_live_state_for_test(rec_live);
+    rec_view.observe_quota_rotation();
+    let rec_notice = rec_view
+        .rotation_notice
+        .as_ref()
+        .unwrap_or_else(|| panic!("expected rotation notice"));
+    assert_eq!(rec_notice.trigger, "pool rotation");
+
+    // Scoped switch without an active session falls back cleanly without panicking.
+    let mut scoped_view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    scoped_view.oc.active_session_id = None;
+    scoped_view.set_quota_override_scope(QuotaOverrideScope::PinThread);
+    scoped_view.run_scoped_quota_switch("openai", "fp1111111111");
+    assert!(
+        scoped_view.status_message.starts_with("Pool action failed")
+            || scoped_view
+                .status_message
+                .contains("No active thread; set fp1111111111 as default.")
+    );
 }
 
 #[test]

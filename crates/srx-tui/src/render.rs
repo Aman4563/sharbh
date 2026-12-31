@@ -4158,6 +4158,49 @@ mod plugin_render_tests {
             l == "[quota] rotated openai/bbbbbbbbbbbb -> anthropic/cccccccccccc (quarantined)"
         }));
 
+        // Elapsed cooldown trigger classifies as pool_rotation instead of stale cooldown.
+        let past_ns = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        )
+        .unwrap_or(i64::MAX)
+        .saturating_sub(60_000_000_000);
+        let q_rec = srx_proto::QuotaSummaryResp {
+            quota_revision: 5,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("dddddddddddd".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: Vec::new(),
+        };
+        let p_rec = srx_proto::PoolStatusResp {
+            quota_revision: 5,
+            accounts: vec![
+                srx_proto::PoolAccountStatusDto {
+                    account_fp: "cccccccccccc".to_owned(),
+                    provider: "anthropic".to_owned(),
+                    handle_label: "claude".to_owned(),
+                    auth_kind: "oauth".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    status: "cooldown".to_owned(),
+                    draining: false,
+                    reason_code: None,
+                    consecutive_faults: 0,
+                    weight: 100,
+                    token_epoch: 1,
+                    cooldown_until_ns: Some(past_ns),
+                    updated_ns: past_ns,
+                },
+                make_acct("dddddddddddd", "backup", "healthy", false, None),
+            ],
+        };
+        app.observe_quota_pool(q_rec, Some(p_rec));
+        assert!(app.chat_lines.iter().any(|l| {
+            l == "[quota] rotated anthropic/cccccccccccc -> openai/dddddddddddd (pool_rotation)"
+        }));
+
         let p_ex = srx_proto::PoolStatusResp {
             quota_revision: 4,
             accounts: vec![

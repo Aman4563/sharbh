@@ -1596,7 +1596,13 @@ mod multiplayer_pill_tests {
     #[test]
     fn status_bar_quota_chip_respects_toggle_exhaustion_and_active_account() {
         let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-        let now_ns = 1_750_000_000_000_000_000i64;
+        let now_ns = i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        )
+        .unwrap_or(i64::MAX);
         let quota = srx_proto::QuotaSummaryResp {
             quota_revision: 3,
             active_provider: Some("anthropic".to_owned()),
