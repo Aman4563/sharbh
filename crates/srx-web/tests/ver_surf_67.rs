@@ -1579,7 +1579,7 @@ fn ver_surf_67_daemon_bridge_rbac_and_live_unix_ipc() {
                     continue;
                 };
                 let mut hello_bytes = Vec::with_capacity(36);
-                hello_bytes.extend_from_slice(&[1, 0]);
+                hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
                 hello_bytes.extend_from_slice(&[7u8; 32]);
                 hello_bytes.extend_from_slice(&[0, 0]);
                 let sh = RpcEnvelope {
@@ -2145,7 +2145,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
             let mut rx = StreamSeqTracker::new();
             if read_wire_frame(&mut stream, true, &mut rx).is_ok() {
                 let mut hello_bytes = Vec::with_capacity(36);
-                hello_bytes.extend_from_slice(&[1, 0]);
+                hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
                 hello_bytes.extend_from_slice(&[7u8; 32]);
                 hello_bytes.extend_from_slice(&[0, 0]);
                 let sh = RpcEnvelope {
@@ -2281,7 +2281,7 @@ fn ver_surf_67_hardening_pty_spawn_read_write_and_worktree_diff_guards() {
             let mut rx = StreamSeqTracker::new();
             if read_wire_frame(&mut stream, true, &mut rx).is_ok() {
                 let mut hello_bytes = Vec::with_capacity(36);
-                hello_bytes.extend_from_slice(&[1, 0]);
+                hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
                 hello_bytes.extend_from_slice(&[9u8; 32]);
                 hello_bytes.extend_from_slice(&[0, 0]);
                 let sh = RpcEnvelope {

@@ -144,8 +144,12 @@ fn deep_link_and_drop_paste_guards_reject_c1_bidi_sensitive_and_oversized() {
         );
     }
     let osc = srx_ui::Osc8LinkGuard::new("/tmp/ws");
-    assert_eq!(
+    assert!(
         osc.validate("srx://thread/room-1?relay=https://relay.example.org")
+            .is_err()
+    );
+    assert_eq!(
+        osc.validate("sharbh://v1/open-workspace?ok=1")
             .map(|r| r.kind),
         Ok(srx_ui::Osc8LinkKind::DeepLink)
     );

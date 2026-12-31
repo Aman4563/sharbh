@@ -616,13 +616,6 @@ impl Osc8LinkGuard {
                 });
             }
             Osc8LinkKind::DeepLink
-        } else if let Some(rest) = lower.strip_prefix("srx://thread/") {
-            if rest.is_empty() || rest.starts_with('/') {
-                return Err(SurfaceError::PreviewHostBlocked {
-                    url: raw.to_owned(),
-                });
-            }
-            Osc8LinkKind::DeepLink
         } else if let Some(path_part) = raw.strip_prefix("file://") {
             let path_lower = path_part.to_ascii_lowercase();
             if path_part.contains("..")

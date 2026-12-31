@@ -76,7 +76,7 @@ fn ver_surf_26_28_29_31_32_shell_morph_idle_breaker_mcp_and_restart() {
             ProtoVersion { major: 1, minor: 0 },
         )
         .unwrap_or_else(|e| panic!("restart ok: {e}"));
-    assert_eq!(ok_proto, ProtoVersion::CURRENT);
+    assert_eq!(ok_proto, ProtoVersion { major: 1, minor: 0 });
     assert!(
         shell
             .handle_daemon_restart(

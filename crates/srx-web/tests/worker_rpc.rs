@@ -117,7 +117,7 @@ mod unix_worker_rpc_tests {
                         return;
                     }
                     let mut hello_bytes = Vec::with_capacity(36);
-                    hello_bytes.extend_from_slice(&[1, 0]);
+                    hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
                     hello_bytes.extend_from_slice(&[7u8; 32]);
                     hello_bytes.extend_from_slice(&[0, 0]);
                     let sh = RpcEnvelope {
@@ -956,7 +956,7 @@ mod unix_worker_rpc_tests {
                         return;
                     }
                     let mut hello_bytes = Vec::with_capacity(36);
-                    hello_bytes.extend_from_slice(&[1, 0]);
+                    hello_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
                     hello_bytes.extend_from_slice(&[7u8; 32]);
                     hello_bytes.extend_from_slice(&[0, 0]);
                     let sh = RpcEnvelope {
