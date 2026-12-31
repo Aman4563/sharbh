@@ -1067,6 +1067,27 @@ swept:
     admitted: 12
     rejected: 350
     notes: Batch 50 targeted peer-reviewed T1 threat DOI sweep across all 12 domains.
+  - from: 2018-01-01
+    to: 2026-12-31
+    run: 2026-12-31
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 498
+    admitted: 12
+    rejected: 486
+    notes: Batch 51 targeted peer-reviewed T1 counterpoint DOI sweep across all 12 domains.
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -25881,6 +25902,503 @@ papers:
         sharbh_implication: Never rely on raw voice biometrics for high-risk approvals in srx-voice; require explicit hardware or token confirmations.
         target_artifact: specs/surfaces.md
     limitations: Defense tests measure speaker verification benchmarks and do not cover local encrypted push-to-talk audio paths.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.1007/s10515-026-00638-5
+    pinned_id: 10.1007/s10515-026-00638-5
+    channel: doi
+    title: Are LLMs reliable code reviewers? systematic overcorrection in requirement conformance judgement
+    authors:
+      - Haolin Jin
+      - Huaming Chen
+    published: 2026-11-01
+    venue: Automated Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1007/s10515-026-00638-5
+    pdf_url: null
+    doi: 10.1007/s10515-026-00638-5
+    code_url: null
+    domain: agents
+    subdomain: reviewer-overcorrection
+    sharbh_components:
+      - srx-agent
+      - srx-verify
+    target_artifacts:
+      - specs/agent.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Automated Software Engineering 2026 paper shows that LLM code reviewers systematically overcorrect valid code against requirements.
+    claims:
+      - id: C1
+        claim: "LLM code reviewers exhibit directional fault bias and falsely reject compliant code, while detailed prompts worsen false rejection rates."
+        evidence: "The study breaks false rejections into hallucinated logic errors, extraneous requirements, boundary errors, and misread specifications."
+        sharbh_implication: Gate srx-agent review rejections with executable test checks and counterfactual verification instead of unverified LLM text critiques.
+        target_artifact: specs/agent.md
+    limitations: Tests focus on requirement conformance review and do not evaluate Rust borrow-checker feedback loops.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.1145/3721473.3722142
+    pinned_id: 10.1145/3721473.3722142
+    channel: doi
+    title: Proof-Carrying CRDTs allow Succinct Non-Interactive Byzantine Update Validation
+    authors:
+      - Nick Marx
+      - Florian Jacob
+      - Hannes Hartenstein
+    published: 2025-03-30
+    venue: Proceedings of the 12th Workshop on Principles and Practice of Consistency for Distributed Data
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3721473.3722142
+    pdf_url: null
+    doi: 10.1145/3721473.3722142
+    code_url: null
+    domain: crdt
+    subdomain: byzantine-crdt-history-cost
+    sharbh_components:
+      - srx-collab
+      - srx-mesh
+    target_artifacts:
+      - specs/collab.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PaPoC 2025 paper shows that naive Byzantine CRDT validation requires full causal logs and evaluates proof-carrying CRDT updates.
+    claims:
+      - id: C1
+        claim: Open Byzantine environments force plain CRDT replicas to retain and replay full update histories unless updates carry recursive proofs.
+        evidence: PaPoC 2025 builds and tests a proof-carrying increment counter and a Matrix-style group update history CRDT.
+        sharbh_implication: Keep srx-collab CRDT rooms behind explicit peer allowlists and avoid unbounded causal history validation on low-memory devices.
+        target_artifact: specs/collab.md
+    limitations: Prototypes test counters and group logs rather than rich-text editor CRDT merge engines.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.3390/software5030033
+    pinned_id: 10.3390/software5030033
+    channel: doi
+    title: "Cascaded Neurosymbolic Code Generation for Niche DSLs: Preserving Chain-of-Thought in Grammar-Constrained Decoding"
+    authors:
+      - Rubén Ruiz-Torrubiano
+      - Himanshu Buckchash
+      - Sarita Paudel
+      - Deepak Dhungana
+    published: 2026-07-28
+    venue: Software
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.3390/software5030033
+    pdf_url: null
+    doi: 10.3390/software5030033
+    code_url: null
+    domain: decoding
+    subdomain: grammar-mask-cot-tradeoff
+    sharbh_components:
+      - srx-llm
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Software 2026 paper shows that strict grammar-constrained decode masks disrupt Chain-of-Thought logic inside niche DSL code tasks.
+    claims:
+      - id: C1
+        claim: Early token-level grammar masks degrade autoregressive semantic plans and push niche DSL code generation into dead-end syntax repairs.
+        evidence: Benchmarks on MiniZinc show that unconstrained plans followed by compiler-gated grammar repair beat strict single-phase constrained masks.
+        sharbh_implication: Allow unconstrained plan blocks before srx-llm enables llguidance strict grammar masks for final structured tool payloads.
+        target_artifact: specs/agent.md
+    limitations: Evaluations focus on MiniZinc constraint tasks rather than general JSON-RPC tool schemas.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.1145/3832783.3834386
+    pinned_id: 10.1145/3832783.3834386
+    channel: doi
+    title: "Fragmented Markers, Mixed Results: A Systematic Review of AI Coding Assistants and Developer Productivity"
+    authors:
+      - Annemarie Wittig
+      - Alina Mailach
+      - Norbert Siegmund
+    published: 2026-10-07
+    venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832783.3834386
+    pdf_url: null
+    doi: 10.1145/3832783.3834386
+    code_url: null
+    domain: editor
+    subdomain: productivity-metric-fragmentation
+    sharbh_components:
+      - srx-editor
+      - srx-telemetry
+    target_artifacts:
+      - specs/surfaces.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ASE 2026 systematic review finds fragmented productivity markers and mixed objective results for AI code assistants.
+    claims:
+      - id: C1
+        claim: "Subjective developer perception skews more positive than objective delivery times, and 187 distinct markers prevent broad speedup claims."
+        evidence: ASE 2026 maps 187 unique markers across literature where each study tracks roughly five proxies and applies the SPACE lens.
+        sharbh_implication: Measure end-to-end verified merge time and review burden in srx-editor rather than raw suggestion acceptance counts.
+        target_artifact: specs/surfaces.md
+    limitations: The review synthesizes prior studies and does not run a controlled trial inside a local-first Rust IDE.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.1145/3832100
+    pinned_id: 10.1145/3832100
+    channel: doi
+    title: "Sifting the Noise: A Comparative Study of LLM Agents in Vulnerability False Positive Filtering"
+    authors:
+      - Yunpeng Xiong
+      - Ting Zhang
+    published: 2026-10-01
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832100
+    pdf_url: null
+    doi: 10.1145/3832100
+    code_url: null
+    domain: fuzzing
+    subdomain: false-positive-triage-tradeoff
+    sharbh_components:
+      - srx-verify
+      - srx-agent
+    target_artifacts:
+      - specs/verify.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMSE 2026 study compares LLM agents on static analyzer false-positive triage and exposes model-dependent trade-offs.
+    claims:
+      - id: C1
+        claim: Aggressive LLM triage removes static analyzer noise but depends strongly on backbone capability and risks dropped true defects.
+        evidence: Top agent setups cut OWASP false positives from over 92% to 6.3% and flag up to 93.3% of CodeQL noise.
+        sharbh_implication: Never let an LLM filter silently delete security alerts inside srx-verify; preserve raw SARIF records beside triage annotations.
+        target_artifact: specs/verify.md
+    limitations: Evaluations test Java and benchmark suites across three frameworks rather than Rust memory-safety findings.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.18653/2026.realm-1.16
+    pinned_id: 10.18653/2026.realm-1.16
+    channel: doi
+    title: When Should LLM Agents Forget? Memory Filtering Under Query-Critical Resolver Errors
+    authors:
+      - Samarth Vinayaka
+    published: 2026-01-01
+    venue: Proceedings of the Second Workshop for REsearch on Agent Language Models (REALM 2026)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.realm-1.16
+    pdf_url: null
+    doi: 10.18653/2026.realm-1.16
+    code_url: null
+    domain: memory
+    subdomain: memory-resolver-false-drop
+    sharbh_components:
+      - srx-memory
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This REALM 2026 paper shows that flawed stale-fact resolvers cause severe accuracy loss when agents hard-drop memory entries.
+    claims:
+      - id: C1
+        claim: False drops of query-critical facts hurt agent task accuracy far more than false retention of stale facts under imperfect resolvers.
+        evidence: "Perfect resolution gains +0.186 to +0.230 accuracy, while imperfect filter rules flip to -0.176 to -0.181 accuracy loss."
+        sharbh_implication: Archive superseded srx-memory records with tombstones instead of destructive deletion unless a verified policy rule requires purge.
+        target_artifact: specs/kernel.md
+    limitations: Experiments measure synthetic text tasks and do not model regulatory privacy deletion mandates.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.18653/2026.emnlp-main.52
+    pinned_id: 10.18653/2026.emnlp-main.52
+    channel: doi
+    title: "The Autonomy Tax: Defense Training Breaks LLM Agents"
+    authors:
+      - Li Li
+      - Yue Zhao
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.52
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.52
+    code_url: null
+    domain: orchestration
+    subdomain: defense-training-autonomy-tax
+    sharbh_components:
+      - srx-flow
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This EMNLP 2026 paper demonstrates an autonomy tax where safety defense training breaks benign multi-step LLM agent execution.
+    claims:
+      - id: C1
+        claim: "Defended models suffer incompetence, cascade amplification, and trigger biases that stall multi-step workflows even on benign tasks."
+        evidence: "Across 97 tasks and 1,000 adversarial prompts, defended agents time out on up to 99% versus 13% for baselines."
+        sharbh_implication: Enforce deterministic Cedar and sandbox walls inside srx-kernel instead of safety-tuned model refusals that stall benign srx-flow runs.
+        target_artifact: specs/kernel.md
+    limitations: Tests focus on safety fine-tuned checkpoints rather than external capability-based policy brokers.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.1145/3832176
+    pinned_id: 10.1145/3832176
+    channel: doi
+    title: Finding and Understanding Missed Optimizations in WebAssembly Optimizer (Experience Paper)
+    authors:
+      - Ruiyang Xu
+      - Zetao Fan
+      - Shan Huang
+      - Ting Su
+    published: 2026-10-01
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832176
+    pdf_url: null
+    doi: 10.1145/3832176
+    code_url: null
+    domain: security
+    subdomain: wasm-optimizer-overhead
+    sharbh_components:
+      - srx-wasm
+      - srx-sandbox
+    target_artifacts:
+      - specs/sandbox.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMSE 2026 experience paper uncovers missed optimizations in wasm-opt caused by WebAssembly tree-structured control flow.
+    claims:
+      - id: C1
+        claim: WebAssembly tree-structured IR creates optimizer blind spots that inflate sandboxed binary sizes and add runtime overhead.
+        evidence: PACMSE 2026 adapts marker-based differential tests across optimization levels to uncover confirmed wasm-opt missed optimizations with zero false positives.
+        sharbh_implication: Benchmark optimized Wasm guest size and latency inside srx-sandbox rather than assume parity with native Rust binaries.
+        target_artifact: specs/sandbox.md
+    limitations: Experiments target Binaryen wasm-opt passes and do not measure Cranelift backend code generation.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.14722/last-x.2026.23049
+    pinned_id: 10.14722/last-x.2026.23049
+    channel: doi
+    title: "Local LLMs for NL2Bash: A Large-Scale Open-Source Model Evaluation for Bash Command"
+    authors:
+      - Jef Jacobs
+      - Jorn Lapon
+      - Vincent Naessens
+    published: 2026-01-01
+    venue: Proceedings 2026 Workshop on LLM Assisted Security and Trust Exploration
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.14722/last-x.2026.23049
+    pdf_url: null
+    doi: 10.14722/last-x.2026.23049
+    code_url: null
+    domain: terminal
+    subdomain: local-nl2bash-prompt-degradation
+    sharbh_components:
+      - srx-pty
+      - srx-llm
+    target_artifacts:
+      - specs/pty.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This LAST-X 2026 study evaluates 22 local open-source LLMs on NL2Bash tasks under a 32 GB VRAM constraint.
+    claims:
+      - id: C1
+        claim: Chain-of-thought and RAG prompts degrade local NL2Bash command accuracy unless designers tune prompt format for model scale.
+        evidence: Evaluations test 22 models from 1B to 32B across ten prompt strategies and show Qwen models lead while CoT and RAG hurt.
+        sharbh_implication: Test compact role-framed prompts for local srx-pty command helpers rather than default verbose CoT or RAG wrappers.
+        target_artifact: specs/pty.md
+    limitations: Benchmarks cover Linux shell translation on 32 GB GPUs and exclude interactive multi-turn terminal repair.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.1145/3808660
+    pinned_id: 10.1145/3808660
+    channel: doi
+    title: "AdvNet: Revealing Performance Issues in Network Protocols by Generating Adversarial Environments"
+    authors:
+      - Shehab Sarar Ahmed
+      - William Sentosa
+      - Yinjie Zhang
+      - Yoav Lebendiker
+      - Mickey Shnaiderman
+      - Tomer Gilad
+      - Nathan H. Jay
+      - Brighten Godfrey
+      - Michael Schapira
+    published: 2026-06-01
+    venue: Proceedings of the ACM on Networking
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808660
+    pdf_url: null
+    doi: 10.1145/3808660
+    code_url: null
+    domain: transport
+    subdomain: adversarial-transport-robustness
+    sharbh_components:
+      - srx-relay
+      - srx-proto
+    target_artifacts:
+      - specs/proto.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This PACMNet 2026 paper introduces AdvNet, which synthesizes adversarial network profiles to expose hidden transport congestion flaws."
+    claims:
+      - id: C1
+        claim: Static benchmark traces miss rare network conditions that trigger severe latency spikes and kernel bugs in transport protocols.
+        evidence: AdvNet filters measurement noise with machine-learning search and exposes previously unknown Linux kernel bugs across single-path and multipath protocols.
+        sharbh_implication: "Test srx-relay transport fallbacks under adversarial loss, delay, and reorder schedules beyond standard clean LAN benchmarks."
+        target_artifact: specs/proto.md
+    limitations: Experiments test Linux kernel congestion control stacks rather than user-space QUIC relay implementations.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.1145/3839525
+    pinned_id: 10.1145/3839525
+    channel: doi
+    title: Reducing Hallucinations in LLM-Generated Code via Semantic Triangulation
+    authors:
+      - Yihan Dai
+      - Sijie Liang
+      - Haotian Xu
+      - Peichu Xie
+      - Sergey Mechtaev
+    published: 2026-10-01
+    venue: Proceedings of the ACM on Programming Languages
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3839525
+    pdf_url: null
+    doi: 10.1145/3839525
+    code_url: null
+    domain: verification
+    subdomain: correlated-oracle-hallucination
+    sharbh_components:
+      - srx-verify
+      - srx-agent
+    target_artifacts:
+      - specs/verify.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMPL 2026 paper shows LLM-generated test oracles share correlated errors and proposes semantic triangulation to break them.
+    claims:
+      - id: C1
+        claim: Single-prompt self-written unit tests and majority votes miss hallucinated code defects when model errors remain correlated.
+        evidence: Semantic triangulation transforms specifications into dissociative variants and proves higher correct-program selection than standard plurality vote.
+        sharbh_implication: Require independent Rust assertions or dissociative problem checks inside srx-verify instead of same-prompt LLM self-tests.
+        target_artifact: specs/verify.md
+    limitations: The framework targets functional specification problems without formal kernel concurrency invariants.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-31
+  - canonical_id: doi:10.3390/app162211262
+    pinned_id: 10.3390/app162211262
+    channel: doi
+    title: "Reliability of Speech Recognition for Conversational Human–Robot Interaction: A Multi-Corpus Analysis of Denoising, Voice Activity Detection, and Transcription"
+    authors:
+      - Subashkumar Rajanayagam
+      - Johannes Tümler
+      - Stefan Twieg
+    published: 2026-11-13
+    venue: Applied Sciences
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.3390/app162211262
+    pdf_url: null
+    doi: 10.3390/app162211262
+    code_url: null
+    domain: voice
+    subdomain: asr-noise-variability
+    sharbh_components:
+      - srx-voice
+      - srx-surfaces
+    target_artifacts:
+      - specs/surfaces.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This Applied Sciences 2026 study benchmarks cascaded denoising, VAD, and Whisper ASR across clean and noisy speech corpora."
+    claims:
+      - id: C1
+        claim: ASR word error rates swing widely from roughly 4% clean speech to noisy distant recordings unless pipelines match microphone conditions.
+        evidence: "Multi-corpus tests across LibriSpeech, AMI, LibriMix, and CHiME compare DeepFilterNet, Silero VAD, and Whisper across close and distant mics."
+        sharbh_implication: Display editable transcript previews inside srx-voice before command dispatch because noisy audio degrades ASR accuracy.
+        target_artifact: specs/surfaces.md
+    limitations: Tests measure conversational robot corpora rather than developer code dictation with technical identifiers.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-31
