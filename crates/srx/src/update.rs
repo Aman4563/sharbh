@@ -23,6 +23,7 @@ use srx_proto::{
     ActionRisk, AgentMode, AutonomyMode, EgressTier, HUB_MAX_SNAPSHOT_BYTES, SandboxTier,
     SessionId, SurfaceKind, TrustRank, TufClientState, TufRootMetadata,
 };
+#[cfg(feature = "online-update")]
 use srx_sandbox::{
     HubDownloadPolicy, HubFetchTarget, PinnedAllowRule, download_hub_artifact_blocking,
 };
@@ -52,6 +53,7 @@ pub const DEFAULT_NAMESPACE: &str = "file";
 pub const RELEASE_TRUST_BUNDLE_FILENAME: &str = "ReleaseTrustBundle.json";
 
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Tantrh/sharbh/releases/download/";
+#[cfg(feature = "online-update")]
 const RELEASES_API_URL: &str = "https://api.github.com/repos/Tantrh/sharbh/releases";
 const MAX_SIGNERS_BYTES: u64 = 64 * 1024;
 const MAX_SUMS_BYTES: u64 = 1024 * 1024;
@@ -66,6 +68,7 @@ const MAX_ARCHIVE_ENTRIES: usize = 4_096;
 const ARCHIVE_LIST_TIMEOUT: Duration = Duration::from_secs(60);
 const ARCHIVE_EXTRACT_TIMEOUT: Duration = Duration::from_secs(120);
 const SMOKE_VERSION_TIMEOUT: Duration = Duration::from_secs(15);
+#[cfg(feature = "online-update")]
 const MAX_RELEASE_QUERY_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ARCHIVE_LIST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_SUBPROCESS_LOG_BYTES: usize = 64 * 1024;
@@ -248,7 +251,7 @@ pub enum UpdateSubcommand {
         json: bool,
     },
     /// Sign and self-verify `ReleaseTrustBundle.json` for a release `dist/` directory (`ADR-0043`).
-    SignRelease(SignReleaseArgs),
+    SignRelease(Box<SignReleaseArgs>),
 }
 
 #[derive(Debug, Args)]
@@ -1307,6 +1310,7 @@ fn find_feed_file_in_dir(dir: &Path, channel: &str) -> Result<PathBuf, String> {
     })
 }
 
+#[cfg(feature = "online-update")]
 fn build_github_download_policy(allow_update_egress: bool) -> HubDownloadPolicy {
     let egress_tier = if allow_update_egress {
         EgressTier::InternetRelay
@@ -1364,38 +1368,49 @@ fn resolve_online_tag(
                 .to_owned(),
         );
     }
-    let tmp = work_dir.join("releases-api.json");
-    let target = HubFetchTarget {
-        url: RELEASES_API_URL.to_owned(),
-        max_bytes: MAX_RELEASE_QUERY_BYTES,
-        expected_sha256: None,
-    };
-    let policy = build_github_download_policy(allow_update_egress);
-    download_hub_artifact_blocking(&target, &tmp, &policy)
-        .map_err(|e| format!("failed to query GitHub releases via hub_download: {e}"))?;
-    let body = read_regular_capped(&tmp, MAX_RELEASE_QUERY_BYTES)?;
-    let _ = fs::remove_file(&tmp);
-    let items: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|e| format!("invalid GitHub releases JSON: {e}"))?;
-    for item in items.as_array().into_iter().flatten() {
-        if item
-            .get("draft")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        let tag = item
-            .get("tag_name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("");
-        if tag_matches_channel(tag, channel) {
-            return Ok(tag.to_owned());
-        }
+    #[cfg(not(feature = "online-update"))]
+    {
+        let _ = (channel, work_dir);
+        Err(
+            "online update fetch is disabled in this --no-default-features build (rebuild with default feature 'online-update' or use --from-dir for airgapped updates)"
+                .to_owned(),
+        )
     }
-    Err(format!(
-        "no published release found for channel '{channel}'"
-    ))
+    #[cfg(feature = "online-update")]
+    {
+        let tmp = work_dir.join("releases-api.json");
+        let target = HubFetchTarget {
+            url: RELEASES_API_URL.to_owned(),
+            max_bytes: MAX_RELEASE_QUERY_BYTES,
+            expected_sha256: None,
+        };
+        let policy = build_github_download_policy(allow_update_egress);
+        download_hub_artifact_blocking(&target, &tmp, &policy)
+            .map_err(|e| format!("failed to query GitHub releases via hub_download: {e}"))?;
+        let body = read_regular_capped(&tmp, MAX_RELEASE_QUERY_BYTES)?;
+        let _ = fs::remove_file(&tmp);
+        let items: serde_json::Value = serde_json::from_slice(&body)
+            .map_err(|e| format!("invalid GitHub releases JSON: {e}"))?;
+        for item in items.as_array().into_iter().flatten() {
+            if item
+                .get("draft")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let tag = item
+                .get("tag_name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            if tag_matches_channel(tag, channel) {
+                return Ok(tag.to_owned());
+            }
+        }
+        Err(format!(
+            "no published release found for channel '{channel}'"
+        ))
+    }
 }
 
 fn tag_matches_version(tag: &str, version: &str) -> bool {
@@ -1408,6 +1423,7 @@ fn tag_matches_version(tag: &str, version: &str) -> bool {
         .is_some_and(|rest| parse_num(rest, tag).is_ok_and(|n| n >= 1))
 }
 
+#[cfg(any(test, feature = "online-update"))]
 fn tag_matches_channel(tag: &str, channel: &str) -> bool {
     let Ok(ver) = SemVer::parse(tag) else {
         return false;
@@ -1437,15 +1453,26 @@ fn download_https_file(
     allow_update_egress: bool,
 ) -> Result<(), String> {
     validate_download_url(url)?;
-    let target = HubFetchTarget {
-        url: url.to_owned(),
-        max_bytes,
-        expected_sha256,
-    };
-    let policy = build_github_download_policy(allow_update_egress);
-    download_hub_artifact_blocking(&target, dst, &policy)
-        .map(|_| ())
-        .map_err(|e| format!("download failed for '{url}': {e}"))
+    #[cfg(not(feature = "online-update"))]
+    {
+        let _ = (dst, max_bytes, expected_sha256, allow_update_egress);
+        Err(
+            "online update fetch is disabled in this --no-default-features build (rebuild with default feature 'online-update' or use --from-dir for airgapped updates)"
+                .to_owned(),
+        )
+    }
+    #[cfg(feature = "online-update")]
+    {
+        let target = HubFetchTarget {
+            url: url.to_owned(),
+            max_bytes,
+            expected_sha256,
+        };
+        let policy = build_github_download_policy(allow_update_egress);
+        download_hub_artifact_blocking(&target, dst, &policy)
+            .map(|_| ())
+            .map_err(|e| format!("download failed for '{url}': {e}"))
+    }
 }
 
 fn has_windows_drive_prefix(entry: &str) -> bool {
@@ -2878,7 +2905,7 @@ pub fn cmd_update(args: UpdateArgs) -> Result<ExitCode, String> {
             return cmd_update_rollback(install_prefix, state_dir, force_below_floor, json);
         }
         Some(UpdateSubcommand::SignRelease(sign_args)) => {
-            return cmd_update_sign_release(sign_args);
+            return cmd_update_sign_release(*sign_args);
         }
         None => {}
     }
