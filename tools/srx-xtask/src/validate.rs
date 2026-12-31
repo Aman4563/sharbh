@@ -532,7 +532,7 @@ fn check_abi_counters(repo_root: &Path, errors: &mut Vec<String>) {
             "crates/srx-proto/src/version.rs",
             &[
                 "pub const PROTO_MAJOR: u16 = 1;",
-                "pub const PROTO_MINOR: u16 = 0;",
+                "pub const PROTO_MINOR: u16 = 1;",
             ],
             "PROTO_MAJOR/PROTO_MINOR",
             errors,
@@ -6751,7 +6751,7 @@ mod validate_hardening_tests {
             ),
             (
                 "crates/srx-proto/src/version.rs",
-                "pub const PROTO_MAJOR: u16 = 1;\npub const PROTO_MINOR: u16 = 0;\n",
+                "pub const PROTO_MAJOR: u16 = 1;\npub const PROTO_MINOR: u16 = 1;\n",
             ),
             (
                 "crates/srx-mobile/Cargo.toml",
