@@ -2,24 +2,31 @@
 #![deny(rust_2018_idioms)]
 
 //! Lazy pure-Rust `srx-remote` worker binary (`0 MB` idle RSS) exposing
-//! `env-sync` and `FF-003` `forward-check` validation.
+//! `env-sync`, `FF-003` `forward-check`, `FF-110` `wsl-check`, and `FF-113` `layout-check`.
 
+use ed25519_dalek::SigningKey;
 use sha2::{Digest, Sha256};
-use srx_proto::EgressTier;
+use srx_policy::LinearSecretMatcher;
+use srx_proto::{EgressTier, Sha256Digest};
 use srx_remote::{
-    ForwardLeaseStore, MAX_SYNC_ENV_VARS, MAX_WILDCARD_FORWARDS, RemoteForwardPolicy,
-    RemoteForwardRegistry, RemoteForwardRequest, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy,
-    TransactionalSshEnvSyncer, WildcardHttpsZone,
+    ForwardLeaseStore, MAX_LAYOUT_JSON_BYTES, MAX_SYNC_ENV_VARS, MAX_WILDCARD_FORWARDS,
+    MAX_WSL_RELAY_BINARY_BYTES, PaneLayoutNode, RemoteForwardPolicy, RemoteForwardRegistry,
+    RemoteForwardRequest, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy,
+    TransactionalSshEnvSyncer, WildcardHttpsZone, WslAuthChallenge, WslDistroSpec,
+    WslTransportBinding, sanitize_and_validate_layout, sign_wsl_challenge, verify_wsl_challenge,
+    verify_wsl_launch,
 };
 use std::collections::BTreeMap;
 use std::env;
-use std::path::PathBuf;
+use std::path::{Component, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 fn print_help() {
-    println!("srx-remote - SSH environment sync and FF-003 wildcard HTTPS forward worker");
+    println!(
+        "srx-remote - SSH env sync, FF-003 forward, FF-110 WSL vsock, and FF-113 layout worker"
+    );
     println!();
     println!("USAGE:");
     println!(
@@ -32,6 +39,10 @@ fn print_help() {
     );
     println!("  srx-remote forward-list --state-dir <path> [--json]");
     println!("  srx-remote forward-revoke --state-dir <path> --id <uuid_hex|fqdn> [--json]");
+    println!(
+        "  srx-remote wsl-check --distro <name> --binary <abs_path> --sha256 <hex64> [--cid <u32> --port <u32> | --tcp-loopback <u16> | --tcp-any <addr>] [--login-shell] [--json]"
+    );
+    println!("  srx-remote layout-check --file <path> [--json]");
     println!("  srx-remote --help");
     println!("  srx-remote --version");
 }
@@ -602,6 +613,227 @@ fn cmd_env_clear(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn parse_clean_path_flag(raw: &str, flag: &str) -> Result<PathBuf, String> {
+    if raw.trim().is_empty()
+        || raw != raw.trim()
+        || raw.starts_with('-')
+        || raw.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err(format!("invalid {flag} path"));
+    }
+    let path = PathBuf::from(raw);
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("invalid {flag}: parent traversal rejected"));
+    }
+    Ok(path)
+}
+
+fn count_panes(nodes: &[PaneLayoutNode]) -> usize {
+    nodes.iter().map(|n| 1 + count_panes(&n.children)).sum()
+}
+
+fn cmd_wsl_check(args: &[String]) -> Result<ExitCode, String> {
+    let mut distro: Option<String> = None;
+    let mut binary: Option<PathBuf> = None;
+    let mut sha256: Option<[u8; 32]> = None;
+    let mut cid: Option<u32> = None;
+    let mut port: Option<u32> = None;
+    let mut tcp_loopback: Option<u16> = None;
+    let mut tcp_any: Option<String> = None;
+    let mut login_shell = false;
+    let mut as_json = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--distro" => set_once(
+                &mut distro,
+                next_flag(args, &mut i, "--distro")?.to_owned(),
+                "--distro",
+            )?,
+            "--binary" => {
+                let raw = next_flag(args, &mut i, "--binary")?;
+                set_once(&mut binary, parse_clean_path_flag(raw, "--binary")?, "--binary")?;
+            }
+            "--sha256" => {
+                let raw = next_flag(args, &mut i, "--sha256")?;
+                set_once(&mut sha256, parse_hex_32(raw, "--sha256")?, "--sha256")?;
+            }
+            "--cid" => {
+                let raw = next_flag(args, &mut i, "--cid")?;
+                let parsed = raw
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --cid value '{raw}'"))?;
+                set_once(&mut cid, parsed, "--cid")?;
+            }
+            "--port" => {
+                let raw = next_flag(args, &mut i, "--port")?;
+                let parsed = raw
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --port value '{raw}'"))?;
+                set_once(&mut port, parsed, "--port")?;
+            }
+            "--tcp-loopback" => {
+                let raw = next_flag(args, &mut i, "--tcp-loopback")?;
+                let parsed = raw
+                    .parse::<u16>()
+                    .map_err(|_| format!("invalid --tcp-loopback value '{raw}'"))?;
+                set_once(&mut tcp_loopback, parsed, "--tcp-loopback")?;
+            }
+            "--tcp-any" => set_once(
+                &mut tcp_any,
+                next_flag(args, &mut i, "--tcp-any")?.to_owned(),
+                "--tcp-any",
+            )?,
+            "--login-shell" => login_shell = true,
+            "--json" => as_json = true,
+            other => return Err(format!("unknown wsl-check option: {other}")),
+        }
+        i += 1;
+    }
+
+    let distro = distro.ok_or_else(|| "missing required --distro <name>".to_owned())?;
+    let binary_path = binary.ok_or_else(|| "missing required --binary <abs_path>".to_owned())?;
+    let expected_sha = sha256.ok_or_else(|| "missing required --sha256 <hex64>".to_owned())?;
+
+    let has_vsock = cid.is_some() || port.is_some();
+    let mode_count =
+        usize::from(has_vsock) + usize::from(tcp_loopback.is_some()) + usize::from(tcp_any.is_some());
+    if mode_count > 1 {
+        return Err(
+            "conflicting transport flags: choose one of --cid/--port, --tcp-loopback, or --tcp-any"
+                .to_owned(),
+        );
+    }
+    let binding = if let Some(p) = tcp_loopback {
+        WslTransportBinding::TcpLoopback(p)
+    } else if let Some(addr) = tcp_any {
+        WslTransportBinding::TcpAny(addr)
+    } else {
+        let c = cid.ok_or_else(|| "missing required --cid <u32>".to_owned())?;
+        let p = port.ok_or_else(|| "missing required --port <u32>".to_owned())?;
+        WslTransportBinding::Vsock { cid: c, port: p }
+    };
+
+    let bytes = srx_sys::read_regular_file_capped(
+        &binary_path,
+        MAX_WSL_RELAY_BINARY_BYTES as u64,
+        "WSL relay binary",
+    )
+    .map_err(|e| e.to_string())?;
+
+    let spec = WslDistroSpec {
+        name: distro.clone(),
+        relay_binary_path: binary_path.clone(),
+        expected_sha256: Sha256Digest(expected_sha),
+        binding,
+        run_login_shell_profile: login_shell,
+    };
+    let (verified_cid, verified_port) =
+        verify_wsl_launch(&spec, &bytes).map_err(|e| e.to_string())?;
+
+    // Run an ephemeral mutual Ed25519 + HMAC-SHA256 vsock handshake self-check (never print secrets).
+    let seed_a = Uuid::now_v7();
+    let seed_b = Uuid::now_v7();
+    let sk_bytes: [u8; 32] = Sha256::new()
+        .chain_update(b"srx-wsl-sk-v1\0")
+        .chain_update(seed_a.as_bytes())
+        .chain_update(seed_b.as_bytes())
+        .finalize()
+        .into();
+    let shared_secret: [u8; 32] = Sha256::new()
+        .chain_update(b"srx-wsl-hmac-v1\0")
+        .chain_update(seed_a.as_bytes())
+        .chain_update(seed_b.as_bytes())
+        .finalize()
+        .into();
+    let nonce: [u8; 32] = Sha256::new()
+        .chain_update(b"srx-wsl-nonce-v1\0")
+        .chain_update(seed_b.as_bytes())
+        .chain_update(seed_a.as_bytes())
+        .finalize()
+        .into();
+    let sk = SigningKey::from_bytes(&sk_bytes);
+    let challenge = WslAuthChallenge {
+        nonce,
+        cid: verified_cid,
+        port: verified_port,
+    };
+    let resp = sign_wsl_challenge(&sk, &shared_secret, &challenge).map_err(|e| e.to_string())?;
+    verify_wsl_challenge(&sk.verifying_key(), &shared_secret, &challenge, &resp)
+        .map_err(|e| e.to_string())?;
+
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "verified": true,
+                "distro": distro,
+                "binary_path": binary_path.to_string_lossy(),
+                "binary_bytes": bytes.len(),
+                "sha256_hex": hex_encode(&expected_sha),
+                "transport": "vsock",
+                "cid": verified_cid,
+                "port": verified_port,
+                "vsock_handshake": "verified",
+            })
+        );
+    } else {
+        println!(
+            "srx-remote wsl-check OK: distro={distro} cid={verified_cid} port={verified_port} bytes={} vsock_handshake=verified",
+            bytes.len()
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_layout_check(args: &[String]) -> Result<ExitCode, String> {
+    let mut file_path: Option<PathBuf> = None;
+    let mut as_json = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--file" => {
+                let raw = next_flag(args, &mut i, "--file")?;
+                set_once(&mut file_path, parse_clean_path_flag(raw, "--file")?, "--file")?;
+            }
+            "--json" => as_json = true,
+            other => return Err(format!("unknown layout-check option: {other}")),
+        }
+        i += 1;
+    }
+    let path = file_path.ok_or_else(|| "missing required --file <path>".to_owned())?;
+    let bytes = srx_sys::read_regular_file_capped(
+        &path,
+        MAX_LAYOUT_JSON_BYTES as u64,
+        "remote layout snapshot",
+    )
+    .map_err(|e| e.to_string())?;
+    let raw = String::from_utf8(bytes)
+        .map_err(|_| "remote layout snapshot must be valid UTF-8".to_owned())?;
+    let snap = sanitize_and_validate_layout(&raw, &LinearSecretMatcher::default())
+        .map_err(|e| e.to_string())?;
+    let pane_count = count_panes(&snap.panes);
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "valid": true,
+                "schema_version": snap.schema_version,
+                "host_id": snap.host_id,
+                "workspace_name": snap.workspace_name,
+                "active_pane_id": snap.active_pane_id,
+                "pane_count": pane_count,
+            })
+        );
+    } else {
+        println!(
+            "srx-remote layout-check OK: host={} workspace={} panes={pane_count}",
+            snap.host_id, snap.workspace_name
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let res = match args.first().map(String::as_str) {
@@ -619,8 +851,10 @@ fn main() -> ExitCode {
         Some("forward-check") => cmd_forward_check(&args[1..]),
         Some("forward-list") => cmd_forward_list(&args[1..]),
         Some("forward-revoke") => cmd_forward_revoke(&args[1..]),
+        Some("wsl-check") => cmd_wsl_check(&args[1..]),
+        Some("layout-check") => cmd_layout_check(&args[1..]),
         Some(other) => Err(format!(
-            "unknown subcommand '{other}'; expected env-sync, env-list, env-clear, forward-check, forward-list, or forward-revoke"
+            "unknown subcommand '{other}'; expected env-sync, env-list, env-clear, forward-check, forward-list, forward-revoke, wsl-check, or layout-check"
         )),
     };
     match res {

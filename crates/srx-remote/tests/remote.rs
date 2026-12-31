@@ -358,3 +358,197 @@ fn ff_118_and_ff_122_pkce_broker_and_federated_dispatch() -> Result<(), Box<dyn 
     assert_eq!(assigned.task_id, tid);
     Ok(())
 }
+
+#[test]
+fn cli_wsl_check_and_layout_check_enforce_ff110_and_ff113()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-remote");
+    let raw_dir = std::env::temp_dir().join(format!(
+        "srx-rem-wsl-lay-{}-{}",
+        std::process::id(),
+        Uuid::now_v7().simple()
+    ));
+    std::fs::create_dir_all(&raw_dir)?;
+    let dir = std::fs::canonicalize(&raw_dir)?;
+    let relay_path = dir.join("srx-wsl-relay");
+    let payload = b"srx-wsl-relay-cli-test-bytes";
+    std::fs::write(&relay_path, payload)?;
+    let sha_hex = format!("{:x}", Sha256::digest(payload));
+    let wrong_sha = "b".repeat(64);
+    let relay_str = relay_path.to_string_lossy().into_owned();
+
+    let ok_wsl = Command::new(bin)
+        .args([
+            "wsl-check",
+            "--distro",
+            "Ubuntu-24.04",
+            "--binary",
+            &relay_str,
+            "--sha256",
+            &sha_hex,
+            "--cid",
+            "2",
+            "--port",
+            "7842",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ok_wsl.status.success(),
+        "wsl-check failed: {}",
+        String::from_utf8_lossy(&ok_wsl.stderr)
+    );
+    let wj: serde_json::Value = serde_json::from_slice(&ok_wsl.stdout)?;
+    assert_eq!(wj["verified"].as_bool(), Some(true));
+    assert_eq!(wj["transport"].as_str(), Some("vsock"));
+    assert_eq!(wj["vsock_handshake"].as_str(), Some("verified"));
+
+    for bad_args in [
+        vec![
+            "wsl-check",
+            "--distro",
+            "Ubuntu-24.04",
+            "--binary",
+            &relay_str,
+            "--sha256",
+            &wrong_sha,
+            "--cid",
+            "2",
+            "--port",
+            "7842",
+        ],
+        vec![
+            "wsl-check",
+            "--distro",
+            "Ubuntu-24.04",
+            "--binary",
+            &relay_str,
+            "--sha256",
+            &sha_hex,
+            "--tcp-loopback",
+            "7842",
+        ],
+        vec![
+            "wsl-check",
+            "--distro",
+            "Ubuntu-24.04",
+            "--binary",
+            &relay_str,
+            "--sha256",
+            &sha_hex,
+            "--cid",
+            "2",
+            "--port",
+            "7842",
+            "--login-shell",
+        ],
+    ] {
+        let out = Command::new(bin).args(&bad_args).output()?;
+        assert!(
+            !out.status.success(),
+            "expected failure for {bad_args:?}, got stdout: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        let sym_bin = dir.join("srx-wsl-sym");
+        std::os::unix::fs::symlink(&relay_path, &sym_bin)?;
+        let out = Command::new(bin)
+            .args([
+                "wsl-check",
+                "--distro",
+                "Ubuntu-24.04",
+                "--binary",
+                &sym_bin.to_string_lossy(),
+                "--sha256",
+                &sha_hex,
+                "--cid",
+                "2",
+                "--port",
+                "7842",
+            ])
+            .output()?;
+        assert!(!out.status.success(), "expected symlink binary rejection");
+    }
+
+    let ok_layout = dir.join("layout-ok.json");
+    std::fs::write(
+        &ok_layout,
+        r#"{
+            "schema_version": 1,
+            "host_id": "dev-1",
+            "workspace_name": "sharbh",
+            "active_pane_id": "p1",
+            "captured_ns": 100,
+            "panes": [{
+                "pane_id": "p1",
+                "title": "Editor",
+                "weight_pct": 60,
+                "split": "horizontal",
+                "children": [{"pane_id": "p2", "title": "Terminal", "weight_pct": 40}]
+            }]
+        }"#,
+    )?;
+    let ok_lay_out = Command::new(bin)
+        .args([
+            "layout-check",
+            "--file",
+            &ok_layout.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ok_lay_out.status.success(),
+        "layout-check failed: {}",
+        String::from_utf8_lossy(&ok_lay_out.stderr)
+    );
+    let lj: serde_json::Value = serde_json::from_slice(&ok_lay_out.stdout)?;
+    assert_eq!(lj["valid"].as_bool(), Some(true));
+    assert_eq!(lj["pane_count"].as_u64(), Some(2));
+
+    let bad_cmd = dir.join("layout-cmd.json");
+    std::fs::write(
+        &bad_cmd,
+        r#"{"schema_version":1,"host_id":"dev-1","workspace_name":"sharbh","captured_ns":100,"panes":[{"pane_id":"p1","title":"Term","weight_pct":100,"command":"rm -rf /"}]}"#,
+    )?;
+    assert!(
+        !Command::new(bin)
+            .args(["layout-check", "--file", &bad_cmd.to_string_lossy()])
+            .output()?
+            .status
+            .success()
+    );
+
+    let bad_secret = dir.join("layout-secret.json");
+    std::fs::write(
+        &bad_secret,
+        r#"{"schema_version":1,"host_id":"dev-1","workspace_name":"sk-proj-1234567890abcdefghijklmnop","captured_ns":100,"panes":[]}"#,
+    )?;
+    assert!(
+        !Command::new(bin)
+            .args(["layout-check", "--file", &bad_secret.to_string_lossy()])
+            .output()?
+            .status
+            .success()
+    );
+
+    #[cfg(unix)]
+    {
+        let sym_lay = dir.join("layout-sym.json");
+        std::os::unix::fs::symlink(&ok_layout, &sym_lay)?;
+        assert!(
+            !Command::new(bin)
+                .args(["layout-check", "--file", &sym_lay.to_string_lossy()])
+                .output()?
+                .status
+                .success()
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
