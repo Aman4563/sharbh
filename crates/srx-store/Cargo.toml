@@ -23,7 +23,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 ed25519-dalek.workspace = true
 uuid.workspace = true
-ring.workspace = true
+aes-gcm.workspace = true
 zeroize.workspace = true
 getrandom.workspace = true
 
