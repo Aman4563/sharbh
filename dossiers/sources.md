@@ -339,6 +339,9 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `woodruffw/zizmor` | [zizmor](./zizmor/README.md) | Transferred to `zizmorcore/zizmor` (verified 2026-12-30) |
 | `dsherret/dprint` | [dprint](./dprint/README.md) | Transferred to `dprint/dprint` (verified 2026-12-30) |
 | `MarcoIeni/release-plz` | [release-plz](./release-plz/README.md) | Transferred to `release-plz/release-plz` (verified 2026-12-30) |
+| `tweag/nickel` | [nickel](./nickel/README.md) | Transferred to `nickel-lang/nickel` (verified 2026-12-31) |
+| `ashleygwilliams/cargo-generate` | [cargo-generate](./cargo-generate/README.md) | Transferred to `cargo-generate/cargo-generate` (verified 2026-12-31) |
+| `sunng87/cargo-release` | [cargo-release](./cargo-release/README.md) | Transferred to `crate-ci/cargo-release` (verified 2026-12-31) |
 
 ---
 

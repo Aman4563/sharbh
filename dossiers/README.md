@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1174 (7 manual source-level audits + 1167 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 277 | `Foundation`: 65 | `Interop`: 711 | `Disqualified`: 121
+* **Total Tool Dossiers:** 1182 (7 manual source-level audits + 1175 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 277 | `Foundation`: 65 | `Interop`: 718 | `Disqualified`: 122
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 43 ADRs | 20 feature docs (16 subsystem) | 536 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1385,3 +1385,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | release-plz | [release-plz](./release-plz/README.md) | Open-source, **Apache-2.0** and **MIT** *(Automated Cargo release PR and crates.io publisher; alias MarcoIeni/release-plz)* | **Interop** |
 | cargo-mutants | [cargo-mutants](./cargo-mutants/README.md) | Open-source, **MIT** *(Reflink-isolated AST mutation tester for Rust test suites)* | **Interop** |
 | cargo-hack | [cargo-hack](./cargo-hack/README.md) | Open-source, **Apache-2.0** and **MIT** *(Cargo feature-powerset and MSRV matrix CI helper)* | **Interop** |
+| mdbook | [mdbook](./mdbook/README.md) | Weak copyleft, **MPL-2.0** *(Rust static Markdown book generator; historical search XSS CVE-2020-26297)* | **Disqualified** |
+| flamegraph | [flamegraph](./flamegraph/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust CPU flamegraph wrapper using inferno 0.12.2)* | **Interop** |
+| maturin | [maturin](./maturin/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust-to-Python wheel builder for pyo3, cffi, and uniffi)* | **Interop** |
+| cargo-expand | [cargo-expand](./cargo-expand/README.md) | Open-source, **Apache-2.0** and **MIT** *(Cargo macro-expansion inspector wrapping nightly rustc)* | **Interop** |
+| nickel | [nickel](./nickel/README.md) | Open-source, **MIT** *(Pure-Rust gradual configuration language with LSP; alias tweag/nickel)* | **Interop** |
+| insta | [insta](./insta/README.md) | Open-source, **Apache-2.0** *(Rust snapshot testing crate with cargo-insta TUI and vscode-insta)* | **Interop** |
+| cargo-generate | [cargo-generate](./cargo-generate/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust project scaffolder with liquid/rhai; alias ashleygwilliams/cargo-generate)* | **Interop** |
+| cargo-release | [cargo-release](./cargo-release/README.md) | Open-source, **Apache-2.0** and **MIT** *(Dry-run-first Cargo release CLI; alias sunng87/cargo-release)* | **Interop** |
