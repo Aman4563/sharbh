@@ -408,6 +408,7 @@ pub struct LocalRpcClient {
     recv_seq: crate::StreamSeqTracker,
     pub negotiated: crate::ProtoVersion,
     session_caps: u64,
+    negotiated_ext_caps: Vec<String>,
 }
 
 #[cfg(any(unix, windows))]
@@ -543,6 +544,16 @@ impl LocalRpcClient {
         plane: crate::SocketPlane,
         client_caps: u64,
     ) -> Result<Self, ProtoError> {
+        Self::connect_with_ext_caps(socket_path, plane, client_caps, &[])
+    }
+
+    /// Connects to `socket_path` with explicit `client_caps` and `EXT_TAG_CAP_EXT_V2` tokens.
+    pub fn connect_with_ext_caps(
+        socket_path: &std::path::Path,
+        plane: crate::SocketPlane,
+        client_caps: u64,
+        ext_caps: &[&str],
+    ) -> Result<Self, ProtoError> {
         validate_ipc_socket_path(socket_path)?;
         #[cfg(unix)]
         let mut stream = {
@@ -592,11 +603,21 @@ impl LocalRpcClient {
         };
         let hello_bytes =
             postcard::to_allocvec(&hello).map_err(|e| ProtoError::Codec(e.to_string()))?;
+        let hello_ext_bytes = if ext_caps.is_empty() {
+            Vec::new()
+        } else {
+            let value = crate::encode_cap_ext_v2(ext_caps)?;
+            crate::encode_ext_tlv(&[crate::ExtTlvEntry {
+                tag: crate::EXT_TAG_CAP_EXT_V2,
+                flags: 0,
+                value,
+            }])?
+        };
         let env = crate::RpcEnvelope {
             proto_version: crate::ProtoVersion::CURRENT,
             kind: KIND_CLIENT_HELLO,
             body_bytes: hello_bytes,
-            ext_bytes: Vec::new(),
+            ext_bytes: hello_ext_bytes,
         };
         write_wire_frame(
             &mut stream,
@@ -647,6 +668,16 @@ impl LocalRpcClient {
                 reason: "daemon returned zero or reflected nonce",
             });
         }
+        let negotiated_ext_caps = if resp_env.ext_bytes.is_empty() {
+            Vec::new()
+        } else {
+            let entries = crate::decode_ext_tlv(&resp_env.ext_bytes, &[crate::EXT_TAG_CAP_EXT_V2])?;
+            if let Some(entry) = entries.iter().find(|e| e.tag == crate::EXT_TAG_CAP_EXT_V2) {
+                crate::decode_cap_ext_v2(&entry.value)?
+            } else {
+                Vec::new()
+            }
+        };
 
         let ready = crate::Ready {
             negotiated: server_hello.negotiated,
@@ -676,7 +707,18 @@ impl LocalRpcClient {
             recv_seq,
             negotiated: server_hello.negotiated,
             session_caps: server_hello.session_caps,
+            negotiated_ext_caps,
         })
+    }
+
+    /// Returns the `EXT_TAG_CAP_EXT_V2` tokens negotiated during handshake.
+    pub fn negotiated_ext_caps(&self) -> &[String] {
+        &self.negotiated_ext_caps
+    }
+
+    /// Returns `true` when `token` was negotiated inside `EXT_TAG_CAP_EXT_V2`.
+    pub fn has_ext_cap(&self, token: &str) -> bool {
+        self.negotiated_ext_caps.iter().any(|tok| tok == token)
     }
 
     /// Returns the capability bitmask negotiated with the daemon in `ServerHello`.

@@ -1903,6 +1903,12 @@ fn dispatch(
                 .unwrap_or("");
             handle_contracts_revert_post(id_seg, req, cfg, auth, now_ns)
         }
+        ("POST", "/review/taste/pin") => {
+            handle_review_taste_mutate_post(true, req, cfg, auth, now_ns)
+        }
+        ("POST", "/review/taste/forget") => {
+            handle_review_taste_mutate_post(false, req, cfg, auth, now_ns)
+        }
         ("GET", path)
             if path
                 .strip_prefix("/review/")
@@ -27682,21 +27688,28 @@ fn handle_review_detail_get(
             &WebError::Forbidden("Daemon state unavailable.".to_owned()),
         );
     };
-    let proof_val = match crate::daemon::frontier_daemon_call_json(
-        state_dir,
-        srx_proto::rpc_kind::CMD_REVIEW_PROOF_GET,
-        &serde_json::json!({ "review_id": review_id }),
-    ) {
-        Ok(v) => v,
+    let proof_v2 = match crate::daemon::review_proof_get_v2(state_dir, review_id) {
+        Ok(p) => p,
         Err(err) => return HttpResponse::err_html(cfg.egress, &err),
     };
-    let proof: srx_proto::ReviewProofGetResp = match serde_json::from_value(proof_val) {
-        Ok(p) => p,
-        Err(e) => {
-            return HttpResponse::err_html(
-                cfg.egress,
-                &WebError::BadRequest(format!("Invalid proof response: {e}")),
-            );
+    let proof = proof_v2.v1;
+    let repo_root_hash = cfg
+        .workspace_dir
+        .as_deref()
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .map(|canon| *blake3::hash(canon.to_string_lossy().as_bytes()).as_bytes())
+        .unwrap_or([0u8; 32]);
+    let (taste_priors, expected_reset_epoch) = if repo_root_hash == [0u8; 32] {
+        (Vec::new(), 0)
+    } else {
+        let req_taste = srx_proto::TastePriorListReq {
+            repo_root_hash,
+            include_forgotten: false,
+            limit: u16::try_from(srx_proto::MAX_TASTE_LIST).unwrap_or(u16::MAX),
+        };
+        match crate::daemon::taste_prior_list(state_dir, &req_taste) {
+            Ok(resp) => (resp.items, resp.reset_epoch),
+            Err(_) => (Vec::new(), 0),
         }
     };
     let active_step = req
@@ -27717,13 +27730,17 @@ fn handle_review_detail_get(
         receipt: proof.receipt,
         obligations: proof.obligations,
         walkthrough: proof.walkthrough,
+        future_cost: proof_v2.future_cost,
+        taste_priors,
+        repo_root_hash,
+        expected_reset_epoch,
         global_epoch: proof.global_epoch,
         repo_epoch: proof.repo_epoch,
         proof_bundle_blake3: proof.proof_bundle_blake3,
         wave_digest: proof.wave_digest,
         active_step,
         csrf_token,
-        notice: req.query.get("notice").cloned(),
+        notice: crate::review::review_detail_notice(req.query.get("notice").map(String::as_str)),
         read_only: session.role != "Operator",
     });
     let mut headers = document_headers();
@@ -28065,6 +28082,101 @@ fn handle_review_decide_post(
         return HttpResponse::err_html(cfg.egress, &err);
     }
     HttpResponse::see_other(format!("/review/{id_seg}?notice=decided"))
+}
+
+fn handle_review_taste_mutate_post(
+    is_pin: bool,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let review_id_raw = form.get("review_id").map(String::as_str).unwrap_or("");
+    if let Err(err) = crate::daemon::parse_frontier_hex_16(review_id_raw) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let repo_root_hash = match form
+        .get("repo_root_hash")
+        .ok_or_else(|| WebError::BadRequest("Missing repo_root_hash.".to_owned()))
+        .and_then(|s| crate::daemon::parse_frontier_hex_32(s))
+    {
+        Ok(h) => h,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let decision_key = form
+        .get("decision_key")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let Some(decision_key) = decision_key else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::BadRequest("Missing decision_key.".to_owned()),
+        );
+    };
+    let Some(expected_reset_epoch) = form
+        .get("expected_reset_epoch")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+    else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::BadRequest("Invalid expected_reset_epoch.".to_owned()),
+        );
+    };
+    let pinned_rule_id = if is_pin {
+        form.get("pinned_rule_id")
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    let action = if is_pin {
+        srx_proto::TasteMutateAction::PinRule
+    } else {
+        srx_proto::TasteMutateAction::Forget
+    };
+    let mutate_req = srx_proto::TastePriorMutateReq {
+        repo_root_hash,
+        decision_key: Some(decision_key),
+        pinned_rule_id,
+        action,
+        expected_reset_epoch,
+    };
+    if let Err(err) = crate::daemon::taste_prior_mutate(state_dir, &mutate_req) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let notice = if is_pin {
+        "taste_pinned"
+    } else {
+        "taste_forgotten"
+    };
+    HttpResponse::see_other(format!("/review/{review_id_raw}?notice={notice}"))
 }
 
 fn handle_contracts_list_get(

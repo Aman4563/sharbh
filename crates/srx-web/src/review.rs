@@ -1,8 +1,9 @@
 //! Zero-JS SSR HTML renderers for `RFC-A` (`B3-Review`, Phase A1) review queue and walkthroughs.
 
 use srx_proto::{
-    ProofObligation, ReviewQueueStatusResp, ReviewReceiptCard, ReviewTier, WalkthroughPayload,
-    is_bidi_override, is_invisible_format,
+    FutureCostBadgesV1, GraphCompleteness, ProofObligation, ReviewQueueStatusResp,
+    ReviewReceiptCard, ReviewTier, TastePriorV1, WalkthroughPayload, is_bidi_override,
+    is_invisible_format,
 };
 use std::fmt::Write as _;
 
@@ -78,6 +79,10 @@ pub struct ReviewDetailPageModel {
     pub receipt: ReviewReceiptCard,
     pub obligations: Vec<ProofObligation>,
     pub walkthrough: Option<WalkthroughPayload>,
+    pub future_cost: Option<FutureCostBadgesV1>,
+    pub taste_priors: Vec<TastePriorV1>,
+    pub repo_root_hash: [u8; 32],
+    pub expected_reset_epoch: u64,
     pub global_epoch: u64,
     pub repo_epoch: u64,
     pub proof_bundle_blake3: [u8; 32],
@@ -265,6 +270,75 @@ pub fn render_review_detail_page(model: &ReviewDetailPageModel) -> String {
     }
     body.push_str("</section>");
 
+    if let Some(ref fc) = model.future_cost {
+        let partial_tag = if fc.graph_completeness != GraphCompleteness::Exact {
+            " <span>Partial code index</span>"
+        } else {
+            ""
+        };
+        let churn_text = match fc.churn_30d {
+            Some(c) => c.to_string(),
+            None => "unavailable".to_owned(),
+        };
+        let _ = write!(
+            body,
+            "<section><h2>Future-Cost Badges</h2><ul>\
+             <li>Reverse fan-out: {}{partial_tag}</li>\
+             <li>30-day churn: {churn_text}</li>\
+             </ul></section>",
+            fc.reverse_fan_out
+        );
+    }
+
+    let active_priors: Vec<&TastePriorV1> = model
+        .taste_priors
+        .iter()
+        .filter(|p| p.forgotten_ns.is_none())
+        .collect();
+    body.push_str("<section><h2>Taste Priors</h2>");
+    if active_priors.is_empty() {
+        body.push_str("<p>No active taste priors.</p>");
+    } else {
+        let repo_hash_hex = hex_32_lower(&model.repo_root_hash);
+        let csrf = escape_review_html(&model.csrf_token);
+        body.push_str("<ul>");
+        for prior in active_priors {
+            let key_esc = escape_review_html(&prior.decision_key);
+            let val_esc = escape_review_html(&prior.default_value);
+            let pin_esc = escape_review_html(prior.pinned_rule_id.as_deref().unwrap_or("none"));
+            let _ = write!(
+                body,
+                "<li><code>{key_esc}</code> = <code>{val_esc}</code> \
+                 (accept={}, reject={}, pinned={pin_esc})",
+                prior.accept_count, prior.reject_count
+            );
+            if !model.read_only {
+                let _ = write!(
+                    body,
+                    "<form method=\"POST\" action=\"/review/taste/pin\">\
+                     <input type=\"hidden\" name=\"review_id\" value=\"{id_hex}\">\
+                     <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
+                     <input type=\"hidden\" name=\"repo_root_hash\" value=\"{repo_hash_hex}\">\
+                     <input type=\"hidden\" name=\"decision_key\" value=\"{key_esc}\">\
+                     <input type=\"hidden\" name=\"expected_reset_epoch\" value=\"{}\">\
+                     <label>Rule ID <input type=\"text\" name=\"pinned_rule_id\"></label>\
+                     <button type=\"submit\">Pin as repo rule</button></form>\
+                     <form method=\"POST\" action=\"/review/taste/forget\">\
+                     <input type=\"hidden\" name=\"review_id\" value=\"{id_hex}\">\
+                     <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
+                     <input type=\"hidden\" name=\"repo_root_hash\" value=\"{repo_hash_hex}\">\
+                     <input type=\"hidden\" name=\"decision_key\" value=\"{key_esc}\">\
+                     <input type=\"hidden\" name=\"expected_reset_epoch\" value=\"{}\">\
+                     <button type=\"submit\">Forget</button></form>",
+                    model.expected_reset_epoch, model.expected_reset_epoch
+                );
+            }
+            body.push_str("</li>");
+        }
+        body.push_str("</ul>");
+    }
+    body.push_str("</section>");
+
     body.push_str("<section><details><summary>Proof obligations (");
     let _ = write!(body, "{})</summary><ul>", model.obligations.len());
     for ob in &model.obligations {
@@ -421,6 +495,18 @@ pub fn summarize_batch_approval(outcome: &BatchApprovalOutcome) -> String {
         let _ = write!(text, " The daemon refused {}.", outcome.refused);
     }
     text
+}
+
+/// Maps a `GET /review/<id>` notice code to fixed text.
+///
+/// Only known codes map to text so a crafted link cannot inject free text.
+pub fn review_detail_notice(code: Option<&str>) -> Option<String> {
+    match code {
+        Some("decided") => Some("Recorded review decision.".to_owned()),
+        Some("taste_pinned") => Some("Pinned taste prior as a repository rule.".to_owned()),
+        Some("taste_forgotten") => Some("Forgot taste prior.".to_owned()),
+        _ => None,
+    }
 }
 
 /// Maps a `GET /review` notice code to fixed text.

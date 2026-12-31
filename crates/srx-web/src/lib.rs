@@ -99,7 +99,7 @@ pub use market::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use review::{
     ReviewDetailPageModel, ReviewQueueListItem, ReviewQueuePageModel, escape_review_html,
-    render_review_detail_page, render_review_queue_page,
+    render_review_detail_page, render_review_queue_page, review_detail_notice,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use security::{

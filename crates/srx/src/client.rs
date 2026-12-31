@@ -172,6 +172,62 @@ pub fn rpc_call_structured<Req: Serialize, Resp: DeserializeOwned>(
     })
 }
 
+/// Sends a typed JSON RPC request after negotiating `EXT_TAG_CAP_EXT_V2` tokens.
+#[cfg(unix)]
+pub fn rpc_call_structured_with_ext_caps<Req: Serialize, Resp: DeserializeOwned>(
+    state_dir: &Path,
+    plane: SocketPlane,
+    kind: u16,
+    req: &Req,
+    ext_caps: &[&str],
+) -> Result<Resp, RpcClientError> {
+    let (resp_bytes, _) = rpc_call_raw_with_ext_caps(state_dir, plane, kind, req, ext_caps)?;
+    serde_json::from_slice(&resp_bytes).map_err(|e| RpcClientError {
+        code: None,
+        message: format!("invalid srxd response JSON: {e}"),
+    })
+}
+
+/// Sends a JSON RPC request with `EXT_TAG_CAP_EXT_V2` negotiation and returns raw bytes plus negotiated tokens.
+#[cfg(unix)]
+pub fn rpc_call_raw_with_ext_caps<Req: Serialize>(
+    state_dir: &Path,
+    plane: SocketPlane,
+    kind: u16,
+    req: &Req,
+    ext_caps: &[&str],
+) -> Result<(Vec<u8>, Vec<String>), RpcClientError> {
+    validate_state_dir_for_rpc(state_dir).map_err(|message| RpcClientError {
+        code: Some("invalid_path".to_owned()),
+        message,
+    })?;
+    let sock = match plane {
+        SocketPlane::Admin => state_dir.join("admin.sock"),
+        _ => state_dir.join("client.sock"),
+    };
+    validate_socket_path(&sock).map_err(|message| RpcClientError {
+        code: Some("invalid_path".to_owned()),
+        message,
+    })?;
+    let mut client =
+        LocalRpcClient::connect_with_ext_caps(&sock, plane, 0, ext_caps).map_err(|e| {
+            RpcClientError {
+                code: None,
+                message: format!(
+                    "cannot connect to srxd at {} ({e}); run `srx daemon start`",
+                    sock.display()
+                ),
+            }
+        })?;
+    let negotiated = client.negotiated_ext_caps().to_vec();
+    let body = serde_json::to_vec(req).map_err(|e| RpcClientError {
+        code: Some("bad_request".to_owned()),
+        message: e.to_string(),
+    })?;
+    let resp_bytes = client.call_raw(kind, body).map_err(parse_proto_error)?;
+    Ok((resp_bytes, negotiated))
+}
+
 /// Sends a binary `postcard` RPC request and returns raw response bytes.
 #[cfg(unix)]
 pub fn rpc_call_postcard_raw(
@@ -244,6 +300,34 @@ pub fn rpc_call_structured<Req: Serialize, Resp: DeserializeOwned>(
     _kind: u16,
     _req: &Req,
 ) -> Result<Resp, RpcClientError> {
+    Err(RpcClientError {
+        code: None,
+        message: "live Windows Named Pipe client lands in Phase 1B".to_owned(),
+    })
+}
+
+#[cfg(not(unix))]
+pub fn rpc_call_structured_with_ext_caps<Req: Serialize, Resp: DeserializeOwned>(
+    _state_dir: &Path,
+    _plane: srx_proto::SocketPlane,
+    _kind: u16,
+    _req: &Req,
+    _ext_caps: &[&str],
+) -> Result<Resp, RpcClientError> {
+    Err(RpcClientError {
+        code: None,
+        message: "live Windows Named Pipe client lands in Phase 1B".to_owned(),
+    })
+}
+
+#[cfg(not(unix))]
+pub fn rpc_call_raw_with_ext_caps<Req: Serialize>(
+    _state_dir: &Path,
+    _plane: srx_proto::SocketPlane,
+    _kind: u16,
+    _req: &Req,
+    _ext_caps: &[&str],
+) -> Result<(Vec<u8>, Vec<String>), RpcClientError> {
     Err(RpcClientError {
         code: None,
         message: "live Windows Named Pipe client lands in Phase 1B".to_owned(),

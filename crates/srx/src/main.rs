@@ -20,6 +20,7 @@ mod drill_card;
 mod eval;
 mod frontier_cli;
 mod gateway;
+mod havo;
 mod hub;
 mod icons;
 mod id;
@@ -134,9 +135,12 @@ struct Cli {
     /// Force OS terminal sandbox for the session.
     #[arg(long)]
     sandbox: bool,
-    /// Boot with zero third-party plugins active (ConfigLayer::Cli).
+    /// Boot with zero third-party plugins, taste defaults, or probabilistic heuristics active (ConfigLayer::Cli).
     #[arg(long, global = true)]
     safe_mode: bool,
+    /// Select verification delivery mode (`scratch` or `verified`, default `verified`).
+    #[arg(long, global = true, value_enum, default_value_t = havo::DeliveryModeArg::Verified)]
+    delivery_mode: havo::DeliveryModeArg,
     /// Disable all third-party plugins for this invocation (ConfigLayer::Cli).
     #[arg(long, global = true)]
     no_plugins: bool,
@@ -702,6 +706,11 @@ enum ModelsAction {
 
 #[derive(Debug, Subcommand)]
 enum AgentCommands {
+    /// Show or reset repository taste priors (`0x0DF2`, `0x0DF4`).
+    Taste {
+        #[command(subcommand)]
+        action: havo::TasteAction,
+    },
     /// Fork an active or completed session into the same folder or an isolated worktree.
     Fork {
         session_id: String,
@@ -2881,6 +2890,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
         },
         Commands::Agent(agent_cmd) => match agent_cmd {
+            AgentCommands::Taste { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                havo::cmd_taste(action, use_json, cli.safe_mode)?;
+                Ok(ExitCode::SUCCESS)
+            }
             AgentCommands::Fork {
                 session_id,
                 turn,
@@ -9157,5 +9171,53 @@ mod llm_pool_cli_tests {
         );
         assert!(line.contains("BLOCKED") && line.contains("requires approval"));
         assert!(!line.contains('\x1b'));
+    }
+
+    #[test]
+    fn cli_parses_delivery_mode_safe_mode_and_taste_commands() {
+        let default_cli = Cli::try_parse_from(["srx", "taste", "show"])
+            .unwrap_or_else(|e| panic!("parse default taste show: {e}"));
+        assert_eq!(default_cli.delivery_mode, havo::DeliveryModeArg::Verified);
+        assert!(!default_cli.safe_mode);
+        assert!(matches!(
+            default_cli.command.as_deref(),
+            Some(Commands::Agent(AgentCommands::Taste {
+                action: havo::TasteAction::Show {
+                    include_forgotten: false,
+                    ..
+                }
+            }))
+        ));
+
+        let scratch_cli = Cli::try_parse_from([
+            "srx",
+            "--delivery-mode",
+            "scratch",
+            "--safe-mode",
+            "taste",
+            "show",
+            "--include-forgotten",
+        ])
+        .unwrap_or_else(|e| panic!("parse scratch taste show: {e}"));
+        assert_eq!(scratch_cli.delivery_mode, havo::DeliveryModeArg::Scratch);
+        assert!(scratch_cli.safe_mode);
+        assert!(matches!(
+            scratch_cli.command.as_deref(),
+            Some(Commands::Agent(AgentCommands::Taste {
+                action: havo::TasteAction::Show {
+                    include_forgotten: true,
+                    ..
+                }
+            }))
+        ));
+
+        let reset_cli = Cli::try_parse_from(["srx", "taste", "reset"])
+            .unwrap_or_else(|e| panic!("parse taste reset: {e}"));
+        assert!(matches!(
+            reset_cli.command.as_deref(),
+            Some(Commands::Agent(AgentCommands::Taste {
+                action: havo::TasteAction::Reset { .. }
+            }))
+        ));
     }
 }

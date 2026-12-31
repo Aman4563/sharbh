@@ -1,7 +1,7 @@
 //! Plain-English `srx review` CLI commands (`0x0DD0..=0x0DD4`, `ADR-0040`).
 
 #[cfg(unix)]
-use crate::client::rpc_call_structured;
+use crate::client::{rpc_call_raw_with_ext_caps, rpc_call_structured};
 #[cfg(unix)]
 use crate::default_state_dir;
 use crate::print_or_json;
@@ -9,14 +9,15 @@ use clap::Subcommand;
 #[cfg(unix)]
 use srx_proto::{
     AUTOCLEAR_GLOBAL_SCOPE_ID, CasDigestReq, ConflictCheckReq, DismissAck, DismissedFeedbackRecord,
-    ReceiptBlobV1, ReviewDecideReq, ReviewDisposition, ReviewFreezeReq, ReviewProofGetReq,
-    ReviewProofGetResp, ReviewQueueStatusResp, ReviewTier, ReviewUnitIdReq, ReviewUnitListReq,
+    EXT_CAP_HAVO_V1, FutureCostBadgesV1, GraphCompleteness, ReceiptBlobV1, ReviewDecideReq,
+    ReviewDisposition, ReviewFreezeReq, ReviewProofGetReq, ReviewProofGetResp,
+    ReviewProofGetV2Resp, ReviewQueueStatusResp, ReviewTier, ReviewUnitIdReq, ReviewUnitListReq,
     ReviewUnitSummary, SemanticConflict, SocketPlane, WalkthroughPayload, rpc_kind,
 };
 #[cfg(not(unix))]
 use srx_proto::{
-    AUTOCLEAR_GLOBAL_SCOPE_ID, ReviewDisposition, ReviewProofGetResp, ReviewTier,
-    WalkthroughPayload,
+    AUTOCLEAR_GLOBAL_SCOPE_ID, FutureCostBadgesV1, GraphCompleteness, ReviewDisposition,
+    ReviewProofGetResp, ReviewProofGetV2Resp, ReviewTier, WalkthroughPayload,
 };
 use srx_vcs::{ChangedFileHunks, group_hunks_deterministically};
 use std::path::PathBuf;
@@ -492,6 +493,38 @@ pub fn format_tier_label(tier: ReviewTier, verbose: bool) -> &'static str {
     }
 }
 
+/// Formats unweighted [`FutureCostBadgesV1`] with `Partial code index` next to `reverse_fan_out` only.
+pub fn format_future_cost_badges(badges: &FutureCostBadgesV1) -> String {
+    let partial_suffix = if badges.graph_completeness != GraphCompleteness::Exact {
+        " (Partial code index)"
+    } else {
+        ""
+    };
+    let churn_text = match badges.churn_30d {
+        Some(c) => c.to_string(),
+        None => "unavailable".to_owned(),
+    };
+    format!(
+        "future cost: reverse_fan_out={}{partial_suffix} churn_30d={churn_text}",
+        badges.reverse_fan_out
+    )
+}
+
+/// Formats a [`ReviewProofGetV2Resp`] with optional future-cost badges and taste action hints.
+pub fn format_proof_summary_v2(
+    resp: &ReviewProofGetV2Resp,
+    cleared: bool,
+    verbose: bool,
+) -> String {
+    let mut text = format_proof_summary(&resp.v1, cleared, verbose);
+    if let Some(ref badges) = resp.future_cost {
+        text.push('\n');
+        text.push_str(&format_future_cost_badges(badges));
+    }
+    text.push_str("\nactions: [Pin as repo rule] [Forget]");
+    text
+}
+
 /// Formats a [`ReviewProofGetResp`] using two-vocabulary labels and cleared collapse rules.
 pub fn format_proof_summary(resp: &ReviewProofGetResp, cleared: bool, verbose: bool) -> String {
     let id_hex = srx_policy::sha256_hex_lower(&resp.receipt.review_id);
@@ -822,14 +855,26 @@ pub fn cmd_review(action: ReviewAction, global_json: bool, verbose: bool) -> Res
                 review_id: parse_hex_or_uuid_16(&review_id, "review_id")?,
             };
             let dir = state_dir.unwrap_or_else(default_state_dir);
-            let resp: ReviewProofGetResp = rpc_call_structured(
+            let (raw_bytes, negotiated) = rpc_call_raw_with_ext_caps(
                 &dir,
                 SocketPlane::Client,
                 rpc_kind::CMD_REVIEW_PROOF_GET,
                 &req,
+                &[EXT_CAP_HAVO_V1],
             )
             .map_err(|e| e.to_string())?;
-            let human = format_proof_summary(&resp, cleared, verbose);
+            let resp: ReviewProofGetV2Resp = if negotiated.iter().any(|t| t == EXT_CAP_HAVO_V1) {
+                serde_json::from_slice(&raw_bytes)
+                    .map_err(|e| format!("invalid ReviewProofGetV2Resp JSON: {e}"))?
+            } else {
+                let v1: ReviewProofGetResp = serde_json::from_slice(&raw_bytes)
+                    .map_err(|e| format!("invalid ReviewProofGetResp JSON: {e}"))?;
+                ReviewProofGetV2Resp {
+                    v1,
+                    future_cost: None,
+                }
+            };
+            let human = format_proof_summary_v2(&resp, cleared, verbose);
             let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
             print_or_json(&val, use_json, &human)
         }
@@ -1180,5 +1225,30 @@ mod review_cli_tests {
         let written = std::fs::read_to_string(&out_file).unwrap_or_default();
         assert!(written.contains("x=42"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn future_cost_badges_place_partial_index_beside_fan_out_only() {
+        let exact = FutureCostBadgesV1 {
+            reverse_fan_out: 3,
+            reverse_truncated: false,
+            graph_completeness: GraphCompleteness::Exact,
+            churn_30d: Some(9),
+        };
+        let exact_line = format_future_cost_badges(&exact);
+        assert_eq!(exact_line, "future cost: reverse_fan_out=3 churn_30d=9");
+        assert!(!exact_line.contains("Partial code index"));
+
+        let partial = FutureCostBadgesV1 {
+            reverse_fan_out: 12,
+            reverse_truncated: true,
+            graph_completeness: GraphCompleteness::Partial,
+            churn_30d: None,
+        };
+        let partial_line = format_future_cost_badges(&partial);
+        assert_eq!(
+            partial_line,
+            "future cost: reverse_fan_out=12 (Partial code index) churn_30d=unavailable"
+        );
     }
 }

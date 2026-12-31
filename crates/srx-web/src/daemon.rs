@@ -1213,6 +1213,13 @@ mod unix {
     use std::path::{Component, Path};
 
     pub(super) fn connect(state_dir: &Path) -> Result<LocalRpcClient, WebError> {
+        connect_with_ext_caps(state_dir, &[])
+    }
+
+    pub(super) fn connect_with_ext_caps(
+        state_dir: &Path,
+        ext_caps: &[&str],
+    ) -> Result<LocalRpcClient, WebError> {
         if state_dir.to_string_lossy().chars().any(char::is_control)
             || state_dir
                 .components()
@@ -1238,12 +1245,13 @@ mod unix {
                 "Daemon client.sock must be a real Unix socket.".to_owned(),
             ));
         }
-        LocalRpcClient::connect_with_caps(
+        LocalRpcClient::connect_with_ext_caps(
             &sock,
             SocketPlane::Client,
             srx_proto::CapFlags::PTY_CURSOR_V1.bits()
                 | srx_proto::CapFlags::BROWSER_VIEWPORT_V1.bits()
                 | srx_proto::CapFlags::TEAM_SPACES_V1.bits(),
+            ext_caps,
         )
         .map_err(|e| WebError::BadRequest(format!("srxd unavailable: {e}")))
     }
@@ -7647,6 +7655,93 @@ pub fn space_daemon_member_remove(
     req: &SpaceMemberRemoveReq,
 ) -> Result<SpaceDagAppendResp, WebError> {
     call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_MEMBER_REMOVE, Some(req))
+}
+
+/// Calls a HAVO JSON RPC on `srxd` Client plane after negotiating `EXT_CAP_HAVO_V1`.
+fn call_daemon_havo_json<Req, Resp>(
+    state_dir: &Path,
+    cmd: u16,
+    req: &Req,
+) -> Result<Resp, WebError>
+where
+    Req: serde::Serialize,
+    Resp: serde::de::DeserializeOwned,
+{
+    #[cfg(unix)]
+    {
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("HAVO JSON encode error: {e}")))?;
+        let mut client = unix::connect_with_ext_caps(state_dir, &[srx_proto::EXT_CAP_HAVO_V1])?;
+        unix::call_json(&mut client, cmd, &body)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, cmd, req);
+        Err(WebError::BadRequest(
+            "Daemon IPC is unavailable on this platform.".to_owned(),
+        ))
+    }
+}
+
+/// Fetches a proof-carrying review item negotiating `EXT_CAP_HAVO_V1` with V1 fallback (`0x0DD9`).
+pub fn review_proof_get_v2(
+    state_dir: &Path,
+    review_id: [u8; 16],
+) -> Result<srx_proto::ReviewProofGetV2Resp, WebError> {
+    #[cfg(unix)]
+    {
+        let body = serde_json::to_vec(&serde_json::json!({ "review_id": review_id }))
+            .map_err(|e| WebError::BadRequest(format!("proof request encode error: {e}")))?;
+        let mut client = unix::connect_with_ext_caps(state_dir, &[srx_proto::EXT_CAP_HAVO_V1])?;
+        let raw = client
+            .call_raw(srx_proto::rpc_kind::CMD_REVIEW_PROOF_GET, body)
+            .map_err(|e| {
+                let msg = LinearSecretMatcher::new().redact(&e.to_string()).0;
+                WebError::BadRequest(format!("srxd RPC error (0x0dd9): {msg}"))
+            })?;
+        if client.has_ext_cap(srx_proto::EXT_CAP_HAVO_V1) {
+            serde_json::from_slice(&raw)
+                .map_err(|e| WebError::BadRequest(format!("Invalid V2 proof response: {e}")))
+        } else {
+            let v1: srx_proto::ReviewProofGetResp = serde_json::from_slice(&raw)
+                .map_err(|e| WebError::BadRequest(format!("Invalid proof response: {e}")))?;
+            Ok(srx_proto::ReviewProofGetV2Resp {
+                v1,
+                future_cost: None,
+            })
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, review_id);
+        Err(WebError::BadRequest(
+            "Daemon IPC is unavailable on this platform.".to_owned(),
+        ))
+    }
+}
+
+/// Lists repository taste priors and reset epoch via `srxd` (`0x0DF2`, `RFC-H1`).
+pub fn taste_prior_list(
+    state_dir: &Path,
+    req: &srx_proto::TastePriorListReq,
+) -> Result<srx_proto::TastePriorListResp, WebError> {
+    call_daemon_havo_json(state_dir, srx_proto::rpc_kind::CMD_TASTE_PRIOR_LIST, req)
+}
+
+/// Mutates a repository taste prior (`PinRule`, `Forget`, `ResetAll`) via `srxd` (`0x0DF4`, `RFC-H1`).
+pub fn taste_prior_mutate(
+    state_dir: &Path,
+    req: &srx_proto::TastePriorMutateReq,
+) -> Result<srx_proto::TastePriorMutateResp, WebError> {
+    call_daemon_havo_json(state_dir, srx_proto::rpc_kind::CMD_TASTE_PRIOR_MUTATE, req)
+}
+
+/// Fetches a lexicographic `HAVO` summary via `srxd` (`0x0DF0`, `RFC-H1`).
+pub fn havo_summary_get(
+    state_dir: &Path,
+    req: &srx_proto::HavoSummaryReq,
+) -> Result<srx_proto::HavoSummaryResp, WebError> {
+    call_daemon_havo_json(state_dir, srx_proto::rpc_kind::CMD_HAVO_SUMMARY_GET, req)
 }
 
 /// Confirms an edited approval request via atomic single-use CAS in `srxd` (`0x0DC7`, `ADR-0036`).
