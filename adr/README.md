@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 43 (40 Accepted, 3 Proposed) | **Version:** `0.0.1`
+* **Records:** 44 (41 Accepted, 3 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -56,6 +56,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0041](./0041-schema.md) | Kernel Schema Ladder | **Accepted** | `PRAGMA user_version` history of `srx-kernel.db` (`crates/srx-store`) |
 | [ADR-0042](./0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | **Proposed** | External immutable `N-1` verifier bundle, `ed25519_dalek` `DSSE` v1.0 bootstrap manifests and eval receipts, unified `is_bootstrap_protected_path`, scrubbed Refinery/CI launcher, and zero-dependency tool boundary. |
 | [ADR-0043](./0043-updater.md) | Release Code Signatures and Updater Rollback Architecture | **Accepted** | OS release trust roots, `ReleaseTrustBundle`, `UpdateState`, `Boot Watchdog`, `UpdateRelease` Cedar policy, and non-rewindable SQLite rollback replay (`srx-proto`, `srx-policy`, `srx-store`, `srx-sys`, `srx-sandbox`, `srx`, `srxd`) |
+| [ADR-0044](./0044-multica.md) | Multica v0.19.0 Solo v0.1.0 Workflow Parity | **Accepted** | Single-node Step Fence, zero-token `Silent Check` Task Wakeups, `Draft` cron merge, `.srx/tasks.toml` environments, `scrub_child_env_allowlist`, `< 150 ms` `srxd` reload, and `"srx_context_receipt_v1"` (`srx-proto`, `srx-sandbox-sys`, `srx-sandbox`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-bots`, `srx-agent`, `srxd`, `srx`) |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy

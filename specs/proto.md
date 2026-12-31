@@ -2235,6 +2235,25 @@ CI executes every gate below before any commit lands on `main`.
 * `HubTargetDigest::release`: optional `ReleaseTargetMetadata` (`#[serde(default, skip_serializing_if = "Option::is_none")]`). Hub catalog snapshots leave it unset for `deny_unknown_fields` compatibility.
 * `ReleaseTrustBundle`: wraps `StaticHubSnapshot` with `root_chain: Vec<HubDsseEnvelope>` (`<= 16` sequential `v -> v+1` root-rotation links).
 
+---
+
+### Workflow Parity Contracts (`ADR-0044`)
+
+`CapFlags::WORKFLOW_PARITY_V1 = 1 << 51` gates opcodes `0x0140..=0x0146`:
+
+| Opcode | Constant | Lane | Purpose |
+| :--- | :--- | :--- | :--- |
+| `0x0140` | `CMD_DAEMON_DRAIN_RELOAD` | `Lane::Control` | Single-flight drain and reload check (`deadline_ms` `50..=5000`). |
+| `0x0141` | `CMD_WAKEUP_UPSERT` | `Lane::Serial` | Create or update a `wakeup_rules` entry (`file_digest` or `task_state`). |
+| `0x0142` | `CMD_WAKEUP_LIST` | `Lane::Serial` | List wakeup rules for one workspace. |
+| `0x0143` | `CMD_WAKEUP_DELETE` | `Lane::Serial` | Delete one wakeup rule (logs `BreakerEvent` if paused). |
+| `0x0144` | `CMD_WAKEUP_EXPLAIN` | `Lane::Serial` | Read last decision, `pass_count`, and UTC hour fire count. |
+| `0x0145` | `CMD_AUTOPILOT_EXPLAIN` | `Lane::Serial` | Read cron timezone, schedule watermark, and `Draft`-only status. |
+| `0x0146` | `CMD_ENV_CONTROL` | `Lane::Serial` | Approve, start, stop, or list `.srx/tasks.toml` environments. |
+
+* `TaskUpdateReq` and `WorkerDoneReq` accept optional `expected_step_seq`, `expected_step`, and `expected_state_blake3` fields.
+* `SWARM_TRACE_KNOWN_TAGS` includes `EXT_TAG_TRACE_CTX` (`0x0001`).
+
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Normative Grounding in This Spec |

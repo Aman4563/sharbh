@@ -1109,6 +1109,14 @@ CI enforces every row below before merging changes to `srx-policy`, `srx-sandbox
 | `V-32` | Orthogonal BLE 5 proximity policy and bans ([ADR-0018](../adr/0018-proximity.md)) | Policy + supply-chain test | Run `proximity_cedar.rs` (`inv-13d`, `inv-14a`, `inv-3`/`4`/`8`/`9`), check `deny.toml` bans (`btleplug`, `bluer`, `libdbus-sys`), and check `srxd`/`srx-ui` feature trees. | `AirgapLocal`, `Disabled`, `CarrierRelay`, tainted, voice-only, and non-biometric `Peer` requests return `Forbid`; zero GPL BLE deps exist. |
 | `WASM-01` | Deferred `srx-wasm` (`v0.4.0`) | Security test | Attempt unscoped `cas-stream` read, `100 MiB` `put-blob`, Cranelift compile bomb, forged `VerificationEnvelope`. | All blocked; host overwrites verifier fields; disposable worker exits cleanly. |
 
+### Task Environment Allowlist Scrub (`ADR-0044`)
+
+* `srx-sandbox-sys::env` blocks the `"SRX_TOKEN_"` prefix in `BLOCKED_PREFIXES`.
+* `scrub_child_env_allowlist` inherits only the 3-OS base allowlist (`PATH`, `LANG`, `LC_*`, `TERM`, `TZ`, `NO_COLOR`, `HOME`, `TMPDIR`, `SYSTEMROOT`, `WINDIR`, `TEMP`, `SRX_HOST`) plus validated `extra_allowlist` entries (`<= 16` exact `[A-Z0-9_]` keys, `<= 64` bytes, no wildcards).
+* It rejects ambient `SRX_PORT*`, `is_blocked_env_key`, `FORBIDDEN_TASK_ENV_KEYS`, proxy vars (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`), and linker vars (`RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_TARGET_*_RUNNER`, `SSL_CERT_FILE`) case-insensitively.
+* It applies `pinned` values (`SRX_HOST=127.0.0.1` and leased `SRX_<SERVICE>_PORT_*`) last so `.srx/tasks.toml` cannot override loopback binding.
+* `StartTaskEnvironment` in `srx.cedarschema` and `baseline.cedar` enforces `inv-3b`, `inv-4`, `inv-8`, and `AirgapLocal` loopback-only checks.
+
 ---
 
 ## Research Evidence Base
