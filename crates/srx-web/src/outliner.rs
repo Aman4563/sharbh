@@ -1426,6 +1426,35 @@ pub fn render_outliner_blocks_html_with_macros(
     is_operator: bool,
     macros: &std::collections::BTreeMap<String, String>,
 ) -> String {
+    render_outliner_blocks_html_with_macros_and_zoom(
+        rel_path,
+        markdown,
+        blake3_hex,
+        session_token,
+        is_operator,
+        macros,
+        None,
+    )
+}
+
+fn zoom_href_for(rel_path: &str, block_idx: Option<usize>) -> String {
+    let base = format!("/journal?path={}", percent_encode_query_value(rel_path));
+    match block_idx {
+        Some(idx) => format!("{base}&zoom={idx}"),
+        None => base,
+    }
+}
+
+/// Renders structured `0 B JS` outliner blocks with macro expansion and optional subtree zoom.
+pub fn render_outliner_blocks_html_with_macros_and_zoom(
+    rel_path: &str,
+    markdown: &str,
+    blake3_hex: &str,
+    session_token: Option<&str>,
+    is_operator: bool,
+    macros: &std::collections::BTreeMap<String, String>,
+    zoom_block: Option<usize>,
+) -> String {
     let tree = srx_editor::outliner::parse_outliner(rel_path, true, markdown);
     let mut out = String::new();
     if !tree.page_properties.is_empty() {
@@ -1477,9 +1506,52 @@ pub fn render_outliner_blocks_html_with_macros(
         return out;
     }
     let collapsed_set = srx_editor::outliner::initial_collapsed_indices(&tree);
+    let valid_zoom = zoom_block.filter(|&z| z < tree.blocks.len());
+    let (range_start, range_end, base_depth) = if let Some(z) = valid_zoom {
+        out.push_str(&format!(
+            "<nav class=\"zoom-breadcrumbs\" aria-label=\"Block breadcrumbs\"><a href=\"{}\">{}</a>",
+            zoom_href_for(rel_path, None),
+            html_escape(rel_path)
+        ));
+        for anc in srx_editor::outliner::block_ancestor_chain(&tree, z) {
+            let b = &tree.blocks[anc];
+            let s = (b.content_range.start.0 as usize).min(markdown.len());
+            let e = (b.content_range.end.0 as usize).min(markdown.len());
+            let raw_label = markdown
+                .get(s..e)
+                .and_then(|slice| slice.split('\n').next())
+                .map(|l| l.trim().trim_end_matches('\r'))
+                .unwrap_or("");
+            let short: String = if raw_label.is_empty() {
+                format!("Block #{anc}")
+            } else {
+                raw_label.chars().take(40).collect()
+            };
+            if anc == z {
+                out.push_str(&format!(" / <strong>{}</strong>", html_escape(&short)));
+            } else {
+                out.push_str(&format!(
+                    " / <a href=\"{}\">{}</a>",
+                    zoom_href_for(rel_path, Some(anc)),
+                    html_escape(&short)
+                ));
+            }
+        }
+        out.push_str("</nav>");
+        (
+            z,
+            srx_editor::outliner::subtree_end_idx(&tree, z),
+            tree.blocks[z].depth,
+        )
+    } else {
+        (0, tree.blocks.len(), 0)
+    };
     out.push_str("<ul class=\"outliner-blocks\">");
     let mut hidden_below_depth: Option<u16> = None;
     for (idx, block) in tree.blocks.iter().enumerate() {
+        if idx < range_start || idx >= range_end {
+            continue;
+        }
         if let Some(d) = hidden_below_depth {
             if block.depth > d {
                 continue;
@@ -1502,14 +1574,18 @@ pub fn render_outliner_blocks_html_with_macros(
             }
             hidden_below_depth = Some(block.depth);
         }
+        let rel_depth = block.depth.saturating_sub(base_depth);
         if is_collapsed {
             out.push_str(&format!(
-                "<li data-depth=\"{}\" data-collapsed=\"true\">",
-                block.depth
+                "<li data-depth=\"{rel_depth}\" data-collapsed=\"true\">"
             ));
         } else {
-            out.push_str(&format!("<li data-depth=\"{}\">", block.depth));
+            out.push_str(&format!("<li data-depth=\"{rel_depth}\">"));
         }
+        out.push_str(&format!(
+            "<a class=\"bullet-zoom\" href=\"{}\" title=\"Zoom into block\">•</a> ",
+            zoom_href_for(rel_path, Some(idx))
+        ));
         if let Some(tok) = session_token
             && is_operator
             && (has_children || is_collapsed)
@@ -1691,6 +1767,22 @@ pub fn render_outliner_blocks_html_with_macros(
                     escape_attr_value(first_line)
                 ));
             }
+            let zoom_hidden = valid_zoom
+                .map(|z| format!("<input type=\"hidden\" name=\"zoom\" value=\"{z}\">"))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                " <details class=\"inline-add\"><summary>+ Block</summary><form method=\"post\" action=\"/outliner/block/insert\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">{zoom_hidden}\
+<select name=\"mode\" aria-label=\"Insert mode\"><option value=\"child\">Child</option><option value=\"sibling\">Sibling</option></select>\
+<input type=\"text\" name=\"body\" aria-label=\"New block text\" placeholder=\"New block text\">\
+<button type=\"submit\">Add</button></form></details>",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex)
+            ));
             out.push_str(&format!(
                 " <details><summary>Plan</summary><form method=\"post\" action=\"/outliner/block/plan\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{}\">\
@@ -1900,6 +1992,34 @@ pub fn render_journal_page_full_with_macros(
     is_favorite: bool,
     macros: &std::collections::BTreeMap<String, String>,
 ) -> String {
+    render_journal_page_full_with_macros_and_zoom(
+        rel_path,
+        markdown,
+        backlinks,
+        session_token,
+        notice,
+        is_operator,
+        templates,
+        is_favorite,
+        macros,
+        None,
+    )
+}
+
+/// Renders the `0 B JS` SSR `/journal` or `/notes/:slug` view with macros and optional subtree zoom.
+#[allow(clippy::too_many_arguments)]
+pub fn render_journal_page_full_with_macros_and_zoom(
+    rel_path: &str,
+    markdown: &str,
+    backlinks: Option<&GraphBacklinksResp>,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+    templates: &[String],
+    is_favorite: bool,
+    macros: &std::collections::BTreeMap<String, String>,
+    zoom_block: Option<usize>,
+) -> String {
     let digest = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(markdown));
     let blake3_hex = bytes_to_hex(&digest);
     let mut body = format!("<h1>{}</h1>", html_escape(rel_path));
@@ -2001,13 +2121,14 @@ pub fn render_journal_page_full_with_macros(
             body.push_str("</select><button type=\"submit\">Insert Template</button></form>");
         }
     }
-    body.push_str(&render_outliner_blocks_html_with_macros(
+    body.push_str(&render_outliner_blocks_html_with_macros_and_zoom(
         rel_path,
         markdown,
         &blake3_hex,
         session_token,
         is_operator,
         macros,
+        zoom_block,
     ));
     body.push_str(&format!(
         "<details><summary>Raw Markdown</summary><pre>{}</pre></details>",
@@ -3602,5 +3723,42 @@ mod tests {
         let listed = list_web_vault_assets(&dir);
         assert_eq!(listed.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn web_zoom_breadcrumbs_and_insert_block_form_emit_zero_js() {
+        let md = "- Parent\n  - Child\n- Sibling\n";
+        let empty = std::collections::BTreeMap::new();
+        let op = render_outliner_blocks_html_with_macros_and_zoom(
+            "pages/z.md",
+            md,
+            "00",
+            Some("op-tok"),
+            true,
+            &empty,
+            Some(0),
+        );
+        assert_zero_js_zero_storage(&op);
+        assert!(op.contains("<nav class=\"zoom-breadcrumbs\""));
+        assert!(op.contains("class=\"bullet-zoom\""));
+        assert!(op.contains("action=\"/outliner/block/insert\""));
+        assert!(op.contains("Parent"));
+        assert!(op.contains("Child"));
+        assert!(
+            !op.contains("<a class=\"bullet-zoom\" href=\"/journal?path=pages%2Fz.md&zoom=2\"")
+        );
+
+        let obs = render_outliner_blocks_html_with_macros_and_zoom(
+            "pages/z.md",
+            md,
+            "00",
+            Some("obs-tok"),
+            false,
+            &empty,
+            Some(1),
+        );
+        assert_zero_js_zero_storage(&obs);
+        assert!(obs.contains("zoom=0"));
+        assert!(!obs.contains("action=\"/outliner/block/insert\""));
     }
 }

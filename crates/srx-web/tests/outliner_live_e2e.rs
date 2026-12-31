@@ -2951,6 +2951,65 @@ mod unix_web_outliner_live_e2e {
                 .body
                 .contains("src=\"https://example.com/p.png\"")
         );
+
+        // Wave 37: block subtree zoom breadcrumbs and child/sibling block insert.
+        let zoom_src = "- Parent\n  - Child\n- Sibling\n";
+        let zoom_hex = hex_of(zoom_src);
+        fs::write(vault.0.join("pages/zoom_e2e.md"), zoom_src)
+            .unwrap_or_else(|e| panic!("write zoom_e2e: {e}"));
+        let obs_ins = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/insert",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/zoom_e2e.md&expected_blake3={zoom_hex}&block_idx=0&mode=child&body=Nope",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_ins.status, 403);
+        let sec_ins = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/insert",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/zoom_e2e.md&expected_blake3={zoom_hex}&block_idx=0&mode=child&body=ghp_123456789012345678901234567890123456",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(sec_ins.status, 403);
+        let ok_ins = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/insert",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/zoom_e2e.md&expected_blake3={zoom_hex}&block_idx=0&mode=child&body=Added%20child",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&ok_ins, "POST /outliner/block/insert operator");
+        let after_ins = fs::read_to_string(vault.0.join("pages/zoom_e2e.md"))
+            .unwrap_or_else(|e| panic!("read zoom_e2e: {e}"));
+        assert!(after_ins.contains("  - Added child\n"));
+        let zoomed = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=pages/zoom_e2e.md&zoom=0",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&zoomed, "GET /journal?path=pages/zoom_e2e.md&zoom=0");
+        assert!(zoomed.body.contains("<nav class=\"zoom-breadcrumbs\""));
+        assert!(zoomed.body.contains("Parent"));
+        assert!(zoomed.body.contains("Child"));
+        assert!(zoomed.body.contains("Added child"));
+        assert!(!zoomed.body.contains("zoom=3"));
     }
 
     // ---- Wave 9: a save after a refused save must not mix note versions ----

@@ -327,6 +327,7 @@ pub struct MobileOutlinerStore {
     graph_rev: u64,
     active_slug: Option<String>,
     active_rel_path: Option<String>,
+    zoomed_block: Option<usize>,
     pages: BTreeMap<String, MobileOutlinerPage>,
     settings: MobileOutlinerSettings,
     secrets: LinearSecretMatcher,
@@ -345,10 +346,105 @@ impl MobileOutlinerStore {
             graph_rev: 0,
             active_slug: None,
             active_rel_path: None,
+            zoomed_block: None,
             pages: BTreeMap::new(),
             settings: MobileOutlinerSettings::default(),
             secrets: LinearSecretMatcher::new(),
         }
+    }
+
+    /// Returns the active zoomed block index, if any.
+    pub fn zoomed_block(&self) -> Option<usize> {
+        self.zoomed_block
+    }
+
+    /// Sets or clears subtree zoom on the active page.
+    pub fn zoom_block(&mut self, idx: Option<usize>) -> Result<(), MobileError> {
+        let Some(z) = idx else {
+            self.zoomed_block = None;
+            return Ok(());
+        };
+        let active = self
+            .active_slug
+            .as_deref()
+            .and_then(|s| self.pages.get(s))
+            .ok_or_else(|| MobileError::Codec("no active outliner page".to_owned()))?;
+        if z >= active.blocks.len() {
+            return Err(MobileError::Codec("block index out of range".to_owned()));
+        }
+        self.zoomed_block = Some(z);
+        Ok(())
+    }
+
+    /// Inserts a validated child or sibling block inside a cached page (`zero srx-editor`).
+    pub fn insert_block(
+        &mut self,
+        slug: &str,
+        block_idx: usize,
+        as_child: bool,
+        body: &str,
+    ) -> Result<usize, MobileError> {
+        let trimmed = body.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 4096
+            || trimmed.contains('\n')
+            || trimmed.contains('\r')
+            || trimmed.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err(MobileError::Codec("invalid block text".to_owned()));
+        }
+        if matches!(
+            self.secrets.scan(trimmed.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(MobileError::Codec(
+                "secret detected in block text".to_owned(),
+            ));
+        }
+        let page_key = slug.trim().to_ascii_lowercase();
+        let page = self
+            .pages
+            .get_mut(&page_key)
+            .ok_or_else(|| MobileError::Codec(format!("page not found: {slug}")))?;
+        if page.blocks.len() >= MAX_MOBILE_OUTLINER_BLOCKS_PER_PAGE {
+            return Err(MobileError::Codec(
+                "mobile outliner block cap reached".to_owned(),
+            ));
+        }
+        let Some(root_line) = page.blocks.get(block_idx) else {
+            return Err(MobileError::Codec("block index out of range".to_owned()));
+        };
+        let is_org = page.rel_path.ends_with(".org");
+        let line_depth = |s: &str| {
+            if is_org {
+                s.bytes().take_while(|&b| b == b'*').count()
+            } else {
+                s.bytes().take_while(|&b| b == b' ' || b == b'\t').count()
+            }
+        };
+        let root_depth = line_depth(root_line);
+        let mut insert_at = block_idx.saturating_add(1);
+        while let Some(later) = page.blocks.get(insert_at) {
+            if line_depth(later) > root_depth {
+                insert_at = insert_at.saturating_add(1);
+            } else {
+                break;
+            }
+        }
+        let formatted = if is_org {
+            let stars = root_depth
+                .max(1)
+                .saturating_add(usize::from(as_child))
+                .min(16);
+            format!("{} {trimmed}", "*".repeat(stars))
+        } else {
+            let indent = " ".repeat(root_depth.saturating_add(if as_child { 2 } else { 0 }));
+            format!("{indent}- {trimmed}")
+        };
+        page.blocks.insert(insert_at, formatted);
+        page.rebuild_links();
+        self.graph_rev = self.graph_rev.saturating_add(1);
+        Ok(insert_at)
     }
 
     /// Returns the current mobile outliner settings.
@@ -1177,6 +1273,7 @@ impl MobileOutlinerStore {
                 let slug = self.ensure_page(&rel)?;
                 self.active_slug = Some(slug.clone());
                 self.active_rel_path = Some(rel);
+                self.zoomed_block = None;
                 let diag = is_tv.then(|| "read-only tv kiosk".to_owned());
                 Ok(self.summary_for_slug(&slug, diag))
             }
@@ -1399,12 +1496,16 @@ impl MobileOutlinerStore {
                     .and_then(|s| self.pages.get(s).map(|p| p.rel_path.as_str()))
             })
             .unwrap_or("vault");
-        let segments: Vec<srx_kit::CrumbSegment> = path
+        let mut segments: Vec<srx_kit::CrumbSegment> = path
             .split('/')
             .filter(|seg| !seg.is_empty())
             .enumerate()
             .map(|(idx, seg)| srx_kit::CrumbSegment::new((idx + 1) as u64, seg))
             .collect();
+        if let Some(z) = self.zoomed_block {
+            let next_id = segments.len().saturating_add(1) as u64;
+            segments.push(srx_kit::CrumbSegment::new(next_id, format!("block#{z}")));
+        }
         let model = srx_kit::CrumbTrailModel::new(1, "Outliner Path", segments);
         crate::widgets::MobileCrumbTrailView::from_model("outliner-crumbs", &model, max_chars)
     }
@@ -2013,6 +2114,51 @@ mod tests {
         assert_eq!(
             extract_block_asset_paths(block),
             vec!["assets/one.png".to_owned(), "assets/two.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn mobile_zoom_crumb_and_insert_child_sibling_block_work_and_block_secrets() {
+        let mut store = MobileOutlinerStore::new();
+        let _ = store.handle_frame(
+            OutlinerFrameRequest {
+                vault_root: "/vault".to_owned(),
+                action: OutlinerFrameAction::OpenPage,
+                target: Some("pages/zoom.md".to_owned()),
+                query_expr: None,
+                include_unlinked: false,
+                depth: 1,
+                limit: 16,
+            },
+            SurfaceKind::Mobile,
+        );
+        if let Some(p) = store.pages.get_mut("zoom") {
+            p.blocks = vec![
+                "- Root".to_owned(),
+                "  - Child".to_owned(),
+                "- Sibling".to_owned(),
+            ];
+        }
+        assert!(store.zoom_block(Some(9)).is_err());
+        assert!(store.zoom_block(Some(1)).is_ok());
+        assert!(store.crumb_trail_widget(64).folded.contains("block#1"));
+        assert!(
+            store
+                .insert_block("zoom", 0, true, "ghp_123456789012345678901234567890123456")
+                .is_err()
+        );
+        assert_eq!(store.insert_block("zoom", 0, true, "Added").ok(), Some(2));
+        assert_eq!(
+            store.page_blocks("zoom"),
+            Some(
+                [
+                    "- Root".to_owned(),
+                    "  - Child".to_owned(),
+                    "  - Added".to_owned(),
+                    "- Sibling".to_owned(),
+                ]
+                .as_slice()
+            )
         );
     }
 }

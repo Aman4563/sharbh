@@ -11,8 +11,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use srx_editor::TextEdit;
 use srx_editor::outliner::{
-    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, delete_subtree_edit,
-    extract_templates, indent_block_edit, indent_subtree_edit, insert_sibling_block_edit,
+    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, block_ancestor_chain,
+    cycle_priority_edit, delete_subtree_edit, extract_templates, indent_block_edit,
+    indent_subtree_edit, insert_child_block_edit, insert_sibling_block_edit,
     live_preview_for_block, merge_with_previous_block_edit, move_subtree_down_edit,
     move_subtree_up_edit, normalize_page_slug, outdent_block_edit, outdent_subtree_edit,
     parse_outliner, split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
@@ -1547,6 +1548,70 @@ impl TuiOutlinerState {
     /// Exits subtree zoom.
     pub fn unzoom(&mut self) {
         self.zoomed_block = None;
+    }
+
+    /// Zooms to a validated block index or clears zoom on `None`.
+    pub fn zoom_to_block(&mut self, idx: Option<usize>) -> Result<(), String> {
+        match idx {
+            None => {
+                self.zoomed_block = None;
+                Ok(())
+            }
+            Some(z) if z < self.block_tree.blocks.len() => {
+                self.zoomed_block = Some(z);
+                self.focused_block = z;
+                Ok(())
+            }
+            Some(_) => Err("block index out of range".to_owned()),
+        }
+    }
+
+    /// Returns the ancestor block indices for the active zoomed subtree breadcrumbs.
+    pub fn zoomed_breadcrumb_indices(&self) -> Vec<usize> {
+        self.zoomed_block
+            .map(|z| block_ancestor_chain(&self.block_tree, z))
+            .unwrap_or_default()
+    }
+
+    /// Inserts a validated child or sibling block after the focused block's subtree.
+    pub fn insert_block_with_text(&mut self, as_child: bool, body: &str) -> Result<usize, String> {
+        let trimmed = body.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 4096
+            || trimmed.contains('\n')
+            || trimmed.contains('\r')
+            || trimmed.chars().any(is_invisible_or_control)
+        {
+            return Err("invalid block text".to_owned());
+        }
+        if matches!(
+            LinearSecretMatcher::default().scan(trimmed.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in block text; blocked".to_owned());
+        }
+        let next_idx = subtree_end_idx(&self.block_tree, self.focused_block);
+        let edit_opt = if as_child {
+            insert_child_block_edit(
+                &self.source_text,
+                &self.block_tree,
+                self.focused_block,
+                trimmed,
+            )
+        } else {
+            insert_sibling_block_edit(
+                &self.source_text,
+                &self.block_tree,
+                self.focused_block,
+                trimmed,
+            )
+        };
+        let edit =
+            edit_opt.ok_or_else(|| "focused block cannot accept inserted block".to_owned())?;
+        self.apply_text_edit(edit)?;
+        let inserted = next_idx.min(self.block_tree.blocks.len().saturating_sub(1));
+        self.focused_block = inserted;
+        Ok(inserted)
     }
 
     /// Deletes the focused block and its descendant subtree with undo support.
@@ -3973,6 +4038,27 @@ favorites = ["Arch", "Roadmap"]
         let listed = list_vault_assets(&dir);
         assert_eq!(listed, vec![("diagram.png".to_owned(), png.len() as u64)]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tui_zoom_breadcrumbs_and_insert_child_sibling_work_with_undo() {
+        let mut st = TuiOutlinerState::default();
+        st.load_document_from_disk("pages/z.md", "- Root\n  - Child\n- Sibling\n");
+        assert!(st.zoom_to_block(Some(99)).is_err());
+        assert!(st.zoom_to_block(Some(1)).is_ok());
+        assert_eq!(st.zoomed_breadcrumb_indices(), vec![0, 1]);
+        st.focused_block = 0;
+        assert!(
+            st.insert_block_with_text(true, "ghp_123456789012345678901234567890123456")
+                .is_err()
+        );
+        let idx = st
+            .insert_block_with_text(true, "Added")
+            .unwrap_or_else(|e| panic!("tui insert child: {e}"));
+        assert_eq!(idx, 2);
+        assert_eq!(st.source_text, "- Root\n  - Child\n  - Added\n- Sibling\n");
+        assert!(st.undo());
+        assert_eq!(st.source_text, "- Root\n  - Child\n- Sibling\n");
     }
 }
 

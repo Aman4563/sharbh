@@ -222,6 +222,21 @@ pub enum NotesAction {
         #[arg(long)]
         json: bool,
     },
+    /// Insert a new child or sibling block in a vault page via CAS patch (`0x0816`).
+    InsertBlock {
+        path: String,
+        #[arg(long)]
+        block: usize,
+        #[arg(long)]
+        child: bool,
+        text: String,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Load, mutate, or passively import YAML whiteboards (`0x081C..=0x081D`).
     Whiteboard {
         #[command(subcommand)]
@@ -2044,6 +2059,55 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
             .map_err(|e| e.to_string())?;
             let human = format!(
                 "notes page-prop {path}: conflict={} bytes={}",
+                resp.conflict, resp.bytes_written
+            );
+            emit_json_or_text(&resp, json || global_json, &human)?;
+            Ok(if resp.conflict || resp.diagnostic.is_some() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+        NotesAction::InsertBlock {
+            path,
+            block,
+            child,
+            text: body_text,
+            vault,
+            state_dir,
+            json,
+        } => {
+            if !srx_policy::is_safe_vault_rel_path(&path) {
+                return Err(format!("unsafe vault relative path: {path}"));
+            }
+            let root = resolve_vault_root(vault)?;
+            let full = root.join(&path);
+            let bytes = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, &path)?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| format!("{path} must be valid UTF-8"))?;
+            let expected_blake3 = *blake3::hash(text.as_bytes()).as_bytes();
+            let op = compute_cli_insert_block_op(
+                &text,
+                path.ends_with(".org"),
+                block,
+                child,
+                &body_text,
+            )?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: OutlinerPatchFileResp = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                CMD_OUTLINER_PATCH_FILE,
+                &OutlinerPatchFileReq {
+                    vault_root: root.to_string_lossy().into_owned(),
+                    rel_path: path.clone(),
+                    expected_blake3,
+                    edits: vec![op],
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let human = format!(
+                "notes insert-block {path}: conflict={} bytes={}",
                 resp.conflict, resp.bytes_written
             );
             emit_json_or_text(&resp, json || global_json, &human)?;
@@ -4409,6 +4473,149 @@ mod tests {
         assert_eq!(listed, vec![("diagram.png".to_owned(), png.len() as u64)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn cli_insert_block_op_handles_md_org_child_sibling_and_guards() {
+        let md = "- Root\n  - Child\n- Sibling\n";
+        assert!(
+            compute_cli_insert_block_op(
+                md,
+                false,
+                0,
+                true,
+                "ghp_123456789012345678901234567890123456"
+            )
+            .is_err()
+        );
+        assert!(compute_cli_insert_block_op(md, false, 0, true, "bad\nline").is_err());
+        assert!(compute_cli_insert_block_op(md, false, 99, true, "ok").is_err());
+        let op = compute_cli_insert_block_op(md, false, 0, true, "Added")
+            .unwrap_or_else(|e| panic!("md child op: {e}"));
+        let mut md_out = md.to_owned();
+        md_out.replace_range(
+            op.start_byte as usize..op.end_byte as usize,
+            &op.replacement,
+        );
+        assert_eq!(md_out, "- Root\n  - Child\n  - Added\n- Sibling\n");
+
+        let org = "* Root\n** Child\n* Sibling\n";
+        let oo = compute_cli_insert_block_op(org, true, 0, true, "Added")
+            .unwrap_or_else(|e| panic!("org child op: {e}"));
+        let mut org_out = org.to_owned();
+        org_out.replace_range(
+            oo.start_byte as usize..oo.end_byte as usize,
+            &oo.replacement,
+        );
+        assert_eq!(org_out, "* Root\n** Child\n** Added\n* Sibling\n");
+    }
+}
+
+fn compute_cli_insert_block_op(
+    text: &str,
+    is_org: bool,
+    block_idx: usize,
+    as_child: bool,
+    body: &str,
+) -> Result<OutlinerPatchOp, String> {
+    let trimmed = body.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 4096
+        || trimmed.contains('\n')
+        || trimmed.contains('\r')
+        || trimmed.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("invalid block text".to_owned());
+    }
+    if matches!(
+        srx_policy::SecretMatcher::scan(
+            &srx_policy::LinearSecretMatcher::default(),
+            trimmed.as_bytes()
+        ),
+        srx_policy::ScrubStatus::SecretFound { .. }
+    ) {
+        return Err("secret detected in block text; blocked".to_owned());
+    }
+    struct BlockHead {
+        start: usize,
+        end: usize,
+        depth: usize,
+        indent_len: usize,
+    }
+    let mut blocks: Vec<BlockHead> = Vec::new();
+    let mut offset = 0usize;
+    for chunk in text.split_inclusive('\n') {
+        let line = chunk.trim_end_matches('\n').trim_end_matches('\r');
+        if is_org {
+            let stars = line.bytes().take_while(|&b| b == b'*').count();
+            if stars > 0 && line.as_bytes().get(stars) == Some(&b' ') {
+                blocks.push(BlockHead {
+                    start: offset,
+                    end: offset + chunk.len(),
+                    depth: stars - 1,
+                    indent_len: 0,
+                });
+            } else if let Some(last) = blocks.last_mut() {
+                last.end = offset + chunk.len();
+            }
+        } else {
+            let indent = line
+                .bytes()
+                .take_while(|&b| b == b' ' || b == b'\t')
+                .count();
+            let rest = &line[indent..];
+            if rest.starts_with("- ") || rest == "-" {
+                blocks.push(BlockHead {
+                    start: offset,
+                    end: offset + chunk.len(),
+                    depth: indent,
+                    indent_len: indent,
+                });
+            } else if let Some(last) = blocks.last_mut() {
+                last.end = offset + chunk.len();
+            }
+        }
+        offset += chunk.len();
+    }
+    let Some(root) = blocks.get(block_idx) else {
+        return Err(format!("block index {block_idx} out of range"));
+    };
+    let mut sub_end = root.end;
+    for later in &blocks[block_idx + 1..] {
+        if later.depth > root.depth {
+            sub_end = later.end;
+        } else {
+            break;
+        }
+    }
+    let needs_nl = sub_end > 0 && text.as_bytes().get(sub_end - 1) != Some(&b'\n');
+    let mut replacement = String::new();
+    if needs_nl {
+        replacement.push('\n');
+    }
+    if is_org {
+        let stars = (root.depth + if as_child { 2 } else { 1 }).clamp(1, 16);
+        for _ in 0..stars {
+            replacement.push('*');
+        }
+        replacement.push(' ');
+    } else {
+        let indent = text
+            .get(root.start..root.start + root.indent_len)
+            .unwrap_or("");
+        replacement.push_str(indent);
+        if as_child {
+            replacement.push_str("  - ");
+        } else {
+            replacement.push_str("- ");
+        }
+    }
+    replacement.push_str(trimmed);
+    replacement.push('\n');
+    Ok(OutlinerPatchOp {
+        start_byte: sub_end as u64,
+        end_byte: sub_end as u64,
+        replacement,
+    })
 }
 
 fn list_cli_vault_assets(vault_root: &Path) -> Result<Vec<(String, u64)>, String> {

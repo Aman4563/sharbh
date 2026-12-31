@@ -1703,6 +1703,84 @@ pub fn insert_sibling_block_edit(
     })
 }
 
+/// Returns ancestor block indices from root down to `block_idx` (inclusive).
+pub fn block_ancestor_chain(tree: &BlockTree, block_idx: usize) -> Vec<usize> {
+    if block_idx >= tree.blocks.len() {
+        return Vec::new();
+    }
+    let mut chain = Vec::new();
+    let mut cur = Some(block_idx);
+    let mut steps = 0usize;
+    while let Some(idx) = cur {
+        if steps >= tree.blocks.len() || idx >= tree.blocks.len() {
+            break;
+        }
+        chain.push(idx);
+        steps += 1;
+        cur = tree.blocks[idx].parent.filter(|&anc| anc < idx);
+    }
+    chain.reverse();
+    chain
+}
+
+/// Inserts a new child bullet (`BulletOutliner`) or headline (`OrgOutliner`) at end of `block_idx`'s subtree.
+pub fn insert_child_block_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    initial_body: &str,
+) -> Option<TextEdit> {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) {
+        return None;
+    }
+    if initial_body.contains('\n')
+        || initial_body.contains('\r')
+        || initial_body.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return None;
+    }
+    let root = tree.blocks.get(block_idx)?;
+    let (_, sub_end) = subtree_byte_range(tree, block_idx)?;
+    let needs_leading_nl = sub_end > 0
+        && !text
+            .as_bytes()
+            .get(sub_end - 1)
+            .is_some_and(|b| *b == b'\n');
+    let mut replacement = String::new();
+    if needs_leading_nl {
+        replacement.push('\n');
+    }
+    match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            let lead_bytes = root.byte_range.start.0 as usize;
+            let indent_len = text
+                .get(lead_bytes..)
+                .map(|s| s.bytes().take_while(|&b| b == b' ' || b == b'\t').count())
+                .unwrap_or(0);
+            let indent = text.get(lead_bytes..lead_bytes + indent_len).unwrap_or("");
+            replacement.push_str(indent);
+            replacement.push_str("  - ");
+        }
+        DocumentGrammar::OrgOutliner => {
+            let stars = (usize::from(root.depth) + 2).clamp(2, 16);
+            for _ in 0..stars {
+                replacement.push('*');
+            }
+            replacement.push(' ');
+        }
+        DocumentGrammar::ProseSections => return None,
+    }
+    replacement.push_str(initial_body);
+    replacement.push('\n');
+    Some(TextEdit {
+        range: ByteOffset(sub_end as u64)..ByteOffset(sub_end as u64),
+        replacement,
+    })
+}
+
 /// Splits a focused bullet or Org headline body at `split_body_byte` into two siblings.
 pub fn split_block_edit(
     text: &str,
@@ -5229,6 +5307,39 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn insert_child_block_and_ancestor_chain_work_for_md_and_org() {
+        let md = "- Root\n  - Child\n    - Grand\n- Sibling\n";
+        let md_tree = parse_outliner("pages/z.md", true, md);
+        assert_eq!(block_ancestor_chain(&md_tree, 2), vec![0, 1, 2]);
+        assert!(block_ancestor_chain(&md_tree, 99).is_empty());
+        assert!(insert_child_block_edit(md, &md_tree, 0, "bad\nline").is_none());
+        assert!(insert_child_block_edit(md, &md_tree, 0, "bad\u{202e}").is_none());
+        let md_edit = insert_child_block_edit(md, &md_tree, 0, "Added")
+            .unwrap_or_else(|| panic!("expected md child edit"));
+        let mut md_out = md.to_owned();
+        md_out.replace_range(
+            md_edit.range.start.0 as usize..md_edit.range.end.0 as usize,
+            &md_edit.replacement,
+        );
+        assert_eq!(
+            md_out,
+            "- Root\n  - Child\n    - Grand\n  - Added\n- Sibling\n"
+        );
+
+        let org = "* Root\n** Child\n* Sibling\n";
+        let org_tree = parse_org_outliner(org);
+        assert_eq!(block_ancestor_chain(&org_tree, 1), vec![0, 1]);
+        let org_edit = insert_child_block_edit(org, &org_tree, 0, "Added")
+            .unwrap_or_else(|| panic!("expected org child edit"));
+        let mut org_out = org.to_owned();
+        org_out.replace_range(
+            org_edit.range.start.0 as usize..org_edit.range.end.0 as usize,
+            &org_edit.replacement,
+        );
+        assert_eq!(org_out, "* Root\n** Child\n** Added\n* Sibling\n");
     }
 }
 

@@ -11,11 +11,11 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_editor::outliner::{
-    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, delete_subtree_edit,
-    indent_subtree_edit, insert_sibling_block_edit, live_preview_for_block,
-    merge_with_previous_block_edit, move_subtree_down_edit, move_subtree_up_edit,
-    normalize_page_slug, outdent_subtree_edit, parse_outliner, split_block_edit, subtree_end_idx,
-    toggle_task_with_workflow_edit,
+    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, block_ancestor_chain,
+    cycle_priority_edit, delete_subtree_edit, indent_subtree_edit, insert_child_block_edit,
+    insert_sibling_block_edit, live_preview_for_block, merge_with_previous_block_edit,
+    move_subtree_down_edit, move_subtree_up_edit, normalize_page_slug, outdent_subtree_edit,
+    parse_outliner, split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
 };
 use srx_editor::{ByteOffset, FenwickHeightIndex, TextEdit};
 use srx_kit::{BlockStackRef, BlockStackState, NeighborTreeModel};
@@ -1608,6 +1608,41 @@ impl DesktopOutlinerState {
     /// Resets zoom to the full page root.
     pub fn unzoom(&mut self) {
         self.zoomed_block_idx = None;
+    }
+
+    /// Returns the ancestor block indices for the active zoomed subtree breadcrumbs.
+    pub fn zoomed_breadcrumb_indices(&self) -> Vec<usize> {
+        self.zoomed_block_idx
+            .map(|z| block_ancestor_chain(&self.block_tree, z))
+            .unwrap_or_default()
+    }
+
+    /// Inserts a validated child block under the focused block and focuses it.
+    pub fn insert_child_block(&mut self, initial_body: &str) -> Result<(), String> {
+        if initial_body.contains('\n')
+            || initial_body.contains('\r')
+            || initial_body.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err("invalid control or newline characters in block text".to_owned());
+        }
+        if matches!(
+            LinearSecretMatcher::default().scan(initial_body.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in block text; blocked".to_owned());
+        }
+        let next_idx = subtree_end_idx(&self.block_tree, self.focused_block_idx);
+        let edit = insert_child_block_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block_idx,
+            initial_body,
+        )
+        .ok_or_else(|| "focused block cannot accept a child block".to_owned())?;
+        self.apply_outliner_edit(edit)?;
+        self.focused_block_idx = next_idx.min(self.block_tree.blocks.len().saturating_sub(1));
+        self.cursor_byte_in_block = 0;
+        Ok(())
     }
 
     /// Applies a UTF-8 byte-range edit while preserving `persisted_blake3` for CAS save.
@@ -5514,5 +5549,22 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         let listed = st.list_vault_assets();
         assert_eq!(listed, vec![("diagram.png".to_owned(), png.len() as u64)]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gpui_insert_child_block_and_zoom_breadcrumbs_work_with_undo() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk("pages/z.md", "- Root\n  - Child\n- Sibling\n", true);
+        st.zoom_to_block(1);
+        assert_eq!(st.zoomed_breadcrumb_indices(), vec![0, 1]);
+        st.focus_block(0);
+        assert!(
+            st.insert_child_block("ghp_123456789012345678901234567890123456")
+                .is_err()
+        );
+        assert!(st.insert_child_block("Added").is_ok());
+        assert_eq!(st.source_text, "- Root\n  - Child\n  - Added\n- Sibling\n");
+        assert!(st.undo_outliner_edit());
+        assert_eq!(st.source_text, "- Root\n  - Child\n- Sibling\n");
     }
 }

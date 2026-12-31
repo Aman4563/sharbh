@@ -2711,6 +2711,67 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/zoom" => {
+            let arg = rest.trim();
+            if arg.is_empty() {
+                let zoomed = app.outliner.toggle_zoom_current();
+                if zoomed {
+                    let crumbs: Vec<String> = app
+                        .outliner
+                        .zoomed_breadcrumb_indices()
+                        .into_iter()
+                        .map(|i| format!("#{i}"))
+                        .collect();
+                    app.push_chat_line(&format!("[zoom] {}", crumbs.join(" > ")));
+                } else {
+                    app.push_chat_line("[zoom] cleared");
+                }
+            } else if arg.eq_ignore_ascii_case("clear") {
+                app.outliner.unzoom();
+                app.push_chat_line("[zoom] cleared");
+            } else if let Ok(idx) = arg.parse::<usize>() {
+                match app.outliner.zoom_to_block(Some(idx)) {
+                    Ok(()) => {
+                        let crumbs: Vec<String> = app
+                            .outliner
+                            .zoomed_breadcrumb_indices()
+                            .into_iter()
+                            .map(|i| format!("#{i}"))
+                            .collect();
+                        app.push_chat_line(&format!("[zoom] {}", crumbs.join(" > ")));
+                    }
+                    Err(err) => app.push_chat_line(&format!(
+                        "[zoom] {}",
+                        crate::outliner::scrub_tui_text(&err)
+                    )),
+                }
+            } else {
+                app.push_chat_line("[zoom] usage: /zoom [clear|<block_idx>]");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/add-block" => {
+            let trimmed = rest.trim();
+            if trimmed.is_empty() {
+                app.push_chat_line("[add-block] usage: /add-block [child|sibling] <text>");
+                return TuiLoopAction::Continue;
+            }
+            let (as_child, body) = if let Some(after) = trimmed.strip_prefix("child ") {
+                (true, after)
+            } else if let Some(after) = trimmed.strip_prefix("sibling ") {
+                (false, after)
+            } else {
+                (true, trimmed)
+            };
+            match app.outliner.insert_block_with_text(as_child, body) {
+                Ok(idx) => app.push_chat_line(&format!("[add-block] inserted block #{idx}")),
+                Err(err) => app.push_chat_line(&format!(
+                    "[add-block] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
         "/favorite" => {
             if let Some(root) = workspace_root {
                 match app.outliner.toggle_favorite_active_page(root) {
