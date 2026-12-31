@@ -1053,10 +1053,143 @@ fn review_and_contract_renderers_use_unified_sharbh_dark_theme_shell() {
             "missing site-header on {label}"
         );
         assert!(
+            html.contains("href=\"/repro\""),
+            "missing /repro nav link on {label}"
+        );
+        assert!(
             html.contains("class=\"footer\""),
             "missing footer on {label}"
         );
         assert!(!lower.contains("<script"), "unexpected <script> on {label}");
         assert!(!lower.contains("style="), "unexpected style= on {label}");
+    }
+}
+
+#[test]
+fn repro_renderers_use_unified_sharbh_dark_theme_shell() {
+    use srx_proto::{DivergencePoint, FidelityBadge, ReproInspectResp, ReproOutcome, ScrubMode};
+    use srx_web::repro::{
+        ReproDetailPageModel, ReproListPageModel, render_repro_detail_page, render_repro_list_page,
+    };
+
+    let item = ReproInspectResp {
+        repro_id: [0xAB; 16],
+        trace_id: "trace-1".to_owned(),
+        repo_id: "sharbh".to_owned(),
+        linked_turn_id: [0x01; 16],
+        tape_cas_blake3: [0x02; 32],
+        outcome: ReproOutcome::TapeDiverged,
+        scrub_mode: ScrubMode::PseudonymizedEphemeral,
+        fidelity: FidelityBadge {
+            captured_boundaries: vec!["http".to_owned()],
+            stubbed_boundaries: vec!["tz:UTC".to_owned()],
+            dropped_fields: 1,
+            airgap_only: true,
+        },
+        divergence: Some(DivergencePoint {
+            turn_seq: 0,
+            span_key: "http.get".to_owned(),
+            reason: "mismatch".to_owned(),
+        }),
+        proof_decayed: false,
+        created_ns: 1_000,
+    };
+
+    let list_html = render_repro_list_page(&ReproListPageModel {
+        items: vec![item.clone()],
+        notice: None,
+        read_only: true,
+    });
+    let detail_html = render_repro_detail_page(&ReproDetailPageModel {
+        item,
+        csrf_token: "d".repeat(64),
+        notice: None,
+        read_only: false,
+    });
+
+    for (label, html) in [("repro_list", list_html), ("repro_detail", detail_html)] {
+        let lower = html.to_ascii_lowercase();
+        assert!(
+            html.contains("href=\"/assets/app.css\""),
+            "missing /assets/app.css on {label}"
+        );
+        assert!(
+            !html.contains("href=\"/app.css\""),
+            "broken /app.css href on {label}"
+        );
+        assert!(
+            html.contains("href=\"/assets/theme/sharbh/dark/std.css\""),
+            "missing dark theme css on {label}"
+        );
+        assert!(
+            html.contains(
+                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            ),
+            "missing viewport meta on {label}"
+        );
+        assert!(
+            html.contains("class=\"site-header\""),
+            "missing site-header on {label}"
+        );
+        assert!(
+            html.contains("href=\"/repro\""),
+            "missing /repro nav link on {label}"
+        );
+        assert!(
+            html.contains("class=\"footer\""),
+            "missing footer on {label}"
+        );
+        assert!(!lower.contains("<script"), "unexpected <script> on {label}");
+        assert!(!lower.contains("style="), "unexpected style= on {label}");
+    }
+}
+
+#[test]
+fn all_srx_web_html_shells_load_app_css_without_broken_root_path() {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let entries =
+            fs::read_dir(dir).unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()));
+        for entry in entries {
+            let path = entry.unwrap_or_else(|e| panic!("dir entry: {e}")).path();
+            if path.is_dir() {
+                collect_rs_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![manifest.join("index.html")];
+    collect_rs_files(&manifest.join("src"), &mut files);
+    files.sort();
+
+    for path in files {
+        let src =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        assert!(
+            !src.contains("href=\"/app.css\"") && !src.contains("href=\\\"/app.css\\\""),
+            "broken root /app.css href found in {}",
+            path.display()
+        );
+        let lower = src.to_ascii_lowercase();
+        let mut offset = 0usize;
+        while let Some(rel) = lower[offset..].find("<!doctype html") {
+            let start = offset + rel;
+            let mut end = (start + 600).min(src.len());
+            while end > start && !src.is_char_boundary(end) {
+                end -= 1;
+            }
+            let snippet = &src[start..end];
+            assert!(
+                snippet.contains("/assets/app.css"),
+                "<!doctype html shell missing /assets/app.css in {} at byte {start}",
+                path.display()
+            );
+            offset = start + "<!doctype html".len();
+        }
     }
 }

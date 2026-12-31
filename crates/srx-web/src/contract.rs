@@ -1,6 +1,6 @@
 //! Zero-JS SSR HTML renderers for `RFC-B` cross-repo contract rollout pages.
 
-use crate::review::escape_review_html;
+use crate::review::{escape_review_html, render_rfc_page_shell};
 use srx_proto::{
     BLAST_RADIUS_COMPENSATING, BLAST_RADIUS_REVERSIBLE, ContractBatchGetResp, ContractBatchSummary,
     ContractRepoState, ContractTargetKind,
@@ -41,31 +41,6 @@ pub struct ContractDetailPageModel {
     pub read_only: bool,
 }
 
-fn render_contract_shell(title: &str, body_html: &str) -> String {
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<title>{} · Sharbh</title>\
-<link rel=\"stylesheet\" href=\"/assets/app.css\">\
-<link rel=\"stylesheet\" href=\"/assets/theme/sharbh/dark/std.css\">\
-</head><body>\
-<header class=\"site-header\"><div class=\"header-inner\">\
-<a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH WEB <span class=\"badge badge-ok\">0 B JS</span></a>\
-<nav class=\"nav-primary\" aria-label=\"Contracts navigation\">\
-<a href=\"/\">Workspace</a>\
-<a href=\"/review\">Review</a>\
-<a href=\"/contracts\">Contracts</a>\
-<a href=\"/browser\">Browser</a>\
-<a href=\"/spaces\">Spaces</a>\
-<a href=\"/frontier\">Frontier</a>\
-</nav></div></header>\
-<main class=\"wrap srx-prose\">{body_html}</main>\
-<footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Web Storage &middot; 0 B JS</footer>\
-</body></html>",
-        escape_review_html(title)
-    )
-}
-
 /// Renders the `0 B JS` cross-repo contract list page.
 pub fn render_contract_list_page(model: &ContractListPageModel) -> String {
     let mut body = String::with_capacity(2048);
@@ -102,7 +77,7 @@ pub fn render_contract_list_page(model: &ContractListPageModel) -> String {
         body.push_str("</tbody></table>");
     }
     body.push_str("</section>");
-    render_contract_shell("Cross-Repo Contracts", &body)
+    render_rfc_page_shell("Cross-Repo Contracts", "Contracts navigation", None, &body)
 }
 
 /// Renders the `0 B JS` cross-repo contract detail page with CSRF-protected POST forms.
@@ -187,5 +162,10 @@ pub fn render_contract_detail_page(model: &ContractDetailPageModel) -> String {
              <button type=\"submit\">Run compensating rollback</button></form></section>"
         );
     }
-    render_contract_shell(&format!("Cross-Repo Contract {id_hex}"), &body)
+    render_rfc_page_shell(
+        &format!("Cross-Repo Contract {id_hex}"),
+        "Contracts navigation",
+        None,
+        &body,
+    )
 }

@@ -88,7 +88,17 @@ pub struct ReviewDetailPageModel {
     pub read_only: bool,
 }
 
-fn render_page_shell(title: &str, body_html: &str) -> String {
+/// Wraps RFC-A/B/C zero-JS SSR pages in the shared Sharbh dark-theme shell.
+pub(crate) fn render_rfc_page_shell(
+    title: &str,
+    nav_label: &str,
+    main_extra_class: Option<&str>,
+    body_html: &str,
+) -> String {
+    let main_class = match main_extra_class {
+        Some(extra) if !extra.is_empty() => format!("wrap srx-prose {extra}"),
+        _ => "wrap srx-prose".to_owned(),
+    };
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
@@ -98,18 +108,29 @@ fn render_page_shell(title: &str, body_html: &str) -> String {
 </head><body>\
 <header class=\"site-header\"><div class=\"header-inner\">\
 <a class=\"brand\" href=\"/\"><span class=\"brand-mark\">SR</span>SHARBH WEB <span class=\"badge badge-ok\">0 B JS</span></a>\
-<nav class=\"nav-primary\" aria-label=\"Review navigation\">\
+<nav class=\"nav-primary\" aria-label=\"{}\">\
 <a href=\"/\">Workspace</a>\
 <a href=\"/review\">Review</a>\
 <a href=\"/contracts\">Contracts</a>\
+<a href=\"/repro\">Repro</a>\
 <a href=\"/browser\">Browser</a>\
 <a href=\"/spaces\">Spaces</a>\
 <a href=\"/frontier\">Frontier</a>\
 </nav></div></header>\
-<main class=\"wrap srx-prose srx-review-page\">{body_html}</main>\
+<main class=\"{main_class}\">{body_html}</main>\
 <footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Web Storage &middot; 0 B JS</footer>\
 </body></html>",
-        escape_review_html(title)
+        escape_review_html(title),
+        escape_review_html(nav_label)
+    )
+}
+
+fn render_page_shell(title: &str, body_html: &str) -> String {
+    render_rfc_page_shell(
+        title,
+        "Review navigation",
+        Some("srx-review-page"),
+        body_html,
     )
 }
 
