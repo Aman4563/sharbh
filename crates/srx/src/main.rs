@@ -2848,7 +2848,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             OpsCommands::Relay { action } => workers::cmd_relay(*action),
             OpsCommands::Computer { action } => workers::cmd_computer(*action),
             OpsCommands::Protocols { action } => workers::cmd_protocols(*action),
-            OpsCommands::Mcp { action } => mcp::cmd_mcp(*action),
+            OpsCommands::Mcp { action } => {
+                mcp::cmd_mcp(action.with_global_mode(cli.mode.as_deref()))
+            }
             OpsCommands::Ptc { action } => ptc::cmd_ptc(*action),
             OpsCommands::Audit { action } => {
                 audit::cmd_audit(*action)?;
@@ -8141,6 +8143,55 @@ mod tests {
             .is_ok(),
             "import sublime must parse on default thread stack"
         );
+    }
+
+    /// The arguments that `srx-mcp` gets for one `srx mcp remote` command line.
+    fn remote_worker_args(argv: &[&str]) -> Result<Vec<String>, clap::Error> {
+        let cli = Cli::try_parse_from(argv)?;
+        let Some(Commands::Ops(OpsCommands::Mcp { action })) = cli.command.map(|c| *c) else {
+            panic!("expected the mcp command");
+        };
+        let mcp::McpAction::Remote { args } = action.with_global_mode(cli.mode.as_deref()) else {
+            panic!("expected mcp remote");
+        };
+        Ok(args)
+    }
+
+    #[test]
+    fn mcp_remote_passes_every_flag_to_the_worker() -> Result<(), clap::Error> {
+        let flags = [
+            "--url",
+            "https://mcp.example.com/mcp",
+            "--tool",
+            "echo",
+            "--egress",
+            "lan",
+            "--mode",
+            "plan",
+            "--json",
+        ];
+        let mut argv = vec!["srx", "mcp", "remote"];
+        argv.extend(flags);
+
+        assert_eq!(remote_worker_args(&argv)?, flags);
+        Ok(())
+    }
+
+    #[test]
+    fn mcp_remote_keeps_the_mode_that_srx_takes_as_a_global_flag() -> Result<(), clap::Error> {
+        // `--mode` is also a global `srx` flag. A lost `plan` mode would run the call in `build`.
+        for argv in [
+            &["srx", "mcp", "remote", "--mode", "plan", "--tool", "echo"][..],
+            &["srx", "--mode=plan", "mcp", "remote", "--tool", "echo"],
+            &["srx", "mcp", "--mode", "plan", "remote", "--tool", "echo"],
+        ] {
+            assert_eq!(
+                remote_worker_args(argv)?,
+                ["--tool", "echo", "--mode", "plan"],
+                "{argv:?}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

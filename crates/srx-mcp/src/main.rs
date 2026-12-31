@@ -15,7 +15,9 @@
 //! - `app-control`: runs the first-party policy-gated app-control MCP server over stdio NDJSON.
 //! - `listen`: serves the same tools to external MCP clients over stdio or loopback
 //!   `StreamableHTTP`, with per-tool grants through `McpRouter`.
+//! - `remote`: calls one tool on a remote `StreamableHTTP` server through a private `srx-proxy`.
 
+mod dial;
 mod listen;
 
 use serde::Serialize;
@@ -75,7 +77,7 @@ fn scrub_bounded_stderr(raw: &str, max_bytes: usize) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        eprintln!("USAGE: srx-mcp <probe|call|app-control|listen|mcp-check>");
+        eprintln!("USAGE: srx-mcp <probe|call|app-control|listen|remote|mcp-check>");
         return ExitCode::FAILURE;
     };
     let res = match cmd {
@@ -91,6 +93,7 @@ fn main() -> ExitCode {
                  \x20 srx-mcp call\n\
                  \x20 srx-mcp app-control [--mode plan|explore|build] [--egress airgap|lan|internet] [--human-approved] [--state-dir <path>] [--repo-root <path>]\n\
                  \x20 srx-mcp listen --state-dir <path> [--repo-root <path>] [--egress airgap|lan|internet] [--allow-tool <name>]... [--allow-mutations] [--http <loopback:port> --token-file <path>]\n\
+                 \x20 srx-mcp remote --help\n\
                  \x20 srx-mcp mcp-check [--json]\n\
                  Reads bounded JSON/NDJSON from stdin and writes JSON/NDJSON to stdout."
             );
@@ -100,12 +103,13 @@ fn main() -> ExitCode {
         "call" if args.len() == 1 => run_call(),
         "app-control" => run_app_control(&args[1..]),
         "listen" => listen::run_listen(&args[1..]),
+        "remote" => dial::run_remote(&args[1..]),
         "mcp-check" => run_mcp_check(&args[1..]),
         "probe" | "call" | "--version" | "-V" | "--help" | "-h" => {
             Err("srx-mcp accepts exactly one argument for this subcommand".to_owned())
         }
         other => Err(format!(
-            "unknown subcommand '{other}'; expected probe, call, app-control, listen, or mcp-check"
+            "unknown subcommand '{other}'; expected probe, call, app-control, listen, remote, or mcp-check"
         )),
     };
     match res {

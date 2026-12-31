@@ -16,13 +16,14 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const PROXY_MAX_BODY_BYTES: u64 = 1024 * 1024;
 const PROXY_START_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PROXY_BANNER_BYTES: u64 = 1024;
 const RECEIPT_TTL_NS: i64 = 60_000_000_000;
+const MAX_TOOL_PAGES: usize = 16;
 /// Environment the proxy child keeps so the OS keychain stays reachable.
 const PROXY_ENV: [&str; 4] = [
     "HOME",
@@ -225,8 +226,16 @@ fn spawn_proxy(
 /// An initialized [`McpTransport`] for one remote server. It owns the proxy that it egresses through.
 pub struct RemoteMcpTransport {
     server_id: String,
-    client: Mutex<StreamableHttpMcpClient>,
+    client: Arc<Mutex<StreamableHttpMcpClient>>,
     _proxy: Box<dyn Any + Send + Sync>,
+}
+
+fn lock(
+    client: &Mutex<StreamableHttpMcpClient>,
+) -> Result<std::sync::MutexGuard<'_, StreamableHttpMcpClient>, McpError> {
+    client
+        .lock()
+        .map_err(|_| failed("remote MCP client lock poisoned"))
 }
 
 impl RemoteMcpTransport {
@@ -256,7 +265,7 @@ impl RemoteMcpTransport {
         client.initialize("srx-mcp", env!("CARGO_PKG_VERSION"))?;
         Ok(Self {
             server_id: server_id.to_owned(),
-            client: Mutex::new(client),
+            client: Arc::new(Mutex::new(client)),
             _proxy: Box::new(guard),
         })
     }
@@ -273,12 +282,35 @@ impl RemoteMcpTransport {
             spawn_proxy(proxy_bin, config, key)
         })
     }
+
+    /// Returns the `tools/list` entry of `name`. It reads at most 16 pages.
+    ///
+    /// This call blocks. The entry comes from the remote server, so treat it as untrusted.
+    pub fn find_tool(&self, name: &str) -> Result<Option<serde_json::Value>, McpError> {
+        let mut client = lock(&self.client)?;
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_TOOL_PAGES {
+            let page = client.list_tools_page(cursor.as_deref())?;
+            let found = page["tools"]
+                .as_array()
+                .and_then(|tools| tools.iter().find(|tool| tool["name"] == name));
+            if let Some(tool) = found {
+                return Ok(Some(tool.clone()));
+            }
+            cursor = page["nextCursor"].as_str().map(str::to_owned);
+            if cursor.is_none() {
+                return Ok(None);
+            }
+        }
+        Err(failed("tools/list exceeded the page cap"))
+    }
 }
 
 impl Drop for RemoteMcpTransport {
     fn drop(&mut self) {
-        // End the server session while the proxy is still alive.
-        if let Ok(client) = self.client.get_mut() {
+        // End the server session while the proxy is still alive. A call that is still in flight
+        // holds the lock: then skip the close, and do not wait for it.
+        if let Ok(mut client) = self.client.try_lock() {
             let _ = client.close();
         }
     }
@@ -286,8 +318,9 @@ impl Drop for RemoteMcpTransport {
 
 #[async_trait]
 impl McpTransport for RemoteMcpTransport {
-    /// Sends `tools/call`. It blocks the executor thread for at most the request timeout.
+    /// Sends `tools/call` from a separate thread, so the executor thread stays free.
     ///
+    /// The request timeout bounds that thread, also when the caller drops this future.
     /// Call this only through `McpManager::invoke_tool`, which applies policy and scrubs output.
     async fn call(
         &self,
@@ -306,11 +339,20 @@ impl McpTransport for RemoteMcpTransport {
             .ok_or_else(|| McpError::FrameInvalid {
                 reason: "MCP tool arguments must be a JSON object".to_owned(),
             })?;
-        let response = self
-            .client
-            .lock()
-            .map_err(|_| failed("remote MCP client lock poisoned"))?
-            .call_tool(tool_name, arguments)?;
+        let client = Arc::clone(&self.client);
+        let tool_name = tool_name.to_owned();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new()
+            .name("srx-mcp-remote".to_owned())
+            .spawn(move || {
+                let response =
+                    lock(&client).and_then(|mut client| client.call_tool(&tool_name, arguments));
+                let _ = sender.send(response);
+            })
+            .map_err(|e| failed(format!("cannot start the remote call: {e}")))?;
+        let response = receiver
+            .await
+            .map_err(|_| failed("remote call ended without a response"))??;
         if let Some(err) = response.error {
             return Err(failed(format!(
                 "MCP HTTP tools/call failed ({}): {}",

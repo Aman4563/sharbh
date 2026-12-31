@@ -172,6 +172,17 @@ pub enum McpAction {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Call one tool on a remote StreamableHTTP server through srx-mcp and a private srx-proxy.
+    ///
+    /// All options go to `srx-mcp remote`: `--url https://host/path`, `--tool NAME`,
+    /// `--args JSON`, `--egress airgap|lan|internet`, `--credential keychain://service/account`,
+    /// `--risk RISK`, `--mode build|plan|explore`, `--pin FINGERPRINT`, and `--json`.
+    /// The default egress tier is `airgap`, which refuses the connection. The only credential
+    /// source is the OS keychain, and private LAN addresses are refused.
+    Remote {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Serve Sharbh tools, resources, and prompts as an inbound MCP 2025-11-25 stdio server.
     Serve {
         /// Caller identifier logged for audit (1..=128 chars, no control/bidi chars).
@@ -593,6 +604,18 @@ fn validate_app_control_path(path: &Path, label: &str) -> Result<String, String>
     Ok(raw.into_owned())
 }
 
+impl McpAction {
+    /// Gives `srx-mcp remote` the `--mode` that `srx` took as its global flag.
+    ///
+    /// Without it, a `plan` call would run in `build`. The worker refuses a duplicate or unknown mode.
+    pub(crate) fn with_global_mode(mut self, mode: Option<&str>) -> Self {
+        if let (Self::Remote { args }, Some(mode)) = (&mut self, mode) {
+            args.extend(["--mode".to_owned(), mode.to_owned()]);
+        }
+        self
+    }
+}
+
 /// Builds the `srx-mcp listen` arguments and adds the daemon state directory if absent.
 fn build_listen_args(user: Vec<String>, default_dir: &Path) -> Vec<String> {
     let mut args = vec!["listen".to_owned()];
@@ -604,15 +627,15 @@ fn build_listen_args(user: Vec<String>, default_dir: &Path) -> Vec<String> {
     args
 }
 
-/// Runs `srx-mcp listen`. On Unix it replaces this process, so a signal stops the listener.
-fn run_listen(user: Vec<String>) -> Result<ExitCode, String> {
+/// Runs `srx-mcp` with `args`. On Unix it replaces this process, so a signal stops the worker.
+fn exec_mcp_worker(args: Vec<String>) -> Result<ExitCode, String> {
     let bin = srx_sys::resolve_helper_bin("srx-mcp")
         .ok_or_else(|| "helper binary 'srx-mcp' not found next to srx".to_owned())?;
     let mut cmd = std::process::Command::new(&bin);
     for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
         cmd.env_remove(key);
     }
-    cmd.args(build_listen_args(user, &default_state_dir()));
+    cmd.args(args);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -1096,7 +1119,12 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
                 .unwrap_or(1);
             Ok(ExitCode::from(code))
         }
-        McpAction::Listen { args } => run_listen(args),
+        McpAction::Listen { args } => {
+            exec_mcp_worker(build_listen_args(args, &default_state_dir()))
+        }
+        McpAction::Remote { args } => {
+            exec_mcp_worker(std::iter::once("remote".to_owned()).chain(args).collect())
+        }
         McpAction::Serve {
             caller_id,
             enable,

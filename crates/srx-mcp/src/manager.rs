@@ -1188,6 +1188,9 @@ impl McpManager {
     /// The session must be attached to a running pool of `server_id`. The endpoint and egress
     /// tier come from the registration. The private proxy replaces `proxy_listen_addr`.
     /// Run tool calls with [`Self::invoke_tool`] and the returned transport.
+    ///
+    /// Two limits apply to the spawned proxy. Its only credential source is the OS keychain
+    /// (`keychain://`). It refuses private LAN addresses, also on `LanVpnMesh`.
     pub fn connect_remote(
         &self,
         session: SessionId,
@@ -2208,7 +2211,19 @@ impl StreamableHttpMcpClient {
 
     /// Invokes `tools/list` over Streamable HTTP.
     pub fn list_tools(&mut self) -> Result<serde_json::Value, McpError> {
-        let resp = self.send_jsonrpc_value("tools/list", serde_json::json!({}))?;
+        self.list_tools_page(None)
+    }
+
+    /// Invokes `tools/list` for the page that starts at `cursor`.
+    pub(crate) fn list_tools_page(
+        &mut self,
+        cursor: Option<&str>,
+    ) -> Result<serde_json::Value, McpError> {
+        let params = cursor.map_or_else(
+            || serde_json::json!({}),
+            |cursor| serde_json::json!({ "cursor": cursor }),
+        );
+        let resp = self.send_jsonrpc_value("tools/list", params)?;
         if let Some(err) = resp.error {
             return Err(McpError::TransportFailed {
                 detail: format!("MCP HTTP tools/list failed ({}): {}", err.code, err.message),
