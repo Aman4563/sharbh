@@ -24,10 +24,11 @@ use srx_proto::rpc_kind::{
 };
 use srx_proto::{
     CMD_EDITOR_WAIT_EVENT, CMD_EVENTS_SUBSCRIBE, DoctorLocalResponse, EDITOR_EXIT_CRASHED,
-    EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, EditorWaitEventRequest, EditorWaitEventResponse,
-    ErrorPayload, EventsSubscribeReq, ExtTlvEntry, FrameFlags, LlmEngineMode, LlmInferChunk,
-    LlmInferRequest, LlmStatusResponse, ProtoVersion, ResetQuarantineRequest, RollbackRequest,
-    RpcEnvelope, SocketPlane, SwarmEventSubscribeRequest, decode_ext_tlv, encode_ext_tlv,
+    EXT_TAG_CAP_EXT_V2, EXT_TAG_IDENTITY_CTX, EXT_TAG_REQ_ID, EditorWaitEventRequest,
+    EditorWaitEventResponse, ErrorPayload, EventsSubscribeReq, ExtTlvEntry, FrameFlags,
+    LlmEngineMode, LlmInferChunk, LlmInferRequest, LlmStatusResponse, ProtoVersion,
+    ResetQuarantineRequest, RollbackRequest, RpcEnvelope, SocketPlane, SwarmEventSubscribeRequest,
+    decode_cap_ext_v2, decode_ext_tlv, encode_cap_ext_v2, encode_ext_tlv,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -312,6 +313,9 @@ pub async fn serve_daemon(
     let mut conn_tasks = tokio::task::JoinSet::new();
     let relay = Arc::new(RelayState::new());
 
+    let boot_now_ns = srx_sys::OsClock::now_ns(&srx_sys::SystemClock);
+    let _ = runtime.prune_stale_taste_dedup(boot_now_ns);
+
     let tick_runtime = Arc::clone(&runtime);
     let tick_shutdown = Arc::clone(&shutdown_notify);
     let schedule_ticker = tokio::spawn(async move {
@@ -320,12 +324,19 @@ pub async fn serve_daemon(
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         // Skip immediate initial tick at boot.
         ticker.tick().await;
+        let mut last_taste_prune_ns = boot_now_ns;
         loop {
             tokio::select! {
                 _ = tick_shutdown.notified() => break,
                 _ = ticker.tick() => {
                     let now_ns = srx_sys::OsClock::now_ns(&srx_sys::SystemClock);
                     let _ = run_schedule_tick(&tick_runtime, now_ns).await;
+                    if now_ns.saturating_sub(last_taste_prune_ns)
+                        >= crate::havo::TASTE_DEDUP_PRUNE_INTERVAL_NS
+                    {
+                        let _ = tick_runtime.prune_stale_taste_dedup(now_ns);
+                        last_taste_prune_ns = now_ns;
+                    }
                     if let Ok(mut st) = tick_runtime.collab_state.lock() {
                         let _ = st.reap_if_idle(std::time::Instant::now());
                     }
@@ -756,13 +767,43 @@ async fn handle_client_admin_connection(
             ));
         }
         let (server_hello, _hint) = runtime.authenticate_handshake(&hello)?;
+        let (negotiated_ext_caps, sh_ext_bytes) = if hello_env.ext_bytes.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            let entries = decode_ext_tlv(&hello_env.ext_bytes, &[EXT_TAG_CAP_EXT_V2])
+                .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+            if let Some(cap_entry) = entries.iter().find(|e| e.tag == EXT_TAG_CAP_EXT_V2) {
+                let requested = decode_cap_ext_v2(&cap_entry.value)
+                    .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+                let mut negotiated = Vec::new();
+                for token in requested {
+                    if DaemonRuntime::DAEMON_EXT_CAPS_V2.contains(&token.as_str())
+                        && !negotiated.contains(&token)
+                    {
+                        negotiated.push(token);
+                    }
+                }
+                let refs: Vec<&str> = negotiated.iter().map(String::as_str).collect();
+                let val = encode_cap_ext_v2(&refs)
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+                let ext = encode_ext_tlv(&[ExtTlvEntry {
+                    tag: EXT_TAG_CAP_EXT_V2,
+                    flags: 0,
+                    value: val,
+                }])
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
+                (negotiated, ext)
+            } else {
+                (Vec::new(), Vec::new())
+            }
+        };
         let sh_bytes =
             postcard::to_allocvec(&server_hello).map_err(|e| DaemonError::Io(e.to_string()))?;
         let sh_env = RpcEnvelope {
             proto_version: server_hello.negotiated,
             kind: KIND_SERVER_HELLO,
             body_bytes: sh_bytes,
-            ext_bytes: Vec::new(),
+            ext_bytes: sh_ext_bytes,
         };
         let sh_frame = encode_frame(plane, FrameFlags::empty(), 0, &sh_env, true)
             .map_err(|e| DaemonError::Io(e.to_string()))?;
@@ -779,12 +820,17 @@ async fn handle_client_admin_connection(
         runtime
             .handshake_authority()
             .verify_ready(&hello, &server_hello, &ready)?;
-        Ok::<(ProtoVersion, StreamSeqTracker), DaemonError>((server_hello.negotiated, recv_seq))
+        Ok::<(ProtoVersion, StreamSeqTracker, Vec<String>), DaemonError>((
+            server_hello.negotiated,
+            recv_seq,
+            negotiated_ext_caps,
+        ))
     })
     .await
     .map_err(|_| DaemonError::BadRequest("handshake timeout".to_owned()))??;
 
-    let (proto_ver, mut recv_seq) = negotiated;
+    let (proto_ver, mut recv_seq, negotiated_ext_caps) = negotiated;
+    let negotiated_ext_caps = Arc::new(negotiated_ext_caps);
     let (out_tx, mut out_rx) = mpsc::channel::<OutboundFrame>(64);
     let writer_task = tokio::spawn(async move {
         let mut send_seq = 1u64;
@@ -840,6 +886,7 @@ async fn handle_client_admin_connection(
             Arc::clone(&inflight),
             Arc::clone(&conn_closed),
             Arc::clone(&swarm_subs),
+            Arc::clone(&negotiated_ext_caps),
         );
     }
 
@@ -978,6 +1025,7 @@ async fn handle_worker_connection(
             Arc::clone(&inflight),
             Arc::clone(&conn_closed),
             Arc::clone(&swarm_subs),
+            Arc::new(Vec::new()),
         );
     }
 
@@ -1008,6 +1056,7 @@ fn dispatch_inbound(
     inflight: Arc<Semaphore>,
     conn_closed: Arc<Notify>,
     swarm_subs: Arc<Semaphore>,
+    negotiated_ext_caps: Arc<Vec<String>>,
 ) {
     let Ok(permit) = inflight.try_acquire_owned() else {
         let req_id = extract_req_id(&env.ext_bytes);
@@ -1709,6 +1758,7 @@ fn dispatch_inbound(
                     &out_tx,
                     &runtime,
                     &shutdown_notify,
+                    &negotiated_ext_caps,
                 )
                 .await;
             }
@@ -2349,6 +2399,7 @@ fn dispatch_inbound(
                     &out_tx,
                     &runtime,
                     &shutdown_notify,
+                    &negotiated_ext_caps,
                 )
                 .await;
             }
@@ -2356,6 +2407,7 @@ fn dispatch_inbound(
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_sync_rpc(
     plane: SocketPlane,
     proto_ver: ProtoVersion,
@@ -2364,6 +2416,7 @@ async fn run_sync_rpc(
     out_tx: &mpsc::Sender<OutboundFrame>,
     runtime: &Arc<DaemonRuntime>,
     shutdown_notify: &Arc<Notify>,
+    negotiated_ext_caps: &Arc<Vec<String>>,
 ) {
     let kind = env.kind;
     if matches!(plane, SocketPlane::Client | SocketPlane::Admin)
@@ -2397,10 +2450,11 @@ async fn run_sync_rpc(
         return;
     };
     let handler_rt = Arc::clone(runtime);
+    let handler_caps = Arc::clone(negotiated_ext_caps);
     // The permit lives in the closure so a cancelled caller cannot release the lane early.
     let res = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        handler_rt.handle_rpc(plane, &env)
+        handler_rt.handle_rpc_with_caps(plane, &env, &handler_caps)
     })
     .await
     .unwrap_or_else(|_| Err(DaemonError::Io("rpc handler panicked".to_owned())));

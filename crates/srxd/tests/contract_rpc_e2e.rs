@@ -244,6 +244,7 @@ fn contract_rpc_lifecycle_worker_denial_cedar_and_audit_v1() {
             unverified_assumptions: vec![],
             symbol_cone: vec![],
             walkthrough: None,
+            future_cost: None,
         };
         let digest = srxd::review::write_review_proof_bundle(&dir, &bundle)
             .unwrap_or_else(|e| panic!("write_review_proof_bundle: {e}"));

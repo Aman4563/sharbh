@@ -56,10 +56,12 @@ pub use codemode::{
 pub use contract::{ContractError, SrxContract, TOOL_ENVELOPE_DELIM, split_tool_envelope};
 pub use decision::{
     AbortOutcome, AbortPhase, Bps, CANCELLED_BY_USER_STEER_STATUS, CommittedToolCall,
-    DECISION_TIMEOUT_MS, DecisionAction, DecisionContext, DecisionModel, DecisionReceipt,
-    DecisionReceiptBatcher, DeterministicDecisionModel, HardAbortController, KvCachePlan,
-    KvFourZoneLayout, KvFourZonePlan, KvZoneLayout, MAX_PENDING_DECISION_RECEIPTS,
-    SyntheticToolResult, ZONE0_FROZEN_MAX_TOKENS, ZONE2_IMMUTABLE_WATERMARK_PCT,
+    DECISION_TIMEOUT_MS, DecisionAction, DecisionCategory, DecisionContext, DecisionModel,
+    DecisionReceipt, DecisionReceiptBatcher, DecisionRequest, DeterministicDecisionModel,
+    HardAbortController, KvCachePlan, KvFourZoneLayout, KvFourZonePlan, KvZoneLayout,
+    MAX_PENDING_DECISION_RECEIPTS, MAX_REVERSIBILITY_PROMPT_BATCH, ReversibilityPromptBatch,
+    SessionDeliveryState, SyntheticToolResult, UndoToast, ZONE0_FROZEN_MAX_TOKENS,
+    ZONE2_IMMUTABLE_WATERMARK_PCT, classify_reversibility,
 };
 pub use edit::{
     EditFallbackMode, FreshAnchor, HashAnchorOutcome, HashAnchoredEdit, apply_hash_anchored_edit,

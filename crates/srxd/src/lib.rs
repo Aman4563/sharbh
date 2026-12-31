@@ -16,6 +16,7 @@ pub mod delta;
 pub mod eval;
 pub mod frontier;
 pub mod handshake;
+pub mod havo;
 pub mod identity;
 mod index_worker;
 pub mod mandrh_rpc;
@@ -2522,6 +2523,7 @@ impl DaemonRuntime {
         srx_proto::EXT_CAP_REVIEW_PROOF_V1,
         srx_proto::EXT_CAP_CONTRACTS_V1,
         srx_proto::EXT_CAP_REPRO_V1,
+        srx_proto::EXT_CAP_HAVO_V1,
     ];
 
     /// Capability bits currently implemented by `srxd`.
@@ -2660,13 +2662,25 @@ impl DaemonRuntime {
             .set_bin_override(bin)
     }
 
-    /// Dispatches one JSON-body `RpcEnvelope` on the given socket plane.
+    /// Dispatches one JSON-body `RpcEnvelope` on the given socket plane with no negotiated ext caps.
     ///
     /// Returns `(response_json_bytes, should_shutdown)`.
     pub fn handle_rpc(
         &self,
         plane: SocketPlane,
         env: &RpcEnvelope,
+    ) -> Result<(Vec<u8>, bool), DaemonError> {
+        self.handle_rpc_with_caps(plane, env, &[])
+    }
+
+    /// Dispatches one JSON-body `RpcEnvelope` using the connection's negotiated `EXT_TAG_CAP_EXT_V2` tokens.
+    ///
+    /// Returns `(response_json_bytes, should_shutdown)`.
+    pub fn handle_rpc_with_caps(
+        &self,
+        plane: SocketPlane,
+        env: &RpcEnvelope,
+        negotiated_ext_caps: &[String],
     ) -> Result<(Vec<u8>, bool), DaemonError> {
         match env.kind {
             CMD_PING => {
@@ -5386,7 +5400,14 @@ impl DaemonRuntime {
             }
             rpc_kind::CMD_REVIEW_PROOF_GET => {
                 let req: srx_proto::ReviewProofGetReq = decode_json(&env.body_bytes)?;
-                encode_json(&self.handle_review_proof_get(plane, &req)?)
+                if negotiated_ext_caps
+                    .iter()
+                    .any(|tok| tok == srx_proto::EXT_CAP_HAVO_V1)
+                {
+                    encode_json(&self.handle_review_proof_get_v2(plane, &req)?)
+                } else {
+                    encode_json(&self.handle_review_proof_get(plane, &req)?)
+                }
             }
             rpc_kind::CMD_REVIEW_DECIDE => {
                 let req: srx_proto::ReviewDecideReq = decode_json(&env.body_bytes)?;
@@ -5467,6 +5488,30 @@ impl DaemonRuntime {
             rpc_kind::CMD_REPRO_SHADOW_REPLAY => {
                 let req: srx_proto::ReproShadowReplayReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_repro_shadow_replay(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_HAVO_SUMMARY_GET => {
+                let req: srx_proto::HavoSummaryReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_havo_summary_get(plane, &req)?)
+            }
+            rpc_kind::CMD_HAVO_SAMPLE_REPORT => {
+                let req: srx_proto::HavoSampleReportReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_havo_sample_report(plane, &req)?)
+            }
+            rpc_kind::CMD_TASTE_PRIOR_LIST => {
+                let req: srx_proto::TastePriorListReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_taste_prior_list(plane, &req)?)
+            }
+            rpc_kind::CMD_TASTE_EVENT_RECORD => {
+                let req: srx_proto::TasteEventRecordReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_taste_event_record(plane, &req)?)
+            }
+            rpc_kind::CMD_TASTE_PRIOR_MUTATE => {
+                let req: srx_proto::TastePriorMutateReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_taste_prior_mutate(plane, &req)?)
+            }
+            rpc_kind::CMD_HAVO_ESCAPE_RECORD => {
+                let req: srx_proto::HavoEscapeRecordReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_havo_escape_record(plane, &req)?)
             }
             rpc_kind::CMD_RECEIPT_FETCH => {
                 if plane == SocketPlane::Worker {

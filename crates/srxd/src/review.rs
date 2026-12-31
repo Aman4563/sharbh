@@ -9,9 +9,10 @@ use srx_policy::{
 };
 use srx_proto::{
     AUTOCLEAR_GLOBAL_SCOPE_ID, CasDigestReq, ClientTelemetryPush, ConflictCheckReq, DismissAck,
-    DismissedFeedbackRecord, GraphCompleteness, MAX_PENDING_HUMAN_REVIEWS,
-    MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, ProofObligation, ReceiptBlobV1, ReviewDecideReq,
-    ReviewDisposition, ReviewFreezeReq, ReviewProofGetReq, ReviewProofGetResp,
+    DismissedFeedbackRecord, FutureCostBadgesV1, GraphCompleteness, HavoSampleReportReq,
+    HavoSurface, MAX_PENDING_HUMAN_REVIEWS, MAX_TRIGGER_SENTENCE_BYTES, ObligationKind,
+    OverrideKind, ProofObligation, ReceiptBlobV1, ReviewDecideReq, ReviewDisposition,
+    ReviewFreezeReq, ReviewProofGetReq, ReviewProofGetResp, ReviewProofGetV2Resp,
     ReviewQueueStatusResp, ReviewReceiptCard, ReviewTier, ReviewUnitIdReq, ReviewUnitListReq,
     ReviewUnitSummary, SemanticConflict, SocketPlane, SurfaceKind, WalkthroughPayload,
     is_invisible_or_control, rpc_kind,
@@ -51,6 +52,8 @@ pub struct ReviewProofBundleV1 {
     pub unverified_assumptions: Vec<String>,
     pub symbol_cone: Vec<String>,
     pub walkthrough: Option<WalkthroughPayload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub future_cost: Option<FutureCostBadgesV1>,
 }
 
 /// Request DTO for `CMD_REVIEW_QUEUE_STATUS` (`0x0DDD`).
@@ -704,12 +707,31 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    /// Handles `CMD_REVIEW_PROOF_GET` (`0x0DD9`).
+    /// Handles `CMD_REVIEW_PROOF_GET` (`0x0DD9`) with the V1 response shape.
     pub fn handle_review_proof_get(
         &self,
         plane: SocketPlane,
         req: &ReviewProofGetReq,
     ) -> Result<ReviewProofGetResp, DaemonError> {
+        self.build_review_proof_get_parts(plane, req)
+            .map(|(v1, _)| v1)
+    }
+
+    /// Handles `CMD_REVIEW_PROOF_GET` (`0x0DD9`) when `EXT_CAP_HAVO_V1` is negotiated.
+    pub fn handle_review_proof_get_v2(
+        &self,
+        plane: SocketPlane,
+        req: &ReviewProofGetReq,
+    ) -> Result<ReviewProofGetV2Resp, DaemonError> {
+        self.build_review_proof_get_parts(plane, req)
+            .map(|(v1, future_cost)| ReviewProofGetV2Resp { v1, future_cost })
+    }
+
+    fn build_review_proof_get_parts(
+        &self,
+        plane: SocketPlane,
+        req: &ReviewProofGetReq,
+    ) -> Result<(ReviewProofGetResp, Option<FutureCostBadgesV1>), DaemonError> {
         if plane == SocketPlane::Worker {
             return Err(DaemonError::UnauthorizedPlane(
                 rpc_kind::CMD_REVIEW_PROOF_GET,
@@ -822,16 +844,19 @@ impl DaemonRuntime {
             .validate()
             .map_err(|msg| DaemonError::Policy(msg.to_owned()))?;
 
-        Ok(ReviewProofGetResp {
-            receipt,
-            obligations: bundle.obligations,
-            walkthrough,
-            walkthrough_cas_blake3: row.walkthrough_cas_blake3,
-            global_epoch: snap.global_epoch,
-            repo_epoch: snap.repo_epoch,
-            proof_bundle_blake3: row.proof_bundle_cas_blake3,
-            wave_digest,
-        })
+        Ok((
+            ReviewProofGetResp {
+                receipt,
+                obligations: bundle.obligations,
+                walkthrough,
+                walkthrough_cas_blake3: row.walkthrough_cas_blake3,
+                global_epoch: snap.global_epoch,
+                repo_epoch: snap.repo_epoch,
+                proof_bundle_blake3: row.proof_bundle_cas_blake3,
+                wave_digest,
+            },
+            bundle.future_cost,
+        ))
     }
 
     /// Handles `CMD_REVIEW_DECIDE` (`0x0DDA`).
@@ -856,7 +881,7 @@ impl DaemonRuntime {
         req.validate(Some(now_ns))
             .map_err(|msg| DaemonError::BadRequest(msg.to_owned()))?;
 
-        let (repo_id, graph_completeness) = {
+        let (repo_id, graph_completeness, obligation_kind, tier) = {
             let db = self
                 .kernel_db
                 .lock()
@@ -865,7 +890,12 @@ impl DaemonRuntime {
                 .get_review_unit_proof(&req.review_id)
                 .map_err(|e| DaemonError::Store(e.to_string()))?
                 .ok_or_else(|| DaemonError::BadRequest("review_unit_proof not found".to_owned()))?;
-            (row.repo_id, row.graph_completeness)
+            (
+                row.repo_id,
+                row.graph_completeness,
+                row.obligation_kind,
+                row.tier,
+            )
         };
         let action = if is_break_glass {
             "BreakGlassReview"
@@ -949,6 +979,50 @@ impl DaemonRuntime {
                     DaemonError::Store(msg)
                 }
             })?;
+        let ru = db
+            .get_review_unit(&req.review_id)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let (task_id, change_id) = match ru {
+            Some(ref unit) => {
+                let hash = blake3::hash(unit.change_id.as_bytes());
+                let mut cid = [0u8; 16];
+                cid.copy_from_slice(&hash.as_bytes()[..16]);
+                (unit.task_id, cid)
+            }
+            None => (req.review_id, req.review_id),
+        };
+        let override_kind = match req.disposition {
+            ReviewDisposition::AcceptRisk { .. } => OverrideKind::AcceptRisk,
+            ReviewDisposition::BreakGlass { .. } => OverrideKind::BreakGlass,
+            ReviewDisposition::FixCode
+            | ReviewDisposition::BatchApprove
+            | ReviewDisposition::NarrowPrecondition { .. } => OverrideKind::None,
+        };
+        db.record_havo_event(
+            &HavoSampleReportReq {
+                source_event_id: *event_id.as_bytes(),
+                task_id,
+                change_id,
+                session_id: [0u8; 16],
+                review_id: Some(req.review_id),
+                repo_id: repo_id.clone(),
+                surface: HavoSurface::WebZeroJs,
+                obligation_kind,
+                tier,
+                active_review_ms: 0,
+                human_wait_ms: 0,
+                prompt_interrupts: 0,
+                policy_approvals_shown: 0,
+                assumptions_overridden: 0,
+                override_kind,
+                cost_micro_usd: 0,
+                verified_outcome_digest: Some(req.expected_proof_bundle_blake3),
+            },
+            tier,
+            false,
+            now_ns,
+        )
+        .map_err(|e| DaemonError::Store(e.to_string()))?;
         Ok(ReviewDecideResp {
             review_id: req.review_id,
             audit_event_id: *event_id.as_bytes(),

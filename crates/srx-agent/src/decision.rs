@@ -488,3 +488,285 @@ pub fn plan_assembled_prompt_cache(
     };
     layout.plan_four_zone_cache(provider_min_cache_tokens, provider_has_isolated_cache_keys)
 }
+
+/// Maximum number of `HardToReverse` prompts batched in one [`AskQuestionBatch`] (`RFC-H1`).
+pub const MAX_REVERSIBILITY_PROMPT_BATCH: usize = 5;
+
+/// Broad decision category evaluated by [`classify_reversibility`] (`RFC-H1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DecisionCategory {
+    FormatOnly,
+    DocsOnly,
+    PrivateRefactor,
+    Other,
+}
+
+/// Candidate agent choice evaluated before auto-applying a taste default (`RFC-H1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionRequest {
+    pub decision_key: String,
+    pub prompt: String,
+    pub category: DecisionCategory,
+    pub changed_paths: Vec<String>,
+    pub ast_category_ref: Option<[u8; 32]>,
+    pub graph_completeness: srx_proto::GraphCompleteness,
+    pub reached_protected_roots: Vec<String>,
+    pub task_kind: srx_proto::TaskKind,
+}
+
+/// Classifies a [`DecisionRequest`] fail-closed (`RFC-H1` Section 5).
+///
+/// Only AST-verified `FormatOnly` and `DocsOnly` decisions outside protected paths and
+/// protected reachability roots return [`srx_proto::Reversibility::Reversible`].
+pub fn classify_reversibility(
+    req: &DecisionRequest,
+    safe_mode: bool,
+) -> srx_proto::Reversibility {
+    if safe_mode
+        || !matches!(
+            req.category,
+            DecisionCategory::FormatOnly | DecisionCategory::DocsOnly
+        )
+        || req.ast_category_ref.is_none()
+        || !req.reached_protected_roots.is_empty()
+        || req
+            .changed_paths
+            .iter()
+            .any(|p| srx_policy::is_review_protected_path(p))
+    {
+        return srx_proto::Reversibility::HardToReverse;
+    }
+    srx_proto::Reversibility::Reversible
+}
+
+/// Non-blocking undo receipt emitted when a reversible taste default is applied silently.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndoToast {
+    pub restore_point_id: [u8; 16],
+    pub decision_key: String,
+    pub default_value: String,
+}
+
+/// Batches deferred `HardToReverse` decisions into bounded [`crate::orchestrator::AskQuestionBatch`] prompts.
+pub struct ReversibilityPromptBatch;
+
+impl ReversibilityPromptBatch {
+    /// Splits `items` into chunks of at most [`MAX_REVERSIBILITY_PROMPT_BATCH`] (`5`) prompts.
+    pub fn chunk_into_batches(
+        items: Vec<DecisionRequest>,
+    ) -> Vec<crate::orchestrator::AskQuestionBatch> {
+        if items.is_empty() {
+            return Vec::new();
+        }
+        let mut batches = Vec::new();
+        let mut current = Vec::with_capacity(MAX_REVERSIBILITY_PROMPT_BATCH);
+        for item in items {
+            let question = if item.prompt.trim().is_empty() {
+                format!("Approve decision '{}'?", item.decision_key)
+            } else {
+                item.prompt
+            };
+            current.push(crate::orchestrator::AskQuestionItem {
+                question,
+                options: vec!["Approve".to_owned(), "Reject".to_owned()],
+                is_multi_select: false,
+            });
+            if current.len() == MAX_REVERSIBILITY_PROMPT_BATCH {
+                batches.push(crate::orchestrator::AskQuestionBatch {
+                    questions: std::mem::take(&mut current),
+                });
+            }
+        }
+        if !current.is_empty() {
+            batches.push(crate::orchestrator::AskQuestionBatch { questions: current });
+        }
+        batches
+    }
+}
+
+/// Session-scoped runtime `DeliveryMode` tracker with one-way lock to `Verified` on protected edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionDeliveryState {
+    mode: srx_proto::DeliveryMode,
+    locked_verified: bool,
+}
+
+impl Default for SessionDeliveryState {
+    fn default() -> Self {
+        Self {
+            mode: srx_proto::DeliveryMode::Verified,
+            locked_verified: false,
+        }
+    }
+}
+
+impl SessionDeliveryState {
+    /// Creates a new state starting in `mode` (unlocked until a protected path is observed).
+    pub const fn new(mode: srx_proto::DeliveryMode) -> Self {
+        Self {
+            mode,
+            locked_verified: false,
+        }
+    }
+
+    /// Returns the effective delivery mode (`Verified` when locked).
+    pub const fn effective_mode(&self) -> srx_proto::DeliveryMode {
+        if self.locked_verified {
+            srx_proto::DeliveryMode::Verified
+        } else {
+            self.mode
+        }
+    }
+
+    /// Returns `true` after any edit touched a review-protected path during this session.
+    pub const fn is_locked_verified(&self) -> bool {
+        self.locked_verified
+    }
+
+    /// Observes `changed_paths` and locks the session to `Verified` if any path is protected.
+    pub fn observe_changed_paths(
+        &mut self,
+        changed_paths: &[String],
+    ) -> srx_proto::DeliveryMode {
+        if changed_paths
+            .iter()
+            .any(|p| srx_policy::is_review_protected_path(p))
+        {
+            self.mode = srx_proto::DeliveryMode::Verified;
+            self.locked_verified = true;
+        }
+        self.effective_mode()
+    }
+
+    /// Updates the delivery mode unless locked to `Verified` for the session lifetime.
+    pub fn set_mode(
+        &mut self,
+        next: srx_proto::DeliveryMode,
+    ) -> Result<srx_proto::DeliveryMode, crate::AgentError> {
+        if self.locked_verified && next == srx_proto::DeliveryMode::Scratch {
+            return Err(crate::AgentError::PolicyDenied {
+                reason: "delivery mode locked to Verified for session lifetime after touching protected path".to_owned(),
+            });
+        }
+        self.mode = next;
+        Ok(self.effective_mode())
+    }
+}
+
+#[cfg(test)]
+mod havo_decision_tests {
+    use super::*;
+    use srx_proto::{DeliveryMode, GraphCompleteness, Reversibility, TaskKind};
+
+    fn sample_req(category: DecisionCategory, key: &str) -> DecisionRequest {
+        DecisionRequest {
+            decision_key: key.to_owned(),
+            prompt: format!("Approve {key}?"),
+            category,
+            changed_paths: vec!["src/lib.rs".to_owned()],
+            ast_category_ref: Some([0x11; 32]),
+            graph_completeness: GraphCompleteness::Exact,
+            reached_protected_roots: Vec::new(),
+            task_kind: TaskKind::Feature,
+        }
+    }
+
+    #[test]
+    fn classify_reversibility_enforces_rfc_h1_fail_closed_matrix() {
+        let fmt_ok = sample_req(DecisionCategory::FormatOnly, "fmt:comma");
+        assert_eq!(
+            classify_reversibility(&fmt_ok, false),
+            Reversibility::Reversible
+        );
+        assert_eq!(
+            classify_reversibility(&fmt_ok, true),
+            Reversibility::HardToReverse
+        );
+
+        let docs_ok = sample_req(DecisionCategory::DocsOnly, "docs:wrap");
+        assert_eq!(
+            classify_reversibility(&docs_ok, false),
+            Reversibility::Reversible
+        );
+
+        let mut no_ref = fmt_ok.clone();
+        no_ref.ast_category_ref = None;
+        assert_eq!(
+            classify_reversibility(&no_ref, false),
+            Reversibility::HardToReverse
+        );
+
+        let private_ref = sample_req(DecisionCategory::PrivateRefactor, "refactor:local");
+        assert_eq!(
+            classify_reversibility(&private_ref, false),
+            Reversibility::HardToReverse
+        );
+
+        let mut protected = fmt_ok.clone();
+        protected.changed_paths = vec!["crates/srx-policy/policies/baseline.cedar".to_owned()];
+        assert_eq!(
+            classify_reversibility(&protected, false),
+            Reversibility::HardToReverse
+        );
+
+        let mut reached = fmt_ok;
+        reached.reached_protected_roots = vec!["crates/srx-policy/src/engine.rs".to_owned()];
+        assert_eq!(
+            classify_reversibility(&reached, false),
+            Reversibility::HardToReverse
+        );
+    }
+
+    #[test]
+    fn reversibility_prompt_batch_chunks_at_most_five_valid_items() {
+        assert!(ReversibilityPromptBatch::chunk_into_batches(Vec::new()).is_empty());
+
+        for (count, expected_lens) in [
+            (5usize, vec![5usize]),
+            (6, vec![5, 1]),
+            (11, vec![5, 5, 1]),
+        ] {
+            let items: Vec<DecisionRequest> = (0..count)
+                .map(|i| {
+                    let mut req = sample_req(DecisionCategory::Other, &format!("d:{i}"));
+                    if i == 0 {
+                        req.prompt.clear();
+                    }
+                    req
+                })
+                .collect();
+            let batches = ReversibilityPromptBatch::chunk_into_batches(items);
+            let lens: Vec<usize> = batches.iter().map(|b| b.questions.len()).collect();
+            assert_eq!(lens, expected_lens);
+            for b in batches {
+                assert!(b.validate().is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn session_delivery_state_locks_verified_on_protected_path() {
+        let st = SessionDeliveryState::default();
+        assert_eq!(st.effective_mode(), DeliveryMode::Verified);
+        assert!(!st.is_locked_verified());
+
+        let mut scratch = SessionDeliveryState::new(DeliveryMode::Scratch);
+        assert_eq!(scratch.effective_mode(), DeliveryMode::Scratch);
+        assert_eq!(
+            scratch.observe_changed_paths(&["src/main.rs".to_owned()]),
+            DeliveryMode::Scratch
+        );
+        assert!(!scratch.is_locked_verified());
+
+        assert_eq!(
+            scratch.observe_changed_paths(&["crates/srx-policy/schema/srx.cedarschema".to_owned()]),
+            DeliveryMode::Verified
+        );
+        assert!(scratch.is_locked_verified());
+        assert!(scratch.set_mode(DeliveryMode::Scratch).is_err());
+        assert_eq!(
+            scratch.set_mode(DeliveryMode::Verified).ok(),
+            Some(DeliveryMode::Verified)
+        );
+    }
+}

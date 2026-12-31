@@ -92,6 +92,7 @@ fn seed_review_proof(
         unverified_assumptions: vec!["Formatter version pinned.".to_owned()],
         symbol_cone: vec!["crates/srx-lint/src/lib.rs#fmt".to_owned()],
         walkthrough: None,
+        future_cost: None,
     };
     let digest = write_review_proof_bundle(state_dir, &bundle)
         .unwrap_or_else(|e| panic!("write_review_proof_bundle: {e}"));
