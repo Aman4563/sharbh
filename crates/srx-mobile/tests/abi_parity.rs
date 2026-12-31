@@ -1018,6 +1018,14 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         sharbh_kt.contains("isWindowExpired"),
         "SharbhApp.kt missing isWindowExpired check"
     );
+    assert!(
+        store_swift.contains("!resp.ok"),
+        "Store.swift missing PoolActionResp !resp.ok rejection check"
+    );
+    assert!(
+        sharbh_kt.contains("if (resp.ok)"),
+        "SharbhApp.kt missing PoolActionResp resp.ok rejection check"
+    );
 
     for token in [
         "refreshQuotaAndPool",

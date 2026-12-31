@@ -5459,9 +5459,13 @@ private fun QuotaScreen(
                 }
             }
             res.fold(
-                onSuccess = {
-                    actionError = null
-                    if (clearNotice) rotationNotice = null
+                onSuccess = { resp ->
+                    if (resp.ok) {
+                        actionError = null
+                        if (clearNotice) rotationNotice = null
+                    } else {
+                        actionError = resp.detail.ifBlank { "Pool action rejected" }
+                    }
                     reloadTick += 1
                 },
                 onFailure = { err ->

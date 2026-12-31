@@ -1421,42 +1421,54 @@ public final class SharbhStore: ObservableObject {
 
     public func pinBackRotatedQuotaAccount() async {
         guard !client.tvKiosk, let notice = quotaRotationNotice else { return }
-        await runPoolAction(
+        if await runPoolAction(
             action: "switch",
             provider: notice.provider,
             accountFp: notice.fromAccountFp
-        )
-        quotaRotationNotice = nil
+        ) {
+            quotaRotationNotice = nil
+        }
     }
 
     public func pauseRotatedQuotaAccount() async {
         guard !client.tvKiosk, let notice = quotaRotationNotice else { return }
-        await runPoolAction(
+        if await runPoolAction(
             action: "drain",
             provider: notice.toProvider,
             accountFp: notice.toAccountFp
-        )
-        quotaRotationNotice = nil
+        ) {
+            quotaRotationNotice = nil
+        }
     }
 
+    @discardableResult
     public func runPoolAction(
         action: String,
         provider: String,
         accountFp: String,
         trustRing: String? = nil
-    ) async {
-        guard !client.tvKiosk else { return }
+    ) async -> Bool {
+        guard !client.tvKiosk else { return false }
         do {
-            _ = try await client.runPoolAction(
+            let resp = try await client.runPoolAction(
                 action: action,
                 provider: provider,
                 accountFp: accountFp,
                 trustRing: trustRing
             )
+            if !resp.ok {
+                lastErrorMessage = resp.detail
+                statusBanner = "Pool action rejected: \(resp.detail)"
+                await refreshQuotaAndPool()
+                return false
+            }
+            lastErrorMessage = nil
             await refreshQuotaAndPool()
+            return true
         } catch {
             lastErrorMessage = error.localizedDescription
             statusBanner = error.localizedDescription
+            return false
         }
     }
 
