@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -767,10 +767,92 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
     }
 }
 
+enum McpChildProcess {
+    Direct(Child),
+    Sandboxed {
+        provider: Arc<srx_sandbox::LocalSandboxProvider>,
+        handle: srx_sandbox::SandboxHandle,
+        terminated: bool,
+    },
+}
+
+fn prepare_mcp_spawn_env(
+    spec: &McpServerSpec,
+    host_env: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, McpError> {
+    if spec.args.len() > MAX_MCP_SPAWN_ARGS {
+        return Err(McpError::UnpinnedLauncher {
+            reason: format!("MCP spawn argument count exceeds {MAX_MCP_SPAWN_ARGS}"),
+        });
+    }
+    for arg in &spec.args {
+        if arg.contains('\0') || arg.len() > MAX_MCP_SPAWN_ARG_BYTES {
+            return Err(McpError::UnpinnedLauncher {
+                reason: format!(
+                    "MCP spawn argument contains NUL byte or exceeds {MAX_MCP_SPAWN_ARG_BYTES} bytes"
+                ),
+            });
+        }
+    }
+    if spec.env_allowlist.len() > MAX_MCP_ENV_ALLOWLIST {
+        return Err(McpError::UnpinnedLauncher {
+            reason: format!("MCP env_allowlist exceeds {MAX_MCP_ENV_ALLOWLIST} entries"),
+        });
+    }
+    let mut clean_env = BTreeMap::new();
+    for key in &spec.env_allowlist {
+        if key.is_empty()
+            || key.trim() != key
+            || key.len() > MAX_MCP_IDENTIFIER_BYTES
+            || key.contains('=')
+            || key
+                .chars()
+                .any(|c| c == '\0' || c.is_whitespace() || is_invisible_or_control(c))
+        {
+            return Err(McpError::UnpinnedLauncher {
+                reason: "environment key is empty, padded, or contains invalid characters"
+                    .to_owned(),
+            });
+        }
+        if is_blocked_mcp_env_key(key) {
+            return Err(McpError::UnpinnedLauncher {
+                reason: format!("environment key {key} is blocked for MCP spawns"),
+            });
+        }
+        if let Some(val) = host_env.get(key) {
+            if val.contains('\0') || val.len() > MAX_MCP_ENV_VALUE_BYTES {
+                return Err(McpError::UnpinnedLauncher {
+                    reason: format!(
+                        "environment value for {key} contains NUL byte or exceeds {MAX_MCP_ENV_VALUE_BYTES} bytes"
+                    ),
+                });
+            }
+            let (_, found) = scrub_mcp_text(val);
+            if found > 0 {
+                return Err(McpError::SecretEgressBlocked {
+                    reason: format!("environment value for {key} contains secret material"),
+                });
+            }
+            clean_env.insert(key.clone(), val.clone());
+        }
+    }
+    Ok(srx_sandbox::scrub_child_env(&clean_env))
+}
+
+fn sha256_bytes_to_lower_hex(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
 /// Live pinned stdio MCP subprocess client with bounded read timeouts, scrubbed env, and bounded stderr draining.
 pub struct StdioMcpClient {
     server_id: String,
-    child: Child,
+    child: McpChildProcess,
     exit_status: Option<ExitStatus>,
     stdin: Option<ChildStdin>,
     stdout_rx: Option<Receiver<Result<Option<Vec<u8>>, McpError>>>,
@@ -784,69 +866,65 @@ pub struct StdioMcpClient {
 }
 
 impl StdioMcpClient {
+    fn from_pipes(
+        server_id: String,
+        child: McpChildProcess,
+        stdin: ChildStdin,
+        stdout: ChildStdout,
+        stderr: Option<ChildStderr>,
+    ) -> Self {
+        let (stdout_tx, stdout_rx) = mpsc::sync_channel(1);
+        let stdout_thread = thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let res = read_bounded_ndjson_line(&mut reader, MAX_JSONRPC_FRAME_BYTES);
+                let stop = matches!(res, Ok(None) | Err(McpError::TransportFailed { .. }));
+                if stdout_tx.send(res).is_err() || stop {
+                    break;
+                }
+            }
+        });
+        let stderr_ring = Arc::new(Mutex::new(StderrRingBuffer::new(MAX_STDERR_RING_BYTES)));
+        let stderr_thread = stderr.map(|mut err_pipe| {
+            let ring = Arc::clone(&stderr_ring);
+            thread::spawn(move || {
+                let mut buf = [0u8; STDERR_CHUNK_BYTES];
+                loop {
+                    match err_pipe.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            let text = String::from_utf8_lossy(&buf[..n]);
+                            if let Ok(mut guard) = ring.lock() {
+                                guard.push_scrubbed(&text);
+                            }
+                        }
+                    }
+                }
+            })
+        });
+        Self {
+            server_id,
+            child,
+            exit_status: None,
+            stdin: Some(stdin),
+            stdout_rx: Some(stdout_rx),
+            stdout_thread: Some(stdout_thread),
+            stderr_ring,
+            stderr_thread,
+            next_id: 1,
+            request_timeout: DEFAULT_MCP_REQUEST_TIMEOUT,
+            negotiated_protocol_version: None,
+            reverse_rpc_policy: McpReverseRpcPolicy::default(),
+        }
+    }
+
     /// Verifies binary pinning and spawns a clean-environment stdio MCP child process.
     pub fn spawn(
         spec: &McpServerSpec,
         host_env: &BTreeMap<String, String>,
     ) -> Result<Self, McpError> {
         let bin_path = verify_pinned_stdio_binary(spec)?;
-        if spec.args.len() > MAX_MCP_SPAWN_ARGS {
-            return Err(McpError::UnpinnedLauncher {
-                reason: format!("MCP spawn argument count exceeds {MAX_MCP_SPAWN_ARGS}"),
-            });
-        }
-        for arg in &spec.args {
-            if arg.contains('\0') || arg.len() > MAX_MCP_SPAWN_ARG_BYTES {
-                return Err(McpError::UnpinnedLauncher {
-                    reason: format!(
-                        "MCP spawn argument contains NUL byte or exceeds {MAX_MCP_SPAWN_ARG_BYTES} bytes"
-                    ),
-                });
-            }
-        }
-        if spec.env_allowlist.len() > MAX_MCP_ENV_ALLOWLIST {
-            return Err(McpError::UnpinnedLauncher {
-                reason: format!("MCP env_allowlist exceeds {MAX_MCP_ENV_ALLOWLIST} entries"),
-            });
-        }
-        let mut clean_env = BTreeMap::new();
-        for key in &spec.env_allowlist {
-            if key.is_empty()
-                || key.trim() != key
-                || key.len() > MAX_MCP_IDENTIFIER_BYTES
-                || key.contains('=')
-                || key
-                    .chars()
-                    .any(|c| c == '\0' || c.is_whitespace() || is_invisible_or_control(c))
-            {
-                return Err(McpError::UnpinnedLauncher {
-                    reason: "environment key is empty, padded, or contains invalid characters"
-                        .to_owned(),
-                });
-            }
-            if is_blocked_mcp_env_key(key) {
-                return Err(McpError::UnpinnedLauncher {
-                    reason: format!("environment key {key} is blocked for MCP spawns"),
-                });
-            }
-            if let Some(val) = host_env.get(key) {
-                if val.contains('\0') || val.len() > MAX_MCP_ENV_VALUE_BYTES {
-                    return Err(McpError::UnpinnedLauncher {
-                        reason: format!(
-                            "environment value for {key} contains NUL byte or exceeds {MAX_MCP_ENV_VALUE_BYTES} bytes"
-                        ),
-                    });
-                }
-                let (_, found) = scrub_mcp_text(val);
-                if found > 0 {
-                    return Err(McpError::SecretEgressBlocked {
-                        reason: format!("environment value for {key} contains secret material"),
-                    });
-                }
-                clean_env.insert(key.clone(), val.clone());
-            }
-        }
-        let clean_env = srx_sandbox::scrub_child_env(&clean_env);
+        let clean_env = prepare_mcp_spawn_env(spec, host_env)?;
         let mut child = Command::new(&bin_path)
             .args(&spec.args)
             .env_clear()
@@ -872,49 +950,103 @@ impl StdioMcpClient {
                 detail: "MCP child stdout pipe unavailable".to_owned(),
             });
         };
-        let (stdout_tx, stdout_rx) = mpsc::sync_channel(1);
-        let stdout_thread = thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            loop {
-                let res = read_bounded_ndjson_line(&mut reader, MAX_JSONRPC_FRAME_BYTES);
-                let stop = matches!(res, Ok(None) | Err(McpError::TransportFailed { .. }));
-                if stdout_tx.send(res).is_err() || stop {
-                    break;
+        let stderr = child.stderr.take();
+        Ok(Self::from_pipes(
+            spec.server_id.clone(),
+            McpChildProcess::Direct(child),
+            stdin,
+            stdout,
+            stderr,
+        ))
+    }
+
+    /// Verifies `bin-locks.toml` pinning (or TOFU auto-pins eligible operator-local read-only
+    /// air-gapped servers) and spawns the MCP server via [`srx_sandbox::LocalSandboxProvider::spawn_piped_pinned`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_sandboxed_pinned(
+        spec: &McpServerSpec,
+        host_env: &BTreeMap<String, String>,
+        provider: Arc<srx_sandbox::LocalSandboxProvider>,
+        tier: srx_proto::SandboxTier,
+        worktree_root: &Path,
+        lock_path: &Path,
+        policy: &srx_sandbox::BinLockPolicy,
+        now_secs: u64,
+    ) -> Result<(Self, srx_sandbox::PinVerifyOutcome), McpError> {
+        validate_launcher(spec)?;
+        if spec.binary_path.is_empty() {
+            return Err(McpError::UnpinnedLauncher {
+                reason: "MCP binary_path must be non-empty".to_owned(),
+            });
+        }
+        let clean_env = prepare_mcp_spawn_env(spec, host_env)?;
+        let mut command = Vec::with_capacity(1 + spec.args.len());
+        command.push(spec.binary_path.clone());
+        command.extend(spec.args.iter().cloned());
+        let sandbox_spec = srx_sandbox::SandboxSpec {
+            session_id: srx_proto::SessionId([0u8; 16]),
+            requested_tier: tier,
+            egress_tier: policy.egress_tier,
+            worktree_root: worktree_root.to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            command,
+            clean_env,
+            wall_timeout: Duration::from_secs(3600),
+            memory_limit_bytes: 2 * 1024 * 1024 * 1024,
+            cpu_quota_percent: 200,
+            max_pids: 128,
+            local_ca_bundle_path: None,
+            proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
+            allow_debugger: false,
+        };
+        let (child, outcome) = provider
+            .spawn_piped_pinned(&sandbox_spec, lock_path, policy, now_secs)
+            .map_err(|e| match e {
+                srx_sandbox::SandboxError::PolicyDenied(reason) => {
+                    McpError::UnpinnedLauncher { reason }
                 }
+                other => McpError::TransportFailed {
+                    detail: format!(
+                        "sandboxed pinned MCP spawn failed for '{}': {other}",
+                        spec.server_id
+                    ),
+                },
+            })?;
+        if let Some(expected) = spec.expected_sha256
+            && expected.0 != [0u8; 32]
+        {
+            let expected_hex = sha256_bytes_to_lower_hex(&expected.0);
+            let actual = outcome.entry().sha256.as_bytes();
+            let mut diff = u8::from(actual.len() != expected_hex.len());
+            for (&a, &b) in actual.iter().zip(expected_hex.as_bytes()) {
+                diff |= a ^ b;
             }
-        });
-        let stderr_ring = Arc::new(Mutex::new(StderrRingBuffer::new(MAX_STDERR_RING_BYTES)));
-        let stderr_thread = child.stderr.take().map(|mut stderr| {
-            let ring = Arc::clone(&stderr_ring);
-            thread::spawn(move || {
-                let mut buf = [0u8; STDERR_CHUNK_BYTES];
-                loop {
-                    match stderr.read(&mut buf) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => {
-                            let text = String::from_utf8_lossy(&buf[..n]);
-                            if let Ok(mut guard) = ring.lock() {
-                                guard.push_scrubbed(&text);
-                            }
-                        }
-                    }
-                }
-            })
-        });
-        Ok(Self {
-            server_id: spec.server_id.clone(),
-            child,
-            exit_status: None,
-            stdin: Some(stdin),
-            stdout_rx: Some(stdout_rx),
-            stdout_thread: Some(stdout_thread),
-            stderr_ring,
-            stderr_thread,
-            next_id: 1,
-            request_timeout: DEFAULT_MCP_REQUEST_TIMEOUT,
-            negotiated_protocol_version: None,
-            reverse_rpc_policy: McpReverseRpcPolicy::default(),
-        })
+            if std::hint::black_box(diff) != 0 {
+                use srx_sandbox::SandboxProvider;
+                let _ = provider.terminate_tree(&child.handle);
+                return Err(McpError::UnpinnedLauncher {
+                    reason: format!(
+                        "pinned MCP binary SHA-256 mismatch for server '{}'",
+                        spec.server_id
+                    ),
+                });
+            }
+        }
+        let client = Self::from_pipes(
+            spec.server_id.clone(),
+            McpChildProcess::Sandboxed {
+                provider,
+                handle: child.handle,
+                terminated: false,
+            },
+            child.stdin,
+            child.stdout,
+            Some(child.stderr),
+        );
+        Ok((client, outcome))
     }
 
     /// Overrides the reverse-RPC policy on this live stdio client (defaults to fail-closed).
@@ -976,14 +1108,29 @@ impl StdioMcpClient {
     fn terminate_and_join(&mut self) {
         let _ = self.stdin.take();
         let _ = self.stdout_rx.take();
-        if self.exit_status.is_none() {
-            match self.child.try_wait() {
-                Ok(Some(st)) => self.exit_status = Some(st),
-                Ok(None) | Err(_) => {
-                    let _ = self.child.kill();
-                    if let Ok(st) = self.child.wait() {
-                        self.exit_status = Some(st);
+        match &mut self.child {
+            McpChildProcess::Direct(child) => {
+                if self.exit_status.is_none() {
+                    match child.try_wait() {
+                        Ok(Some(st)) => self.exit_status = Some(st),
+                        Ok(None) | Err(_) => {
+                            let _ = child.kill();
+                            if let Ok(st) = child.wait() {
+                                self.exit_status = Some(st);
+                            }
+                        }
                     }
+                }
+            }
+            McpChildProcess::Sandboxed {
+                provider,
+                handle,
+                terminated,
+            } => {
+                if !*terminated {
+                    use srx_sandbox::SandboxProvider;
+                    let _ = provider.terminate_tree(handle);
+                    *terminated = true;
                 }
             }
         }
@@ -1235,33 +1382,56 @@ impl StdioMcpClient {
     pub fn shutdown(mut self) -> Result<Option<i32>, McpError> {
         let _ = self.stdin.take();
         let _ = self.stdout_rx.take();
-        let status = if let Some(st) = self.exit_status {
-            st
-        } else {
-            let st = match self.child.try_wait() {
-                Ok(Some(st)) => st,
-                Ok(None) => {
-                    let _ = self.child.kill();
-                    self.child.wait().map_err(|e| McpError::TransportFailed {
-                        detail: format!("failed reaping MCP server '{}': {e}", self.server_id),
-                    })?
+        let exit_code = match &mut self.child {
+            McpChildProcess::Direct(child) => {
+                let status = if let Some(st) = self.exit_status {
+                    st
+                } else {
+                    let st = match child.try_wait() {
+                        Ok(Some(st)) => st,
+                        Ok(None) => {
+                            let _ = child.kill();
+                            child.wait().map_err(|e| McpError::TransportFailed {
+                                detail: format!(
+                                    "failed reaping MCP server '{}': {e}",
+                                    self.server_id
+                                ),
+                            })?
+                        }
+                        Err(e) => {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            if let Some(handle) = self.stdout_thread.take() {
+                                let _ = handle.join();
+                            }
+                            if let Some(handle) = self.stderr_thread.take() {
+                                let _ = handle.join();
+                            }
+                            return Err(McpError::TransportFailed {
+                                detail: format!(
+                                    "failed polling MCP server '{}': {e}",
+                                    self.server_id
+                                ),
+                            });
+                        }
+                    };
+                    self.exit_status = Some(st);
+                    st
+                };
+                status.code()
+            }
+            McpChildProcess::Sandboxed {
+                provider,
+                handle,
+                terminated,
+            } => {
+                if !*terminated {
+                    use srx_sandbox::SandboxProvider;
+                    let _ = provider.terminate_tree(handle);
+                    *terminated = true;
                 }
-                Err(e) => {
-                    let _ = self.child.kill();
-                    let _ = self.child.wait();
-                    if let Some(handle) = self.stdout_thread.take() {
-                        let _ = handle.join();
-                    }
-                    if let Some(handle) = self.stderr_thread.take() {
-                        let _ = handle.join();
-                    }
-                    return Err(McpError::TransportFailed {
-                        detail: format!("failed polling MCP server '{}': {e}", self.server_id),
-                    });
-                }
-            };
-            self.exit_status = Some(st);
-            st
+                None
+            }
         };
         if let Some(handle) = self.stdout_thread.take() {
             let _ = handle.join();
@@ -1269,7 +1439,7 @@ impl StdioMcpClient {
         if let Some(handle) = self.stderr_thread.take() {
             let _ = handle.join();
         }
-        Ok(status.code())
+        Ok(exit_code)
     }
 }
 
@@ -1403,5 +1573,107 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stdio_mcp_client_spawn_sandboxed_pinned_tofu_and_blocks_drift()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("srx-mcp-pinned-{}-{stamp}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir)?;
+        let real_bin = dir.join("mock-mcp-bin");
+        let link_bin = dir.join("mock-mcp-link");
+        let lock_path = dir.join("state").join(srx_sandbox::BIN_LOCKS_FILENAME);
+        fs::write(
+            &real_bin,
+            b"#!/bin/sh\nwhile IFS= read -r _line; do\n  printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\\n'\n  break\ndone\n",
+        )?;
+        fs::set_permissions(&real_bin, fs::Permissions::from_mode(0o755))?;
+        symlink(&real_bin, &link_bin)?;
+
+        let spec = McpServerSpec {
+            server_id: "local-mcp".to_owned(),
+            binary_path: link_bin.to_string_lossy().into_owned(),
+            expected_sha256: None,
+            args: Vec::new(),
+            env_allowlist: Vec::new(),
+        };
+        let provider = Arc::new(srx_sandbox::LocalSandboxProvider::new(false));
+        let repo_policy = srx_sandbox::BinLockPolicy {
+            tool_id: "mcp:repo".to_owned(),
+            provenance: srx_sandbox::ToolProvenance::RepoDeclared,
+            read_only: true,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+        };
+        assert!(matches!(
+            StdioMcpClient::spawn_sandboxed_pinned(
+                &spec,
+                &BTreeMap::new(),
+                Arc::clone(&provider),
+                srx_proto::SandboxTier::Tier3WorktreeOnly,
+                &dir,
+                &lock_path,
+                &repo_policy,
+                1,
+            ),
+            Err(McpError::UnpinnedLauncher { .. })
+        ));
+
+        let local_policy = srx_sandbox::BinLockPolicy {
+            tool_id: "mcp:local".to_owned(),
+            provenance: srx_sandbox::ToolProvenance::OperatorLocal,
+            read_only: true,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+        };
+        let (mut c1, out1) = StdioMcpClient::spawn_sandboxed_pinned(
+            &spec,
+            &BTreeMap::new(),
+            Arc::clone(&provider),
+            srx_proto::SandboxTier::Tier3WorktreeOnly,
+            &dir,
+            &lock_path,
+            &local_policy,
+            2,
+        )?;
+        assert!(matches!(out1, srx_sandbox::PinVerifyOutcome::AutoPinned(_)));
+        c1.ping()?;
+        let _ = c1.shutdown()?;
+
+        let (c2, out2) = StdioMcpClient::spawn_sandboxed_pinned(
+            &spec,
+            &BTreeMap::new(),
+            Arc::clone(&provider),
+            srx_proto::SandboxTier::Tier3WorktreeOnly,
+            &dir,
+            &lock_path,
+            &local_policy,
+            3,
+        )?;
+        assert!(matches!(out2, srx_sandbox::PinVerifyOutcome::Verified(_)));
+        let _ = c2.shutdown()?;
+
+        fs::write(&real_bin, b"#!/bin/sh\necho drifted\n")?;
+        assert!(matches!(
+            StdioMcpClient::spawn_sandboxed_pinned(
+                &spec,
+                &BTreeMap::new(),
+                provider,
+                srx_proto::SandboxTier::Tier3WorktreeOnly,
+                &dir,
+                &lock_path,
+                &local_policy,
+                4,
+            ),
+            Err(McpError::UnpinnedLauncher { .. })
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

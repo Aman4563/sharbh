@@ -185,6 +185,7 @@ flowchart TD
 * A2A and ACP chat RPCs propagate W3C `traceparent`. Live `srxd` conformance verifies A2A, LSP, ACP, CLI, and StreamableHTTP MCP together.
 * `srx-sandbox` adds resolve-then-pin `bin-locks.toml` TOFU custody and `srx protocols check` verifies `14` pillars.
 * `LocalSandboxProvider` adds `spawn_piped_pinned`. `srx` adds `doctor --protocols` and `protocols bin-locks` (`pin`, `list`, `verify`).
+* MCP, LSP, DAP, and external ACP sandbox transports enforce `bin-locks.toml` pinning through `spawn_piped_pinned`.
 * Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), [specs/compute.md](../specs/compute.md), [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), [design/roadmap.md](./roadmap.md), [design/settings.md](./settings.md), and `.agents/rules/sharbh.md` (rendered to [AGENTS.md](../AGENTS.md)).
 * Aligned core protocol dossiers (`a2a`, `acp`, `lsp-dap`, `mcp`, `scip`, `wasm-wasi`), refreshed `features/ledger.yaml`, and exposed unified `srx protocols`, `srx index`, and `srx relay` CLI commands.
 

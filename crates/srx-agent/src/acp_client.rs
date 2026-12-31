@@ -621,11 +621,7 @@ impl ExternalAcpExecutor {
         Ok(Self { provider, config })
     }
 
-    /// Spawns the external ACP agent with a sanitized allowlisted environment and piped stdio.
-    pub fn spawn(
-        &self,
-        host_env: &[(String, String)],
-    ) -> Result<SandboxedAcpSession, AcpClientError> {
+    fn build_sandbox_spec(&self, host_env: &[(String, String)]) -> SandboxSpec {
         let allowlisted: Vec<(String, String)> = host_env
             .iter()
             .filter(|(k, _)| self.config.env_allowlist.iter().any(|allow| allow == k))
@@ -636,7 +632,7 @@ impl ExternalAcpExecutor {
         let mut command = Vec::with_capacity(1 + self.config.args.len());
         command.push(self.config.binary_path.to_string_lossy().into_owned());
         command.extend(self.config.args.iter().cloned());
-        let spec = SandboxSpec {
+        SandboxSpec {
             session_id: SessionId([0u8; 16]),
             requested_tier: self.config.sandbox_tier,
             egress_tier: self.config.egress_tier,
@@ -654,7 +650,15 @@ impl ExternalAcpExecutor {
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
             allow_debugger: false,
-        };
+        }
+    }
+
+    /// Spawns the external ACP agent with a sanitized allowlisted environment and piped stdio.
+    pub fn spawn(
+        &self,
+        host_env: &[(String, String)],
+    ) -> Result<SandboxedAcpSession, AcpClientError> {
+        let spec = self.build_sandbox_spec(host_env);
         let child = self
             .provider
             .spawn_piped(&spec)
@@ -665,6 +669,37 @@ impl ExternalAcpExecutor {
             handle: child.handle,
             client,
         })
+    }
+
+    /// Spawns the external ACP agent with `bin-locks.toml` pinning enforced via `spawn_piped_pinned`.
+    pub fn spawn_pinned(
+        &self,
+        host_env: &[(String, String)],
+        lock_path: &std::path::Path,
+        policy: &srx_sandbox::BinLockPolicy,
+        now_secs: u64,
+    ) -> Result<(SandboxedAcpSession, srx_sandbox::PinVerifyOutcome), AcpClientError> {
+        let spec = self.build_sandbox_spec(host_env);
+        let (child, outcome) = self
+            .provider
+            .spawn_piped_pinned(&spec, lock_path, policy, now_secs)
+            .map_err(|e| match e {
+                srx_sandbox::SandboxError::PolicyDenied(reason) => {
+                    AcpClientError::PolicyDenied(reason)
+                }
+                other => {
+                    AcpClientError::Transport(format!("sandbox spawn_piped_pinned failed: {other}"))
+                }
+            })?;
+        let client = AcpStreamClient::new(BufReader::new(child.stdout), child.stdin);
+        Ok((
+            SandboxedAcpSession {
+                provider: Arc::clone(&self.provider),
+                handle: child.handle,
+                client,
+            },
+            outcome,
+        ))
     }
 }
 
@@ -805,6 +840,70 @@ mod tests {
         let (result, _, _) = client.read_response_with_updates(1)?;
         assert_eq!(result["ok"], true);
         drop(session);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_acp_executor_spawn_pinned_tofu_and_blocks_drift()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("srx-acp-pinned-{}-{stamp}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let real_bin = dir.join("mock-acp-bin");
+        let link_bin = dir.join("mock-acp-link");
+        let lock_path = dir.join("state").join(srx_sandbox::BIN_LOCKS_FILENAME);
+        std::fs::write(&real_bin, b"#!/bin/sh\nexec /bin/cat\n")?;
+        std::fs::set_permissions(&real_bin, std::fs::Permissions::from_mode(0o755))?;
+        symlink(&real_bin, &link_bin)?;
+
+        let provider = Arc::new(LocalSandboxProvider::new(false));
+        let cfg = AcpClientConfig {
+            binary_path: link_bin,
+            args: Vec::new(),
+            cwd: dir.clone(),
+            env_allowlist: vec!["PATH".to_owned()],
+            tier: ByoExecutionTier::ByoProxyInjected,
+            sandbox_tier: SandboxTier::Tier3WorktreeOnly,
+            egress_tier: EgressTier::AirgapLocal,
+            strict_airgap_required: false,
+            request_timeout: Duration::from_secs(5),
+        };
+        let exec = ExternalAcpExecutor::new(provider, cfg)?;
+        let policy = srx_sandbox::BinLockPolicy {
+            tool_id: "acp:mock".to_owned(),
+            provenance: srx_sandbox::ToolProvenance::OperatorLocal,
+            read_only: true,
+            egress_tier: EgressTier::AirgapLocal,
+        };
+        let env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())];
+        let (mut s1, out1) = exec.spawn_pinned(&env, &lock_path, &policy, 30)?;
+        assert!(matches!(out1, srx_sandbox::PinVerifyOutcome::AutoPinned(_)));
+        s1.client_mut().write_json_line(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": { "ok": true }
+        }))?;
+        let (result, _, _) = s1.client_mut().read_response_with_updates(1)?;
+        assert_eq!(result["ok"], true);
+        drop(s1);
+
+        let (s2, out2) = exec.spawn_pinned(&env, &lock_path, &policy, 31)?;
+        assert!(matches!(out2, srx_sandbox::PinVerifyOutcome::Verified(_)));
+        drop(s2);
+
+        std::fs::write(&real_bin, b"#!/bin/sh\necho drifted\n")?;
+        assert!(matches!(
+            exec.spawn_pinned(&env, &lock_path, &policy, 32),
+            Err(AcpClientError::PolicyDenied(_))
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }

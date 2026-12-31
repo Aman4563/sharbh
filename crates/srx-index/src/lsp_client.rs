@@ -842,18 +842,15 @@ pub struct SandboxedLspTransport {
 }
 
 impl SandboxedLspTransport {
-    /// Validates `spec` and spawns the language server through `provider.spawn_piped`.
-    pub fn spawn(
+    fn build_lsp_sandbox_spec(
         spec: &LspServerSpec,
-        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
         tier: srx_proto::SandboxTier,
-    ) -> Result<Self, IndexError> {
-        use srx_sandbox::SandboxSpec;
+    ) -> Result<srx_sandbox::SandboxSpec, IndexError> {
         spec.validate()?;
         let mut command = Vec::with_capacity(1 + spec.args.len());
         command.push(spec.command.clone());
         command.extend(spec.args.iter().cloned());
-        let sandbox_spec = SandboxSpec {
+        Ok(srx_sandbox::SandboxSpec {
             session_id: srx_proto::SessionId([0u8; 16]),
             requested_tier: tier,
             egress_tier: srx_proto::EgressTier::AirgapLocal,
@@ -871,7 +868,16 @@ impl SandboxedLspTransport {
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
             allow_debugger: false,
-        };
+        })
+    }
+
+    /// Validates `spec` and spawns the language server through `provider.spawn_piped`.
+    pub fn spawn(
+        spec: &LspServerSpec,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+        tier: srx_proto::SandboxTier,
+    ) -> Result<Self, IndexError> {
+        let sandbox_spec = Self::build_lsp_sandbox_spec(spec, tier)?;
         let child = provider
             .spawn_piped(&sandbox_spec)
             .map_err(|e| IndexError::InvalidInput(format!("sandboxed LSP spawn failed: {e}")))?;
@@ -881,6 +887,33 @@ impl SandboxedLspTransport {
             stdin: child.stdin,
             stdout: BufReader::new(child.stdout),
         })
+    }
+
+    /// Validates `spec`, enforces `bin-locks.toml` pinning (or TOFU auto-pin for operator-local
+    /// read-only air-gapped tools), and spawns via `provider.spawn_piped_pinned`.
+    pub fn spawn_pinned(
+        spec: &LspServerSpec,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+        tier: srx_proto::SandboxTier,
+        lock_path: &std::path::Path,
+        policy: &srx_sandbox::BinLockPolicy,
+        now_secs: u64,
+    ) -> Result<(Self, srx_sandbox::PinVerifyOutcome), IndexError> {
+        let sandbox_spec = Self::build_lsp_sandbox_spec(spec, tier)?;
+        let (child, outcome) = provider
+            .spawn_piped_pinned(&sandbox_spec, lock_path, policy, now_secs)
+            .map_err(|e| {
+                IndexError::InvalidInput(format!("sandboxed pinned LSP spawn failed: {e}"))
+            })?;
+        Ok((
+            Self {
+                provider,
+                handle: child.handle,
+                stdin: child.stdin,
+                stdout: BufReader::new(child.stdout),
+            },
+            outcome,
+        ))
     }
 }
 
@@ -2238,6 +2271,81 @@ mod batch_ah_tests {
         let echoed = tx.recv()?;
         assert_eq!(echoed, Some(msg));
         drop(tx);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandboxed_lsp_transport_spawn_pinned_tofu_and_blocks_drift()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("srx-lsp-pinned-{}-{stamp}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let real_bin = dir.join("mock-lsp-bin");
+        let link_bin = dir.join("mock-lsp-link");
+        let lock_path = dir.join("state").join(srx_sandbox::BIN_LOCKS_FILENAME);
+        std::fs::write(&real_bin, b"#!/bin/sh\nexec /bin/cat\n")?;
+        std::fs::set_permissions(&real_bin, std::fs::Permissions::from_mode(0o755))?;
+        symlink(&real_bin, &link_bin)?;
+
+        let spec = LspServerSpec {
+            language_id: "text".to_owned(),
+            command: link_bin.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            workspace_root: dir.clone(),
+            env_allowlist: BTreeMap::new(),
+        };
+        let provider = std::sync::Arc::new(srx_sandbox::LocalSandboxProvider::new(false));
+        let policy = srx_sandbox::BinLockPolicy {
+            tool_id: "lsp:mock".to_owned(),
+            provenance: srx_sandbox::ToolProvenance::OperatorLocal,
+            read_only: true,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+        };
+        let (mut tx1, out1) = SandboxedLspTransport::spawn_pinned(
+            &spec,
+            std::sync::Arc::clone(&provider),
+            srx_proto::SandboxTier::Tier3WorktreeOnly,
+            &lock_path,
+            &policy,
+            10,
+        )?;
+        assert!(matches!(out1, srx_sandbox::PinVerifyOutcome::AutoPinned(_)));
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+        tx1.send(&msg)?;
+        assert_eq!(tx1.recv()?, Some(msg));
+        drop(tx1);
+
+        let (tx2, out2) = SandboxedLspTransport::spawn_pinned(
+            &spec,
+            std::sync::Arc::clone(&provider),
+            srx_proto::SandboxTier::Tier3WorktreeOnly,
+            &lock_path,
+            &policy,
+            11,
+        )?;
+        assert!(matches!(out2, srx_sandbox::PinVerifyOutcome::Verified(_)));
+        drop(tx2);
+
+        std::fs::write(&real_bin, b"#!/bin/sh\necho drifted\n")?;
+        assert!(
+            SandboxedLspTransport::spawn_pinned(
+                &spec,
+                provider,
+                srx_proto::SandboxTier::Tier3WorktreeOnly,
+                &lock_path,
+                &policy,
+                12,
+            )
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }

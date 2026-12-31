@@ -739,17 +739,15 @@ pub struct SandboxedDapClient {
 }
 
 impl SandboxedDapClient {
-    /// Spawns a confined DAP adapter from `plan` via `provider.spawn_piped`.
-    pub fn spawn_confined(
+    fn build_dap_sandbox_spec(
         plan: &crate::sandbox::ConfinedAdapterPlan,
-        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
         workspace_root: &std::path::Path,
         env: BTreeMap<String, String>,
-    ) -> Result<Self, DebugError> {
+    ) -> srx_sandbox::SandboxSpec {
         let mut command = Vec::with_capacity(1 + plan.args.len());
         command.push(plan.program.to_string_lossy().into_owned());
         command.extend(plan.args.iter().cloned());
-        let spec = srx_sandbox::SandboxSpec {
+        srx_sandbox::SandboxSpec {
             session_id: srx_proto::SessionId([0u8; 16]),
             requested_tier: plan.sandbox_tier,
             egress_tier: plan.egress_tier,
@@ -767,8 +765,32 @@ impl SandboxedDapClient {
             allow_unix_socket_dir: None,
             inherit_handles: Vec::new(),
             allow_debugger: true,
-        };
+        }
+    }
+
+    /// Spawns a confined DAP adapter from `plan` via `provider.spawn_piped`.
+    pub fn spawn_confined(
+        plan: &crate::sandbox::ConfinedAdapterPlan,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+        workspace_root: &std::path::Path,
+        env: BTreeMap<String, String>,
+    ) -> Result<Self, DebugError> {
+        let spec = Self::build_dap_sandbox_spec(plan, workspace_root, env);
         Self::spawn_piped_spec(&spec, provider)
+    }
+
+    /// Spawns a confined DAP adapter from `plan` with `bin-locks.toml` pinning enforced.
+    pub fn spawn_confined_pinned(
+        plan: &crate::sandbox::ConfinedAdapterPlan,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+        workspace_root: &std::path::Path,
+        env: BTreeMap<String, String>,
+        lock_path: &std::path::Path,
+        policy: &srx_sandbox::BinLockPolicy,
+        now_secs: u64,
+    ) -> Result<(Self, srx_sandbox::PinVerifyOutcome), DebugError> {
+        let spec = Self::build_dap_sandbox_spec(plan, workspace_root, env);
+        Self::spawn_piped_spec_pinned(&spec, provider, lock_path, policy, now_secs)
     }
 
     /// Spawns a confined DAP adapter directly from a [`srx_sandbox::SandboxSpec`].
@@ -788,6 +810,33 @@ impl SandboxedDapClient {
             console: crate::disasm::AnsiDebugConsole::new(),
             drained_events: Vec::new(),
         })
+    }
+
+    /// Spawns a confined DAP adapter from `spec` with `bin-locks.toml` pinning enforced.
+    pub fn spawn_piped_spec_pinned(
+        spec: &srx_sandbox::SandboxSpec,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+        lock_path: &std::path::Path,
+        policy: &srx_sandbox::BinLockPolicy,
+        now_secs: u64,
+    ) -> Result<(Self, srx_sandbox::PinVerifyOutcome), DebugError> {
+        let (child, outcome) = provider
+            .spawn_piped_pinned(spec, lock_path, policy, now_secs)
+            .map_err(|e| {
+                DebugError::PolicyDenied(format!("sandboxed pinned DAP spawn failed: {e}"))
+            })?;
+        Ok((
+            Self {
+                provider,
+                handle: child.handle,
+                stdin: child.stdin,
+                stdout: std::io::BufReader::new(child.stdout),
+                state: DapSessionState::new(),
+                console: crate::disasm::AnsiDebugConsole::new(),
+                drained_events: Vec::new(),
+            },
+            outcome,
+        ))
     }
 
     /// Returns the active [`DapSessionState`].
@@ -1107,6 +1156,87 @@ mod tests {
         let echoed = read_dap_frame_from_bufread(&mut client.stdout)?;
         assert_eq!(echoed, Some(req));
         drop(client);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandboxed_dap_client_spawn_piped_spec_pinned_tofu_and_blocks_drift()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Write;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("srx-dap-pinned-{}-{stamp}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let real_bin = dir.join("mock-dap-bin");
+        let link_bin = dir.join("mock-dap-link");
+        let lock_path = dir.join("state").join(srx_sandbox::BIN_LOCKS_FILENAME);
+        std::fs::write(&real_bin, b"#!/bin/sh\nexec /bin/cat\n")?;
+        std::fs::set_permissions(&real_bin, std::fs::Permissions::from_mode(0o755))?;
+        symlink(&real_bin, &link_bin)?;
+
+        let spec = srx_sandbox::SandboxSpec {
+            session_id: srx_proto::SessionId([10u8; 16]),
+            requested_tier: srx_proto::SandboxTier::Tier3WorktreeOnly,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+            worktree_root: dir.to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            command: vec![link_bin.to_string_lossy().into_owned()],
+            clean_env: BTreeMap::new(),
+            wall_timeout: std::time::Duration::from_secs(30),
+            memory_limit_bytes: 512 * 1024 * 1024,
+            cpu_quota_percent: 100,
+            max_pids: 32,
+            local_ca_bundle_path: None,
+            proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
+            allow_debugger: false,
+        };
+        let provider = std::sync::Arc::new(srx_sandbox::LocalSandboxProvider::new(false));
+        let policy = srx_sandbox::BinLockPolicy {
+            tool_id: "dap:mock".to_owned(),
+            provenance: srx_sandbox::ToolProvenance::OperatorLocal,
+            read_only: true,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+        };
+        let (mut c1, out1) = SandboxedDapClient::spawn_piped_spec_pinned(
+            &spec,
+            std::sync::Arc::clone(&provider),
+            &lock_path,
+            &policy,
+            20,
+        )?;
+        assert!(matches!(out1, srx_sandbox::PinVerifyOutcome::AutoPinned(_)));
+        let req = c1.state_mut().build_threads_request();
+        let wire = encode_dap_frame(&req)?;
+        c1.stdin.write_all(&wire)?;
+        c1.stdin.flush()?;
+        assert_eq!(read_dap_frame_from_bufread(&mut c1.stdout)?, Some(req));
+        drop(c1);
+
+        let (c2, out2) = SandboxedDapClient::spawn_piped_spec_pinned(
+            &spec,
+            std::sync::Arc::clone(&provider),
+            &lock_path,
+            &policy,
+            21,
+        )?;
+        assert!(matches!(out2, srx_sandbox::PinVerifyOutcome::Verified(_)));
+        drop(c2);
+
+        std::fs::write(&real_bin, b"#!/bin/sh\necho drifted\n")?;
+        assert!(
+            SandboxedDapClient::spawn_piped_spec_pinned(&spec, provider, &lock_path, &policy, 22,)
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }
