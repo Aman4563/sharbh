@@ -100,10 +100,14 @@ jobs:
 
   build-macos:
     needs: plan
+    environment: release
     if: inputs.skip_macos != true
     runs-on: macos-latest
     env:
       CARGO_INCREMENTAL: 0
+      APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+      APPLE_INSTALLER_IDENTITY: ${{ secrets.APPLE_INSTALLER_IDENTITY }}
+      APPLE_NOTARY_PROFILE: ${{ secrets.APPLE_NOTARY_PROFILE }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -117,14 +121,21 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build macOS arm64, x86_64, and universal bundles
-        run: >
-          cargo xtask release dist
-          --triple aarch64-apple-darwin
-          --triple x86_64-apple-darwin
-          --profile dist
-          --skip-manifests
-          --skip-fonts
-          --out dist/v${{ needs.plan.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA=()
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${{ inputs.draft }}" != "true" && "${{ needs.plan.outputs.prerelease }}" != "true" ]]; then
+            EXTRA+=(--require-signed)
+          fi
+          cargo xtask release dist \
+            --triple aarch64-apple-darwin \
+            --triple x86_64-apple-darwin \
+            --profile dist \
+            --skip-manifests \
+            --skip-fonts \
+            --out dist/v${{ needs.plan.outputs.version }} \
+            "${EXTRA[@]}"
 
       - name: Smoke-test macOS arm64 CLI archive
         run: >
@@ -343,6 +354,7 @@ jobs:
 
   build-windows-x64:
     needs: plan
+    environment: release
     if: github.event.repository.private == false || inputs.include_windows_msi == true
     runs-on: windows-latest
     env:
@@ -364,13 +376,36 @@ jobs:
         run: dotnet tool install --global wix --version 4.0.5
 
       - name: Build Windows x64 CLI, desktop zip, WiX v4 MSI, and relay
-        run: >
-          cargo xtask release dist
-          --triple x86_64-pc-windows-msvc
-          --profile dist
-          --skip-manifests
-          --skip-fonts
-          --out dist/v${{ needs.plan.outputs.version }}
+        env:
+          SHARBH_PFX_BASE64: ${{ secrets.SHARBH_PFX_BASE64 }}
+          SHARBH_PFX_PASS: ${{ secrets.SHARBH_PFX_PASS }}
+          REQUIRE_SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && inputs.draft != true && needs.plan.outputs.prerelease != 'true' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfxFile = $null
+          try {
+            if (-not [string]::IsNullOrWhiteSpace($env:SHARBH_PFX_BASE64)) {
+              $pfxFile = Join-Path $env:RUNNER_TEMP "sharbh-code-sign.pfx"
+              [IO.File]::WriteAllBytes($pfxFile, [Convert]::FromBase64String($env:SHARBH_PFX_BASE64))
+              $env:SHARBH_PFX_PATH = $pfxFile
+            }
+            $extra = @()
+            if ($env:REQUIRE_SIGNED -eq 'true') {
+              $extra += '--require-signed'
+            }
+            cargo xtask release dist `
+              --triple x86_64-pc-windows-msvc `
+              --profile dist `
+              --skip-manifests `
+              --skip-fonts `
+              --out dist/v${{ needs.plan.outputs.version }} `
+              @extra
+          } finally {
+            if ($pfxFile -and (Test-Path $pfxFile)) {
+              Remove-Item -Force $pfxFile
+            }
+          }
 
       - name: Smoke-test Windows x64 CLI archive
         run: >
@@ -398,6 +433,7 @@ jobs:
 
   build-windows-arm64:
     needs: plan
+    environment: release
     if: github.event.repository.private == false
     runs-on: windows-11-arm
     env:
@@ -419,13 +455,36 @@ jobs:
         run: dotnet tool install --global wix --version 4.0.5
 
       - name: Build Windows ARM64 CLI, desktop zip, WiX v4 MSI, and relay
-        run: >
-          cargo xtask release dist
-          --triple aarch64-pc-windows-msvc
-          --profile dist
-          --skip-manifests
-          --skip-fonts
-          --out dist/v${{ needs.plan.outputs.version }}
+        env:
+          SHARBH_PFX_BASE64: ${{ secrets.SHARBH_PFX_BASE64 }}
+          SHARBH_PFX_PASS: ${{ secrets.SHARBH_PFX_PASS }}
+          REQUIRE_SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && inputs.draft != true && needs.plan.outputs.prerelease != 'true' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfxFile = $null
+          try {
+            if (-not [string]::IsNullOrWhiteSpace($env:SHARBH_PFX_BASE64)) {
+              $pfxFile = Join-Path $env:RUNNER_TEMP "sharbh-code-sign.pfx"
+              [IO.File]::WriteAllBytes($pfxFile, [Convert]::FromBase64String($env:SHARBH_PFX_BASE64))
+              $env:SHARBH_PFX_PATH = $pfxFile
+            }
+            $extra = @()
+            if ($env:REQUIRE_SIGNED -eq 'true') {
+              $extra += '--require-signed'
+            }
+            cargo xtask release dist `
+              --triple aarch64-pc-windows-msvc `
+              --profile dist `
+              --skip-manifests `
+              --skip-fonts `
+              --out dist/v${{ needs.plan.outputs.version }} `
+              @extra
+          } finally {
+            if ($pfxFile -and (Test-Path $pfxFile)) {
+              Remove-Item -Force $pfxFile
+            }
+          }
 
       - name: Smoke-test Windows ARM64 CLI archive
         run: >
@@ -513,11 +572,60 @@ jobs:
             exit 1
           fi
 
+      - name: Sign ReleaseTrustBundle.json via srx update sign-release
+        env:
+          TUF_ROOT_JSON: ${{ secrets.SHARBH_RELEASE_TUF_ROOT_JSON }}
+          TUF_ROOT_KEY_1: ${{ secrets.SHARBH_RELEASE_TUF_ROOT_KEY_1 }}
+          TUF_ROOT_KEY_2: ${{ secrets.SHARBH_RELEASE_TUF_ROOT_KEY_2 }}
+          TUF_TIMESTAMP_KEY: ${{ secrets.SHARBH_RELEASE_TUF_TIMESTAMP_KEY }}
+          TUF_SNAPSHOT_KEY: ${{ secrets.SHARBH_RELEASE_TUF_SNAPSHOT_KEY }}
+          TUF_REVOCATION_KEY: ${{ secrets.SHARBH_RELEASE_TUF_REVOCATION_KEY }}
+          TUF_TARGETS_KEY: ${{ secrets.SHARBH_RELEASE_TUF_TARGETS_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="dist/v${{ needs.plan.outputs.version }}"
+          VER="${{ needs.plan.outputs.version }}"
+          if [[ -n "${TUF_ROOT_JSON}" && -n "${TUF_ROOT_KEY_1}" && -n "${TUF_ROOT_KEY_2}" && -n "${TUF_TIMESTAMP_KEY}" && -n "${TUF_SNAPSHOT_KEY}" && -n "${TUF_REVOCATION_KEY}" && -n "${TUF_TARGETS_KEY}" ]]; then
+            TUF_DIR="$(mktemp -d)"
+            trap 'rm -rf "${TUF_DIR:-}"' EXIT
+            printf '%s\n' "${TUF_ROOT_JSON}" > "${TUF_DIR}/root.json"
+            printf '%s\n' "${TUF_ROOT_KEY_1}" > "${TUF_DIR}/r1.seed"
+            printf '%s\n' "${TUF_ROOT_KEY_2}" > "${TUF_DIR}/r2.seed"
+            printf '%s\n' "${TUF_TIMESTAMP_KEY}" > "${TUF_DIR}/ts.seed"
+            printf '%s\n' "${TUF_SNAPSHOT_KEY}" > "${TUF_DIR}/sn.seed"
+            printf '%s\n' "${TUF_REVOCATION_KEY}" > "${TUF_DIR}/rv.seed"
+            printf '%s\n' "${TUF_TARGETS_KEY}" > "${TUF_DIR}/tg.seed"
+            chmod 600 "${TUF_DIR}"/*
+            tar -xzf "${OUT}/sharbh-cli-v${VER}-x86_64-unknown-linux-gnu.tar.gz" -C "${TUF_DIR}" bin/srx
+            "${TUF_DIR}/bin/srx" update sign-release \
+              --dist-dir "${OUT}" \
+              --root "${TUF_DIR}/root.json" \
+              --root-key "release-root-1=${TUF_DIR}/r1.seed" \
+              --root-key "release-root-2=${TUF_DIR}/r2.seed" \
+              --timestamp-key "release-timestamp-1=${TUF_DIR}/ts.seed" \
+              --snapshot-key "release-snapshot-1=${TUF_DIR}/sn.seed" \
+              --revocation-key "release-revocation-1=${TUF_DIR}/rv.seed" \
+              --targets-key "release-targets-1=${TUF_DIR}/tg.seed" \
+              --signers .srx/allowed_signers
+          elif [[ "${GITHUB_REF}" == refs/tags/v* && "${{ inputs.draft }}" != "true" && "${{ needs.plan.outputs.prerelease }}" != "true" ]]; then
+            echo "ERROR: SHARBH_RELEASE_TUF_* secrets not configured; refusing unsigned GA release." >&2
+            exit 1
+          else
+            echo "NOTE: draft or prerelease rehearsal without SHARBH_RELEASE_TUF_* secrets; ReleaseTrustBundle.json was not generated."
+          fi
+
       - name: Attest build provenance (public repos only; free tier)
         if: github.event.repository.private == false
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-checksums: dist/v${{ needs.plan.outputs.version }}/SHA256SUMS
+
+      - name: Attest ReleaseTrustBundle.json provenance (when present)
+        if: github.event.repository.private == false && hashFiles(format('dist/v{0}/ReleaseTrustBundle.json', needs.plan.outputs.version)) != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: dist/v${{ needs.plan.outputs.version }}/ReleaseTrustBundle.json
 
       - name: Upload assembled release bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

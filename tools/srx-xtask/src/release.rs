@@ -1540,6 +1540,7 @@ fn cmd_dist(repo_root: &Path, args: &[String]) -> Result<(), String> {
     let mut skip_relay = false;
     let mut skip_fonts = false;
     let mut skip_icons = false;
+    let mut require_signed = false;
     let mut publish = false;
     let mut draft = false;
     let mut dry_run = false;
@@ -1569,6 +1570,7 @@ fn cmd_dist(repo_root: &Path, args: &[String]) -> Result<(), String> {
             "--skip-relay" => skip_relay = true,
             "--skip-fonts" => skip_fonts = true,
             "--skip-icons" => skip_icons = true,
+            "--require-signed" => require_signed = true,
             "--publish" => publish = true,
             "--draft" => draft = true,
             "--dry-run" => dry_run = true,
@@ -1587,6 +1589,7 @@ fn cmd_dist(repo_root: &Path, args: &[String]) -> Result<(), String> {
     opts.skip_relay = skip_relay;
     opts.skip_fonts = skip_fonts;
     opts.skip_icons = skip_icons;
+    opts.require_signed = require_signed;
 
     println!(
         "==> Sharbh Release Dist v{version} (profile={}, dry_run={}, out={})",

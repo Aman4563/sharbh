@@ -206,6 +206,52 @@ fn render_cli_wxs(bins: &[&str]) -> Result<String, String> {
     ))
 }
 
+fn resolve_windows_signing_inputs(
+    pfx_path: Option<&str>,
+    has_signtool: bool,
+    require_signed: bool,
+) -> Result<Option<String>, String> {
+    let pfx = pfx_path.map(str::trim).filter(|v| !v.is_empty());
+    match (pfx, has_signtool) {
+        (Some(path), true) => {
+            if path.chars().any(char::is_control) {
+                return Err("SHARBH_PFX_PATH contains control characters.".to_owned());
+            }
+            Ok(Some(path.to_owned()))
+        }
+        (Some(_), false) if require_signed => {
+            Err("signtool is required when --require-signed is enabled on Windows.".to_owned())
+        }
+        (None, _) if require_signed => Err(
+            "SHARBH_PFX_PATH is required when --require-signed is enabled on Windows.".to_owned(),
+        ),
+        _ => Ok(None),
+    }
+}
+
+fn sign_and_verify_windows_artifact(path: &Path, pfx: &str, pass: &str) -> Result<(), String> {
+    let mut cs = Command::new("signtool");
+    cs.args([
+        "sign",
+        "/fd",
+        "SHA256",
+        "/f",
+        pfx,
+        "/p",
+        pass,
+        "/tr",
+        "https://timestamp.digicert.com",
+        "/td",
+        "SHA256",
+    ])
+    .arg(path);
+    run_cmd(cs, "signtool sign")?;
+
+    let mut verify = Command::new("signtool");
+    verify.args(["verify", "/pa", "/all"]).arg(path);
+    run_cmd(verify, "signtool verify")
+}
+
 pub fn package_triple(
     repo_root: &Path,
     version: &str,
@@ -236,14 +282,14 @@ pub fn package_triple(
         let _ = super::stage_desktop_sidecar_fonts(repo_root, &stage.join("fonts"))?;
     }
 
-    if let Ok(pfx) = env::var("SHARBH_PFX_PATH")
-        && !pfx.is_empty()
-        && command_exists("signtool")
-    {
-        if pfx.chars().any(char::is_control) {
-            return Err("SHARBH_PFX_PATH contains control characters.".to_owned());
-        }
-        let pfx_meta = fs::symlink_metadata(Path::new(&pfx))
+    let signing_pfx = resolve_windows_signing_inputs(
+        env::var("SHARBH_PFX_PATH").ok().as_deref(),
+        command_exists("signtool"),
+        opts.require_signed,
+    )?;
+    let signing_pass = env::var("SHARBH_PFX_PASS").unwrap_or_default();
+    if let Some(ref pfx) = signing_pfx {
+        let pfx_meta = fs::symlink_metadata(Path::new(pfx))
             .map_err(|e| format!("Cannot stat SHARBH_PFX_PATH '{pfx}': {e}"))?;
         if !pfx_meta.file_type().is_file() {
             return Err(
@@ -251,24 +297,12 @@ pub fn package_triple(
                     .to_owned(),
             );
         }
-        let pass = env::var("SHARBH_PFX_PASS").unwrap_or_default();
         for bin in bins {
-            let mut cs = Command::new("signtool");
-            cs.args([
-                "sign",
-                "/fd",
-                "SHA256",
-                "/f",
-                &pfx,
-                "/p",
-                &pass,
-                "/tr",
-                "https://timestamp.digicert.com",
-                "/td",
-                "SHA256",
-            ])
-            .arg(stage.join(format!("{bin}.exe")));
-            run_cmd(cs, "signtool")?;
+            sign_and_verify_windows_artifact(
+                &stage.join(format!("{bin}.exe")),
+                pfx,
+                &signing_pass,
+            )?;
         }
     }
 
@@ -317,6 +351,9 @@ pub fn package_triple(
             let _ = fs::remove_file(&wxs_path);
         }
         res?;
+        if let Some(ref pfx) = signing_pfx {
+            sign_and_verify_windows_artifact(&msi_path, pfx, &signing_pass)?;
+        }
     } else {
         println!(
             "SKIP MSI for {triple}: WiX v4 (`wix`) not installed on this host (built on CI Windows runners)."
@@ -324,17 +361,20 @@ pub fn package_triple(
     }
 
     if command_exists("makeappx") {
+        let msix_path = opts
+            .out_dir
+            .join(format!("sharbh-v{version}-{triple}.msix"));
         let mut pack = Command::new("makeappx");
         pack.arg("pack")
             .arg("/d")
             .arg(&stage)
             .arg("/p")
-            .arg(
-                opts.out_dir
-                    .join(format!("sharbh-v{version}-{triple}.msix")),
-            )
+            .arg(&msix_path)
             .arg("/o");
         run_cmd(pack, "makeappx")?;
+        if let Some(ref pfx) = signing_pfx {
+            sign_and_verify_windows_artifact(&msix_path, pfx, &signing_pass)?;
+        }
     }
     let _ = fs::remove_dir_all(&stage);
     Ok(())
@@ -528,5 +568,23 @@ mod tests {
         let after = fs::read_to_string(&sentinel).unwrap_or_else(|e| panic!("read sentinel: {e}"));
         assert_eq!(after, "original");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resolve_windows_signing_inputs_enforces_require_signed() {
+        use super::resolve_windows_signing_inputs;
+        assert!(
+            resolve_windows_signing_inputs(None, false, false)
+                .unwrap_or_else(|e| panic!("optional skip: {e}"))
+                .is_none()
+        );
+        assert!(resolve_windows_signing_inputs(None, true, true).is_err());
+        assert!(resolve_windows_signing_inputs(Some("cert.pfx"), false, true).is_err());
+        assert!(resolve_windows_signing_inputs(Some("bad\ncmd.pfx"), true, true).is_err());
+        assert_eq!(
+            resolve_windows_signing_inputs(Some("cert.pfx"), true, true)
+                .unwrap_or_else(|e| panic!("valid: {e}")),
+            Some("cert.pfx".to_owned())
+        );
     }
 }

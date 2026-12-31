@@ -406,6 +406,7 @@ pub struct PackageOpts {
     pub skip_relay: bool,
     pub skip_fonts: bool,
     pub skip_icons: bool,
+    pub require_signed: bool,
 }
 
 impl PackageOpts {
@@ -425,6 +426,7 @@ impl PackageOpts {
             skip_relay: false,
             skip_fonts: false,
             skip_icons: false,
+            require_signed: false,
         }
     }
 }
@@ -444,6 +446,7 @@ pub fn parse_opts(repo_root: &Path, version: &str, args: &[String]) -> Result<Pa
     let mut skip_relay = false;
     let mut skip_fonts = false;
     let mut skip_icons = false;
+    let mut require_signed = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -532,6 +535,10 @@ pub fn parse_opts(repo_root: &Path, version: &str, args: &[String]) -> Result<Pa
                 require_tvos = true;
                 i += 1;
             }
+            "--require-signed" => {
+                require_signed = true;
+                i += 1;
+            }
             other => {
                 return Err(format!("Unknown package argument '{other}'."));
             }
@@ -553,6 +560,7 @@ pub fn parse_opts(repo_root: &Path, version: &str, args: &[String]) -> Result<Pa
         skip_relay,
         skip_fonts,
         skip_icons,
+        require_signed,
     })
 }
 
@@ -1501,5 +1509,16 @@ mod bounded_cmd_tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn parse_opts_handles_require_signed_flag() {
+        let root = std::path::Path::new(".");
+        let default_opts =
+            super::parse_opts(root, "0.2.0", &[]).unwrap_or_else(|e| panic!("default: {e}"));
+        assert!(!default_opts.require_signed);
+        let signed_opts = super::parse_opts(root, "0.2.0", &["--require-signed".to_owned()])
+            .unwrap_or_else(|e| panic!("require-signed: {e}"));
+        assert!(signed_opts.require_signed);
     }
 }

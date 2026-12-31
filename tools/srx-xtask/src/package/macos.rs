@@ -11,6 +11,28 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+fn resolve_apple_env(
+    name: &str,
+    value: Option<&str>,
+    require_signed: bool,
+) -> Result<Option<String>, String> {
+    match value.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => {
+            validate_apple_env_arg(name, v)?;
+            Ok(Some(v.to_owned()))
+        }
+        None if require_signed => Err(format!(
+            "{name} is required when --require-signed is enabled."
+        )),
+        None => Ok(None),
+    }
+}
+
+fn read_apple_env(name: &str, require_signed: bool) -> Result<Option<String>, String> {
+    let raw = env::var(name).ok();
+    resolve_apple_env(name, raw.as_deref(), require_signed)
+}
+
 fn validate_apple_env_arg(name: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         return Err(format!("{name} must not be blank."));
@@ -92,7 +114,7 @@ pub fn package_single_triple(
         copy_file(&repo_root.join(doc), &payload_doc.join(doc))?;
     }
 
-    sign_binaries_if_configured(&payload_bin)?;
+    sign_binaries_if_configured(&payload_bin, opts.require_signed)?;
 
     let dmg_path = opts.out_dir.join(format!("sharbh-v{version}-{triple}.dmg"));
     let pkg_path = opts.out_dir.join(format!("sharbh-v{version}-{triple}.pkg"));
@@ -100,7 +122,9 @@ pub fn package_single_triple(
 
     build_dmg(&stage, &dmg_path)?;
     build_cli_pkg(&stage, &pkg_path, &pkg_version)?;
-    notarize_if_configured(&dmg_path)?;
+    sign_pkg_if_configured(&pkg_path, opts.require_signed)?;
+    notarize_if_configured(&dmg_path, opts.require_signed)?;
+    notarize_if_configured(&pkg_path, opts.require_signed)?;
 
     let _ = fs::remove_dir_all(&stage);
     Ok(())
@@ -208,7 +232,7 @@ pub fn merge_universal(repo_root: &Path, version: &str, opts: &PackageOpts) -> R
         set_executable_if_unix(&out_bin)?;
     }
 
-    sign_binaries_if_configured(&payload_bin)?;
+    sign_binaries_if_configured(&payload_bin, opts.require_signed)?;
     let cli_bins = if has_desktop { V01_CLI_BINS } else { bins };
     for bin in cli_bins {
         let src = payload_bin.join(bin);
@@ -267,11 +291,14 @@ pub fn merge_universal(repo_root: &Path, version: &str, opts: &PackageOpts) -> R
             &payload_bin,
             &dmg_path,
             &pkg_path,
+            opts.require_signed,
         )?;
     } else {
         build_dmg(&stage, &dmg_path)?;
         build_cli_pkg(&stage, &pkg_path, &pkg_version)?;
-        notarize_if_configured(&dmg_path)?;
+        sign_pkg_if_configured(&pkg_path, opts.require_signed)?;
+        notarize_if_configured(&dmg_path, opts.require_signed)?;
+        notarize_if_configured(&pkg_path, opts.require_signed)?;
     }
 
     let _ = fs::remove_dir_all(&work);
@@ -417,7 +444,13 @@ pub fn run(repo_root: &Path, version: &str, opts: &PackageOpts) -> Result<(), St
     }
 
     let res = assemble_desktop_app_bundle(
-        repo_root, version, &app_dir, &uni_bins, &dmg_path, &pkg_path,
+        repo_root,
+        version,
+        &app_dir,
+        &uni_bins,
+        &dmg_path,
+        &pkg_path,
+        opts.require_signed,
     );
     let _ = fs::remove_dir_all(&uni_bins);
     res
@@ -430,6 +463,7 @@ fn assemble_desktop_app_bundle(
     universal_bin_dir: &Path,
     dmg_path: &Path,
     pkg_path: &Path,
+    require_signed: bool,
 ) -> Result<(), String> {
     deb::validate_package_version(version)?;
     let macos_dir = app_dir.join("Contents/MacOS");
@@ -487,15 +521,13 @@ fn assemble_desktop_app_bundle(
     )
     .map_err(|e| format!("Cannot write Info.plist: {e}"))?;
 
-    sign_binaries_if_configured(&macos_dir)?;
-    if let Ok(identity) = env::var("APPLE_SIGN_IDENTITY")
-        && !identity.is_empty()
-    {
-        validate_apple_env_arg("APPLE_SIGN_IDENTITY", &identity)?;
+    sign_binaries_if_configured(&macos_dir, require_signed)?;
+    if let Some(identity) = read_apple_env("APPLE_SIGN_IDENTITY", require_signed)? {
         let mut cs_app = Command::new("codesign");
         cs_app
             .args([
                 "--force",
+                "--deep",
                 "--options",
                 "runtime",
                 "--timestamp",
@@ -504,6 +536,45 @@ fn assemble_desktop_app_bundle(
             ])
             .arg(app_dir);
         run_cmd(cs_app, "codesign")?;
+        let mut verify_app = Command::new("codesign");
+        verify_app
+            .args(["--verify", "--deep", "--strict"])
+            .arg(app_dir);
+        run_cmd(verify_app, "codesign verify")?;
+    }
+    if let Some(profile) = read_apple_env("APPLE_NOTARY_PROFILE", require_signed)? {
+        let zip_path = app_dir
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("Sharbh.app.zip");
+        if zip_path.exists() {
+            let _ = fs::remove_file(&zip_path);
+        }
+        let mut ditto = Command::new("ditto");
+        ditto
+            .args(["-c", "-k", "--keepParent"])
+            .arg(app_dir)
+            .arg(&zip_path);
+        run_cmd(ditto, "ditto")?;
+        let mut notary = Command::new("xcrun");
+        notary.args(["notarytool", "submit"]).arg(&zip_path).args([
+            "--keychain-profile",
+            &profile,
+            "--wait",
+        ]);
+        let notary_res = run_cmd(notary, "xcrun notarytool");
+        let _ = fs::remove_file(&zip_path);
+        notary_res?;
+
+        let mut stapler = Command::new("xcrun");
+        stapler.args(["stapler", "staple"]).arg(app_dir);
+        run_cmd(stapler, "xcrun stapler")?;
+
+        let mut spctl = Command::new("spctl");
+        spctl
+            .args(["--assess", "--type", "execute", "--verbose=4"])
+            .arg(app_dir);
+        run_cmd(spctl, "spctl assess")?;
     }
 
     build_dmg(app_dir, dmg_path)?;
@@ -523,15 +594,14 @@ fn assemble_desktop_app_bundle(
         ])
         .arg(pkg_path);
     run_cmd(pkg, "pkgbuild")?;
-    notarize_if_configured(dmg_path)?;
+    sign_pkg_if_configured(pkg_path, require_signed)?;
+    notarize_if_configured(dmg_path, require_signed)?;
+    notarize_if_configured(pkg_path, require_signed)?;
     Ok(())
 }
 
-fn sign_binaries_if_configured(bin_dir: &Path) -> Result<(), String> {
-    if let Ok(identity) = env::var("APPLE_SIGN_IDENTITY")
-        && !identity.is_empty()
-    {
-        validate_apple_env_arg("APPLE_SIGN_IDENTITY", &identity)?;
+fn sign_binaries_if_configured(bin_dir: &Path, require_signed: bool) -> Result<(), String> {
+    if let Some(identity) = read_apple_env("APPLE_SIGN_IDENTITY", require_signed)? {
         for entry in fs::read_dir(bin_dir)
             .map_err(|e| format!("Cannot read {}: {e}", bin_dir.display()))?
             .flatten()
@@ -552,10 +622,37 @@ fn sign_binaries_if_configured(bin_dir: &Path) -> Result<(), String> {
                 ])
                 .arg(&path);
                 run_cmd(cs, "codesign")?;
+                let mut verify = Command::new("codesign");
+                verify.args(["--verify", "--strict"]).arg(&path);
+                run_cmd(verify, "codesign verify")?;
             }
         }
     }
     Ok(())
+}
+
+fn sign_pkg_if_configured(pkg_path: &Path, require_signed: bool) -> Result<(), String> {
+    let raw = env::var("APPLE_INSTALLER_IDENTITY").ok();
+    let Some(identity) = resolve_apple_env("APPLE_INSTALLER_IDENTITY", raw.as_deref(), false)?
+    else {
+        if require_signed {
+            let _ = read_apple_env("APPLE_SIGN_IDENTITY", true)?;
+        }
+        return Ok(());
+    };
+    let signed_tmp = pkg_path.with_extension("pkg.signed");
+    if signed_tmp.exists() {
+        let _ = fs::remove_file(&signed_tmp);
+    }
+    let mut cmd = Command::new("productsign");
+    cmd.args(["--sign", &identity])
+        .arg(pkg_path)
+        .arg(&signed_tmp);
+    run_cmd(cmd, "productsign")?;
+    fs::rename(&signed_tmp, pkg_path).map_err(|e| {
+        let _ = fs::remove_file(&signed_tmp);
+        format!("Cannot replace signed pkg {}: {e}", pkg_path.display())
+    })
 }
 
 fn build_dmg(src_folder: &Path, dmg_path: &Path) -> Result<(), String> {
@@ -605,21 +702,17 @@ fn build_cli_pkg(payload_root: &Path, pkg_path: &Path, pkg_version: &str) -> Res
     run_cmd(pkg, "pkgbuild")
 }
 
-fn notarize_if_configured(dmg_path: &Path) -> Result<(), String> {
-    if let Ok(profile) = env::var("APPLE_NOTARY_PROFILE")
-        && !profile.is_empty()
-    {
-        validate_apple_env_arg("APPLE_NOTARY_PROFILE", &profile)?;
+fn notarize_if_configured(artifact_path: &Path, require_signed: bool) -> Result<(), String> {
+    if let Some(profile) = read_apple_env("APPLE_NOTARY_PROFILE", require_signed)? {
         let mut notary = Command::new("xcrun");
-        notary.args(["notarytool", "submit"]).arg(dmg_path).args([
-            "--keychain-profile",
-            &profile,
-            "--wait",
-        ]);
+        notary
+            .args(["notarytool", "submit"])
+            .arg(artifact_path)
+            .args(["--keychain-profile", &profile, "--wait"]);
         run_cmd(notary, "xcrun notarytool")?;
 
         let mut stapler = Command::new("xcrun");
-        stapler.args(["stapler", "staple"]).arg(dmg_path);
+        stapler.args(["stapler", "staple"]).arg(artifact_path);
         run_cmd(stapler, "xcrun stapler")?;
     }
     Ok(())
@@ -667,5 +760,26 @@ mod tests {
             );
         }
         assert!(super::validate_apple_env_arg("APPLE_TEAM_ID", "ABCDE12345").is_ok());
+    }
+
+    #[test]
+    fn resolve_apple_env_fails_closed_when_require_signed() {
+        assert!(
+            super::resolve_apple_env("APPLE_SIGN_IDENTITY", None, false)
+                .unwrap_or_else(|e| panic!("optional skip: {e}"))
+                .is_none()
+        );
+        assert!(super::resolve_apple_env("APPLE_SIGN_IDENTITY", None, true).is_err());
+        assert!(super::resolve_apple_env("APPLE_NOTARY_PROFILE", Some("   "), true).is_err());
+        assert!(super::resolve_apple_env("APPLE_SIGN_IDENTITY", Some("-bad"), true).is_err());
+        assert_eq!(
+            super::resolve_apple_env(
+                "APPLE_SIGN_IDENTITY",
+                Some("Developer ID Application: Sarvex"),
+                true
+            )
+            .unwrap_or_else(|e| panic!("valid: {e}")),
+            Some("Developer ID Application: Sarvex".to_owned())
+        );
     }
 }
