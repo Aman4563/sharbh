@@ -29,16 +29,59 @@ fn sanitize_for_stderr(raw: &str) -> String {
         .collect()
 }
 
+fn is_windows_reserved_stem(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON"
+            | "CONIN$"
+            | "CONOUT$"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM0"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT0"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 fn is_valid_cli_path(raw: &str) -> bool {
-    !raw.is_empty()
+    !raw.trim().is_empty()
         && raw.len() <= 512
         && !raw.starts_with('-')
         && !raw
             .chars()
             .any(|c| c.is_control() || is_invisible_format(c))
-        && !Path::new(raw)
-            .components()
-            .any(|c| matches!(c, Component::ParentDir))
+        && !Path::new(raw).components().any(|c| {
+            matches!(c, Component::ParentDir)
+                || matches!(
+                    c,
+                    Component::Normal(seg)
+                        if seg.to_str().is_some_and(is_windows_reserved_stem)
+                )
+        })
 }
 
 fn is_valid_cli_session_id(raw: &str) -> bool {
@@ -48,6 +91,7 @@ fn is_valid_cli_session_id(raw: &str) -> bool {
         && raw
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && !is_windows_reserved_stem(raw)
 }
 
 fn parse_strict_ttl_secs(raw: &str) -> Option<u64> {

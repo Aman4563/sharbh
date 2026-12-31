@@ -2444,3 +2444,43 @@ fn cross_trinity_golden_wire_vectors_lock_telemetry_have_beacon_tombstone_and_pa
     assert_eq!(unpad_proximity_envelope(&padded_med)?, med);
     Ok(())
 }
+
+#[test]
+fn srx_proximity_cli_rejects_windows_reserved_paths_and_session_ids()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cases: &[&[&str]] = &[
+        &["--self-test", "--spool-dir", "CONIN$/spool"],
+        &["--self-test", "--spool-dir", "   "],
+        &[
+            "--worker-sock",
+            "NUL/worker.sock",
+            "--session-id",
+            "sess-1",
+            "--sync-once",
+        ],
+        &[
+            "--worker-sock",
+            "/tmp/srx-nonexistent-w55.sock",
+            "--session-id",
+            "CON",
+            "--sync-once",
+        ],
+        &[
+            "--worker-sock",
+            "/tmp/srx-nonexistent-w55.sock",
+            "--session-id",
+            "lpt0",
+            "--sync-once",
+        ],
+    ];
+    for args in cases {
+        let out = Command::new(PROX_BIN).args(*args).output()?;
+        assert!(
+            !out.status.success(),
+            "expected non-zero exit for args {args:?}, got {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Ok(())
+}
