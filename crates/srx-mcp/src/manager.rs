@@ -6,6 +6,7 @@ use crate::policy::{
     McpTransport, ToolStub, compute_schema_digest, is_blocked_mcp_env_key, scrub_mcp_text,
     validate_launcher,
 };
+use crate::remote::{ReceiptSigner, RemoteMcpTransport};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_policy::verify_session_tier_override;
@@ -1181,6 +1182,64 @@ impl McpManager {
         })
     }
 
+    /// Connects a registered remote server through a private `srx-proxy` child of `proxy_bin`.
+    ///
+    /// The session must be attached to a running pool of `server_id`. The endpoint and egress
+    /// tier come from the registration. The private proxy replaces `proxy_listen_addr`.
+    /// Run tool calls with [`Self::invoke_tool`] and the returned transport.
+    pub fn connect_remote(
+        &self,
+        session: SessionId,
+        server_id: &str,
+        proxy_bin: &Path,
+    ) -> Result<RemoteMcpTransport, McpError> {
+        let (endpoint, egress) = self.attached_remote_endpoint(session, server_id)?;
+        RemoteMcpTransport::connect_spawned(server_id, &endpoint, egress, session, proxy_bin)
+    }
+
+    /// [`Self::connect_remote`] for a host that runs the proxy itself.
+    ///
+    /// `start` receives the proxy config and the receipt public key. It returns the loopback
+    /// address of the proxy and a guard that stops the proxy on drop.
+    pub fn connect_remote_with<G: Send + Sync + 'static>(
+        &self,
+        session: SessionId,
+        server_id: &str,
+        start: impl FnOnce(&str, [u8; 32]) -> Result<(SocketAddr, G), McpError>,
+    ) -> Result<RemoteMcpTransport, McpError> {
+        let (endpoint, egress) = self.attached_remote_endpoint(session, server_id)?;
+        RemoteMcpTransport::connect(server_id, &endpoint, egress, session, start)
+    }
+
+    fn attached_remote_endpoint(
+        &self,
+        session: SessionId,
+        server_id: &str,
+    ) -> Result<(RemoteMcpEndpoint, EgressTier), McpError> {
+        let attached = self.lock_pools()?.values().any(|pool| {
+            pool.record.server_id == server_id
+                && pool.record.state == ServerLifecycleState::Running
+                && pool.record.attached_sessions.contains(&session.0)
+        });
+        if !attached {
+            return Err(McpError::ServerNotRunning {
+                server_id: server_id.to_owned(),
+            });
+        }
+        let configs = self.lock_configs()?;
+        let cfg = configs
+            .get(server_id)
+            .ok_or_else(|| McpError::ServerNotFound {
+                server_id: server_id.to_owned(),
+            })?;
+        match &cfg.transport {
+            McpTransportKind::StreamableHttp(ep) => Ok(((**ep).clone(), cfg.egress_tier)),
+            McpTransportKind::Stdio => Err(McpError::TransportFailed {
+                detail: format!("MCP server '{server_id}' is not a remote StreamableHTTP server"),
+            }),
+        }
+    }
+
     /// Reaps one pool instance only after it checks the recorded `started_ns` (`K-INV-18`).
     pub fn reap_server_checked(
         &self,
@@ -1732,6 +1791,7 @@ pub struct StreamableHttpMcpClient {
     session_id: Option<String>,
     negotiated_protocol_version: Option<&'static str>,
     last_event_id: Option<String>,
+    signer: Option<ReceiptSigner>,
 }
 
 impl StreamableHttpMcpClient {
@@ -1759,7 +1819,27 @@ impl StreamableHttpMcpClient {
             session_id: None,
             negotiated_protocol_version: None,
             last_event_id: None,
+            signer: None,
         })
+    }
+
+    /// Signs each request with `seed`, whose public key the loopback `srx-proxy` holds.
+    #[must_use]
+    pub fn with_receipt_seed(mut self, seed: [u8; 32]) -> Self {
+        self.signer = Some(ReceiptSigner::new(&seed));
+        self
+    }
+
+    fn attach_receipt(&self, request: String, body: &[u8]) -> Result<String, McpError> {
+        let Some(signer) = &self.signer else {
+            return Ok(request);
+        };
+        let receipt = signer.sign(&self.endpoint, body)?;
+        Ok(request.replacen(
+            "\r\n\r\n",
+            &format!("\r\nX-Srx-Declassification-Receipt: {receipt}\r\n\r\n"),
+            1,
+        ))
     }
 
     /// Returns the last SSE `id:` event identifier observed on this stream.
@@ -1831,6 +1911,7 @@ impl StreamableHttpMcpClient {
             ver,
             self.session_id.as_deref(),
         )?;
+        let req = self.attach_receipt(req, json_rpc_body.as_bytes())?;
         let mut stream = std::net::TcpStream::connect_timeout(&self.proxy_addr, self.timeout)
             .map_err(|e| McpError::TransportFailed {
                 detail: format!("connect proxy {}: {e}", self.proxy_addr),
@@ -2233,6 +2314,7 @@ impl StreamableHttpMcpClient {
             self.session_id.as_deref(),
             self.last_event_id.as_deref(),
         )?;
+        let req = self.attach_receipt(req, b"")?;
         let mut stream = std::net::TcpStream::connect_timeout(&self.proxy_addr, self.timeout)
             .map_err(|e| McpError::TransportFailed {
                 detail: format!("connect proxy {} for SSE resume: {e}", self.proxy_addr),
@@ -2280,10 +2362,21 @@ impl StreamableHttpMcpClient {
                 detail: format!("unexpected MCP HTTP SSE resume status {status}"),
             });
         }
-        let body =
-            std::str::from_utf8(&raw[split + 4..]).map_err(|_| McpError::TransportFailed {
-                detail: "non-UTF-8 MCP HTTP SSE resume body".to_owned(),
-            })?;
+        let chunked = head.split("\r\n").any(|line| {
+            line.split_once(':').is_some_and(|(k, v)| {
+                k.trim().eq_ignore_ascii_case("transfer-encoding")
+                    && v.trim().eq_ignore_ascii_case("chunked")
+            })
+        });
+        let body_raw = &raw[split + 4..];
+        let decoded = if chunked {
+            decode_chunked_body(body_raw, MAX_STREAMABLE_HTTP_MCP_BYTES)?
+        } else {
+            body_raw.to_vec()
+        };
+        let body = std::str::from_utf8(&decoded).map_err(|_| McpError::TransportFailed {
+            detail: "non-UTF-8 MCP HTTP SSE resume body".to_owned(),
+        })?;
         if body.trim().is_empty() {
             return Ok(None);
         }
@@ -2319,6 +2412,7 @@ impl StreamableHttpMcpClient {
             "DELETE {path} HTTP/1.1\r\nHost: {}:{}\r\nMcp-Session-Id: {sid}\r\nMcp-Protocol-Version: {ver}\r\nConnection: close\r\n\r\n",
             self.endpoint.host, self.endpoint.port
         );
+        let req = self.attach_receipt(req, b"")?;
         let mut stream = std::net::TcpStream::connect_timeout(&self.proxy_addr, self.timeout)
             .map_err(|e| McpError::TransportFailed {
                 detail: format!("connect proxy {} for DELETE: {e}", self.proxy_addr),

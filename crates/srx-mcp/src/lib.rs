@@ -14,6 +14,7 @@ pub mod inbound;
 pub mod manager;
 pub mod plugin;
 pub mod policy;
+pub mod remote;
 pub mod serve;
 pub mod skill;
 pub mod stdio;
@@ -80,6 +81,7 @@ pub use policy::{
     compute_tool_fingerprint, estimate_tokens, format_tool_dts, is_blocked_mcp_env_key,
     scrub_mcp_json_value, scrub_mcp_text, validate_app_manifest, validate_launcher,
 };
+pub use remote::RemoteMcpTransport;
 pub use serve::{ServedToolDef, ServedToolGate, ServedToolGateConfig};
 pub use skill::{
     InstallAuditPhase, InstallFaultPoint, InstalledSkillRecord, MAX_SINGLE_SKILL_STUB_TOKENS,
