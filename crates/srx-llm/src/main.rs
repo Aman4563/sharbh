@@ -1396,11 +1396,16 @@ mod serve_impl {
 
     struct DaemonPoolSync {
         client: SrxdWorkerClient,
+        pool_epoch: Arc<std::sync::atomic::AtomicU64>,
     }
 
     impl PoolSyncSink for DaemonPoolSync {
         fn sync_account(&self, row: PoolSyncUpdate) {
             let client = self.client.clone();
+            let pool_epoch = self
+                .pool_epoch
+                .load(std::sync::atomic::Ordering::Acquire)
+                .max(1);
             let payload = serde_json::json!({
                 "account_id": row.account_id,
                 "account_fp": row.account_fp,
@@ -1409,6 +1414,7 @@ mod serve_impl {
                 "auth_kind": row.auth_kind_wire(),
                 "trust_ring": row.trust_ring_wire(),
                 "draining": row.draining,
+                "pool_epoch": pool_epoch,
                 "status": row.status_wire(),
                 "reason_code": row.reason_code,
                 "consecutive_faults": row.consecutive_faults,
@@ -1589,7 +1595,7 @@ mod serve_impl {
         pricing_rev_sha256: Option<String>,
         spend_lease: Option<Arc<SpendLeaseLedger>>,
         cost_center: Option<String>,
-        pool_epoch: std::sync::atomic::AtomicU64,
+        pool_epoch: Arc<std::sync::atomic::AtomicU64>,
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1654,6 +1660,7 @@ mod serve_impl {
             "weight": weight,
             "trust_ring": trust_ring,
             "draining": draining,
+            "pool_epoch": pool_epoch,
             "quota_window": {
                 "window_kind": quota_window_kind_wire(
                     snap.limit_kind.unwrap_or(QuotaWindowKind::Rolling5h),
@@ -1994,7 +2001,7 @@ mod serve_impl {
             )
             .await;
         // Hydrate persisted pool accounts and quota windows from srxd (non-fatal on older daemons).
-        let pool_epoch = std::sync::atomic::AtomicU64::new(0);
+        let pool_epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
         if let Ok(hydrated) = client
             .call_json::<_, LlmPoolHydrateResp>(CMD_LLM_POOL_HYDRATE, &serde_json::json!({}))
             .await
@@ -2013,6 +2020,7 @@ mod serve_impl {
         // Attach the daemon sync sink after hydration so startup restore does not echo writes.
         pool.set_sync_sink(Arc::new(DaemonPoolSync {
             client: client.clone(),
+            pool_epoch: Arc::clone(&pool_epoch),
         }));
 
         let state = Arc::new(ServeState {
@@ -4095,6 +4103,7 @@ mod serve_impl {
                 fallback_payload["quota_window"]["window_kind"],
                 "rolling_5h"
             );
+            assert_eq!(fallback_payload["pool_epoch"], 3);
             assert_eq!(fallback_payload["quota_window"]["pool_epoch"], 3);
 
             let reconciled_snap = QuotaSnapshot {

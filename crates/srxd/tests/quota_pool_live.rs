@@ -727,3 +727,256 @@ async fn live_srxd_active_account_cross_provider_switch_and_drain_failover() {
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&work_dir);
 }
+
+#[tokio::test]
+async fn live_srxd_fences_stale_pool_sync_and_seeds_quota_revision_across_restart() {
+    let state_dir = temp_dir("qf");
+    let work_dir = temp_dir("qw4");
+    let account_id = canonical_account_id("openai", "work-fence");
+    let account_fp = account_fingerprint(account_id);
+
+    let stamped_rev = {
+        let rt = Arc::new(
+            DaemonRuntime::open(DaemonConfig::zero_config(
+                state_dir.clone(),
+                work_dir.clone(),
+            ))
+            .unwrap_or_else(|e| panic!("open runtime 1: {e}")),
+        );
+        let client_sock = rt.client_sock.clone();
+        let admin_sock = rt.admin_sock.clone();
+        let shutdown = Arc::new(Notify::new());
+        let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+        for _ in 0..40 {
+            if client_sock.exists() && admin_sock.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        let fp_t = account_fp.clone();
+        let rev = tokio::task::spawn_blocking(move || {
+            let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
+            let mut client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect client: {e}"));
+
+            let add_body = serde_json::to_vec(&AuthProviderReq {
+                action: "add".to_owned(),
+                provider_id: Some("openai".to_owned()),
+                account_label: Some("work-fence".to_owned()),
+                keyring_ref: Some("keychain:srx-test-fence".to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("encode add: {e}"));
+            let _ = admin
+                .call_raw(CMD_AUTH_PROVIDER, add_body)
+                .unwrap_or_else(|e| panic!("CMD_AUTH_PROVIDER add: {e}"));
+
+            // Seed initial quota row at pool_epoch 1.
+            let seed_sync = serde_json::to_vec(&serde_json::json!({
+                "account_id": account_id,
+                "account_fp": fp_t,
+                "provider": "openai",
+                "handle_label": "work-fence",
+                "auth_kind": "oauth",
+                "status": "healthy",
+                "reason_code": null,
+                "consecutive_faults": 0,
+                "retry_wall_ms": 0,
+                "cooldown_until_ns": null,
+                "weight": 100,
+                "pool_epoch": 1,
+                "quota_window": {
+                    "window_kind": "rolling_5h",
+                    "billing_class": "quota_pack",
+                    "trust_ring": "personal",
+                    "source": "official_header",
+                    "draining": false,
+                    "limit_requests": 100,
+                    "remaining_requests": 90,
+                    "limit_tokens": null,
+                    "remaining_tokens": null,
+                    "reset_at_ns": null,
+                    "pool_epoch": 1,
+                    "header_parse_fallbacks": 0
+                }
+            }))
+            .unwrap_or_else(|e| panic!("encode seed sync: {e}"));
+            let seed_out = admin
+                .call_raw(CMD_LLM_POOL_SYNC, seed_sync)
+                .unwrap_or_else(|e| panic!("seed sync: {e}"));
+            let seed_val: serde_json::Value =
+                serde_json::from_slice(&seed_out).unwrap_or_else(|e| panic!("decode seed: {e}"));
+            assert_eq!(seed_val["ok"], true);
+
+            // Operator sets org_zdr and draining; both stamp monotonic pool_epoch.
+            let do_action = |c: &mut LocalRpcClient, action: &str, ring: Option<&str>| -> u64 {
+                let bytes = serde_json::to_vec(&PoolActionReq {
+                    action: action.to_owned(),
+                    provider: "openai".to_owned(),
+                    account_fp: fp_t.clone(),
+                    trust_ring: ring.map(str::to_owned),
+                    expected_token_epoch: None,
+                    surface_kind: Some("desktop_gui".to_owned()),
+                })
+                .unwrap_or_else(|e| panic!("encode action: {e}"));
+                let out = c
+                    .call_raw(CMD_POOL_ACTION, bytes)
+                    .unwrap_or_else(|e| panic!("CMD_POOL_ACTION {action}: {e}"));
+                let resp: PoolActionResp =
+                    serde_json::from_slice(&out).unwrap_or_else(|e| panic!("decode action: {e}"));
+                assert!(resp.ok, "{resp:?}");
+                resp.quota_revision
+            };
+            let _ = do_action(&mut client, "set_ring", Some("org_zdr"));
+            let latest_rev = do_action(&mut client, "drain", None);
+
+            // Stale worker sync carrying pool_epoch 1 must be rejected and preserve org_zdr + draining.
+            let stale_sync = serde_json::to_vec(&serde_json::json!({
+                "account_id": account_id,
+                "account_fp": fp_t,
+                "provider": "openai",
+                "handle_label": "work-fence",
+                "auth_kind": "oauth",
+                "status": "healthy",
+                "reason_code": null,
+                "consecutive_faults": 0,
+                "retry_wall_ms": 0,
+                "cooldown_until_ns": null,
+                "weight": 100,
+                "trust_ring": "personal",
+                "draining": false,
+                "pool_epoch": 1
+            }))
+            .unwrap_or_else(|e| panic!("encode stale sync: {e}"));
+            let stale_out = admin
+                .call_raw(CMD_LLM_POOL_SYNC, stale_sync)
+                .unwrap_or_else(|e| panic!("stale sync: {e}"));
+            let stale_val: serde_json::Value =
+                serde_json::from_slice(&stale_out).unwrap_or_else(|e| panic!("decode stale: {e}"));
+            assert_eq!(stale_val["ok"], false);
+
+            let p_out = client
+                .call_raw(CMD_POOL_STATUS, Vec::new())
+                .unwrap_or_else(|e| panic!("CMD_POOL_STATUS: {e}"));
+            let pstat: PoolStatusResp =
+                serde_json::from_slice(&p_out).unwrap_or_else(|e| panic!("decode pstat: {e}"));
+            let row = pstat
+                .accounts
+                .iter()
+                .find(|a| a.provider == "openai" && a.account_fp == fp_t)
+                .unwrap_or_else(|| panic!("expected work-fence row"));
+            assert!(row.draining);
+            assert_eq!(row.trust_ring, "org_zdr");
+
+            let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+            latest_rev
+        })
+        .await
+        .unwrap_or_else(|e| panic!("blocking task 1 panicked: {e}"));
+
+        let _ = tokio::time::timeout(Duration::from_secs(5), server_task).await;
+        rev
+    };
+
+    // Reopen daemon on the same state_dir and confirm quota_revision was seeded from SQLite.
+    let rt2 = Arc::new(
+        DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))
+        .unwrap_or_else(|e| panic!("open runtime 2: {e}")),
+    );
+    let client_sock2 = rt2.client_sock.clone();
+    let admin_sock2 = rt2.admin_sock.clone();
+    let shutdown2 = Arc::new(Notify::new());
+    let server_task2 = tokio::spawn(serve_daemon(Arc::clone(&rt2), Arc::clone(&shutdown2)));
+
+    for _ in 0..40 {
+        if client_sock2.exists() && admin_sock2.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    tokio::task::spawn_blocking(move || {
+        let mut admin = LocalRpcClient::connect(&admin_sock2, SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin 2: {e}"));
+        let mut client = LocalRpcClient::connect(&client_sock2, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect client 2: {e}"));
+
+        let q_out = client
+            .call_raw(CMD_QUOTA_SUMMARY, Vec::new())
+            .unwrap_or_else(|e| panic!("CMD_QUOTA_SUMMARY 2: {e}"));
+        let qsum: QuotaSummaryResp =
+            serde_json::from_slice(&q_out).unwrap_or_else(|e| panic!("decode qsum 2: {e}"));
+        assert!(
+            qsum.quota_revision >= stamped_rev,
+            "expected seeded quota_revision >= {stamped_rev}, got {}",
+            qsum.quota_revision
+        );
+
+        let fresh_sync = serde_json::to_vec(&serde_json::json!({
+            "account_id": account_id,
+            "account_fp": account_fp,
+            "provider": "openai",
+            "handle_label": "work-fence",
+            "auth_kind": "oauth",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0,
+            "retry_wall_ms": 0,
+            "cooldown_until_ns": null,
+            "weight": 100,
+            "pool_epoch": qsum.quota_revision,
+            "quota_window": {
+                "window_kind": "rolling_5h",
+                "billing_class": "quota_pack",
+                "trust_ring": "org_zdr",
+                "source": "official_header",
+                "draining": true,
+                "limit_requests": 100,
+                "remaining_requests": 55,
+                "limit_tokens": null,
+                "remaining_tokens": null,
+                "reset_at_ns": null,
+                "pool_epoch": qsum.quota_revision,
+                "header_parse_fallbacks": 0
+            }
+        }))
+        .unwrap_or_else(|e| panic!("encode fresh sync: {e}"));
+        let fresh_out = admin
+            .call_raw(CMD_LLM_POOL_SYNC, fresh_sync)
+            .unwrap_or_else(|e| panic!("fresh sync: {e}"));
+        let fresh_val: serde_json::Value =
+            serde_json::from_slice(&fresh_out).unwrap_or_else(|e| panic!("decode fresh: {e}"));
+        assert_eq!(fresh_val["ok"], true);
+
+        let q_out2 = client
+            .call_raw(CMD_QUOTA_SUMMARY, Vec::new())
+            .unwrap_or_else(|e| panic!("CMD_QUOTA_SUMMARY 3: {e}"));
+        let qsum2: QuotaSummaryResp =
+            serde_json::from_slice(&q_out2).unwrap_or_else(|e| panic!("decode qsum 3: {e}"));
+        let win = qsum2
+            .windows
+            .iter()
+            .find(|w| {
+                w.provider == "openai"
+                    && w.account_fp == account_fp
+                    && w.window_kind == "rolling_5h"
+            })
+            .unwrap_or_else(|| panic!("expected rolling_5h window"));
+        assert_eq!(win.remaining_requests, Some(55));
+        assert!(win.draining);
+        assert_eq!(win.trust_ring, "org_zdr");
+
+        let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+    })
+    .await
+    .unwrap_or_else(|e| panic!("blocking task 2 panicked: {e}"));
+
+    let _ = tokio::time::timeout(Duration::from_secs(5), server_task2).await;
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&work_dir);
+}

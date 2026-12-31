@@ -1680,6 +1680,7 @@ impl DaemonRuntime {
         {
             org_states.insert(row.org_scope.clone(), row);
         }
+        let initial_quota_rev = kernel_db.max_llm_quota_pool_epoch().unwrap_or(0).max(1);
         let kernel_arc = Arc::new(Mutex::new(kernel_db));
         let audit_arc = Arc::new(Mutex::new(audit_db));
         let next_audit_seq = Arc::new(AtomicU64::new(head_seq.saturating_add(1)));
@@ -1803,7 +1804,7 @@ impl DaemonRuntime {
             org_wall_clock: Mutex::new(Instant::now()),
             org_last_wall_ns: Mutex::new(BTreeMap::new()),
             rpc_lanes: rpc_lanes::RpcLanes::new(),
-            quota_revision: AtomicU64::new(1),
+            quota_revision: AtomicU64::new(initial_quota_rev),
             opencode_revert_staged: Mutex::new(BTreeMap::new()),
             opencode_revert_undo_stack: Mutex::new(BTreeMap::new()),
             index_worker: Mutex::new(index_worker::LazyIndexWorker::new(index_db_path)),
@@ -1837,12 +1838,17 @@ impl DaemonRuntime {
             .unwrap_or(0)
     }
 
+    /// Publishes a zero-PII `quota.updated` daemon event for `rev`.
+    pub(crate) fn publish_quota_revision(&self, rev: u64) {
+        let _ =
+            self.publish_daemon_event("quota.updated", format!(r#"{{"quota_revision":{rev}}}"#));
+    }
+
     /// Increments and returns the monotonic `quota_revision` counter and publishes a zero-PII
     /// `quota.updated` daemon event for `CMD_EVENTS_SUBSCRIBE` (`0x00CE`) subscribers.
     pub fn bump_quota_revision(&self) -> u64 {
         let rev = self.quota_revision.fetch_add(1, Ordering::AcqRel) + 1;
-        let _ =
-            self.publish_daemon_event("quota.updated", format!(r#"{{"quota_revision":{rev}}}"#));
+        self.publish_quota_revision(rev);
         rev
     }
 
@@ -6052,6 +6058,8 @@ impl DaemonRuntime {
                     #[serde(default)]
                     draining: Option<bool>,
                     #[serde(default)]
+                    pool_epoch: Option<u64>,
+                    #[serde(default)]
                     quota_window: Option<PoolSyncQuotaWindow>,
                 }
                 let req: PoolSyncReq = decode_json(&env.body_bytes)?;
@@ -6097,6 +6105,11 @@ impl DaemonRuntime {
                 {
                     return Err(DaemonError::BadRequest("invalid trust_ring".to_owned()));
                 }
+                if let Some(ep) = req.pool_epoch
+                    && i64::try_from(ep).is_err()
+                {
+                    return Err(DaemonError::BadRequest("pool_epoch exceeds i64".to_owned()));
+                }
                 if let Some(ref qw) = req.quota_window {
                     if !matches!(
                         qw.window_kind.as_str(),
@@ -6140,12 +6153,24 @@ impl DaemonRuntime {
                         }
                     }
                 }
+                let sync_pool_epoch = req
+                    .quota_window
+                    .as_ref()
+                    .map(|qw| qw.pool_epoch)
+                    .or(req.pool_epoch);
                 let now_ns = SystemClock.now_ns();
                 let safe_label = srx_proto::scrub_handle_label(&req.handle_label, req.account_id);
                 let kernel = self
                     .kernel_db
                     .lock()
                     .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
+                let persisted_epoch = kernel
+                    .max_llm_account_pool_epoch(req.account_id)
+                    .map_err(|e| DaemonError::Store(e.to_string()))?;
+                if sync_pool_epoch.is_some_and(|ep| ep < persisted_epoch) {
+                    drop(kernel);
+                    return encode_json(&serde_json::json!({ "ok": false }));
+                }
                 let applied = kernel
                     .sync_llm_account_with_epoch(
                         req.account_id,
@@ -6162,9 +6187,10 @@ impl DaemonRuntime {
                         now_ns,
                     )
                     .map_err(|e| DaemonError::Store(e.to_string()))?;
+                let mut quota_applied = true;
                 if applied {
                     if let Some(qw) = req.quota_window {
-                        let _ = kernel
+                        quota_applied = kernel
                             .upsert_llm_account_quota_state(&srx_store::LlmAccountQuotaRow {
                                 account_id: req.account_id,
                                 window_kind: qw.window_kind,
@@ -6186,22 +6212,32 @@ impl DaemonRuntime {
                             })
                             .map_err(|e| DaemonError::Store(e.to_string()))?;
                     }
-                    if let Some(ref ring) = req.trust_ring {
-                        let _ = kernel
-                            .set_llm_account_trust_ring(req.account_id, ring, now_ns)
-                            .map_err(|e| DaemonError::Store(e.to_string()))?;
-                    }
-                    if let Some(draining) = req.draining {
-                        let _ = kernel
-                            .set_llm_account_draining(req.account_id, draining, now_ns)
-                            .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    if quota_applied {
+                        if let Some(ref ring) = req.trust_ring {
+                            let _ = kernel
+                                .set_llm_account_trust_ring(req.account_id, ring, now_ns)
+                                .map_err(|e| DaemonError::Store(e.to_string()))?;
+                        }
+                        if let Some(draining) = req.draining {
+                            let _ = kernel
+                                .set_llm_account_draining(req.account_id, draining, now_ns)
+                                .map_err(|e| DaemonError::Store(e.to_string()))?;
+                        }
+                        if let Some(ep) = sync_pool_epoch
+                            && ep > 0
+                        {
+                            let _ = kernel
+                                .stamp_llm_account_pool_epoch(req.account_id, ep, now_ns)
+                                .map_err(|e| DaemonError::Store(e.to_string()))?;
+                        }
                     }
                 }
+                let ok = applied && quota_applied;
                 drop(kernel);
-                if applied {
+                if ok {
                     let _ = self.bump_quota_revision();
                 }
-                encode_json(&serde_json::json!({ "ok": applied }))
+                encode_json(&serde_json::json!({ "ok": ok }))
             }
             CMD_LLM_POOL_HYDRATE => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {

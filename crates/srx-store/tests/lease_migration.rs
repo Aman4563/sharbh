@@ -198,6 +198,47 @@ fn v1_to_v2_single_heavy_gpu_index() {
     assert_eq!(r2.consecutive_faults, 0);
     assert_eq!(r2.reason_code, None);
 
+    // Stamping pool_epoch prevents stale quota upserts from clobbering draining or trust_ring.
+    assert_eq!(
+        store.set_llm_account_trust_ring(acct, "org_zdr", 316),
+        Ok(true)
+    );
+    assert_eq!(store.set_llm_account_draining(acct, true, 316), Ok(true));
+    assert_eq!(store.stamp_llm_account_pool_epoch(acct, 7, 316), Ok(true));
+    assert_eq!(store.max_llm_quota_pool_epoch(), Ok(7));
+    assert_eq!(store.max_llm_account_pool_epoch(acct), Ok(7));
+    assert_eq!(
+        store.upsert_llm_account_quota_state(&srx_store::LlmAccountQuotaRow {
+            account_id: acct,
+            window_kind: "burst".to_owned(),
+            billing_class: "quota_pack".to_owned(),
+            trust_ring: "personal".to_owned(),
+            source: "official_header".to_owned(),
+            draining: false,
+            limit_requests: Some(100),
+            remaining_requests: Some(80),
+            limit_tokens: None,
+            remaining_tokens: None,
+            reset_at_ns: None,
+            reason_code: None,
+            consecutive_faults: 0,
+            weight: 100,
+            pool_epoch: 6,
+            header_parse_fallbacks: 0,
+            updated_ns: 317,
+        }),
+        Ok(false)
+    );
+    let rows3 = store
+        .list_llm_pool_hydration()
+        .unwrap_or_else(|e| panic!("hydrate after stale upsert: {e}"));
+    let r3 = rows3
+        .iter()
+        .find(|row| row.account_id == acct)
+        .unwrap_or_else(|| panic!("expected acct row after stale upsert"));
+    assert!(r3.draining);
+    assert_eq!(r3.trust_ring, "org_zdr");
+
     let audit = AuditStore::open_in_memory(BreakerConfig::default())
         .unwrap_or_else(|e| panic!("audit open: {e}"));
     let _ = audit

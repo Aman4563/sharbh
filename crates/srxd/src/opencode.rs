@@ -2963,8 +2963,15 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 return Err(DaemonError::BadRequest("unknown pool action".to_owned()));
             }
         };
+        let rev = self
+            .quota_revision
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            + 1;
+        let _ = db
+            .stamp_llm_account_pool_epoch(target.account_id, rev, now_ns)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
         drop(db);
-        let rev = self.bump_quota_revision();
+        self.publish_quota_revision(rev);
         Ok(srx_proto::PoolActionResp {
             ok: true,
             action,

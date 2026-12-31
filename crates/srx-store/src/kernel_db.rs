@@ -2581,6 +2581,53 @@ impl KernelStore {
         Ok(true)
     }
 
+    /// Returns the highest persisted `pool_epoch` across all `llm_account_quota_state` rows.
+    pub fn max_llm_quota_pool_epoch(&self) -> Result<u64, KernelError> {
+        let conn = self.lock()?;
+        let max_ep: i64 = conn
+            .query_row(
+                "SELECT COALESCE(MAX(pool_epoch), 0) FROM llm_account_quota_state",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("max_llm_quota_pool_epoch: {e}")))?;
+        Ok(u64::try_from(max_ep.max(0)).unwrap_or(0))
+    }
+
+    /// Returns the highest persisted `pool_epoch` for one `account_id`.
+    pub fn max_llm_account_pool_epoch(&self, account_id: [u8; 16]) -> Result<u64, KernelError> {
+        let conn = self.lock()?;
+        let max_ep: i64 = conn
+            .query_row(
+                "SELECT COALESCE(MAX(pool_epoch), 0) FROM llm_account_quota_state WHERE account_id = ?1",
+                params![account_id.as_slice()],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("max_llm_account_pool_epoch: {e}")))?;
+        Ok(u64::try_from(max_ep.max(0)).unwrap_or(0))
+    }
+
+    /// Monotonically advances `pool_epoch` on all quota state rows for `account_id`.
+    pub fn stamp_llm_account_pool_epoch(
+        &self,
+        account_id: [u8; 16],
+        pool_epoch: u64,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let epoch_i64 = i64::try_from(pool_epoch)
+            .map_err(|_| KernelError::Storage("pool_epoch exceeds i64".into()))?;
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE llm_account_quota_state
+                 SET pool_epoch = MAX(pool_epoch, ?1), updated_ns = ?2
+                 WHERE account_id = ?3",
+                params![epoch_i64, now_ns, account_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("stamp_llm_account_pool_epoch: {e}")))?;
+        Ok(changed > 0)
+    }
+
     /// Clears crash-loop quarantine for `worker_id` and returns whether a row matched.
     pub fn reset_worker_quarantine(
         &self,
