@@ -3,9 +3,9 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
 * **Date:** `2026-12-29`
-* **Status:** Implemented (Track A v0.1.0 + SRX-ASSURE-04 Memory Non-Amplification)
+* **Status:** Implemented (Track A + Wing Controls Verified)
 * **Standard:** ASD-STE100 Issue 9
-* **References:** [design/README.md](./README.md) | [design/architecture.md](./architecture.md) | [design/proof.md](./proof.md) | [design/landscape.md](./landscape.md) | [specs/proto.md](../specs/proto.md) | [specs/kernel.md](../specs/kernel.md) | [specs/verify.md](../specs/verify.md) | [AGENTS.md](../AGENTS.md) | [Shulni](https://github.com/SharbhDev/shulni) | [Prangri](https://github.com/SharbhDev/prangri) | [Mandrh](https://github.com/SharbhDev/mandrh)
+* **References:** [design/README.md](./README.md) | [design/architecture.md](./architecture.md) | [design/proof.md](./proof.md) | [design/landscape.md](./landscape.md) | [specs/proto.md](../specs/proto.md) | [specs/kernel.md](../specs/kernel.md) | [specs/verify.md](../specs/verify.md) | [AGENTS.md](../AGENTS.md) | [Shulni](https://github.com/Tantrh/shulni) | [Prangri](https://github.com/Tantrh/prangri) | [Mandrh](https://github.com/Tantrh/mandrh)
 
 ## Overview
 
@@ -545,8 +545,8 @@ Run these workspace gates after implementation:
   `--state-dir` pins digests in `srx-kernel.db::cas_pins` under `ASSURANCE_EVIDENCE_CAS_OWNER_KIND` with no DDL bump.
   `AssuranceExtV1.evidence_cas_blake3` records the digest, and `srx audit verify-bundle --cas-dir` verifies every blob offline.
 * **Wing Controls Landed:** `SN-ASSURE-01..06`, `PN-ASSURE-01..06`, and `MN-ASSURE-01..06` landed in each wing repository. Do not add Phase 0 `.srx/contracts/assurance_golden_vectors.yaml`.
-  * `Shulni`: See [shulni/design/assurance.md](https://github.com/Tantrh/shulni/blob/main/design/assurance.md).
-  * `Prangri`: See [prangri/design/assurance.md](https://github.com/Tantrh/prangri/blob/main/design/assurance.md).
+  * `Shulni`: Default-strict `strict_caps = true` promotion (`33415444`) and `sn-verify` DSSE parity (`c87ec2e0`) landed. See [shulni/design/assurance.md](https://github.com/Tantrh/shulni/blob/main/design/assurance.md).
+  * `Prangri`: `PN-ASSURE-01..06` and all workspace, `pn-site`, `pn-ffi`, and `cargo deny` gates verified (`425befa1`). See [prangri/design/assurance.md](https://github.com/Tantrh/prangri/blob/main/design/assurance.md).
   * `Mandrh`: `MN-ASSURE-01` `SPDM 1.3` peripheral measurement verification (`093dba2a`) landed. See [mandrh/design/assurance.md](https://github.com/Tantrh/mandrh/blob/main/design/assurance.md).
 * **Full `wasmparser` Validation (`SRX-ASSURE-07`, implemented):** `WasmParserValidator` wraps `wasmparser = "0.254.2"` behind `WasmModuleValidator` inside `ParsedWasmModule::parse`.
   It validates WebAssembly 1.0 bytecode, types, and stacks under all `SRX-ASSURE-07` section, custom, and export caps.
