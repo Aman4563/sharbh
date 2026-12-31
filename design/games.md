@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Draft
 * **Standard:** ASD-STE100 Issue 9
-* **Supersedes (Proposed):** [Flagship Arcade](./flagship.md), [Arcade Design](./arcade.md), [Cinema Optics Overhaul](./optics.md), and `adr/0013-arcade.md` via proposed `adr/0046-studios.md`
+* **Supersedes (Proposed):** [Flagship Arcade](./flagship.md), [Arcade Design](./arcade.md), [Cinema Optics Overhaul](./optics.md), and `adr/0013-arcade.md` via proposed `adr/0047-studios.md`
 * **Ingested Brief:** [Brainstorm snapshot `6c4a55d84`](https://github.com/Tantrh/sharbh/commit/6c4a55d84)
 * **References:** [Flagship Arcade](./flagship.md) | [Arcade Design](./arcade.md) | [Cinema Optics Overhaul](./optics.md) | [Sharbh Concept](./sharbh.md) | [Venture Strategy](./venture.md) | [Workspace Rules](../AGENTS.md) | [Consolidated Review](./reviews/games/consolidated_review_report.md)
 
@@ -13,13 +13,13 @@
 
 ## Overview
 
-This document defines the retirement plan for `132` browser game routes across the `Trika` repositories: `sharbh`, `shulni`, and `prangri`.
+This document defines the retirement plan for `133` WebGL2 game surfaces across the `Trika` repositories: `sharbh`, `shulni`, and `prangri`.
 Each repository removes its excluded WebAssembly game crates and keeps one pure-Rust `*-island` studio route at `0 Hz` idle.
-Each repository also keeps its pure-CSS drills and core katas, and redirects retired URLs to `/learn/` or `/play/` with zero `404` responses.
+Each repository also keeps its pure-CSS drills and core katas, and redirects `127` retired game URLs to `/learn/` or `/play/` with zero `404` responses.
 
-On `origin/main`, `12` excluded WebAssembly game crates serve `132` routes (`44` per repository):
+On `origin/main`, `12` excluded WebAssembly game crates serve `133` WebGL2 game surfaces (`127` redirected routes plus `6` `sharbh` drill routes stripped of WebGL2):
 
-* **`sharbh` (`44` routes):** `tools/srx-flagship`, `tools/srx-flagship-sys` (`38` titles, `metro` through `rover`, with `lode` and `rover`), `tools/srx-arcade`, and `tools/srx-arcade-sys` (`6` titles: `cedar`, `undo`, `tokens`, `lattice`, `swarm`, `voice`).
+* **`sharbh` (`39` flagship routes + `6` arcade wrappers):** `tools/srx-flagship`, `tools/srx-flagship-sys` (`39` titles, `metro` through `heli`, with `lode`, `rover`, and `heli`), `tools/srx-arcade`, and `tools/srx-arcade-sys` (`6` titles: `cedar`, `undo`, `tokens`, `lattice`, `swarm`, `voice`). All `6` arcade slugs remain live as `0 B` JS pure-CSS scenario drills under `/learn/play/<slug>/` once `srx-arcade` WebGL2 injection stops; all `39` flagship routes redirect `1` hop to `/learn/`.
 * **`shulni` (`44` routes, `23` katas):** `crates/sn-flagship`, `crates/sn-flagship-sys` (`38` titles, `forge` through `slagrover`), `crates/sn-arcade`, and `crates/sn-arcade-sys` (`6` titles). `learn/katas.yaml` holds `38` katas; this plan retires katas `16` through `38` (`38-crater-span-check`) and keeps katas `01` through `15`.
 * **`prangri` (`44` routes, `23` katas):** `crates/pn-flagship`, `crates/pn-flagship-sys` (`38` titles, `GAME_ID_METRO = 1` through `GAME_ID_ROVER = 38`, `/play/skyrail/` through `/play/prismrover/`), `crates/pn-arcade`, and `crates/pn-arcade-sys` (`6` titles: `/play/{capsule,tile,contrast,seam,text,input}/`). `learn/katas/` holds `38` katas; this plan retires katas `16-blink-row-clamp` through `38-twin-cannon-hit` and keeps katas `01` through `15`.
 
@@ -47,11 +47,11 @@ Retire `Tantrh/mandrh` games in a separate follow-up pull request in that reposi
 
 ## The Problem
 
-At `VERSION = 0.0.1`, `132` arcade clones weaken trust in an ADE (`sharbh`), a systems compiler (`shulni`), and a GUI toolkit (`prangri`).
+At `VERSION = 0.0.1`, `133` arcade clones weaken trust in an ADE (`sharbh`), a systems compiler (`shulni`), and a GUI toolkit (`prangri`).
 
 * **No product proof:** None of the game crates call `srxd`, `srx-policy`, `srx-sn`, or `pn-sbc`.
 * **Maintenance load:** Twelve excluded crates, duplicated route tables, `46` game-mechanic katas, and over `100` sequential `curl` probes slow `v0.1.0` delivery.
-* **Security surface:** Game routes widen `'wasm-unsafe-eval'` CSP rules across `132` URLs.
+* **Security surface:** Game routes widen `'wasm-unsafe-eval'` CSP rules across `133` URLs.
 
 ---
 
@@ -59,7 +59,7 @@ At `VERSION = 0.0.1`, `132` arcade clones weaken trust in an ADE (`sharbh`), a s
 
 ### Goals
 
-* Retire all `132` game routes, `12` excluded game crates, and `46` game-mechanic katas across `sharbh`, `shulni`, and `prangri`.
+* Retire all `133` WebGL2 game surfaces (`127` redirected routes plus `6` `sharbh` drill routes stripped of WebGL2), `12` excluded game crates, and `46` game-mechanic katas across `sharbh`, `shulni`, and `prangri`.
 * Keep one `*-island` studio route per repository (`/learn/studio/` in `sharbh` and `shulni`; `/play/studio/` in `prangri`) at `0 Hz` idle.
 * Keep `tools/srx-site/scenarios/*.json` pure-CSS drills, `shulni` katas `01`–`15`, `prangri` katas `01`–`15`, and historical docs marked `Superseded`.
 * Restore `script-src 'none'; connect-src 'none'` on retired routes and keep current studio WASM and `boot.js` byte caps unchanged.
@@ -91,7 +91,7 @@ At `VERSION = 0.0.1`, `132` arcade clones weaken trust in an ADE (`sharbh`), a s
 ```mermaid
 flowchart LR
     Visitor["Visitor Request"] --> Hub["Hub: /learn/ or /play/"]
-    Visitor --> Old["Retired Game URL (132 routes)"]
+    Visitor --> Old["Retired Game URL (127 routes)"]
     Old -->|"302 Phase 0 / 301 Phase 1 (1 hop)"| Hub
 
     Hub --> Drills["Pure-CSS Drills and Katas 01-15"]
@@ -109,7 +109,7 @@ flowchart LR
 * **Phase `0` soak:** Emit temporary HTTP `302` (`Cache-Control: no-store` or `max-age=300` where supported) so a revert restores game URLs without browser `301` cache lock-in.
 * **Phase `1` promotion:** Promote all redirects to permanent HTTP `301` after link and verifier cleanup passes.
 * **Strict `1`-hop redirects:**
-  * **`sharbh`:** Repoint `/games` and `/games/*` directly to `/learn/` (not `/learn/play/:splat`). Redirect all `44` retired `/learn/play/<slug>/*` routes directly to `/learn/`. Keep pure-CSS drills from `tools/srx-site/scenarios/*.json` (`cedar`, `editor`, `lattice`, `outliner`, `swarm`, `tokens`, `undo`, `voice`) and `/learn/studio/` unshadowed.
+  * **`sharbh`:** Repoint `/games` and `/games/*` directly to `/learn/` (not `/learn/play/:splat`). Redirect all `39` retired flagship `/learn/play/<slug>/*` routes (`metro` through `heli`) directly to `/learn/`. Keep all `8` pure-CSS drills from `tools/srx-site/scenarios/*.json` (`cedar`, `editor`, `lattice`, `outliner`, `swarm`, `tokens`, `undo`, `voice`) and `/learn/studio/` unshadowed at `0 B` JS.
   * **`shulni`:** Repoint all `12` `/play/*` aliases directly to `/learn/` (not `/learn/<slug>/`). Redirect all `44` retired game routes directly to `/learn/`.
   * **`prangri`:** Redirect all `44` retired routes (`/play/{capsule,tile,contrast,seam,text,input}/*` and `/play/skyrail/` through `/play/prismrover/`) directly to `/play/`. Keep `/play/studio/*` live.
 
@@ -156,8 +156,8 @@ Increase `schema_version` from `2` to `3` in the same commit.
 
 ### Phase 0: De-Index and `302` Redirect Soak (All `3` Repos)
 
-1. Create `adr/0046-studios.md` (`Status: Proposed`). Run `cargo xtask docs sync` to update `adr/README.md`.
-2. Add `1`-hop HTTP `302` redirects for all `132` game routes, `/games*` (`sharbh`), and `12` `/play/*` aliases (`shulni`).
+1. Create `adr/0047-studios.md` (`Status: Proposed`). Run `cargo xtask docs sync` to update `adr/README.md`.
+2. Add `1`-hop HTTP `302` redirects for all `127` retired game routes, `/games*` (`sharbh`), and `12` `/play/*` aliases (`shulni`).
 3. Remove inbound `<a href>` links to redirect sources across nav, home, hubs, `PERSONA_TRACKS`, `build_llms_txt` (all `38` flagship routes), `render_home_micro_playground`, `"Cookbook: Verify Docs, Citations, and Flagship Budgets"`, `"Launch 6 Arcade Labs"`, and `render_games_arcade` sibling links (`shulni.dev`, `prangri.dev`, `mandrh.dev`).
 4. Keep CLI flags and game crates compilable during Phase `0`. Rollback is one `git revert`.
 
@@ -171,7 +171,7 @@ Increase `schema_version` from `2` to `3` in the same commit.
 * `tools/srx-site/src/manifest.rs`: Delete `arcade_*`, `flagship_*`, and `non_arcade_*`; set `schema_version` to `3`.
 * `tools/srx-site/src/verify.rs`: Update `verify_website_headers_all`, `is_arcade_route`, `verify_arcade_script_tag`, `verify_flagship_script_tag`, `WalkAcc`, `verify_site_all`, `verify_corpus_propagation`, `check_redirect_source_links`, and `website_headers_mark_hashed_css_stems_immutable`.
 * `tools/srx-site/src/learn.rs`: Update `PERSONA_TRACKS` to target `/learn/studio/` and pure-CSS drills.
-* Workflows: Update `.github/workflows/ci.yml` (`srx-arcade*`), `.github/workflows/docs.yml` (`srx-arcade*` and `srx-flagship*`), and `.github/workflows/website.yml` (`38` flagship and `6` arcade jobs). Leave `.github/workflows/pages.yml` unchanged (zero game references).
+* Workflows: Update `.github/workflows/ci.yml` (`srx-arcade*`), `.github/workflows/docs.yml` (`srx-arcade*` and `srx-flagship*`), and `.github/workflows/website.yml` (`39` flagship and `6` arcade jobs). Leave `.github/workflows/pages.yml` unchanged (zero game references).
 
 #### Section B: `Tantrh/shulni`
 
@@ -200,7 +200,7 @@ Increase `schema_version` from `2` to `3` in the same commit.
    * Remove `arcade`/`flagship` imports and `print_usage()` entries from `tools/srx-xtask/src/main.rs`.
    * Remove `srx-arcade-sys` and `srx-flagship-sys` from `UNSAFE_DENY_ALLOWLIST` in `tools/srx-xtask/src/validate.rs`.
    * Remove `srx-arcade-sys` only from `TIER2_CRATES` in `tools/srx-xtask/src/tdd.rs` (update `10` to `9`) and `ALLOWED_UNSAFE_LEAF_CRATES` in `crates/srx-verify/src/bench.rs`.
-3. Mark `design/flagship.md`, `design/arcade.md`, `design/optics.md`, and `adr/0013-arcade.md` as `Superseded by adr/0046-studios.md`. Set `adr/0046-studios.md` to `Status: Accepted` and run `cargo xtask docs sync`.
+3. Mark `design/flagship.md`, `design/arcade.md`, `design/optics.md`, and `adr/0013-arcade.md` as `Superseded by adr/0047-studios.md`. Set `adr/0047-studios.md` to `Status: Accepted` and run `cargo xtask docs sync`.
 
 *Phase `2` rollback:* Revert the Phase `2` commit to restore the deleted crates.
 
@@ -225,7 +225,7 @@ Increase `schema_version` from `2` to `3` in the same commit.
   * `cargo clippy --manifest-path crates/pn-island/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`
   * `cargo test --manifest-path crates/pn-site/Cargo.toml`
   * `git ls-files '*.js'` (must return empty)
-* **Live HTTP probes:** Probe all `132` retired game routes (`44` per repository). Confirm HTTP `302` in Phase `0` and HTTP `301` in Phase `1` with a `1`-hop `Location` to `/learn/` or `/play/`. Confirm HTTP `200` and exact CSP headers on `/learn/studio/`, `/play/studio/`, and `/contain/replay/`.
+* **Live HTTP probes:** Probe all `127` retired game routes (`39` in `sharbh`, `44` in `shulni`, `44` in `prangri`). Confirm HTTP `302` in Phase `0` and HTTP `301` in Phase `1` with a `1`-hop `Location` to `/learn/` or `/play/`. Confirm HTTP `200` with `script-src 'none'` on `sharbh`'s `6` live drill routes (`/learn/play/{cedar,undo,tokens,lattice,swarm,voice}/`) and exact CSP headers on `/learn/studio/`, `/play/studio/`, and `/contain/replay/`.
 
 ---
 
