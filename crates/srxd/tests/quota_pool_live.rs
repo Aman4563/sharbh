@@ -971,6 +971,48 @@ async fn live_srxd_fences_stale_pool_sync_and_seeds_quota_revision_across_restar
         assert!(win.draining);
         assert_eq!(win.trust_ring, "org_zdr");
 
+        // Syncing an elapsed cooldown must auto-recover to "healthy" on hydrate/status/summary.
+        let past_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_750_000_000_000_000_000)
+            .saturating_sub(60_000_000_000);
+        let expired_cd_sync = serde_json::to_vec(&serde_json::json!({
+            "account_id": account_id,
+            "account_fp": account_fp,
+            "provider": "openai",
+            "handle_label": "work-fence",
+            "auth_kind": "oauth",
+            "status": "cooldown",
+            "reason_code": "429_rate_limit",
+            "consecutive_faults": 1,
+            "retry_wall_ms": 0,
+            "cooldown_until_ns": past_ns,
+            "weight": 100,
+            "pool_epoch": qsum2.quota_revision.saturating_add(1)
+        }))
+        .unwrap_or_else(|e| panic!("encode expired cooldown sync: {e}"));
+        let expired_out = admin
+            .call_raw(CMD_LLM_POOL_SYNC, expired_cd_sync)
+            .unwrap_or_else(|e| panic!("expired cooldown sync: {e}"));
+        let expired_val: serde_json::Value =
+            serde_json::from_slice(&expired_out).unwrap_or_else(|e| panic!("decode expired: {e}"));
+        assert_eq!(expired_val["ok"], true);
+        let p_out_rec = client
+            .call_raw(CMD_POOL_STATUS, Vec::new())
+            .unwrap_or_else(|e| panic!("CMD_POOL_STATUS rec: {e}"));
+        let pstat_rec: PoolStatusResp =
+            serde_json::from_slice(&p_out_rec).unwrap_or_else(|e| panic!("decode pstat rec: {e}"));
+        let row_rec = pstat_rec
+            .accounts
+            .iter()
+            .find(|a| a.provider == "openai" && a.account_fp == account_fp)
+            .unwrap_or_else(|| panic!("expected recovered work-fence row"));
+        assert_eq!(row_rec.status, "healthy");
+        assert_eq!(row_rec.cooldown_until_ns, None);
+        assert_eq!(row_rec.reason_code, None);
+
         let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
     })
     .await

@@ -2718,6 +2718,16 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 r.account_id,
                 (fp.clone(), r.provider.clone(), safe_label.clone()),
             );
+            let cd_expired = srx_proto::is_pool_account_cooldown_expired(
+                &r.status,
+                r.cooldown_until_ns,
+                now_ns,
+            );
+            let (status, reason_code, cooldown_until_ns) = if cd_expired {
+                ("healthy".to_owned(), None, None)
+            } else {
+                (r.status, r.reason_code, r.cooldown_until_ns)
+            };
             accounts.push(srx_proto::LlmPoolHydrateAccountDto {
                 account_id: r.account_id,
                 account_fp: fp,
@@ -2725,12 +2735,12 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
                 handle_label: safe_label,
                 auth_kind: r.auth_kind,
                 trust_ring: r.trust_ring,
-                status: r.status,
+                status,
                 draining: r.draining,
-                reason_code: r.reason_code,
+                reason_code,
                 consecutive_faults: r.consecutive_faults,
                 retry_wall_ms: r.retry_wall_ms,
-                cooldown_until_ns: r.cooldown_until_ns,
+                cooldown_until_ns,
                 weight: r.weight,
                 token_epoch: r.token_epoch,
                 updated_ns: r.updated_ns,
@@ -2782,21 +2792,24 @@ An undo would overwrite your edits. Save or discard the files, then undo again."
             quotas: &[srx_proto::QuotaWindowStatusDto],
             now_ns: i64,
         ) -> (u8, i64, std::cmp::Reverse<(&'r str, &'r str)>) {
-            let is_healthy = matches!(acct.status.as_str(), "healthy" | "active");
-            let in_future_cooldown = acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns);
+            let eff_status = srx_proto::effective_pool_account_status_raw(
+                &acct.status,
+                acct.cooldown_until_ns,
+                now_ns,
+            );
+            let is_healthy = matches!(eff_status, "healthy" | "active");
             let any_window_empty = quotas.iter().any(|w| {
                 w.account_fp == acct.account_fp
                     && w.provider == acct.provider
                     && srx_proto::is_quota_window_actively_exhausted(w, now_ns)
             });
-            let tier: u8 =
-                if is_healthy && !acct.draining && !any_window_empty && !in_future_cooldown {
-                    2
-                } else if is_healthy && !in_future_cooldown {
-                    1
-                } else {
-                    0
-                };
+            let tier: u8 = if is_healthy && !acct.draining && !any_window_empty {
+                2
+            } else if is_healthy {
+                1
+            } else {
+                0
+            };
             (
                 tier,
                 acct.updated_ns,
@@ -4772,6 +4785,15 @@ mod tests {
             DaemonRuntime::select_active_pool_account(&pair_empty, &[expired_win], now_ns)
                 .unwrap_or_else(|| panic!("expected expired window to stay eligible"));
         assert_eq!(picked_expired.provider, "openai");
+
+        // Expired cooldown (cooldown_until_ns <= now_ns) recovers to tier 2 and beats older healthy account.
+        let mut oai_expired_cd = mk_acct("openai", "work", "cooldown", false, 300);
+        oai_expired_cd.cooldown_until_ns = Some(now_ns);
+        let pair_expired_cd = [anth, oai_expired_cd];
+        let picked_recovered =
+            DaemonRuntime::select_active_pool_account(&pair_expired_cd, &[], now_ns)
+                .unwrap_or_else(|| panic!("expected expired cooldown account to recover"));
+        assert_eq!(picked_recovered.provider, "openai");
 
         // 3. All-exhausted fallback returns newest updated account deterministically.
         let anth_bad = mk_acct("anthropic", "work", "quarantined", false, 150);

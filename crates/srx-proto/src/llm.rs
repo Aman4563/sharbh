@@ -906,12 +906,47 @@ pub fn is_quota_window_actively_exhausted(w: &QuotaWindowStatusDto, now_ns: i64)
         || matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0)
 }
 
+/// Returns `true` when an account in `"cooldown"` has a reset timestamp at or before `now_ns`.
+#[must_use]
+pub fn is_pool_account_cooldown_expired(
+    status: &str,
+    cooldown_until_ns: Option<i64>,
+    now_ns: i64,
+) -> bool {
+    status == "cooldown" && cooldown_until_ns.is_some_and(|cd| cd <= now_ns)
+}
+
+/// Returns the effective status string from raw `(status, cooldown_until_ns)` fields.
+#[must_use]
+pub fn effective_pool_account_status_raw(
+    status: &str,
+    cooldown_until_ns: Option<i64>,
+    now_ns: i64,
+) -> &str {
+    if is_pool_account_cooldown_expired(status, cooldown_until_ns, now_ns) {
+        "healthy"
+    } else if matches!(status, "healthy" | "active")
+        && cooldown_until_ns.is_some_and(|cd| cd > now_ns)
+    {
+        "cooldown"
+    } else {
+        status
+    }
+}
+
+/// Returns the effective status string for a [`PoolAccountStatusDto`] at `now_ns`.
+#[must_use]
+pub fn effective_pool_account_status(acct: &PoolAccountStatusDto, now_ns: i64) -> &str {
+    effective_pool_account_status_raw(&acct.status, acct.cooldown_until_ns, now_ns)
+}
+
 /// Builds a canonical exhaustion summary when no credential pool account is currently available.
 ///
 /// Accounts match windows strictly by `(account_fp, provider)`. Expired zero-remaining windows
-/// (`reset_at_ns <= now_ns`) do not trigger exhaustion, healthy accounts with future cooldowns
-/// count as `cooldown`, and manual-only accounts (`quarantined`, `reauth_required`,
-/// `auth_expired`, `draining`) do not contribute misleading reset ETAs.
+/// (`reset_at_ns <= now_ns`) do not trigger exhaustion, elapsed cooldowns (`cooldown_until_ns <=
+/// now_ns`) recover to `healthy`, healthy accounts with future cooldowns count as `cooldown`, and
+/// manual-only accounts (`quarantined`, `reauth_required`, `auth_expired`, `draining`) do not
+/// contribute misleading reset ETAs.
 #[must_use]
 pub fn format_pool_exhaustion_summary(
     pool: &PoolStatusResp,
@@ -940,16 +975,12 @@ pub fn format_pool_exhaustion_summary(
         let any_window_exhausted = acct_windows
             .iter()
             .any(|w| is_quota_window_actively_exhausted(w, now_ns));
-        let in_future_cooldown = acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns);
+        let eff_status = effective_pool_account_status(acct, now_ns);
 
-        if matches!(acct.status.as_str(), "active" | "healthy")
-            && !acct.draining
-            && !any_window_exhausted
-            && !in_future_cooldown
-        {
+        if matches!(eff_status, "active" | "healthy") && !acct.draining && !any_window_exhausted {
             return None;
         }
-        let manual_only = match acct.status.as_str() {
+        let manual_only = match eff_status {
             "quarantined" => {
                 quarantined += 1;
                 true
@@ -959,10 +990,6 @@ pub fn format_pool_exhaustion_summary(
                 true
             }
             "cooldown" => {
-                cooldown += 1;
-                false
-            }
-            _ if in_future_cooldown => {
                 cooldown += 1;
                 false
             }
@@ -1370,6 +1397,46 @@ mod pool_exhaustion_tests {
         assert!(
             future_cd.contains("earliest reset in 5m 0s"),
             "got: {future_cd}"
+        );
+
+        // Elapsed cooldown recovers to "healthy" and clears exhaustion; None/future stays "cooldown".
+        let elapsed_cd = mk_acct("fp1", "openai", "cooldown", false, Some(now_ns));
+        assert_eq!(effective_pool_account_status(&elapsed_cd, now_ns), "healthy");
+        assert_eq!(
+            format_pool_exhaustion_summary(
+                &PoolStatusResp {
+                    quota_revision: 4,
+                    accounts: alloc::vec![elapsed_cd],
+                },
+                None,
+                now_ns,
+            ),
+            None
+        );
+        assert_eq!(
+            effective_pool_account_status(&mk_acct("fp1", "openai", "cooldown", false, None), now_ns),
+            "cooldown"
+        );
+        assert_eq!(
+            effective_pool_account_status(
+                &mk_acct("fp1", "openai", "cooldown", false, Some(now_ns + sec)),
+                now_ns
+            ),
+            "cooldown"
+        );
+        assert_eq!(
+            effective_pool_account_status(
+                &mk_acct("fp1", "openai", "healthy", false, Some(now_ns + sec)),
+                now_ns
+            ),
+            "cooldown"
+        );
+        assert_eq!(
+            effective_pool_account_status(
+                &mk_acct("fp1", "openai", "quarantined", false, Some(now_ns)),
+                now_ns
+            ),
+            "quarantined"
         );
 
         // Cross-provider isolation: exhausted window on ("anthropic", fp1) does not exhaust ("openai", fp1).
