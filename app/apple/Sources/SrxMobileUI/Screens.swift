@@ -3157,13 +3157,14 @@ struct QuotaScreen: View {
                             .frame(minHeight: minTarget, alignment: .leading)
                     }
                     ForEach(pool.accounts, id: \.accountFp) { acct in
+                        let effStatus = QuotaFormatting.effectiveAccountStatus(acct, nowNs: nowNs)
                         let drainLabel = acct.draining ? "Undrain" : "Drain"
                         let drainAction = acct.draining ? "undrain" : "drain"
-                        let resetLabel = ((acct.status != "active" && acct.status != "healthy") || acct.consecutiveFaults > 0) ? "Test & Restore" : "Reset"
+                        let resetLabel = ((effStatus != "active" && effStatus != "healthy") || acct.consecutiveFaults > 0) ? "Test & Restore" : "Reset"
                         VStack(alignment: .leading, spacing: 6) {
                             Text("\(acct.provider) · \(acct.handleLabel) (\(acct.accountFp))")
                                 .font(.subheadline.bold())
-                            Text("\(acct.status) · \(QuotaFormatting.accountFaultSummary(acct, nowNs: nowNs))")
+                            Text("\(effStatus) · \(QuotaFormatting.accountFaultSummary(acct, nowNs: nowNs))")
                                 .font(.caption.monospaced())
                             if !store.client.tvKiosk {
                                 HStack(spacing: 8) {

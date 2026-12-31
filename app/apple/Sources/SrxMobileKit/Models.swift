@@ -2919,6 +2919,21 @@ public enum QuotaFormatting {
         return reqEmpty || tokEmpty
     }
 
+    public static func isAccountCooldownExpired(_ acct: PoolAccountDto, nowNs: Int64) -> Bool {
+        acct.status == "cooldown" && (acct.cooldownUntilNs.map { $0 <= nowNs } ?? false)
+    }
+
+    public static func effectiveAccountStatus(_ acct: PoolAccountDto, nowNs: Int64) -> String {
+        if isAccountCooldownExpired(acct, nowNs: nowNs) {
+            return "healthy"
+        }
+        if (acct.status == "active" || acct.status == "healthy")
+            && (acct.cooldownUntilNs ?? Int64.min) > nowNs {
+            return "cooldown"
+        }
+        return acct.status
+    }
+
     public static func poolExhaustionSummary(
         pool: PoolStatusDto,
         summary: QuotaSummaryDto?,
@@ -2939,15 +2954,14 @@ public enum QuotaFormatting {
                 $0.accountFp == acct.accountFp && $0.provider == acct.provider
             } ?? []
             let anyExhausted = acctWindows.contains { isWindowActivelyExhausted($0, nowNs: nowNs) }
-            let inFutureCooldown = (acct.cooldownUntilNs ?? Int64.min) > nowNs
-            if (acct.status == "active" || acct.status == "healthy")
+            let effStatus = effectiveAccountStatus(acct, nowNs: nowNs)
+            if (effStatus == "active" || effStatus == "healthy")
                 && !acct.draining
-                && !anyExhausted
-                && !inFutureCooldown {
+                && !anyExhausted {
                 return nil
             }
             let manualOnly: Bool
-            switch acct.status {
+            switch effStatus {
             case "quarantined":
                 quarantined += 1
                 manualOnly = true
@@ -2958,10 +2972,7 @@ public enum QuotaFormatting {
                 cooldown += 1
                 manualOnly = false
             default:
-                if inFutureCooldown {
-                    cooldown += 1
-                    manualOnly = false
-                } else if acct.draining {
+                if acct.draining {
                     draining += 1
                     manualOnly = true
                 } else {

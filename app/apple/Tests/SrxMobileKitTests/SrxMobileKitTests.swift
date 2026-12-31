@@ -1344,6 +1344,13 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertTrue(exhausted?.contains("All 1 accounts unavailable") == true)
         XCTAssertTrue(exhausted?.contains("1 cooldown") == true)
 
+        let expiredCdJson = """
+        {"quota_revision":4,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"cooldown","draining":false,"reason_code":"429_rate_limit","consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":1000000000,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let expiredCdPool = try JSONDecoder().decode(PoolStatusDto.self, from: expiredCdJson)
+        XCTAssertEqual(QuotaFormatting.effectiveAccountStatus(expiredCdPool.accounts[0], nowNs: nowNs), "healthy")
+        XCTAssertNil(QuotaFormatting.poolExhaustionSummary(pool: expiredCdPool, summary: q, nowNs: nowNs))
+
         let healthyPoolJson = """
         {"quota_revision":5,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"healthy","draining":false,"reason_code":null,"consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}
         """.data(using: .utf8)!

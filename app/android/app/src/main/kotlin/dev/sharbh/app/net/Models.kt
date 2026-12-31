@@ -2612,6 +2612,15 @@ object QuotaFormatting {
         return reqEmpty || tokEmpty
     }
 
+    fun isAccountCooldownExpired(acct: PoolAccountDto, nowNs: Long): Boolean =
+        acct.status == "cooldown" && acct.cooldownUntilNs != null && acct.cooldownUntilNs <= nowNs
+
+    fun effectiveAccountStatus(acct: PoolAccountDto, nowNs: Long): String = when {
+        isAccountCooldownExpired(acct, nowNs) -> "healthy"
+        (acct.status == "active" || acct.status == "healthy") && (acct.cooldownUntilNs ?: Long.MIN_VALUE) > nowNs -> "cooldown"
+        else -> acct.status
+    }
+
     fun poolExhaustionSummary(
         pool: PoolStatusDto,
         summary: QuotaSummaryDto?,
@@ -2630,15 +2639,14 @@ object QuotaFormatting {
                 it.accountFp == acct.accountFp && it.provider == acct.provider
             } ?: emptyList()
             val anyExhausted = acctWindows.any { isWindowActivelyExhausted(it, nowNs) }
-            val inFutureCooldown = (acct.cooldownUntilNs ?: Long.MIN_VALUE) > nowNs
-            if ((acct.status == "active" || acct.status == "healthy") &&
+            val effStatus = effectiveAccountStatus(acct, nowNs)
+            if ((effStatus == "active" || effStatus == "healthy") &&
                 !acct.draining &&
-                !anyExhausted &&
-                !inFutureCooldown
+                !anyExhausted
             ) {
                 return null
             }
-            val manualOnly = when (acct.status) {
+            val manualOnly = when (effStatus) {
                 "quarantined" -> {
                     quarantined += 1
                     true
@@ -2651,10 +2659,7 @@ object QuotaFormatting {
                     cooldown += 1
                     false
                 }
-                else -> if (inFutureCooldown) {
-                    cooldown += 1
-                    false
-                } else if (acct.draining) {
+                else -> if (acct.draining) {
                     draining += 1
                     true
                 } else {

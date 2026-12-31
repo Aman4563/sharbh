@@ -1125,6 +1125,14 @@ class GatewayAndThemeTest {
         assertTrue(exhausted?.contains("All 1 accounts unavailable") == true)
         assertTrue(exhausted?.contains("1 cooldown") == true)
 
+        val expiredCdPool = dev.sharbh.app.net.PoolStatusDto.fromJson(
+            JSONObject(
+                """{"quota_revision":4,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"cooldown","draining":false,"reason_code":"429_rate_limit","consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":1000000000,"updated_ns":1000000000}]}""",
+            ),
+        )
+        assertEquals("healthy", dev.sharbh.app.net.QuotaFormatting.effectiveAccountStatus(expiredCdPool.accounts.first(), nowNs))
+        assertEquals(null, dev.sharbh.app.net.QuotaFormatting.poolExhaustionSummary(expiredCdPool, q, nowNs))
+
         val healthyPool = dev.sharbh.app.net.PoolStatusDto.fromJson(
             JSONObject(
                 """{"quota_revision":5,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"healthy","draining":false,"reason_code":null,"consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}""",

@@ -5608,14 +5608,15 @@ private fun QuotaScreen(
                 }
             }
             items(pool.accounts) { acct ->
+                val effStatus = dev.sharbh.app.net.QuotaFormatting.effectiveAccountStatus(acct, nowNs)
                 val drainLabel = if (acct.draining) "Undrain" else "Drain"
                 val drainAction = if (acct.draining) "undrain" else "drain"
-                val resetLabel = if ((acct.status != "active" && acct.status != "healthy") || acct.consecutiveFaults > 0) "Test & Restore" else "Reset"
+                val resetLabel = if ((effStatus != "active" && effStatus != "healthy") || acct.consecutiveFaults > 0) "Test & Restore" else "Reset"
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${acct.provider} · ${acct.handleLabel} (${acct.accountFp})")
                         Text(
-                            "${acct.status} · ${dev.sharbh.app.net.QuotaFormatting.accountFaultSummary(acct, nowNs)}",
+                            "$effStatus · ${dev.sharbh.app.net.QuotaFormatting.accountFaultSummary(acct, nowNs)}",
                             fontFamily = FontFamily.Monospace,
                         )
                         if (!client.tvKiosk) {
