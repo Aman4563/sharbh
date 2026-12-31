@@ -627,20 +627,6 @@ impl DesktopShell {
         }
     }
 
-    fn is_proximity_dtn_consistent(&self) -> bool {
-        if self.proximity_view.transport_mode.is_none() {
-            return true;
-        }
-        matches!(
-            self.proximity_view.transport_mode.as_deref(),
-            Some("gatt" | "l2cap_coc")
-        ) && self
-            .proximity_view
-            .spool_control
-            .checked_add(self.proximity_view.spool_bulk)
-            .is_some_and(|sum| self.proximity_view.spool_queued >= sum)
-    }
-
     /// Returns active semantic posture badges (`AIRGAP:LOCAL`, `BLE:ACTIVE`, `MESH:*`).
     pub fn posture_badges(&self) -> Vec<String> {
         let mut badges = Vec::new();
@@ -650,7 +636,7 @@ impl DesktopShell {
         }
         if !airgap_local
             && self.proximity_view.is_active_posture_valid()
-            && self.is_proximity_dtn_consistent()
+            && self.proximity_view.is_dtn_consistent()
         {
             let label = Self::sanitize_single_line_badge(&self.proximity_view.badge_label);
             if !label.is_empty() {
@@ -683,7 +669,7 @@ impl DesktopShell {
     pub fn dtn_spool_summary(&self) -> Option<String> {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
             || !self.proximity_view.is_active_posture_valid()
-            || !self.is_proximity_dtn_consistent()
+            || !self.proximity_view.is_dtn_consistent()
         {
             return None;
         }
@@ -761,7 +747,7 @@ impl DesktopShell {
     pub fn proximity_disclosures(&self) -> Vec<String> {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal
             || !self.proximity_view.is_active_posture_valid()
-            || !self.is_proximity_dtn_consistent()
+            || !self.proximity_view.is_dtn_consistent()
         {
             return Vec::new();
         }

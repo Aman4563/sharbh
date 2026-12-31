@@ -686,3 +686,35 @@ fn desktop_shell_disclosures_strip_multiline_hazards_and_fail_closed_on_direct_m
     assert_eq!(shell.dtn_spool_summary(), None);
     assert!(shell.proximity_disclosures().is_empty());
 }
+
+#[test]
+fn desktop_dtn_overflow_and_unknown_transport_fail_closed_via_srx_kit() {
+    let mut shell = DesktopShell::new(
+        Box::new(HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+    shell.set_proximity_view(ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+        Some("l2cap_coc".to_owned()),
+        5,
+        2,
+        3,
+        1,
+    ));
+
+    // Unknown transport_mode fails closed via srx_kit::ProximitySurfaceView::is_dtn_consistent.
+    shell.proximity_view.transport_mode = Some("mesh_spoof".to_owned());
+    assert!(shell.posture_badges().is_empty());
+    assert_eq!(shell.dtn_spool_summary(), None);
+    assert!(shell.proximity_disclosures().is_empty());
+
+    // Counter overflow fails closed via srx_kit::ProximitySurfaceView::is_dtn_consistent.
+    shell.proximity_view.transport_mode = Some("gatt".to_owned());
+    shell.proximity_view.spool_control = u32::MAX;
+    shell.proximity_view.spool_bulk = 1;
+    shell.proximity_view.spool_queued = u32::MAX;
+    assert!(shell.posture_badges().is_empty());
+    assert_eq!(shell.dtn_spool_summary(), None);
+    assert!(shell.proximity_disclosures().is_empty());
+}
