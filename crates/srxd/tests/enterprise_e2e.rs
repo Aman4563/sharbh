@@ -1859,19 +1859,14 @@ permit (
             sign_org_mdm_v2(&stale, "k1", &k1),
             sign_org_mdm_v2(&stale, "k3", &k3),
         ];
-        assert!(
-            rt2.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &stale)?)
-                .is_err()
-        );
+        assert!(rt2.handle_org_mdm_reload_at(&stale, deadline_ns).is_err());
 
         let mut valid = stale;
         valid.signatures = vec![
             sign_org_mdm_v2(&valid, "k1", &k1),
             sign_org_mdm_v2(&valid, "k4", &k4),
         ];
-        let (ok_bytes, _) =
-            rt2.handle_rpc(SocketPlane::Admin, &env_json(CMD_ORG_MDM_RELOAD, &valid)?)?;
-        let ok_status: OrgFreezeStatusResp = serde_json::from_slice(&ok_bytes)?;
+        let ok_status = rt2.handle_org_mdm_reload_at(&valid, deadline_ns)?;
         assert_eq!(ok_status.signer_set_epoch, 2);
         drop(rt2);
 

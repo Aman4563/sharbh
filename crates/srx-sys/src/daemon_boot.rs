@@ -322,6 +322,29 @@ where
     )))
 }
 
+/// Spawns a detached daemon helper binary with null stdio and stripped environment keys.
+pub fn spawn_detached_daemon(
+    bin: &Path,
+    state_dir: &Path,
+    workspace_root: &Path,
+    strip_env_keys: &[&str],
+) -> Result<(), SysError> {
+    let mut cmd = std::process::Command::new(bin);
+    cmd.arg("--state-dir")
+        .arg(state_dir)
+        .arg("--workspace")
+        .arg(workspace_root)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    for key in strip_env_keys {
+        cmd.env_remove(key);
+    }
+    cmd.spawn()
+        .map(|_child| ())
+        .map_err(|e| SysError::Io(format!("spawn {}: {e}", bin.display())))
+}
+
 /// Bounded `0o600` rotating private log writer with optional caller-provided scrubber callback.
 pub struct RotatingPrivateLog {
     path: PathBuf,

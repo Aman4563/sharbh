@@ -22,7 +22,7 @@ cmd: srx|audit report|srx-audit-report|shipped|--json,--state-dir,--via-daemon|P
 cmd: srx|audit roi|srx-audit-roi|shipped|--cost-center,--json,--key-id,--min-pricing-epoch,--out,--pricing-card,--pricing-model,--pricing-roots,--rate-card,--signing-key,--state-dir|Compute a local three-bucket FinOps savings receipt from verified compute_receipts rows
 cmd: srx|audit tail|srx-audit-tail|shipped|--category,--json,--limit,--state-dir|Print recent secret-scrubbed audit events in chronological order
 cmd: srx|audit verify|srx-audit-verify|shipped|--from-seq,--json,--state-dir,--to-seq|Verify schema tables, abort triggers, and all seven hash chains
-cmd: srx|audit verify-bundle|srx-audit-verify-bundle|shipped|--json,--markdown,--verifying-key-hex|Verify an offline in-toto v1 + DSSE Ed25519 audit proof bundle
+cmd: srx|audit verify-bundle|srx-audit-verify-bundle|shipped|--cas-dir,--json,--markdown,--verifying-key-hex|Verify an offline in-toto v1 + DSSE Ed25519 audit proof bundle
 cmd: srx|auth|srx-auth|shipped||Manage OS-keychain-backed provider account references (never plaintext secrets)
 cmd: srx|auth list|srx-auth-list|shipped|--json,--state-dir|List configured OS-keychain provider references
 cmd: srx|auth login|srx-auth-login|shipped|--keyring-ref,--label,--proxy-bin,--secret-stdin,--state-dir,--store-secret|Store an OS-keychain reference (`keychain://<service>/<account>`) and optionally save its secret via `srx-proxy`
@@ -98,6 +98,14 @@ cmd: srx|config set|srx-config-set|shipped||Persist user-global configuration se
 cmd: srx|config set egress|srx-config-set-egress|shipped|--config,--json|Set outbound network egress tier (`airgap-local` or `cloud-proxy`)
 cmd: srx|config show|srx-config-show|shipped|--config,--defaults,--json,--repo|Print effective configuration layers
 cmd: srx|connect|srx-connect|shipped|--for,--json,--lan,--qr,--relay-hint,--state-dir,--ttl-secs|Create a short-lived pairing ticket pending explicit device approval
+cmd: srx|contract|srx-contract|shipped||Manage cross-repo contract rollouts and compatibility checks (`RFC-B`)
+cmd: srx|contract advance|srx-contract-advance|shipped|--confirm,--json,--stage,--state-dir|Advance a verified cross-repo contract batch to the next stage
+cmd: srx|contract create|srx-contract-create|shipped|--depends-on,--json,--project,--repo,--state-dir,--summary,--target|Create a cross-repo contract rollout batch
+cmd: srx|contract list|srx-contract-list|shipped|--json,--limit,--project,--stage,--state-dir|List cross-repo contract batches
+cmd: srx|contract plan|srx-contract-plan|shipped|--json,--state-dir|Show the 3-stage rollout plan and compensating rollback blast radius
+cmd: srx|contract revert|srx-contract-revert|shipped|--json,--plan,--reason,--state-dir|Preview or run a compensating rollback for a cross-repo contract batch
+cmd: srx|contract show|srx-contract-show|shipped|--json,--state-dir|Show details for one cross-repo contract batch
+cmd: srx|contract verify|srx-contract-verify|shipped|--dry-run,--json,--state-dir|Run compatibility checks for one cross-repo contract batch
 cmd: srx|daemon|srx-daemon|shipped||Manage the local resident srxd daemon
 cmd: srx|daemon start|srx-daemon-start|shipped|--dry-run,--json,--state-dir,--workspace|Start the local resident srxd daemon
 cmd: srx|daemon status|srx-daemon-status|shipped|--json,--state-dir|Inspect live status of the local srxd daemon
@@ -126,12 +134,13 @@ cmd: srx|design sourcemap|srx-design-sourcemap|shipped|--generated-column,--gene
 cmd: srx|diag|srx-diag|shipped||Emit strict-allowlist diagnostic bundles for air-gap inspection
 cmd: srx|diag bots|srx-diag-bots|shipped|--json,--state-dir|Print bot profile count, DLQ depth, and ambiguous-intent counters
 cmd: srx|diag bundle|srx-diag-bundle|shipped|--inspect,--out,--state-dir,--via-daemon|Emit a strict-allowlist diagnostic bundle without paths, prompts, or secrets
+cmd: srx|diag incident|srx-diag-incident|shipped|--out,--state-dir|Export a redacted offline forensic bundle for one review item
 cmd: srx|diff-comments|srx-diff-comments|shipped||List or add hash-anchored inline diff comments
 cmd: srx|diff-comments add|srx-diff-comments-add|shipped|--author,--body,--content-hash,--file,--json,--line-end,--line-start,--state-dir|Add a hash-anchored inline diff comment
 cmd: srx|diff-comments list|srx-diff-comments-list|shipped|--file,--json,--state-dir|List persisted inline diff comments
 cmd: srx|diff-comments resolve|srx-diff-comments-resolve|shipped|--json,--reopen,--state-dir|Mark a hash-anchored inline diff comment resolved or reopened
 cmd: srx|doctor|srx-doctor|shipped|--advisory,--airgap,--assurance,--bots,--bundle,--identity,--json,--out,--redact,--sarif,--state-dir,--verify-local|Run non-destructive host sandbox and policy diagnostics
-cmd: srx|edit|srx-edit|shipped|--add,--diff,--new,--state-dir,--wait|Open files, diffs, stdin, or remote URIs in the Sharbh editor
+cmd: srx|edit|srx-edit|shipped|--add,--diff,--foreground,--new,--reuse,--state-dir,--wait|Open files, diffs, stdin, or remote URIs in the Sharbh editor
 cmd: srx|eval|srx-eval|shipped||Run and compare deterministic replay evaluation suites
 cmd: srx|eval compare|srx-eval-compare|shipped|--baseline-run-id,--candidate-run-id,--json,--state-dir|Compare a candidate evaluation run against a baseline run
 cmd: srx|eval start|srx-eval-start|shipped|--cap-usd-micros,--eval-run-id,--exec-mode,--json,--model,--rules-sha256,--state-dir,--suite,--wasm-verifier-blake3|Start a deterministic replay evaluation run
@@ -263,8 +272,12 @@ cmd: srx|llm status|srx-llm-status|shipped|--json,--state-dir|Query current LLM 
 cmd: srx|loop|srx-loop|shipped|--budget,--dry-run,--json,--max-attempts,--max-generations,--preset,--state-dir,--task-key,--verify|Start a unified persistent /loop run over IPC (0x0139, alias: goal)
 cmd: srx|machine|srx-machine|shipped||Manage remote SSH, WSL, or relay machines
 cmd: srx|machine add|srx-machine-add|shipped|--host,--state-dir,--transport,--user|Register a remote machine
-cmd: srx|machine env-sync|srx-machine-env-sync|shipped|--allow,--allow-remove,--apply,--json,--set|Validate or apply fail-closed SSH environment allowlist sync via srx-remote
-cmd: srx|machine forward-check|srx-machine-forward-check|shipped|--cert-not-after-ns,--cert-san,--cert-sha256,--egress,--host-id,--json,--port,--ttl-secs,--zone|Validate an FF-003 wildcard HTTPS port forward lease via srx-remote
+cmd: srx|machine env-clear|srx-machine-env-clear|shipped|--json,--state-dir|Clear persisted SSH environment sync state for one target via srx-remote
+cmd: srx|machine env-list|srx-machine-env-list|shipped|--json,--state-dir,--target|List persisted SSH environment sync targets (keys and digests only) via srx-remote
+cmd: srx|machine env-sync|srx-machine-env-sync|shipped|--allow,--allow-remove,--apply,--json,--set,--state-dir|Validate or apply fail-closed SSH environment allowlist sync via srx-remote
+cmd: srx|machine forward-check|srx-machine-forward-check|shipped|--cert-not-after-ns,--cert-san,--cert-sha256,--egress,--host-id,--json,--port,--state-dir,--ttl-secs,--zone|Validate an FF-003 wildcard HTTPS port forward lease via srx-remote
+cmd: srx|machine forward-list|srx-machine-forward-list|shipped|--json,--state-dir|List persisted redacted FF-003 forward leases via srx-remote
+cmd: srx|machine forward-revoke|srx-machine-forward-revoke|shipped|--id,--json,--state-dir|Revoke a persisted FF-003 forward lease by UUID hex or FQDN via srx-remote
 cmd: srx|machine list|srx-machine-list|shipped|--json,--state-dir|List configured remote machines
 cmd: srx|machine remove|srx-machine-remove|shipped|--state-dir|Remove a registered remote machine by label or ID
 cmd: srx|map|srx-map|shipped|--budget,--dry-run,--epic,--json,--max-rounds,--state-dir|Query the offline code map over IPC (0x0800..=0x08FF)
@@ -274,6 +287,7 @@ cmd: srx|mcp app-control|srx-mcp-app-control|shipped|--egress,--human-approved,-
 cmd: srx|mcp call|srx-mcp-call|shipped|--args,--expected-schema-digest,--human-approved,--json,--mode,--risk,--state-dir,--tainted|Call a granted MCP stdio tool through Cedar policy enforcement in srxd
 cmd: srx|mcp grant|srx-mcp-grant|shipped|--json,--max-risk,--state-dir,--ttl-secs|Grant one session access to a probed MCP tool pinned to schema and fingerprint
 cmd: srx|mcp grants|srx-mcp-grants|shipped|--json,--server,--session,--state-dir|List active non-expired MCP tool grants
+cmd: srx|mcp listen|srx-mcp-listen|shipped||Serve app-control tools to external MCP clients over stdio or loopback StreamableHTTP
 cmd: srx|mcp probe|srx-mcp-probe|shipped|--json,--server,--state-dir|Run live pinned stdio MCP probes through srxd
 cmd: srx|mcp remove|srx-mcp-remove|shipped|--json,--state-dir|Remove a registered stdio MCP server from state_dir/mcp-servers.json
 cmd: srx|mcp revoke|srx-mcp-revoke|shipped|--json,--server,--state-dir,--tool|Revoke active MCP tool grants for a session
@@ -298,22 +312,33 @@ cmd: srx|model import|srx-model-import|shipped|--json,--state-dir|Import a local
 cmd: srx|models|srx-models|shipped|--json,--provider|List offline curated models, or pull a local GGUF onto loopback
 cmd: srx|models pull|srx-models-pull|shipped|--from,--json,--state-dir|Discover a loopback engine or start `llama-server` from a local GGUF
 cmd: srx|notes|srx-notes|shipped||Inspect and query a marked File Graph vault via `srxd`
+cmd: srx|notes assets|srx-notes-assets|shipped|--json,--vault|List safe vault-local raster assets inside `<vault_root>/assets/`
 cmd: srx|notes backlinks|srx-notes-backlinks|shipped|--json,--limit,--state-dir,--unlinked,--vault|List linked backlinks and optional unlinked FTS5 mentions for a page slug
 cmd: srx|notes datalog|srx-notes-datalog|shipped|--json,--limit,--preset,--state-dir,--vault|Run a stratified `#+BEGIN_QUERY` Datalog query on the vault graph (`0x0818`)
+cmd: srx|notes delete|srx-notes-delete|shipped|--confirm,--json,--state-dir,--vault|Safely delete a vault page with CAS check and backlink count (`0x0821`)
 cmd: srx|notes favorites|srx-notes-favorites|shipped||List or toggle favorited pages in `.srx/logseq.toml`
 cmd: srx|notes favorites list|srx-notes-favorites-list|shipped|--json,--vault|List configured favorite pages from `.srx/logseq.toml`
 cmd: srx|notes favorites toggle|srx-notes-favorites-toggle|shipped|--json,--vault|Toggle a page slug in `.srx/logseq.toml` `[outliner].favorites`
 cmd: srx|notes graph|srx-notes-graph|shipped|--iterations,--json,--max-edges,--max-nodes,--state-dir,--svg,--vault|Compute deterministic force-directed Graph View coordinates (`0x081B`)
 cmd: srx|notes home|srx-notes-home|shipped|--json,--state-dir,--vault|Show the configured `default_home` page (or today's journal fallback)
 cmd: srx|notes list|srx-notes-list|shipped|--json,--limit,--namespace,--state-dir,--vault|List indexed pages and journals in the vault
+cmd: srx|notes macros|srx-notes-macros|shipped||List, add, update, or clear declarative `[outliner.macros]` entries
+cmd: srx|notes macros list|srx-notes-macros-list|shipped|--json,--vault|List declarative macros from `.srx/logseq.toml`
+cmd: srx|notes macros set|srx-notes-macros-set|shipped|--clear,--json,--vault|Set or clear a declarative macro in `.srx/logseq.toml`
 cmd: srx|notes neighbors|srx-notes-neighbors|shipped|--depth,--json,--limit,--state-dir,--vault|Show 1-2 hop graph neighbors for a page slug
+cmd: srx|notes page-prop|srx-notes-page-prop|shipped|--json,--state-dir,--value,--vault|Upsert or delete a page-level property (`key:: value` or Org `#+KEY: value`, `0x0817`)
 cmd: srx|notes pdf|srx-notes-pdf|shipped||List or add PDF annotation sidecar entries (`0x081E..=0x081F`)
 cmd: srx|notes pdf add|srx-notes-pdf-add|shipped|--json,--kind,--note,--page,--state-dir,--vault|Add a highlight or sticky note to `assets/<stem>.pdf.annot.yaml` (`0x081F`)
 cmd: srx|notes pdf list|srx-notes-pdf-list|shipped|--json,--state-dir,--vault|List annotations from `assets/<stem>.pdf.annot.yaml` (`0x081E`)
+cmd: srx|notes plan|srx-notes-plan|shipped|--date,--json,--kind,--repeater,--state-dir,--vault|Set, update, or clear `SCHEDULED:` / `DEADLINE:` planning dates on a block (`0x0817`)
+cmd: srx|notes property|srx-notes-property|shipped|--json,--state-dir,--value,--vault|Upsert or delete a block property (`key:: value` or Org `:key: value`, `0x0817`)
 cmd: srx|notes query|srx-notes-query|shipped|--json,--limit,--state-dir,--vault|Run a bounded flat `{{query ...}}` expression on the vault graph
 cmd: srx|notes read|srx-notes-read|shipped|--json,--state-dir,--vault|Resolve a `[[page]]` or `((block-uuid))` reference
 cmd: srx|notes reindex|srx-notes-reindex|shipped|--json,--state-dir,--vault|Force reindexing of one vault-relative Markdown or Org file (`0x0811`)
 cmd: srx|notes rename|srx-notes-rename|shipped|--json,--state-dir,--vault|Atomically rename a vault page and rewrite matching wikilinks (`0x0820`)
+cmd: srx|notes settings|srx-notes-settings|shipped||Read or update `[outliner]` settings in `.srx/logseq.toml`
+cmd: srx|notes settings get|srx-notes-settings-get|shipped|--json,--vault|Read `[outliner]` settings from `.srx/logseq.toml`
+cmd: srx|notes settings set|srx-notes-settings-set|shipped|--clear-home,--format,--home,--journals-dir,--json,--pages-dir,--vault,--workflow|Update `[outliner]` settings in `.srx/logseq.toml` atomically
 cmd: srx|notes srs|srx-notes-srs|shipped||Spaced-repetition `#card` queue and review commands (`0x0819..=0x081A`)
 cmd: srx|notes srs due|srx-notes-srs-due|shipped|--json,--limit,--state-dir,--vault|List due `#card` items for the vault
 cmd: srx|notes srs review|srx-notes-srs-review|shipped|--json,--state-dir,--vault|Record an `SM-2` review rating (`again/hard/good/easy`) for a card block ID
@@ -326,6 +351,7 @@ cmd: srx|notes whiteboard|srx-notes-whiteboard|shipped||Load, mutate, or passive
 cmd: srx|notes whiteboard add|srx-notes-whiteboard-add|shipped|--json,--kind,--label,--state-dir,--target,--vault|Add one shape (`rect/text/page_embed/block_embed`) to a whiteboard (`0x081D`)
 cmd: srx|notes whiteboard import-edn|srx-notes-whiteboard-import-edn|shipped|--json,--state-dir,--vault|Passively import a Logseq `.edn` whiteboard file into `whiteboards/<slug>.srx-board.yaml`
 cmd: srx|notes whiteboard load|srx-notes-whiteboard-load|shipped|--json,--state-dir,--vault|Load a YAML whiteboard by slug (`0x081C`)
+cmd: srx|open-link|srx-open-link|shipped|--json,--no-spawn-ui,--state-dir|Dispatch one untrusted external URI to `srxd` (`srx open-link -- <uri>`, `0x00F5`)
 cmd: srx|org|srx-org|shipped||Manage quorum policy overlays, freezes, status, and advisory CAS imports
 cmd: srx|org advisory-import|srx-org-advisory-import|shipped|--file,--json,--state-dir|Stream an advisory database into advisory-cas and swap srx-advisory.db atomically
 cmd: srx|org freeze|srx-org-freeze|shipped|--file,--json,--state-dir|Submit a signed 1-of-3 emergency freeze frame to srxd over admin.sock
@@ -346,6 +372,7 @@ cmd: srx|pair create|srx-pair-create|shipped|--capabilities,--json,--state-dir,-
 cmd: srx|pair list|srx-pair-list|shipped|--json,--state-dir|List paired devices
 cmd: srx|pair revoke|srx-pair-revoke|shipped|--json,--state-dir|Revoke one paired device
 cmd: srx|pair-qr|srx-pair-qr|shipped|--state-dir,--surface,--ttl-secs|Create a pairing ticket and render an ASCII/UTF-8 QR pairing block
+cmd: srx|palette|srx-palette|shipped|--cursor,--json,--limit,--query,--state-dir|Summon the desktop Command Palette or run a read-only paginated query (`0x00F4`/`0x00F6`)
 cmd: srx|pins|srx-pins|shipped||Manage cross-surface pinned chat sessions
 cmd: srx|pins down|srx-pins-down|shipped|--json,--state-dir|Move one pinned session down one slot
 cmd: srx|pins list|srx-pins-list|shipped|--json,--state-dir|List pinned session IDs
@@ -410,15 +437,24 @@ cmd: srx|policy test|srx-policy-test|shipped|--autonomy,--egress,--json,--princi
 cmd: srx|policy validate|srx-policy-validate|shipped|--cedar,--json,--org-mdm,--org-mdm-sig,--verifying-key-hex|Validate a custom Cedar policy file or OrgMdm JSON policy offline
 cmd: srx|protocols|srx-protocols|shipped||Inspect and run out-of-process protocol workers (A2A, AG-UI, DAP, H3, MCP UI)
 cmd: srx|protocols a2a-serve|srx-protocols-a2a-serve|shipped|--daemon-state-dir|Serve A2A v1.0 JSON-RPC tasks over stdin/stdout via srx-agent
-cmd: srx|protocols ag-ui-check|srx-protocols-ag-ui-check|shipped|--json|Verify AG-UI SSE framing and secret scrubbing via srx-agent
+cmd: srx|protocols acp-probe|srx-protocols-acp-probe|shipped|--arg,--bin,--cwd,--json,--prompt|Run a live bidirectional ACP v1 client probe via srx-agent against srx acp or a target binary
+cmd: srx|protocols ag-ui-check|srx-protocols-ag-ui-check|shipped|--daemon-state-dir,--json|Verify AG-UI SSE framing and secret scrubbing via srx-agent
 cmd: srx|protocols check|srx-protocols-check|shipped|--json,--require-all|Run live self-checks across all protocol helper binaries
 cmd: srx|protocols clear-lsp|srx-protocols-clear-lsp|shipped|--json,--state-dir,--uri|Clear projected LSP diagnostics for a URI inside srxd
 cmd: srx|protocols dap-check|srx-protocols-dap-check|shipped|--json|Verify DAP framing and eval guards via srx-debug-worker
 cmd: srx|protocols h3-check|srx-protocols-h3-check|shipped|--json|Verify HTTP/3 and WebTransport framing via srx-relay
 cmd: srx|protocols ingest|srx-protocols-ingest|shipped|--a2a-id,--a2a-summary,--ag-ui-run,--json,--lsp-message,--lsp-uri,--state-dir|Ingest a sanitized A2A task, AG-UI event, or LSP diagnostic into srxd
+cmd: srx|protocols llm-check|srx-protocols-llm-check|shipped|--json|Verify all 6 LLM WireProtocol codecs, SSE deltas, and traceparent derivation via srx-llm
+cmd: srx|protocols lsp-check|srx-protocols-lsp-check|shipped|--json|Verify LSP 3.18 BiDi quick-fix, completion, and binary SCIP decoding via srx-index
+cmd: srx|protocols mcp-check|srx-protocols-mcp-check|shipped|--json|Verify MCP 2025-11-25 negotiation, app-control, and fail-closed guards via srx-mcp
 cmd: srx|protocols mcp-ui-check|srx-protocols-mcp-ui-check|shipped||Verify MCP Apps ui:// HTML frame and bridge checks via srx-webview
+cmd: srx|protocols oauth-check|srx-protocols-oauth-check|shipped|--json|Verify OAuth 2.1 PKCE S256, RFC 9728 metadata, and RFC 8707 audience binding via srx-sandbox
+cmd: srx|protocols otlp-check|srx-protocols-otlp-check|shipped|--json|Verify opt-in OTLP semconv-genai-dev mapping and secret scrubbing via srx-telemetry
+cmd: srx|protocols reftable-check|srx-protocols-reftable-check|shipped|--json,--path|Verify pure-Rust Git 3.0 binary reftable parsing (in-memory or directory)
+cmd: srx|protocols sarif-check|srx-protocols-sarif-check|shipped|--json|Verify pure-Rust SARIF 2.1.0 ingestion and path-traversal rejection via srx-verify
 cmd: srx|protocols status|srx-protocols-status|shipped|--json|Probe installed out-of-process protocol helper binaries
 cmd: srx|protocols surface|srx-protocols-surface|shipped|--json,--state-dir|Fetch the live sanitized protocol surface state from srxd
+cmd: srx|protocols wasi-check|srx-protocols-wasi-check|shipped|--json|Verify WASI 0.3 dual-world negotiation and ambient host denial via srx-wit
 cmd: srx|proximity|srx-proximity|shipped||Manage default-off foreground BLE 5 proximity mesh sessions
 cmd: srx|proximity disable|srx-proximity-disable|shipped|--json,--state-dir|Stop the active proximity session and clear active state
 cmd: srx|proximity enable|srx-proximity-enable|shipped|--egress,--json,--state-dir,--ttl|Enable a session-TTL `PairedTeamDtn` proximity window
@@ -435,7 +471,7 @@ cmd: srx|ptc rollback|srx-ptc-rollback|shipped|--handle-json,--json,--state-dir|
 cmd: srx|ptc status|srx-ptc-status|shipped|--exec-id,--json,--state-dir|Query live PTC worker count and resource meters via srxd
 cmd: srx|relay|srx-relay|shipped||Inspect and probe the out-of-process srx-relay worker via srxd
 cmd: srx|relay h3-check|srx-relay-h3-check|shipped|--json|Verify HTTP/3 and WebTransport framing via srx-relay
-cmd: srx|relay preview-check|srx-relay-preview-check|shipped|--route,--zone|Validate FF-003 wildcard HTTPS preview routes fail-closed via srx-relay
+cmd: srx|relay preview-check|srx-relay-preview-check|shipped|--backend-ip,--route,--state-dir,--zone|Validate FF-003 wildcard HTTPS preview routes fail-closed via srx-relay
 cmd: srx|relay probe|srx-relay-probe|shipped|--json,--state-dir|Probe the out-of-process srx-relay bridge via srxd
 cmd: srx|relay status|srx-relay-status|shipped|--json,--state-dir|Query status of the out-of-process srx-relay worker via srxd
 cmd: srx|replay|srx-replay|shipped||Verify offline replay tapes and inspect recorded session turns
@@ -445,14 +481,23 @@ cmd: srx|report|srx-report|shipped||Draft, validate, redact, and file bug or fea
 cmd: srx|report file|srx-report-file|shipped|--actor,--body,--body-file,--bug,--confirm-sha256,--crate-scope,--draft,--dry-run,--egress,--event-id,--feature,--json,--kind,--label,--offline-out,--repo,--state-dir,--surface,--symptom,--title|Confirm digest, export offline bundle, and record metadata-only audit entry
 cmd: srx|report prepare|srx-report-prepare|shipped|--attach-diagnostics,--body,--body-file,--bug,--crate-scope,--feature,--json,--kind,--label,--out,--repo,--surface,--symptom,--title|Scrub secrets, redact local paths, and preview a report draft
 cmd: srx|report validate|srx-report-validate|shipped|--body,--body-file,--bug,--crate-scope,--draft,--feature,--json,--kind,--label,--repo,--surface,--symptom,--title|Check report bounds, surface policy, and secret residue without redaction
+cmd: srx|reproduce|srx-reproduce|shipped||Slice, scrub, replay, and shadow-check causal incident reproducers (`RFC-C1`)
+cmd: srx|reproduce inspect|srx-reproduce-inspect|shipped|--json,--limit,--repo,--state-dir|Inspect one incident reproducer or list recent reproducers
+cmd: srx|reproduce run|srx-reproduce-run|shipped|--json,--repeat,--state-dir|Run deterministic offline replay for one incident reproducer
+cmd: srx|reproduce shadow|srx-reproduce-shadow|shipped|--base,--head,--json,--repo,--review,--state-dir,--tape|Run historical regression check across a stratified shadow corpus
+cmd: srx|reproduce slice|srx-reproduce-slice|shipped|--input,--json,--repo,--state-dir,--trace-id,--turn-seq|Slice and privacy-scrub a causal JSON/NDJSON trace for one `trace_id`
 cmd: srx|research|srx-research|shipped||Run Sharbh academic research sweeps, catalog checks, and citation audits inside the repository
-cmd: srx|review|srx-review|shipped||Inspect change reviews, semantic conflicts, and verification receipts
+cmd: srx|review|srx-review|shipped|--cursor,--json,--limit,--repo,--state-dir|Inspect change reviews, semantic conflicts, and verification receipts
+cmd: srx|review batch-approve|srx-review-batch-approve|shipped|--json,--repo,--state-dir|Batch-approve all open Auto-Verified review items pending shadow soak
 cmd: srx|review conflicts|srx-review-conflicts|shipped|--json,--state-dir,--worktree-a,--worktree-b|Check unresolved semantic conflicts between two worktrees
+cmd: srx|review decide|srx-review-decide|shipped|--admin,--contract-batch,--disposition,--expires-ns,--json,--precondition-digest,--reason,--state-dir|Record a disposition for one review item with optimistic CAS verification
 cmd: srx|review dismiss|srx-review-dismiss|shipped|--actor-id,--ast-kind,--finding-id,--json,--reason,--rel-path,--repo-id,--state-dir,--symbol-name|Dismiss a review finding using a formatting-invariant symbol fingerprint
+cmd: srx|review freeze-autoclear|srx-review-freeze-autoclear|shipped|--json,--reason,--scope,--state-dir|Freeze auto-clear immediately on the daemon control lane
 cmd: srx|review get|srx-review-get|shipped|--json,--review-id,--state-dir|Get one review unit by ID
 cmd: srx|review group|srx-review-group|shipped|--file,--json|Group changed file paths into deterministic intent units offline
 cmd: srx|review list|srx-review-list|shipped|--json,--limit,--state-dir,--task-id|List review units stored by srxd
 cmd: srx|review receipt|srx-review-receipt|shipped|--digest,--json,--state-dir|Fetch a secret-scrubbed verification receipt by BLAKE3 digest
+cmd: srx|review show|srx-review-show|shipped|--cleared,--json,--state-dir|Show the proof receipt and optional failure walkthrough for one review item
 cmd: srx|roam|srx-roam|shipped||Pi Roam multiplayer workspace DX commands (`list`, `paths`, `place`, `invite`, `inbox`, `search-msg`, `handoff`, `onboard`, `config-check`, `apply`)
 cmd: srx|roam apply|srx-roam-apply|shipped|--json,--state-dir|Reload Roam plugins and configuration from srxd
 cmd: srx|roam canvas|srx-roam-canvas|shipped|--json,--place,--state-dir,--text,--tool|List, add, or undo collaborative Canvas operations
@@ -475,8 +520,10 @@ cmd: srx|roam thing|srx-roam-thing|shipped|--id,--inherit-mode,--json,--kind,--p
 cmd: srx|route|srx-route|shipped||Inspect local-first routing decisions via srxd
 cmd: srx|route explain|srx-route-explain|shipped|--egress,--intent,--json,--state-dir|Explain how srxd routes one intent and egress tier
 cmd: srx|run|srx-run|shipped||Manage multi-agent orchestration runs
+cmd: srx|run complete|srx-run-complete|shipped|--json,--state-dir|Mark an orchestration run completed
 cmd: srx|run create|srx-run-create|shipped|--json,--max-depth,--state-dir,--worktree|Create an orchestration run namespace
 cmd: srx|run list|srx-run-list|shipped|--json,--state-dir|List orchestration runs
+cmd: srx|run resume|srx-run-resume|shipped|--json,--state-dir|Resume a stopped orchestration run
 cmd: srx|run stop|srx-run-stop|shipped|--json,--state-dir|Stop an active orchestration run
 cmd: srx|run update|srx-run-update|shipped|--json,--state-dir|Update lifecycle status for one run (`active`, `stopped`, or `completed`)
 cmd: srx|scan|srx-scan|shipped|--json,--markdown,--no-home-creds,--path,--sarif,--strict|Audit local AI agent key, MCP, dotenv, and sandbox exposure offline
@@ -530,6 +577,8 @@ cmd: srx|task|srx-task|shipped||Manage DAG tasks inside an orchestration run
 cmd: srx|task create|srx-task-create|shipped|--dep,--json,--run,--spec,--state-dir,--title|Create a DAG task inside an orchestration run
 cmd: srx|task list|srx-task-list|shipped|--json,--run,--state-dir|List tasks in one orchestration run
 cmd: srx|task update|srx-task-update|shipped|--json,--note,--state-dir|Update status for one task
+cmd: srx|test|srx-test|shipped||Save deterministic regression tests from review counterexamples (`RFC-A` Phase A2)
+cmd: srx|test save-counterexample|srx-test-save-counterexample|shipped|--json,--out,--state-dir|Save a redacted Rust regression test stub from a review counterexample witness
 cmd: srx|theme|srx-theme|shipped||List, inspect, or preview built-in Sharbh Trinity themes
 cmd: srx|theme current|srx-theme-current|shipped|--json|Show the currently resolved theme, source, and telemetry
 cmd: srx|theme list|srx-theme-list|shipped|--json|List all 10 symmetric families and 2 high-contrast baselines
@@ -547,15 +596,18 @@ cmd: srx|thread queue-list|srx-thread-queue-list|shipped|--json,--state-dir|List
 cmd: srx|thread revert|srx-thread-revert|shipped|--expected-tree,--json,--revert-files,--state-dir|Revert a thread to a checkpoint (with optional file rollback and expected tree guard)
 cmd: srx|thread steer|srx-thread-steer|shipped|--json,--state-dir|Shortcut to steer an active thread immediately
 cmd: srx|thread switch-model|srx-thread-switch-model|shipped|--json,--model,--provider,--reason,--state-dir|Swap provider and model mid-thread
+cmd: srx|twin|srx-twin|shipped||Inspect replay divergence details for offline incident twins (`RFC-C1`)
+cmd: srx|twin diff-divergence|srx-twin-diff-divergence|shipped|--json,--state-dir|Show the first replay mismatch point (*"Why Did It Not Fail?"*)
 cmd: srx|uninstall|srx-uninstall|shipped|--dry-run,--state-dir|Guided uninstall with daemon ownership check (`FF-074`)
 cmd: srx|up|srx-up|shipped|--connect,--dry-run,--host,--json,--lan,--no-browser,--port,--public-host,--state-dir,--yes|Start the local daemon check, optional pairing ticket, and web control plane (default port 3773)
-cmd: srx|update|srx-update|shipped|--channel,--check,--from-dir,--install-prefix,--json,--signers,--yes|Check for or apply SSHSIG-verified Sharbh updates (origin-aware, explicit-only)
+cmd: srx|update|srx-update|shipped|--allow-update-egress,--channel,--check,--from-dir,--install-prefix,--json,--release-bundle,--release-root,--signers,--state-dir,--verify-provenance,--yes|Check for or apply SSHSIG-verified Sharbh updates (origin-aware, explicit-only)
+cmd: srx|update rollback|srx-update-rollback|shipped|--force-below-floor,--install-prefix,--json,--state-dir|Roll back a standalone install to the retained `N-1` slot (`.prev`)
 cmd: srx|upgrade|srx-upgrade|shipped|--manifest|Check an opt-in Ed25519-signed `ocpatch-v1` update manifest (`FF-078`)
 cmd: srx|usage|srx-usage|shipped|--json,--state-dir|Show model usage, token spend, caps, active sessions, and circuit breaker state
 cmd: srx|verify|srx-verify|shipped||Inspect and self-test the out-of-process srx-verify worker via srxd
 cmd: srx|verify drill|srx-verify-drill|shipped|--bin-dir,--card,--json,--keep-evidence,--lab,--live,--out,--pack,--report,--share-url|Run the offline 4-layer security containment proof (`sharbh.attack-proof/v1`)
 cmd: srx|verify experiment|srx-verify-experiment|shipped|--arg,--arm,--cmd,--db,--eval-utc,--json,--max-output-bytes,--suite,--timeout-ms|Evaluate 1..=8 isolated experiment worktree arms in parallel via srx-oracle
-cmd: srx|verify gate|srx-verify-gate|shipped|--attestation,--base,--bundle-out,--head,--json,--key-id,--replay-db,--repo,--sarif,--signing-key,--tree-oid,--trust-root,--wasm|Run the preventive assurance gate (`SRX-ASSURE-05..08`) for commit/PR boundaries
+cmd: srx|verify gate|srx-verify-gate|shipped|--attestation,--base,--bundle-out,--cas-dir,--head,--json,--key-id,--replay-db,--repo,--sarif,--signing-key,--state-dir,--tree-oid,--trust-root,--wasm|Run the preventive assurance gate (`SRX-ASSURE-05..08`) for commit/PR boundaries
 cmd: srx|verify pr-receipt|srx-verify-pr-receipt|shipped|--expected-commit,--json,--markdown,--require-pass,--verifying-key-hex|Verify an offline V-INV-21 in-toto v1 + DSSE PR receipt
 cmd: srx|verify self-test|srx-verify-self-test|shipped|--json,--state-dir|Run the out-of-process srx-verify self-test via srxd
 cmd: srx|verify status|srx-verify-status|shipped|--json,--state-dir|Query status of the out-of-process srx-verify worker via srxd
@@ -589,7 +641,7 @@ cmd: srx|worktree pr-draft|srx-worktree-pr-draft|shipped|--base,--json,--state-d
 cmd: srx|worktree push|srx-worktree-push|shipped|--actor,--json,--remote,--set-upstream,--state-dir|Push a worktree branch without --force (requires approval actor; blocked in AirgapLocal)
 cmd: srx|worktree remove|srx-worktree-remove|shipped|--force,--json,--state-dir|Remove a worktree directory and database row
 cmd: srx|worktree status|srx-worktree-status|shipped|--json,--state-dir|Show live Git status for one worktree
-cmd: srx|wrap|srx-wrap|shipped|--allow-env,--allow-net,--bin-dir,--dry-run,--json,--quiet,--read-only-mount,--receipt,--strict-airgap,--workdir|Run any command or coding agent inside a fail-closed sandbox with ambient secrets stripped
+cmd: srx|wrap|srx-wrap|shipped|--acknowledge-best-effort,--allow-env,--allow-net,--bin-dir,--dry-run,--json,--quiet,--read-only-mount,--receipt,--state-dir,--strict-airgap,--workdir|Run any command or coding agent inside a fail-closed sandbox with ambient secrets stripped
 cmd: srx|zed|srx-zed|shipped||Passively import Zed Editor configs, keymaps, debug targets, snippets, and themes
 cmd: srx|zed audit|srx-zed-audit|shipped|--json|Audit a `.zed/` directory for unsafe settings, env vars, or cloud endpoints
 cmd: srx|zed import|srx-zed-import|shipped|--json,--scope|Passively import Zed settings, keymap, debug, snippets, tasks, and themes

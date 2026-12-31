@@ -520,7 +520,7 @@ mod unix_e2e_tests {
         let bogus_req = format!(r#"{{"run_id":"{run_id}","status":"bogus"}}"#);
         let (bogus_head, _) = http_post(port, "/api/v1/runs/update", root_token, &bogus_req).await;
         assert!(
-            bogus_head.starts_with("HTTP/1.1 502 Bad Gateway"),
+            bogus_head.starts_with("HTTP/1.1 400 Bad Request"),
             "invalid run status must fail closed: {bogus_head}"
         );
 

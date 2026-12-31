@@ -7394,19 +7394,8 @@ pub fn ensure_desktop_daemon_running(
     let outcome = srx_sys::ensure_daemon_ready(&opts, probe_ui_daemon_ready, |dir| {
         let srxd_bin = srx_sys::resolve_helper_bin("srxd")
             .unwrap_or_else(|| PathBuf::from(srx_sys::platform_bin_name("srxd")));
-        let mut cmd = std::process::Command::new(&srxd_bin);
-        cmd.arg("--state-dir")
-            .arg(dir)
-            .arg("--workspace")
-            .arg(&ws)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        for key in UI_PROVIDER_API_KEY_ENV {
-            cmd.env_remove(key);
-        }
-        match cmd.spawn() {
-            Ok(_child) => {
+        match srx_sys::spawn_detached_daemon(&srxd_bin, dir, &ws, UI_PROVIDER_API_KEY_ENV) {
+            Ok(()) => {
                 let _ = log.append_line(
                     &format!(
                         "srx-ui spawned srxd workspace={} bin={}",

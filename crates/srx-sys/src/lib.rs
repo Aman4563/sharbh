@@ -60,7 +60,7 @@ pub(crate) fn is_windows_reserved_name(segment: &str) -> bool {
 pub use coalesce::{DEFAULT_COALESCE_WINDOW_NS, DefaultEventCoalescer, MAX_COALESCE_PENDING_PATHS};
 pub use daemon_boot::{
     DaemonBootOptions, DaemonBootOutcome, MAX_DAEMON_LOG_BYTES, MAX_DAEMON_LOG_ROTATIONS,
-    RotatingPrivateLog, ensure_daemon_ready, reap_stale_socket_if_refused,
+    RotatingPrivateLog, ensure_daemon_ready, reap_stale_socket_if_refused, spawn_detached_daemon,
     windows_named_pipe_path_stub,
 };
 #[cfg(feature = "depot")]

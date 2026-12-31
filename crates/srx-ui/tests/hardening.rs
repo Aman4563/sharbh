@@ -100,11 +100,7 @@ fn deep_link_and_drop_paste_guards_reject_c1_bidi_sensitive_and_oversized() {
         dl.validate("sharbh://v1/open-workspace?ok=1", 3_000)
             .is_ok()
     );
-    // srx://thread/ fail-closed under AirgapLocal and dwell-checked.
-    assert!(
-        dl.validate("srx://thread/room-1?relay=https://relay.example.org", 4_000)
-            .is_err()
-    );
+    // srx://thread/ fail-closed under AirgapLocal and dwell-checked (respecting burst backoff).
     assert!(
         dl.validate_with_egress(
             "srx://thread/room-1?relay=https://relay.example.org",
@@ -113,9 +109,13 @@ fn deep_link_and_drop_paste_guards_reject_c1_bidi_sensitive_and_oversized() {
         )
         .is_err()
     );
+    assert!(
+        dl.validate("srx://thread/room-1?relay=https://relay.example.org", 4_000)
+            .is_err()
+    );
     let joined = dl.validate_with_egress(
         "srx://thread/room-1?relay=https%3A%2F%2Frelay.example.org%2Fp2p",
-        4_000,
+        5_000,
         srx_proto::EgressTier::InternetRelay,
     );
     assert_eq!(

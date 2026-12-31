@@ -952,7 +952,7 @@ impl HyperLocalClient {
             .tools_json
             .as_deref()
             .filter(|raw| serde_json::from_str::<serde::de::IgnoredAny>(raw).is_ok());
-        let mut obj = serde_json::Map::new();
+        let mut obj = std::collections::BTreeMap::new();
         obj.insert("model".to_owned(), serde_json::json!(model));
         obj.insert("messages".to_owned(), serde_json::Value::Null);
         obj.insert("stream".to_owned(), serde_json::json!(stream));
@@ -1086,6 +1086,7 @@ impl HyperLocalClient {
                 }
             }
         }
+        let obj: serde_json::Map<String, serde_json::Value> = obj.into_iter().collect();
         let control_json = serde_json::to_string(&obj).map_err(|e| LlmError::TransportFailed {
             detail: format!("encode request body: {e}"),
         })?;

@@ -2097,7 +2097,15 @@ impl DaemonRuntime {
     }
 
     fn org_quorum_root(&self, org_scope: &str) -> Result<OrgQuorumTrustRoot, DaemonError> {
-        let _ = self.activate_due_org_rotations(OsClock::now_ns(&SystemClock));
+        self.org_quorum_root_at(org_scope, OsClock::now_ns(&SystemClock))
+    }
+
+    fn org_quorum_root_at(
+        &self,
+        org_scope: &str,
+        now_ns: i64,
+    ) -> Result<OrgQuorumTrustRoot, DaemonError> {
+        let _ = self.activate_due_org_rotations(now_ns);
         let guard = self
             .org_quorum_roots
             .lock()
@@ -2183,8 +2191,15 @@ impl DaemonRuntime {
         &self,
         req: &OrgMdmEnvelopeV2,
     ) -> Result<OrgFreezeStatusResp, DaemonError> {
-        let root = self.org_quorum_root(&req.org_scope)?;
-        let now_ns = OsClock::now_ns(&SystemClock);
+        self.handle_org_mdm_reload_at(req, OsClock::now_ns(&SystemClock))
+    }
+
+    pub fn handle_org_mdm_reload_at(
+        &self,
+        req: &OrgMdmEnvelopeV2,
+        now_ns: i64,
+    ) -> Result<OrgFreezeStatusResp, DaemonError> {
+        let root = self.org_quorum_root_at(&req.org_scope, now_ns)?;
         let existing = self
             .kernel_db
             .lock()
