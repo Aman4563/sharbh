@@ -114,6 +114,42 @@ fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
 }
 
+fn scrub_buffered_response_body(
+    collected: Bytes,
+    injected_needle: Option<&str>,
+) -> Result<(Bytes, u32), &'static str> {
+    let mut scrubber = StreamingSecretScrubber::new();
+    let status = scrubber.push_chunk(&collected);
+    if let Ok(text) = std::str::from_utf8(&collected) {
+        let (mut clean, mut scrubbed_count) = scrubber.redact(text);
+        if let Some(needle) = injected_needle
+            && !needle.is_empty()
+            && clean.contains(needle)
+        {
+            let hits = u32::try_from(clean.matches(needle).count()).unwrap_or(u32::MAX);
+            clean = clean.replace(needle, "[REDACTED_SECRET]");
+            scrubbed_count = scrubbed_count.saturating_add(hits);
+        }
+        if matches!(status, ScrubStatus::SecretFound { .. }) && scrubbed_count == 0 {
+            return Err("upstream response contained unredactable secret material");
+        }
+        return Ok((Bytes::from(clean), scrubbed_count));
+    }
+    if matches!(status, ScrubStatus::SecretFound { .. })
+        || injected_needle.is_some_and(|needle| contains_subslice(&collected, needle.as_bytes()))
+    {
+        return Err("upstream non-UTF-8 response contained secret material");
+    }
+    Ok((collected, 0))
+}
+
+fn is_valid_broker_secret(secret: &str) -> bool {
+    !secret.is_empty()
+        && !secret
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible_control(c))
+}
+
 fn is_allowed_gateway_srx_response_header(lower: &str) -> bool {
     matches!(
         lower,
@@ -385,15 +421,22 @@ pub fn validate_aggregator_request_body(
         ));
     }
 
-    let suffix_opt = model.rsplit_once(':').map(|(_, s)| s);
-    if let Some(suffix) = suffix_opt
-        && is_dynamic_suffix(suffix)
-        && !policy.allow_dynamic_routing
-    {
-        return Err(SandboxError::PolicyDenied(format!(
-            "dynamic aggregator routing suffix ':{suffix}' blocked by policy"
-        )));
+    if !policy.allow_dynamic_routing {
+        if model.eq_ignore_ascii_case("openrouter/auto") {
+            return Err(SandboxError::PolicyDenied(
+                "dynamic aggregator model 'openrouter/auto' blocked by policy".into(),
+            ));
+        }
+        for segment in model.split(':').skip(1) {
+            if is_dynamic_suffix(segment) {
+                return Err(SandboxError::PolicyDenied(format!(
+                    "dynamic aggregator routing suffix ':{segment}' blocked by policy"
+                )));
+            }
+        }
     }
+
+    let suffix_opt = model.rsplit_once(':').map(|(_, s)| s);
 
     let lower_host = host.trim().to_ascii_lowercase();
     let norm_host = lower_host.trim_end_matches('.');
@@ -1057,7 +1100,7 @@ async fn handle_proxy_request(
                 ));
             }
         };
-        if secret.is_empty() || secret.chars().any(is_bidi_or_invisible_control) {
+        if !is_valid_broker_secret(secret.as_str()) {
             return Ok(full_status_response(
                 StatusCode::FORBIDDEN,
                 "broker credential contains invalid characters",
@@ -1517,41 +1560,14 @@ async fn handle_proxy_request(
                 }
             };
 
-            let mut scrubber = StreamingSecretScrubber::new();
-            let status = scrubber.push_chunk(&collected);
             let injected_needle = injected_secret
                 .as_deref()
                 .map(|s| strip_bearer_token(s.as_str()));
-            let mut scrubbed_count = 0u32;
-            let out_bytes = if let Ok(text) = std::str::from_utf8(&collected) {
-                let (mut clean, pattern_hits) = scrubber.redact(text);
-                scrubbed_count = scrubbed_count.saturating_add(pattern_hits);
-                if let Some(needle) = injected_needle
-                    && !needle.is_empty()
-                    && clean.contains(needle)
-                {
-                    let hits = u32::try_from(clean.matches(needle).count()).unwrap_or(u32::MAX);
-                    clean = clean.replace(needle, "[REDACTED_SECRET]");
-                    scrubbed_count = scrubbed_count.saturating_add(hits);
-                }
-                if matches!(status, ScrubStatus::SecretFound { .. }) && scrubbed_count == 0 {
-                    return Ok(full_status_response(
-                        StatusCode::BAD_GATEWAY,
-                        "upstream response contained unredactable secret material",
-                    ));
-                }
-                Bytes::from(clean)
-            } else if matches!(status, ScrubStatus::SecretFound { .. })
-                || injected_needle
-                    .is_some_and(|needle| contains_subslice(&collected, needle.as_bytes()))
-            {
-                return Ok(full_status_response(
-                    StatusCode::BAD_GATEWAY,
-                    "upstream non-UTF-8 response contained secret material",
-                ));
-            } else {
-                collected
-            };
+            let (out_bytes, scrubbed_count) =
+                match scrub_buffered_response_body(collected, injected_needle) {
+                    Ok(pair) => pair,
+                    Err(msg) => return Ok(full_status_response(StatusCode::BAD_GATEWAY, msg)),
+                };
 
             let mut resp_builder = Response::builder().status(resp_parts.status);
             for (name, val) in resp_parts.headers {
@@ -2496,5 +2512,91 @@ mod scrub_tests {
             ),
             Err(SandboxError::PolicyDenied(_))
         ));
+    }
+
+    #[test]
+    fn scrub_buffered_response_body_blocks_binary_secrets_and_allows_clean_binary() {
+        use super::scrub_buffered_response_body;
+        use bytes::Bytes;
+
+        let needle = "sk-broker-live-secret-9999";
+        let echoed = Bytes::from_static(b"\xff\xfeheader sk-broker-live-secret-9999 tail\x80");
+        assert!(scrub_buffered_response_body(echoed, Some(needle)).is_err());
+
+        let fake_gh = format!("{}{}", "ghp_", "abcdefghijklmnopqrstuvwxyz0123456789");
+        let mut with_pat = b"\xff\xfe".to_vec();
+        with_pat.extend_from_slice(fake_gh.as_bytes());
+        with_pat.push(0x80);
+        assert!(scrub_buffered_response_body(Bytes::from(with_pat), None).is_err());
+
+        let clean_bin = Bytes::from_static(b"\x89PNG\r\n\x1a\n\xff\x00hello");
+        let (out_bin, zero_hits) = scrub_buffered_response_body(clean_bin.clone(), Some(needle))
+            .unwrap_or_else(|e| panic!("expected clean binary pass-through: {e}"));
+        assert_eq!(zero_hits, 0);
+        assert_eq!(out_bin, clean_bin);
+    }
+
+    #[test]
+    fn broker_secret_validator_rejects_control_and_invisible_chars() {
+        use super::is_valid_broker_secret;
+
+        assert!(is_valid_broker_secret("sk-live-clean-token"));
+        for bad in [
+            "",
+            "sk-live\r\nX-Inject: 1",
+            "sk-live\0tail",
+            "sk-live\u{202E}tail",
+            "sk-live\u{E0001}tail",
+        ] {
+            assert!(
+                !is_valid_broker_secret(bad),
+                "expected rejection for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn aggregator_guard_blocks_openrouter_auto_and_multi_colon_dynamic_segments() {
+        use super::{AggregatorGuardPolicy, validate_aggregator_request_body};
+        use crate::SandboxError;
+
+        let strict = AggregatorGuardPolicy::default();
+        for model in [
+            "openrouter/auto",
+            "OpenRouter/Auto",
+            "deepseek-ai/DeepSeek-V3:fastest:together",
+            "deepseek-ai/DeepSeek-V3:cheapest:together",
+            "deepseek-ai/DeepSeek-V3:auto:together",
+        ] {
+            let body = format!(r#"{{"model":"{model}"}}"#);
+            assert!(
+                matches!(
+                    validate_aggregator_request_body(
+                        "router.huggingface.co",
+                        body.as_bytes(),
+                        &strict
+                    ),
+                    Err(SandboxError::PolicyDenied(_))
+                ),
+                "expected PolicyDenied for {model}"
+            );
+        }
+
+        let permissive = AggregatorGuardPolicy {
+            zdr_required: false,
+            allow_dynamic_routing: true,
+            allowed_hf_zdr_providers: Vec::new(),
+        };
+        for model in [
+            "openrouter/auto",
+            "deepseek-ai/DeepSeek-V3:fastest:together",
+        ] {
+            let body = format!(r#"{{"model":"{model}"}}"#);
+            assert!(
+                validate_aggregator_request_body("openrouter.ai", body.as_bytes(), &permissive)
+                    .is_ok(),
+                "expected allowed for {model}"
+            );
+        }
     }
 }
