@@ -447,6 +447,99 @@ impl MobileOutlinerStore {
         Ok(insert_at)
     }
 
+    /// Exports a cached page or active zoomed subtree cleanly, blocking secrets fail-closed.
+    pub fn export_page_clean(&self, slug: &str, plain_text: bool) -> Result<String, MobileError> {
+        let page_key = slug.trim().to_ascii_lowercase();
+        let page = self
+            .pages
+            .get(&page_key)
+            .ok_or_else(|| MobileError::Codec(format!("page not found: {slug}")))?;
+        let is_org = page.rel_path.ends_with(".org");
+        let line_depth = |s: &str| {
+            if is_org {
+                s.bytes().take_while(|&b| b == b'*').count()
+            } else {
+                s.bytes().take_while(|&b| b == b' ' || b == b'\t').count()
+            }
+        };
+        let zoom_opt = if self.active_slug.as_deref() == Some(page_key.as_str()) {
+            self.zoomed_block
+        } else {
+            None
+        };
+        let (start_idx, end_idx, base_depth) = if let Some(z) = zoom_opt {
+            let Some(root_line) = page.blocks.get(z) else {
+                return Err(MobileError::Codec("block index out of range".to_owned()));
+            };
+            let rd = line_depth(root_line);
+            let mut end = z.saturating_add(1);
+            while let Some(later) = page.blocks.get(end) {
+                if line_depth(later) > rd {
+                    end = end.saturating_add(1);
+                } else {
+                    break;
+                }
+            }
+            (z, end, rd)
+        } else {
+            (0, page.blocks.len(), 0)
+        };
+        let slice = page.blocks.get(start_idx..end_idx).unwrap_or(&[]);
+        for line in slice {
+            if matches!(
+                self.secrets.scan(line.as_bytes()),
+                ScrubStatus::SecretFound { .. }
+            ) {
+                return Err(MobileError::Codec(
+                    "secret detected in note; export blocked".to_owned(),
+                ));
+            }
+        }
+        let mut out = String::new();
+        let mut in_drawer = false;
+        for line in slice {
+            let trimmed = line.trim();
+            let upper = trimmed.to_ascii_uppercase();
+            if upper == ":LOGBOOK:" || upper == ":PROPERTIES:" {
+                in_drawer = true;
+                continue;
+            }
+            if in_drawer {
+                if upper == ":END:" {
+                    in_drawer = false;
+                }
+                continue;
+            }
+            if let Some((k, _)) = trimmed.split_once("::")
+                && matches!(
+                    k.trim().to_ascii_lowercase().as_str(),
+                    "id" | "collapsed" | "template" | "template-including-parent" | "heading"
+                )
+            {
+                continue;
+            }
+            let rel_depth = line_depth(line).saturating_sub(base_depth);
+            let body = if is_org {
+                let stars = line.bytes().take_while(|&b| b == b'*').count();
+                line.get(stars..).unwrap_or("").trim_start()
+            } else {
+                trimmed.strip_prefix("- ").unwrap_or(trimmed)
+            };
+            let clean = if plain_text {
+                body.replace("**", "")
+                    .replace("__", "")
+                    .replace("==", "")
+                    .replace("~~", "")
+                    .replace("[[", "")
+                    .replace("]]", "")
+            } else {
+                body.to_owned()
+            };
+            out.push_str(&format!("{}- {clean}\n", " ".repeat(rel_depth)));
+        }
+        Ok(out)
+    }
+
     /// Returns the current mobile outliner settings.
     pub fn settings(&self) -> &MobileOutlinerSettings {
         &self.settings
@@ -2160,6 +2253,46 @@ mod tests {
                 .as_slice()
             )
         );
+    }
+
+    #[test]
+    fn mobile_clean_export_respects_zoom_strips_metadata_and_blocks_secrets() {
+        let mut store = MobileOutlinerStore::new();
+        let _ = store.handle_frame(
+            OutlinerFrameRequest {
+                vault_root: "/vault".to_owned(),
+                action: OutlinerFrameAction::OpenPage,
+                target: Some("pages/exp.md".to_owned()),
+                query_expr: None,
+                include_unlinked: false,
+                depth: 1,
+                limit: 16,
+            },
+            SurfaceKind::Mobile,
+        );
+        if let Some(p) = store.pages.get_mut("exp") {
+            p.blocks = vec![
+                "- **Root**".to_owned(),
+                "  id:: 11111111-2222-3333-4444-555555555555".to_owned(),
+                "  collapsed:: true".to_owned(),
+                "  - Child".to_owned(),
+                "- Sibling".to_owned(),
+            ];
+        }
+        assert!(store.zoom_block(Some(0)).is_ok());
+        let exported = store
+            .export_page_clean("exp", true)
+            .unwrap_or_else(|e| panic!("mobile export: {e}"));
+        assert!(exported.contains("- Root\n"));
+        assert!(exported.contains("  - Child\n"));
+        assert!(!exported.contains("id::"));
+        assert!(!exported.contains("Sibling"));
+
+        if let Some(p) = store.pages.get_mut("exp") {
+            p.blocks
+                .insert(1, "  - ghp_123456789012345678901234567890123456".to_owned());
+        }
+        assert!(store.export_page_clean("exp", false).is_err());
     }
 }
 

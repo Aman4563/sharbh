@@ -2996,6 +2996,39 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/export-note" => {
+            let arg = rest.trim().to_ascii_lowercase();
+            let fmt = match arg.as_str() {
+                "" | "md" | "markdown" => srx_editor::outliner::CleanExportFormat::Markdown,
+                "txt" | "text" => srx_editor::outliner::CleanExportFormat::PlainText,
+                _ => {
+                    app.push_chat_line("[export-note] usage: /export-note [md|txt]");
+                    return TuiLoopAction::Continue;
+                }
+            };
+            match app.outliner.export_active_clean(fmt) {
+                Ok(exported) => {
+                    let lines: Vec<&str> = exported.lines().collect();
+                    for line in lines.iter().take(32) {
+                        app.push_chat_line(&format!(
+                            "[export-note] {}",
+                            crate::outliner::scrub_tui_text(line)
+                        ));
+                    }
+                    if lines.len() > 32 {
+                        app.push_chat_line(&format!(
+                            "[export-note] ... ({} more lines omitted)",
+                            lines.len() - 32
+                        ));
+                    }
+                }
+                Err(err) => app.push_chat_line(&format!(
+                    "[export-note] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
         "/favorite" => {
             if let Some(root) = workspace_root {
                 match app.outliner.toggle_favorite_active_page(root) {

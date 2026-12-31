@@ -11,11 +11,12 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_editor::outliner::{
-    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, block_ancestor_chain,
-    cycle_priority_edit, delete_subtree_edit, indent_subtree_edit, insert_child_block_edit,
-    insert_sibling_block_edit, live_preview_for_block, merge_with_previous_block_edit,
-    move_subtree_down_edit, move_subtree_up_edit, normalize_page_slug, outdent_subtree_edit,
-    parse_outliner, split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
+    BlockPreview, BlockTree, CleanExportFormat, DocumentGrammar, InlineSpan, block_ancestor_chain,
+    cycle_priority_edit, delete_subtree_edit, export_clean_outliner, indent_subtree_edit,
+    insert_child_block_edit, insert_sibling_block_edit, live_preview_for_block,
+    merge_with_previous_block_edit, move_subtree_down_edit, move_subtree_up_edit,
+    normalize_page_slug, outdent_subtree_edit, parse_outliner, split_block_edit, subtree_end_idx,
+    toggle_task_with_workflow_edit,
 };
 use srx_editor::{ByteOffset, FenwickHeightIndex, TextEdit};
 use srx_kit::{BlockStackRef, BlockStackState, NeighborTreeModel};
@@ -1643,6 +1644,25 @@ impl DesktopOutlinerState {
         self.focused_block_idx = next_idx.min(self.block_tree.blocks.len().saturating_sub(1));
         self.cursor_byte_in_block = 0;
         Ok(())
+    }
+
+    /// Exports the active note or zoomed subtree cleanly while blocking secrets fail-closed.
+    pub fn export_active_clean(&self, format: CleanExportFormat) -> Result<String, String> {
+        if self.active_rel_path.is_empty() && self.source_text.is_empty() {
+            return Err("no active outliner document".to_owned());
+        }
+        if matches!(
+            LinearSecretMatcher::default().scan(self.source_text.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in note; export blocked".to_owned());
+        }
+        Ok(export_clean_outliner(
+            &self.active_rel_path,
+            &self.source_text,
+            self.zoomed_block_idx,
+            format,
+        ))
     }
 
     /// Applies a UTF-8 byte-range edit while preserving `persisted_blake3` for CAS save.
@@ -5566,5 +5586,30 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         assert_eq!(st.source_text, "- Root\n  - Child\n  - Added\n- Sibling\n");
         assert!(st.undo_outliner_edit());
         assert_eq!(st.source_text, "- Root\n  - Child\n- Sibling\n");
+    }
+
+    #[test]
+    fn gpui_clean_export_respects_zoom_strips_metadata_and_blocks_secrets() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk(
+            "pages/e.md",
+            "- **Root**\n  id:: 11111111-2222-3333-4444-555555555555\n  collapsed:: true\n  - Child\n- Sibling\n",
+            true,
+        );
+        st.zoom_to_block(0);
+        let exported = st
+            .export_active_clean(CleanExportFormat::PlainText)
+            .unwrap_or_else(|e| panic!("gpui export: {e}"));
+        assert!(exported.contains("- Root\n"));
+        assert!(exported.contains("  - Child\n"));
+        assert!(!exported.contains("id::"));
+        assert!(!exported.contains("Sibling"));
+
+        st.load_document_from_disk(
+            "pages/s.md",
+            "- ghp_123456789012345678901234567890123456\n",
+            true,
+        );
+        assert!(st.export_active_clean(CleanExportFormat::Markdown).is_err());
     }
 }

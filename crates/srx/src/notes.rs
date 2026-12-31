@@ -237,6 +237,18 @@ pub enum NotesAction {
         #[arg(long)]
         json: bool,
     },
+    /// Export a vault page or zoomed subtree as clean Markdown or plain text (blocks secrets).
+    Export {
+        path: String,
+        #[arg(long, default_value = "md")]
+        format: String,
+        #[arg(long)]
+        zoom: Option<usize>,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Load, mutate, or passively import YAML whiteboards (`0x081C..=0x081D`).
     Whiteboard {
         #[command(subcommand)]
@@ -2119,6 +2131,36 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
             } else {
                 ExitCode::SUCCESS
             })
+        }
+        NotesAction::Export {
+            path,
+            format,
+            zoom,
+            vault,
+            json,
+        } => {
+            if !srx_policy::is_safe_vault_rel_path(&path) {
+                return Err(format!("unsafe vault relative path: {path}"));
+            }
+            let plain_text = match format.trim().to_ascii_lowercase().as_str() {
+                "md" | "markdown" => false,
+                "txt" | "text" => true,
+                _ => return Err("invalid export format (use md or txt)".to_owned()),
+            };
+            let root = resolve_vault_root(vault)?;
+            let full = root.join(&path);
+            let bytes = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, &path)?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| format!("{path} must be valid UTF-8"))?;
+            let exported = export_cli_clean_note(&text, path.ends_with(".org"), zoom, plain_text)?;
+            let payload = serde_json::json!({
+                "path": path,
+                "format": if plain_text { "txt" } else { "md" },
+                "zoom": zoom,
+                "content": exported,
+            });
+            print_or_json(&payload, json || global_json, &exported)?;
+            Ok(ExitCode::SUCCESS)
         }
         NotesAction::Whiteboard { action } => match action {
             WhiteboardCliAction::Load {
@@ -4511,6 +4553,188 @@ mod tests {
         );
         assert_eq!(org_out, "* Root\n** Child\n** Added\n* Sibling\n");
     }
+
+    #[test]
+    fn cli_export_clean_note_strips_drawers_supports_zoom_and_blocks_secrets() {
+        let md = "title:: CLI Export\n- **Parent**\n  id:: 11111111-2222-3333-4444-555555555555\n  collapsed:: true\n  :LOGBOOK:\n  CLOCK: [2026-12-30 Wed 10:00:00]--[2026-12-30 Wed 10:15:00] => 00:15:00\n  :END:\n  - Child\n- Sibling\n";
+        assert!(
+            export_cli_clean_note(
+                "- ghp_123456789012345678901234567890123456\n",
+                false,
+                None,
+                false
+            )
+            .is_err()
+        );
+        assert!(export_cli_clean_note(md, false, Some(99), false).is_err());
+        let zoomed = export_cli_clean_note(md, false, Some(0), true)
+            .unwrap_or_else(|e| panic!("cli export: {e}"));
+        assert!(zoomed.contains("- Parent\n"));
+        assert!(zoomed.contains("  - Child\n"));
+        assert!(!zoomed.contains("id::"));
+        assert!(!zoomed.contains(":LOGBOOK:"));
+        assert!(!zoomed.contains("Sibling"));
+
+        let org = "* Code\n:PROPERTIES:\n:ID: abc\n:END:\n#+BEGIN_SRC rust\nfn f() {}\n#+END_SRC\n";
+        let org_md = export_cli_clean_note(org, true, None, false)
+            .unwrap_or_else(|e| panic!("cli org export: {e}"));
+        assert!(org_md.contains("```rust\n"));
+        assert!(org_md.contains("fn f() {}\n"));
+        assert!(!org_md.contains(":PROPERTIES:"));
+    }
+}
+
+fn export_cli_clean_note(
+    text: &str,
+    is_org: bool,
+    zoom_block: Option<usize>,
+    plain_text: bool,
+) -> Result<String, String> {
+    if matches!(
+        srx_policy::SecretMatcher::scan(
+            &srx_policy::LinearSecretMatcher::default(),
+            text.as_bytes()
+        ),
+        srx_policy::ScrubStatus::SecretFound { .. }
+    ) {
+        return Err("secret detected in note; export blocked".to_owned());
+    }
+    let is_internal_key = |k: &str| {
+        matches!(
+            k,
+            "id" | "collapsed"
+                | "template"
+                | "template-including-parent"
+                | "logseq.order-list-type"
+                | "heading"
+                | "card-last-interval"
+                | "card-repeats"
+                | "card-ease-factor"
+                | "card-next-schedule"
+                | "card-last-reviewed"
+                | "card-last-score"
+        )
+    };
+    struct RawBlock {
+        depth: usize,
+        lines: Vec<String>,
+    }
+    let mut blocks: Vec<RawBlock> = Vec::new();
+    let mut in_drawer = false;
+    let mut in_code = false;
+    for raw_line in text.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        let trimmed = line.trim();
+        let upper = trimmed.to_ascii_uppercase();
+        if !in_code {
+            if upper == ":LOGBOOK:" || upper == ":PROPERTIES:" {
+                in_drawer = true;
+                continue;
+            }
+            if in_drawer {
+                if upper == ":END:" {
+                    in_drawer = false;
+                }
+                continue;
+            }
+            if let Some((k, _)) = trimmed.split_once("::")
+                && is_internal_key(&k.trim().to_ascii_lowercase())
+            {
+                continue;
+            }
+        }
+        if is_org && upper.starts_with("#+BEGIN_SRC") {
+            in_code = true;
+            if !plain_text && let Some(last) = blocks.last_mut() {
+                let lang = trimmed["#+BEGIN_SRC".len()..]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("");
+                last.lines.push(format!("```{lang}"));
+            }
+            continue;
+        }
+        if is_org && upper.starts_with("#+END_SRC") {
+            in_code = false;
+            if !plain_text && let Some(last) = blocks.last_mut() {
+                last.lines.push("```".to_owned());
+            }
+            continue;
+        }
+        if !in_code {
+            if is_org {
+                let stars = line.bytes().take_while(|&b| b == b'*').count();
+                if stars > 0 && line.as_bytes().get(stars) == Some(&b' ') {
+                    blocks.push(RawBlock {
+                        depth: stars - 1,
+                        lines: vec![line[stars + 1..].to_owned()],
+                    });
+                    continue;
+                }
+            } else {
+                let indent = line
+                    .bytes()
+                    .take_while(|&b| b == b' ' || b == b'\t')
+                    .count();
+                let rest = &line[indent..];
+                if let Some(body) = rest.strip_prefix("- ") {
+                    blocks.push(RawBlock {
+                        depth: indent / 2,
+                        lines: vec![body.to_owned()],
+                    });
+                    continue;
+                }
+            }
+        }
+        if !trimmed.is_empty()
+            && let Some(last) = blocks.last_mut()
+        {
+            last.lines.push(trimmed.to_owned());
+        }
+    }
+    let (start_idx, end_idx, base_depth) = if let Some(z) = zoom_block {
+        let Some(root) = blocks.get(z) else {
+            return Err(format!("block index {z} out of range"));
+        };
+        let mut end = z + 1;
+        while let Some(later) = blocks.get(end) {
+            if later.depth > root.depth {
+                end += 1;
+            } else {
+                break;
+            }
+        }
+        (z, end, root.depth)
+    } else {
+        (0, blocks.len(), 0)
+    };
+    let mut out = String::new();
+    for block in &blocks[start_idx..end_idx] {
+        let rel_depth = block.depth.saturating_sub(base_depth);
+        let lead = "  ".repeat(rel_depth);
+        let cont = "  ".repeat(rel_depth + 1);
+        for (idx, line) in block.lines.iter().enumerate() {
+            let rendered = if plain_text {
+                line.replace("**", "")
+                    .replace("__", "")
+                    .replace("==", "")
+                    .replace("~~", "")
+                    .replace("[[", "")
+                    .replace("]]", "")
+            } else {
+                line.clone()
+            };
+            if idx == 0 {
+                out.push_str(&lead);
+                out.push_str("- ");
+            } else {
+                out.push_str(&cont);
+            }
+            out.push_str(&rendered);
+            out.push('\n');
+        }
+    }
+    Ok(out)
 }
 
 fn compute_cli_insert_block_op(

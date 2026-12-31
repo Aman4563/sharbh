@@ -2046,6 +2046,14 @@ pub fn render_journal_page_full_with_macros_and_zoom(
         "<a href=\"/neighbors?slug={}\">Neighbors</a>",
         percent_encode_query_value(&slug)
     ));
+    let zoom_suffix = zoom_block.map(|z| format!("&zoom={z}")).unwrap_or_default();
+    let enc_rel = percent_encode_query_value(rel_path);
+    nav_parts.push(format!(
+        "<a href=\"/outliner/export?path={enc_rel}&format=md{zoom_suffix}\">Export MD</a>"
+    ));
+    nav_parts.push(format!(
+        "<a href=\"/outliner/export?path={enc_rel}&format=txt{zoom_suffix}\">Export TXT</a>"
+    ));
     body.push_str(&format!("<p>{}</p>", nav_parts.join(" · ")));
     if let Some(msg) = notice {
         body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
@@ -2763,6 +2771,48 @@ pub fn safe_read_vault_asset(
     })?;
     let mime = validate_web_outliner_asset(&rel_path, &bytes)?;
     Ok(Some((mime, bytes)))
+}
+
+/// Builds a safe single-segment attachment filename for `/outliner/export`.
+pub fn safe_export_filename(rel_path: &str, ext: &str) -> String {
+    let base = rel_path.rsplit('/').next().unwrap_or("note");
+    let stem = base
+        .strip_suffix(".md")
+        .or_else(|| base.strip_suffix(".org"))
+        .unwrap_or(base);
+    let clean: String = stem
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(64)
+        .collect();
+    let final_stem = if clean.is_empty() { "note" } else { &clean };
+    format!("{final_stem}.{ext}")
+}
+
+/// Exports a clean Markdown or plain-text view of a vault note, blocking secrets fail-closed.
+pub fn export_web_vault_note(
+    vault_root: &std::path::Path,
+    rel_path: &str,
+    zoom_block: Option<usize>,
+    format: srx_editor::outliner::CleanExportFormat,
+) -> Result<Option<String>, WebError> {
+    let Some((text, _)) = safe_read_vault_note(vault_root, rel_path)? else {
+        return Ok(None);
+    };
+    if matches!(
+        srx_policy::SecretMatcher::scan(
+            &srx_policy::LinearSecretMatcher::default(),
+            text.as_bytes()
+        ),
+        srx_policy::ScrubStatus::SecretFound { .. }
+    ) {
+        return Err(WebError::Forbidden(
+            "Secret detected in note; export blocked.".to_owned(),
+        ));
+    }
+    Ok(Some(srx_editor::outliner::export_clean_outliner(
+        rel_path, &text, zoom_block, format,
+    )))
 }
 
 /// Lists safe regular raster asset files inside `<vault_root>/assets/` (sorted, capped at `256`).
@@ -3744,9 +3794,7 @@ mod tests {
         assert!(op.contains("action=\"/outliner/block/insert\""));
         assert!(op.contains("Parent"));
         assert!(op.contains("Child"));
-        assert!(
-            !op.contains("<a class=\"bullet-zoom\" href=\"/journal?path=pages%2Fz.md&zoom=2\"")
-        );
+        assert!(!op.contains("<a class=\"bullet-zoom\" href=\"/journal?path=pages/z.md&zoom=2\""));
 
         let obs = render_outliner_blocks_html_with_macros_and_zoom(
             "pages/z.md",
@@ -3760,5 +3808,77 @@ mod tests {
         assert_zero_js_zero_storage(&obs);
         assert!(obs.contains("zoom=0"));
         assert!(!obs.contains("action=\"/outliner/block/insert\""));
+    }
+
+    #[test]
+    fn web_clean_export_strips_internal_metadata_blocks_secrets_and_renders_links() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-web-export-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let pages = dir.join("pages");
+        let _ = std::fs::create_dir_all(&pages);
+        let md = "title:: Export\n- **Root**\n  id:: 11111111-2222-3333-4444-555555555555\n  collapsed:: true\n  - Child\n- Sibling\n";
+        let _ = std::fs::write(pages.join("clean.md"), md);
+        let _ = std::fs::write(
+            pages.join("secret.md"),
+            "- ghp_123456789012345678901234567890123456\n",
+        );
+
+        assert_eq!(safe_export_filename("pages/clean.md", "md"), "clean.md");
+        assert_eq!(safe_export_filename("../bad!/../?.md", "txt"), "note.txt");
+        let exported = export_web_vault_note(
+            &dir,
+            "pages/clean.md",
+            Some(0),
+            srx_editor::outliner::CleanExportFormat::PlainText,
+        )
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        assert!(exported.contains("- Root\n"));
+        assert!(exported.contains("  - Child\n"));
+        assert!(!exported.contains("id::"));
+        assert!(!exported.contains("Sibling"));
+        assert!(matches!(
+            export_web_vault_note(
+                &dir,
+                "pages/secret.md",
+                None,
+                srx_editor::outliner::CleanExportFormat::Markdown
+            ),
+            Err(WebError::Forbidden(_))
+        ));
+        assert!(
+            export_web_vault_note(
+                &dir,
+                "pages/missing.md",
+                None,
+                srx_editor::outliner::CleanExportFormat::Markdown
+            )
+            .ok()
+            .is_some_and(|v| v.is_none())
+        );
+
+        let empty = std::collections::BTreeMap::new();
+        let page = render_journal_page_full_with_macros_and_zoom(
+            "pages/clean.md",
+            md,
+            None,
+            Some("op-tok"),
+            None,
+            true,
+            &[],
+            false,
+            &empty,
+            Some(0),
+        );
+        assert_zero_js_zero_storage(&page);
+        assert!(page.contains("/outliner/export?path=pages/clean.md&format=md&zoom=0"));
+        assert!(page.contains("/outliner/export?path=pages/clean.md&format=txt&zoom=0"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

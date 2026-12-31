@@ -1781,6 +1781,223 @@ pub fn insert_child_block_edit(
     })
 }
 
+/// Output format for [`export_clean_outliner`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanExportFormat {
+    /// Clean Markdown without internal drawers or properties; Org `#+BEGIN_SRC` becomes fenced code.
+    Markdown,
+    /// Plain text with inline formatting markers stripped.
+    PlainText,
+}
+
+fn is_internal_export_property(key: &str) -> bool {
+    matches!(
+        key,
+        "id" | "collapsed"
+            | "template"
+            | "template-including-parent"
+            | "logseq.order-list-type"
+            | "heading"
+            | "card-last-interval"
+            | "card-repeats"
+            | "card-ease-factor"
+            | "card-next-schedule"
+            | "card-last-reviewed"
+            | "card-last-score"
+            | "filters"
+            | "query-table"
+            | "query-properties"
+            | "query-sort-by"
+            | "query-sort-desc"
+    )
+}
+
+fn flatten_spans_plain_text(spans: &[InlineSpan]) -> String {
+    let mut out = String::new();
+    for span in spans {
+        match span {
+            InlineSpan::Text(s)
+            | InlineSpan::Bold(s)
+            | InlineSpan::Italic(s)
+            | InlineSpan::Code(s)
+            | InlineSpan::Highlight(s)
+            | InlineSpan::Strike(s)
+            | InlineSpan::Cloze(s)
+            | InlineSpan::WikiLink(s)
+            | InlineSpan::Url(s)
+            | InlineSpan::Math(s)
+            | InlineSpan::DisplayMath(s)
+            | InlineSpan::Video(s)
+            | InlineSpan::Renderer(s)
+            | InlineSpan::EmbedPage(s)
+            | InlineSpan::EmbedBlock(s)
+            | InlineSpan::EmbedCode(s)
+            | InlineSpan::EmbedThread(s)
+            | InlineSpan::EmbedTerminal(s)
+            | InlineSpan::Query(s) => out.push_str(s),
+            InlineSpan::Tag(t) => {
+                out.push('#');
+                out.push_str(t);
+            }
+            InlineSpan::BlockRef(id) => {
+                out.push_str("((");
+                out.push_str(id);
+                out.push_str("))");
+            }
+            InlineSpan::Macro { name, args } => {
+                out.push_str(name);
+                if !args.is_empty() {
+                    out.push(' ');
+                    out.push_str(&args.join(", "));
+                }
+            }
+            InlineSpan::Image { alt, path } => {
+                if alt.trim().is_empty() {
+                    out.push_str(path);
+                } else {
+                    out.push_str(alt.trim());
+                }
+            }
+            InlineSpan::ExternalLink { label, .. } => out.push_str(label),
+        }
+    }
+    out
+}
+
+fn strip_drawers_and_internal_props(
+    raw: &str,
+    format: CleanExportFormat,
+    in_org: bool,
+) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut in_drawer = false;
+    let mut in_code = false;
+    for raw_line in raw.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        let trimmed = line.trim();
+        let upper = trimmed.to_ascii_uppercase();
+        if !in_code {
+            if upper == ":LOGBOOK:" || upper == ":PROPERTIES:" {
+                in_drawer = true;
+                continue;
+            }
+            if in_drawer {
+                if upper == ":END:" {
+                    in_drawer = false;
+                }
+                continue;
+            }
+            if let Some((k, _)) = trimmed.split_once("::")
+                && is_internal_export_property(&k.trim().to_ascii_lowercase())
+            {
+                continue;
+            }
+        }
+        if in_org && upper.starts_with("#+BEGIN_SRC") {
+            in_code = true;
+            if format == CleanExportFormat::Markdown {
+                let lang = trimmed["#+BEGIN_SRC".len()..]
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("");
+                kept.push(format!("```{lang}"));
+            }
+            continue;
+        }
+        if in_org && upper.starts_with("#+END_SRC") {
+            in_code = false;
+            if format == CleanExportFormat::Markdown {
+                kept.push("```".to_owned());
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            in_code = !in_code;
+            if format == CleanExportFormat::Markdown {
+                kept.push(trimmed.to_owned());
+            }
+            continue;
+        }
+        if !in_code && trimmed.is_empty() {
+            continue;
+        }
+        kept.push(line.to_owned());
+    }
+    kept
+}
+
+/// Exports a clean Markdown or plain-text view of a vault note or zoomed subtree.
+///
+/// Strips internal Logseq properties, `:LOGBOOK:`/`:PROPERTIES:` drawers, and converts
+/// Org `#+BEGIN_SRC` blocks to fenced Markdown code blocks when exporting as Markdown.
+pub fn export_clean_outliner(
+    rel_path: &str,
+    text: &str,
+    zoom_block: Option<usize>,
+    format: CleanExportFormat,
+) -> String {
+    let tree = parse_outliner(rel_path, true, text);
+    let in_org = matches!(tree.grammar, DocumentGrammar::OrgOutliner);
+    let mut out = String::new();
+    if zoom_block.is_none()
+        && let Some(title_prop) = tree
+            .page_properties
+            .iter()
+            .find(|p| p.key.eq_ignore_ascii_case("title") && !p.value.trim().is_empty())
+    {
+        match format {
+            CleanExportFormat::Markdown => {
+                out.push_str("# ");
+                out.push_str(title_prop.value.trim());
+                out.push_str("\n\n");
+            }
+            CleanExportFormat::PlainText => {
+                out.push_str(title_prop.value.trim());
+                out.push_str("\n\n");
+            }
+        }
+    }
+    if tree.blocks.is_empty() {
+        for line in strip_drawers_and_internal_props(text, format, in_org) {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        return out;
+    }
+    let valid_zoom = zoom_block.filter(|&z| z < tree.blocks.len());
+    let (start_idx, end_idx, base_depth) = match valid_zoom {
+        Some(z) => (z, subtree_end_idx(&tree, z), tree.blocks[z].depth),
+        None => (0, tree.blocks.len(), 0),
+    };
+    for block in &tree.blocks[start_idx..end_idx] {
+        let rel_depth = usize::from(block.depth.saturating_sub(base_depth));
+        let lead = "  ".repeat(rel_depth);
+        let cont_lead = "  ".repeat(rel_depth + 1);
+        let b_start = (block.content_range.start.0 as usize).min(text.len());
+        let b_end = (block.byte_range.end.0 as usize).min(text.len());
+        let slice = text.get(b_start..b_end).unwrap_or("");
+        let lines = strip_drawers_and_internal_props(slice, format, in_org);
+        if let Some((first, rest)) = lines.split_first() {
+            let render_line = |l: &str| match format {
+                CleanExportFormat::Markdown => l.trim_start().to_owned(),
+                CleanExportFormat::PlainText => {
+                    flatten_spans_plain_text(&parse_inline_and_links(l.trim_start()).0)
+                }
+            };
+            out.push_str(&lead);
+            out.push_str("- ");
+            out.push_str(&render_line(first));
+            out.push('\n');
+            for extra in rest {
+                out.push_str(&cont_lead);
+                out.push_str(&render_line(extra));
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 /// Splits a focused bullet or Org headline body at `split_body_byte` into two siblings.
 pub fn split_block_edit(
     text: &str,
@@ -5340,6 +5557,35 @@ mod tests {
             &org_edit.replacement,
         );
         assert_eq!(org_out, "* Root\n** Child\n** Added\n* Sibling\n");
+    }
+
+    #[test]
+    fn export_clean_outliner_strips_drawers_and_props_supports_zoom_and_org_src() {
+        let md = "title:: Export Test\n- **Parent**\n  id:: 11111111-2222-3333-4444-555555555555\n  collapsed:: true\n  :LOGBOOK:\n  CLOCK: [2026-12-30 Wed 10:00:00]--[2026-12-30 Wed 10:15:00] => 00:15:00\n  :END:\n  - Child note\n- Sibling\n";
+        let full_md = export_clean_outliner("pages/e.md", md, None, CleanExportFormat::Markdown);
+        assert!(full_md.starts_with("# Export Test\n\n"));
+        assert!(full_md.contains("- **Parent**\n"));
+        assert!(full_md.contains("  - Child note\n"));
+        assert!(full_md.contains("- Sibling\n"));
+        assert!(!full_md.contains("id::"));
+        assert!(!full_md.contains("collapsed::"));
+        assert!(!full_md.contains(":LOGBOOK:"));
+
+        let zoomed_txt =
+            export_clean_outliner("pages/e.md", md, Some(0), CleanExportFormat::PlainText);
+        assert!(zoomed_txt.contains("- Parent\n"));
+        assert!(!zoomed_txt.contains("**Parent**"));
+        assert!(zoomed_txt.contains("  - Child note\n"));
+        assert!(!zoomed_txt.contains("Sibling"));
+
+        let org =
+            "* Code\n:PROPERTIES:\n:ID: abc\n:END:\n#+BEGIN_SRC rust\nfn main() {}\n#+END_SRC\n";
+        let org_md = export_clean_outliner("pages/c.org", org, None, CleanExportFormat::Markdown);
+        assert!(org_md.contains("```rust\n"));
+        assert!(org_md.contains("fn main() {}\n"));
+        assert!(org_md.contains("```\n"));
+        assert!(!org_md.contains(":PROPERTIES:"));
+        assert!(!org_md.contains("#+BEGIN_SRC"));
     }
 }
 

@@ -2199,6 +2199,77 @@ fn dispatch(
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
+        ("GET", "/outliner/export") => {
+            let Some((_state_dir, workspace_dir, _vault_root, role, _token)) =
+                authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Authentication required.".to_owned(),
+                ));
+            };
+            let rel = req.query.get("path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_json(&err),
+            };
+            let fmt_raw = req.query.get("format").map(String::as_str).unwrap_or("md");
+            let (fmt, content_type, ext) = match fmt_raw {
+                "md" | "markdown" => (
+                    srx_editor::outliner::CleanExportFormat::Markdown,
+                    "text/markdown; charset=utf-8",
+                    "md",
+                ),
+                "txt" | "text" => (
+                    srx_editor::outliner::CleanExportFormat::PlainText,
+                    "text/plain; charset=utf-8",
+                    "txt",
+                ),
+                _ => {
+                    return HttpResponse::err_json(&WebError::BadRequest(
+                        "Invalid export format (use md or txt).".to_owned(),
+                    ));
+                }
+            };
+            let zoom_block = req.query.get("zoom").and_then(|s| s.parse::<usize>().ok());
+            match crate::outliner::export_web_vault_note(workspace_dir, safe_path, zoom_block, fmt)
+            {
+                Ok(Some(exported)) => {
+                    record_audit(auth, now_ns, "outliner_export", &role, safe_path, "ALLOW");
+                    let filename = crate::outliner::safe_export_filename(safe_path, ext);
+                    HttpResponse {
+                        status: 200,
+                        reason: "OK",
+                        content_type,
+                        headers: vec![
+                            ("Content-Security-Policy", "sandbox".to_owned()),
+                            ("X-Content-Type-Options", "nosniff".to_owned()),
+                            ("X-Frame-Options", "DENY".to_owned()),
+                            ("Referrer-Policy", "no-referrer".to_owned()),
+                            ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+                            ("Cache-Control", "no-store".to_owned()),
+                            (
+                                "Content-Disposition",
+                                format!("attachment; filename=\"{filename}\""),
+                            ),
+                        ],
+                        body: exported.into_bytes(),
+                    }
+                }
+                Ok(None) => HttpResponse::json(
+                    404,
+                    json!({
+                        "error_code": "SRX-WEB-NOT-FOUND",
+                        "message": "Vault note not found.",
+                    }),
+                ),
+                Err(err) => {
+                    if matches!(err, WebError::Forbidden(_)) {
+                        record_audit(auth, now_ns, "outliner_export", &role, safe_path, "DENY");
+                    }
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
         ("GET", "/agenda") => {
             let q = req
                 .query

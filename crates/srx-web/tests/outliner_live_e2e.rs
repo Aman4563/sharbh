@@ -3010,6 +3010,54 @@ mod unix_web_outliner_live_e2e {
         assert!(zoomed.body.contains("Child"));
         assert!(zoomed.body.contains("Added child"));
         assert!(!zoomed.body.contains("zoom=3"));
+
+        // Wave 38: secret-safe clean Markdown/text export.
+        fs::write(
+            vault.0.join("pages/export_e2e.md"),
+            "title:: Export E2E\n- Parent\n  id:: 11111111-2222-3333-4444-555555555555\n  collapsed:: true\n  :LOGBOOK:\n  CLOCK: [2026-12-30 Wed 10:00:00]--[2026-12-30 Wed 10:15:00] => 00:15:00\n  :END:\n  - Child note\n- Sibling\n",
+        )
+        .unwrap_or_else(|e| panic!("write export_e2e: {e}"));
+        fs::write(
+            vault.0.join("pages/export_secret.md"),
+            "- token ghp_123456789012345678901234567890123456\n",
+        )
+        .unwrap_or_else(|e| panic!("write export_secret: {e}"));
+        let unauth_exp = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/export?path=pages/export_e2e.md&format=md",
+            &[],
+            "",
+        );
+        assert_eq!(unauth_exp.status, 401);
+        let ok_exp = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/export?path=pages/export_e2e.md&format=md&zoom=0",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_eq!(ok_exp.status, 200);
+        let exp_head = ok_exp.head.to_ascii_lowercase();
+        assert!(exp_head.contains("content-security-policy: sandbox"));
+        assert!(exp_head.contains("content-disposition: attachment; filename=\"export_e2e.md\""));
+        assert!(ok_exp.body.contains("- Parent"));
+        assert!(ok_exp.body.contains("  - Child note"));
+        assert!(!ok_exp.body.contains("id::"));
+        assert!(!ok_exp.body.contains("collapsed::"));
+        assert!(!ok_exp.body.contains(":LOGBOOK:"));
+        assert!(!ok_exp.body.contains("Sibling"));
+        let sec_exp = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/export?path=pages/export_secret.md&format=md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_eq!(sec_exp.status, 403);
     }
 
     // ---- Wave 9: a save after a refused save must not mix note versions ----
