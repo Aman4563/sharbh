@@ -112,6 +112,7 @@ fn is_unsafe_ipc_path_char(c: char) -> bool {
         )
 }
 
+#[cfg(any(windows, test))]
 fn validate_named_pipe_path(pipe_name: &str) -> Result<(), DaemonError> {
     const PREFIX: &str = r"\\.\pipe\";
     let Some(leaf) = pipe_name.strip_prefix(PREFIX) else {
