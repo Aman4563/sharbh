@@ -296,13 +296,16 @@ pub struct NormalizedTileGrid {
 impl NormalizedTileGrid {
     /// Selects the winning tile covering `(row, col)` using lowest `row`, then lowest `col`.
     pub fn tile_at(&self, row: u8, col: u8) -> Option<u64> {
+        let r = u16::from(row);
+        let c = u16::from(col);
         self.tiles
             .iter()
             .filter(|t| {
-                row >= t.row
-                    && row < t.row.saturating_add(t.row_span.max(1))
-                    && col >= t.col
-                    && col < t.col.saturating_add(t.col_span.max(1))
+                let t_row = u16::from(t.row);
+                let t_col = u16::from(t.col);
+                let row_end = t_row.saturating_add(u16::from(t.row_span.max(1)));
+                let col_end = t_col.saturating_add(u16::from(t.col_span.max(1)));
+                r >= t_row && r < row_end && c >= t_col && c < col_end
             })
             .min_by_key(|t| (t.row, t.col, t.id))
             .map(|t| t.id)
@@ -317,51 +320,55 @@ impl NormalizedTileGrid {
     /// Computes monotonic spatial D-pad movement with deterministic `(row, col, id)` tie-break.
     pub fn navigate(&self, from_id: u64, dir: DpadDir) -> Option<u64> {
         let origin = self.tiles.iter().find(|t| t.id == from_id)?;
-        let origin_row_end = origin.row.saturating_add(origin.row_span.max(1));
-        let origin_col_end = origin.col.saturating_add(origin.col_span.max(1));
+        let origin_row = u16::from(origin.row);
+        let origin_col = u16::from(origin.col);
+        let origin_row_end = origin_row.saturating_add(u16::from(origin.row_span.max(1)));
+        let origin_col_end = origin_col.saturating_add(u16::from(origin.col_span.max(1)));
 
         let mut candidates: Vec<(u32, u32, u8, u8, u64)> = Vec::new();
         for other in &self.tiles {
             if other.id == from_id {
                 continue;
             }
-            let other_row_end = other.row.saturating_add(other.row_span.max(1));
-            let other_col_end = other.col.saturating_add(other.col_span.max(1));
+            let other_row = u16::from(other.row);
+            let other_col = u16::from(other.col);
+            let other_row_end = other_row.saturating_add(u16::from(other.row_span.max(1)));
+            let other_col_end = other_col.saturating_add(u16::from(other.col_span.max(1)));
             let (primary, cross) = match dir {
                 DpadDir::Right => {
-                    if other.col < origin_col_end {
+                    if other_col < origin_col_end {
                         continue;
                     }
                     (
-                        u32::from(other.col - origin_col_end),
-                        span_distance(origin.row, origin_row_end, other.row, other_row_end),
+                        u32::from(other_col - origin_col_end),
+                        span_distance(origin_row, origin_row_end, other_row, other_row_end),
                     )
                 }
                 DpadDir::Left => {
-                    if other_col_end > origin.col {
+                    if other_col_end > origin_col {
                         continue;
                     }
                     (
-                        u32::from(origin.col - other_col_end),
-                        span_distance(origin.row, origin_row_end, other.row, other_row_end),
+                        u32::from(origin_col - other_col_end),
+                        span_distance(origin_row, origin_row_end, other_row, other_row_end),
                     )
                 }
                 DpadDir::Down => {
-                    if other.row < origin_row_end {
+                    if other_row < origin_row_end {
                         continue;
                     }
                     (
-                        u32::from(other.row - origin_row_end),
-                        span_distance(origin.col, origin_col_end, other.col, other_col_end),
+                        u32::from(other_row - origin_row_end),
+                        span_distance(origin_col, origin_col_end, other_col, other_col_end),
                     )
                 }
                 DpadDir::Up => {
-                    if other_row_end > origin.row {
+                    if other_row_end > origin_row {
                         continue;
                     }
                     (
-                        u32::from(origin.row - other_row_end),
-                        span_distance(origin.col, origin_col_end, other.col, other_col_end),
+                        u32::from(origin_row - other_row_end),
+                        span_distance(origin_col, origin_col_end, other_col, other_col_end),
                     )
                 }
             };
@@ -440,7 +447,7 @@ impl NormalizedTileGrid {
     }
 }
 
-fn span_distance(a_start: u8, a_end: u8, b_start: u8, b_end: u8) -> u32 {
+fn span_distance(a_start: u16, a_end: u16, b_start: u16, b_end: u16) -> u32 {
     if a_start < b_end && b_start < a_end {
         0
     } else if a_end <= b_start {
@@ -706,5 +713,50 @@ mod tests {
         assert!(TvEnrollmentView::new("ABCD-1234", "fp\u{E0041}", 60).is_err());
         assert!(TvEnrollmentView::new("ABCD-1234", "fp-1234", 0).is_err());
         assert!(TvEnrollmentView::new("ABCD-1234", "fp-1234", 60).is_ok());
+    }
+
+    #[test]
+    fn normalized_tile_grid_handles_row_and_col_255_without_u8_saturation() {
+        let grid = NormalizedTileGrid {
+            cols: u8::MAX,
+            rows: u8::MAX,
+            tiles: vec![
+                TileSlot {
+                    id: 1,
+                    row: 254,
+                    col: 253,
+                    row_span: 1,
+                    col_span: 1,
+                },
+                TileSlot {
+                    id: 2,
+                    row: 254,
+                    col: 254,
+                    row_span: 1,
+                    col_span: 1,
+                },
+                TileSlot {
+                    id: 3,
+                    row: 253,
+                    col: 253,
+                    row_span: 1,
+                    col_span: 1,
+                },
+                TileSlot {
+                    id: 4,
+                    row: 255,
+                    col: 255,
+                    row_span: 1,
+                    col_span: 1,
+                },
+            ],
+        };
+        assert_eq!(grid.tile_at(255, 255), Some(4));
+        assert_eq!(grid.navigate(1, DpadDir::Right), Some(2));
+        assert_eq!(grid.navigate(2, DpadDir::Left), Some(1));
+        assert_eq!(grid.navigate(3, DpadDir::Down), Some(1));
+        assert_eq!(grid.navigate(1, DpadDir::Up), Some(3));
+        assert_eq!(grid.navigate(4, DpadDir::Left), Some(2));
+        assert_eq!(grid.navigate(4, DpadDir::Up), Some(2));
     }
 }

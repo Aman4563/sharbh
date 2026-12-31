@@ -182,3 +182,28 @@ pub fn pack_overflow_bar(
         used_width_px: used,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_width_bidi_invisibles_and_tags_have_zero_width() {
+        for ch in [
+            '\u{061C}',
+            '\u{200B}',
+            '\u{200E}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{2066}',
+            '\u{FE0F}',
+            '\u{FEFF}',
+            '\u{E0001}',
+        ] {
+            assert_eq!(char_display_width(ch), 0, "char U+{:04X}", ch as u32);
+            let s = format!("a{ch}b");
+            assert_eq!(display_cell_width(&s), 2, "string with U+{:04X}", ch as u32);
+        }
+        assert_eq!(char_display_width('😀'), 2);
+    }
+}
