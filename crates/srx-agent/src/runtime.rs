@@ -539,6 +539,31 @@ impl ForgeOriginPolicy {
 
 use srx_proto::is_invisible_format as is_bidi_override;
 
+fn parse_strict_origin_port(port_str: &str) -> Option<u16> {
+    if port_str.is_empty()
+        || port_str.starts_with('0')
+        || !port_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    port_str.parse::<u16>().ok().filter(|&p| p > 0)
+}
+
+fn is_valid_origin_hostname(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 || host.starts_with('.') || host.ends_with('.') {
+        return false;
+    }
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 fn parse_origin(url: &str) -> Option<(String, String, u16)> {
     if url.is_empty()
         || url
@@ -561,36 +586,32 @@ fn parse_origin(url: &str) -> Option<(String, String, u16)> {
     }
     let (host_raw, port) = if let Some(after_open) = authority.strip_prefix('[') {
         let (ipv6, tail) = after_open.split_once(']')?;
-        if ipv6.is_empty() {
-            return None;
-        }
+        let ipv6_addr = ipv6.parse::<std::net::Ipv6Addr>().ok()?;
         let port = if tail.is_empty() {
             default_port
         } else {
             let port_str = tail.strip_prefix(':')?;
-            let p = port_str.parse::<u16>().ok()?;
-            if p == 0 {
+            parse_strict_origin_port(port_str)?
+        };
+        (format!("[{ipv6_addr}]"), port)
+    } else {
+        if authority.contains('[') || authority.contains(']') {
+            return None;
+        }
+        if let Some((h, port_str)) = authority.rsplit_once(':') {
+            if h.contains(':') || !is_valid_origin_hostname(h) {
                 return None;
             }
-            p
-        };
-        (format!("[{ipv6}]"), port)
-    } else if let Some((h, port_str)) = authority.rsplit_once(':') {
-        if h.is_empty() || h.contains(':') {
-            return None;
+            let p = parse_strict_origin_port(port_str)?;
+            (h.to_ascii_lowercase(), p)
+        } else {
+            if !is_valid_origin_hostname(authority) {
+                return None;
+            }
+            (authority.to_ascii_lowercase(), default_port)
         }
-        let p = port_str.parse::<u16>().ok()?;
-        if p == 0 {
-            return None;
-        }
-        (h.to_owned(), p)
-    } else {
-        (authority.to_owned(), default_port)
     };
-    if host_raw.is_empty() {
-        return None;
-    }
-    Some((scheme, host_raw.to_ascii_lowercase(), port))
+    Some((scheme, host_raw, port))
 }
 
 /// Validation outcome for a `/report` draft (`V-AGT-27`).
@@ -2305,4 +2326,50 @@ pub fn execute_loop_tick_worker(
         handoff: last_handoff,
         error: error_msg,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forge_origin_policy_rejects_signed_ports_bad_brackets_and_invisibles() {
+        let ipv6_policy = ForgeOriginPolicy {
+            kind: ForgeKind::GitHub,
+            pinned_origin: "https://[2001:0DB8:0000::1]:443".to_owned(),
+            api_version: "2022-11-28".to_owned(),
+        };
+        assert!(
+            ipv6_policy
+                .check_redirect("https://[2001:db8::1]/v1")
+                .is_ok()
+        );
+
+        let policy = ForgeOriginPolicy {
+            kind: ForgeKind::GitHub,
+            pinned_origin: "https://api.github.com".to_owned(),
+            api_version: "2022-11-28".to_owned(),
+        };
+        for bad in [
+            "https://api.github.com:+443/x",
+            "https://api.github.com:0443/x",
+            "https://api.github.com:0/x",
+            "https://[::1]:+443/x",
+            "https://[not-ipv6]/x",
+            "https://[::1/x",
+            "https://api.github.com]/x",
+            "https://api_bad.github.com/x",
+            "https://api..github.com/x",
+            "https://-bad.example/x",
+            "https://api.github.com./x",
+            "https://api.github.com/x\u{200B}",
+            "https://api.github.com/x\u{202E}",
+            "https://api.github.com/x\u{E0001}",
+        ] {
+            assert!(
+                policy.check_redirect(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+    }
 }
