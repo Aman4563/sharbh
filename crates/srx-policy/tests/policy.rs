@@ -948,7 +948,10 @@ fn pilot_kit_cedar_addon_validates_strictly_and_enforces_forbid_rules() {
             map.insert("reproTrustRank".to_owned(), serde_json::json!(-1));
             map.insert("reproHasHeapDump".to_owned(), serde_json::json!(false));
             map.insert("reproAirgapOnly".to_owned(), serde_json::json!(true));
-            map.insert("reproHasDeclassReceipt".to_owned(), serde_json::json!(false));
+            map.insert(
+                "reproHasDeclassReceipt".to_owned(),
+                serde_json::json!(false),
+            );
         }
         Context::from_json_value(json, None).unwrap_or_else(|e| panic!("Context parse failed: {e}"))
     };

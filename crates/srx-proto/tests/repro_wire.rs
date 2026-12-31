@@ -169,7 +169,8 @@ fn repro_dtos_enforce_bounds_and_deny_unknown_fields() {
         counterfactual_diff_digest: [7u8; 32],
         diverged_repro_ids: vec![[8u8; 16]],
     };
-    let sjson = serde_json::to_string(&shadow_resp).unwrap_or_else(|e| panic!("encode shadow: {e}"));
+    let sjson =
+        serde_json::to_string(&shadow_resp).unwrap_or_else(|e| panic!("encode shadow: {e}"));
     assert_eq!(
         serde_json::from_str::<ReproShadowReplayResp>(&sjson)
             .unwrap_or_else(|e| panic!("decode shadow: {e}")),

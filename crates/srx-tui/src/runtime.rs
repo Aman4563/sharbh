@@ -5388,15 +5388,15 @@ pub fn dispatch_submitted_line(
                                     "reconciled" => "Reconciled",
                                     _ => "Estimated",
                                 };
-                                let reset_suffix =
-                                    if srx_proto::is_quota_window_expired(&w, now_ns) {
-                                        " reset=elapsed".to_owned()
-                                    } else {
-                                        w.reset_at_ns
-                                            .and_then(|t| format_quota_eta(t, now_ns))
-                                            .map(|eta| format!(" resets_in={eta}"))
-                                            .unwrap_or_default()
-                                    };
+                                let reset_suffix = if srx_proto::is_quota_window_expired(&w, now_ns)
+                                {
+                                    " reset=elapsed".to_owned()
+                                } else {
+                                    w.reset_at_ns
+                                        .and_then(|t| format_quota_eta(t, now_ns))
+                                        .map(|eta| format!(" resets_in={eta}"))
+                                        .unwrap_or_default()
+                                };
                                 app.push_chat_line(&format!(
                                     "[quota] {}/{} {} rem_tok={:?} rem_req={:?} {} age={}ms{reset_suffix}",
                                     w.provider,

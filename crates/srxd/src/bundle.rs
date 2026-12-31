@@ -202,7 +202,6 @@ fn read_state(path: &Path) -> Result<Vec<String>, String> {
 
 /// Replaces the state file. The rename is atomic, and the directory sync makes it durable.
 fn write_state(path: &Path, applied: &[String]) -> Result<(), String> {
-
     match std::fs::symlink_metadata(path) {
         Ok(meta) if !meta.file_type().is_file() => {
             return Err("the state path is not a regular file".to_owned());

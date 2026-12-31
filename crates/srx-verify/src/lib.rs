@@ -51,6 +51,10 @@ pub use cedar_smt::{
     run_cedar_invariant_witness_checks, run_cvc5_formal_proof, verify_cvc5_binary_pin,
     verify_org_forbid_overlay_smt, verify_org_mdm_v2_overlay_formal,
 };
+pub use contracts::{
+    CargoPatchOverlayGuard, ContractCommandBackend, MAX_ACTIVE_VERIFY_LEASES, OpenApiContractSpec,
+    ProtoContractSpec, check_export_signature_skew, check_openapi_skew, check_protobuf_skew,
+};
 pub use dsse::{
     DsseEnvelope, DsseSignature, IN_TOTO_DSSE_PAYLOAD_TYPE, IN_TOTO_STATEMENT_V1, InTotoStatement,
     InTotoSubject, MAX_BUNDLE_JSON_BYTES, MAX_DSSE_PAYLOAD_BYTES, MAX_DSSE_SIGNATURES,
@@ -123,6 +127,12 @@ pub use replay_tape::{
     record_replay_tape_v2, replay_tape_v2_offline, validate_canonical_replay_env,
     verify_cache_v2_key,
 };
+pub use repro::{
+    CandidateRunObservation, EphemeralFppKey, INCIDENT_BUNDLE_V1_MAGIC, IncidentBundleV1,
+    MAX_CAUSAL_SLICE_SPANS, ReproRunResult, SealedReproBundle, ShadowCaseResult, SliceTraceInput,
+    compute_shadow_corpus_diff, detect_raw_dump_magic, pseudonymize_value, run_repro_offline,
+    slice_causal_trace_bundle,
+};
 pub use review_proof::{
     CounterexampleWitnessInput, EscalationPathInput, WalkthroughInput, WalkthroughOracleView,
     WitnessSource, build_review_receipt_card, build_walkthrough_payload,
@@ -142,16 +152,6 @@ pub use sbom::{
     audit_non_cargo_components, audit_spdx_expression, audit_strict_spdx_expression,
     audit_symbol_table, generate_cyclonedx_16_sbom, generate_cyclonedx_16_sbom_json,
     generate_workspace_cyclonedx_16_sbom_json, parse_cargo_metadata_components,
-};
-pub use contracts::{
-    CargoPatchOverlayGuard, ContractCommandBackend, MAX_ACTIVE_VERIFY_LEASES, OpenApiContractSpec,
-    ProtoContractSpec, check_export_signature_skew, check_openapi_skew, check_protobuf_skew,
-};
-pub use repro::{
-    CandidateRunObservation, EphemeralFppKey, INCIDENT_BUNDLE_V1_MAGIC, IncidentBundleV1,
-    MAX_CAUSAL_SLICE_SPANS, ReproRunResult, SealedReproBundle, ShadowCaseResult, SliceTraceInput,
-    compute_shadow_corpus_diff, detect_raw_dump_magic, pseudonymize_value, run_repro_offline,
-    slice_causal_trace_bundle,
 };
 pub use types::{
     AssertionBalanceGate, AttestationRecord, CacheKey, DeferredEntry, DiffScopeCeiling,

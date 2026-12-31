@@ -1038,10 +1038,7 @@ pub fn select_active_quota_window(summary: &QuotaSummaryResp) -> Option<&QuotaWi
         .active_account_fp
         .as_deref()
         .filter(|s| !s.is_empty());
-    let active_prov = summary
-        .active_provider
-        .as_deref()
-        .filter(|s| !s.is_empty());
+    let active_prov = summary.active_provider.as_deref().filter(|s| !s.is_empty());
     summary.windows.iter().max_by_key(|w| {
         let acct_rank: u8 = match (active_fp, active_prov) {
             (Some(fp), Some(prov)) if w.account_fp == fp && w.provider == prov => 2,
@@ -1441,9 +1438,14 @@ mod pool_exhaustion_tests {
 
         // rolling_5h beats rolling_7d on the active account.
         let mut with_5h = sum.clone();
-        with_5h
-            .windows
-            .push(mk("fp1", "openai", "rolling_5h", Some(50), Some(100), 1_000));
+        with_5h.windows.push(mk(
+            "fp1",
+            "openai",
+            "rolling_5h",
+            Some(50),
+            Some(100),
+            1_000,
+        ));
         let picked_5h = select_active_quota_window(&with_5h)
             .unwrap_or_else(|| panic!("expected rolling_5h window"));
         assert_eq!(picked_5h.window_kind, "rolling_5h");

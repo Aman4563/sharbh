@@ -92,12 +92,10 @@ async fn contract_lanes_cap_token_and_revert_bypasses_stalled_serial() {
         .await
         .unwrap_or_else(|e| panic!("serial permit: {e}"));
     let t0 = Instant::now();
-    let _ctrl = Arc::clone(
-        lanes.semaphore(Lane::for_kind(rpc_kind::CMD_CONTRACT_BATCH_REVERT)),
-    )
-    .acquire_owned()
-    .await
-    .unwrap_or_else(|e| panic!("control permit: {e}"));
+    let _ctrl = Arc::clone(lanes.semaphore(Lane::for_kind(rpc_kind::CMD_CONTRACT_BATCH_REVERT)))
+        .acquire_owned()
+        .await
+        .unwrap_or_else(|e| panic!("control permit: {e}"));
     assert!(t0.elapsed() < Duration::from_secs(5));
 }
 
@@ -336,11 +334,9 @@ fn contract_rpc_lifecycle_worker_denial_cedar_and_audit_v1() {
         .drain_outbox()
         .unwrap_or_else(|e| panic!("drain_outbox: {e}"));
     assert!(drained >= 1);
-    let aconn = Connection::open_with_flags(
-        dir.join("srx-audit.db"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap_or_else(|e| panic!("open audit ro: {e}"));
+    let aconn =
+        Connection::open_with_flags(dir.join("srx-audit.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap_or_else(|e| panic!("open audit ro: {e}"));
     let audit_ver: u32 = aconn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap_or_else(|e| panic!("audit user_version: {e}"));
@@ -354,10 +350,12 @@ fn contract_rpc_lifecycle_worker_denial_cedar_and_audit_v1() {
         .filter_map(Result::ok)
         .collect();
     assert!(!rows.is_empty());
-    assert!(
-        rows.iter()
-            .any(|j| ContractExtV1::extract_from_ext_jcs(j).ok().flatten().is_some())
-    );
+    assert!(rows.iter().any(|j| {
+        ContractExtV1::extract_from_ext_jcs(j)
+            .ok()
+            .flatten()
+            .is_some()
+    }));
     drop(stmt);
     drop(aconn);
     drop(rt);

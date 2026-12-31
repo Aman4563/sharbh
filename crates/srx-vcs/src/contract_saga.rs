@@ -1,7 +1,9 @@
 //! Cross-repo contract DAG validation, staging-ref CAS saga, and compensating revert planning (`RFC-B`).
 
 use crate::VcsError;
-use crate::runner::{HardenedGitRunner, oid_to_hex, parse_oid_hex, validate_ref_name, zero_oid_hex};
+use crate::runner::{
+    HardenedGitRunner, oid_to_hex, parse_oid_hex, validate_ref_name, zero_oid_hex,
+};
 use crate::schema::validate_canonical_oid;
 use srx_proto::{
     BLAST_RADIUS_COMPENSATING, BLAST_RADIUS_REVERSIBLE, CONTRACT_STAGING_REF_PREFIX,
@@ -53,10 +55,12 @@ pub fn validate_contract_dag(repos: &[ContractRepoDraft]) -> Result<Vec<String>,
     for repo in repos {
         repo.validate().map_err(|m| VcsError::Io(m.to_owned()))?;
         validate_ref_name(&repo.target_branch, "target_branch")?;
-        validate_contract_rel_path(&repo.repo_rel_path)
-            .map_err(|m| VcsError::Io(m.to_owned()))?;
+        validate_contract_rel_path(&repo.repo_rel_path).map_err(|m| VcsError::Io(m.to_owned()))?;
         if !ids.insert(repo.repo_id.as_str()) {
-            return Err(VcsError::Io(format!("duplicate repo_id '{}'", repo.repo_id)));
+            return Err(VcsError::Io(format!(
+                "duplicate repo_id '{}'",
+                repo.repo_id
+            )));
         }
     }
     let edges: Vec<(String, Vec<String>)> = repos
@@ -112,7 +116,13 @@ pub fn prepare_staging_ref(
     expected_old_oid: Option<&Oid>,
 ) -> Result<String, VcsError> {
     let staging_ref = staging_ref_for_batch(batch_id)?;
-    advance_ref_cas(runner, repo_root, &staging_ref, expected_old_oid, candidate_oid)?;
+    advance_ref_cas(
+        runner,
+        repo_root,
+        &staging_ref,
+        expected_old_oid,
+        candidate_oid,
+    )?;
     Ok(staging_ref)
 }
 
@@ -182,8 +192,11 @@ pub fn verify_compensating_revert_on_staging(
     }
     let base_hex = oid_to_hex(base_oid);
     let cand_hex = oid_to_hex(candidate_oid);
-    let (tree_code, tree_out, tree_err) =
-        runner.run_status(repo_root, &["rev-parse", &format!("{base_hex}^{{tree}}")], &[])?;
+    let (tree_code, tree_out, tree_err) = runner.run_status(
+        repo_root,
+        &["rev-parse", &format!("{base_hex}^{{tree}}")],
+        &[],
+    )?;
     if tree_code != 0 {
         return Err(VcsError::Io(format!(
             "resolve base tree failed: {}",
@@ -334,8 +347,11 @@ pub fn read_ref_oid(
     algo: RepoHashAlgo,
 ) -> Result<Option<Oid>, VcsError> {
     validate_ref_name(ref_name, "ref_name")?;
-    let (code, stdout, _) =
-        runner.run_status(repo_root, &["rev-parse", "--verify", "--quiet", ref_name], &[])?;
+    let (code, stdout, _) = runner.run_status(
+        repo_root,
+        &["rev-parse", "--verify", "--quiet", ref_name],
+        &[],
+    )?;
     if code != 0 {
         return Ok(None);
     }

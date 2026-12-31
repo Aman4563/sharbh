@@ -232,8 +232,7 @@ mod unix_contract_web_e2e {
             state_dir: Some(state.0.clone()),
             ..WebSecurityConfig::default()
         };
-        let server =
-            Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind web: {e}")));
+        let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind web: {e}")));
         let addr = server.local_addr();
 
         // Unauthenticated GET /contracts -> 401.

@@ -6,8 +6,8 @@
 
 use clap::Subcommand;
 use srx_proto::{
-    ReproBundleIngestReq, ReproInspectResp, ReproOutcome, ReproRunOfflineReq,
-    ReproShadowReplayReq, ReproShadowReplayResp, ScrubMode, SocketPlane, rpc_kind,
+    ReproBundleIngestReq, ReproInspectResp, ReproOutcome, ReproRunOfflineReq, ReproShadowReplayReq,
+    ReproShadowReplayResp, ScrubMode, SocketPlane, rpc_kind,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -166,7 +166,11 @@ fn parse_hex_32(raw: &str, label: &str) -> Result<[u8; 32], String> {
 }
 
 /// Executes `srx reproduce`.
-pub fn cmd_reproduce(action: ReproduceAction, global_json: bool, verbose: bool) -> Result<(), String> {
+pub fn cmd_reproduce(
+    action: ReproduceAction,
+    global_json: bool,
+    verbose: bool,
+) -> Result<(), String> {
     #[cfg(not(unix))]
     {
         let _ = (action, global_json, verbose);
@@ -204,7 +208,11 @@ pub fn cmd_reproduce(action: ReproduceAction, global_json: bool, verbose: bool) 
             )
             .map_err(|e| e.to_string())?;
             let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
-            print_or_json(&val, global_json || json, &format_repro_inspect(&resp, verbose))
+            print_or_json(
+                &val,
+                global_json || json,
+                &format_repro_inspect(&resp, verbose),
+            )
         }
         ReproduceAction::Run {
             repro_id,
@@ -227,12 +235,19 @@ pub fn cmd_reproduce(action: ReproduceAction, global_json: bool, verbose: bool) 
             )
             .map_err(|e| e.to_string())?;
             let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
-            print_or_json(&val, global_json || json, &format_repro_inspect(&resp, verbose))?;
+            print_or_json(
+                &val,
+                global_json || json,
+                &format_repro_inspect(&resp, verbose),
+            )?;
             if matches!(
                 resp.outcome,
                 ReproOutcome::TwinInfraDiverged | ReproOutcome::NonDeterministicFlaky
             ) {
-                return Err(format!("incident replay ended with {}", resp.outcome.dev_label()));
+                return Err(format!(
+                    "incident replay ended with {}",
+                    resp.outcome.dev_label()
+                ));
             }
             Ok(())
         }
@@ -255,7 +270,11 @@ pub fn cmd_reproduce(action: ReproduceAction, global_json: bool, verbose: bool) 
                 )
                 .map_err(|e| e.to_string())?;
                 let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
-                print_or_json(&val, global_json || json, &format_repro_inspect(&resp, verbose))
+                print_or_json(
+                    &val,
+                    global_json || json,
+                    &format_repro_inspect(&resp, verbose),
+                )
             } else {
                 let payload = serde_json::json!({ "repo_id": repo, "limit": limit });
                 let resp: serde_json::Value = rpc_call_structured(
@@ -303,7 +322,11 @@ pub fn cmd_reproduce(action: ReproduceAction, global_json: bool, verbose: bool) 
             )
             .map_err(|e| e.to_string())?;
             let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
-            print_or_json(&val, global_json || json, &format_shadow_replay(&resp, verbose))
+            print_or_json(
+                &val,
+                global_json || json,
+                &format_shadow_replay(&resp, verbose),
+            )
         }
     }
 }

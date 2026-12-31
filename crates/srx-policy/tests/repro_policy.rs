@@ -66,7 +66,10 @@ fn repro_cedar_invariants_fail_closed() -> Result<(), Box<dyn std::error::Error>
         },
         1_000,
     )?;
-    assert!(matches!(dump_decision.verdict, PolicyVerdict::Forbid { .. }));
+    assert!(matches!(
+        dump_decision.verdict,
+        PolicyVerdict::Forbid { .. }
+    ));
     assert!(
         dump_decision
             .determining_policy_ids
@@ -98,7 +101,10 @@ fn repro_cedar_invariants_fail_closed() -> Result<(), Box<dyn std::error::Error>
         },
         1_000,
     )?;
-    assert!(matches!(agent_declass.verdict, PolicyVerdict::Forbid { .. }));
+    assert!(matches!(
+        agent_declass.verdict,
+        PolicyVerdict::Forbid { .. }
+    ));
 
     let user_no_receipt = engine.evaluate_with_repro_attrs(
         &req("User", "DeclassifyRepro", base_ctx()),

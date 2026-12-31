@@ -91,11 +91,13 @@ fn hex_32(bytes: &[u8; 32]) -> String {
 }
 
 fn row_to_inspect_resp(row: IncidentReproducerRow) -> ReproInspectResp {
-    let divergence = row.divergence_span_key.map(|span_key| srx_proto::DivergencePoint {
-        turn_seq: 0,
-        span_key,
-        reason: "recorded divergence".to_owned(),
-    });
+    let divergence = row
+        .divergence_span_key
+        .map(|span_key| srx_proto::DivergencePoint {
+            turn_seq: 0,
+            span_key,
+            reason: "recorded divergence".to_owned(),
+        });
     ReproInspectResp {
         repro_id: row.repro_id,
         trace_id: row.trace_id,
@@ -249,8 +251,9 @@ impl DaemonRuntime {
                 "DeclassifiedPinned requires signed receipt verification worker".to_owned(),
             ));
         }
-        let text = std::str::from_utf8(&req.raw_slice_bytes)
-            .map_err(|_| DaemonError::BadRequest("raw slice must be UTF-8 JSON/NDJSON".to_owned()))?;
+        let text = std::str::from_utf8(&req.raw_slice_bytes).map_err(|_| {
+            DaemonError::BadRequest("raw slice must be UTF-8 JSON/NDJSON".to_owned())
+        })?;
         let cleaned: String = text
             .chars()
             .filter(|&c| !is_invisible_or_control(c) || c == '\n' || c == '\t')
@@ -349,7 +352,9 @@ impl DaemonRuntime {
                 .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
             db.get_incident_reproducer(&req.repro_id)
                 .map_err(|e| DaemonError::Store(e.to_string()))?
-                .ok_or_else(|| DaemonError::BadRequest("incident reproducer not found".to_owned()))?
+                .ok_or_else(|| {
+                    DaemonError::BadRequest("incident reproducer not found".to_owned())
+                })?
         };
         let allowed = self.evaluate_repro_cedar(
             "User",
@@ -415,7 +420,9 @@ impl DaemonRuntime {
             let row = db
                 .get_incident_reproducer(&id)
                 .map_err(|e| DaemonError::Store(e.to_string()))?
-                .ok_or_else(|| DaemonError::BadRequest("incident reproducer not found".to_owned()))?;
+                .ok_or_else(|| {
+                    DaemonError::BadRequest("incident reproducer not found".to_owned())
+                })?;
             serde_json::to_value(row_to_inspect_resp(row))
                 .map_err(|e| DaemonError::Store(e.to_string()))
         } else {

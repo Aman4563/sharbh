@@ -135,8 +135,8 @@ fn repro_web_routes_enforce_csp_auth_and_csrf() {
         "role=Operator&label=repro-web-e2e",
     );
     assert_eq!(st_pair, 200);
-    let tok = extract_form_value(&bp, "session_token")
-        .unwrap_or_else(|| panic!("missing session_token"));
+    let tok =
+        extract_form_value(&bp, "session_token").unwrap_or_else(|| panic!("missing session_token"));
     let cookie_hdr = format!("srx_session={tok}");
 
     // 3. Authenticated GET /repro -> 200 with DOCUMENT_CSP (script-src 'none').

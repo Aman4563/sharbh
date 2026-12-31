@@ -33,7 +33,11 @@ pub(crate) const UI_DIAGRAM_SVGS: &[&str] = &[
 
 fn extract_manifest_path(raw: &str) -> Option<String> {
     let item = raw.trim().strip_prefix("- ")?;
-    if let Some(inner) = item.trim().strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+    if let Some(inner) = item
+        .trim()
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+    {
         for part in inner.split(',') {
             let Some((k, v)) = part.split_once(':') else {
                 continue;
@@ -63,7 +67,9 @@ fn extract_manifest_path(raw: &str) -> Option<String> {
 pub(crate) fn load_brand_generated_svgs(root: &Path) -> io::Result<HashSet<String>> {
     let path = root.join("brand/manifest.yaml");
     match fs::symlink_metadata(&path) {
-        Ok(m) if m.file_type().is_symlink() || !m.file_type().is_file() => return Ok(HashSet::new()),
+        Ok(m) if m.file_type().is_symlink() || !m.file_type().is_file() => {
+            return Ok(HashSet::new());
+        }
         Ok(_) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(HashSet::new()),
         Err(e) => return Err(e),

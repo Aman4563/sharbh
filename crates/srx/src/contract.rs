@@ -9,8 +9,7 @@ use srx_proto::{
     BLAST_RADIUS_COMPENSATING, BLAST_RADIUS_REVERSIBLE, ContractBatchAdvanceReq,
     ContractBatchCreateReq, ContractBatchGetReq, ContractBatchGetResp, ContractBatchListReq,
     ContractBatchListResp, ContractBatchRevertReq, ContractBatchRevertResp, ContractBatchVerifyReq,
-    ContractRepoDraft, ContractRepoState, ContractStage, ContractTargetKind, SocketPlane,
-    rpc_kind,
+    ContractRepoDraft, ContractRepoState, ContractStage, ContractTargetKind, SocketPlane, rpc_kind,
 };
 use std::path::PathBuf;
 use uuid::Uuid;
@@ -184,11 +183,12 @@ pub fn format_contract_summary(resp: &ContractBatchGetResp, verbose: bool) -> St
     } else {
         "pending"
     };
-    let blast = if resp
-        .repos
-        .iter()
-        .any(|r| matches!(r.state, ContractRepoState::Landed | ContractRepoState::Compensated))
-    {
+    let blast = if resp.repos.iter().any(|r| {
+        matches!(
+            r.state,
+            ContractRepoState::Landed | ContractRepoState::Compensated
+        )
+    }) {
         BLAST_RADIUS_COMPENSATING
     } else {
         BLAST_RADIUS_REVERSIBLE
@@ -237,7 +237,11 @@ fn parse_uuid_16(raw: &str, label: &str) -> Result<[u8; 16], String> {
 }
 
 /// Dispatches `srx contract` actions against `srxd`.
-pub fn cmd_contract(action: ContractAction, global_json: bool, verbose: bool) -> Result<(), String> {
+pub fn cmd_contract(
+    action: ContractAction,
+    global_json: bool,
+    verbose: bool,
+) -> Result<(), String> {
     #[cfg(not(unix))]
     {
         let _ = (action, global_json, verbose);

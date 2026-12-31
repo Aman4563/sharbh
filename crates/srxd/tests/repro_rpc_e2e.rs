@@ -184,11 +184,9 @@ fn repro_rpc_lifecycle_denies_worker_and_raw_dump_and_relays_audit_v1() {
     let drained = rt.drain_outbox().unwrap_or_else(|e| panic!("drain: {e}"));
     assert!(drained >= 3);
 
-    let audit_conn = Connection::open_with_flags(
-        dir.join("srx-audit.db"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap_or_else(|e| panic!("open audit ro: {e}"));
+    let audit_conn =
+        Connection::open_with_flags(dir.join("srx-audit.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap_or_else(|e| panic!("open audit ro: {e}"));
     let user_ver: u32 = audit_conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap_or_else(|e| panic!("audit user_version: {e}"));
@@ -204,7 +202,12 @@ fn repro_rpc_lifecycle_denies_worker_and_raw_dump_and_relays_audit_v1() {
     for row in rows {
         let ext = row.unwrap_or_else(|e| panic!("row: {e}"));
         if ext.contains(TWIN_EXT_JCS_KEY) {
-            assert!(TwinExtV1::extract_from_ext_jcs(&ext).ok().flatten().is_some());
+            assert!(
+                TwinExtV1::extract_from_ext_jcs(&ext)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            );
             found_twin += 1;
         }
     }

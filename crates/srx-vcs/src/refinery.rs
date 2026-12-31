@@ -155,7 +155,11 @@ impl LocalRefineryQueue {
     pub fn enqueue_for_repo(&self, repo_id: &str, mut item: RefineryItem) -> Result<u64, VcsError> {
         validate_canonical_oid(&item.head_oid)?;
         validate_ref_name(&item.target_branch, "target_branch")?;
-        if repo_id.len() > 128 || repo_id.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+        if repo_id.len() > 128
+            || repo_id
+                .chars()
+                .any(|c| c.is_control() || is_bidi_override(c))
+        {
             return Err(VcsError::Io(
                 "refinery item contains invalid repo_id".to_owned(),
             ));
@@ -218,11 +222,7 @@ impl LocalRefineryQueue {
             .inner
             .lock()
             .map_err(|_| VcsError::Io("Refinery lock failed after a thread panic".to_owned()))?;
-        let repo = guard
-            .item_repos
-            .get(&queue_id)
-            .cloned()
-            .unwrap_or_default();
+        let repo = guard.item_repos.get(&queue_id).cloned().unwrap_or_default();
         let Some(item) = guard.all_items.get_mut(&queue_id) else {
             return Err(VcsError::Io(format!("unknown Refinery item {queue_id}")));
         };

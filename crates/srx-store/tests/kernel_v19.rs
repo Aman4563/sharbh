@@ -145,14 +145,12 @@ fn fresh_v19_schema_reproducer_crud_replay_block_and_audit_relay() -> TestResult
     assert_eq!(relay.drain_batch(64, 200)?, 4);
     assert_eq!(audit.verify_chain(1, None)?, 4);
     let recent = audit.recent_events(10, None)?;
-    assert!(
-        recent
-            .iter()
-            .any(|ev| TwinExtV1::extract_from_ext_jcs(&ev.payload_jcs)
-                .ok()
-                .flatten()
-                .is_some_and(|e| e.action == "proof_decayed"))
-    );
+    assert!(recent.iter().any(|ev| {
+        TwinExtV1::extract_from_ext_jcs(&ev.payload_jcs)
+            .ok()
+            .flatten()
+            .is_some_and(|e| e.action == "proof_decayed")
+    }));
     Ok(())
 }
 

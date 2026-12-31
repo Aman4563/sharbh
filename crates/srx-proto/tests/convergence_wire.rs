@@ -5,12 +5,12 @@
 
 use srx_proto::{
     AUTOCLEAR_GLOBAL_SCOPE_ID, CAP_EXT_V2_MAX_BYTES, CAP_EXT_V2_MAX_TOKENS, ConflictSeverity,
-    ConflictState, ConflictTier, ContractBatchAdvanceReq, ContractBatchCreateReq, ContractBatchGetReq, ContractBatchGetResp,
-    ContractBatchListReq, ContractBatchListResp, ContractBatchRevertReq, ContractBatchRevertResp,
-    ContractBatchState, ContractBatchSummary, ContractBatchVerifyReq, ContractRepoDraft,
-    ContractRepoEntry, ContractRepoState, ContractStage, ContractTargetKind, CounterexampleCard,
-    DismissedFeedbackRecord, EXT_CAP_CONTRACTS_V1, EXT_CAP_REVIEW_PROOF_V1, EXT_TAG_ASSURANCE_CARD,
-    EXT_TAG_CAP_EXT_V2, EvalRunReport,
+    ConflictState, ConflictTier, ContractBatchAdvanceReq, ContractBatchCreateReq,
+    ContractBatchGetReq, ContractBatchGetResp, ContractBatchListReq, ContractBatchListResp,
+    ContractBatchRevertReq, ContractBatchRevertResp, ContractBatchState, ContractBatchSummary,
+    ContractBatchVerifyReq, ContractRepoDraft, ContractRepoEntry, ContractRepoState, ContractStage,
+    ContractTargetKind, CounterexampleCard, DismissedFeedbackRecord, EXT_CAP_CONTRACTS_V1,
+    EXT_CAP_REVIEW_PROOF_V1, EXT_TAG_ASSURANCE_CARD, EXT_TAG_CAP_EXT_V2, EvalRunReport,
     EvalRunSpec, EvalStatus, EvidenceRef, EvidenceRefKind, EvidenceRefStatus, GraphCompleteness,
     IntentGroup, IntentSource, MAX_ACCEPT_RISK_TTL_NS, MAX_PENDING_HUMAN_REVIEWS,
     MAX_WALKTHROUGH_STEPS, ObligationKind, ProofObligation, ReceiptBlobV1, ReplayExecMode,
@@ -411,7 +411,8 @@ fn review_eval_and_sdlc_dtos_round_trip_json_and_postcard() -> Result<(), Box<dy
 }
 
 #[test]
-fn contracts_opcode_range_cap_token_and_dtos_round_trip() -> Result<(), Box<dyn std::error::Error>> {
+fn contracts_opcode_range_cap_token_and_dtos_round_trip() -> Result<(), Box<dyn std::error::Error>>
+{
     const {
         assert!(rpc_kind::CMD_CONTRACT_BATCH_CREATE == 0x0DE5);
         assert!(rpc_kind::CMD_CONTRACT_BATCH_GET == 0x0DE6);

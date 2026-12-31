@@ -185,7 +185,12 @@ fn staging_ref_cas_and_compensating_revert_work_on_real_git_repo() -> TestResult
             .env("GIT_COMMITTER_EMAIL", "test@sharbh.local")
             .output()?;
         if !out.status.success() {
-            return Err(format!("git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr)).into());
+            return Err(format!(
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .into());
         }
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };

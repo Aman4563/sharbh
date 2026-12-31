@@ -8,12 +8,13 @@ use crate::replay_tape::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher, verify_declassification_receipt};
+use srx_policy::{
+    LinearSecretMatcher, ScrubStatus, SecretMatcher, verify_declassification_receipt,
+};
 use srx_proto::{
-    ContentDigest, DeclassificationReceipt, DivergencePoint, FidelityBadge,
-    MAX_REPRO_REPEAT_COUNT, MAX_REPRO_SLICE_BYTES, MAX_REPRO_SUMMARY_BYTES,
-    MAX_SHADOW_CORPUS_TAPES, ReplayExecMode, ReproOutcome, ReproShadowReplayResp, ScrubMode,
-    TrustRank, is_invisible_or_control,
+    ContentDigest, DeclassificationReceipt, DivergencePoint, FidelityBadge, MAX_REPRO_REPEAT_COUNT,
+    MAX_REPRO_SLICE_BYTES, MAX_REPRO_SUMMARY_BYTES, MAX_SHADOW_CORPUS_TAPES, ReplayExecMode,
+    ReproOutcome, ReproShadowReplayResp, ScrubMode, TrustRank, is_invisible_or_control,
 };
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -174,7 +175,10 @@ pub fn pseudonymize_value(key: &EphemeralFppKey, raw: &str) -> (String, u32) {
     if looks_like_ipv4(trimmed) {
         let tag = key.derive_tag("ipv4", trimmed);
         hits = hits.saturating_add(1);
-        return (format!("192.0.2.{}", (tag[0] % 250).saturating_add(1)), hits);
+        return (
+            format!("192.0.2.{}", (tag[0] % 250).saturating_add(1)),
+            hits,
+        );
     }
     if trimmed.len() >= 20
         && trimmed
@@ -348,7 +352,9 @@ fn build_distilled_summary(trace_id: &str, span_count: usize, spans: &[Value]) -
 /// Slices only spans matching `trace_id`, rejects raw binary dumps, runs ephemeral FPP
 /// scrubbing (or verifies a pinned `DeclassificationReceipt`), and seals an air-gapped
 /// [`IncidentBundleV1`] paired with [`ReplayTapeV2`].
-pub fn slice_causal_trace_bundle(input: &SliceTraceInput<'_>) -> Result<SealedReproBundle, VerifyError> {
+pub fn slice_causal_trace_bundle(
+    input: &SliceTraceInput<'_>,
+) -> Result<SealedReproBundle, VerifyError> {
     if input.raw_slice_bytes.is_empty() || input.raw_slice_bytes.len() > MAX_REPRO_SLICE_BYTES {
         return Err(VerifyError::InvalidInput(format!(
             "raw slice size must be 1..={MAX_REPRO_SLICE_BYTES} bytes"

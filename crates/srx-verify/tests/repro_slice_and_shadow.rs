@@ -255,8 +255,10 @@ fn seeded_faults_replay_deterministically_and_classify_divergences() {
     })
     .unwrap_or_else(|e| panic!("slice t-div: {e}"));
 
-    let green = run_repro_offline(&sealed.tape, 3, &[], |_, _| CandidateRunObservation::Clean {
-        normalized_digest: [0xAA; 32],
+    let green = run_repro_offline(&sealed.tape, 3, &[], |_, _| {
+        CandidateRunObservation::Clean {
+            normalized_digest: [0xAA; 32],
+        }
     })
     .unwrap_or_else(|e| panic!("green: {e}"));
     assert_eq!(green.outcome, ReproOutcome::FixedGreen);

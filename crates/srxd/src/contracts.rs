@@ -34,7 +34,9 @@ pub fn require_contracts_cap(negotiated_caps: &[String]) -> Result<(), DaemonErr
 }
 
 /// Validates contract DAG edges locally inside `L0` `srxd` via Kahn's topological sort.
-pub fn validate_contract_dag_local(repos: &[ContractRepoDraft]) -> Result<Vec<String>, DaemonError> {
+pub fn validate_contract_dag_local(
+    repos: &[ContractRepoDraft],
+) -> Result<Vec<String>, DaemonError> {
     let edges: Vec<(String, Vec<String>)> = repos
         .iter()
         .map(|r| (r.repo_id.clone(), r.depends_on.clone()))

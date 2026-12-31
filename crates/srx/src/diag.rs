@@ -548,57 +548,63 @@ pub fn collect_incident_bundle(
     let review_uuid = uuid::Uuid::from_bytes(row.review_id);
     let review_uuid_str = review_uuid.to_string();
     let audit_path = state_dir.join("srx-audit.db");
-    let (escape_faults, audit_chain_ok, audit_event, twin_audit_events) = match fs::symlink_metadata(&audit_path) {
-        Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
-            let audit = AuditStore::open_read_only(&audit_path).map_err(|e| e.to_string())?;
-            let faults = audit
-                .count_review_escape_faults(&format!("autoclear:{}", row.repo_id))
-                .map_err(|e| e.to_string())?;
-            let chain_ok = audit.verify_all_chains().is_ok();
-            let target_event_id = row.audit_event_id.map(uuid::Uuid::from_bytes);
-            let recent = audit
-                .recent_events(srx_store::MAX_RECENT_AUDIT_EVENTS, None)
-                .unwrap_or_default();
-            let matched = recent
-                .iter()
-                .rev()
-                .find(|ev| {
-                    target_event_id.is_some_and(|id| ev.event_id == id)
-                        || ev.payload_jcs.contains(&review_uuid_str)
-                })
-                .map(|ev| {
-                    let mut hash_hex = String::with_capacity(64);
-                    for b in &ev.row_hash.0 {
-                        use std::fmt::Write as _;
-                        let _ = write!(hash_hex, "{b:02x}");
-                    }
-                    serde_json::json!({
-                        "seq": ev.seq,
-                        "event_id": ev.event_id.to_string(),
-                        "category": format!("{:?}", ev.category),
-                        "actor": ev.actor,
-                        "created_ns": ev.created_ns,
-                        "row_hash_hex": hash_hex,
-                        "payload_jcs": ev.payload_jcs,
+    let (escape_faults, audit_chain_ok, audit_event, twin_audit_events) =
+        match fs::symlink_metadata(&audit_path) {
+            Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
+                let audit = AuditStore::open_read_only(&audit_path).map_err(|e| e.to_string())?;
+                let faults = audit
+                    .count_review_escape_faults(&format!("autoclear:{}", row.repo_id))
+                    .map_err(|e| e.to_string())?;
+                let chain_ok = audit.verify_all_chains().is_ok();
+                let target_event_id = row.audit_event_id.map(uuid::Uuid::from_bytes);
+                let recent = audit
+                    .recent_events(srx_store::MAX_RECENT_AUDIT_EVENTS, None)
+                    .unwrap_or_default();
+                let matched = recent
+                    .iter()
+                    .rev()
+                    .find(|ev| {
+                        target_event_id.is_some_and(|id| ev.event_id == id)
+                            || ev.payload_jcs.contains(&review_uuid_str)
                     })
-                });
-            let twin_events: Vec<serde_json::Value> = recent
-                .into_iter()
-                .filter(|ev| ev.payload_jcs.contains(srx_kernel::TWIN_EXT_JCS_KEY))
-                .take(20)
-                .map(|ev| {
-                    serde_json::json!({
-                        "seq": ev.seq,
-                        "event_id": ev.event_id.to_string(),
-                        "created_ns": ev.created_ns,
-                        "payload_jcs": ev.payload_jcs,
+                    .map(|ev| {
+                        let mut hash_hex = String::with_capacity(64);
+                        for b in &ev.row_hash.0 {
+                            use std::fmt::Write as _;
+                            let _ = write!(hash_hex, "{b:02x}");
+                        }
+                        serde_json::json!({
+                            "seq": ev.seq,
+                            "event_id": ev.event_id.to_string(),
+                            "category": format!("{:?}", ev.category),
+                            "actor": ev.actor,
+                            "created_ns": ev.created_ns,
+                            "row_hash_hex": hash_hex,
+                            "payload_jcs": ev.payload_jcs,
+                        })
+                    });
+                let twin_events: Vec<serde_json::Value> = recent
+                    .into_iter()
+                    .filter(|ev| ev.payload_jcs.contains(srx_kernel::TWIN_EXT_JCS_KEY))
+                    .take(20)
+                    .map(|ev| {
+                        serde_json::json!({
+                            "seq": ev.seq,
+                            "event_id": ev.event_id.to_string(),
+                            "created_ns": ev.created_ns,
+                            "payload_jcs": ev.payload_jcs,
+                        })
                     })
-                })
-                .collect();
-            (faults, chain_ok, matched.unwrap_or(serde_json::Value::Null), twin_events)
-        }
-        _ => (0, false, serde_json::Value::Null, Vec::new()),
-    };
+                    .collect();
+                (
+                    faults,
+                    chain_ok,
+                    matched.unwrap_or(serde_json::Value::Null),
+                    twin_events,
+                )
+            }
+            _ => (0, false, serde_json::Value::Null, Vec::new()),
+        };
 
     let read_cas_or_evicted = |digest: &[u8; 32]| -> serde_json::Value {
         let mut digest_hex = String::with_capacity(64);

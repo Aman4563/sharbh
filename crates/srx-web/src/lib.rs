@@ -6,7 +6,6 @@
 
 pub mod contract;
 pub mod csp;
-pub mod repro;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod daemon;
 pub mod error;
@@ -17,6 +16,7 @@ pub mod highlight;
 pub mod market;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod outliner;
+pub mod repro;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod review;
 #[cfg(not(target_arch = "wasm32"))]

@@ -39,11 +39,7 @@ pub fn render_repro_list_page(model: &ReproListPageModel) -> String {
          <p>Offline replays scrubbed at the edge before laptop transfer.</p>",
     );
     if let Some(notice) = &model.notice {
-        let _ = write!(
-            out,
-            "<p role=\"status\">{}</p>",
-            escape_review_html(notice)
-        );
+        let _ = write!(out, "<p role=\"status\">{}</p>", escape_review_html(notice));
     }
     if model.read_only {
         out.push_str("<p>Read-only session: replay triggers are disabled.</p>");
@@ -92,11 +88,7 @@ pub fn render_repro_detail_page(model: &ReproDetailPageModel) -> String {
         escape_review_html(model.item.scrub_mode.dev_label()),
     );
     if let Some(notice) = &model.notice {
-        let _ = write!(
-            out,
-            "<p role=\"status\">{}</p>",
-            escape_review_html(notice)
-        );
+        let _ = write!(out, "<p role=\"status\">{}</p>", escape_review_html(notice));
     }
     if model.item.proof_decayed {
         out.push_str(

@@ -12,9 +12,8 @@ use crate::ddl::{
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
     KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, KERNEL_V19_DDL,
-    KERNEL_V19_USER_VERSION, apply_pragmas,
-    is_invisible_format, open_db_nofollow, open_db_read_only_nofollow,
-    prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
+    KERNEL_V19_USER_VERSION, apply_pragmas, is_invisible_format, open_db_nofollow,
+    open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -30,9 +29,8 @@ use srx_kernel::{
     ResourcePriority, ResourceRequest, ReviewProofExtV1, ReworkPolicy, Sha256Digest, SlotDecision,
     SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore, TWIN_EXT_SCHEMA_VER,
     TaskId, TaskLeaseStore, TaskSubmission, TwinExtV1, WORKER_ID_UI_EFFECTS, WorkerHealth,
-    WorkerId, WorkerState,
-    advance_loop_generation, apply_plugin_fault, apply_worker_crash, conflict_policy_as_str,
-    has_cycle, parse_conflict_policy, to_jcs, validate_plugin_transition,
+    WorkerId, WorkerState, advance_loop_generation, apply_plugin_fault, apply_worker_crash,
+    conflict_policy_as_str, has_cycle, parse_conflict_policy, to_jcs, validate_plugin_transition,
     validate_sync_queue_entry, validate_workspace_env_ref,
 };
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
@@ -44,8 +42,7 @@ use srx_proto::{
     PlanOverlayMismatch, PluginCrlState, PluginLifecycleState, PluginRevocationTargetKind,
     ReplayExecMode, ReplayTurnRecordV2, ReproOutcome, ReviewDisposition, ReviewTier,
     ReviewUnitSummary, ScrubMode, SemanticConflict, ShadowOutboxEntry, ShadowOutboxState,
-    TrustRank, is_bidi_override,
-    validate_contract_staging_ref, validate_w3c_traceparent,
+    TrustRank, is_bidi_override, validate_contract_staging_ref, validate_w3c_traceparent,
 };
 use srx_sys::OsFs as _;
 use std::collections::{BTreeMap, BTreeSet};
@@ -14439,7 +14436,9 @@ type RawIncidentReproducerRow = (
     i64,
 );
 
-fn map_incident_reproducer_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawIncidentReproducerRow> {
+fn map_incident_reproducer_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<RawIncidentReproducerRow> {
     Ok((
         row.get(0)?,
         row.get(1)?,
@@ -14564,9 +14563,7 @@ impl KernelStore {
             input.consumed_receipt
         {
             let lower_commit = commitment_hex.to_ascii_lowercase();
-            if lower_commit.len() != 96
-                || !lower_commit.bytes().all(|b| b.is_ascii_hexdigit())
-            {
+            if lower_commit.len() != 96 || !lower_commit.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(KernelError::Storage(
                     "consumed_receipt manifest_commitment_hex must be 96 hex chars".to_owned(),
                 ));

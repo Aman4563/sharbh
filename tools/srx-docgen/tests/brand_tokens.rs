@@ -947,7 +947,10 @@ fn manifest_v2_drives_brand_svg_skip_and_ui_diagram_ownership_conflict()
         fs::write(dst, body)?;
     }
     fs::write(dir.join("VERSION"), "0.0.1\n")?;
-    fs::write(dir.join("Cargo.toml"), fs::read_to_string(live_root.join("Cargo.toml"))?)?;
+    fs::write(
+        dir.join("Cargo.toml"),
+        fs::read_to_string(live_root.join("Cargo.toml"))?,
+    )?;
     fs::create_dir_all(dir.join("design"))?;
     fs::write(
         dir.join("design/roadmap.md"),
