@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,10 @@ pub const MAX_DRAIN_BATCHES: usize = 64;
 const HTTP_IO_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PREVIEW_BYTES: usize = 256;
 const MAX_BEARER_TOKEN_BYTES: usize = 512;
+const MAX_RELAY_ADDR_BYTES: usize = 256;
+const MAX_RESOLVED_RELAY_ADDRS: usize = 32;
+const MAX_SANITIZE_SCAN_BYTES: usize = 16 * 1024;
+const MAX_DRAIN_ENVELOPES_PER_BATCH: usize = 256;
 /// Lease of one dispatch claim (120 s). Another drain does not dispatch a webhook with a live
 /// claim, and it can take over the claim of a crashed drain after the lease ends.
 pub const DRAIN_DISPATCH_LEASE_NS: i64 = 120_000_000_000;
@@ -81,21 +85,61 @@ fn has_unsafe_header_chars(raw: &str) -> bool {
         .any(|c| c.is_control() || is_invisible_format(c) || c == '\r' || c == '\n')
 }
 
+fn is_disallowed_relay_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() || v4.is_link_local()
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return v4.is_unspecified()
+                    || v4.is_multicast()
+                    || v4.is_broadcast()
+                    || v4.is_link_local();
+            }
+            v6.is_unspecified() || v6.is_multicast() || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn is_effective_loopback(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return v4.is_loopback();
+            }
+            v6.is_loopback()
+        }
+    }
+}
+
 fn validate_drain_config(
     cfg: &RelayHttpDrainConfig,
 ) -> Result<(SocketAddr, usize, usize), BotError> {
-    if cfg.relay_addr.trim().is_empty() || has_unsafe_header_chars(&cfg.relay_addr) {
+    if cfg.relay_addr.trim().is_empty()
+        || cfg.relay_addr.len() > MAX_RELAY_ADDR_BYTES
+        || cfg.relay_addr != cfg.relay_addr.trim()
+        || has_unsafe_header_chars(&cfg.relay_addr)
+        || cfg
+            .relay_addr
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@' | '\\'))
+    {
         return Err(BotError::InvalidInput(
-            "relay_addr must be non-empty without control/CRLF/BiDi chars".to_owned(),
+            "relay_addr must be 1..=256 trimmed host:port bytes without path/userinfo/control chars"
+                .to_owned(),
         ));
     }
     if cfg.bearer_token.trim().is_empty()
         || cfg.bearer_token.len() > MAX_BEARER_TOKEN_BYTES
         || cfg.bearer_token != cfg.bearer_token.trim()
         || has_unsafe_header_chars(&cfg.bearer_token)
+        || !cfg.bearer_token.bytes().all(|b| b.is_ascii_graphic())
     {
         return Err(BotError::InvalidInput(
-            "bearer_token must be 1..=512 trimmed bytes without control/CRLF/BiDi chars".to_owned(),
+            "bearer_token must be 1..=512 trimmed printable ASCII bytes without control/BiDi chars"
+                .to_owned(),
         ));
     }
     if cfg.recipient_node_id == [0u8; 32] {
@@ -103,28 +147,113 @@ fn validate_drain_config(
             "recipient_node_id must not be all zeros".to_owned(),
         ));
     }
-    let addr = match cfg.relay_addr.parse::<SocketAddr>() {
-        Ok(sa) => sa,
+    let resolved: Vec<SocketAddr> = match cfg.relay_addr.parse::<SocketAddr>() {
+        Ok(sa) => vec![sa],
         Err(_) => cfg
             .relay_addr
             .to_socket_addrs()
             .map_err(|e| BotError::Io(format!("resolve relay_addr '{}': {e}", cfg.relay_addr)))?
-            .next()
-            .ok_or_else(|| {
-                BotError::InvalidInput(format!(
-                    "relay_addr '{}' resolved to zero addresses",
-                    cfg.relay_addr
-                ))
-            })?,
+            .take(MAX_RESOLVED_RELAY_ADDRS)
+            .collect(),
     };
-    if !addr.ip().is_loopback() && !cfg.allow_remote {
-        return Err(BotError::PolicyDenied(
-            "non-loopback relay_addr requires --allow-remote".to_owned(),
-        ));
+    if resolved.is_empty() {
+        return Err(BotError::InvalidInput(format!(
+            "relay_addr '{}' resolved to zero addresses",
+            cfg.relay_addr
+        )));
     }
-    let batch_limit = cfg.batch_limit.clamp(1, 256);
+    for sa in &resolved {
+        if is_disallowed_relay_ip(sa.ip()) {
+            return Err(BotError::PolicyDenied(format!(
+                "relay_addr IP {} is disallowed (unspecified/link-local/multicast/broadcast)",
+                sa.ip()
+            )));
+        }
+        if !is_effective_loopback(sa.ip()) && !cfg.allow_remote {
+            return Err(BotError::PolicyDenied(
+                "non-loopback relay_addr requires --allow-remote".to_owned(),
+            ));
+        }
+    }
+    let addr = resolved[0];
+    let batch_limit = cfg.batch_limit.clamp(1, MAX_DRAIN_ENVELOPES_PER_BATCH);
     let max_batches = cfg.max_batches.clamp(1, MAX_DRAIN_BATCHES);
     Ok((addr, batch_limit, max_batches))
+}
+
+fn find_header_end(raw: &[u8]) -> Option<usize> {
+    raw.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+fn parse_http_json_response(raw: &[u8]) -> Result<(u16, serde_json::Value), BotError> {
+    let Some(head_end) = find_header_end(raw) else {
+        return Err(BotError::Io(
+            "malformed HTTP response from srx-relay (missing header terminator)".to_owned(),
+        ));
+    };
+    let head_bytes = &raw[..head_end];
+    let body_bytes = &raw[head_end + 4..];
+    let resp_head = std::str::from_utf8(head_bytes)
+        .map_err(|_| BotError::Io("non-UTF-8 HTTP headers from srx-relay".to_owned()))?;
+    let mut lines = resp_head.split("\r\n");
+    let status_line = lines
+        .next()
+        .ok_or_else(|| BotError::Io("missing HTTP status line from srx-relay".to_owned()))?;
+    if !status_line.starts_with("HTTP/1.1 ") && !status_line.starts_with("HTTP/1.0 ") {
+        return Err(BotError::Io(
+            "unsupported HTTP response version from srx-relay".to_owned(),
+        ));
+    }
+    let status = status_line
+        .split_ascii_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or_else(|| BotError::Io("malformed HTTP status line from srx-relay".to_owned()))?;
+    let mut content_length: Option<u64> = None;
+    for line in lines {
+        let Some((name, val)) = line.split_once(':') else {
+            return Err(BotError::Io(
+                "malformed HTTP header line from srx-relay".to_owned(),
+            ));
+        };
+        let lower_name = name.trim().to_ascii_lowercase();
+        let trimmed_val = val.trim();
+        if lower_name == "transfer-encoding" {
+            return Err(BotError::Io(
+                "unsupported Transfer-Encoding in srx-relay HTTP response".to_owned(),
+            ));
+        }
+        if lower_name == "content-length" {
+            if content_length.is_some()
+                || trimmed_val.is_empty()
+                || !trimmed_val.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err(BotError::Io(
+                    "invalid or duplicate Content-Length in srx-relay HTTP response".to_owned(),
+                ));
+            }
+            let cl = trimmed_val.parse::<u64>().map_err(|_| {
+                BotError::Io("overflowing Content-Length in srx-relay HTTP response".to_owned())
+            })?;
+            content_length = Some(cl);
+        }
+    }
+    if let Some(expected_len) = content_length
+        && body_bytes.len() as u64 != expected_len
+    {
+        return Err(BotError::Io(format!(
+            "srx-relay HTTP body length {} did not match Content-Length {expected_len}",
+            body_bytes.len()
+        )));
+    }
+    let trimmed_body = body_bytes.trim_ascii();
+    let json = if trimmed_body.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(trimmed_body)
+            .map_err(|e| BotError::Io(format!("invalid JSON body from srx-relay: {e}")))?
+    };
+    Ok((status, json))
 }
 
 fn http_post_json(
@@ -167,31 +296,50 @@ fn http_post_json(
             max_bytes: MAX_DRAIN_HTTP_RESPONSE_BYTES,
         });
     }
-    let text = String::from_utf8_lossy(&raw);
-    let Some((resp_head, resp_body)) = text.split_once("\r\n\r\n") else {
-        return Err(BotError::Io(
-            "malformed HTTP response from srx-relay (missing header terminator)".to_owned(),
-        ));
-    };
-    let status = resp_head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or_else(|| BotError::Io("malformed HTTP status line from srx-relay".to_owned()))?;
-    let json = if resp_body.trim().is_empty() {
-        serde_json::Value::Null
-    } else {
-        serde_json::from_str(resp_body)
-            .map_err(|e| BotError::Io(format!("invalid JSON body from srx-relay: {e}")))?
-    };
-    Ok((status, json))
+    parse_http_json_response(&raw)
+}
+
+fn strip_ansi_sequences(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                _ => continue,
+            }
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn sanitize_preview(raw: &[u8], max_bytes: usize) -> String {
-    let slice = &raw[..raw.len().min(max_bytes)];
-    let lossy = String::from_utf8_lossy(slice);
-    let scrubbed = LinearSecretMatcher::new().redact(&lossy).0;
+    let scan_slice = &raw[..raw.len().min(MAX_SANITIZE_SCAN_BYTES)];
+    let lossy = String::from_utf8_lossy(scan_slice);
+    let no_ansi = strip_ansi_sequences(&lossy);
+    let scrubbed = LinearSecretMatcher::new().redact(&no_ansi).0;
     let mut out = String::with_capacity(scrubbed.len().min(max_bytes));
     for ch in scrubbed.chars() {
         if ch.is_control() || is_invisible_format(ch) {
@@ -508,8 +656,10 @@ pub fn drain_relay_to_profile(
             }
         };
         if status != 200 {
+            let err_str = peek_json.to_string();
             return Err(BotError::Io(format!(
-                "srx-relay mailbox peek returned HTTP {status}: {peek_json}"
+                "srx-relay mailbox peek returned HTTP {status}: {}",
+                sanitize_preview(err_str.as_bytes(), MAX_PREVIEW_BYTES)
             )));
         }
         let envs = peek_json
@@ -518,6 +668,13 @@ pub fn drain_relay_to_profile(
             .ok_or_else(|| BotError::Io("srx-relay peek missing 'envelopes' array".to_owned()))?;
         if envs.is_empty() {
             break;
+        }
+        let max_envs = batch_limit.max(MAX_DRAIN_ENVELOPES_PER_BATCH);
+        if envs.len() > max_envs {
+            return Err(BotError::Io(format!(
+                "srx-relay peek returned {} envelopes exceeding cap {max_envs}",
+                envs.len()
+            )));
         }
         report.batches_processed = report.batches_processed.saturating_add(1);
         report.peeked_envelopes = report.peeked_envelopes.saturating_add(envs.len());
@@ -646,18 +803,26 @@ pub fn drain_relay_to_profile(
                 &ack_req,
             )?;
             if ack_status != 200 {
+                let err_str = ack_json.to_string();
                 return Err(BotError::Io(format!(
-                    "srx-relay mailbox ack returned HTTP {ack_status}: {ack_json}"
+                    "srx-relay mailbox ack returned HTTP {ack_status}: {}",
+                    sanitize_preview(err_str.as_bytes(), MAX_PREVIEW_BYTES)
                 )));
             }
             let acked = ack_json
                 .get("acked")
                 .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0) as usize;
+                .and_then(|v| usize::try_from(v).ok())
+                .unwrap_or(0);
             report.acked_envelopes = report.acked_envelopes.saturating_add(acked);
         }
 
-        cursor = outcome.next_cursor.max(batch_max_seq);
+        let next_cursor = outcome.next_cursor.max(batch_max_seq);
+        if next_cursor <= cursor {
+            report.next_cursor = cursor;
+            break;
+        }
+        cursor = next_cursor;
         report.next_cursor = cursor;
         if envs.len() < batch_limit {
             break;
@@ -957,5 +1122,70 @@ mod tests {
             webhook_idempotency_key("ops-bot", &other_body),
             "a different body must change the key"
         );
+    }
+
+    #[test]
+    fn validate_drain_config_rejects_disallowed_ips_and_bad_tokens() {
+        let base = RelayHttpDrainConfig {
+            relay_addr: "127.0.0.1:7840".to_owned(),
+            bearer_token: "tok-123".to_owned(),
+            recipient_node_id: [0x11u8; 32],
+            batch_limit: 16,
+            max_batches: 4,
+            allow_remote: true,
+            daemon_state_dir: None,
+        };
+        for bad_addr in [
+            " 127.0.0.1:7840",
+            "127.0.0.1:7840/path",
+            "user@127.0.0.1:7840",
+            "0.0.0.0:7840",
+            "169.254.169.254:80",
+            "[fe80::1]:7840",
+        ] {
+            assert!(
+                validate_drain_config(&RelayHttpDrainConfig {
+                    relay_addr: bad_addr.to_owned(),
+                    ..base.clone()
+                })
+                .is_err(),
+                "expected rejection for relay_addr {bad_addr:?}"
+            );
+        }
+        for bad_tok in ["tok with space", "tok\u{00e9}", "tok\t123"] {
+            assert!(
+                validate_drain_config(&RelayHttpDrainConfig {
+                    bearer_token: bad_tok.to_owned(),
+                    ..base.clone()
+                })
+                .is_err(),
+                "expected rejection for bearer_token {bad_tok:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_preview_redacts_split_secret_and_strips_ansi() {
+        let raw = b"\x1b[31mhi\x1b[0m sk-1234567890abcdefghijklmnop tail";
+        let clean = sanitize_preview(raw, 16);
+        assert!(!clean.contains("sk-1234567890"));
+        assert!(!clean.contains("[31m"));
+        assert!(clean.contains("hi"));
+    }
+
+    #[test]
+    fn parse_http_json_response_enforces_version_no_chunked_and_content_length() {
+        assert!(parse_http_json_response(b"ICY 200 OK\r\n\r\n{}").is_err());
+        assert!(
+            parse_http_json_response(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n"
+            )
+            .is_err()
+        );
+        assert!(
+            parse_http_json_response(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{}").is_err()
+        );
+        let ok = parse_http_json_response(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        assert!(matches!(ok, Ok((200, _))));
     }
 }
