@@ -585,12 +585,14 @@ const fn default_env_port_count() -> u8 {
 
 /// Pure in-process zero-token wakeup predicate stored in `wakeup_rules.predicate_jcs` (`ADR-0044`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "kind", deny_unknown_fields)]
 pub enum SilentCheckPredicate {
+    #[serde(rename = "file_digest", alias = "file_digest_equals")]
     FileDigestEquals {
         path_rel: String,
         blake3_hex: String,
     },
+    #[serde(rename = "task_state", alias = "task_state_in")]
     TaskStateIn {
         task_id_hex: String,
         states: Vec<String>,
@@ -737,6 +739,13 @@ impl TaskEnvConfig {
         if let Some(ref p) = self.ready_path {
             validate_env_ready_path(p)?;
         }
+        validate_no_secret("env.command", &self.command)?;
+        for arg in &self.args {
+            validate_no_secret("env.args", arg)?;
+        }
+        if let Some(ref p) = self.ready_path {
+            validate_no_secret("env.ready_path", p)?;
+        }
         if self.env_allowlist.len() > 16 {
             return Err(TaskError::CapExceeded {
                 kind: "env_allowlist",
@@ -752,12 +761,29 @@ impl TaskEnvConfig {
             {
                 return Err(TaskError::InvalidField {
                     field: "env_allowlist",
-                    reason: format!("invalid allowlist key `{key}` (exact [A-Z0-9_], no wildcards)"),
+                    reason: format!(
+                        "invalid allowlist key `{key}` (exact [A-Z0-9_], no wildcards)"
+                    ),
                 });
             }
+            let is_cargo_runner = key.starts_with("CARGO_TARGET_")
+                && key.ends_with("_RUNNER")
+                && key.len() > "CARGO_TARGET__RUNNER".len();
             if FORBIDDEN_TASK_ENV_KEYS
                 .iter()
                 .any(|f| f.eq_ignore_ascii_case(key))
+                || matches!(
+                    key.as_str(),
+                    "RUSTFLAGS"
+                        | "CARGO_ENCODED_RUSTFLAGS"
+                        | "HTTP_PROXY"
+                        | "HTTPS_PROXY"
+                        | "ALL_PROXY"
+                        | "SSL_CERT_FILE"
+                        | "SRX_HOST"
+                        | "SRX_TOKEN"
+                )
+                || is_cargo_runner
                 || key.starts_with("SRX_TOKEN_")
                 || key.starts_with("SRX_PORT")
             {

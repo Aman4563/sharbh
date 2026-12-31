@@ -13,9 +13,9 @@ use crate::ddl::{
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
     KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, KERNEL_V19_DDL,
     KERNEL_V19_USER_VERSION, KERNEL_V20_DDL, KERNEL_V20_USER_VERSION, KERNEL_V21_DDL,
-    KERNEL_V21_TABLE_COUNT, KERNEL_V21_USER_VERSION, apply_pragmas,
-    is_invisible_format, open_db_nofollow,
-    open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
+    KERNEL_V21_TABLE_COUNT, KERNEL_V21_USER_VERSION, apply_pragmas, is_invisible_format,
+    open_db_nofollow, open_db_read_only_nofollow, prepare_db_and_sidecars_0600,
+    verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -25,17 +25,16 @@ use srx_kernel::{
     CheckpointCoordinator, CheckpointId, CheckpointPhase, ConfigLayer, ConflictPolicy,
     ContentDigest, ContractExtV1, DagEdge, DagNode, DagStore, EdgeKind, EffectClass, GcReport,
     Generation, HAVO_EXT_SCHEMA_VER, HavoExtKind, HavoExtV1, HolisticCheckpoint, IdempotencyKey,
-    IdempotencyOutcome, KernelError, LeaseId,
-    LeaseOrigin, LeaseRecord, LeaseState, MAX_SYNC_QUEUE_LIST_LIMIT, MicroUsd, NodeKind, NodeState,
-    Oid, OutboxSeq, PluginFaultRecord, PortLease, PortLeaseRegistry, PressureLevel,
-    REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo, ResourceGrant, ResourceLeaseBroker,
-    ResourcePriority, ResourceRequest, ReviewProofExtV1, ReworkPolicy, Sha256Digest, SlotDecision,
-    SilentCheckPredicate, StepFenceState, SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState,
-    SyncQueueStore, TWIN_EXT_SCHEMA_VER, TaskId, TaskLeaseStore, TaskSubmission, TwinExtV1,
-    WORKER_ID_UI_EFFECTS, WorkerHealth, WorkerId, WorkerState, advance_loop_generation,
-    apply_plugin_fault, apply_worker_crash, compute_step_fence_blake3, conflict_policy_as_str,
-    has_cycle, parse_conflict_policy, to_jcs, validate_plugin_transition,
-    validate_sync_queue_entry, validate_workspace_env_ref,
+    IdempotencyOutcome, KernelError, LeaseId, LeaseOrigin, LeaseRecord, LeaseState,
+    MAX_SYNC_QUEUE_LIST_LIMIT, MicroUsd, NodeKind, NodeState, Oid, OutboxSeq, PluginFaultRecord,
+    PortLease, PortLeaseRegistry, PressureLevel, REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo,
+    ResourceGrant, ResourceLeaseBroker, ResourcePriority, ResourceRequest, ReviewProofExtV1,
+    ReworkPolicy, Sha256Digest, SilentCheckPredicate, SlotDecision, StepFenceState,
+    SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore, TWIN_EXT_SCHEMA_VER,
+    TaskId, TaskLeaseStore, TaskSubmission, TwinExtV1, WORKER_ID_UI_EFFECTS, WorkerHealth,
+    WorkerId, WorkerState, advance_loop_generation, apply_plugin_fault, apply_worker_crash,
+    compute_step_fence_blake3, conflict_policy_as_str, has_cycle, parse_conflict_policy, to_jcs,
+    validate_plugin_transition, validate_sync_queue_entry, validate_workspace_env_ref,
 };
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
@@ -15332,13 +15331,19 @@ fn utc_hour_bucket(now_ns: i64) -> i64 {
     now_ns.max(0) / 3_600_000_000_000_i64
 }
 
-fn validate_wakeup_predicate(trigger_kind: &str, predicate_jcs: &str) -> Result<String, KernelError> {
+fn validate_wakeup_predicate(
+    trigger_kind: &str,
+    predicate_jcs: &str,
+) -> Result<String, KernelError> {
     if !matches!(trigger_kind, "file_digest" | "task_state") {
         return Err(KernelError::Storage(format!(
             "INVALID_PREDICATE: unknown trigger_kind '{trigger_kind}'"
         )));
     }
     let parsed: SilentCheckPredicate = serde_json::from_str(predicate_jcs)
+        .map_err(|e| KernelError::Storage(format!("INVALID_PREDICATE: {e}")))?;
+    parsed
+        .validate()
         .map_err(|e| KernelError::Storage(format!("INVALID_PREDICATE: {e}")))?;
     if parsed.trigger_kind() != trigger_kind {
         return Err(KernelError::Storage(
@@ -15655,7 +15660,8 @@ impl KernelStore {
                     params![rule.workspace_id.as_slice(), bucket, now_ns],
                 )
                 .map_err(|e| KernelError::Storage(format!("inc wakeup_windows: {e}")))?;
-                let next_fire = now_ns.saturating_add(i64::from(rule.cooldown_secs).saturating_mul(1_000_000_000));
+                let next_fire = now_ns
+                    .saturating_add(i64::from(rule.cooldown_secs).saturating_mul(1_000_000_000));
                 tx.execute(
                     "UPDATE wakeup_rules
                      SET last_eval_ns = ?1, last_decision_code = 'Fired', consecutive_skips = 0,
@@ -15699,7 +15705,10 @@ impl KernelStore {
     }
 
     /// Flushes a batch of in-memory skip counters to `wakeup_rules`.
-    pub fn flush_wakeup_skip_batch(&self, batch: &[WakeupSkipUpdate]) -> Result<usize, KernelError> {
+    pub fn flush_wakeup_skip_batch(
+        &self,
+        batch: &[WakeupSkipUpdate],
+    ) -> Result<usize, KernelError> {
         if batch.is_empty() {
             return Ok(0);
         }
@@ -15744,14 +15753,13 @@ impl KernelStore {
         let Some((seq, expected_step, digest)) = row else {
             return Ok(None);
         };
-        let state_blake3 = match digest {
-            Some(bytes) => Some(
-                bytes
-                    .try_into()
-                    .map_err(|_| KernelError::Storage("state_blake3 must be 32 bytes".to_owned()))?,
-            ),
-            None => None,
-        };
+        let state_blake3 =
+            match digest {
+                Some(bytes) => Some(bytes.try_into().map_err(|_| {
+                    KernelError::Storage("state_blake3 must be 32 bytes".to_owned())
+                })?),
+                None => None,
+            };
         Ok(Some(StepFenceState {
             step_seq: seq.max(0) as u64,
             expected_step,
@@ -15819,7 +15827,12 @@ impl KernelStore {
             "UPDATE plan_exec_links
              SET step_seq = ?1, expected_step = ?2, state_blake3 = ?3
              WHERE task_id = ?4 AND link_state = 'Active'",
-            params![next_seq as i64, next_step, digest.as_slice(), task_id.as_slice()],
+            params![
+                next_seq as i64,
+                next_step,
+                digest.as_slice(),
+                task_id.as_slice()
+            ],
         )
         .map_err(|e| KernelError::Storage(format!("update step fence: {e}")))?;
         tx.commit()
@@ -15990,7 +16003,6 @@ pub fn is_fixed_utc_offset_tz(tz: &str) -> bool {
     }
 }
 
-
 /// Aggregated rows returned by [`KernelStore::query_havo_summary`] (`RFC-H1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HavoSummaryRows {
@@ -16071,8 +16083,7 @@ fn canonicalize_taste_default_value(raw: &str) -> Result<String, KernelError> {
 }
 
 fn havo_checked_i64(field: &str, value: u64) -> Result<i64, KernelError> {
-    i64::try_from(value)
-        .map_err(|_| KernelError::InvalidInput(format!("{field} exceeds i64::MAX")))
+    i64::try_from(value).map_err(|_| KernelError::InvalidInput(format!("{field} exceeds i64::MAX")))
 }
 
 fn enqueue_havo_audit_tx(
@@ -16569,8 +16580,8 @@ impl KernelStore {
                 ));
             }
             Some((old_val, old_rev_s, old_acc_i, old_rej_i, None)) => {
-                let old_rev = Reversibility::parse_str(&old_rev_s)
-                    .unwrap_or(Reversibility::HardToReverse);
+                let old_rev =
+                    Reversibility::parse_str(&old_rev_s).unwrap_or(Reversibility::HardToReverse);
                 let old_acc = u64::try_from(old_acc_i).unwrap_or(0);
                 let old_rej = u64::try_from(old_rej_i).unwrap_or(0);
                 let eff_rev = old_rev.max_restrictive(derived_rev);
@@ -16659,7 +16670,13 @@ impl KernelStore {
             reset_epoch: Some(current_epoch),
             escape_incident_id: None,
         };
-        enqueue_havo_audit_tx(&tx, AuditCategory::PolicyDecision, "havo:taste", &ext, now_ns)?;
+        enqueue_havo_audit_tx(
+            &tx,
+            AuditCategory::PolicyDecision,
+            "havo:taste",
+            &ext,
+            now_ns,
+        )?;
 
         tx.commit()
             .map_err(|e| KernelError::Storage(format!("commit record_taste_event_tx: {e}")))?;
@@ -16753,9 +16770,9 @@ impl KernelStore {
                 (current_epoch, Some(key.to_owned()))
             }
             TasteMutateAction::ResetAll => {
-                let next_epoch = current_epoch.checked_add(1).ok_or_else(|| {
-                    KernelError::Storage("taste reset_epoch overflow".to_owned())
-                })?;
+                let next_epoch = current_epoch
+                    .checked_add(1)
+                    .ok_or_else(|| KernelError::Storage("taste reset_epoch overflow".to_owned()))?;
                 let next_epoch_i64 = havo_checked_i64("policy_epoch", next_epoch)?;
                 if current_epoch == 0 {
                     tx.execute(
@@ -16821,7 +16838,6 @@ impl KernelStore {
         Ok(removed as u64)
     }
 }
-
 
 #[cfg(test)]
 mod local_automation_tests {

@@ -178,6 +178,8 @@ fn is_valid_extra_allowlist_key(key: &str) -> bool {
         && key
             .bytes()
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        && !matches!(key, "PATH" | "SRX_HOST")
+        && !key.starts_with("SRX_PORT")
 }
 
 fn is_task_env_blocked(key: &str) -> bool {
@@ -229,13 +231,11 @@ pub fn scrub_child_env_allowlist(
     }
 
     for (k, v) in pinned {
-        if v.contains('\0') || k.is_empty() || k.contains('=') {
+        if v.contains('\0') || is_blocked_env_key(k) {
             continue;
         }
         let upper = k.to_ascii_uppercase();
-        if !upper.starts_with("SRX_TOKEN_") {
-            out.insert(upper, ((*k).to_owned(), (*v).to_owned()));
-        }
+        out.insert(upper, ((*k).to_owned(), (*v).to_owned()));
     }
 
     out.into_values().collect()
