@@ -8,6 +8,50 @@ use srx_kit::{
     TerminalLineKind, TerminalPaneModel, days_in_month, weekday_sun0,
 };
 
+const MAX_SWATCHES: usize = 64;
+const MAX_DRAWER_ROWS: usize = 128;
+const MAX_KANBAN_COLUMNS: usize = 16;
+const MAX_KANBAN_CARDS_PER_COL: usize = 64;
+const MAX_TERMINAL_ROWS: usize = 256;
+
+fn sanitize_tui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Renders a [`ColorSwatchPickerModel`] with non-color `#RRGGBB` markers.
 #[must_use]
 pub fn render_color_swatch_picker_lines(
@@ -15,13 +59,14 @@ pub fn render_color_swatch_picker_lines(
     theme: &TuiWidgetTheme,
 ) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(
-        format!("{}:", model.label()),
+        format!("{}:", sanitize_tui_text(model.label())),
         theme.muted,
     ))];
     let cols = model.columns().max(1);
     let selected = model.selected_index();
     let active = model.active_index();
-    for (row_idx, chunk) in model.swatches().chunks(cols).enumerate() {
+    let swatches = &model.swatches()[..model.swatches().len().min(MAX_SWATCHES)];
+    for (row_idx, chunk) in swatches.chunks(cols).enumerate() {
         let mut spans = Vec::new();
         for (col_idx, sw) in chunk.iter().enumerate() {
             let idx = row_idx * cols + col_idx;
@@ -36,10 +81,11 @@ pub fn render_color_swatch_picker_lines(
             } else {
                 theme.fg
             };
+            let marker = sanitize_tui_text(&sw.format_marker(is_sel));
             let text = if sw.label.is_empty() {
-                sw.format_marker(is_sel)
+                marker
             } else {
-                format!("{} {}", sw.format_marker(is_sel), sw.label)
+                format!("{marker} {}", sanitize_tui_text(&sw.label))
             };
             spans.push(Span::styled(text, style));
         }
@@ -66,7 +112,10 @@ pub fn render_calendar_grid_lines(
     };
     let mut lines = vec![
         Line::from(vec![
-            Span::styled(format!("{}: ", model.label()), theme.muted),
+            Span::styled(
+                format!("{}: ", sanitize_tui_text(model.label())),
+                theme.muted,
+            ),
             Span::styled(
                 format!("{year:04}-{month:02} (sel={})", sel.format_iso()),
                 header_style,
@@ -136,15 +185,22 @@ pub fn render_drawer_sheet_lines(
         return Vec::new();
     }
     let mut lines = vec![Line::from(Span::styled(
-        format!("[{}] {}", drawer_edge_tag(model.edge()), model.title()),
+        format!(
+            "[{}] {}",
+            drawer_edge_tag(model.edge()),
+            sanitize_tui_text(model.title())
+        ),
         theme.accent.add_modifier(Modifier::BOLD),
     ))];
-    for row in model.visible_lines(max_rows) {
-        lines.push(Line::from(Span::styled(format!("  {row}"), theme.fg)));
+    for row in model.visible_lines(max_rows.min(MAX_DRAWER_ROWS)) {
+        lines.push(Line::from(Span::styled(
+            format!("  {}", sanitize_tui_text(row)),
+            theme.fg,
+        )));
     }
     if let Some(action) = model.action_label() {
         lines.push(Line::from(Span::styled(
-            format!("  [{action}]"),
+            format!("  [{}]", sanitize_tui_text(action)),
             theme.accent,
         )));
     }
@@ -159,22 +215,23 @@ pub fn render_kanban_board_lines(
     theme: &TuiWidgetTheme,
 ) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(
-        format!("{}:", model.label()),
+        format!("{}:", sanitize_tui_text(model.label())),
         theme.muted,
     ))];
     let active_col = model.active_column();
     let active_card = model.active_card();
-    for (c_idx, col) in model.columns().iter().enumerate() {
+    let card_cap = max_cards_per_col.min(MAX_KANBAN_CARDS_PER_COL);
+    for (c_idx, col) in model.columns().iter().take(MAX_KANBAN_COLUMNS).enumerate() {
         let col_style = if c_idx == active_col {
             theme.accent.add_modifier(Modifier::BOLD)
         } else {
             theme.fg
         };
         lines.push(Line::from(Span::styled(
-            format!("{} ({})", col.title, col.cards.len()),
+            format!("{} ({})", sanitize_tui_text(&col.title), col.cards.len()),
             col_style,
         )));
-        for (card_idx, card) in col.cards.iter().take(max_cards_per_col).enumerate() {
+        for (card_idx, card) in col.cards.iter().take(card_cap).enumerate() {
             let is_active = c_idx == active_col && card_idx == active_card;
             let style = if card.disabled {
                 theme.muted
@@ -184,7 +241,7 @@ pub fn render_kanban_board_lines(
                 theme.fg
             };
             lines.push(Line::from(Span::styled(
-                format!("  {}", card.format_row(is_active)),
+                format!("  {}", sanitize_tui_text(&card.format_row(is_active))),
                 style,
             )));
         }
@@ -205,20 +262,27 @@ pub fn render_terminal_pane_lines(
         "[HOLD]"
     };
     let mut lines = vec![Line::from(Span::styled(
-        format!("{} {mode} ({}L)", model.label(), model.lines().len()),
+        format!(
+            "{} {mode} ({}L)",
+            sanitize_tui_text(model.label()),
+            model.lines().len()
+        ),
         if model.is_focused() {
             theme.accent.add_modifier(Modifier::BOLD)
         } else {
             theme.muted
         },
     ))];
-    for entry in model.visible_lines(max_rows) {
+    for entry in model.visible_lines(max_rows.min(MAX_TERMINAL_ROWS)) {
         let style = match entry.kind {
             TerminalLineKind::Error => theme.fail,
             TerminalLineKind::Command => theme.accent,
             TerminalLineKind::Output => theme.fg,
         };
-        lines.push(Line::from(Span::styled(entry.format_row(), style)));
+        lines.push(Line::from(Span::styled(
+            sanitize_tui_text(&entry.format_row()),
+            style,
+        )));
     }
     lines
 }
@@ -319,5 +383,77 @@ mod tests {
                 .to_string()
                 .contains("[HOLD]")
         );
+    }
+
+    #[test]
+    fn batch7_tui_presenters_strip_ansi_bidi_and_cap_rows() {
+        let theme = nocolor_theme();
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+
+        let picker = ColorSwatchPickerModel::new(
+            1,
+            hostile,
+            vec![ColorSwatch::new(1, hostile, 0xFFD9_532F)],
+            2,
+        );
+        let sw_lines = render_color_swatch_picker_lines(&picker, &theme);
+        for line in &sw_lines {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+        let sw_text = sw_lines
+            .into_iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!sw_text.contains("spoof"));
+        assert!(sw_text.contains("okclean"));
+
+        let cal = CalendarGridModel::new(2, hostile, CalendarDate::new(2026, 12, 29));
+        for line in render_calendar_grid_lines(&cal, &theme) {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let drawer_rows: Vec<String> = (0..256).map(|i| format!("{hostile}-{i}")).collect();
+        let drawer = DrawerSheetModel::new(3, DrawerEdge::Right, hostile, drawer_rows, 320, true)
+            .with_action(hostile);
+        let rendered_drawer = render_drawer_sheet_lines(&drawer, 500, false, &theme);
+        assert_eq!(rendered_drawer.len(), MAX_DRAWER_ROWS + 2);
+        assert!(render_drawer_sheet_lines(&drawer, 500, true, &theme).is_empty());
+        for line in rendered_drawer {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let board = KanbanBoardModel::new(
+            4,
+            hostile,
+            vec![KanbanColumn::new(
+                1,
+                hostile,
+                vec![KanbanCard::new(1, hostile, KanbanPriority::P1)],
+            )],
+        );
+        for line in render_kanban_board_lines(&board, 500, &theme) {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let mut term = TerminalPaneModel::new(5, hostile);
+        for i in 0..400_u64 {
+            term.push_line(TerminalLine::new(i, TerminalLineKind::Output, hostile));
+        }
+        let rendered_term = render_terminal_pane_lines(&term, 500, &theme);
+        assert_eq!(rendered_term.len(), MAX_TERMINAL_ROWS + 1);
+        for line in rendered_term {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
     }
 }

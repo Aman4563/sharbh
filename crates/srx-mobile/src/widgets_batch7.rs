@@ -7,6 +7,50 @@ use srx_kit::{
     TerminalLineKind, TerminalPaneModel, days_in_month, weekday_sun0,
 };
 
+const MAX_SWATCHES: usize = 64;
+const MAX_DRAWER_ROWS: usize = 128;
+const MAX_KANBAN_COLUMNS: usize = 16;
+const MAX_KANBAN_CARDS_PER_COL: usize = 64;
+const MAX_TERMINAL_ROWS: usize = 256;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn drawer_edge_name(edge: DrawerEdge) -> &'static str {
     match edge {
         DrawerEdge::Left => "left",
@@ -59,14 +103,15 @@ impl MobileColorSwatchPickerView {
         let swatches = model
             .swatches()
             .iter()
+            .take(MAX_SWATCHES)
             .enumerate()
             .map(|(idx, sw)| {
                 let is_sel = selected == Some(idx);
                 MobileColorSwatchView {
                     id: sw.id,
-                    label: sw.label.clone(),
-                    hex_rgb: sw.hex_rgb(),
-                    marker: sw.format_marker(is_sel),
+                    label: sanitize_mobile_text(&sw.label),
+                    hex_rgb: sanitize_mobile_text(&sw.hex_rgb()),
+                    marker: sanitize_mobile_text(&sw.format_marker(is_sel)),
                     selected: is_sel,
                     disabled: sw.disabled,
                     min_target_pt,
@@ -74,8 +119,8 @@ impl MobileColorSwatchPickerView {
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             columns: model.columns(),
             swatches,
             read_only: form.is_read_only(),
@@ -111,10 +156,10 @@ impl MobileCalendarGridView {
         let view_year = model.view_year();
         let view_month = model.view_month();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            selected_iso: model.selected().format_iso(),
-            focused_iso: model.focused_date().format_iso(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            selected_iso: sanitize_mobile_text(&model.selected().format_iso()),
+            focused_iso: sanitize_mobile_text(&model.focused_date().format_iso()),
             view_year,
             view_month,
             days_in_month: days_in_month(view_year, view_month),
@@ -152,21 +197,25 @@ impl MobileDrawerSheetView {
     ) -> Self {
         let visible = model.is_open() && !safety_sealed;
         Self {
-            id: id.into(),
+            id: sanitize_mobile_text(&id.into()),
             edge: drawer_edge_name(model.edge()).to_owned(),
             visible,
             title: if visible {
-                model.title().to_owned()
+                sanitize_mobile_text(model.title())
             } else {
                 String::new()
             },
             lines: if visible {
-                model.visible_lines(max_rows).to_vec()
+                model
+                    .visible_lines(max_rows.min(MAX_DRAWER_ROWS))
+                    .iter()
+                    .map(|line| sanitize_mobile_text(line))
+                    .collect()
             } else {
                 Vec::new()
             },
             action_label: if visible {
-                model.action_label().map(str::to_owned)
+                model.action_label().map(sanitize_mobile_text)
             } else {
                 None
             },
@@ -221,25 +270,27 @@ impl MobileKanbanBoardView {
         let min_target_pt = form.min_target_pt();
         let active_column = model.active_column();
         let active_card = model.active_card();
+        let card_cap = max_cards_per_col.min(MAX_KANBAN_CARDS_PER_COL);
         let columns = model
             .columns()
             .iter()
+            .take(MAX_KANBAN_COLUMNS)
             .enumerate()
             .map(|(c_idx, col)| MobileKanbanColumnView {
                 id: col.id,
-                title: col.title.clone(),
+                title: sanitize_mobile_text(&col.title),
                 cards: col
                     .cards
                     .iter()
-                    .take(max_cards_per_col)
+                    .take(card_cap)
                     .enumerate()
                     .map(|(card_idx, card)| {
                         let active = c_idx == active_column && card_idx == active_card;
                         MobileKanbanCardView {
                             id: card.id,
-                            title: card.title.clone(),
-                            priority_tag: card.priority.tag().to_owned(),
-                            row_text: card.format_row(active),
+                            title: sanitize_mobile_text(&card.title),
+                            priority_tag: sanitize_mobile_text(card.priority.tag()),
+                            row_text: sanitize_mobile_text(&card.format_row(active)),
                             active,
                             disabled: card.disabled,
                             min_target_pt,
@@ -249,8 +300,8 @@ impl MobileKanbanBoardView {
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             active_column,
             active_card,
             columns,
@@ -289,17 +340,17 @@ impl MobileTerminalPaneView {
         form: MobileSurfaceForm,
     ) -> Self {
         let lines = model
-            .visible_lines(max_rows)
+            .visible_lines(max_rows.min(MAX_TERMINAL_ROWS))
             .into_iter()
             .map(|entry| MobileTerminalLineView {
                 id: entry.id,
                 kind: line_kind_name(entry.kind).to_owned(),
-                row_text: entry.format_row(),
+                row_text: sanitize_mobile_text(&entry.format_row()),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             follow_tail: model.follow_tail(),
             scroll_row: model.scroll_row(),
             lines,
@@ -383,6 +434,79 @@ mod tests {
                 Ok(json) => assert!(!json.is_empty()),
                 Err(e) => panic!("serialize failed: {e}"),
             }
+        }
+    }
+
+    #[test]
+    fn batch7_mobile_presenters_strip_ansi_bidi_and_cap_rows() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+
+        let picker = ColorSwatchPickerModel::new(
+            1,
+            hostile,
+            vec![ColorSwatch::new(1, hostile, 0xFFD9_532F)],
+            2,
+        );
+        let sw = MobileColorSwatchPickerView::from_model(hostile, &picker, phone);
+        assert_eq!(sw.id, "okclean");
+        assert_eq!(sw.label, "okclean");
+        assert_eq!(sw.swatches[0].label, "okclean");
+
+        let cal = CalendarGridModel::new(2, hostile, CalendarDate::new(2026, 12, 29));
+        let cal_view = MobileCalendarGridView::from_model(hostile, &cal, phone);
+        assert_eq!(cal_view.id, "okclean");
+        assert_eq!(cal_view.label, "okclean");
+
+        let drawer_rows: Vec<String> = (0..256).map(|i| format!("{hostile}-{i}")).collect();
+        let drawer = DrawerSheetModel::new(3, DrawerEdge::Right, hostile, drawer_rows, 300, true)
+            .with_action(hostile);
+        let drawer_view = MobileDrawerSheetView::from_model(hostile, &drawer, 500, false, phone);
+        assert_eq!(drawer_view.id, "okclean");
+        assert_eq!(drawer_view.title, "okclean");
+        assert_eq!(drawer_view.action_label.as_deref(), Some("okclean"));
+        assert_eq!(drawer_view.lines.len(), MAX_DRAWER_ROWS);
+        assert!(!MobileDrawerSheetView::from_model(hostile, &drawer, 500, true, phone).visible);
+        for line in &drawer_view.lines {
+            assert!(!line.contains('\x1b'));
+            assert!(!line.contains("spoof"));
+            assert!(!line.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let board = KanbanBoardModel::new(
+            4,
+            hostile,
+            vec![KanbanColumn::new(
+                1,
+                hostile,
+                vec![KanbanCard::new(1, hostile, KanbanPriority::P0)],
+            )],
+        );
+        let board_view = MobileKanbanBoardView::from_model(hostile, &board, 500, phone);
+        assert_eq!(board_view.id, "okclean");
+        assert_eq!(board_view.label, "okclean");
+        assert_eq!(board_view.columns[0].title, "okclean");
+        assert_eq!(board_view.columns[0].cards[0].title, "okclean");
+        assert!(!board_view.columns[0].cards[0].row_text.contains('\x1b'));
+        assert!(
+            !board_view.columns[0].cards[0]
+                .row_text
+                .chars()
+                .any(srx_kit::is_unsafe_ui_char)
+        );
+
+        let mut term = TerminalPaneModel::new(5, hostile);
+        for i in 0..400_u64 {
+            term.push_line(TerminalLine::new(i, TerminalLineKind::Output, hostile));
+        }
+        let term_view = MobileTerminalPaneView::from_model(hostile, &term, 500, phone);
+        assert_eq!(term_view.id, "okclean");
+        assert_eq!(term_view.label, "okclean");
+        assert_eq!(term_view.lines.len(), MAX_TERMINAL_ROWS);
+        for line in &term_view.lines {
+            assert!(!line.row_text.contains('\x1b'));
+            assert!(!line.row_text.contains("spoof"));
+            assert!(!line.row_text.chars().any(srx_kit::is_unsafe_ui_char));
         }
     }
 }

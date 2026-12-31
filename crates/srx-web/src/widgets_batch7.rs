@@ -6,6 +6,50 @@ use srx_kit::{
     KanbanBoardModel, TerminalPaneModel, days_in_month, weekday_sun0,
 };
 
+const MAX_SWATCHES: usize = 64;
+const MAX_DRAWER_ROWS: usize = 128;
+const MAX_KANBAN_COLUMNS: usize = 16;
+const MAX_KANBAN_CARDS_PER_COL: usize = 64;
+const MAX_TERMINAL_ROWS: usize = 256;
+
+fn escape_clean_html(input: &str) -> String {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    escape_html(&cleaned)
+}
+
 const fn drawer_edge_name(edge: DrawerEdge) -> &'static str {
     match edge {
         DrawerEdge::Left => "left",
@@ -20,10 +64,10 @@ pub fn render_color_swatch_picker_html(id: &str, model: &ColorSwatchPickerModel)
     let selected = model.selected_index();
     let mut out = format!(
         "<div class=\"srx-widget srx-widget-swatch-picker\" data-widget-id=\"{id}\" role=\"radiogroup\" aria-label=\"{label}\">",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for (idx, sw) in model.swatches().iter().enumerate() {
+    for (idx, sw) in model.swatches().iter().take(MAX_SWATCHES).enumerate() {
         let is_sel = selected == Some(idx);
         let cls = if sw.disabled {
             "badge srx-widget-muted"
@@ -35,11 +79,11 @@ pub fn render_color_swatch_picker_html(id: &str, model: &ColorSwatchPickerModel)
         let label_part = if sw.label.is_empty() {
             String::new()
         } else {
-            format!(" {}", escape_html(&sw.label))
+            format!(" {}", escape_clean_html(&sw.label))
         };
         out.push_str(&format!(
             "<span role=\"radio\" aria-checked=\"{is_sel}\" class=\"{cls}\">{}{}</span>",
-            escape_html(&sw.format_marker(is_sel)),
+            escape_clean_html(&sw.format_marker(is_sel)),
             label_part,
         ));
     }
@@ -57,9 +101,9 @@ pub fn render_calendar_grid_html(id: &str, model: &CalendarGridModel) -> String 
         "<table class=\"srx-widget srx-widget-calendar\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <caption>{label}: {year:04}-{month:02} ({iso})</caption>\
 <thead><tr><th>Su</th><th>Mo</th><th>Tu</th><th>We</th><th>Th</th><th>Fr</th><th>Sa</th></tr></thead><tbody>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        iso = escape_html(&sel.format_iso()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        iso = escape_clean_html(&sel.format_iso()),
     );
     let total_days = days_in_month(year, month);
     let first_wd = usize::from(weekday_sun0(year, month, 1));
@@ -107,17 +151,17 @@ pub fn render_drawer_sheet_html(
     let mut out = format!(
         "<aside class=\"srx-widget srx-widget-drawer\" data-widget-id=\"{id}\" data-edge=\"{edge}\" aria-label=\"{title}\">\
 <strong>{title}</strong>",
-        id = escape_html(id),
+        id = escape_clean_html(id),
         edge = drawer_edge_name(model.edge()),
-        title = escape_html(model.title()),
+        title = escape_clean_html(model.title()),
     );
-    for line in model.visible_lines(max_rows) {
-        out.push_str(&format!("<div>{}</div>", escape_html(line)));
+    for line in model.visible_lines(max_rows.min(MAX_DRAWER_ROWS)) {
+        out.push_str(&format!("<div>{}</div>", escape_clean_html(line)));
     }
     if let Some(action) = model.action_label() {
         out.push_str(&format!(
             "<span class=\"badge srx-widget-accent\">{}</span>",
-            escape_html(action),
+            escape_clean_html(action),
         ));
     }
     out.push_str("</aside>");
@@ -133,18 +177,19 @@ pub fn render_kanban_board_html(
 ) -> String {
     let active_col = model.active_column();
     let active_card = model.active_card();
+    let card_cap = max_cards_per_col.min(MAX_KANBAN_CARDS_PER_COL);
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-kanban\" data-widget-id=\"{id}\" aria-label=\"{label}\">",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for (c_idx, col) in model.columns().iter().enumerate() {
+    for (c_idx, col) in model.columns().iter().take(MAX_KANBAN_COLUMNS).enumerate() {
         out.push_str(&format!(
             "<div class=\"srx-widget-kanban-col\"><h4>{} ({})</h4><ul>",
-            escape_html(&col.title),
+            escape_clean_html(&col.title),
             col.cards.len(),
         ));
-        for (card_idx, card) in col.cards.iter().take(max_cards_per_col).enumerate() {
+        for (card_idx, card) in col.cards.iter().take(card_cap).enumerate() {
             let is_active = c_idx == active_col && card_idx == active_card;
             let cls = if card.disabled {
                 " class=\"srx-widget-muted\""
@@ -155,7 +200,7 @@ pub fn render_kanban_board_html(
             };
             out.push_str(&format!(
                 "<li{cls}>{}</li>",
-                escape_html(&card.format_row(is_active)),
+                escape_clean_html(&card.format_row(is_active)),
             ));
         }
         out.push_str("</ul></div>");
@@ -175,11 +220,11 @@ pub fn render_terminal_pane_html(id: &str, model: &TerminalPaneModel, max_rows: 
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-terminal\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div><span class=\"srx-widget-muted\">{label}</span> <span class=\"badge\">{mode}</span></div><pre>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for line in model.visible_lines(max_rows) {
-        out.push_str(&escape_html(&line.format_row()));
+    for line in model.visible_lines(max_rows.min(MAX_TERMINAL_ROWS)) {
+        out.push_str(&escape_clean_html(&line.format_row()));
         out.push('\n');
     }
     out.push_str("</pre></section>");
@@ -229,5 +274,61 @@ mod tests {
         }
 
         assert!(render_drawer_sheet_html("d", &drawer, 4, true).is_empty());
+    }
+
+    #[test]
+    fn batch7_html_presenters_strip_ansi_bidi_and_cap_rows() {
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+        let picker = ColorSwatchPickerModel::new(
+            1,
+            hostile,
+            vec![ColorSwatch::new(1, hostile, 0xFFD9_532F)],
+            2,
+        );
+        let cal = CalendarGridModel::new(2, hostile, CalendarDate::new(2026, 12, 29));
+        let drawer_rows: Vec<String> = (0..256).map(|i| format!("{hostile}-{i}")).collect();
+        let drawer = DrawerSheetModel::new(3, DrawerEdge::Right, hostile, drawer_rows, 320, true)
+            .with_action(hostile);
+        let board = KanbanBoardModel::new(
+            4,
+            hostile,
+            vec![KanbanColumn::new(
+                1,
+                hostile,
+                vec![KanbanCard::new(1, hostile, KanbanPriority::P0)],
+            )],
+        );
+        let mut term = TerminalPaneModel::new(5, hostile);
+        for i in 0..400_u64 {
+            term.push_line(TerminalLine::new(i, TerminalLineKind::Output, hostile));
+        }
+
+        let drawer_html = render_drawer_sheet_html(hostile, &drawer, 500, false);
+        assert_eq!(drawer_html.matches("<div>").count(), MAX_DRAWER_ROWS);
+        assert!(render_drawer_sheet_html(hostile, &drawer, 500, true).is_empty());
+
+        let term_html = render_terminal_pane_html(hostile, &term, 500);
+        assert_eq!(term_html.matches('\n').count(), MAX_TERMINAL_ROWS);
+        assert!(!term_html.contains('\x1b'));
+        assert!(!term_html.contains("spoof"));
+        assert!(
+            !term_html
+                .chars()
+                .filter(|&c| c != '\n')
+                .any(srx_kit::is_unsafe_ui_char)
+        );
+        assert!(term_html.contains("okclean"));
+
+        for html in [
+            render_color_swatch_picker_html(hostile, &picker),
+            render_calendar_grid_html(hostile, &cal),
+            drawer_html,
+            render_kanban_board_html(hostile, &board, 500),
+        ] {
+            assert!(!html.contains('\x1b'));
+            assert!(!html.contains("spoof"));
+            assert!(!html.chars().any(srx_kit::is_unsafe_ui_char));
+            assert!(html.contains("okclean"));
+        }
     }
 }
