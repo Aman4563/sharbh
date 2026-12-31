@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Ready for Implementation
+* **Status:** Implemented (`929f48c08`, `27d7ebf7b`, `34fc0daba`, `cf9599d30`; `KERNEL_V19_DDL`, `89` tables)
 * **Date:** `2026-12-30`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Predecessor Brief:** [Closed-Loop Reality-to-Proof ADE](./reality.md)
@@ -68,7 +68,7 @@ The design adds `0` new Track A crates (`44` unchanged) and `0` upward `L0`–`L
 
 All design questions from [design/reality.md](./reality.md) are closed. Schema numbering records one live-tree alignment:
 
-* **Current schema baseline:** In the current repository tree, `KERNEL_SCHEMA_VERSION` equals `16` (`85` tables, `RFC-A` landed). `RFC-B` reserves `KERNEL_V17_DDL` (`contract_batches`, `contract_batch_repos`, `85 -> 87` tables). `RFC-C1` lands as `KERNEL_V18_DDL` (`incident_reproducers`, `87 -> 88` tables) after `RFC-B` merges.
+* **Current schema baseline:** In the initial spec tree, `KERNEL_SCHEMA_VERSION` was `16` (`85` tables, `RFC-A` landed) and `RFC-B` reserved `KERNEL_V17_DDL` (`contract_batches`, `contract_batch_repos`, `85 -> 87` tables). Before `RFC-C1` merged, commit `371d9e53e` landed `best_effort_acknowledgments` on `KERNEL_V18_DDL` (`88` tables). `RFC-C1` therefore landed cleanly on `KERNEL_V19_DDL` (`incident_reproducers`, `88 -> 89` tables), and `CapFlags::SUMMON_DISPATCH_V1 = 1 << 50` left bits `51..=63` free.
 * **Tape module disambiguation:** `crates/srx-verify/src/replay_tape.rs` defines the SHA-256 prefix-stub `ReplayTapeV2`. `crates/srx-verify/src/replay.rs` defines `ReplayLedgerTapeV2` (BLAKE3 plus `shadow_outbox`). `RFC-C1` stores `replay_tape::ReplayTapeV2` digests in `incident_reproducers` and keeps `ReplayLedgerTapeV2` strictly for `shadow_outbox` side-effect checks.
 
 ## Critical User Journeys (CUJs)
