@@ -6,6 +6,49 @@ use srx_kit::{
     TooltipPopoverModel,
 };
 
+const MAX_TEXT_AREA_ROWS: usize = 128;
+const MAX_COMBOBOX_ROWS: usize = 64;
+const MAX_SEGMENT_ITEMS: usize = 16;
+const MAX_KPI_SAMPLES: usize = 24;
+
+fn escape_clean_html(input: &str) -> String {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    escape_html(&cleaned)
+}
+
 const fn kpi_severity_class(severity: ToastSeverity) -> &'static str {
     match severity {
         ToastSeverity::Pass => "srx-widget-pass",
@@ -28,20 +71,20 @@ pub fn render_text_area_html(id: &str, model: &TextAreaModel, max_rows: usize) -
     let body = if empty {
         format!(
             "<p class=\"srx-widget-muted\">{}</p>",
-            escape_html(model.placeholder())
+            escape_clean_html(model.placeholder())
         )
     } else {
         let mut lines_html = String::new();
-        for line in model.lines().iter().take(max_rows) {
-            lines_html.push_str(&format!("<div>{}</div>", escape_html(line)));
+        for line in model.lines().iter().take(max_rows.min(MAX_TEXT_AREA_ROWS)) {
+            lines_html.push_str(&format!("<div>{}</div>", escape_clean_html(line)));
         }
         lines_html
     };
     format!(
         "<div class=\"srx-widget srx-widget-textarea{state_cls}\" data-widget-id=\"{id}\" data-lines=\"{lc}\" data-bytes=\"{tb}\">\
 <div class=\"srx-widget-muted\">{label}{ro_tag} ({lc}L {tb}B)</div>{body}</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
         lc = model.line_count(),
         tb = model.total_bytes(),
     )
@@ -75,14 +118,18 @@ pub fn render_combobox_html(
     let mut out = format!(
         "<div class=\"srx-widget srx-widget-combobox\" data-widget-id=\"{id}\" role=\"combobox\" aria-expanded=\"{expanded}\">\
 <div class=\"srx-widget-combobox-trigger\"><span class=\"srx-widget-muted\">{label}:</span> {display} <span class=\"srx-widget-marker\">{marker}</span></div>",
-        id = escape_html(id),
+        id = escape_clean_html(id),
         expanded = model.is_open() && !safety_sealed,
-        label = escape_html(model.label()),
-        display = escape_html(&display),
+        label = escape_clean_html(model.label()),
+        display = escape_clean_html(&display),
     );
     if model.is_open() && !safety_sealed {
         out.push_str("<ul class=\"srx-widget-combobox-list\" role=\"listbox\">");
-        for &raw_idx in model.filtered_indices().iter().take(max_rows) {
+        for &raw_idx in model
+            .filtered_indices()
+            .iter()
+            .take(max_rows.min(MAX_COMBOBOX_ROWS))
+        {
             if let Some(opt) = model.options().get(raw_idx) {
                 let is_sel = model.selected_index() == Some(raw_idx);
                 let cls = if opt.disabled {
@@ -94,7 +141,7 @@ pub fn render_combobox_html(
                 };
                 out.push_str(&format!(
                     "<li role=\"option\" aria-selected=\"{is_sel}\" class=\"{cls}\">{}</li>",
-                    escape_html(&opt.label),
+                    escape_clean_html(&opt.label),
                 ));
             }
         }
@@ -109,11 +156,11 @@ pub fn render_combobox_html(
 pub fn render_segmented_control_html(id: &str, model: &SegmentedControlModel) -> String {
     let mut out = format!(
         "<div class=\"srx-widget srx-widget-segmented\" data-widget-id=\"{id}\" role=\"radiogroup\" aria-label=\"{label}\">",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
     let selected = model.selected_index();
-    for (idx, item) in model.items().iter().enumerate() {
+    for (idx, item) in model.items().iter().take(MAX_SEGMENT_ITEMS).enumerate() {
         let is_sel = selected == Some(idx);
         let cls = if item.disabled {
             "srx-widget-muted"
@@ -124,7 +171,7 @@ pub fn render_segmented_control_html(id: &str, model: &SegmentedControlModel) ->
         };
         out.push_str(&format!(
             "<span role=\"radio\" aria-checked=\"{is_sel}\" class=\"badge {cls}\">{}</span>",
-            escape_html(&item.format_marker(is_sel)),
+            escape_clean_html(&item.format_marker(is_sel)),
         ));
     }
     out.push_str("</div>");
@@ -144,9 +191,9 @@ pub fn render_tooltip_popover_html(
     format!(
         "<aside class=\"srx-widget srx-widget-tooltip\" role=\"tooltip\" data-widget-id=\"{id}\">\
 <strong>{title}</strong> <span>{body}</span></aside>",
-        id = escape_html(id),
-        title = escape_html(model.title()),
-        body = escape_html(model.body()),
+        id = escape_clean_html(id),
+        title = escape_clean_html(model.title()),
+        body = escape_clean_html(model.body()),
     )
 }
 
@@ -156,9 +203,9 @@ pub fn render_kpi_stat_card_html(id: &str, model: &KpiStatCardModel) -> String {
     let sev_cls = kpi_severity_class(model.severity());
     format!(
         "<div class=\"srx-widget srx-widget-kpi {sev_cls}\" data-widget-id=\"{id}\" data-samples=\"{sc}\">{summary}</div>",
-        id = escape_html(id),
-        sc = model.samples().len(),
-        summary = escape_html(&model.format_summary()),
+        id = escape_clean_html(id),
+        sc = model.samples().len().min(MAX_KPI_SAMPLES),
+        summary = escape_clean_html(&model.format_summary()),
     )
 }
 
@@ -202,5 +249,49 @@ mod tests {
         assert!(!sealed_combo.contains("role=\"listbox\""));
         assert!(sealed_combo.contains("[sealed]"));
         assert!(render_tooltip_popover_html("tip", &tip, true).is_empty());
+    }
+
+    #[test]
+    fn batch5_html_presenters_strip_ansi_bidi_and_cap_rows() {
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+        let area_text_body: String = (0..256)
+            .map(|i| format!("{hostile}-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let area = TextAreaModel::new(1, hostile, hostile).with_text(&area_text_body);
+        let options: Vec<ActionItemModel> = (0..128)
+            .map(|i| ActionItemModel::new(i, format!("{hostile}-{i}"), ""))
+            .collect();
+        let mut combo = ComboboxModel::new(2, hostile, hostile, options).with_selected(0);
+        combo.open();
+        let seg = SegmentedControlModel::new(3, hostile, vec![SegmentItem::new(1, hostile)])
+            .with_selected(0);
+        let tip = TooltipPopoverModel::new(4, hostile, hostile, 0, 0, true);
+        let kpi =
+            KpiStatCardModel::new(5, hostile, hostile, ToastSeverity::Warn).with_unit(hostile);
+
+        let area_html = render_text_area_html(hostile, &area, 500);
+        assert_eq!(area_html.matches("<div>").count(), MAX_TEXT_AREA_ROWS);
+
+        let combo_html = render_combobox_html(hostile, &combo, 500, false);
+        assert_eq!(
+            combo_html.matches("role=\"option\"").count(),
+            MAX_COMBOBOX_ROWS
+        );
+        assert!(!render_combobox_html(hostile, &combo, 500, true).contains("role=\"listbox\""));
+        assert!(render_tooltip_popover_html(hostile, &tip, true).is_empty());
+
+        for html in [
+            area_html,
+            combo_html,
+            render_segmented_control_html(hostile, &seg),
+            render_tooltip_popover_html(hostile, &tip, false),
+            render_kpi_stat_card_html(hostile, &kpi),
+        ] {
+            assert!(!html.contains('\x1b'));
+            assert!(!html.contains("spoof"));
+            assert!(!html.chars().any(srx_kit::is_unsafe_ui_char));
+            assert!(html.contains("okclean"));
+        }
     }
 }

@@ -8,10 +8,54 @@ use srx_kit::{
     TooltipPopoverModel,
 };
 
+const MAX_TEXT_AREA_ROWS: usize = 128;
+const MAX_COMBOBOX_ROWS: usize = 64;
+const MAX_SEGMENT_ITEMS: usize = 16;
+const MAX_KPI_SAMPLES: usize = 24;
+
+fn sanitize_tui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn sparkline_ascii(samples: &std::collections::VecDeque<u16>) -> String {
     const BARS: [char; 5] = ['_', '.', ':', '=', '#'];
     samples
         .iter()
+        .take(MAX_KPI_SAMPLES)
         .map(|&v| {
             let idx = (usize::from(v.min(10_000)) * (BARS.len() - 1)) / 10_000;
             BARS[idx]
@@ -35,7 +79,7 @@ pub fn render_text_area_lines(
     let mut lines = vec![Line::from(Span::styled(
         format!(
             "{}{ro_tag} ({}L {}B):",
-            model.label(),
+            sanitize_tui_text(model.label()),
             model.line_count(),
             model.total_bytes()
         ),
@@ -44,7 +88,7 @@ pub fn render_text_area_lines(
     let empty = model.total_bytes() == 0 && model.line_count() == 1;
     if empty {
         lines.push(Line::from(Span::styled(
-            format!("  {}", model.placeholder()),
+            format!("  {}", sanitize_tui_text(model.placeholder())),
             theme.muted,
         )));
     } else {
@@ -53,8 +97,11 @@ pub fn render_text_area_lines(
         } else {
             theme.fg
         };
-        for line in model.lines().iter().take(max_rows) {
-            lines.push(Line::from(Span::styled(format!("  {line}"), body_style)));
+        for line in model.lines().iter().take(max_rows.min(MAX_TEXT_AREA_ROWS)) {
+            lines.push(Line::from(Span::styled(
+                format!("  {}", sanitize_tui_text(line)),
+                body_style,
+            )));
         }
     }
     lines
@@ -69,14 +116,14 @@ pub fn render_combobox_lines(
     theme: &TuiWidgetTheme,
 ) -> Vec<Line<'static>> {
     let display = if !model.query().is_empty() {
-        model.query().to_owned()
+        sanitize_tui_text(model.query())
     } else if let Some(sel) = model.selected_index() {
-        model
-            .options()
-            .get(sel)
-            .map_or_else(|| model.placeholder().to_owned(), |o| o.label.clone())
+        model.options().get(sel).map_or_else(
+            || sanitize_tui_text(model.placeholder()),
+            |o| sanitize_tui_text(&o.label),
+        )
     } else {
-        model.placeholder().to_owned()
+        sanitize_tui_text(model.placeholder())
     };
     let state_tag = if safety_sealed {
         "[sealed]"
@@ -91,13 +138,21 @@ pub fn render_combobox_lines(
         theme.fg
     };
     let mut lines = vec![Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
         Span::styled(format!("{display} {state_tag}"), header_style),
     ])];
 
     if model.is_open() && !safety_sealed {
         let active = model.active_filtered_index();
-        for (f_idx, &raw_idx) in model.filtered_indices().iter().take(max_rows).enumerate() {
+        for (f_idx, &raw_idx) in model
+            .filtered_indices()
+            .iter()
+            .take(max_rows.min(MAX_COMBOBOX_ROWS))
+            .enumerate()
+        {
             if let Some(opt) = model.options().get(raw_idx) {
                 let marker = if opt.disabled {
                     "[-]"
@@ -116,7 +171,7 @@ pub fn render_combobox_lines(
                     theme.fg
                 };
                 lines.push(Line::from(Span::styled(
-                    format!("  {marker} {}", opt.label),
+                    format!("  {marker} {}", sanitize_tui_text(&opt.label)),
                     style,
                 )));
             }
@@ -133,8 +188,11 @@ pub fn render_segmented_control_line(
 ) -> Line<'static> {
     let selected = model.selected_index();
     let active = model.active_index();
-    let mut spans = vec![Span::styled(format!("{}: ", model.label()), theme.muted)];
-    for (idx, item) in model.items().iter().enumerate() {
+    let mut spans = vec![Span::styled(
+        format!("{}: ", sanitize_tui_text(model.label())),
+        theme.muted,
+    )];
+    for (idx, item) in model.items().iter().take(MAX_SEGMENT_ITEMS).enumerate() {
         if idx > 0 {
             spans.push(Span::raw(" "));
         }
@@ -146,7 +204,10 @@ pub fn render_segmented_control_line(
         } else {
             theme.fg
         };
-        spans.push(Span::styled(item.format_marker(is_sel), style));
+        spans.push(Span::styled(
+            sanitize_tui_text(&item.format_marker(is_sel)),
+            style,
+        ));
     }
     Line::from(spans)
 }
@@ -163,10 +224,13 @@ pub fn render_tooltip_popover_lines(
     }
     vec![
         Line::from(Span::styled(
-            format!("[i] {}", model.title()),
+            format!("[i] {}", sanitize_tui_text(model.title())),
             theme.accent.add_modifier(Modifier::BOLD),
         )),
-        Line::from(Span::styled(format!("  {}", model.body()), theme.muted)),
+        Line::from(Span::styled(
+            format!("  {}", sanitize_tui_text(model.body())),
+            theme.muted,
+        )),
     ]
 }
 
@@ -182,7 +246,10 @@ pub fn render_kpi_stat_card_line(
         ToastSeverity::Fail => theme.fail,
         ToastSeverity::Info => theme.accent,
     };
-    let mut spans = vec![Span::styled(model.format_summary(), style)];
+    let mut spans = vec![Span::styled(
+        sanitize_tui_text(&model.format_summary()),
+        style,
+    )];
     if !model.samples().is_empty() {
         spans.push(Span::styled(
             format!(" [{}]", sparkline_ascii(model.samples())),
@@ -275,5 +342,66 @@ mod tests {
         let kpi_text = render_kpi_stat_card_line(&kpi, &theme).to_string();
         assert!(kpi_text.contains("Budget: 42% [-1.5%]"));
         assert!(kpi_text.contains("[_:#]"));
+    }
+
+    #[test]
+    fn batch5_tui_presenters_strip_ansi_bidi_and_cap_rows() {
+        let theme = nocolor_theme();
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+
+        let area_text_body: String = (0..256)
+            .map(|i| format!("{hostile}-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let area = TextAreaModel::new(1, hostile, hostile).with_text(&area_text_body);
+        let area_lines = render_text_area_lines(&area, 500, &theme);
+        assert_eq!(area_lines.len(), MAX_TEXT_AREA_ROWS + 1);
+        for line in area_lines {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains("spoof"));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let options: Vec<ActionItemModel> = (0..128)
+            .map(|i| ActionItemModel::new(i, format!("{hostile}-{i}"), ""))
+            .collect();
+        let mut combo = ComboboxModel::new(2, hostile, hostile, options).with_selected(0);
+        combo.open();
+        let combo_lines = render_combobox_lines(&combo, 500, false, &theme);
+        assert_eq!(combo_lines.len(), MAX_COMBOBOX_ROWS + 1);
+        for line in combo_lines {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains("spoof"));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+        assert_eq!(render_combobox_lines(&combo, 500, true, &theme).len(), 1);
+
+        let seg = SegmentedControlModel::new(3, hostile, vec![SegmentItem::new(1, hostile)])
+            .with_selected(0);
+        let seg_s = render_segmented_control_line(&seg, &theme).to_string();
+        assert!(!seg_s.contains('\x1b'));
+        assert!(!seg_s.contains("spoof"));
+        assert!(!seg_s.chars().any(srx_kit::is_unsafe_ui_char));
+        assert!(seg_s.contains("okclean"));
+
+        let tip = TooltipPopoverModel::new(4, hostile, hostile, 0, 0, true);
+        for line in render_tooltip_popover_lines(&tip, false, &theme) {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains("spoof"));
+            assert!(!s.chars().any(srx_kit::is_unsafe_ui_char));
+            assert!(s.contains("okclean"));
+        }
+        assert!(render_tooltip_popover_lines(&tip, true, &theme).is_empty());
+
+        let kpi =
+            KpiStatCardModel::new(5, hostile, hostile, ToastSeverity::Pass).with_unit(hostile);
+        let kpi_s = render_kpi_stat_card_line(&kpi, &theme).to_string();
+        assert!(!kpi_s.contains('\x1b'));
+        assert!(!kpi_s.contains("spoof"));
+        assert!(!kpi_s.chars().any(srx_kit::is_unsafe_ui_char));
+        assert!(kpi_s.contains("okclean"));
     }
 }

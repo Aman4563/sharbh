@@ -7,6 +7,49 @@ use srx_kit::{
     TooltipPopoverModel,
 };
 
+const MAX_TEXT_AREA_ROWS: usize = 128;
+const MAX_COMBOBOX_ROWS: usize = 64;
+const MAX_SEGMENT_ITEMS: usize = 16;
+const MAX_KPI_SAMPLES: usize = 24;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn severity_name(severity: ToastSeverity) -> &'static str {
     match severity {
         ToastSeverity::Pass => "pass",
@@ -43,10 +86,15 @@ impl MobileTextAreaView {
     ) -> Self {
         let (cursor_line, cursor_col) = model.cursor();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            placeholder: model.placeholder().to_owned(),
-            lines: model.lines().iter().take(max_rows).cloned().collect(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            placeholder: sanitize_mobile_text(model.placeholder()),
+            lines: model
+                .lines()
+                .iter()
+                .take(max_rows.min(MAX_TEXT_AREA_ROWS))
+                .map(|line| sanitize_mobile_text(line))
+                .collect(),
             line_count: model.line_count(),
             total_bytes: model.total_bytes(),
             cursor_line,
@@ -103,7 +151,7 @@ impl MobileComboboxView {
             model
                 .filtered_indices()
                 .iter()
-                .take(max_rows)
+                .take(max_rows.min(MAX_COMBOBOX_ROWS))
                 .enumerate()
                 .filter_map(|(f_idx, &raw_idx)| {
                     model
@@ -111,7 +159,7 @@ impl MobileComboboxView {
                         .get(raw_idx)
                         .map(|opt| MobileComboboxOptionView {
                             id: opt.id,
-                            label: opt.label.clone(),
+                            label: sanitize_mobile_text(&opt.label),
                             disabled: opt.disabled,
                             selected: model.selected_index() == Some(raw_idx),
                             active: active == Some(f_idx),
@@ -121,10 +169,10 @@ impl MobileComboboxView {
                 .collect()
         };
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            placeholder: model.placeholder().to_owned(),
-            query: model.query().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            placeholder: sanitize_mobile_text(model.placeholder()),
+            query: sanitize_mobile_text(model.query()),
             open,
             selected_index: model.selected_index(),
             options,
@@ -169,13 +217,14 @@ impl MobileSegmentedControlView {
         let items = model
             .items()
             .iter()
+            .take(MAX_SEGMENT_ITEMS)
             .enumerate()
             .map(|(idx, item)| {
                 let is_sel = selected == Some(idx);
                 MobileSegmentItemView {
                     id: item.id,
-                    label: item.label.clone(),
-                    marker: item.format_marker(is_sel),
+                    label: sanitize_mobile_text(&item.label),
+                    marker: sanitize_mobile_text(&item.format_marker(is_sel)),
                     selected: is_sel,
                     disabled: item.disabled,
                     min_target_pt,
@@ -183,8 +232,8 @@ impl MobileSegmentedControlView {
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             items,
             read_only: form.is_read_only(),
             min_target_pt,
@@ -217,15 +266,15 @@ impl MobileTooltipPopoverView {
         let visible = model.is_open() && !safety_sealed;
         let (anchor_x, anchor_y) = model.anchor();
         Self {
-            id: id.into(),
+            id: sanitize_mobile_text(&id.into()),
             visible,
             title: if visible {
-                model.title().to_owned()
+                sanitize_mobile_text(model.title())
             } else {
                 String::new()
             },
             body: if visible {
-                model.body().to_owned()
+                sanitize_mobile_text(model.body())
             } else {
                 String::new()
             },
@@ -261,15 +310,20 @@ impl MobileKpiStatCardView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            title: model.title().to_owned(),
-            value: model.value().to_owned(),
-            unit: model.unit().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            title: sanitize_mobile_text(model.title()),
+            value: sanitize_mobile_text(model.value()),
+            unit: sanitize_mobile_text(model.unit()),
             severity: severity_name(model.severity()).to_owned(),
             delta_bps: model.delta_bps(),
-            delta_label: model.format_delta(),
-            summary: model.format_summary(),
-            samples: model.samples().iter().copied().collect(),
+            delta_label: sanitize_mobile_text(&model.format_delta()),
+            summary: sanitize_mobile_text(&model.format_summary()),
+            samples: model
+                .samples()
+                .iter()
+                .take(MAX_KPI_SAMPLES)
+                .copied()
+                .collect(),
             read_only: form.is_read_only(),
         }
     }
@@ -346,5 +400,72 @@ mod tests {
                 Err(e) => panic!("serialize failed: {e}"),
             }
         }
+    }
+
+    #[test]
+    fn batch5_mobile_presenters_strip_ansi_bidi_and_cap_rows() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile = "ok\x1b[31m\x1b]0;spoof\x07\u{202E}\u{0600}clean";
+
+        let area_text_body: String = (0..256)
+            .map(|i| format!("{hostile}-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let area = TextAreaModel::new(1, hostile, hostile).with_text(&area_text_body);
+        let area_view = MobileTextAreaView::from_model(hostile, &area, 500, phone);
+        assert_eq!(area_view.id, "okclean");
+        assert_eq!(area_view.label, "okclean");
+        assert_eq!(area_view.placeholder, "okclean");
+        assert_eq!(area_view.lines.len(), MAX_TEXT_AREA_ROWS);
+        for line in &area_view.lines {
+            assert!(!line.contains('\x1b'));
+            assert!(!line.contains("spoof"));
+            assert!(!line.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+
+        let options: Vec<ActionItemModel> = (0..128)
+            .map(|i| ActionItemModel::new(i, format!("{hostile}-{i}"), ""))
+            .collect();
+        let mut combo = ComboboxModel::new(2, hostile, hostile, options).with_selected(0);
+        combo.open();
+        let combo_view = MobileComboboxView::from_model(hostile, &combo, 500, false, phone);
+        assert_eq!(combo_view.id, "okclean");
+        assert_eq!(combo_view.label, "okclean");
+        assert_eq!(combo_view.placeholder, "okclean");
+        assert_eq!(combo_view.options.len(), MAX_COMBOBOX_ROWS);
+        for opt in &combo_view.options {
+            assert!(!opt.label.contains('\x1b'));
+            assert!(!opt.label.contains("spoof"));
+            assert!(!opt.label.chars().any(srx_kit::is_unsafe_ui_char));
+        }
+        assert!(
+            MobileComboboxView::from_model(hostile, &combo, 500, true, phone)
+                .options
+                .is_empty()
+        );
+
+        let seg = SegmentedControlModel::new(3, hostile, vec![SegmentItem::new(1, hostile)])
+            .with_selected(0);
+        let seg_view = MobileSegmentedControlView::from_model(hostile, &seg, phone);
+        assert_eq!(seg_view.id, "okclean");
+        assert_eq!(seg_view.label, "okclean");
+        assert_eq!(seg_view.items[0].label, "okclean");
+
+        let tip = TooltipPopoverModel::new(4, hostile, hostile, 0, 0, true);
+        let tip_view = MobileTooltipPopoverView::from_model(hostile, &tip, false, phone);
+        assert_eq!(tip_view.id, "okclean");
+        assert_eq!(tip_view.title, "okclean");
+        assert_eq!(tip_view.body, "okclean");
+        assert!(!MobileTooltipPopoverView::from_model(hostile, &tip, true, phone).visible);
+
+        let kpi =
+            KpiStatCardModel::new(5, hostile, hostile, ToastSeverity::Pass).with_unit(hostile);
+        let kpi_view = MobileKpiStatCardView::from_model(hostile, &kpi, phone);
+        assert_eq!(kpi_view.id, "okclean");
+        assert_eq!(kpi_view.title, "okclean");
+        assert_eq!(kpi_view.value, "okclean");
+        assert_eq!(kpi_view.unit, "okclean");
+        assert!(!kpi_view.summary.contains('\x1b'));
+        assert!(!kpi_view.summary.chars().any(srx_kit::is_unsafe_ui_char));
     }
 }
