@@ -1,6 +1,7 @@
 pub mod check;
 pub mod community;
 pub mod deferred;
+pub mod features;
 pub mod glossary;
 pub mod narrative;
 pub mod refcheck;

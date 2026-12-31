@@ -141,6 +141,9 @@ pub fn check_repo(root: &Path, facts: &RepoFacts) -> io::Result<Vec<Violation>> 
     // 1b6. Enforce that every top-level design/*.md file is indexed in design/README.md.
     check_design_index(root, &mut violations)?;
 
+    // 1b7. Enforce single-word filenames and index linkage in features/*.md.
+    check_features_index(root, &mut violations)?;
+
     // 1c. Load project STE-100 glossary (falls back to built-in defaults on error).
     let glossary = match crate::glossary::load_glossary(root) {
         Ok(g) => g,
@@ -160,6 +163,9 @@ pub fn check_repo(root: &Path, facts: &RepoFacts) -> io::Result<Vec<Violation>> 
 
     // 1e. Canonical narrative ledger validation and stale-claim enforcement.
     check_narrative(root, facts, &mut violations)?;
+
+    // 1f. Feature catalog parser, coverage ratchet, and built_today evidence check.
+    check_features_catalog(root, facts, &mut violations)?;
 
     // 2. Check all authored markdown files for sync blocks, headers, links, Mermaid, arXiv, style.
     let all_md = collect_markdown_files(root)?;
@@ -227,6 +233,83 @@ pub fn check_repo(root: &Path, facts: &RepoFacts) -> io::Result<Vec<Violation>> 
 
     violations.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.line.cmp(&b.line)));
     Ok(violations)
+}
+
+fn check_features_index(root: &Path, out: &mut Vec<Violation>) -> io::Result<()> {
+    let dir = root.join("features");
+    let Some(entries) = open_real_dir_entries(&dir)? else {
+        return Ok(());
+    };
+    let index_path = dir.join("README.md");
+    let index_text = match crate::read_regular_utf8_capped(&index_path, crate::MAX_DOC_FILE_BYTES) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries.take(MAX_WALK_ENTRIES) {
+        let entry = entry?;
+        let ft = entry.file_type()?;
+        if ft.is_symlink() || !ft.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name == "README.md" || !name.ends_with(".md") {
+            continue;
+        }
+        let stem = name.trim_end_matches(".md");
+        if stem.is_empty() || !stem.bytes().all(|b| b.is_ascii_lowercase()) {
+            out.push(Violation::error(
+                format!("features/{name}"),
+                1,
+                "FEATURE_FILENAME",
+                format!("Feature file 'features/{name}' must use a single lowercase ASCII word."),
+            ));
+        }
+        files.push(name.to_owned());
+    }
+    files.sort();
+    for name in files {
+        let needle = format!("(./{name})");
+        if !index_text.contains(&needle) {
+            out.push(Violation::error(
+                "features/README.md".to_owned(),
+                1,
+                "FEATURE_INDEX_MISSING",
+                format!(
+                    "Feature document 'features/{name}' is not linked as '{needle}' in 'features/README.md'."
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_features_catalog(
+    root: &Path,
+    facts: &RepoFacts,
+    out: &mut Vec<Violation>,
+) -> io::Result<()> {
+    let Some(res) = facts.features_catalog.as_ref() else {
+        return Ok(());
+    };
+    let errs = match res {
+        Ok(catalog) => crate::features::validate_catalog(root, facts, catalog)?,
+        Err(parse_errs) => parse_errs.clone(),
+    };
+    for e in errs {
+        out.push(Violation {
+            file: e.file,
+            line: e.line,
+            severity: e.severity,
+            code: e.code,
+            message: e.message,
+        });
+    }
+    Ok(())
 }
 
 fn check_narrative(root: &Path, facts: &RepoFacts, out: &mut Vec<Violation>) -> io::Result<()> {

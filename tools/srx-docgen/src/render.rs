@@ -178,6 +178,8 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).\n\
              * [design/optics.md](./design/optics.md) — Flagship WebGL2 cinema optics overhaul (`TRON: Legacy` and `TRON: Ares` look-dev).\n\
              * [design/updater.md](./design/updater.md) — Release code signatures (`SSHSIG`, TUF, DSSE) and updater rollback architecture.\n\
+             * [design/bootstrap.md](./design/bootstrap.md) — Self-host bootstrap verifier security (draft, `ADR-0042`).\n\
+             * [design/branding.md](./design/branding.md) — Cross-site branding alignment notes (draft).\n\
              * [design/games.md](./design/games.md) — Games rationalization and real-engine `*-island` proof strategy (draft).\n\
              * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.\n\
              * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.\n\
@@ -301,6 +303,8 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)\n\
              * **Flagship cinema optics overhaul:** [design/optics.md](./design/optics.md)\n\
              * **Release signatures and updater rollback:** [design/updater.md](./design/updater.md)\n\
+             * **Self-host bootstrap verifier security (draft):** [design/bootstrap.md](./design/bootstrap.md)\n\
+             * **Cross-site branding notes (draft):** [design/branding.md](./design/branding.md)\n\
              * **Games rationalization and proof strategy (draft):** [design/games.md](./design/games.md)\n\
              * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)\n\
              * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)\n\
@@ -914,6 +918,7 @@ mod tests {
             scripts: Vec::new(),
             tokens: None,
             narrative: None,
+            features_catalog: None,
             pitch_release: None,
         }
     }

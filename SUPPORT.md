@@ -97,6 +97,8 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)
 * **Flagship cinema optics overhaul:** [design/optics.md](./design/optics.md)
 * **Release signatures and updater rollback:** [design/updater.md](./design/updater.md)
+* **Self-host bootstrap verifier security (draft):** [design/bootstrap.md](./design/bootstrap.md)
+* **Cross-site branding notes (draft):** [design/branding.md](./design/branding.md)
 * **Games rationalization and proof strategy (draft):** [design/games.md](./design/games.md)
 * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)
 * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)

@@ -89,6 +89,8 @@ pub struct RepoFacts {
     pub tokens: Option<Result<crate::tokens::BrandTokens, Vec<crate::tokens::TokenError>>>,
     pub narrative:
         Option<Result<crate::narrative::NarrativeLedger, Vec<crate::narrative::NarrativeError>>>,
+    pub features_catalog:
+        Option<Result<crate::features::FeatureCatalog, Vec<crate::features::CatalogError>>>,
     pub pitch_release: Option<PitchReleaseFacts>,
 }
 
@@ -160,6 +162,14 @@ pub fn scan_repo(root: &Path) -> io::Result<RepoFacts> {
         None
     };
 
+    let catalog_path = root.join(crate::features::CATALOG_REL_PATH);
+    let features_catalog = if is_regular_file(&catalog_path) {
+        let raw = crate::read_regular_utf8_capped(&catalog_path, crate::MAX_DOC_FILE_BYTES)?;
+        Some(crate::features::parse_catalog_yaml(&raw))
+    } else {
+        None
+    };
+
     let pitch_release = scan_pitch_release(root)?;
 
     Ok(RepoFacts {
@@ -178,6 +188,7 @@ pub fn scan_repo(root: &Path) -> io::Result<RepoFacts> {
         scripts,
         tokens,
         narrative,
+        features_catalog,
         pitch_release,
     })
 }
