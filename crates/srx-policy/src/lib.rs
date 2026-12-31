@@ -41,14 +41,14 @@ pub use context_ir::{
 pub use engine::{
     AirgapEvalAttrs, BotProfilePolicyContext, BrowserTakeoverPolicyContext, BundleReloadOutcome,
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, ContractPolicyContext,
-    DeepLinkEntityAttrs, IdentityPolicyContext, MAX_BUNDLE_AUDIT_ROWS,
+    DeepLinkEntityAttrs, HavoPolicyContext, IdentityPolicyContext, MAX_BUNDLE_AUDIT_ROWS,
     MAX_CEDAR_POLICY_SOURCE_BYTES, MAX_COMBINED_OVERLAY_BYTES, MAX_STAGED_BUNDLES,
     MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs, PolicyAuditSink,
     PolicyBundleAudit, PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest,
-    HavoPolicyContext, PolicyVerdict, ReproPolicyContext, ReviewPolicyContext, SpacePolicyContext,
-    TaskEnvPolicyContext, UpdateReleasePolicyContext, canonical_declassification_bytes,
-    inspect_cedar_policies,
-    match_approved_mirror_origin, verify_declassification_receipt, verify_session_tier_override,
+    PolicyVerdict, ReproPolicyContext, ReviewPolicyContext, ScheduledGrantPolicyContext,
+    SpacePolicyContext, TaskEnvPolicyContext, UpdateReleasePolicyContext,
+    canonical_declassification_bytes, inspect_cedar_policies, match_approved_mirror_origin,
+    verify_declassification_receipt, verify_session_tier_override,
 };
 pub use gate::{
     AgentPolicyGate, AgentToolPolicyInput, ExpectedWebviewApproval, LiveEmbedKind,

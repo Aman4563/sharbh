@@ -1060,6 +1060,27 @@ forbid (
     context.actorPlane != "Admin"
 };
 
+// Edge Ingress RFC (ADR-0046): ExecuteScheduledAutomation invariants (inv-sched-1..5).
+@id("inv-sched-1-invalid-grant")
+forbid (principal, action == Srx::Action::"ExecuteScheduledAutomation", resource)
+when { !context.scheduledGrantValid };
+
+@id("inv-sched-2-revoked-grant")
+forbid (principal, action == Srx::Action::"ExecuteScheduledAutomation", resource)
+when { context.scheduledGrantRevoked };
+
+@id("inv-sched-3-budget-exhausted")
+forbid (principal, action == Srx::Action::"ExecuteScheduledAutomation", resource)
+when { !context.scheduledGrantBudgetOk };
+
+@id("inv-sched-4-airgap-egress")
+forbid (principal, action == Srx::Action::"ExecuteScheduledAutomation", resource)
+when { context.axes.egressTier == "AirgapLocal" && !context.scheduledGrantAirgapSafe };
+
+@id("inv-sched-5-voice-only-block")
+forbid (principal, action == Srx::Action::"ExecuteScheduledAutomation", resource)
+when { context.voiceConfirmed && !context.hardwareBiometricVerified };
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

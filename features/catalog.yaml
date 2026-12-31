@@ -708,6 +708,7 @@ capabilities:
     adrs:
       - ADR-0041
       - ADR-0044
+      - ADR-0046
     specs:
       - specs/kernel.md
       - features/orchestration.md

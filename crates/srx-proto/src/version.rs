@@ -284,6 +284,9 @@ pub const EXT_CAP_REPRO_V1: &str = "repro_v1";
 /// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for lexicographic HAVO and taste priors (`RFC-H1`).
 pub const EXT_CAP_HAVO_V1: &str = "havo_v1";
 
+/// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for edge ingress and scheduled grants (`ADR-0046`).
+pub const EXT_CAP_EDGE_INGRESS_V1: &str = "edge_ingress_v1";
+
 /// Maximum number of capability tokens inside one `EXT_TAG_CAP_EXT_V2` payload.
 pub const CAP_EXT_V2_MAX_TOKENS: usize = 64;
 
@@ -502,6 +505,18 @@ pub mod rpc_kind {
     pub const CMD_WAKEUP_EXPLAIN: u16 = 0x0144;
     pub const CMD_AUTOPILOT_EXPLAIN: u16 = 0x0145;
     pub const CMD_ENV_CONTROL: u16 = 0x0146;
+
+    // Edge ingress, scheduled grants, and managed CLI catalog RPCs (`ADR-0046`, `EXT_CAP_EDGE_INGRESS_V1`).
+    pub const EDGE_INGRESS_RANGE_START: u16 = 0x0148;
+    pub const EDGE_INGRESS_RANGE_END: u16 = 0x014F;
+    pub const CMD_GRANT_MINT: u16 = 0x0148;
+    pub const CMD_GRANT_LIST: u16 = 0x0149;
+    pub const CMD_GRANT_REVOKE: u16 = 0x014A;
+    pub const CMD_GRANT_EXPLAIN: u16 = 0x014B;
+    pub const CMD_EDGE_ENDPOINT_UPSERT: u16 = 0x014C;
+    pub const CMD_EDGE_ENDPOINT_LIST: u16 = 0x014D;
+    pub const CMD_EDGE_ENDPOINT_DELETE: u16 = 0x014E;
+    pub const CMD_CLI_CATALOG_STATUS: u16 = 0x014F;
 
     pub const POLICY_RANGE_START: u16 = 0x0200;
     pub const PREVIEW_PROXY_START: u16 = 0x0210;

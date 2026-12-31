@@ -13,12 +13,13 @@ pub mod contract;
 pub mod daemon_rpc;
 pub mod frontier;
 pub mod gateway;
-pub mod havo;
 #[cfg(feature = "ed25519")]
 pub mod gateway_attestation;
+pub mod havo;
 pub mod hub;
 pub mod identity;
 pub mod ids;
+pub mod ingress;
 #[cfg(feature = "std")]
 pub mod ipc;
 pub mod llm;
@@ -56,12 +57,13 @@ pub use contract::*;
 pub use daemon_rpc::*;
 pub use frontier::*;
 pub use gateway::*;
-pub use havo::*;
 #[cfg(feature = "ed25519")]
 pub use gateway_attestation::*;
+pub use havo::*;
 pub use hub::*;
 pub use identity::*;
 pub use ids::*;
+pub use ingress::*;
 #[cfg(all(feature = "std", any(unix, windows)))]
 pub use ipc::LocalRpcClient;
 #[cfg(all(feature = "std", unix))]

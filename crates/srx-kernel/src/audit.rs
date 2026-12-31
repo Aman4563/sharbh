@@ -238,11 +238,9 @@ pub fn extract_namespaced_ext_jcs(
             "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
         )));
     }
-    let parsed = srx_policy::parse_json_no_duplicate_keys(
-        trimmed.as_bytes(),
-        srx_policy::MAX_JSON_DEPTH,
-    )
-    .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+    let parsed =
+        srx_policy::parse_json_no_duplicate_keys(trimmed.as_bytes(), srx_policy::MAX_JSON_DEPTH)
+            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
     let Some(map) = parsed.as_object() else {
         return Err(KernelError::Storage(
             "ext_jcs must be a JSON object".to_owned(),
@@ -1004,6 +1002,128 @@ pub const HAVO_EXT_JCS_KEY: &str = "srx_havo_v1";
 pub const HAVO_EXT_SCHEMA_VER: u32 = 1;
 /// Maximum serialized byte size of the `"srx_havo_v1"` entry (`2 KiB`).
 pub const MAX_HAVO_EXT_JCS_BYTES: usize = 2048;
+
+/// JSON namespace key for versioned scheduled grant metadata inside `ext_jcs` (`ADR-0046`).
+pub const SCHEDULED_GRANT_EXT_JCS_KEY: &str = "srx_scheduled_grant_v1";
+/// Supported schema version for [`ScheduledGrantReceiptExtV1`].
+pub const SCHEDULED_GRANT_EXT_SCHEMA_VER: u32 = 1;
+/// Maximum serialized byte size of the `"srx_scheduled_grant_v1"` entry (`2 KiB`).
+pub const MAX_SCHEDULED_GRANT_EXT_JCS_BYTES: usize = 2048;
+
+/// Event discriminator for [`ScheduledGrantReceiptExtV1`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScheduledGrantEventKind {
+    Mint,
+    Execute,
+    BudgetExhausted,
+    Revoke,
+    HeadDriftDenied,
+}
+
+/// Versioned scheduled grant audit metadata stored under `ext_jcs["srx_scheduled_grant_v1"]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledGrantReceiptExtV1 {
+    pub schema_ver: u32,
+    pub event_kind: ScheduledGrantEventKind,
+    pub grant_id_hex: String,
+    pub automation_id_hex: String,
+    pub revocation_epoch: u64,
+    pub runs_used: u64,
+    pub spent_micro_usd: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+fn validate_lower_hex_id16(field: &str, raw: &str) -> Result<(), KernelError> {
+    if raw.len() != 32
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(KernelError::Storage(format!(
+            "srx_scheduled_grant_v1 {field} must be 32 lowercase hex characters"
+        )));
+    }
+    Ok(())
+}
+
+impl ScheduledGrantReceiptExtV1 {
+    /// Validates schema version, hex IDs, secret hygiene, and `2 KiB` encoded cap.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.schema_ver != SCHEDULED_GRANT_EXT_SCHEMA_VER {
+            return Err(KernelError::Storage(format!(
+                "srx_scheduled_grant_v1 schema_ver must equal {SCHEDULED_GRANT_EXT_SCHEMA_VER}"
+            )));
+        }
+        validate_lower_hex_id16("grant_id_hex", &self.grant_id_hex)?;
+        validate_lower_hex_id16("automation_id_hex", &self.automation_id_hex)?;
+        if let Some(reason) = self.reason.as_deref() {
+            if reason.len() > 256 {
+                return Err(KernelError::Storage(
+                    "srx_scheduled_grant_v1 reason must be <= 256 bytes".to_owned(),
+                ));
+            }
+            if reason.chars().any(|c| {
+                c.is_control() || crate::is_invisible_format(c) || crate::is_bidi_override(c)
+            }) {
+                return Err(KernelError::Storage(
+                    "srx_scheduled_grant_v1 reason contains forbidden control or invisible characters"
+                        .to_owned(),
+                ));
+            }
+            if !crate::LinearSecretMatcher::new()
+                .find_matches(reason.as_bytes())
+                .is_empty()
+            {
+                return Err(KernelError::Storage(
+                    "srx_scheduled_grant_v1 reason contains potential secret material".to_owned(),
+                ));
+            }
+        }
+        let encoded = crate::to_jcs(&serde_json::to_value(self).map_err(|e| {
+            KernelError::Storage(format!("serialize srx_scheduled_grant_v1: {e}"))
+        })?)?;
+        if encoded.len() > MAX_SCHEDULED_GRANT_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_scheduled_grant_v1 exceeds {MAX_SCHEDULED_GRANT_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Merges `"srx_scheduled_grant_v1"` into an existing `ext_jcs` object, rejecting collisions.
+    pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
+        self.validate()?;
+        let val = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_scheduled_grant_v1: {e}")))?;
+        merge_namespaced_ext_jcs(
+            existing_ext_jcs,
+            SCHEDULED_GRANT_EXT_JCS_KEY,
+            val,
+            MAX_SCHEDULED_GRANT_EXT_JCS_BYTES,
+        )
+    }
+
+    /// Extracts and validates `"srx_scheduled_grant_v1"` if present in an `ext_jcs` JSON object.
+    pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
+        let Some(raw) = extract_namespaced_ext_jcs(ext_jcs, SCHEDULED_GRANT_EXT_JCS_KEY)? else {
+            return Ok(None);
+        };
+        let ext: Self = serde_json::from_value(raw)
+            .map_err(|e| KernelError::Storage(format!("invalid srx_scheduled_grant_v1: {e}")))?;
+        ext.validate()?;
+        Ok(Some(ext))
+    }
+
+    /// Extracts `"srx_scheduled_grant_v1"` from an `audit_outbox.payload_jcs` JSON object.
+    pub fn extract_from_payload_jcs(payload_jcs: &str) -> Result<Option<String>, KernelError> {
+        let Some(ext) = Self::extract_from_ext_jcs(payload_jcs)? else {
+            return Ok(None);
+        };
+        Ok(Some(ext.merge_into_ext_jcs("{}")?))
+    }
+}
 
 /// Event discriminator for [`HavoExtV1`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

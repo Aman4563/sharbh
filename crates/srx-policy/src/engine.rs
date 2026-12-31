@@ -283,6 +283,22 @@ pub struct TaskEnvPolicyContext {
     pub env_host_is_loopback: bool,
 }
 
+/// Sidecar scheduled grant attributes (`ADR-0046`, `design/ingress.md`).
+///
+/// Defaults fail closed (`valid = false`, `budget_ok = false`, `airgap_safe = false`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduledGrantPolicyContext {
+    #[serde(default)]
+    pub valid: bool,
+    #[serde(default)]
+    pub revoked: bool,
+    #[serde(default)]
+    pub budget_ok: bool,
+    #[serde(default)]
+    pub airgap_safe: bool,
+}
+
 fn parse_https_origin_and_path(raw: &str) -> Result<(String, u16, String), PolicyError> {
     if raw.is_empty()
         || raw.len() > 2048
@@ -1524,6 +1540,7 @@ impl CedarPolicyEngine {
         havo: &HavoPolicyContext,
         update_release: Option<&UpdateReleasePolicyContext>,
         task_env: &TaskEnvPolicyContext,
+        scheduled_grant: &ScheduledGrantPolicyContext,
     ) -> Result<Context, PolicyError> {
         let active_slug =
             validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
@@ -1816,6 +1833,22 @@ impl CedarPolicyEngine {
                 "decisionReversibility".to_owned(),
                 RestrictedExpression::new_string(havo.decision_reversibility.clone()),
             ),
+            (
+                "scheduledGrantValid".to_owned(),
+                RestrictedExpression::new_bool(scheduled_grant.valid),
+            ),
+            (
+                "scheduledGrantRevoked".to_owned(),
+                RestrictedExpression::new_bool(scheduled_grant.revoked),
+            ),
+            (
+                "scheduledGrantBudgetOk".to_owned(),
+                RestrictedExpression::new_bool(scheduled_grant.budget_ok),
+            ),
+            (
+                "scheduledGrantAirgapSafe".to_owned(),
+                RestrictedExpression::new_bool(scheduled_grant.airgap_safe),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1849,6 +1882,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -1878,6 +1912,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -1907,6 +1942,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -1939,6 +1975,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -1968,6 +2005,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -1997,6 +2035,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2026,6 +2065,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2055,6 +2095,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2084,6 +2125,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2113,6 +2155,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2142,6 +2185,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2171,6 +2215,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2200,6 +2245,7 @@ impl CedarPolicyEngine {
             None,
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2229,6 +2275,7 @@ impl CedarPolicyEngine {
             Some(deep_link),
             None,
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2258,6 +2305,7 @@ impl CedarPolicyEngine {
             None,
             Some(update_release),
             &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2287,6 +2335,37 @@ impl CedarPolicyEngine {
             None,
             None,
             task_env,
+            &ScheduledGrantPolicyContext::default(),
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with signed scheduled grant attributes (`ADR-0046`).
+    pub fn evaluate_with_scheduled_grant_attrs(
+        &self,
+        request: &PolicyRequest,
+        scheduled_grant: &ScheduledGrantPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
+            None,
+            None,
+            &TaskEnvPolicyContext::default(),
+            scheduled_grant,
             now_ns,
         )
     }
@@ -2311,6 +2390,7 @@ impl CedarPolicyEngine {
         deep_link: Option<&DeepLinkEntityAttrs>,
         update_release: Option<&UpdateReleasePolicyContext>,
         task_env: &TaskEnvPolicyContext,
+        scheduled_grant: &ScheduledGrantPolicyContext,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -2357,6 +2437,7 @@ impl CedarPolicyEngine {
             havo,
             update_release,
             task_env,
+            scheduled_grant,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))

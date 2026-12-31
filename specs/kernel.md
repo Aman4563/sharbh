@@ -2058,6 +2058,12 @@ pub trait PlanEngine: Send + Sync {
 * **Schema migration:** `KERNEL_V20_USER_VERSION = 20` (`KERNEL_V20_TABLE_COUNT = 91`) adds `STRICT` tables `wakeup_rules` (`WatermarkMerge`) and `wakeup_windows` (`NonRewindable`). It also adds Step Fence columns plus `uq_plan_exec_active_task` on `plan_exec_links`, cron columns on `local_automations`, and `owner_pid`/`ttl_secs` on `worktree_ports`.
 * **Context receipt namespace:** Store `ContextReceiptExtV1` under `"srx_context_receipt_v1"` (`<= 2048` bytes sub-object cap) beside `"srx_finops_v1"` inside `compute_receipts.ext_jcs`. Keep `srx-audit.db` frozen at `user_version = 1` (`7` tables, `14` triggers).
 
+### 6.8 Edge Ingress Scheduled Grant Schema (`KERNEL_V22_DDL`, [ADR-0046](../adr/0046-ingress.md))
+
+* **Schema migration:** `KERNEL_V22_USER_VERSION = 22` (`KERNEL_V22_TABLE_COUNT = 95`) adds `STRICT` table `scheduled_grants` (`TableRewindClass::NonRewindable`) and index `idx_scheduled_grants_auto`. A `HolisticCheckpoint` rollback keeps `revoked_ns`, `runs_used`, and `spent_micro_usd` intact.
+* **Grant contract:** `ScheduledGrantV1` serializes through RFC 8785 JCS and carries an Ed25519 signature over domain `"srx.scheduled_grant.v1\0"`. It enforces `max_runs >= 1`, `sandbox_tier >= Tier2`, and lifetime caps of `7 d` (`RepoScoped`) or `24 h` (`ExternalOnly`).
+* **Audit receipt namespace:** Store `ScheduledGrantReceiptExtV1` under `"srx_scheduled_grant_v1"` (`<= 2048` bytes sub-object cap) beside `"srx_finops_v1"` inside `ext_jcs`. Keep `srx-audit.db` frozen at `user_version = 1` (`7` tables, `14` triggers).
+
 ---
 
 ### Release Updater Rollback and `UpdateRelease` Policy (`ADR-0043`)

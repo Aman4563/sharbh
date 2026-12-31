@@ -1117,6 +1117,11 @@ CI enforces every row below before merging changes to `srx-policy`, `srx-sandbox
 * It applies `pinned` values (`SRX_HOST=127.0.0.1` and leased `SRX_<SERVICE>_PORT_*`) last so `.srx/tasks.toml` cannot override loopback binding.
 * `StartTaskEnvironment` in `srx.cedarschema` and `baseline.cedar` enforces `inv-3b`, `inv-4`, `inv-8`, and `AirgapLocal` loopback-only checks.
 
+### Edge Ingress OAuth Custody and Managed CLI Catalog ([ADR-0046](../adr/0046-ingress.md))
+
+* **OAuth 2.1 custody boundary:** Keep all TLS, `PKCE S256` refresh, `RFC 9700` rotation, and remote JWKS fetches inside `srx-proxy` (`srx-sandbox`). Serve `RFC 9728` metadata (`<= 64 KiB`) and check `RFC 8707` audience on loopback `/mcp`. Keep `srx-mcp` at `default = []`.
+* **Managed CLI catalog (`FF-037`):** Keep `ManagedCliCatalog` opt-in (`enabled_by_opt_in = false`) across `31` external BYO-subscription `Interop` targets. Enforce the `72 h` witness age-gate (`FF-170`), `DSSE`/`TUF` signatures, `crlState == Good`, `--ignore-scripts`, `AirgapLocal` download blocks, and `bin-locks.toml` SHA-256 pinning. Run each spawned binary inside `Tier2OsSandbox`.
+
 ---
 
 ## Research Evidence Base

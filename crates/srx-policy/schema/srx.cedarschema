@@ -68,6 +68,10 @@ namespace Srx {
         sessionTainted: Bool,
         isReadonlyPeer: Bool,
         decisionReversibility: String,
+        scheduledGrantValid: Bool,
+        scheduledGrantRevoked: Bool,
+        scheduledGrantBudgetOk: Bool,
+        scheduledGrantAirgapSafe: Bool,
     };
 
     entity User;
@@ -230,6 +234,12 @@ namespace Srx {
     action UpdateRelease appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [Repo, Endpoint],
+        context: SecurityContext
+    };
+
+    action ExecuteScheduledAutomation appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [Repo, File, Endpoint, Tool],
         context: SecurityContext
     };
 }
