@@ -5,10 +5,10 @@
 //! zero proprietary `delta.dev` / `zed.dev` / `zed.industries` endpoints.
 
 use srx_kit::{
-    ImportedZedThemeFamily, SettingScope, ZedBaseKeymap, ZedDebugConfig, ZedKeymapBinding,
-    ZedLayoutStyle, ZedSettings, ZedSnippetCatalog, ZedThemeMode, import_zed_debug_jsonc,
-    import_zed_keymap_jsonc, import_zed_settings_jsonc, import_zed_snippets_jsonc,
-    merge_zed_settings,
+    ImportedZedThemeFamily, SettingScope, ZedAutosave, ZedBaseKeymap, ZedDebugConfig,
+    ZedFormatOnSave, ZedKeymapBinding, ZedLayoutStyle, ZedSettings, ZedShowWhitespaces,
+    ZedSnippetCatalog, ZedSoftWrap, ZedThemeMode, import_zed_debug_jsonc, import_zed_keymap_jsonc,
+    import_zed_settings_jsonc, import_zed_snippets_jsonc, merge_zed_settings,
 };
 use srx_policy::{
     LinearSecretMatcher, SecretMatcher, is_invisible_format, validate_relay_authority,
@@ -471,7 +471,7 @@ impl TuiZedDeltaState {
         let sub = parts.next().unwrap_or("status");
         match sub {
             "status" => Ok(format!(
-                "[zed] layout={} keymap={} theme={} tab={} relnum={} blame={} trusted={} unsafe_stripped={}",
+                "[zed] layout={} keymap={} theme={} tab={} relnum={} blame={} trusted={} unsafe_stripped={} wrap={:?} autosave={:?}",
                 self.settings.layout_style.label(),
                 self.settings.base_keymap.label(),
                 self.settings.theme.mode.label(),
@@ -479,7 +479,9 @@ impl TuiZedDeltaState {
                 self.settings.relative_line_numbers,
                 self.show_inline_blame,
                 self.workspace_trusted,
-                self.ignored_unsafe_keys.len()
+                self.ignored_unsafe_keys.len(),
+                self.settings.soft_wrap,
+                self.settings.autosave
             )),
             "import" => {
                 if kiosk {
@@ -540,6 +542,73 @@ impl TuiZedDeltaState {
                     "[zed] theme-mode={}",
                     self.settings.theme.mode.label()
                 ))
+            }
+            "wrap" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                self.settings.soft_wrap = match self.settings.soft_wrap {
+                    ZedSoftWrap::None => ZedSoftWrap::EditorWidth,
+                    ZedSoftWrap::EditorWidth => ZedSoftWrap::PreferredLineLength,
+                    ZedSoftWrap::PreferredLineLength => ZedSoftWrap::Bounded,
+                    ZedSoftWrap::Bounded => ZedSoftWrap::None,
+                };
+                Ok(format!("[zed] wrap={:?}", self.settings.soft_wrap))
+            }
+            "autosave" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                self.settings.autosave = match self.settings.autosave {
+                    ZedAutosave::Off => ZedAutosave::OnFocusChange,
+                    ZedAutosave::OnFocusChange => ZedAutosave::OnWindowChange,
+                    ZedAutosave::OnWindowChange => ZedAutosave::AfterDelayMs(1_000),
+                    ZedAutosave::AfterDelayMs(_) => ZedAutosave::Off,
+                };
+                Ok(format!("[zed] autosave={:?}", self.settings.autosave))
+            }
+            "format-on-save" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                self.settings.format_on_save = match self.settings.format_on_save {
+                    ZedFormatOnSave::On => ZedFormatOnSave::LanguageServer,
+                    ZedFormatOnSave::LanguageServer => ZedFormatOnSave::Prettier,
+                    ZedFormatOnSave::Prettier => ZedFormatOnSave::Off,
+                    ZedFormatOnSave::Off => ZedFormatOnSave::On,
+                };
+                Ok(format!(
+                    "[zed] format-on-save={:?}",
+                    self.settings.format_on_save
+                ))
+            }
+            "whitespaces" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                self.settings.show_whitespaces = match self.settings.show_whitespaces {
+                    ZedShowWhitespaces::Selection => ZedShowWhitespaces::Trailing,
+                    ZedShowWhitespaces::Trailing => ZedShowWhitespaces::Boundary,
+                    ZedShowWhitespaces::Boundary => ZedShowWhitespaces::All,
+                    ZedShowWhitespaces::All => ZedShowWhitespaces::None,
+                    ZedShowWhitespaces::None => ZedShowWhitespaces::Selection,
+                };
+                Ok(format!(
+                    "[zed] whitespaces={:?}",
+                    self.settings.show_whitespaces
+                ))
+            }
+            "tab-size" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                let size: usize = parts
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .filter(|n| (1..=16).contains(n))
+                    .ok_or_else(|| "usage: /zed tab-size <1..=16>".to_owned())?;
+                self.settings.tab_size = size;
+                Ok(format!("[zed] tab_size={size}"))
             }
             "relnum" => {
                 if kiosk {
@@ -1315,6 +1384,51 @@ mod tests {
         assert!(st.run_zed_command("debug Missing", false).is_err());
 
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn tui_zed_phase42_settings_cycles_and_tab_size() -> Result<(), String> {
+        let mut st = TuiZedDeltaState::default();
+
+        assert!(
+            st.run_zed_command("wrap", false)?
+                .contains("wrap=EditorWidth")
+        );
+        assert!(
+            st.run_zed_command("autosave", false)?
+                .contains("autosave=OnFocusChange")
+        );
+        assert!(
+            st.run_zed_command("format-on-save", false)?
+                .contains("format-on-save=LanguageServer")
+        );
+        assert!(
+            st.run_zed_command("whitespaces", false)?
+                .contains("whitespaces=Trailing")
+        );
+        assert_eq!(
+            st.run_zed_command("tab-size 2", false)?,
+            "[zed] tab_size=2"
+        );
+        assert_eq!(st.settings.tab_size, 2);
+
+        let status = st.run_zed_command("status", true)?;
+        assert!(status.contains("wrap=EditorWidth"));
+        assert!(status.contains("autosave=OnFocusChange"));
+
+        for bad in ["tab-size 0", "tab-size 17", "tab-size abc"] {
+            assert!(st.run_zed_command(bad, false).is_err(), "expected err: {bad}");
+        }
+        for cmd in [
+            "wrap",
+            "autosave",
+            "format-on-save",
+            "whitespaces",
+            "tab-size 4",
+        ] {
+            assert!(st.run_zed_command(cmd, true).is_err(), "expected kiosk err: {cmd}");
+        }
         Ok(())
     }
 }
