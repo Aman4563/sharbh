@@ -10142,7 +10142,11 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
 
     #[test]
     fn quota_pool_card_shows_exhaustion_banner_fault_reason_cooldown_undrain_and_test_restore() {
-        let now_ns = 1_000_000_000_000i64;
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_750_000_000_000_000_000i64);
         let sess = sample_session();
         let board = WorkspacePlanBoard::default();
         let probe = PolicyProbeInput::default();
@@ -10219,6 +10223,32 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("Faults: 2/3"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("style=\""));
+
+        // Elapsed cooldown account recovers to healthy (badge-ok) and clears exhaustion banner.
+        let recovered_daemon = DaemonSnapshot {
+            pool_status: Some(srx_proto::PoolStatusResp {
+                quota_revision: 10,
+                accounts: vec![srx_proto::PoolAccountStatusDto {
+                    status: "cooldown".to_owned(),
+                    draining: false,
+                    cooldown_until_ns: Some(now_ns - 1_000),
+                    consecutive_faults: 0,
+                    reason_code: None,
+                    ..daemon
+                        .pool_status
+                        .as_ref()
+                        .unwrap_or_else(|| panic!("expected pool status"))
+                        .accounts[0]
+                        .clone()
+                }],
+            }),
+            ..DaemonSnapshot::default()
+        };
+        let rec_html = render_quota_pool_card(&recovered_daemon, "tok123", "", true);
+        assert!(!rec_html.contains("data-quota-exhausted=\"true\""));
+        assert!(rec_html.contains("badge-ok"));
+        assert!(rec_html.contains(">healthy / nominal<"));
+        assert!(!rec_html.contains("Cooldown:"));
 
         // Verify page-level render also omits raw script tags and inline styles.
         let page = render_workspace_page(&WorkspaceView {
@@ -10778,9 +10808,10 @@ fn render_quota_pool_card(
         let label = html_escape(&acct.handle_label);
         let fp = html_escape(&acct.account_fp);
         let ring = html_escape(&acct.trust_ring);
-        let status = html_escape(&acct.status);
+        let eff_status = srx_proto::effective_pool_account_status(acct, now_ns);
+        let status = html_escape(eff_status);
         let drain_lbl = if acct.draining { "draining" } else { "nominal" };
-        let status_cls = match acct.status.as_str() {
+        let status_cls = match eff_status {
             "quarantined" => "badge badge-bad",
             "cooldown" | "reauth_required" | "auth_expired" => "badge badge-warn",
             _ if acct.draining => "badge badge-warn",
@@ -10807,7 +10838,7 @@ fn render_quota_pool_card(
         } else {
             ("drain", "Drain")
         };
-        let reset_btn_lbl = if !matches!(acct.status.as_str(), "active" | "healthy")
+        let reset_btn_lbl = if !matches!(eff_status, "active" | "healthy")
             || acct.consecutive_faults > 0
         {
             "Test &amp; Restore"

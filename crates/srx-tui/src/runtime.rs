@@ -5718,13 +5718,15 @@ pub fn dispatch_submitted_line(
                                         .and_then(|cd| format_quota_eta(cd, now_ns))
                                         .map(|eta| format!(" cooldown={eta}"))
                                         .unwrap_or_default();
+                                    let eff_status =
+                                        srx_proto::effective_pool_account_status(&a, now_ns);
                                     app.push_chat_line(&format!(
                                         "[accounts] {} / {} ({}) ring={} status={} draining={} faults={}/3{reason_suffix}{cd_suffix}",
                                         a.provider,
                                         a.handle_label,
                                         a.account_fp,
                                         a.trust_ring,
-                                        a.status,
+                                        eff_status,
                                         a.draining,
                                         a.consecutive_faults
                                     ));

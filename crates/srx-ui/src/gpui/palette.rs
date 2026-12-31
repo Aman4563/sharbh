@@ -5648,7 +5648,8 @@ pub fn render_quota_popover(
         && !pool.accounts.is_empty()
     {
         for (idx, acct) in pool.accounts.iter().take(6).enumerate() {
-            let status_fg = match acct.status.as_str() {
+            let eff_status = srx_proto::effective_pool_account_status(acct, now_ns);
+            let status_fg = match eff_status {
                 "quarantined" => chrome.status_fail,
                 "cooldown" | "reauth_required" | "auth_expired" => chrome.status_warn,
                 _ if acct.draining => chrome.status_warn,
@@ -5678,7 +5679,7 @@ pub fn render_quota_popover(
                         .child(
                             div()
                                 .text_color(rgba8(status_fg))
-                                .child(acct.status.clone()),
+                                .child(eff_status.to_owned()),
                         ),
                 )
                 .child(
@@ -5700,7 +5701,7 @@ pub fn render_quota_popover(
                 } else {
                     ("drain", "Drain", "drain")
                 };
-                let reset_label = if !matches!(acct.status.as_str(), "active" | "healthy")
+                let reset_label = if !matches!(eff_status, "active" | "healthy")
                     || acct.consecutive_faults > 0
                 {
                     "Test & Restore"

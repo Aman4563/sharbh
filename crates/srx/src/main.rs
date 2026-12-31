@@ -7975,6 +7975,7 @@ fn format_pool_exhaustion_summary(
 }
 
 fn format_pool_account_line(a: &srx_proto::PoolAccountStatusDto, now_ns: i64) -> String {
+    let eff_status = srx_proto::effective_pool_account_status(a, now_ns);
     let reason_suffix = a
         .reason_code
         .as_deref()
@@ -7992,7 +7993,7 @@ fn format_pool_account_line(a: &srx_proto::PoolAccountStatusDto, now_ns: i64) ->
         a.handle_label,
         a.account_fp,
         a.trust_ring,
-        a.status,
+        eff_status,
         a.draining,
         a.token_epoch,
         a.consecutive_faults
@@ -9062,6 +9063,13 @@ mod llm_pool_cli_tests {
         assert!(line.contains("faults=2/3"));
         assert!(line.contains("reason=429_rate_limit"));
         assert!(line.contains("cooldown=14m 0s"));
+
+        let mut recovered = acct.clone();
+        recovered.cooldown_until_ns = Some(now_ns);
+        recovered.draining = false;
+        let rec_line = format_pool_account_line(&recovered, now_ns);
+        assert!(rec_line.contains("status=healthy"));
+        assert!(!rec_line.contains("cooldown="));
 
         let window = srx_proto::QuotaWindowStatusDto {
             account_fp: "a1b2c3d4e5f6".to_owned(),
