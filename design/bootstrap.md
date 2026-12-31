@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented (Waves 1–2A: `4f79df316`, `7be4016bd`)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-31`
 * **References:** [Design Index](./README.md) | [RFC-H1 Attention](./attention.md) | [Roadmap](./roadmap.md) | [Testing Architecture](./testing.md) | [Updater Rollback](./updater.md) | [Assurance](./assurance.md) | [Workflows](./workflows.md) | [ADR-0028: Testing](../adr/0028-testing.md) | [ADR-0034: Rings](../adr/0034-rings.md) | [ADR-0040: Convergence](../adr/0040-convergence.md) | [ADR-0042: Bootstrap](../adr/0042-bootstrap.md) | [Core Principles](../principles/README.md) | [Verify Spec](../specs/verify.md) | [Workspace Rules](../AGENTS.md)
@@ -26,7 +26,7 @@
 
 ## Overview
 
-This specification defines **Checkpoint `0C` Self-Host Bootstrap Security** for Sharbh. It splits out the self-host security boundary from `RFC-H1` ([attention.md](./attention.md)). The companion record is [ADR-0042](../adr/0042-bootstrap.md) (`Status: Proposed`).
+This specification defines **Checkpoint `0C` Self-Host Bootstrap Security** for Sharbh. It splits out the self-host security boundary from `RFC-H1` ([attention.md](./attention.md)). The companion record is [ADR-0042](../adr/0042-bootstrap.md) (`Status: Accepted`).
 
 In [roadmap.md](./roadmap.md), Checkpoint `0C` covers the `18`-crate pre-ADE self-host milestone (`srx-tui`, `srx-llm`, `srx-agent`, `srx-vcs`, `srx-lint`). This RFC defines the trust gate required before any Sharbh agent verifies or promotes edits to `Tantrh/sharbh`.
 
@@ -34,9 +34,9 @@ The design preserves every workspace invariant:
 
 * `0` new Track A crates (`44` unchanged across `L0` to `L4`, zero upward Cargo edges).
 * `0` new dependencies in `tools/srx-flow` or `tools/srx-xtask` (`std`-only tools).
-* `0` new `srx-kernel.db` tables (`KERNEL_SCHEMA_VERSION = 18`, `88` tables unchanged).
+* `0` new `srx-kernel.db` tables (`KERNEL_V21_DDL`, `94` tables unchanged).
 * `0` schema changes to `srx-audit.db` (`user_version = 1`, `7` tables, `14` triggers).
-* `0` primary `CapFlags` bits (`51/64` used) and `0` `rpc_kind` opcodes (`0x0DF0..=0x0DFF` free).
+* `0` primary `CapFlags` bits (`52/64` used) and `0` `rpc_kind` opcodes (`0x0DF6..=0x0DFF` free).
 * `0` Track B coupling to `./shulni`, `./prangri`, or `./mandrh` ([ADR-0009](../adr/0009-shulini.md)).
 
 ## The Problem
@@ -332,3 +332,8 @@ Update `tools/srx-flow/src/queue.rs::eval_subset` and `promote_execute`:
   * `0` symlink/permission/env-leak escapes across adversarial launcher tests.
   * `0` unverified `MERGE_BASE` checkouts accepted by `tdd-replay`.
   * `0` new Track A crates, `0` new `srx-kernel.db` tables, `0` new `srx-audit.db` DDL changes, `0` external deps added to `srx-flow` or `srx-xtask`.
+
+### Implementation Status
+
+* **Wave 1 (`4f79df316`):** Implemented `.srx/bootstrap-protected-paths.golden`, `srx-policy::is_bootstrap_protected_path`, `srx-verify` `DSSE` v1.0 bootstrap manifests and eval receipts, and CLI subcommands (`bootstrap-manifest`, `bootstrap-eval`).
+* **Wave 2A (`7be4016bd`):** Implemented `srx-xtask` `is_trust_sensitive_path` parity and manifest digest verification, `srx-flow` `bootstrap` launcher (`resolve_bootstrap_home`, permissions, `O_NOFOLLOW`, `FREEZE`, `promote-slot`, `recover-n2`, scrubbed env, `Bootstrap-Receipt` trailer), and `.github/workflows/ci.yml` `tdd-replay` `git verify-commit` signature verification.

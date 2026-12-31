@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 45 (42 Accepted, 3 Proposed) | **Version:** `0.0.1`
+* **Records:** 45 (43 Accepted, 2 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -54,7 +54,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files for Sharbh development, Core 7 `srx-flow` agent projection, and `hook-guard --runtime grok`. |
 | [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence (`21 + 8 + 5 + 10 = 44`) over lazy `L2`–`L4` workers, zero-dependency `StateSyncAdapter` seam in `L4` `srx-cluster`, opt-in post-`v0.1.0` Windows `nvx` with accurate `probe_capabilities()`, `LocalCrdtStore` reconciliation, negotiated `Mandrh` `0x0D90..=0x0D98` RPC, pure-Rust plus linear-memory MVP `.wasm` evals, `KERNEL_V15_DDL` `ReviewUnit`, `6` SDLC providers, and `features/ledger.yaml` receipts. |
 | [ADR-0041](./0041-schema.md) | Kernel Schema Ladder | **Accepted** | `PRAGMA user_version` history of `srx-kernel.db` (`crates/srx-store`) |
-| [ADR-0042](./0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | **Proposed** | External immutable `N-1` verifier bundle, `ed25519_dalek` `DSSE` v1.0 bootstrap manifests and eval receipts, unified `is_bootstrap_protected_path`, scrubbed Refinery/CI launcher, and zero-dependency tool boundary. |
+| [ADR-0042](./0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | **Accepted** | External immutable `N-1` verifier bundle, `ed25519_dalek` `DSSE` v1.0 bootstrap manifests and eval receipts, unified `is_bootstrap_protected_path`, scrubbed Refinery/CI launcher, and zero-dependency tool boundary. |
 | [ADR-0043](./0043-updater.md) | Release Code Signatures and Updater Rollback Architecture | **Accepted** | OS release trust roots, `ReleaseTrustBundle`, `UpdateState`, `Boot Watchdog`, `UpdateRelease` Cedar policy, and non-rewindable SQLite rollback replay (`srx-proto`, `srx-policy`, `srx-store`, `srx-sys`, `srx-sandbox`, `srx`, `srxd`) |
 | [ADR-0044](./0044-multica.md) | Multica v0.19.0 Solo v0.1.0 Workflow Parity | **Accepted** | Single-node Step Fence, zero-token `Silent Check` Task Wakeups, `Draft` cron merge, `.srx/tasks.toml` environments, `scrub_child_env_allowlist`, `< 150 ms` `srxd` reload, and `"srx_context_receipt_v1"` (`srx-proto`, `srx-sandbox-sys`, `srx-sandbox`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-bots`, `srx-agent`, `srxd`, `srx`) |
 | [ADR-0045](./0045-attention.md) | Lexicographic HAVO, Lane 0 Checkers-First, and Future-Cost Badges | **Accepted** | `KERNEL_V21_DDL` (`94` tables), `EXT_CAP_HAVO_V1`, `HAVO_RANGE` (`0x0DF0..=0x0DF5`), `srx_havo_v1` audit `ext_jcs`, `inv-havo-1..3`, `Lane 0` `Checkers-First`, `FocusTimer`, CLI (`--delivery-mode`, `srx taste`), and `Web 0 B JS` review badges (`srx-proto`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-agent`, `srx-verify`, `srx-vcs`, `srx-telemetry`, `srx-kit`, `srxd`, `srx`, `srx-web`) |
@@ -113,7 +113,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files, Core 7 `srx-flow` agent projection, `hook-guard --runtime grok` | `Apache-2.0` | [AGENTS.md](../AGENTS.md) |
 | [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence via lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `Apache-2.0` | [design/convergence.md](../design/convergence.md) |
 | [ADR-0041](./0041-schema.md) | Kernel Schema Ladder | **Accepted** | Forward-only `user_version` `1..21`, `94` tables, no squash | `Apache-2.0` | [kernel.md](../specs/kernel.md) |
-| [ADR-0042](./0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | **Proposed** | External `N-1` bundle, `ed25519_dalek` `DSSE`, `is_bootstrap_protected_path`, scrubbed launcher | `Apache-2.0` | [design/bootstrap.md](../design/bootstrap.md) |
+| [ADR-0042](./0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | **Accepted** | External `N-1` bundle, `ed25519_dalek` `DSSE`, `is_bootstrap_protected_path`, scrubbed launcher | `Apache-2.0` | [design/bootstrap.md](../design/bootstrap.md) |
 | [ADR-0043](./0043-updater.md) | Release Code Signatures and Updater Rollback Architecture | **Accepted** | Disjoint `2-of-3` Release Root, `ReleaseTrustBundle`, `UpdateState`, `Boot Watchdog`, `UpdateRelease`, 5-table rollback replay | `Apache-2.0` | [design/updater.md](../design/updater.md) |
 | [ADR-0044](./0044-multica.md) | Multica v0.19.0 Solo v0.1.0 Workflow Parity | **Accepted** | Step Fence, `Silent Check` Task Wakeups, `Draft` cron merge, `KERNEL_V20_DDL` (`91` tables), `WORKFLOW_PARITY_V1` (`1 << 51`), `0x0140..=0x0146` | `Apache-2.0` | [design/multica.md](../design/multica.md) |
 | [ADR-0045](./0045-attention.md) | Lexicographic HAVO, Lane 0 Checkers-First, and Future-Cost Badges | **Accepted** | `KERNEL_V21_DDL` (`94` tables), `EXT_CAP_HAVO_V1`, `0x0DF0..=0x0DF5`, `srx_havo_v1`, `inv-havo-1..3`, `Checkers-First`, `Web 0 B JS` badges | `Apache-2.0` | [design/attention.md](../design/attention.md) |
@@ -211,7 +211,7 @@ flowchart LR
     ADR39["ADR-0039: Grok Build Runtime"] --> S39["Core 7 srx-flow + hook-guard --runtime grok"]
     ADR40["ADR-0040: Vyuha v0.1.0 Convergence"] --> S40["44 Crates + Lazy Workers + KERNEL_V15 + StateSyncAdapter"]
     ADR41["ADR-0041: Kernel Schema Ladder"] --> S41["srx-store user_version 1..21"]
-    ADR42["ADR-0042: Self-Host Bootstrap (Proposed)"] --> S42["N-1 Bundle + DSSE + is_bootstrap_protected_path"]
+    ADR42["ADR-0042: Self-Host Bootstrap"] --> S42["N-1 Bundle + DSSE + is_bootstrap_protected_path"]
     ADR43["ADR-0043: Release Signatures & Updater Rollback"] --> S43["ReleaseTrustBundle + UpdateState + 5-table replay"]
     ADR44["ADR-0044: Multica Solo Workflow Parity"] --> S44["KERNEL_V20 (91) + Step Fence + Wakeups"]
     ADR45["ADR-0045: Lexicographic HAVO & Checkers-First"] --> S45["KERNEL_V21 (94) + EXT_CAP_HAVO_V1 + 0x0DF0..0x0DF5"]

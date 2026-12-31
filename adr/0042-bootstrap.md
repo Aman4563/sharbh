@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-31`
 * **Scope:** External immutable `N-1` verifier bundle, `ed25519_dalek` `DSSE` v1.0 bootstrap manifests and eval receipts, unified `is_bootstrap_protected_path`, scrubbed Refinery/CI launcher, and zero-dependency tool boundary.
@@ -27,7 +27,7 @@
 
 ## Consequences
 
-* **Positive:** Closes candidate self-grade gaps with zero new crates (`44` unchanged) and zero new SQLite tables (`KERNEL_SCHEMA_VERSION = 18`). Keeps `srx-audit.db` v1, `CapFlags`, `rpc_kind`, and `srx-flow`/`srx-xtask` dependencies unchanged.
+* **Positive:** Closes candidate self-grade gaps with zero new crates (`44` unchanged) and zero new SQLite tables (`KERNEL_V21_DDL`, `94` tables unchanged). Keeps `srx-audit.db` v1, `CapFlags` (`52/64` used), `rpc_kind`, and `srx-flow`/`srx-xtask` dependencies unchanged.
 * **Trade-off:** Maintainers sign one offline Ed25519 `DSSE` manifest per verifier generation (`G -> G+1`). Solo laptops set up `$SRX_BOOTSTRAP_HOME` before `SRX_SELF_HOST=1` runs.
 * **Deferred:** Diverse Double-Compiling (`rustc` versus an alternate `Edition 2024` compiler) waits on a future reproducible-build RFC.
 
@@ -44,7 +44,12 @@ Revisit this ADR when:
 
 * An alternate Rust `Edition 2024` compiler supports the workspace baseline and unlocks Diverse Double-Compiling.
 * Multi-maintainer self-host policy requires solo `quorum_m` to rise from `1` to `>= 2`.
-* [design/bootstrap.md](../design/bootstrap.md) completes EGM review and moves from `Draft` to `Accepted`.
+
+## Implementation Receipts
+
+* **Wave 1 (`4f79df316`):** Shared `.srx/bootstrap-protected-paths.golden`, `crates/srx-policy/src/paths.rs::is_bootstrap_protected_path` (`tests/bootstrap_paths.rs`), and `crates/srx-verify/src/dsse.rs` + `main.rs` (`SHARBH_BOOTSTRAP_PREDICATE_V1`, `SHARBH_BOOTSTRAP_EVAL_PREDICATE_V1`, `tests/bootstrap_dsse.rs`).
+* **Wave 2A (`7be4016bd`):** `tools/srx-xtask/src/tdd.rs` (`tests/bootstrap_parity.rs`), `tools/srx-flow/src/bootstrap.rs` + `guard.rs` + `queue.rs` + `main.rs` (`tests/bootstrap_launcher.rs`), and `.github/workflows/ci.yml` (`git verify-commit` + `srx-flow` + scrubbed env in `tdd-replay`).
+* **Verification:** `bootstrap_paths` (`2/2`), `bootstrap_dsse` (`3/3`), `srx-policy` lib (`70/70`), `bootstrap_parity` (`2/2`), `srx-xtask` `--lib tdd` (`5/5`), `bootstrap_launcher` (`4/4`), `srx-flow` lib (`45/45`), `clippy --all-targets -- -D warnings` (0 warnings across `srx-policy`, `srx-verify`, `srx-xtask`, `srx-flow`), and `cargo xtask arch check --strict`.
 
 ## Research Evidence Base
 

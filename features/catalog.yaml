@@ -1199,6 +1199,7 @@ capabilities:
       - design/bootstrap.md
     adrs:
       - ADR-0038
+      - ADR-0042
       - ADR-0045
     specs:
       - specs/verify.md
