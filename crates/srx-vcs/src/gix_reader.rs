@@ -15,7 +15,7 @@ use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{Oid, RepoHashAlgo};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -96,25 +96,41 @@ impl GixVcsReader {
         max_commits: usize,
         timeout_ms: u64,
     ) -> Result<u32, VcsError> {
+        const MAX_CHURN_PATHS: usize = 256;
+        const MAX_CHURN_COMMITS: usize = 10_000;
+        const MAX_CHURN_PATH_BYTES: usize = 1_024;
+
         if paths.is_empty() || max_commits == 0 {
             return Ok(0);
+        }
+        if paths.len() > MAX_CHURN_PATHS {
+            return Err(VcsError::Io(format!(
+                "churn path count exceeds {MAX_CHURN_PATHS}"
+            )));
         }
         if timeout_ms == 0 {
             return Err(VcsError::Timeout(0));
         }
         for path in paths {
             if path.is_empty()
+                || path.len() > MAX_CHURN_PATH_BYTES
                 || path.starts_with('-')
-                || path.chars().any(|c| c == '\0' || c.is_control())
-                || Path::new(path)
-                    .components()
-                    .any(|c| matches!(c, std::path::Component::ParentDir))
+                || path.starts_with(':')
+                || path.contains('\\')
+                || path.chars().any(srx_proto::is_invisible_or_control)
+                || Path::new(path).components().any(|c| {
+                    matches!(
+                        c,
+                        Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                    )
+                })
             {
                 return Err(VcsError::Io(format!("invalid churn path: {path}")));
             }
         }
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        let limit_arg = max_commits.to_string();
+        let capped_commits = max_commits.min(MAX_CHURN_COMMITS);
+        let limit_arg = capped_commits.to_string();
         let mut args: Vec<&str> = Vec::with_capacity(6 + paths.len());
         args.push("log");
         args.push("--since=30.days");
@@ -1224,7 +1240,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("srx-vcs-churn-{}-{nanos}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("srx-vcs-churn-{}-{nanos}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let git = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
@@ -1260,6 +1277,22 @@ mod tests {
         // c1 touched a.rs, c2 touched both a.rs and b.rs => 2 distinct commits.
         assert_eq!(reader.files_churn_30d(&["a.rs", "b.rs"], 2_000, 5_000)?, 2);
         assert_eq!(reader.files_churn_30d(&["b.rs"], 2_000, 5_000)?, 1);
+
+        for bad in [
+            ":(glob)**",
+            "/etc/passwd",
+            r"a\b.rs",
+            "a\u{202E}b.rs",
+            "../a.rs",
+            "-n",
+        ] {
+            assert!(
+                reader.files_churn_30d(&[bad], 2_000, 5_000).is_err(),
+                "must reject {bad:?}"
+            );
+        }
+        let too_many: Vec<&str> = vec!["a.rs"; 257];
+        assert!(reader.files_churn_30d(&too_many, 2_000, 5_000).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
