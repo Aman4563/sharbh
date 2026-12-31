@@ -11,7 +11,7 @@ use srx_sandbox_sys::keychain::{KeychainError, KeychainRef, KeychainStore};
 use srx_store::{CheckpointKey, CheckpointKeyStore, open_checkpoint_bytes, seal_checkpoint_bytes};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
+use std::io::{Read as _, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -203,6 +203,99 @@ fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, DaemonError> {
     Ok(out)
 }
 
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= a[i] ^ b[i];
+    }
+    std::hint::black_box(diff) == 0
+}
+
+fn ensure_ancestors_not_symlink(root: &Path, rel: &str, label: &str) -> Result<(), DaemonError> {
+    let components: Vec<_> = Path::new(rel).components().collect();
+    if components.len() <= 1 {
+        return Ok(());
+    }
+    let mut cur = root.to_path_buf();
+    for comp in &components[..components.len() - 1] {
+        if let Component::Normal(seg) = comp {
+            cur.push(seg);
+            match fs::symlink_metadata(&cur) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                        return Err(DaemonError::BadRequest(format!(
+                            "Undo refused. {label} ancestor must be a non-symlink directory."
+                        )));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(DaemonError::Io(format!("stat {label} ancestor: {e}")));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_real_dir_nofollow(path: &Path, label: &str) -> Result<bool, DaemonError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(DaemonError::Io(format!(
+            "refusing symlink {label} directory"
+        ))),
+        Ok(meta) => Ok(meta.file_type().is_dir()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(DaemonError::Io(format!("stat {label} directory: {e}"))),
+    }
+}
+
+fn read_private_regular_capped(
+    path: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, DaemonError> {
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| DaemonError::Io(format!("open {label}: {e}")))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| DaemonError::Io(format!("stat {label}: {e}")))?;
+    if !meta.file_type().is_file() {
+        return Err(DaemonError::Io(format!("{label} must be a regular file")));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (meta.mode() & 0o077) != 0 || meta.nlink() != 1 {
+            return Err(DaemonError::Io(format!(
+                "{label} must be owner-only 0600 with a single link"
+            )));
+        }
+    }
+    if meta.len() > max_bytes {
+        return Err(DaemonError::Io(format!(
+            "{label} exceeds size limit ({max_bytes} bytes)"
+        )));
+    }
+    let mut out = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut out)
+        .map_err(|e| DaemonError::Io(format!("read {label}: {e}")))?;
+    if (out.len() as u64) > max_bytes {
+        return Err(DaemonError::Io(format!(
+            "{label} exceeds size limit ({max_bytes} bytes)"
+        )));
+    }
+    Ok(out)
+}
+
 fn write_atomic_with_mode(
     path: &Path,
     bytes: &[u8],
@@ -213,7 +306,21 @@ fn write_atomic_with_mode(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).map_err(|e| DaemonError::Io(format!("create {label} dir: {e}")))?;
+    match fs::symlink_metadata(parent) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+            return Err(DaemonError::Io(format!(
+                "refusing symlink or non-directory {label} parent"
+            )));
+        }
+        Ok(_) | Err(_) => {}
+    }
+    if mode_override == Some(0o600) {
+        let _ = srx_sys::ensure_private_dir(parent, label)
+            .map_err(|e| DaemonError::Io(format!("create {label} dir: {e}")))?;
+    } else {
+        fs::create_dir_all(parent)
+            .map_err(|e| DaemonError::Io(format!("create {label} dir: {e}")))?;
+    }
 
     let existing_perms = match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
@@ -242,7 +349,7 @@ fn write_atomic_with_mode(
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW).mode(0o600);
     }
     let write_res = (|| -> Result<(), std::io::Error> {
         let mut file = opts.open(&tmp_path)?;
@@ -331,12 +438,11 @@ fn load_or_create_key(
             DaemonError::Io("Restore Point key-id path is not a regular file.".to_owned()),
         ),
         Ok(_) => {
-            let raw = srx_sys::read_regular_file_capped(
+            let raw = read_private_regular_capped(
                 &key_id_path,
                 MAX_KEY_ID_BYTES as u64 + 16,
                 "restore key-id",
-            )
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
+            )?;
             let key_id = String::from_utf8(raw)
                 .map_err(|_| DaemonError::Io("Restore Point key-id is not UTF-8.".to_owned()))?;
             let key_id = key_id.trim().to_owned();
@@ -617,13 +723,14 @@ pub(crate) fn restore_encrypted_pre_images(
     }
 
     let cas_dir = state_dir.join("restore-cas");
-    let mut verified: Vec<(PathBuf, Vec<u8>)> = Vec::with_capacity(pre_blobs.len());
+    let mut verified: Vec<(PathBuf, Zeroizing<Vec<u8>>)> = Vec::with_capacity(pre_blobs.len());
     for (rel, cipher_val) in pre_blobs {
         if is_unsafe_rel(rel) {
             return Err(DaemonError::BadRequest(
                 "Undo refused. Restore Point path is invalid.".to_owned(),
             ));
         }
+        ensure_ancestors_not_symlink(workspace, rel, "restore workspace file")?;
         let cipher_hex = cipher_val.as_str().ok_or_else(|| {
             DaemonError::BadRequest("Undo refused. Restore Point blob digest invalid.".to_owned())
         })?;
@@ -632,6 +739,9 @@ pub(crate) fn restore_encrypted_pre_images(
                 "Undo refused. Restore Point blob digest invalid.".to_owned(),
             ));
         }
+        let expected_cipher: [u8; 32] = hex_to_bytes(cipher_hex)?.try_into().map_err(|_| {
+            DaemonError::BadRequest("Undo refused. Restore Point blob digest invalid.".to_owned())
+        })?;
         let sealed_digest_hex = sealed_digests
             .get(rel)
             .and_then(serde_json::Value::as_str)
@@ -641,35 +751,36 @@ pub(crate) fn restore_encrypted_pre_images(
                 )
             })?;
         let sealed_digest = hex_to_bytes(sealed_digest_hex)?;
-        let expected_plain_digest = open_checkpoint_bytes(
+        let expected_plain_vec = open_checkpoint_bytes(
             &key,
             &binding_aad(DIGEST_AAD_DOMAIN, stem, rel),
             &sealed_digest,
         )
         .map_err(|e| DaemonError::BadRequest(format!("Undo refused. {e}")))?;
-        if expected_plain_digest.len() != 32 {
-            return Err(DaemonError::BadRequest(
+        let expected_plain_digest: [u8; 32] = expected_plain_vec.try_into().map_err(|_| {
+            DaemonError::BadRequest(
                 "Undo refused. Decrypted Restore Point digest length is invalid.".to_owned(),
-            ));
-        }
+            )
+        })?;
 
         let blob_path = cas_dir.join(format!("{cipher_hex}.enc"));
-        let sealed_blob = srx_sys::read_regular_file_capped(
+        let sealed_blob = read_private_regular_capped(
             &blob_path,
             MAX_RESTORE_ARTIFACT_BYTES + 28,
             "encrypted restore cas blob",
-        )
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-        let actual_cipher_hex = blake3::hash(&sealed_blob).to_hex().to_string();
-        if actual_cipher_hex != cipher_hex {
+        )?;
+        let actual_cipher: [u8; 32] = *blake3::hash(&sealed_blob).as_bytes();
+        if !ct_eq_32(&actual_cipher, &expected_cipher) {
             return Err(DaemonError::BadRequest(
                 "Undo refused. Encrypted Restore Point blob digest mismatch.".to_owned(),
             ));
         }
-        let plain =
+        let plain = Zeroizing::new(
             open_checkpoint_bytes(&key, &binding_aad(PRE_AAD_DOMAIN, stem, rel), &sealed_blob)
-                .map_err(|e| DaemonError::BadRequest(format!("Undo refused. {e}")))?;
-        if blake3::hash(&plain).as_bytes().as_slice() != expected_plain_digest.as_slice() {
+                .map_err(|e| DaemonError::BadRequest(format!("Undo refused. {e}")))?,
+        );
+        let actual_plain: [u8; 32] = *blake3::hash(&plain).as_bytes();
+        if !ct_eq_32(&actual_plain, &expected_plain_digest) {
             return Err(DaemonError::BadRequest(
                 "Undo refused. Decrypted Restore Point digest mismatch.".to_owned(),
             ));
@@ -685,7 +796,7 @@ pub(crate) fn restore_encrypted_pre_images(
 
 fn remove_unencrypted_cas_blobs(cas_dir: &Path) -> Result<usize, DaemonError> {
     let mut removed = 0usize;
-    if !cas_dir.is_dir() {
+    if !is_real_dir_nofollow(cas_dir, "restore-cas")? {
         return Ok(0);
     }
     let entries = fs::read_dir(cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
@@ -710,7 +821,7 @@ fn remove_unencrypted_cas_blobs(cas_dir: &Path) -> Result<usize, DaemonError> {
 
 fn remove_legacy_pre_dirs(rp_dir: &Path) -> Result<usize, DaemonError> {
     let mut removed = 0usize;
-    if !rp_dir.is_dir() {
+    if !is_real_dir_nofollow(rp_dir, "restore-points")? {
         return Ok(0);
     }
     let entries = fs::read_dir(rp_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
@@ -741,7 +852,7 @@ pub fn purge_plaintext_restore_points(
 ) -> Result<PlaintextPurgeReport, DaemonError> {
     let mut report = PlaintextPurgeReport::default();
     let rp_dir = state_dir.join("restore-points");
-    if rp_dir.is_dir() {
+    if is_real_dir_nofollow(&rp_dir, "restore-points")? {
         report.pre_dirs_removed = remove_legacy_pre_dirs(&rp_dir)?;
         let entries = fs::read_dir(&rp_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
         for entry in entries.flatten() {
@@ -797,7 +908,7 @@ pub fn migrate_plaintext_restore_points(
     let cas_dir = state_dir.join("restore-cas");
 
     let mut legacy_manifests: Vec<(String, PathBuf, serde_json::Value)> = Vec::new();
-    if rp_dir.is_dir() {
+    if is_real_dir_nofollow(&rp_dir, "restore-points")? {
         let entries = fs::read_dir(&rp_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
         for entry in entries.flatten() {
             let path = entry.path();
@@ -1223,6 +1334,66 @@ mod tests {
         assert!(!cas.join(&p2_hex).exists());
         // Encrypted v2 record remains intact.
         assert!(rp.join("sess-old-1.json").is_file());
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_private_read_and_purge_enforce_hardlink_mode_and_symlink_guards()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let base = temp_base("unix-guards");
+        let state = base.join("state");
+        let ws = base.join("ws");
+        let outside = base.join("outside");
+        fs::create_dir_all(ws.join("sub"))?;
+        fs::create_dir_all(&outside)?;
+        fs::write(ws.join("sub/file.txt"), b"orig-secret")?;
+        let keys = KeychainRestoreKeys::new(InMemoryKeychainStore::new());
+
+        save_encrypted_restore_point(
+            &state,
+            &ws,
+            "s-sym",
+            "deadbeef",
+            1,
+            &["sub/file.txt".to_owned()],
+            "",
+            &keys,
+        )?;
+        let manifest = read_manifest_json(&state.join("restore-points/s-sym-1.json"))?;
+        // Swap workspace/sub to a symlink pointing outside the workspace.
+        fs::remove_dir_all(ws.join("sub"))?;
+        symlink(&outside, ws.join("sub"))?;
+        assert!(restore_encrypted_pre_images(&state, &ws, "s-sym-1", &manifest, &keys).is_err());
+        assert!(!outside.join("file.txt").exists());
+
+        // read_private_regular_capped rejects 0o644 and hardlinked files.
+        let sample = base.join("secret.bin");
+        fs::write(&sample, b"hello")?;
+        fs::set_permissions(&sample, fs::Permissions::from_mode(0o644))?;
+        assert!(read_private_regular_capped(&sample, 64, "sample").is_err());
+        fs::set_permissions(&sample, fs::Permissions::from_mode(0o600))?;
+        assert_eq!(
+            read_private_regular_capped(&sample, 64, "sample")?,
+            b"hello".to_vec()
+        );
+        let alias = base.join("alias.bin");
+        fs::hard_link(&sample, &alias)?;
+        assert!(read_private_regular_capped(&sample, 64, "sample").is_err());
+
+        // purge_plaintext_restore_points refuses symlinked restore-points / restore-cas dirs.
+        let sym_state = base.join("sym-state");
+        fs::create_dir_all(&sym_state)?;
+        symlink(&outside, sym_state.join("restore-points"))?;
+        assert!(purge_plaintext_restore_points(&sym_state).is_err());
+
+        let _ = fs::remove_file(sym_state.join("restore-points"));
+        symlink(&outside, sym_state.join("restore-cas"))?;
+        assert!(purge_plaintext_restore_points(&sym_state).is_err());
 
         let _ = fs::remove_dir_all(&base);
         Ok(())
