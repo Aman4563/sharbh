@@ -8,6 +8,49 @@ use srx_kit::{
     TimelineFeedModel, ToastSeverity,
 };
 
+const MAX_COLLAPSIBLE_ROWS: usize = 128;
+const MAX_TAGS: usize = 64;
+const MAX_COMMAND_ITEMS: usize = 64;
+const MAX_TIMELINE_ROWS: usize = 128;
+
+fn sanitize_tui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn ratio_bar_ascii(ratio_bps: u16) -> String {
     const CELLS: usize = 10;
     let filled = (usize::from(ratio_bps.min(10_000)) * CELLS) / 10_000;
@@ -39,12 +82,22 @@ pub fn render_collapsible_section_lines(
         theme.fg
     };
     let mut lines = vec![Line::from(Span::styled(
-        format!("{marker} {}{disabled_tag}", model.summary()),
+        format!(
+            "{marker} {}{disabled_tag}",
+            sanitize_tui_text(model.summary())
+        ),
         header_style,
     ))];
     if model.is_expanded() {
-        for line in model.lines().iter().take(max_rows) {
-            lines.push(Line::from(Span::styled(format!("  {line}"), theme.muted)));
+        for line in model
+            .lines()
+            .iter()
+            .take(max_rows.min(MAX_COLLAPSIBLE_ROWS))
+        {
+            lines.push(Line::from(Span::styled(
+                format!("  {}", sanitize_tui_text(line)),
+                theme.muted,
+            )));
         }
     }
     lines
@@ -60,14 +113,17 @@ pub fn render_meter_gauge_line(model: &MeterGaugeModel, theme: &TuiWidgetTheme) 
         GaugeZone::Critical => theme.fail,
     };
     Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
         Span::styled(
             format!(
                 "[{}] {}{} {}",
                 ratio_bar_ascii(model.ratio_bps()),
                 model.value(),
-                model.unit(),
-                zone.tag()
+                sanitize_tui_text(model.unit()),
+                sanitize_tui_text(zone.tag())
             ),
             style,
         ),
@@ -82,7 +138,10 @@ pub fn render_tag_input_line(model: &TagInputModel, theme: &TuiWidgetTheme) -> L
     } else {
         ""
     };
-    let mut spans = vec![Span::styled(format!("{}: ", model.label()), theme.muted)];
+    let mut spans = vec![Span::styled(
+        format!("{}: ", sanitize_tui_text(model.label())),
+        theme.muted,
+    )];
     let chip_style = if model.is_disabled() {
         theme.muted
     } else if model.is_focused() {
@@ -96,13 +155,17 @@ pub fn render_tag_input_line(model: &TagInputModel, theme: &TuiWidgetTheme) -> L
         let joined = model
             .tags()
             .iter()
-            .map(|t| format!("[{t}]"))
+            .take(MAX_TAGS)
+            .map(|t| format!("[{}]", sanitize_tui_text(t)))
             .collect::<Vec<_>>()
             .join(" ");
         spans.push(Span::styled(joined, chip_style));
     }
     if !model.draft().is_empty() {
-        spans.push(Span::styled(format!(" + {}", model.draft()), theme.accent));
+        spans.push(Span::styled(
+            format!(" + {}", sanitize_tui_text(model.draft())),
+            theme.accent,
+        ));
     }
     if !disabled_tag.is_empty() {
         spans.push(Span::styled(disabled_tag, theme.muted));
@@ -113,8 +176,11 @@ pub fn render_tag_input_line(model: &TagInputModel, theme: &TuiWidgetTheme) -> L
 /// Renders a [`CommandBarModel`] toolbar line highlighting the active focusable item.
 #[must_use]
 pub fn render_command_bar_line(model: &CommandBarModel, theme: &TuiWidgetTheme) -> Line<'static> {
-    let mut spans = vec![Span::styled(format!("{}: ", model.label()), theme.muted)];
-    for (idx, item) in model.items().iter().enumerate() {
+    let mut spans = vec![Span::styled(
+        format!("{}: ", sanitize_tui_text(model.label())),
+        theme.muted,
+    )];
+    for (idx, item) in model.items().iter().take(MAX_COMMAND_ITEMS).enumerate() {
         if idx > 0 {
             spans.push(Span::raw(" "));
         }
@@ -125,7 +191,7 @@ pub fn render_command_bar_line(model: &CommandBarModel, theme: &TuiWidgetTheme) 
         } else {
             theme.fg
         };
-        spans.push(Span::styled(item.format_chip(), style));
+        spans.push(Span::styled(sanitize_tui_text(&item.format_chip()), style));
     }
     Line::from(spans)
 }
@@ -143,17 +209,24 @@ pub fn render_timeline_feed_lines(
         theme.muted
     };
     let mut lines = vec![Line::from(Span::styled(
-        format!("{} ({} events)", model.label(), model.events().len()),
+        format!(
+            "{} ({} events)",
+            sanitize_tui_text(model.label()),
+            model.events().len()
+        ),
         header_style,
     ))];
-    for ev in model.visible_events(max_rows) {
+    for ev in model.visible_events(max_rows.min(MAX_TIMELINE_ROWS)) {
         let style = match ev.severity {
             ToastSeverity::Pass => theme.pass,
             ToastSeverity::Warn => theme.warn,
             ToastSeverity::Fail => theme.fail,
             ToastSeverity::Info => theme.fg,
         };
-        lines.push(Line::from(Span::styled(ev.format_row(), style)));
+        lines.push(Line::from(Span::styled(
+            sanitize_tui_text(&ev.format_row()),
+            style,
+        )));
     }
     lines
 }
@@ -241,5 +314,61 @@ mod tests {
                 .to_string()
                 .contains("[!] 09:01 agent: queued")
         );
+    }
+
+    #[test]
+    fn batch10_tui_presenters_strip_ansi_bidi_and_cap_rows() {
+        let theme = nocolor_theme();
+        let hostile = "\x1b[31mSafe\x1b]0;title\x07\u{202E}\u{200B}\x00Tag";
+        assert_eq!(sanitize_tui_text(hostile), "SafeTag");
+
+        let many_lines: Vec<String> = (0..150).map(|i| format!("{hostile}-{i}")).collect();
+        let section = CollapsibleSectionModel::new(10, hostile, many_lines, true);
+        let section_lines = render_collapsible_section_lines(&section, 500, &theme);
+        assert!(section_lines.len() <= 1 + MAX_COLLAPSIBLE_ROWS);
+        for line in &section_lines {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains('\u{202E}'));
+            assert!(!s.contains('\u{200B}'));
+        }
+
+        let meter = MeterGaugeModel::new(11, hostile, 0, 100, 40).with_unit(hostile);
+        let meter_s = render_meter_gauge_line(&meter, &theme).to_string();
+        assert!(!meter_s.contains('\x1b'));
+        assert!(!meter_s.contains('\u{202E}'));
+
+        let mut tags =
+            TagInputModel::new(12, hostile, (0..80).map(|_| hostile.to_owned()).collect());
+        tags.set_draft(hostile);
+        let tags_s = render_tag_input_line(&tags, &theme).to_string();
+        assert!(!tags_s.contains('\x1b'));
+        assert!(!tags_s.contains('\u{202E}'));
+        assert!(tags_s.matches('[').count() <= MAX_TAGS);
+
+        let bar = CommandBarModel::new(
+            13,
+            hostile,
+            (0..80)
+                .map(|i| CommandBarItem::button(i + 1, hostile).with_shortcut(hostile))
+                .collect(),
+        );
+        let bar_s = render_command_bar_line(&bar, &theme).to_string();
+        assert!(!bar_s.contains('\x1b'));
+        assert!(!bar_s.contains('\u{202E}'));
+        assert!(bar_s.matches('[').count() <= MAX_COMMAND_ITEMS);
+
+        let events: Vec<TimelineEvent> = (0..180u64)
+            .map(|i| TimelineEvent::new(i + 1, ToastSeverity::Info, hostile, hostile, hostile))
+            .collect();
+        let feed = TimelineFeedModel::new(14, hostile, events);
+        let feed_lines = render_timeline_feed_lines(&feed, 500, &theme);
+        assert_eq!(feed_lines.len(), 1 + MAX_TIMELINE_ROWS);
+        for line in &feed_lines {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains('\u{202E}'));
+            assert!(!s.contains('\u{200B}'));
+        }
     }
 }

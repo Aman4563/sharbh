@@ -6,6 +6,49 @@ use srx_kit::{
     TimelineFeedModel, ToastSeverity,
 };
 
+const MAX_COLLAPSIBLE_ROWS: usize = 128;
+const MAX_TAGS: usize = 64;
+const MAX_COMMAND_ITEMS: usize = 64;
+const MAX_TIMELINE_ROWS: usize = 128;
+
+fn escape_clean_html(input: &str) -> String {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    escape_html(&cleaned)
+}
+
 const fn zone_class(zone: GaugeZone) -> &'static str {
     match zone {
         GaugeZone::Optimum => "srx-widget-pass",
@@ -39,13 +82,17 @@ pub fn render_collapsible_section_html(
     let mut out = format!(
         "<details class=\"srx-widget srx-widget-collapsible\" data-widget-id=\"{id}\"{open_attr}>\
 <summary>{summary}{disabled_tag}</summary>",
-        id = escape_html(id),
-        summary = escape_html(model.summary()),
+        id = escape_clean_html(id),
+        summary = escape_clean_html(model.summary()),
     );
     if model.is_expanded() {
         out.push_str("<ul>");
-        for line in model.lines().iter().take(max_rows) {
-            out.push_str(&format!("<li>{}</li>", escape_html(line)));
+        for line in model
+            .lines()
+            .iter()
+            .take(max_rows.min(MAX_COLLAPSIBLE_ROWS))
+        {
+            out.push_str(&format!("<li>{}</li>", escape_clean_html(line)));
         }
         out.push_str("</ul>");
     }
@@ -77,12 +124,12 @@ pub fn render_meter_gauge_html(id: &str, model: &MeterGaugeModel) -> String {
         "<div class=\"srx-widget srx-widget-meter {cls}\" data-widget-id=\"{id}\" data-ratio-bps=\"{ratio}\">\
 <span class=\"srx-widget-muted\">{label}:</span> <meter {attrs} aria-label=\"{label}\">{value}{unit}</meter> \
 <span class=\"badge {cls}\">{value}{unit} {tag}</span></div>",
-        id = escape_html(id),
+        id = escape_clean_html(id),
         ratio = model.ratio_bps(),
-        label = escape_html(model.label()),
+        label = escape_clean_html(model.label()),
         value = model.value(),
-        unit = escape_html(model.unit()),
-        tag = escape_html(zone.tag()),
+        unit = escape_clean_html(model.unit()),
+        tag = escape_clean_html(zone.tag()),
     )
 }
 
@@ -97,23 +144,23 @@ pub fn render_tag_input_html(id: &str, model: &TagInputModel) -> String {
     let mut out = format!(
         "<div class=\"srx-widget srx-widget-tags{cls}\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <span class=\"srx-widget-muted\">{label}:</span> ",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
     if model.tags().is_empty() {
         out.push_str("<span class=\"srx-widget-muted\">(none)</span>");
     } else {
-        for tag in model.tags() {
+        for tag in model.tags().iter().take(MAX_TAGS) {
             out.push_str(&format!(
                 "<span class=\"badge\">{}</span> ",
-                escape_html(tag)
+                escape_clean_html(tag)
             ));
         }
     }
     if !model.draft().is_empty() {
         out.push_str(&format!(
             "<span class=\"badge srx-widget-accent\">+ {}</span>",
-            escape_html(model.draft())
+            escape_clean_html(model.draft())
         ));
     }
     if model.is_disabled() {
@@ -129,10 +176,10 @@ pub fn render_command_bar_html(id: &str, model: &CommandBarModel) -> String {
     let mut out = format!(
         "<div class=\"srx-widget srx-widget-command-bar\" data-widget-id=\"{id}\" role=\"toolbar\" aria-label=\"{label}\">\
 <span class=\"srx-widget-muted\">{label}:</span> ",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    for item in model.items() {
+    for item in model.items().iter().take(MAX_COMMAND_ITEMS) {
         let item_cls = if item.disabled {
             "badge srx-widget-muted"
         } else if item.pressed {
@@ -142,7 +189,7 @@ pub fn render_command_bar_html(id: &str, model: &CommandBarModel) -> String {
         };
         out.push_str(&format!(
             "<span class=\"{item_cls}\">{}</span> ",
-            escape_html(&item.format_chip())
+            escape_clean_html(&item.format_chip())
         ));
     }
     out.push_str("</div>");
@@ -155,15 +202,15 @@ pub fn render_timeline_feed_html(id: &str, model: &TimelineFeedModel, max_rows: 
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-timeline\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div class=\"srx-widget-muted\">{label} ({total} events)</div><ol>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
         total = model.events().len(),
     );
-    for ev in model.visible_events(max_rows) {
+    for ev in model.visible_events(max_rows.min(MAX_TIMELINE_ROWS)) {
         out.push_str(&format!(
             "<li class=\"{}\">{}</li>",
             severity_class(ev.severity),
-            escape_html(&ev.format_row())
+            escape_clean_html(&ev.format_row())
         ));
     }
     out.push_str("</ol></section>");
@@ -215,6 +262,61 @@ mod tests {
             assert!(!html.contains("<button"));
             assert!(html.contains("&lt;script&gt;"));
             assert!(!html.contains("onclick=\"x\""));
+        }
+    }
+
+    #[test]
+    fn batch10_html_presenters_strip_ansi_bidi_and_cap_rows() {
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}<script>alert(1)</script>";
+        let section = CollapsibleSectionModel::new(
+            10,
+            hostile,
+            (0..150).map(|i| format!("{hostile}-{i}")).collect(),
+            true,
+        );
+        let section_html = render_collapsible_section_html(hostile, &section, 500);
+        assert!(section_html.matches("<li>").count() <= MAX_COLLAPSIBLE_ROWS);
+
+        let meter = MeterGaugeModel::new(11, hostile, 0, 100, 50).with_unit(hostile);
+        let mut tags =
+            TagInputModel::new(12, hostile, (0..80).map(|_| hostile.to_owned()).collect());
+        tags.set_draft(hostile);
+        let tags_html = render_tag_input_html(hostile, &tags);
+        assert!(tags_html.matches("class=\"badge\"").count() <= MAX_TAGS);
+
+        let bar = CommandBarModel::new(
+            13,
+            hostile,
+            (0..80)
+                .map(|i| CommandBarItem::button(i + 1, hostile).with_shortcut(hostile))
+                .collect(),
+        );
+        let bar_html = render_command_bar_html(hostile, &bar);
+        assert!(bar_html.matches("<span class=\"badge").count() <= MAX_COMMAND_ITEMS);
+
+        let feed = TimelineFeedModel::new(
+            14,
+            hostile,
+            (0..180u64)
+                .map(|i| TimelineEvent::new(i + 1, ToastSeverity::Info, hostile, hostile, hostile))
+                .collect(),
+        );
+        let feed_html = render_timeline_feed_html(hostile, &feed, 500);
+        assert_eq!(feed_html.matches("<li ").count(), MAX_TIMELINE_ROWS);
+
+        for html in [
+            section_html,
+            render_meter_gauge_html(hostile, &meter),
+            tags_html,
+            bar_html,
+            feed_html,
+        ] {
+            assert!(!html.contains('\x1b'));
+            assert!(!html.contains('\u{202E}'));
+            assert!(!html.contains('\u{200B}'));
+            assert!(!html.contains("<script"));
+            assert!(!html.contains("style="));
+            assert!(!html.contains("javascript:"));
         }
     }
 }

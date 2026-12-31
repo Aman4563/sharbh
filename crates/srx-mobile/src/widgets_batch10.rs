@@ -7,6 +7,49 @@ use srx_kit::{
     TagInputModel, TimelineFeedModel, ToastSeverity,
 };
 
+const MAX_COLLAPSIBLE_ROWS: usize = 128;
+const MAX_TAGS: usize = 64;
+const MAX_COMMAND_ITEMS: usize = 64;
+const MAX_TIMELINE_ROWS: usize = 128;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn zone_name(zone: GaugeZone) -> &'static str {
     match zone {
         GaugeZone::Optimum => "optimum",
@@ -54,13 +97,18 @@ impl MobileCollapsibleSectionView {
         form: MobileSurfaceForm,
     ) -> Self {
         let lines = if model.is_expanded() {
-            model.lines().iter().take(max_rows).cloned().collect()
+            model
+                .lines()
+                .iter()
+                .take(max_rows.min(MAX_COLLAPSIBLE_ROWS))
+                .map(|l| sanitize_mobile_text(l))
+                .collect()
         } else {
             Vec::new()
         };
         Self {
-            id: id.into(),
-            summary: model.summary().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            summary: sanitize_mobile_text(model.summary()),
             lines,
             expanded: model.is_expanded(),
             disabled: model.is_disabled() || form.is_read_only(),
@@ -95,15 +143,15 @@ impl MobileMeterGaugeView {
     ) -> Self {
         let zone = model.zone();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            unit: model.unit().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            unit: sanitize_mobile_text(model.unit()),
             min: model.min(),
             max: model.max(),
             value: model.value(),
             ratio_bps: model.ratio_bps(),
             zone: zone_name(zone).to_owned(),
-            zone_tag: zone.tag().to_owned(),
+            zone_tag: sanitize_mobile_text(zone.tag()),
             read_only: form.is_read_only(),
         }
     }
@@ -130,10 +178,15 @@ impl MobileTagInputView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            tags: model.tags().to_vec(),
-            draft: model.draft().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            tags: model
+                .tags()
+                .iter()
+                .take(MAX_TAGS)
+                .map(|t| sanitize_mobile_text(t))
+                .collect(),
+            draft: sanitize_mobile_text(model.draft()),
             disabled: model.is_disabled() || form.is_read_only(),
             read_only: form.is_read_only(),
             min_target_pt: form.min_target_pt(),
@@ -175,19 +228,20 @@ impl MobileCommandBarView {
         let items = model
             .items()
             .iter()
+            .take(MAX_COMMAND_ITEMS)
             .map(|item| MobileCommandBarItemView {
                 id: item.id,
                 kind: item_kind_name(item.kind).to_owned(),
-                label: item.label.clone(),
-                shortcut: item.shortcut.clone(),
+                label: sanitize_mobile_text(&item.label),
+                shortcut: sanitize_mobile_text(&item.shortcut),
                 pressed: item.pressed,
                 disabled: item.disabled || form.is_read_only(),
-                chip_text: item.format_chip(),
+                chip_text: sanitize_mobile_text(&item.format_chip()),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             items,
             active_index: model.active_index(),
             read_only: form.is_read_only(),
@@ -227,20 +281,20 @@ impl MobileTimelineFeedView {
         form: MobileSurfaceForm,
     ) -> Self {
         let events = model
-            .visible_events(max_rows)
+            .visible_events(max_rows.min(MAX_TIMELINE_ROWS))
             .into_iter()
             .map(|ev| MobileTimelineEventView {
                 id: ev.id,
                 severity: severity_name(ev.severity).to_owned(),
-                timestamp: ev.timestamp.clone(),
-                actor: ev.actor.clone(),
-                summary: ev.summary.clone(),
-                row_text: ev.format_row(),
+                timestamp: sanitize_mobile_text(&ev.timestamp),
+                actor: sanitize_mobile_text(&ev.actor),
+                summary: sanitize_mobile_text(&ev.summary),
+                row_text: sanitize_mobile_text(&ev.format_row()),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             total_events: model.events().len(),
             events,
             read_only: form.is_read_only(),
@@ -323,5 +377,66 @@ mod tests {
                 Err(e) => panic!("serialize failed: {e}"),
             }
         }
+    }
+
+    #[test]
+    fn batch10_mobile_snapshots_strip_ansi_bidi_and_cap_items() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}Clean";
+        assert_eq!(sanitize_mobile_text(hostile), "Clean");
+
+        let section = CollapsibleSectionModel::new(
+            10,
+            hostile,
+            (0..150).map(|_| hostile.to_owned()).collect(),
+            true,
+        );
+        let s_view = MobileCollapsibleSectionView::from_model(hostile, &section, 500, phone);
+        assert_eq!(s_view.id, "Clean");
+        assert_eq!(s_view.summary, "Clean");
+        assert!(s_view.lines.len() <= MAX_COLLAPSIBLE_ROWS);
+        assert_eq!(s_view.lines[0], "Clean");
+
+        let meter = MeterGaugeModel::new(11, hostile, 0, 100, 40).with_unit(hostile);
+        let m_view = MobileMeterGaugeView::from_model(hostile, &meter, phone);
+        assert_eq!(m_view.id, "Clean");
+        assert_eq!(m_view.label, "Clean");
+        assert_eq!(m_view.unit, "Clean");
+
+        let mut tags =
+            TagInputModel::new(12, hostile, (0..80).map(|_| hostile.to_owned()).collect());
+        tags.set_draft(hostile);
+        let t_view = MobileTagInputView::from_model(hostile, &tags, phone);
+        assert_eq!(t_view.id, "Clean");
+        assert_eq!(t_view.draft, "Clean");
+        assert!(t_view.tags.len() <= MAX_TAGS);
+        assert_eq!(t_view.tags[0], "Clean");
+
+        let bar = CommandBarModel::new(
+            13,
+            hostile,
+            (0..80)
+                .map(|i| CommandBarItem::button(i + 1, hostile).with_shortcut(hostile))
+                .collect(),
+        );
+        let b_view = MobileCommandBarView::from_model(hostile, &bar, phone);
+        assert_eq!(b_view.id, "Clean");
+        assert!(b_view.items.len() <= MAX_COMMAND_ITEMS);
+        assert_eq!(b_view.items[0].label, "Clean");
+        assert_eq!(b_view.items[0].shortcut, "Clean");
+        assert!(!b_view.items[0].chip_text.contains('\u{202E}'));
+
+        let feed = TimelineFeedModel::new(
+            14,
+            hostile,
+            (0..180u64)
+                .map(|i| TimelineEvent::new(i + 1, ToastSeverity::Info, hostile, hostile, hostile))
+                .collect(),
+        );
+        let f_view = MobileTimelineFeedView::from_model(hostile, &feed, 500, phone);
+        assert_eq!(f_view.id, "Clean");
+        assert_eq!(f_view.events.len(), MAX_TIMELINE_ROWS);
+        assert_eq!(f_view.events[0].actor, "Clean");
+        assert!(!f_view.events[0].row_text.contains('\x1b'));
     }
 }
