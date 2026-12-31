@@ -4,6 +4,7 @@ use crate::{
     BotError, BotStateStore, WebhookSeenOutcome, hex_decode, hex_encode, is_invisible_format,
     validate_ident,
 };
+use ed25519_dalek::{Signature, VerifyingKey};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1349,6 +1350,219 @@ impl RelayWebhookDrainer {
 /// Reports whether a drain verify error is transient (retryable) rather than a bad webhook.
 fn is_transient_drain_error(err: &BotError) -> bool {
     matches!(err, BotError::Storage(_) | BotError::RateLimited(_))
+}
+
+/// Configuration for [`Ed25519WebhookVerifier`] (`ADR-0046`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ed25519WebhookConfig {
+    pub verifying_key: [u8; 32],
+    pub replay_window_secs: i64,
+    pub max_future_skew_secs: i64,
+    pub max_body_bytes: usize,
+    pub max_seen_nonces: usize,
+}
+
+impl Ed25519WebhookConfig {
+    /// Creates an Ed25519 webhook verifier config, rejecting all-zero or weak small-order keys.
+    pub fn new(verifying_key: [u8; 32]) -> Result<Self, BotError> {
+        if bool::from(verifying_key.ct_eq(&[0u8; 32])) {
+            return Err(BotError::InvalidInput(
+                "Ed25519 webhook verifying_key must not be all-zero".to_owned(),
+            ));
+        }
+        let vk = VerifyingKey::from_bytes(&verifying_key).map_err(|_| {
+            BotError::InvalidInput("Ed25519 webhook verifying_key is invalid".to_owned())
+        })?;
+        if vk.is_weak() {
+            return Err(BotError::InvalidInput(
+                "Ed25519 webhook verifying_key is a weak small-order key".to_owned(),
+            ));
+        }
+        Ok(Self {
+            verifying_key,
+            replay_window_secs: DEFAULT_REPLAY_WINDOW_SECS,
+            max_future_skew_secs: DEFAULT_MAX_FUTURE_SKEW_SECS,
+            max_body_bytes: MAX_DRAIN_ASSEMBLED_BYTES,
+            max_seen_nonces: DEFAULT_MAX_SEEN_NONCES,
+        })
+    }
+}
+
+/// Stateful strict Ed25519 webhook verifier over `timestamp || "." || nonce || "." || body` (`ADR-0046`).
+#[derive(Debug)]
+pub struct Ed25519WebhookVerifier {
+    cfg: Ed25519WebhookConfig,
+    seen: BTreeMap<(String, String), i64>,
+    state_store: Option<Arc<BotStateStore>>,
+}
+
+impl Ed25519WebhookVerifier {
+    /// Creates an in-memory Ed25519 webhook verifier.
+    pub fn new(cfg: Ed25519WebhookConfig) -> Result<Self, BotError> {
+        let _ = Ed25519WebhookConfig::new(cfg.verifying_key)?;
+        Ok(Self {
+            cfg,
+            seen: BTreeMap::new(),
+            state_store: None,
+        })
+    }
+
+    /// Creates an Ed25519 webhook verifier backed by durable `srx-bots.db` replay and DLQ tables.
+    pub fn with_state_store(
+        cfg: Ed25519WebhookConfig,
+        state_store: Arc<BotStateStore>,
+    ) -> Result<Self, BotError> {
+        let _ = Ed25519WebhookConfig::new(cfg.verifying_key)?;
+        Ok(Self {
+            cfg,
+            seen: BTreeMap::new(),
+            state_store: Some(state_store),
+        })
+    }
+
+    /// Builds the canonical signed message `timestamp || "." || nonce || "." || body`.
+    pub fn canonical_signed_message(timestamp_secs: i64, nonce: &str, body: &[u8]) -> Vec<u8> {
+        let ts = timestamp_secs.to_string();
+        let mut msg = Vec::with_capacity(ts.len() + 1 + nonce.len() + 1 + body.len());
+        msg.extend_from_slice(ts.as_bytes());
+        msg.push(b'.');
+        msg.extend_from_slice(nonce.as_bytes());
+        msg.push(b'.');
+        msg.extend_from_slice(body);
+        msg
+    }
+
+    fn record_dlq_best_effort(
+        &self,
+        provider: WebhookProviderProfile,
+        err: &BotError,
+        body: &[u8],
+        now_secs: i64,
+    ) {
+        if let Some(ref db) = self.state_store {
+            let received_ns = now_secs.saturating_mul(1_000_000_000);
+            let _ = db.record_webhook_dlq(provider.as_str(), &err.to_string(), body, received_ns);
+        }
+    }
+
+    /// Verifies an Ed25519 webhook signature, replay window, body cap, and durable seen cache.
+    pub fn verify_for_provider(
+        &mut self,
+        provider: WebhookProviderProfile,
+        timestamp_secs: i64,
+        nonce: &str,
+        sig_hex: &str,
+        body: &[u8],
+        now_secs: i64,
+    ) -> Result<VerifiedWebhook, BotError> {
+        let res = (|| -> Result<VerifiedWebhook, BotError> {
+            if self.cfg.replay_window_secs < 0
+                || self.cfg.replay_window_secs > MAX_REPLAY_WINDOW_SECS
+            {
+                return Err(BotError::InvalidInput(format!(
+                    "replay_window_secs must be within 0..={MAX_REPLAY_WINDOW_SECS}"
+                )));
+            }
+            if self.cfg.max_future_skew_secs < 0
+                || self.cfg.max_future_skew_secs > MAX_FUTURE_SKEW_SECS
+            {
+                return Err(BotError::InvalidInput(format!(
+                    "max_future_skew_secs must be within 0..={MAX_FUTURE_SKEW_SECS}"
+                )));
+            }
+            if self.cfg.max_body_bytes == 0 || self.cfg.max_body_bytes > MAX_DRAIN_ASSEMBLED_BYTES {
+                return Err(BotError::InvalidInput(format!(
+                    "max_body_bytes must be within 1..={MAX_DRAIN_ASSEMBLED_BYTES}"
+                )));
+            }
+            if body.len() > self.cfg.max_body_bytes {
+                return Err(BotError::PayloadTooLarge {
+                    actual_bytes: body.len(),
+                    max_bytes: self.cfg.max_body_bytes,
+                });
+            }
+            validate_nonce(nonce)?;
+            let age = now_secs.saturating_sub(timestamp_secs);
+            if age > self.cfg.replay_window_secs {
+                return Err(BotError::WebhookExpired(format!(
+                    "timestamp age {age}s exceeds window {}s",
+                    self.cfg.replay_window_secs
+                )));
+            }
+            if age < -self.cfg.max_future_skew_secs {
+                return Err(BotError::WebhookExpired(format!(
+                    "timestamp {}s is too far in future",
+                    -age
+                )));
+            }
+            let sig_bytes = hex_decode(sig_hex)?;
+            let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
+                BotError::SignatureInvalid("Ed25519 signature must be 64 bytes".to_owned())
+            })?;
+            let vk = VerifyingKey::from_bytes(&self.cfg.verifying_key).map_err(|_| {
+                BotError::InvalidInput("Ed25519 webhook verifying_key is invalid".to_owned())
+            })?;
+            if vk.is_weak() {
+                return Err(BotError::InvalidInput(
+                    "Ed25519 webhook verifying_key is a weak small-order key".to_owned(),
+                ));
+            }
+            let msg = Self::canonical_signed_message(timestamp_secs, nonce, body);
+            let sig = Signature::from_bytes(&sig_arr);
+            vk.verify_strict(&msg, &sig).map_err(|_| {
+                BotError::SignatureInvalid("Ed25519 verification failed".to_owned())
+            })?;
+
+            let expires_secs = now_secs.saturating_add(MAILBOX_REPLAY_RETENTION_SECS);
+            if let Some(ref db) = self.state_store {
+                let outcome = db.record_webhook_seen(
+                    provider.as_str(),
+                    nonce,
+                    expires_secs.saturating_mul(1_000_000_000),
+                    now_secs.saturating_mul(1_000_000_000),
+                    self.cfg.max_seen_nonces,
+                )?;
+                match outcome {
+                    WebhookSeenOutcome::Recorded => {}
+                    WebhookSeenOutcome::Replayed => {
+                        return Err(BotError::WebhookReplayed(format!(
+                            "replayed Ed25519 webhook nonce '{nonce}'"
+                        )));
+                    }
+                    WebhookSeenOutcome::CacheFull => {
+                        return Err(BotError::RateLimited(
+                            "CacheFull: webhook replay cache full of unexpired nonces".to_owned(),
+                        ));
+                    }
+                }
+            } else {
+                self.seen.retain(|_, exp| *exp >= now_secs);
+                let key = (provider.as_str().to_owned(), nonce.to_owned());
+                if self.seen.contains_key(&key) {
+                    return Err(BotError::WebhookReplayed(format!(
+                        "replayed Ed25519 webhook nonce '{nonce}'"
+                    )));
+                }
+                if self.seen.len() >= self.cfg.max_seen_nonces {
+                    return Err(BotError::RateLimited(
+                        "CacheFull: webhook replay cache full of unexpired nonces".to_owned(),
+                    ));
+                }
+                self.seen.insert(key, expires_secs);
+            }
+
+            Ok(VerifiedWebhook {
+                timestamp_secs,
+                nonce: nonce.to_owned(),
+                body: body.to_vec(),
+                trust_rank: TrustRank::UntrustedExternal,
+            })
+        })();
+        if let Err(ref err) = res {
+            self.record_dlq_best_effort(provider, err, body, now_secs);
+        }
+        res
+    }
 }
 
 #[cfg(test)]

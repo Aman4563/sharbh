@@ -13,9 +13,9 @@ use crate::ddl::{
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
     KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, KERNEL_V19_DDL,
     KERNEL_V19_USER_VERSION, KERNEL_V20_DDL, KERNEL_V20_USER_VERSION, KERNEL_V21_DDL,
-    KERNEL_V21_TABLE_COUNT, KERNEL_V21_USER_VERSION, apply_pragmas, is_invisible_format,
-    open_db_nofollow, open_db_read_only_nofollow, prepare_db_and_sidecars_0600,
-    verify_sidecars_0600_lstat,
+    KERNEL_V21_TABLE_COUNT, KERNEL_V21_USER_VERSION, KERNEL_V22_DDL, KERNEL_V22_TABLE_COUNT,
+    KERNEL_V22_USER_VERSION, apply_pragmas, is_invisible_format, open_db_nofollow,
+    open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -1987,6 +1987,11 @@ impl KernelStore {
             }
             if current_ver < KERNEL_V21_USER_VERSION
                 && let Err(e) = apply_v21_migration(&conn, backup_path_created.as_deref(), now_ns)
+            {
+                return restore_backup(conn, backup_path_created, e);
+            }
+            if current_ver < KERNEL_V22_USER_VERSION
+                && let Err(e) = apply_v22_migration(&conn, backup_path_created.as_deref(), now_ns)
             {
                 return restore_backup(conn, backup_path_created, e);
             }
@@ -16169,6 +16174,491 @@ fn apply_v21_migration(
         Err(e) => {
             let _ = conn.execute_batch("ROLLBACK;");
             Err(e)
+        }
+    }
+}
+
+/// Runs the additive `v21 -> v22` migration (`scheduled_grants`, `ADR-0046`).
+fn apply_v22_migration(
+    conn: &Connection,
+    backup_path: Option<&Path>,
+    now_ns: i64,
+) -> Result<(), KernelError> {
+    conn.execute_batch("BEGIN IMMEDIATE;")
+        .map_err(|e| KernelError::Storage(format!("kernel v21->v22 begin failed: {e}")))?;
+    let inner = (|| -> Result<(), KernelError> {
+        let live_ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read user_version failed: {e}")))?;
+        if live_ver > KERNEL_SCHEMA_VERSION {
+            return Err(KernelError::Storage(format!(
+                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+            )));
+        }
+        if live_ver == KERNEL_V21_USER_VERSION {
+            conn.execute_batch(KERNEL_V22_DDL)
+                .map_err(|e| KernelError::Storage(format!("kernel v21->v22 ddl failed: {e}")))?;
+            conn.execute_batch(&format!("PRAGMA user_version = {KERNEL_V22_USER_VERSION};"))
+                .map_err(|e| {
+                    KernelError::Storage(format!("kernel v21->v22 set user_version: {e}"))
+                })?;
+            let live_tables: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| KernelError::Storage(format!("kernel v21->v22 table count: {e}")))?;
+            if usize::try_from(live_tables).ok() != Some(KERNEL_V22_TABLE_COUNT) {
+                return Err(KernelError::Storage(format!(
+                    "kernel v21->v22 expected {KERNEL_V22_TABLE_COUNT} tables, found {live_tables}"
+                )));
+            }
+            if let Some(bpath) = backup_path {
+                let bstr = bpath.to_string_lossy().into_owned();
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration backup path: {e}")))?;
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration completed_ns: {e}")))?;
+            }
+        }
+        Ok(())
+    })();
+    match inner {
+        Ok(()) => conn
+            .execute_batch("COMMIT;")
+            .map_err(|e| KernelError::Storage(format!("kernel v21->v22 commit failed: {e}"))),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+/// Persisted `scheduled_grants` row (`KERNEL_V22_DDL`, `ADR-0046`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledGrantRow {
+    pub grant_id: [u8; 16],
+    pub automation_id: [u8; 16],
+    pub workspace_id: [u8; 16],
+    pub dep_class: srx_proto::ScheduledGrantDepClass,
+    pub repo_head_oid: Vec<u8>,
+    pub allow_head_drift: bool,
+    pub prompt_blake3: [u8; 32],
+    pub allowed_tools_blake3: [u8; 32],
+    pub issuer_pubkey: [u8; 32],
+    pub signature: Vec<u8>,
+    pub revocation_epoch: u64,
+    pub revoked_ns: Option<i64>,
+    pub max_runs: u64,
+    pub runs_used: u64,
+    pub max_usd_per_day_micro_usd: u64,
+    pub max_usd_total_micro_usd: u64,
+    pub spent_micro_usd: u64,
+    pub sandbox_tier: srx_proto::SandboxTier,
+    pub egress_tier: srx_proto::EgressTier,
+    pub not_before_ns: i64,
+    pub expires_ns: i64,
+    pub created_ns: i64,
+}
+
+fn sandbox_tier_label(tier: srx_proto::SandboxTier) -> &'static str {
+    match tier {
+        srx_proto::SandboxTier::Tier1MicroVm => "Tier1MicroVm",
+        srx_proto::SandboxTier::Tier2OsSandbox => "Tier2OsSandbox",
+        srx_proto::SandboxTier::Tier3WorktreeOnly => "Tier3WorktreeOnly",
+    }
+}
+
+fn parse_sandbox_tier_label(raw: &str) -> rusqlite::Result<srx_proto::SandboxTier> {
+    match raw {
+        "Tier1MicroVm" => Ok(srx_proto::SandboxTier::Tier1MicroVm),
+        "Tier2OsSandbox" => Ok(srx_proto::SandboxTier::Tier2OsSandbox),
+        "Tier3WorktreeOnly" => Ok(srx_proto::SandboxTier::Tier3WorktreeOnly),
+        _ => Err(rusqlite::Error::InvalidColumnType(
+            17,
+            "sandbox_tier".to_owned(),
+            rusqlite::types::Type::Text,
+        )),
+    }
+}
+
+fn egress_tier_label(tier: srx_proto::EgressTier) -> &'static str {
+    match tier {
+        srx_proto::EgressTier::AirgapLocal => "AirgapLocal",
+        srx_proto::EgressTier::LanVpnMesh => "LanVpnMesh",
+        srx_proto::EgressTier::InternetRelay => "InternetRelay",
+    }
+}
+
+fn parse_egress_tier_label(raw: &str) -> rusqlite::Result<srx_proto::EgressTier> {
+    match raw {
+        "AirgapLocal" => Ok(srx_proto::EgressTier::AirgapLocal),
+        "LanVpnMesh" => Ok(srx_proto::EgressTier::LanVpnMesh),
+        "InternetRelay" => Ok(srx_proto::EgressTier::InternetRelay),
+        _ => Err(rusqlite::Error::InvalidColumnType(
+            18,
+            "egress_tier".to_owned(),
+            rusqlite::types::Type::Text,
+        )),
+    }
+}
+
+fn read_blob16(row: &rusqlite::Row<'_>, idx: usize, col: &str) -> rusqlite::Result<[u8; 16]> {
+    let raw: Vec<u8> = row.get(idx)?;
+    raw.try_into().map_err(|_| {
+        rusqlite::Error::InvalidColumnType(idx, col.to_owned(), rusqlite::types::Type::Blob)
+    })
+}
+
+fn read_blob32(row: &rusqlite::Row<'_>, idx: usize, col: &str) -> rusqlite::Result<[u8; 32]> {
+    let raw: Vec<u8> = row.get(idx)?;
+    raw.try_into().map_err(|_| {
+        rusqlite::Error::InvalidColumnType(idx, col.to_owned(), rusqlite::types::Type::Blob)
+    })
+}
+
+fn read_scheduled_grant_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduledGrantRow> {
+    let dep_raw: String = row.get(3)?;
+    let dep_class = srx_proto::ScheduledGrantDepClass::parse_str(&dep_raw).ok_or_else(|| {
+        rusqlite::Error::InvalidColumnType(3, "dep_class".to_owned(), rusqlite::types::Type::Text)
+    })?;
+    let drift_i64: i64 = row.get(5)?;
+    let rev_epoch_i64: i64 = row.get(10)?;
+    let max_runs_i64: i64 = row.get(12)?;
+    let runs_used_i64: i64 = row.get(13)?;
+    let max_day_i64: i64 = row.get(14)?;
+    let max_tot_i64: i64 = row.get(15)?;
+    let spent_i64: i64 = row.get(16)?;
+    let sandbox_raw: String = row.get(17)?;
+    let egress_raw: String = row.get(18)?;
+    let to_u64 = |v: i64, idx: usize, col: &str| {
+        u64::try_from(v).map_err(|_| {
+            rusqlite::Error::InvalidColumnType(idx, col.to_owned(), rusqlite::types::Type::Integer)
+        })
+    };
+    Ok(ScheduledGrantRow {
+        grant_id: read_blob16(row, 0, "grant_id")?,
+        automation_id: read_blob16(row, 1, "automation_id")?,
+        workspace_id: read_blob16(row, 2, "workspace_id")?,
+        dep_class,
+        repo_head_oid: row.get(4)?,
+        allow_head_drift: drift_i64 != 0,
+        prompt_blake3: read_blob32(row, 6, "prompt_blake3")?,
+        allowed_tools_blake3: read_blob32(row, 7, "allowed_tools_blake3")?,
+        issuer_pubkey: read_blob32(row, 8, "issuer_pubkey")?,
+        signature: row.get(9)?,
+        revocation_epoch: to_u64(rev_epoch_i64, 10, "revocation_epoch")?,
+        revoked_ns: row.get(11)?,
+        max_runs: to_u64(max_runs_i64, 12, "max_runs")?,
+        runs_used: to_u64(runs_used_i64, 13, "runs_used")?,
+        max_usd_per_day_micro_usd: to_u64(max_day_i64, 14, "max_usd_per_day_micro")?,
+        max_usd_total_micro_usd: to_u64(max_tot_i64, 15, "max_usd_total_micro")?,
+        spent_micro_usd: to_u64(spent_i64, 16, "spent_micro_usd")?,
+        sandbox_tier: parse_sandbox_tier_label(&sandbox_raw)?,
+        egress_tier: parse_egress_tier_label(&egress_raw)?,
+        not_before_ns: row.get(19)?,
+        expires_ns: row.get(20)?,
+        created_ns: row.get(21)?,
+    })
+}
+
+impl KernelStore {
+    /// Persists a validated, Ed25519-signed `ScheduledGrantV1` (`KERNEL_V22`, `NonRewindable`).
+    pub fn insert_scheduled_grant(
+        &self,
+        signed: &srx_kernel::SignedScheduledGrantV1,
+        created_ns: i64,
+    ) -> Result<(), KernelError> {
+        signed.grant.validate()?;
+        let _ = srx_kernel::validate_grant_pubkey(&signed.issuer_pubkey)?;
+        if signed.signature.len() != 64 {
+            return Err(KernelError::InvalidInput(
+                "scheduled grant signature must be 64 bytes".to_owned(),
+            ));
+        }
+        let rev_epoch = i64::try_from(signed.grant.revocation_epoch)
+            .map_err(|_| KernelError::InvalidInput("revocation_epoch overflow".to_owned()))?;
+        let max_runs = i64::try_from(signed.grant.max_runs)
+            .map_err(|_| KernelError::InvalidInput("max_runs overflow".to_owned()))?;
+        let max_day = i64::try_from(signed.grant.max_usd_per_day_micro_usd).map_err(|_| {
+            KernelError::InvalidInput("max_usd_per_day_micro_usd overflow".to_owned())
+        })?;
+        let max_total = i64::try_from(signed.grant.max_usd_total_micro_usd).map_err(|_| {
+            KernelError::InvalidInput("max_usd_total_micro_usd overflow".to_owned())
+        })?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO scheduled_grants (
+                grant_id, automation_id, workspace_id, dep_class, repo_head_oid,
+                allow_head_drift, prompt_blake3, allowed_tools_blake3, issuer_pubkey,
+                signature, revocation_epoch, revoked_ns, max_runs, runs_used,
+                max_usd_per_day_micro, max_usd_total_micro, spent_micro_usd,
+                sandbox_tier, egress_tier, not_before_ns, expires_ns, created_ns
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5,
+                ?6, ?7, ?8, ?9,
+                ?10, ?11, NULL, ?12, 0,
+                ?13, ?14, 0,
+                ?15, ?16, ?17, ?18, ?19
+            )",
+            params![
+                signed.grant.grant_id.as_slice(),
+                signed.grant.automation_id.as_slice(),
+                signed.grant.workspace_id.as_slice(),
+                signed.grant.dep_class.as_str(),
+                signed.grant.repo_head_oid.as_slice(),
+                i64::from(signed.grant.allow_head_drift),
+                signed.grant.prompt_blake3.as_slice(),
+                signed.grant.allowed_tools_blake3.as_slice(),
+                signed.issuer_pubkey.as_slice(),
+                signed.signature.as_slice(),
+                rev_epoch,
+                max_runs,
+                max_day,
+                max_total,
+                sandbox_tier_label(signed.grant.sandbox_tier),
+                egress_tier_label(signed.grant.egress_tier),
+                signed.grant.not_before_ns,
+                signed.grant.expires_ns,
+                created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert scheduled_grant failed: {e}")))?;
+        Ok(())
+    }
+
+    /// Reads one `scheduled_grants` row by `grant_id`.
+    pub fn get_scheduled_grant(
+        &self,
+        grant_id: [u8; 16],
+    ) -> Result<Option<ScheduledGrantRow>, KernelError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.query_row(
+            "SELECT grant_id, automation_id, workspace_id, dep_class, repo_head_oid,
+                    allow_head_drift, prompt_blake3, allowed_tools_blake3, issuer_pubkey,
+                    signature, revocation_epoch, revoked_ns, max_runs, runs_used,
+                    max_usd_per_day_micro, max_usd_total_micro, spent_micro_usd,
+                    sandbox_tier, egress_tier, not_before_ns, expires_ns, created_ns
+             FROM scheduled_grants WHERE grant_id = ?1",
+            params![grant_id.as_slice()],
+            read_scheduled_grant_row,
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("get scheduled_grant failed: {e}")))
+    }
+
+    /// Lists `scheduled_grants` rows, optionally filtered by `automation_id` and revocation state.
+    pub fn list_scheduled_grants(
+        &self,
+        automation_id: Option<[u8; 16]>,
+        include_revoked: bool,
+        limit: usize,
+    ) -> Result<Vec<ScheduledGrantRow>, KernelError> {
+        let capped = i64::try_from(limit.clamp(1, srx_proto::MAX_EDGE_INGRESS_LIST))
+            .map_err(|_| KernelError::InvalidInput("limit overflow".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let mut out = Vec::new();
+        match (automation_id, include_revoked) {
+            (Some(aid), true) => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT grant_id, automation_id, workspace_id, dep_class, repo_head_oid,
+                                allow_head_drift, prompt_blake3, allowed_tools_blake3, issuer_pubkey,
+                                signature, revocation_epoch, revoked_ns, max_runs, runs_used,
+                                max_usd_per_day_micro, max_usd_total_micro, spent_micro_usd,
+                                sandbox_tier, egress_tier, not_before_ns, expires_ns, created_ns
+                         FROM scheduled_grants WHERE automation_id = ?1
+                         ORDER BY created_ns DESC LIMIT ?2",
+                    )
+                    .map_err(|e| KernelError::Storage(format!("prepare list grants: {e}")))?;
+                let rows = stmt
+                    .query_map(params![aid.as_slice(), capped], read_scheduled_grant_row)
+                    .map_err(|e| KernelError::Storage(format!("query list grants: {e}")))?;
+                for r in rows {
+                    out.push(r.map_err(|e| KernelError::Storage(format!("read grant row: {e}")))?);
+                }
+            }
+            (Some(aid), false) => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT grant_id, automation_id, workspace_id, dep_class, repo_head_oid,
+                                allow_head_drift, prompt_blake3, allowed_tools_blake3, issuer_pubkey,
+                                signature, revocation_epoch, revoked_ns, max_runs, runs_used,
+                                max_usd_per_day_micro, max_usd_total_micro, spent_micro_usd,
+                                sandbox_tier, egress_tier, not_before_ns, expires_ns, created_ns
+                         FROM scheduled_grants WHERE automation_id = ?1 AND revoked_ns IS NULL
+                         ORDER BY created_ns DESC LIMIT ?2",
+                    )
+                    .map_err(|e| KernelError::Storage(format!("prepare list grants: {e}")))?;
+                let rows = stmt
+                    .query_map(params![aid.as_slice(), capped], read_scheduled_grant_row)
+                    .map_err(|e| KernelError::Storage(format!("query list grants: {e}")))?;
+                for r in rows {
+                    out.push(r.map_err(|e| KernelError::Storage(format!("read grant row: {e}")))?);
+                }
+            }
+            (None, true) => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT grant_id, automation_id, workspace_id, dep_class, repo_head_oid,
+                                allow_head_drift, prompt_blake3, allowed_tools_blake3, issuer_pubkey,
+                                signature, revocation_epoch, revoked_ns, max_runs, runs_used,
+                                max_usd_per_day_micro, max_usd_total_micro, spent_micro_usd,
+                                sandbox_tier, egress_tier, not_before_ns, expires_ns, created_ns
+                         FROM scheduled_grants ORDER BY created_ns DESC LIMIT ?1",
+                    )
+                    .map_err(|e| KernelError::Storage(format!("prepare list grants: {e}")))?;
+                let rows = stmt
+                    .query_map(params![capped], read_scheduled_grant_row)
+                    .map_err(|e| KernelError::Storage(format!("query list grants: {e}")))?;
+                for r in rows {
+                    out.push(r.map_err(|e| KernelError::Storage(format!("read grant row: {e}")))?);
+                }
+            }
+            (None, false) => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT grant_id, automation_id, workspace_id, dep_class, repo_head_oid,
+                                allow_head_drift, prompt_blake3, allowed_tools_blake3, issuer_pubkey,
+                                signature, revocation_epoch, revoked_ns, max_runs, runs_used,
+                                max_usd_per_day_micro, max_usd_total_micro, spent_micro_usd,
+                                sandbox_tier, egress_tier, not_before_ns, expires_ns, created_ns
+                         FROM scheduled_grants WHERE revoked_ns IS NULL
+                         ORDER BY created_ns DESC LIMIT ?1",
+                    )
+                    .map_err(|e| KernelError::Storage(format!("prepare list grants: {e}")))?;
+                let rows = stmt
+                    .query_map(params![capped], read_scheduled_grant_row)
+                    .map_err(|e| KernelError::Storage(format!("query list grants: {e}")))?;
+                for r in rows {
+                    out.push(r.map_err(|e| KernelError::Storage(format!("read grant row: {e}")))?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Revokes a `scheduled_grants` row and increments `revocation_epoch`.
+    ///
+    /// Returns `Ok(true)` if newly revoked, or `Ok(false)` if missing or already revoked.
+    pub fn revoke_scheduled_grant(
+        &self,
+        grant_id: [u8; 16],
+        revoked_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let changed = conn
+            .execute(
+                "UPDATE scheduled_grants
+                 SET revoked_ns = ?1, revocation_epoch = revocation_epoch + 1
+                 WHERE grant_id = ?2 AND revoked_ns IS NULL",
+                params![revoked_ns, grant_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("revoke scheduled_grant failed: {e}")))?;
+        Ok(changed > 0)
+    }
+
+    /// Atomically validates bounds and records one run + spend delta on a `scheduled_grants` row.
+    pub fn consume_scheduled_grant_run(
+        &self,
+        grant_id: [u8; 16],
+        delta_micro_usd: u64,
+        now_ns: i64,
+    ) -> Result<ScheduledGrantRow, KernelError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|e| KernelError::Storage(format!("consume grant begin failed: {e}")))?;
+        let inner = (|| -> Result<ScheduledGrantRow, KernelError> {
+            let mut row = conn
+                .query_row(
+                    "SELECT grant_id, automation_id, workspace_id, dep_class, repo_head_oid,
+                            allow_head_drift, prompt_blake3, allowed_tools_blake3, issuer_pubkey,
+                            signature, revocation_epoch, revoked_ns, max_runs, runs_used,
+                            max_usd_per_day_micro, max_usd_total_micro, spent_micro_usd,
+                            sandbox_tier, egress_tier, not_before_ns, expires_ns, created_ns
+                     FROM scheduled_grants WHERE grant_id = ?1",
+                    params![grant_id.as_slice()],
+                    read_scheduled_grant_row,
+                )
+                .optional()
+                .map_err(|e| KernelError::Storage(format!("read grant for consume: {e}")))?
+                .ok_or_else(|| KernelError::Storage("scheduled grant not found".to_owned()))?;
+            if row.revoked_ns.is_some() {
+                return Err(KernelError::Storage(
+                    "scheduled grant has been revoked".to_owned(),
+                ));
+            }
+            if now_ns < row.not_before_ns || now_ns >= row.expires_ns {
+                return Err(KernelError::Storage(
+                    "scheduled grant is outside its validity window".to_owned(),
+                ));
+            }
+            let next_runs = row
+                .runs_used
+                .checked_add(1)
+                .ok_or_else(|| KernelError::Storage("scheduled grant runs overflow".to_owned()))?;
+            if next_runs > row.max_runs {
+                return Err(KernelError::Storage(
+                    "scheduled grant max_runs exhausted".to_owned(),
+                ));
+            }
+            let next_spent = row
+                .spent_micro_usd
+                .checked_add(delta_micro_usd)
+                .ok_or_else(|| KernelError::Storage("scheduled grant spend overflow".to_owned()))?;
+            if next_spent > row.max_usd_total_micro_usd {
+                return Err(KernelError::Storage(
+                    "scheduled grant max_usd_total_micro_usd exhausted".to_owned(),
+                ));
+            }
+            let next_runs_i64 = i64::try_from(next_runs)
+                .map_err(|_| KernelError::Storage("runs_used overflow".to_owned()))?;
+            let next_spent_i64 = i64::try_from(next_spent)
+                .map_err(|_| KernelError::Storage("spent_micro_usd overflow".to_owned()))?;
+            conn.execute(
+                "UPDATE scheduled_grants
+                 SET runs_used = ?1, spent_micro_usd = ?2
+                 WHERE grant_id = ?3",
+                params![next_runs_i64, next_spent_i64, grant_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("update grant spend failed: {e}")))?;
+            row.runs_used = next_runs;
+            row.spent_micro_usd = next_spent;
+            Ok(row)
+        })();
+        match inner {
+            Ok(row) => {
+                conn.execute_batch("COMMIT;").map_err(|e| {
+                    KernelError::Storage(format!("consume grant commit failed: {e}"))
+                })?;
+                Ok(row)
+            }
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                Err(e)
+            }
         }
     }
 }

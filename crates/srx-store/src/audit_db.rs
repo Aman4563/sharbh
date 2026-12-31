@@ -2855,11 +2855,9 @@ fn normalize_ext_jcs(raw: &str) -> Result<String, KernelError> {
     if trimmed.is_empty() {
         return Ok("{}".into());
     }
-    let parsed = srx_kernel::parse_json_no_duplicate_keys(
-        trimmed.as_bytes(),
-        srx_kernel::MAX_JSON_DEPTH,
-    )
-    .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+    let parsed =
+        srx_kernel::parse_json_no_duplicate_keys(trimmed.as_bytes(), srx_kernel::MAX_JSON_DEPTH)
+            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
     let Some(map) = parsed.as_object() else {
         return Err(KernelError::Storage("ext_jcs must be a JSON object".into()));
     };
@@ -2889,6 +2887,9 @@ fn normalize_ext_jcs(raw: &str) -> Result<String, KernelError> {
     }
     if map.contains_key(srx_kernel::HAVO_EXT_JCS_KEY) {
         srx_kernel::HavoExtV1::extract_from_ext_jcs(&canonical)?;
+    }
+    if map.contains_key(srx_kernel::SCHEDULED_GRANT_EXT_JCS_KEY) {
+        srx_kernel::ScheduledGrantReceiptExtV1::extract_from_ext_jcs(&canonical)?;
     }
     Ok(canonical)
 }

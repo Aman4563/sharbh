@@ -443,8 +443,11 @@ pub const KERNEL_V20_USER_VERSION: u32 = 20;
 /// `srx-kernel.db` schema version for lexicographic HAVO and taste priors (`RFC-H1`, `design/attention.md`).
 pub const KERNEL_V21_USER_VERSION: u32 = 21;
 
-/// Active `srx-kernel.db` schema version (`user_version = 21`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V21_USER_VERSION;
+/// `srx-kernel.db` schema version for edge ingress scheduled grants (`ADR-0046`, `design/ingress.md`).
+pub const KERNEL_V22_USER_VERSION: u32 = 22;
+
+/// Active `srx-kernel.db` schema version (`user_version = 22`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V22_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -505,6 +508,9 @@ pub const KERNEL_V20_TABLE_COUNT: usize = 91;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 21` (`91 + 3`).
 pub const KERNEL_V21_TABLE_COUNT: usize = 94;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 22` (`94 + 1`).
+pub const KERNEL_V22_TABLE_COUNT: usize = 95;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1413,6 +1419,38 @@ WHEN OLD.org_scope LIKE 'taste:%'
 BEGIN
     SELECT RAISE(ABORT, 'srx-kernel.db org_policy_state taste reset_epoch is monotonic');
 END;
+"#;
+
+/// Additive `v21 -> v22` `NonRewindable` table for Ed25519-signed scheduled grants (`ADR-0046`).
+/// Intentionally omits `IF NOT EXISTS` so a corrupt pre-existing table fails the migration
+/// transaction and restores the backup intact.
+pub const KERNEL_V22_DDL: &str = r#"
+CREATE TABLE scheduled_grants (
+    grant_id                BLOB PRIMARY KEY CHECK (length(grant_id) = 16),
+    automation_id           BLOB NOT NULL CHECK (length(automation_id) = 16),
+    workspace_id            BLOB NOT NULL CHECK (length(workspace_id) = 16),
+    dep_class               TEXT NOT NULL CHECK (dep_class IN ('ExternalOnly','RepoScoped')),
+    repo_head_oid           BLOB NOT NULL CHECK (length(repo_head_oid) = 20 OR length(repo_head_oid) = 32),
+    allow_head_drift        INTEGER NOT NULL DEFAULT 0 CHECK (allow_head_drift IN (0, 1)),
+    prompt_blake3           BLOB NOT NULL CHECK (length(prompt_blake3) = 32),
+    allowed_tools_blake3    BLOB NOT NULL CHECK (length(allowed_tools_blake3) = 32),
+    issuer_pubkey           BLOB NOT NULL CHECK (length(issuer_pubkey) = 32),
+    signature               BLOB NOT NULL CHECK (length(signature) = 64),
+    revocation_epoch        INTEGER NOT NULL DEFAULT 0 CHECK (revocation_epoch >= 0),
+    revoked_ns              INTEGER NULL,
+    max_runs                INTEGER NOT NULL CHECK (max_runs >= 1),
+    runs_used               INTEGER NOT NULL DEFAULT 0 CHECK (runs_used >= 0),
+    max_usd_per_day_micro   INTEGER NOT NULL CHECK (max_usd_per_day_micro >= 0),
+    max_usd_total_micro     INTEGER NOT NULL CHECK (max_usd_total_micro >= 0),
+    spent_micro_usd         INTEGER NOT NULL DEFAULT 0 CHECK (spent_micro_usd >= 0),
+    sandbox_tier            TEXT NOT NULL,
+    egress_tier             TEXT NOT NULL,
+    not_before_ns           INTEGER NOT NULL,
+    expires_ns              INTEGER NOT NULL CHECK (expires_ns > not_before_ns),
+    created_ns              INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX idx_scheduled_grants_auto ON scheduled_grants (automation_id, revoked_ns);
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

@@ -136,12 +136,40 @@ pub use importer::{
     ImportFormat, ImportReport, MAX_IMPORT_DEPTH, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_FILES,
     RefusedImportFile, import_bot_dir, scrub_bot_secrets, validate_import_file,
 };
-/// Current schema version for `srx-bots.db`.
-pub const BOT_STATE_SCHEMA_VERSION: i64 = 2;
-/// Canonical nine-provider webhook allowlist enforced by `srx-bots.db` v2 `CHECK` constraints.
+/// Current schema version for `srx-bots.db` (`ADR-0046`).
+pub const BOT_STATE_SCHEMA_VERSION: i64 = 3;
+/// Canonical nine-provider webhook allowlist enforced by `srx-bots.db` v2/v3 `CHECK` constraints.
 pub const ALLOWED_WEBHOOK_PROVIDERS: [&str; 9] = [
     "srx", "github", "slack", "stripe", "linear", "jira", "ci", "sentry", "datadog",
 ];
+
+/// Additive `srx-bots.db` v2 -> v3 DDL (`ADR-0046`, intentionally omits `IF NOT EXISTS`).
+const BOT_STATE_V3_DDL: &str = r#"
+CREATE TABLE bot_edge_endpoints (
+    endpoint_id      BLOB PRIMARY KEY CHECK (length(endpoint_id) = 16),
+    provider         TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),
+    auth_scheme      TEXT NOT NULL CHECK (auth_scheme IN ('hmac_sha256','ed25519')),
+    key_ref          TEXT NOT NULL,
+    rule_id          TEXT NOT NULL,
+    enabled          INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    max_body_bytes   INTEGER NOT NULL CHECK (max_body_bytes BETWEEN 1024 AND 983040),
+    replay_window_s  INTEGER NOT NULL CHECK (replay_window_s BETWEEN 60 AND 86400),
+    created_ns       INTEGER NOT NULL,
+    updated_ns       INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE bot_grant_consumption (
+    delivery_key     TEXT NOT NULL,
+    provider         TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),
+    grant_id         BLOB NOT NULL CHECK (length(grant_id) = 16),
+    spent_micro_usd  INTEGER NOT NULL CHECK (spent_micro_usd >= 0),
+    consumed_ns      INTEGER NOT NULL,
+    PRIMARY KEY (provider, delivery_key)
+) STRICT;
+
+CREATE INDEX idx_bot_edge_endpoints_provider ON bot_edge_endpoints (provider, enabled);
+CREATE INDEX idx_bot_grant_consumption_grant ON bot_grant_consumption (grant_id);
+"#;
 
 const BOT_STATE_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS bot_webhook_seen (
@@ -224,6 +252,31 @@ pub struct SdlcCursorRow {
     pub hop_count: u8,
     pub last_event_sha256: [u8; 32],
     pub updated_ns: i64,
+}
+
+/// Persisted edge webhook endpoint row inside `bot_edge_endpoints` (`srx-bots.db` v3, `ADR-0046`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotEdgeEndpointRow {
+    pub endpoint_id: [u8; 16],
+    pub provider: WebhookProviderProfile,
+    pub auth_scheme: srx_proto::EdgeAuthScheme,
+    pub key_ref: String,
+    pub rule_id: String,
+    pub enabled: bool,
+    pub max_body_bytes: u32,
+    pub replay_window_s: i64,
+    pub created_ns: i64,
+    pub updated_ns: i64,
+}
+
+/// Persisted webhook-to-grant spend row inside `bot_grant_consumption` (`srx-bots.db` v3, `ADR-0046`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotGrantConsumptionRow {
+    pub delivery_key: String,
+    pub provider: WebhookProviderProfile,
+    pub grant_id: [u8; 16],
+    pub spent_micro_usd: u64,
+    pub consumed_ns: i64,
 }
 
 /// Outcome of checking and recording a webhook delivery key in [`BotStateStore`].
@@ -313,6 +366,67 @@ fn create_pre_v2_backup(db_path: &Path) -> Result<(), BotError> {
     drop(bak_file);
     set_owner_only_file_mode(&bak_path)?;
     Ok(())
+}
+
+fn create_pre_v3_backup(conn: &Connection, db_path: &Path) -> Result<(), BotError> {
+    let bak_path = sqlite_sidecar_path(db_path, ".pre-v3.bak");
+    reject_symlink_if_exists(&bak_path)?;
+    if bak_path.exists() {
+        set_owner_only_file_mode(&bak_path)?;
+        return Ok(());
+    }
+    let tmp_file = srx_sys::open_new_private_file(&bak_path, "bots-pre-v3-backup")
+        .map_err(|e| BotError::Io(format!("create {}: {e}", bak_path.display())))?;
+    drop(tmp_file);
+    let mut dst = Connection::open(&bak_path).map_err(|e| {
+        BotError::Storage(format!("open pre-v3 backup {}: {e}", bak_path.display()))
+    })?;
+    {
+        let backup = rusqlite::backup::Backup::new(conn, &mut dst)
+            .map_err(|e| BotError::Storage(format!("init pre-v3 backup: {e}")))?;
+        backup
+            .run_to_completion(32, std::time::Duration::from_millis(5), None)
+            .map_err(|e| BotError::Storage(format!("run pre-v3 backup: {e}")))?;
+    }
+    drop(dst);
+    set_owner_only_file_mode(&bak_path)?;
+    Ok(())
+}
+
+fn read_edge_endpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BotEdgeEndpointRow> {
+    let id_vec: Vec<u8> = row.get(0)?;
+    let endpoint_id: [u8; 16] = id_vec.try_into().map_err(|_| {
+        rusqlite::Error::InvalidColumnType(0, "endpoint_id".to_owned(), rusqlite::types::Type::Blob)
+    })?;
+    let provider_str: String = row.get(1)?;
+    let provider = WebhookProviderProfile::parse_str(&provider_str).ok_or_else(|| {
+        rusqlite::Error::InvalidColumnType(1, "provider".to_owned(), rusqlite::types::Type::Text)
+    })?;
+    let scheme_str: String = row.get(2)?;
+    let auth_scheme = srx_proto::EdgeAuthScheme::parse_str(&scheme_str).ok_or_else(|| {
+        rusqlite::Error::InvalidColumnType(2, "auth_scheme".to_owned(), rusqlite::types::Type::Text)
+    })?;
+    let enabled_i64: i64 = row.get(5)?;
+    let max_body_i64: i64 = row.get(6)?;
+    let max_body_bytes = u32::try_from(max_body_i64).map_err(|_| {
+        rusqlite::Error::InvalidColumnType(
+            6,
+            "max_body_bytes".to_owned(),
+            rusqlite::types::Type::Integer,
+        )
+    })?;
+    Ok(BotEdgeEndpointRow {
+        endpoint_id,
+        provider,
+        auth_scheme,
+        key_ref: row.get(3)?,
+        rule_id: row.get(4)?,
+        enabled: enabled_i64 != 0,
+        max_body_bytes,
+        replay_window_s: row.get(7)?,
+        created_ns: row.get(8)?,
+        updated_ns: row.get(9)?,
+    })
 }
 
 fn read_sdlc_cursor_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SdlcCursorRow> {
@@ -444,9 +558,9 @@ impl BotStateStore {
         match user_version {
             0 => {
                 conn.execute_batch(&format!(
-                    "{BOT_STATE_DDL}\nPRAGMA user_version = {BOT_STATE_SCHEMA_VERSION};"
+                    "{BOT_STATE_DDL}\n{BOT_STATE_V3_DDL}\nPRAGMA user_version = {BOT_STATE_SCHEMA_VERSION};"
                 ))
-                .map_err(|e| BotError::Storage(format!("init bot state schema v2: {e}")))?;
+                .map_err(|e| BotError::Storage(format!("init bot state schema v3: {e}")))?;
             }
             1 => {
                 if let Some(path) = db_path {
@@ -454,7 +568,7 @@ impl BotStateStore {
                 }
                 let tx = conn
                     .transaction_with_behavior(TransactionBehavior::Immediate)
-                    .map_err(|e| BotError::Storage(format!("begin v1->v2 migration tx: {e}")))?;
+                    .map_err(|e| BotError::Storage(format!("begin v1->v3 migration tx: {e}")))?;
                 tx.execute_batch(&format!(
                     "CREATE TABLE bot_webhook_seen_v2 (\n\
                          provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),\n\
@@ -479,15 +593,42 @@ impl BotStateStore {
                      DROP TABLE bot_webhook_dlq;\n\
                      ALTER TABLE bot_webhook_dlq_v2 RENAME TO bot_webhook_dlq;\n\
                      {BOT_STATE_DDL}\n\
+                     {BOT_STATE_V3_DDL}\n\
                      PRAGMA user_version = {BOT_STATE_SCHEMA_VERSION};"
                 ))
-                .map_err(|e| BotError::Storage(format!("migrate srx-bots.db v1->v2: {e}")))?;
+                .map_err(|e| BotError::Storage(format!("migrate srx-bots.db v1->v3: {e}")))?;
                 tx.commit()
-                    .map_err(|e| BotError::Storage(format!("commit v1->v2 migration tx: {e}")))?;
+                    .map_err(|e| BotError::Storage(format!("commit v1->v3 migration tx: {e}")))?;
+            }
+            2 => {
+                if let Some(path) = db_path {
+                    create_pre_v3_backup(&conn, path)?;
+                }
+                let tx = conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(|e| BotError::Storage(format!("begin v2->v3 migration tx: {e}")))?;
+                tx.execute_batch(&format!(
+                    "{BOT_STATE_V3_DDL}\nPRAGMA user_version = {BOT_STATE_SCHEMA_VERSION};"
+                ))
+                .map_err(|e| BotError::Storage(format!("migrate srx-bots.db v2->v3: {e}")))?;
+                tx.commit()
+                    .map_err(|e| BotError::Storage(format!("commit v2->v3 migration tx: {e}")))?;
             }
             BOT_STATE_SCHEMA_VERSION => {
                 conn.execute_batch(BOT_STATE_DDL)
                     .map_err(|e| BotError::Storage(format!("verify bot state schema v2: {e}")))?;
+                let v3_tables: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('bot_edge_endpoints','bot_grant_consumption')",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| BotError::Storage(format!("verify bot state schema v3: {e}")))?;
+                if v3_tables != 2 {
+                    return Err(BotError::Storage(format!(
+                        "srx-bots.db v3 missing required edge tables (found {v3_tables}/2)"
+                    )));
+                }
             }
             other => {
                 return Err(BotError::Storage(format!(
@@ -505,6 +646,238 @@ impl BotStateStore {
         self.with_conn_mut(|conn| {
             conn.query_row("PRAGMA user_version;", [], |row| row.get(0))
                 .map_err(|e| BotError::Storage(format!("read user_version: {e}")))
+        })
+    }
+
+    /// Inserts or updates a row in `bot_edge_endpoints` (`srx-bots.db` v3, `ADR-0046`).
+    pub fn upsert_edge_endpoint(&self, row: &BotEdgeEndpointRow) -> Result<(), BotError> {
+        if row.endpoint_id == [0u8; 16] {
+            return Err(BotError::InvalidInput(
+                "endpoint_id must not be all-zero".to_owned(),
+            ));
+        }
+        validate_ident("key_ref", &row.key_ref, 256)?;
+        validate_ident("rule_id", &row.rule_id, 128)?;
+        let matcher = LinearSecretMatcher::new();
+        if !matcher.find_matches(row.key_ref.as_bytes()).is_empty()
+            || !matcher.find_matches(row.rule_id.as_bytes()).is_empty()
+        {
+            return Err(BotError::InvalidInput(
+                "edge endpoint key_ref and rule_id must not contain secret material".to_owned(),
+            ));
+        }
+        if !(srx_proto::MIN_EDGE_ENDPOINT_BODY_BYTES..=srx_proto::MAX_EDGE_ENDPOINT_BODY_BYTES)
+            .contains(&row.max_body_bytes)
+        {
+            return Err(BotError::InvalidInput(format!(
+                "max_body_bytes must be within {}..={}",
+                srx_proto::MIN_EDGE_ENDPOINT_BODY_BYTES,
+                srx_proto::MAX_EDGE_ENDPOINT_BODY_BYTES
+            )));
+        }
+        if !(srx_proto::MIN_EDGE_REPLAY_WINDOW_SECS..=srx_proto::MAX_EDGE_REPLAY_WINDOW_SECS)
+            .contains(&row.replay_window_s)
+        {
+            return Err(BotError::InvalidInput(format!(
+                "replay_window_s must be within {}..={}",
+                srx_proto::MIN_EDGE_REPLAY_WINDOW_SECS,
+                srx_proto::MAX_EDGE_REPLAY_WINDOW_SECS
+            )));
+        }
+        let provider = row.provider.as_str();
+        validate_provider_name(provider)?;
+        self.with_conn_mut(|conn| {
+            conn.execute(
+                "INSERT INTO bot_edge_endpoints (
+                    endpoint_id, provider, auth_scheme, key_ref, rule_id,
+                    enabled, max_body_bytes, replay_window_s, created_ns, updated_ns
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                ON CONFLICT(endpoint_id) DO UPDATE SET
+                    provider = excluded.provider,
+                    auth_scheme = excluded.auth_scheme,
+                    key_ref = excluded.key_ref,
+                    rule_id = excluded.rule_id,
+                    enabled = excluded.enabled,
+                    max_body_bytes = excluded.max_body_bytes,
+                    replay_window_s = excluded.replay_window_s,
+                    updated_ns = excluded.updated_ns",
+                params![
+                    row.endpoint_id.as_slice(),
+                    provider,
+                    row.auth_scheme.as_str(),
+                    row.key_ref,
+                    row.rule_id,
+                    i64::from(row.enabled),
+                    i64::from(row.max_body_bytes),
+                    row.replay_window_s,
+                    row.created_ns,
+                    row.updated_ns,
+                ],
+            )
+            .map_err(|e| BotError::Storage(format!("upsert edge endpoint: {e}")))?;
+            Ok(())
+        })
+    }
+
+    /// Lists persisted `bot_edge_endpoints` rows, optionally filtered by provider and enabled flag.
+    pub fn list_edge_endpoints(
+        &self,
+        provider: Option<WebhookProviderProfile>,
+        only_enabled: bool,
+    ) -> Result<Vec<BotEdgeEndpointRow>, BotError> {
+        self.with_conn_mut(|conn| {
+            let mut out = Vec::new();
+            match (provider, only_enabled) {
+                (Some(p), true) => {
+                    let mut stmt = conn
+                        .prepare(
+                            "SELECT endpoint_id, provider, auth_scheme, key_ref, rule_id, enabled,
+                                    max_body_bytes, replay_window_s, created_ns, updated_ns
+                             FROM bot_edge_endpoints
+                             WHERE provider = ?1 AND enabled = 1
+                             ORDER BY created_ns ASC",
+                        )
+                        .map_err(|e| {
+                            BotError::Storage(format!("prepare list edge endpoints: {e}"))
+                        })?;
+                    let rows = stmt
+                        .query_map(params![p.as_str()], read_edge_endpoint_row)
+                        .map_err(|e| {
+                            BotError::Storage(format!("query list edge endpoints: {e}"))
+                        })?;
+                    for r in rows {
+                        out.push(
+                            r.map_err(|e| BotError::Storage(format!("read edge endpoint: {e}")))?,
+                        );
+                    }
+                }
+                (Some(p), false) => {
+                    let mut stmt = conn
+                        .prepare(
+                            "SELECT endpoint_id, provider, auth_scheme, key_ref, rule_id, enabled,
+                                    max_body_bytes, replay_window_s, created_ns, updated_ns
+                             FROM bot_edge_endpoints
+                             WHERE provider = ?1
+                             ORDER BY created_ns ASC",
+                        )
+                        .map_err(|e| {
+                            BotError::Storage(format!("prepare list edge endpoints: {e}"))
+                        })?;
+                    let rows = stmt
+                        .query_map(params![p.as_str()], read_edge_endpoint_row)
+                        .map_err(|e| {
+                            BotError::Storage(format!("query list edge endpoints: {e}"))
+                        })?;
+                    for r in rows {
+                        out.push(
+                            r.map_err(|e| BotError::Storage(format!("read edge endpoint: {e}")))?,
+                        );
+                    }
+                }
+                (None, true) => {
+                    let mut stmt = conn
+                        .prepare(
+                            "SELECT endpoint_id, provider, auth_scheme, key_ref, rule_id, enabled,
+                                    max_body_bytes, replay_window_s, created_ns, updated_ns
+                             FROM bot_edge_endpoints
+                             WHERE enabled = 1
+                             ORDER BY created_ns ASC",
+                        )
+                        .map_err(|e| {
+                            BotError::Storage(format!("prepare list edge endpoints: {e}"))
+                        })?;
+                    let rows = stmt.query_map([], read_edge_endpoint_row).map_err(|e| {
+                        BotError::Storage(format!("query list edge endpoints: {e}"))
+                    })?;
+                    for r in rows {
+                        out.push(
+                            r.map_err(|e| BotError::Storage(format!("read edge endpoint: {e}")))?,
+                        );
+                    }
+                }
+                (None, false) => {
+                    let mut stmt = conn
+                        .prepare(
+                            "SELECT endpoint_id, provider, auth_scheme, key_ref, rule_id, enabled,
+                                    max_body_bytes, replay_window_s, created_ns, updated_ns
+                             FROM bot_edge_endpoints
+                             ORDER BY created_ns ASC",
+                        )
+                        .map_err(|e| {
+                            BotError::Storage(format!("prepare list edge endpoints: {e}"))
+                        })?;
+                    let rows = stmt.query_map([], read_edge_endpoint_row).map_err(|e| {
+                        BotError::Storage(format!("query list edge endpoints: {e}"))
+                    })?;
+                    for r in rows {
+                        out.push(
+                            r.map_err(|e| BotError::Storage(format!("read edge endpoint: {e}")))?,
+                        );
+                    }
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    /// Deletes one `bot_edge_endpoints` row by `endpoint_id`.
+    pub fn delete_edge_endpoint(&self, endpoint_id: [u8; 16]) -> Result<bool, BotError> {
+        self.with_conn_mut(|conn| {
+            let changed = conn
+                .execute(
+                    "DELETE FROM bot_edge_endpoints WHERE endpoint_id = ?1",
+                    params![endpoint_id.as_slice()],
+                )
+                .map_err(|e| BotError::Storage(format!("delete edge endpoint: {e}")))?;
+            Ok(changed > 0)
+        })
+    }
+
+    /// Records webhook-driven spend against a `grant_id` idempotently by `(provider, delivery_key)`.
+    ///
+    /// Returns `Ok(true)` if inserted, or `Ok(false)` if this delivery was already recorded.
+    pub fn record_grant_consumption(&self, row: &BotGrantConsumptionRow) -> Result<bool, BotError> {
+        validate_ident("delivery_key", &row.delivery_key, 256)?;
+        if row.grant_id == [0u8; 16] {
+            return Err(BotError::InvalidInput(
+                "grant_id must not be all-zero".to_owned(),
+            ));
+        }
+        let provider = row.provider.as_str();
+        validate_provider_name(provider)?;
+        let spent_i64 = i64::try_from(row.spent_micro_usd)
+            .map_err(|_| BotError::InvalidInput("spent_micro_usd overflow".to_owned()))?;
+        self.with_conn_mut(|conn| {
+            let changed = conn
+                .execute(
+                    "INSERT OR IGNORE INTO bot_grant_consumption (
+                        delivery_key, provider, grant_id, spent_micro_usd, consumed_ns
+                    ) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        row.delivery_key,
+                        provider,
+                        row.grant_id.as_slice(),
+                        spent_i64,
+                        row.consumed_ns,
+                    ],
+                )
+                .map_err(|e| BotError::Storage(format!("insert grant consumption: {e}")))?;
+            Ok(changed > 0)
+        })
+    }
+
+    /// Returns total recorded `spent_micro_usd` for one `grant_id` across all deliveries.
+    pub fn grant_spent_micro_usd(&self, grant_id: [u8; 16]) -> Result<u64, BotError> {
+        self.with_conn_mut(|conn| {
+            let sum_i64: i64 = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(spent_micro_usd), 0) FROM bot_grant_consumption WHERE grant_id = ?1",
+                    params![grant_id.as_slice()],
+                    |row| row.get(0),
+                )
+                .map_err(|e| BotError::Storage(format!("sum grant consumption: {e}")))?;
+            u64::try_from(sum_i64)
+                .map_err(|_| BotError::Storage("grant consumption sum overflow".to_owned()))
         })
     }
 
@@ -890,15 +1263,15 @@ pub use templates::{
 pub use webhook::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_FUTURE_SKEW_SECS, DEFAULT_MAX_SEEN_NONCES,
     DEFAULT_REPLAY_WINDOW_SECS, DRAIN_INCOMPLETE_CHUNK_TTL_NS, DrainVerifiedItem,
-    MAILBOX_PAD_LARGE_BYTES, MAILBOX_PAD_SMALL_BYTES, MAILBOX_REPLAY_RETENTION_SECS,
-    MAX_DRAIN_ASSEMBLED_BYTES, MAX_DRAIN_CHUNK_COUNT, MAX_DRAIN_CHUNK_NET_BYTES,
-    MAX_DRAIN_INFLIGHT_MANIFESTS, MAX_FUTURE_SKEW_SECS, MAX_REPLAY_WINDOW_SECS,
-    MAX_SDLC_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_SEEN_NONCES,
-    MailboxDrainBatchOutcome, PeekedMailboxItem, RelayWebhookDrainer, RelayedWebhookChunkEnvelope,
-    RelayedWebhookPayload, VerifiedWebhook, WEBHOOK_CHUNK_FRAME_HEADER_LEN,
-    WEBHOOK_CHUNK_FRAME_MAGIC, WebhookConfig, WebhookProviderProfile, WebhookVerifier,
-    decode_peeked_mailbox_envelope, encode_chunk_frame, http_status_for_webhook_error,
-    unpad_mailbox_ciphertext,
+    Ed25519WebhookConfig, Ed25519WebhookVerifier, MAILBOX_PAD_LARGE_BYTES, MAILBOX_PAD_SMALL_BYTES,
+    MAILBOX_REPLAY_RETENTION_SECS, MAX_DRAIN_ASSEMBLED_BYTES, MAX_DRAIN_CHUNK_COUNT,
+    MAX_DRAIN_CHUNK_NET_BYTES, MAX_DRAIN_INFLIGHT_MANIFESTS, MAX_FUTURE_SKEW_SECS,
+    MAX_REPLAY_WINDOW_SECS, MAX_SDLC_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_BODY_BYTES,
+    MAX_WEBHOOK_SEEN_NONCES, MailboxDrainBatchOutcome, PeekedMailboxItem, RelayWebhookDrainer,
+    RelayedWebhookChunkEnvelope, RelayedWebhookPayload, VerifiedWebhook,
+    WEBHOOK_CHUNK_FRAME_HEADER_LEN, WEBHOOK_CHUNK_FRAME_MAGIC, WebhookConfig,
+    WebhookProviderProfile, WebhookVerifier, decode_peeked_mailbox_envelope, encode_chunk_frame,
+    http_status_for_webhook_error, unpad_mailbox_ciphertext,
 };
 
 /// Typed errors returned by `srx-bots`.
