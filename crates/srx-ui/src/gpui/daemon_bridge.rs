@@ -63,11 +63,16 @@ pub(crate) type BgIpcApplyFn = Box<dyn FnOnce(&mut SharbhDesktopView) + Send + '
 pub(crate) type BgIpcTask = Box<dyn FnOnce() -> BgIpcApplyFn + Send + 'static>;
 
 pub(crate) const BG_IPC_QUEUE_CAP: usize = 64;
+pub(crate) const BG_IPC_CHAT_QUEUE_CAP: usize = 16;
 
 /// Bounded, lazily spawned background IPC dispatcher that runs blocking daemon RPCs
 /// off the GPUI UI thread and marshals view mutations back via [`WakeupFlag`].
+///
+/// Long-running chat turns run on a dedicated `"srx-ui-bg-chat"` lane so control RPCs
+/// (`/interrupt`, approvals, session refreshes) never block behind an active turn.
 pub(crate) struct BgIpcDispatcher {
     tx: std::sync::Mutex<Option<std::sync::mpsc::SyncSender<BgIpcTask>>>,
+    chat_tx: std::sync::Mutex<Option<std::sync::mpsc::SyncSender<BgIpcTask>>>,
     apply_tx: std::sync::mpsc::Sender<BgIpcApplyFn>,
     apply_rx: std::sync::Mutex<std::sync::mpsc::Receiver<BgIpcApplyFn>>,
     wakeup: std::sync::Arc<WakeupFlag>,
@@ -78,6 +83,7 @@ impl BgIpcDispatcher {
         let (apply_tx, apply_rx) = std::sync::mpsc::channel();
         Self {
             tx: std::sync::Mutex::new(None),
+            chat_tx: std::sync::Mutex::new(None),
             apply_tx,
             apply_rx: std::sync::Mutex::new(apply_rx),
             wakeup,
@@ -86,16 +92,27 @@ impl BgIpcDispatcher {
 
     pub(crate) fn is_running(&self) -> bool {
         self.tx.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+            || self
+                .chat_tx
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
     }
 
-    pub(crate) fn submit(&self, task: BgIpcTask) -> bool {
-        let mut guard = self.tx.lock().unwrap_or_else(|e| e.into_inner());
+    fn submit_on_lane(
+        &self,
+        slot: &std::sync::Mutex<Option<std::sync::mpsc::SyncSender<BgIpcTask>>>,
+        thread_name: &'static str,
+        cap: usize,
+        task: BgIpcTask,
+    ) -> bool {
+        let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
-            let (tx, rx) = std::sync::mpsc::sync_channel::<BgIpcTask>(BG_IPC_QUEUE_CAP);
+            let (tx, rx) = std::sync::mpsc::sync_channel::<BgIpcTask>(cap);
             let apply_tx = self.apply_tx.clone();
             let wakeup = std::sync::Arc::clone(&self.wakeup);
             let spawned = std::thread::Builder::new()
-                .name("srx-ui-bg-ipc".to_owned())
+                .name(thread_name.to_owned())
                 .spawn(move || {
                     while let Ok(job) = rx.recv() {
                         let apply = job();
@@ -116,6 +133,14 @@ impl BgIpcDispatcher {
         }
     }
 
+    pub(crate) fn submit(&self, task: BgIpcTask) -> bool {
+        self.submit_on_lane(&self.tx, "srx-ui-bg-ipc", BG_IPC_QUEUE_CAP, task)
+    }
+
+    pub(crate) fn submit_chat(&self, task: BgIpcTask) -> bool {
+        self.submit_on_lane(&self.chat_tx, "srx-ui-bg-chat", BG_IPC_CHAT_QUEUE_CAP, task)
+    }
+
     pub(crate) fn take_pending(&self) -> Vec<BgIpcApplyFn> {
         let mut out = Vec::new();
         let guard = self.apply_rx.lock().unwrap_or_else(|e| e.into_inner());
@@ -129,6 +154,9 @@ impl BgIpcDispatcher {
 impl Drop for BgIpcDispatcher {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.tx.lock() {
+            let _ = guard.take();
+        }
+        if let Ok(mut guard) = self.chat_tx.lock() {
             let _ = guard.take();
         }
     }
@@ -155,6 +183,15 @@ impl SharbhDesktopView {
         F: FnOnce() -> BgIpcApplyFn + Send + 'static,
     {
         self.bg_ipc.submit(Box::new(work))
+    }
+
+    /// Dispatches a long-running blocking chat turn RPC onto the dedicated chat IPC lane so
+    /// control RPCs (`/interrupt`, approvals, session refreshes) never queue behind an active turn.
+    pub(crate) fn dispatch_bg_chat_ipc<F>(&self, work: F) -> bool
+    where
+        F: FnOnce() -> BgIpcApplyFn + Send + 'static,
+    {
+        self.bg_ipc.submit_chat(Box::new(work))
     }
 
     /// Drains completed background IPC apply callbacks without blocking.
@@ -456,6 +493,14 @@ impl SharbhDesktopView {
                 let _ = self.chat_stream.push_event(ev, now_ms);
             }
             let batch = self.drain_chat_stream_into_timeline();
+            if batch.events.iter().any(|ev| {
+                matches!(
+                    ev.kind,
+                    srx_proto::ChatStreamEventKind::ApprovalRequired { .. }
+                )
+            }) {
+                let _ = self.submit_daemon_action(DesktopLiveAction::Refresh, None, true);
+            }
             count += batch.events.len().max(1);
         }
         let Some(worker) = self.daemon_worker.as_ref() else {
@@ -830,5 +875,51 @@ mod tests {
         assert_eq!(extract_quota_updated_revision(&events), Some(7));
         assert_eq!(extract_quota_updated_revision(&events[..1]), None);
         assert_eq!(extract_quota_updated_revision(&[]), None);
+    }
+
+    #[test]
+    fn bg_ipc_dispatcher_runs_control_ipc_while_chat_lane_is_blocked() {
+        use super::{BgIpcDispatcher, Duration, WakeupFlag};
+        let wakeup = std::sync::Arc::new(WakeupFlag::default());
+        let dispatcher = BgIpcDispatcher::new(wakeup);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+
+        assert!(dispatcher.submit_chat(Box::new(move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv_timeout(Duration::from_secs(2));
+            Box::new(|view| view.status_message = "chat-done".to_owned())
+        })));
+        assert!(started_rx.recv_timeout(Duration::from_secs(2)).is_ok());
+
+        assert!(dispatcher.submit(Box::new(|| {
+            Box::new(|view| view.status_message = "control-done".to_owned())
+        })));
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut control_arrived = false;
+        while std::time::Instant::now() < deadline {
+            if !dispatcher.take_pending().is_empty() {
+                control_arrived = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            control_arrived,
+            "control RPC must complete while chat lane is blocked"
+        );
+
+        let _ = release_tx.send(());
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut chat_arrived = false;
+        while std::time::Instant::now() < deadline {
+            if !dispatcher.take_pending().is_empty() {
+                chat_arrived = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(chat_arrived, "chat task must complete after release");
     }
 }

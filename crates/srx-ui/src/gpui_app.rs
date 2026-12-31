@@ -300,6 +300,7 @@ pub struct SharbhDesktopView {
     pub(crate) user_surface_config_path: Option<PathBuf>,
     pub(crate) chat_backend_driver: Option<std::sync::Arc<crate::daemon::LiveDaemonBackendDriver>>,
     pub(crate) chat_events_rx: Option<std::sync::mpsc::Receiver<srx_proto::ChatStreamEvent>>,
+    pub(crate) chat_turn_streamed_delta: bool,
     #[allow(dead_code)]
     pub(crate) platform_subscriptions: Vec<Subscription>,
 }
@@ -828,6 +829,7 @@ impl SharbhDesktopView {
             user_surface_config_path,
             chat_backend_driver: None,
             chat_events_rx: None,
+            chat_turn_streamed_delta: false,
             platform_subscriptions: Vec::new(),
         };
         if let Some(dir) = view.shell.daemon_state_dir()

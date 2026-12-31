@@ -161,6 +161,19 @@ impl IncrementalMarkdownDoc {
         self.streaming_tail_raw.clear();
     }
 
+    /// Clears all sealed and unsealed blocks from the timeline.
+    pub fn clear(&mut self) {
+        self.sealed_blocks.clear();
+        self.streaming_tail_raw.clear();
+        self.streaming_tail_blocks.clear();
+    }
+
+    /// Returns `true` when unsealed streaming Markdown text is buffered.
+    #[must_use]
+    pub fn has_streaming_tail(&self) -> bool {
+        !self.streaming_tail_raw.is_empty()
+    }
+
     /// Appends a collapsible thinking row to the sealed timeline and returns its id.
     pub fn push_thinking(&mut self, summary: impl Into<String>, body: impl Into<String>) -> u64 {
         let id = self.next_row_id;

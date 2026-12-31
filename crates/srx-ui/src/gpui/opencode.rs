@@ -92,6 +92,25 @@ impl SharbhDesktopView {
         self.status_message = "Offline: connect with --state-dir to sync srxd.".to_owned();
     }
 
+    pub(crate) fn canonical_desktop_repo_id(root: Option<&std::path::Path>) -> Option<String> {
+        let canon = std::fs::canonicalize(root?).ok()?;
+        if !canon.is_dir() {
+            return None;
+        }
+        canon.parent()?;
+        canon.to_str().map(ToOwned::to_owned)
+    }
+
+    pub(crate) fn finish_chat_turn_timeline(&mut self, assistant_text: &str) {
+        if !assistant_text.trim().is_empty() && !self.chat_turn_streamed_delta {
+            self.chat_timeline.push_delta(assistant_text);
+            self.chat_timeline.seal_turn();
+        } else if self.chat_timeline.has_streaming_tail() {
+            self.chat_timeline.seal_turn();
+        }
+        self.chat_turn_streamed_delta = false;
+    }
+
     pub fn oc_create_session(&mut self) {
         if self.shell.is_kiosk_tv() {
             self.status_message = "TV Kiosk is read-only.".to_owned();
@@ -100,11 +119,13 @@ impl SharbhDesktopView {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
             let agent_mode = self.oc.agent_mode.clone();
+            let repo_id = Self::canonical_desktop_repo_id(self.workspace.root.as_deref());
             let _ = self.dispatch_bg_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
                 let result = client
                     .create_chat_session(&srx_proto::ChatSessionCreateReq {
                         agent_mode: Some(agent_mode),
+                        repo_id,
                         ..srx_proto::ChatSessionCreateReq::default()
                     })
                     .map(|created| (created.session_id, client.list_chat_sessions().ok()));
@@ -113,6 +134,8 @@ impl SharbhDesktopView {
                         view.oc.active_session_id = Some(sid.clone());
                         view.oc.nodes.clear();
                         view.oc.inbox.clear();
+                        view.chat_timeline.clear();
+                        view.chat_turn_streamed_delta = false;
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
                             view.persist_session_headers_best_effort();
@@ -1531,10 +1554,15 @@ impl SharbhDesktopView {
             let agent_mode = self.oc.agent_mode.clone();
             let model_id = self.selected_chat_model_id();
             let show_archived = self.oc.show_archived;
-            let _ = self.dispatch_bg_ipc(move || {
+            let repo_id = Self::canonical_desktop_repo_id(self.workspace.root.as_deref());
+            if !btw {
+                self.chat_turn_streamed_delta = false;
+            }
+            let _ = self.dispatch_bg_chat_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
                 let created = match client.create_chat_session(&srx_proto::ChatSessionCreateReq {
                     agent_mode: Some(agent_mode.clone()),
+                    repo_id,
                     ..srx_proto::ChatSessionCreateReq::default()
                 }) {
                     Ok(c) => c,
@@ -1542,6 +1570,9 @@ impl SharbhDesktopView {
                         let msg = format!("Create session failed: {e}");
                         return Box::new(move |view| {
                             view.chat_composer_model.set_streaming(false);
+                            if !btw {
+                                view.chat_turn_streamed_delta = false;
+                            }
                             view.status_message = msg;
                         });
                     }
@@ -1575,12 +1606,7 @@ impl SharbhDesktopView {
                             if btw {
                                 view.oc.btw_answer = Some(assistant_text);
                             } else {
-                                if !assistant_text.trim().is_empty()
-                                    && view.chat_timeline.block_count() == 0
-                                {
-                                    view.chat_timeline.push_delta(&assistant_text);
-                                    view.chat_timeline.seal_turn();
-                                }
+                                view.finish_chat_turn_timeline(&assistant_text);
                                 if let Some(n) = nodes {
                                     view.oc.nodes = n;
                                 }
@@ -1595,7 +1621,12 @@ impl SharbhDesktopView {
                                 format!("Sent prompt to {sid}.")
                             };
                         }
-                        Err(e) => view.status_message = format!("Prompt failed: {e}"),
+                        Err(e) => {
+                            if !btw {
+                                view.chat_turn_streamed_delta = false;
+                            }
+                            view.status_message = format!("Prompt failed: {e}");
+                        }
                     }
                 })
             });
@@ -1656,7 +1687,10 @@ impl SharbhDesktopView {
             let agent_mode = self.oc.agent_mode.clone();
             let model_id = self.selected_chat_model_id();
             let show_archived = self.oc.show_archived;
-            let _ = self.dispatch_bg_ipc(move || {
+            if !btw {
+                self.chat_turn_streamed_delta = false;
+            }
+            let _ = self.dispatch_bg_chat_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
                 let result = client
                     .send_chat_prompt(&srx_proto::ChatPromptReq {
@@ -1688,12 +1722,7 @@ impl SharbhDesktopView {
                             if btw {
                                 view.oc.btw_answer = Some(assistant_text);
                             } else {
-                                if !assistant_text.trim().is_empty()
-                                    && view.chat_timeline.block_count() == 0
-                                {
-                                    view.chat_timeline.push_delta(&assistant_text);
-                                    view.chat_timeline.seal_turn();
-                                }
+                                view.finish_chat_turn_timeline(&assistant_text);
                                 if let Some(n) = nodes {
                                     view.oc.nodes = n;
                                 }
@@ -1708,7 +1737,12 @@ impl SharbhDesktopView {
                                 format!("Sent prompt to {sid}.")
                             };
                         }
-                        Err(e) => view.status_message = format!("Prompt failed: {e}"),
+                        Err(e) => {
+                            if !btw {
+                                view.chat_turn_streamed_delta = false;
+                            }
+                            view.status_message = format!("Prompt failed: {e}");
+                        }
                     }
                 })
             });
@@ -2931,5 +2965,62 @@ mod adr0034_tests {
             );
         }
         assert!(is_confined_composer_rel_path("src/lib.rs"));
+    }
+
+    #[test]
+    fn desktop_repo_id_and_multi_turn_timeline_fallback_and_dedup() {
+        use super::SharbhDesktopView;
+        assert_eq!(SharbhDesktopView::canonical_desktop_repo_id(None), None);
+        assert_eq!(
+            SharbhDesktopView::canonical_desktop_repo_id(Some(std::path::Path::new("/"))),
+            None
+        );
+        let dir = std::env::temp_dir().join(format!("srx-ui-m6-repo-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let expected = std::fs::canonicalize(&dir)
+            .ok()
+            .and_then(|p| p.to_str().map(ToOwned::to_owned));
+        assert_eq!(
+            SharbhDesktopView::canonical_desktop_repo_id(Some(&dir)),
+            expected
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let mut view =
+            SharbhDesktopView::new(None, false, srx_icons::theme::ThemeId::SharbhDark, false);
+        // Turn 1 non-streamed reply appends and seals.
+        view.finish_chat_turn_timeline("First reply");
+        assert_eq!(view.chat_timeline.block_count(), 1);
+        assert_eq!(view.chat_timeline.sealed_len(), 1);
+
+        // Turn 2 non-streamed reply STILL appends even though block_count() > 0.
+        view.finish_chat_turn_timeline("Second reply");
+        assert_eq!(view.chat_timeline.block_count(), 2);
+        assert_eq!(view.chat_timeline.sealed_len(), 2);
+
+        // Turn 3 streamed via TextDelta seals without duplicating assistant_text.
+        let _ = view.chat_stream.push_event(
+            srx_proto::ChatStreamEvent {
+                seq: 1,
+                session_id: "s-1".to_owned(),
+                turn_id: "t-3".to_owned(),
+                trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                kind: srx_proto::ChatStreamEventKind::TextDelta {
+                    text: "Streamed reply".to_owned(),
+                },
+            },
+            0,
+        );
+        let _ = view.drain_chat_stream_into_timeline();
+        assert!(view.chat_turn_streamed_delta);
+        assert!(view.chat_timeline.has_streaming_tail());
+        view.finish_chat_turn_timeline("Streamed reply");
+        assert_eq!(view.chat_timeline.block_count(), 3);
+        assert_eq!(view.chat_timeline.sealed_len(), 3);
+        assert!(!view.chat_turn_streamed_delta);
+        assert!(!view.chat_timeline.has_streaming_tail());
+
+        view.chat_timeline.clear();
+        assert_eq!(view.chat_timeline.block_count(), 0);
     }
 }

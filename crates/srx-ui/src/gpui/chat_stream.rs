@@ -178,6 +178,7 @@ impl SharbhDesktopView {
             match &ev.kind {
                 ChatStreamEventKind::TextDelta { text } => {
                     self.chat_composer_model.set_streaming(true);
+                    self.chat_turn_streamed_delta = true;
                     self.chat_timeline.push_delta(text);
                 }
                 ChatStreamEventKind::ReasoningDelta { text } => {
@@ -241,6 +242,25 @@ impl SharbhDesktopView {
                         allow_local_secret_override: false,
                     });
                     self.status_message = format!("{}: {}", code.recovery_label(), message);
+                }
+                ChatStreamEventKind::ApprovalRequired {
+                    approval_id,
+                    summary,
+                } => {
+                    let clean_id =
+                        crate::gpui::daemon_bridge::scrub_mcp_text_bounded(approval_id, 96);
+                    let clean_summary =
+                        crate::gpui::daemon_bridge::scrub_mcp_text_bounded(summary, 240);
+                    let _ = self
+                        .chat_timeline
+                        .push_thinking("Approval required", format!("{clean_id}: {clean_summary}"));
+                    self.status_message =
+                        format!("Approval required ({clean_id}): {clean_summary}");
+                    self.mark_region_dirty(srx_kit::PartRegion::TopBar);
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    if !self.shell.is_kiosk_tv() && !self.approval_capsule_open {
+                        self.open_approval_capsule();
+                    }
                 }
                 _ => {}
             }
@@ -347,6 +367,41 @@ mod tests {
             .unwrap_or_else(|e| panic!("send: {e}"));
         let batch = coord.drain_batch();
         assert!(!batch.events.is_empty());
+    }
+
+    #[test]
+    fn approval_required_stream_event_updates_timeline_status_and_opens_capsule_unless_kiosk() {
+        let secret = format!("{}{}", "ghp_", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+        let make_ev = || ChatStreamEvent {
+            seq: 10,
+            session_id: "s-1".to_owned(),
+            turn_id: "t-1".to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind: ChatStreamEventKind::ApprovalRequired {
+                approval_id: "apr-1\u{0007}".to_owned(),
+                summary: format!("run_command: echo {secret}"),
+            },
+        };
+
+        let mut view =
+            SharbhDesktopView::new(None, false, srx_icons::theme::ThemeId::SharbhDark, false);
+        let _ = view.chat_stream.push_event(make_ev(), 0);
+        let batch = view.drain_chat_stream_into_timeline();
+        assert!(batch.saw_approval_or_error);
+        assert!(view.approval_capsule_open);
+        assert_eq!(view.chat_timeline.block_count(), 1);
+        assert!(
+            !view.status_message.contains("ghp_"),
+            "secret leaked in status_message: {}",
+            view.status_message
+        );
+        assert!(view.status_message.contains("Approval required"));
+
+        let mut kiosk =
+            SharbhDesktopView::new(None, true, srx_icons::theme::ThemeId::SharbhDark, false);
+        let _ = kiosk.chat_stream.push_event(make_ev(), 0);
+        let _ = kiosk.drain_chat_stream_into_timeline();
+        assert!(!kiosk.approval_capsule_open);
     }
 }
 
