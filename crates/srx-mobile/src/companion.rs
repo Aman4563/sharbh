@@ -2845,11 +2845,14 @@ impl MobilePostureState {
     /// Returns active badge labels without allowing `AIRGAP:LOCAL` and `BLE:ACTIVE` together.
     pub fn posture_badges(&self) -> Vec<&str> {
         let mut badges = Vec::with_capacity(2);
-        if !self.airgap.badge_label.is_empty() {
+        if self.airgap.validate().is_ok() {
             badges.push(self.airgap.badge_label.as_str());
+        } else if self.airgap.egress_tier == EgressTier::AirgapLocal {
+            badges.push(srx_kit::AIRGAP_BADGE_LOCAL);
         }
         if self.airgap.egress_tier != EgressTier::AirgapLocal
             && self.proximity.is_active_posture_valid()
+            && self.proximity.is_dtn_consistent()
             && !self.proximity.badge_label.is_empty()
         {
             badges.push(self.proximity.badge_label.as_str());
@@ -2870,6 +2873,7 @@ impl MobilePostureState {
             lines.push(mesh);
         }
         if self.proximity.transport_mode.is_some()
+            && !Self::sanitize_single_line_badge(&self.proximity.badge_label).is_empty()
             && let Some(spool) = self.dtn_spool_summary()
         {
             lines.push(spool);
@@ -2939,6 +2943,7 @@ impl MobilePostureState {
     pub fn dtn_spool_summary(&self) -> Option<String> {
         if self.airgap.egress_tier == EgressTier::AirgapLocal
             || !self.proximity.is_active_posture_valid()
+            || !self.proximity.is_dtn_consistent()
         {
             return None;
         }
@@ -2949,17 +2954,24 @@ impl MobilePostureState {
     pub fn proximity_disclosures(&self) -> Vec<String> {
         if self.airgap.egress_tier == EgressTier::AirgapLocal
             || !self.proximity.is_active_posture_valid()
+            || !self.proximity.is_dtn_consistent()
         {
             return Vec::new();
         }
+        let hostname = Self::sanitize_single_line_badge(&self.proximity.hostname_exposure_warning);
+        let power = Self::sanitize_single_line_badge(&self.proximity.controller_power_disclosure);
+        let fallback = Self::sanitize_single_line_badge(&self.proximity.oversize_fallback_hint);
+        if hostname.is_empty() || power.is_empty() || fallback.is_empty() {
+            return Vec::new();
+        }
         let mut lines = vec![
-            Self::sanitize_single_line_badge(&self.proximity.hostname_exposure_warning),
-            Self::sanitize_single_line_badge(&self.proximity.controller_power_disclosure),
+            hostname,
+            power,
             Self::sanitize_single_line_badge(&format!(
                 "TTL remaining: {}s",
                 self.proximity.ttl_remaining_secs
             )),
-            Self::sanitize_single_line_badge(&self.proximity.oversize_fallback_hint),
+            fallback,
         ];
         if self.proximity.transport_mode.is_some()
             && let Some(summary) = self.dtn_spool_summary()
@@ -7202,6 +7214,64 @@ mod posture_tests {
                 .any(|l| l.contains("[QR:"))
         );
         Ok(())
+    }
+
+    #[test]
+    fn mobile_posture_read_paths_fail_closed_on_direct_dtn_and_badge_mutation() {
+        let mut posture = MobilePostureState::default();
+        posture.airgap.badge_label = "AIRGAP\n\u{202E}".to_owned();
+        assert_eq!(posture.posture_badges(), vec![srx_kit::AIRGAP_BADGE_LOCAL]);
+        assert_eq!(
+            posture.posture_badge_lines(),
+            vec![srx_kit::AIRGAP_BADGE_LOCAL.to_owned()]
+        );
+
+        posture.apply_airgap(AirgapSurfaceView::from_posture(
+            EgressTier::LanVpnMesh,
+            HostRadioAdvisory::Clear,
+        ));
+        let active_dtn = ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            5,
+            2,
+            3,
+            1,
+        );
+
+        // Unknown transport_mode fails closed across read paths.
+        posture.apply_proximity(active_dtn.clone());
+        posture.proximity.transport_mode = Some("mesh_spoof".to_owned());
+        assert!(!posture.posture_badges().contains(&"BLE:ACTIVE"));
+        assert_eq!(posture.dtn_spool_summary(), None);
+        assert!(posture.proximity_disclosures().is_empty());
+
+        // Under-queued DTN counters fail closed across read paths.
+        posture.apply_proximity(active_dtn.clone());
+        posture.proximity.spool_queued = 1;
+        assert!(!posture.posture_badges().contains(&"BLE:ACTIVE"));
+        assert_eq!(posture.dtn_spool_summary(), None);
+        assert!(posture.proximity_disclosures().is_empty());
+
+        // Overflowing DTN counters fail closed across read paths.
+        posture.apply_proximity(active_dtn.clone());
+        posture.proximity.spool_control = u32::MAX;
+        posture.proximity.spool_bulk = 1;
+        posture.proximity.spool_queued = u32::MAX;
+        assert!(!posture.posture_badges().contains(&"BLE:ACTIVE"));
+        assert_eq!(posture.dtn_spool_summary(), None);
+        assert!(posture.proximity_disclosures().is_empty());
+
+        // Emptied mandatory disclosure suppresses all disclosures.
+        posture.apply_proximity(active_dtn.clone());
+        posture.proximity.hostname_exposure_warning = "\x1b[31m\n\r\t\u{202E}".to_owned();
+        assert!(posture.proximity_disclosures().is_empty());
+
+        // Emptied proximity badge omits both BLE badge and DTN spool line.
+        posture.apply_proximity(active_dtn);
+        posture.proximity.badge_label = "\x1b[31m\n\r\t\u{202E}".to_owned();
+        let lines = posture.posture_badge_lines();
+        assert!(!lines.iter().any(|l| l.contains("BLE:")));
+        assert!(!lines.iter().any(|l| l.contains("q=5")));
     }
 }
 
