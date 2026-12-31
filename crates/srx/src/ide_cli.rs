@@ -465,6 +465,7 @@ fn load_tasks_manifest(root: &Path) -> Result<(String, TasksManifest), String> {
         TasksManifest {
             version: 1,
             tasks: Vec::new(),
+            env: Default::default(),
         },
     ))
 }
