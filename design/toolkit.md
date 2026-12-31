@@ -399,6 +399,9 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `b95139572` | Hardened Batch 8 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
 | `Tantrh/sharbh` | `f6622c59f` | Hardened assurance banner with bounded K-INV-12 sanitization and added M34 `TextFieldModel` raw-scan parity tests (`9ae79412`/`3a2d2b80`). |
 | `Tantrh/sharbh` | `b34291b95` | Hardened Batch 7 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
+| `Tantrh/sharbh` | `78815350f` | Used `u16` span bounds in `NormalizedTileGrid` and added zero-width BiDi/tag parity tests in `srx-kit` (`c88ef1a7`/`34f06ecf`). |
+| `Tantrh/sharbh` | `e03028acf` | Hardened Batch 6 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
+| `Tantrh/sharbh` | `00acd64cc` | Hardened Batch 5 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
 
 ---
 
