@@ -2043,6 +2043,68 @@ fn validate_tui_session_import(
     Ok(())
 }
 
+fn validate_tui_auth_ident(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if has_unsafe_tui_field_char(raw)
+        || trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err("auth identifier must be 1 to 64 ASCII [A-Za-z0-9._:-] characters");
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_tui_keyring_ref(raw: &str) -> Result<String, &'static str> {
+    if has_unsafe_tui_field_char(raw) {
+        return Err("keyring_ref contains invalid characters");
+    }
+    let trimmed = raw.trim();
+    if trimmed.chars().count() > 256
+        || trimmed.chars().any(char::is_whitespace)
+        || trimmed.contains("..")
+    {
+        return Err("credentials must use keychain://<service>/<account> references only");
+    }
+    let Some(rest) = trimmed.strip_prefix("keychain://") else {
+        return Err("credentials must use keychain://<service>/<account> references only");
+    };
+    let Some((svc, acct)) = rest.split_once('/') else {
+        return Err("credentials must use keychain://<service>/<account> references only");
+    };
+    if svc.is_empty() || acct.is_empty() || acct.contains('/') {
+        return Err("credentials must use keychain://<service>/<account> references only");
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_tui_diff_comment_body(raw: &str) -> Result<String, &'static str> {
+    if raw
+        .chars()
+        .any(|c| (c.is_control() && c != '\n' && c != '\t') || srx_policy::is_invisible_format(c))
+    {
+        return Err("diff comment body contains invalid control or invisible characters");
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 4_096 {
+        return Err("diff comment body must be 1 to 4096 bytes");
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_tui_search_needle(raw: &str) -> Result<String, &'static str> {
+    if has_unsafe_tui_field_char(raw) {
+        return Err("search query contains invalid characters");
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 256 {
+        return Err("search query must be 1 to 256 safe characters");
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
 pub fn sanitize_tui_diff_comment_path(raw: &str) -> Option<String> {
     let mut trimmed = raw.trim();
     while let Some(rest) = trimmed.strip_prefix("./") {
@@ -3499,7 +3561,14 @@ pub fn dispatch_submitted_line(
                         app.push_chat_line("[diff-comments] Refused: invalid relative path.");
                         return TuiLoopAction::Continue;
                     };
-                    let body = app.scrub_text(raw_body).trim().to_owned();
+                    let validated_body = match validate_tui_diff_comment_body(raw_body) {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            app.push_chat_line(&format!("[diff-comments] Refused: {msg}."));
+                            return TuiLoopAction::Continue;
+                        }
+                    };
+                    let body = app.scrub_text(&validated_body).trim().to_owned();
                     if body.is_empty() {
                         app.push_chat_line(
                             "[diff-comments] Usage: /diff-comments add <path> <line> <body>",
@@ -3623,11 +3692,17 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[resume] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            let needle = rest.trim().to_ascii_lowercase();
-            if needle.is_empty() {
+            if rest.trim().is_empty() {
                 app.push_chat_line("[resume] Usage: /resume <session-id-prefix-or-title>");
                 return TuiLoopAction::Continue;
             }
+            let needle = match validate_tui_search_needle(rest) {
+                Ok(v) => v,
+                Err(msg) => {
+                    app.push_chat_line(&format!("[resume] Refused: {msg}."));
+                    return TuiLoopAction::Continue;
+                }
+            };
             match b.list_chat_sessions() {
                 Ok(rows) => {
                     let matched = rows.iter().find(|r| {
@@ -3698,11 +3773,17 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[unarchive] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            let needle = rest.trim().to_ascii_lowercase();
-            if needle.is_empty() {
+            if rest.trim().is_empty() {
                 app.push_chat_line("[unarchive] Usage: /unarchive <session-id-or-prefix>");
                 return TuiLoopAction::Continue;
             }
+            let needle = match validate_tui_search_needle(rest) {
+                Ok(v) => v,
+                Err(msg) => {
+                    app.push_chat_line(&format!("[unarchive] Refused: {msg}."));
+                    return TuiLoopAction::Continue;
+                }
+            };
             match b.list_chat_sessions_with_archived(true) {
                 Ok(rows) => {
                     let matched = rows.iter().find(|r| {
@@ -4148,11 +4229,17 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[find] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            let q = rest.trim().to_ascii_lowercase();
-            if q.is_empty() {
+            if rest.trim().is_empty() {
                 app.push_chat_line("[find] Usage: /find <query>");
                 return TuiLoopAction::Continue;
             }
+            let q = match validate_tui_search_needle(rest) {
+                Ok(v) => v,
+                Err(msg) => {
+                    app.push_chat_line(&format!("[find] Refused: {msg}."));
+                    return TuiLoopAction::Continue;
+                }
+            };
             match b.list_chat_sessions() {
                 Ok(rows) => {
                     let Some(first) = resolve_active_chat_session(app, &rows) else {
@@ -4563,7 +4650,14 @@ pub fn dispatch_submitted_line(
                 if raw_path.is_empty() || raw_body.is_empty() {
                     app.push_chat_line("[review] Usage: /review [<file> <body>]");
                 } else if let Some(safe_path) = sanitize_tui_diff_comment_path(raw_path) {
-                    let clean_body = app.scrub_text(raw_body).trim().to_owned();
+                    let validated_body = match validate_tui_diff_comment_body(raw_body) {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            app.push_chat_line(&format!("[review] Refused: {msg}."));
+                            return TuiLoopAction::Continue;
+                        }
+                    };
+                    let clean_body = app.scrub_text(&validated_body).trim().to_owned();
                     if clean_body.is_empty() {
                         app.push_chat_line("[review] Usage: /review [<file> <body>]");
                     } else {
@@ -4707,59 +4801,75 @@ pub fn dispatch_submitted_line(
                 let parts: Vec<&str> = rest.split_whitespace().collect();
                 match parts.as_slice() {
                     ["login", provider, label, keyring_ref] => {
-                        let has_bad = |s: &str| {
-                            s.chars()
-                                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                        let clean_provider = match validate_tui_auth_ident(provider) {
+                            Ok(v) => v,
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[auth] Refused: {msg}."));
+                                return TuiLoopAction::Continue;
+                            }
                         };
-                        if has_bad(provider) || has_bad(label) || has_bad(keyring_ref) {
-                            app.push_chat_line("[auth] Refused: invalid characters in auth input.");
-                            return TuiLoopAction::Continue;
-                        }
-                        let valid_ref = keyring_ref
-                            .strip_prefix("keychain://")
-                            .is_some_and(|s| !s.is_empty() && !s.chars().any(char::is_whitespace));
-                        if !valid_ref {
-                            app.push_chat_line(
-                                "[auth] Refused: credentials must use keychain:// references only.",
-                            );
-                            return TuiLoopAction::Continue;
-                        }
+                        let clean_label = match validate_tui_auth_ident(label) {
+                            Ok(v) => v,
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[auth] Refused: {msg}."));
+                                return TuiLoopAction::Continue;
+                            }
+                        };
+                        let clean_ref = match validate_tui_keyring_ref(keyring_ref) {
+                            Ok(v) => v,
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[auth] Refused: {msg}."));
+                                return TuiLoopAction::Continue;
+                            }
+                        };
                         srx_proto::AuthProviderReq {
                             action: "login".to_owned(),
-                            provider_id: Some((*provider).to_owned()),
-                            account_label: Some((*label).to_owned()),
-                            keyring_ref: Some((*keyring_ref).to_owned()),
+                            provider_id: Some(clean_provider),
+                            account_label: Some(clean_label),
+                            keyring_ref: Some(clean_ref),
                         }
                     }
                     ["switch", provider, label] => {
-                        let has_bad = |s: &str| {
-                            s.chars()
-                                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                        let clean_provider = match validate_tui_auth_ident(provider) {
+                            Ok(v) => v,
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[auth] Refused: {msg}."));
+                                return TuiLoopAction::Continue;
+                            }
                         };
-                        if has_bad(provider) || has_bad(label) {
-                            app.push_chat_line("[auth] Refused: invalid characters in auth input.");
-                            return TuiLoopAction::Continue;
-                        }
+                        let clean_label = match validate_tui_auth_ident(label) {
+                            Ok(v) => v,
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[auth] Refused: {msg}."));
+                                return TuiLoopAction::Continue;
+                            }
+                        };
                         srx_proto::AuthProviderReq {
                             action: "switch".to_owned(),
-                            provider_id: Some((*provider).to_owned()),
-                            account_label: Some((*label).to_owned()),
+                            provider_id: Some(clean_provider),
+                            account_label: Some(clean_label),
                             keyring_ref: None,
                         }
                     }
                     ["logout", provider, label] => {
-                        let has_bad = |s: &str| {
-                            s.chars()
-                                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                        let clean_provider = match validate_tui_auth_ident(provider) {
+                            Ok(v) => v,
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[auth] Refused: {msg}."));
+                                return TuiLoopAction::Continue;
+                            }
                         };
-                        if has_bad(provider) || has_bad(label) {
-                            app.push_chat_line("[auth] Refused: invalid characters in auth input.");
-                            return TuiLoopAction::Continue;
-                        }
+                        let clean_label = match validate_tui_auth_ident(label) {
+                            Ok(v) => v,
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[auth] Refused: {msg}."));
+                                return TuiLoopAction::Continue;
+                            }
+                        };
                         srx_proto::AuthProviderReq {
                             action: "logout".to_owned(),
-                            provider_id: Some((*provider).to_owned()),
-                            account_label: Some((*label).to_owned()),
+                            provider_id: Some(clean_provider),
+                            account_label: Some(clean_label),
                             keyring_ref: None,
                         }
                     }
@@ -11909,6 +12019,44 @@ mod sublime_runtime_tests {
         let mut bad_role = ok;
         bad_role.nodes[0].role = "kernel".to_owned();
         assert!(validate_tui_session_import(&bad_role).is_err());
+    }
+
+    #[test]
+    fn wave30_tui_auth_diff_body_and_search_validators_fail_closed() {
+        assert_eq!(validate_tui_auth_ident("openai"), Ok("openai".to_owned()));
+        for bad in ["", "bad/id", "bad id", "a\u{202E}b"] {
+            assert!(validate_tui_auth_ident(bad).is_err());
+        }
+
+        assert_eq!(
+            validate_tui_keyring_ref("keychain://sharbh.openai/work"),
+            Ok("keychain://sharbh.openai/work".to_owned())
+        );
+        for bad in [
+            "sk-live-secret",
+            "keychain://onlyservice",
+            "keychain://svc/a/b",
+            "keychain://svc/../x",
+            "keychain://svc/acct\u{202E}",
+        ] {
+            assert!(validate_tui_keyring_ref(bad).is_err());
+        }
+
+        assert_eq!(
+            validate_tui_diff_comment_body("check line\nplease"),
+            Ok("check line\nplease".to_owned())
+        );
+        assert!(validate_tui_diff_comment_body("   ").is_err());
+        assert!(validate_tui_diff_comment_body("bad\u{202E}body").is_err());
+        assert!(validate_tui_diff_comment_body(&"x".repeat(4_097)).is_err());
+
+        assert_eq!(
+            validate_tui_search_needle(" Build "),
+            Ok("build".to_owned())
+        );
+        assert!(validate_tui_search_needle("   ").is_err());
+        assert!(validate_tui_search_needle("q\u{202E}").is_err());
+        assert!(validate_tui_search_needle(&"a".repeat(257)).is_err());
     }
 
     #[test]

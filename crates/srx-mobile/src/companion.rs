@@ -2237,6 +2237,19 @@ impl MobileMarketplaceCatalog {
 /// Hard upper bound for cross-surface pinned sessions stored on mobile.
 pub const MAX_PINNED_SESSIONS: usize = 64;
 
+fn is_valid_mobile_pin_id(raw: &str) -> bool {
+    if raw
+        .chars()
+        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+    {
+        return false;
+    }
+    let trimmed = raw.trim();
+    !trimmed.is_empty()
+        && trimmed.chars().count() <= 128
+        && !trimmed.chars().any(char::is_whitespace)
+}
+
 /// Cross-surface pinned session order matching Desktop `OpenCodeDeskState` and `DrawerPinDrag`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PinOrderState {
@@ -2249,10 +2262,10 @@ impl PinOrderState {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
         for id in ids {
-            let trimmed = id.trim();
-            if trimmed.is_empty() || out.len() >= MAX_PINNED_SESSIONS {
+            if !is_valid_mobile_pin_id(&id) || out.len() >= MAX_PINNED_SESSIONS {
                 continue;
             }
+            let trimmed = id.trim();
             if seen.insert(trimmed.to_owned()) {
                 out.push(trimmed.to_owned());
             }
@@ -2263,10 +2276,10 @@ impl PinOrderState {
 
     /// Toggles `session_id` in the pinned list.
     pub fn toggle(&mut self, session_id: &str) -> Vec<String> {
-        let trimmed = session_id.trim();
-        if trimmed.is_empty() {
+        if !is_valid_mobile_pin_id(session_id) {
             return self.pinned_ids.clone();
         }
+        let trimmed = session_id.trim();
         if let Some(pos) = self.pinned_ids.iter().position(|id| id == trimmed) {
             self.pinned_ids.remove(pos);
         } else if self.pinned_ids.len() < MAX_PINNED_SESSIONS {
@@ -2363,6 +2376,60 @@ impl MobileSettingsProfile {
         self.compaction_buffer_pct = pct.clamp(5, 50);
     }
 
+    /// Sets the default OpenCode agent mode if valid.
+    pub fn set_default_agent_mode(&mut self, mode: &str) -> bool {
+        if mode
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
+            return false;
+        }
+        let canonical = match mode.trim().to_ascii_lowercase().as_str() {
+            "build" => "Build",
+            "plan" => "Plan",
+            "general" => "General",
+            "explore" => "Explore",
+            _ => return false,
+        };
+        self.default_agent_mode = canonical.to_owned();
+        true
+    }
+
+    /// Sets the diff style (`unified` or `split`) if valid.
+    pub fn set_diff_style(&mut self, style: &str) -> bool {
+        if style
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
+            return false;
+        }
+        let canonical = match style.trim().to_ascii_lowercase().as_str() {
+            "unified" => "unified",
+            "split" => "split",
+            _ => return false,
+        };
+        self.diff_style = canonical.to_owned();
+        true
+    }
+
+    /// Sets the reasoning effort (`low`, `medium`, or `high`) if valid.
+    pub fn set_reasoning_effort(&mut self, effort: &str) -> bool {
+        if effort
+            .chars()
+            .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
+            return false;
+        }
+        let canonical = match effort.trim().to_ascii_lowercase().as_str() {
+            "low" => "low",
+            "medium" => "medium",
+            "high" => "high",
+            _ => return false,
+        };
+        self.reasoning_effort = canonical.to_owned();
+        true
+    }
+
     /// Projects the default model selection onto a [`crate::widgets::MobileComboboxView`] snapshot.
     #[must_use]
     pub fn model_combobox_widget(
@@ -2451,7 +2518,7 @@ impl MobileSettingsProfile {
             srx_kit::SelectModel::new(1, "Provider", "Choose provider", provider_items)
                 .with_selected(provider_idx);
 
-        let modes = ["Build", "Plan", "Review"];
+        let modes = ["Build", "Plan", "General", "Explore"];
         let mode_idx = modes
             .iter()
             .position(|m| *m == self.default_agent_mode)
@@ -6206,6 +6273,43 @@ mod opencode_companion_tests {
         assert_eq!(profile.compaction_buffer_pct, 5);
         profile.set_compaction_buffer_pct(90);
         assert_eq!(profile.compaction_buffer_pct, 50);
+    }
+
+    #[test]
+    fn wave30_mobile_pin_order_and_settings_profile_hardening() {
+        let mut pins = PinOrderState::default();
+        let long_id = "s".repeat(129);
+        assert_eq!(
+            pins.replace_dedup(vec![
+                "s1".to_owned(),
+                "bad id".to_owned(),
+                "bidi\u{202E}id".to_owned(),
+                "ctrl\nid".to_owned(),
+                long_id,
+                " s2 ".to_owned(),
+            ]),
+            vec!["s1", "s2"]
+        );
+        assert_eq!(pins.toggle("bad\u{202E}pin"), vec!["s1", "s2"]);
+        assert_eq!(pins.toggle("s 3"), vec!["s1", "s2"]);
+
+        let mut profile = MobileSettingsProfile::default();
+        assert!(profile.set_default_agent_mode(" explore "));
+        assert_eq!(profile.default_agent_mode, "Explore");
+        assert!(!profile.set_default_agent_mode("root"));
+        assert!(!profile.set_default_agent_mode("plan\u{202E}"));
+        assert_eq!(profile.default_agent_mode, "Explore");
+
+        let selects = profile.select_widgets(crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(selects[1].display_label, "Explore");
+
+        assert!(profile.set_diff_style("SPLIT"));
+        assert_eq!(profile.diff_style, "split");
+        assert!(!profile.set_diff_style("side"));
+
+        assert!(profile.set_reasoning_effort("HIGH"));
+        assert_eq!(profile.reasoning_effort, "high");
+        assert!(!profile.set_reasoning_effort("max"));
     }
 
     #[test]

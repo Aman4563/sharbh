@@ -23000,10 +23000,14 @@ fn dispatch(
                     "No --state-dir configured.".to_owned(),
                 ));
             };
-            let include_archived = matches!(
+            let include_archived = match validate_web_include_archived_query(
                 req.query.get("include_archived").map(String::as_str),
-                Some("1" | "true")
-            );
+            ) {
+                Ok(v) => v,
+                Err(msg) => {
+                    return HttpResponse::err_json(&WebError::BadRequest(msg.to_owned()));
+                }
+            };
             match list_daemon_chat_sessions_with_archived(sd, include_archived) {
                 Ok(resp) => {
                     record_audit(
@@ -24245,10 +24249,17 @@ fn dispatch(
                         || s.repo_id.to_ascii_lowercase().contains(&session_q)
                 });
             }
-            let active_detail = cfg
-                .state_dir
-                .as_deref()
-                .and_then(|sd| get_daemon_chat_session(sd, &ChatSessionIdReq { session_id }).ok());
+            let active_detail = if validate_web_session_id_request(&ChatSessionIdReq {
+                session_id: session_id.clone(),
+            })
+            .is_ok()
+            {
+                cfg.state_dir.as_deref().and_then(|sd| {
+                    get_daemon_chat_session(sd, &ChatSessionIdReq { session_id }).ok()
+                })
+            } else {
+                None
+            };
             let is_operator = session.role == "Operator";
             let cur_dir_esc = crate::ui::html_escape(dir);
             let tok_esc = crate::ui::html_escape(token);
@@ -24300,33 +24311,36 @@ fn dispatch(
             let probe = PolicyProbeInput::default();
             let session_id = form.get("session_id").cloned().unwrap_or_default();
             let direction = form.get("direction").map(String::as_str).unwrap_or("up");
-            let notice = match cfg.state_dir.as_deref() {
-                None => ("alert-warn", "No --state-dir configured.".to_owned()),
-                Some(sd) => match sync_daemon_pins(sd, &PinSyncReq::default()) {
-                    Ok(cur) => {
-                        let mut next = cur.pinned_ids;
-                        if let Some(pos) = next.iter().position(|id| id == &session_id) {
-                            if direction == "down" && pos + 1 < next.len() {
-                                next.swap(pos, pos + 1);
-                            } else if direction != "down" && pos > 0 {
-                                next.swap(pos - 1, pos);
+            let notice = match validate_web_pin_move_request(&session_id, direction) {
+                Err(msg) => ("alert-bad", msg.to_owned()),
+                Ok((clean_sid, clean_dir)) => match cfg.state_dir.as_deref() {
+                    None => ("alert-warn", "No --state-dir configured.".to_owned()),
+                    Some(sd) => match sync_daemon_pins(sd, &PinSyncReq::default()) {
+                        Ok(cur) => {
+                            let mut next = cur.pinned_ids;
+                            if let Some(pos) = next.iter().position(|id| id == &clean_sid) {
+                                if clean_dir == "down" && pos + 1 < next.len() {
+                                    next.swap(pos, pos + 1);
+                                } else if clean_dir != "down" && pos > 0 {
+                                    next.swap(pos - 1, pos);
+                                }
+                            }
+                            match sync_daemon_pins(
+                                sd,
+                                &PinSyncReq {
+                                    action: PinSyncAction::Replace,
+                                    session_ids: next,
+                                },
+                            ) {
+                                Ok(r) => (
+                                    "alert-ok",
+                                    format!("Reordered pins ({} total).", r.pinned_ids.len()),
+                                ),
+                                Err(e) => ("alert-bad", e.to_string()),
                             }
                         }
-                        match sync_daemon_pins(
-                            sd,
-                            &PinSyncReq {
-                                action: PinSyncAction::Replace,
-                                session_ids: next,
-                            },
-                        ) {
-                            Ok(r) => (
-                                "alert-ok",
-                                format!("Reordered pins ({} total).", r.pinned_ids.len()),
-                            ),
-                            Err(e) => ("alert-bad", e.to_string()),
-                        }
-                    }
-                    Err(e) => ("alert-bad", e.to_string()),
+                        Err(e) => ("alert-bad", e.to_string()),
+                    },
                 },
             };
             render_ws_html(
@@ -25603,51 +25617,63 @@ fn dispatch(
                             expected_token_epoch: None,
                             surface_kind: Some("web".to_owned()),
                         };
-                        match run_daemon_pool_action(sd, &pool_req) {
-                            Ok(r) if r.ok => {
-                                record_audit(
-                                    auth,
-                                    now_ns,
-                                    "ssr_pool_action",
-                                    &session.role,
-                                    &r.account_fp,
-                                    "OK",
-                                );
-                                (
-                                    "alert-ok",
-                                    format!(
-                                        "Pool action '{}' applied to {} (epoch={}, rev={}).",
-                                        r.action, r.account_fp, r.token_epoch, r.quota_revision
-                                    ),
-                                )
-                            }
-                            Ok(r) => {
-                                record_audit(
-                                    auth,
-                                    now_ns,
-                                    "ssr_pool_action",
-                                    &session.role,
-                                    &r.account_fp,
-                                    "DENY",
-                                );
-                                (
-                                    "alert-bad",
-                                    format!(
-                                        "Pool action '{}' rejected: {} (epoch={}, rev={}).",
-                                        r.action, r.detail, r.token_epoch, r.quota_revision
-                                    ),
-                                )
-                            }
-                            Err(e) => {
-                                record_audit(
-                                    auth,
-                                    now_ns,
-                                    "ssr_pool_action",
-                                    &session.role,
-                                    "pool",
-                                    "DENY",
-                                );
-                                ("alert-bad", e.to_string())
+                        if let Err(msg) = validate_web_pool_action_request(&pool_req) {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "ssr_pool_action",
+                                &session.role,
+                                "pool",
+                                "DENY",
+                            );
+                            ("alert-bad", msg.to_owned())
+                        } else {
+                            match run_daemon_pool_action(sd, &pool_req) {
+                                Ok(r) if r.ok => {
+                                    record_audit(
+                                        auth,
+                                        now_ns,
+                                        "ssr_pool_action",
+                                        &session.role,
+                                        &r.account_fp,
+                                        "OK",
+                                    );
+                                    (
+                                        "alert-ok",
+                                        format!(
+                                            "Pool action '{}' applied to {} (epoch={}, rev={}).",
+                                            r.action, r.account_fp, r.token_epoch, r.quota_revision
+                                        ),
+                                    )
+                                }
+                                Ok(r) => {
+                                    record_audit(
+                                        auth,
+                                        now_ns,
+                                        "ssr_pool_action",
+                                        &session.role,
+                                        &r.account_fp,
+                                        "DENY",
+                                    );
+                                    (
+                                        "alert-bad",
+                                        format!(
+                                            "Pool action '{}' rejected: {} (epoch={}, rev={}).",
+                                            r.action, r.detail, r.token_epoch, r.quota_revision
+                                        ),
+                                    )
+                                }
+                                Err(e) => {
+                                    record_audit(
+                                        auth,
+                                        now_ns,
+                                        "ssr_pool_action",
+                                        &session.role,
+                                        "pool",
+                                        "DENY",
+                                    );
+                                    ("alert-bad", e.to_string())
+                                }
                             }
                         }
                     }
@@ -30532,6 +30558,77 @@ mod editor_web_tests {
             assert!(validate_web_diff_comment_list_request(&bad).is_err());
         }
     }
+
+    #[test]
+    fn wave30_web_validates_pool_pin_move_and_chat_list_query_fail_closed() {
+        let valid_pool = srx_proto::PoolActionReq {
+            action: "set_ring".to_owned(),
+            provider: "anthropic".to_owned(),
+            account_fp: "fp-01".to_owned(),
+            trust_ring: Some("org_zdr".to_owned()),
+            expected_token_epoch: None,
+            surface_kind: Some("web".to_owned()),
+        };
+        assert!(validate_web_pool_action_request(&valid_pool).is_ok());
+
+        for bad in [
+            srx_proto::PoolActionReq {
+                action: "wipe".to_owned(),
+                ..valid_pool.clone()
+            },
+            srx_proto::PoolActionReq {
+                provider: "bad provider".to_owned(),
+                ..valid_pool.clone()
+            },
+            srx_proto::PoolActionReq {
+                account_fp: "a".repeat(33),
+                ..valid_pool.clone()
+            },
+            srx_proto::PoolActionReq {
+                trust_ring: None,
+                ..valid_pool.clone()
+            },
+            srx_proto::PoolActionReq {
+                trust_ring: Some("public".to_owned()),
+                ..valid_pool.clone()
+            },
+            srx_proto::PoolActionReq {
+                surface_kind: Some("web\u{202E}".to_owned()),
+                ..valid_pool
+            },
+        ] {
+            assert!(validate_web_pool_action_request(&bad).is_err());
+        }
+
+        assert_eq!(
+            validate_web_pin_move_request(" sess-1 ", "UP"),
+            Ok(("sess-1".to_owned(), "up"))
+        );
+        assert_eq!(
+            validate_web_pin_move_request("sess-2", "down"),
+            Ok(("sess-2".to_owned(), "down"))
+        );
+        for (sid, dir) in [
+            ("", "up"),
+            ("bad id", "up"),
+            ("s\u{202E}1", "down"),
+            ("sess-1", "sideways"),
+        ] {
+            assert!(validate_web_pin_move_request(sid, dir).is_err());
+        }
+
+        assert_eq!(validate_web_include_archived_query(None), Ok(false));
+        assert_eq!(validate_web_include_archived_query(Some("")), Ok(false));
+        assert_eq!(validate_web_include_archived_query(Some("0")), Ok(false));
+        assert_eq!(
+            validate_web_include_archived_query(Some("FALSE")),
+            Ok(false)
+        );
+        assert_eq!(validate_web_include_archived_query(Some("1")), Ok(true));
+        assert_eq!(validate_web_include_archived_query(Some("true")), Ok(true));
+        assert!(validate_web_include_archived_query(Some("yes")).is_err());
+        assert!(validate_web_include_archived_query(Some("1\u{202E}")).is_err());
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -31138,6 +31235,96 @@ fn validate_web_diff_comment_list_request(req: &DiffCommentListReq) -> Result<()
         return Err("worktree_id is invalid.");
     }
     Ok(())
+}
+
+fn validate_web_pool_action_request(req: &srx_proto::PoolActionReq) -> Result<(), &'static str> {
+    if has_unsafe_web_form_char(&req.action) {
+        return Err("pool action is invalid.");
+    }
+    let action = req.action.trim().to_ascii_lowercase();
+    if !matches!(
+        action.as_str(),
+        "reset" | "drain" | "undrain" | "set_ring" | "switch" | "advance_epoch"
+    ) {
+        return Err("unknown pool action.");
+    }
+    let provider = req.provider.trim();
+    if has_unsafe_web_form_char(&req.provider)
+        || provider.is_empty()
+        || provider.len() > 64
+        || !provider
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err("provider is invalid.");
+    }
+    let fp = req.account_fp.trim();
+    if has_unsafe_web_form_char(&req.account_fp)
+        || fp.is_empty()
+        || fp.len() > 32
+        || !fp
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err("account_fp is invalid.");
+    }
+    if action == "set_ring" {
+        let Some(raw_ring) = req.trust_ring.as_deref() else {
+            return Err("trust_ring is required.");
+        };
+        if has_unsafe_web_form_char(raw_ring)
+            || !matches!(
+                raw_ring.trim().to_ascii_lowercase().as_str(),
+                "local" | "org_zdr" | "personal" | "mesh"
+            )
+        {
+            return Err("trust_ring is invalid.");
+        }
+    }
+    if let Some(surface) = req.surface_kind.as_deref() {
+        let s = surface.trim();
+        if s.is_empty() || s.len() > 32 || has_unsafe_web_form_char(surface) {
+            return Err("surface_kind is invalid.");
+        }
+    }
+    Ok(())
+}
+
+fn validate_web_pin_move_request(
+    session_id: &str,
+    direction: &str,
+) -> Result<(String, &'static str), &'static str> {
+    let sid = session_id.trim();
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(session_id)
+    {
+        return Err("session_id is invalid.");
+    }
+    if has_unsafe_web_form_char(direction) {
+        return Err("direction is invalid.");
+    }
+    let dir = match direction.trim().to_ascii_lowercase().as_str() {
+        "up" => "up",
+        "down" => "down",
+        _ => return Err("direction must be up or down."),
+    };
+    Ok((sid.to_owned(), dir))
+}
+
+fn validate_web_include_archived_query(raw: Option<&str>) -> Result<bool, &'static str> {
+    let Some(s) = raw else {
+        return Ok(false);
+    };
+    if has_unsafe_web_form_char(s) {
+        return Err("include_archived query parameter is invalid.");
+    }
+    match s.trim().to_ascii_lowercase().as_str() {
+        "" | "0" | "false" => Ok(false),
+        "1" | "true" => Ok(true),
+        _ => Err("include_archived query parameter is invalid."),
+    }
 }
 
 fn map_frontier_status_code(raw: &str) -> Option<&'static str> {

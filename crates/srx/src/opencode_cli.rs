@@ -677,6 +677,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let query_norm = validate_cli_search_query(query.as_deref(), "query")?;
             let dir = default_state_dir(state_dir);
             let mut rows: Vec<ChatSessionRecord> = if archived {
                 client::rpc_call(
@@ -690,12 +691,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             } else {
                 client::rpc_call_empty(&dir, SocketPlane::Client, CMD_CHAT_SESSION_LIST)?
             };
-            if let Some(q) = query
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_ascii_lowercase)
-            {
+            if let Some(q) = query_norm {
                 rows.retain(|r| {
                     r.session_id.to_ascii_lowercase().contains(&q)
                         || r.title.to_ascii_lowercase().contains(&q)
@@ -758,6 +754,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             json,
         } => {
             let session_id = validate_cli_session_id(&session_id)?;
+            let find_norm = validate_cli_search_query(find.as_deref(), "find")?;
             let dir = default_state_dir(state_dir);
             let mut detail: ChatSessionDetailResp = client::rpc_call(
                 &dir,
@@ -765,12 +762,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 CMD_CHAT_SESSION_GET,
                 &ChatSessionIdReq { session_id },
             )?;
-            if let Some(q) = find
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_ascii_lowercase)
-            {
+            if let Some(q) = find_norm {
                 detail.nodes.retain(|n| {
                     n.content.to_ascii_lowercase().contains(&q)
                         || n.role.to_ascii_lowercase().contains(&q)
@@ -825,6 +817,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             target_dir,
             state_dir,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let clean_target = validate_cli_session_move_target(&target_dir)?;
             let dir = default_state_dir(state_dir);
             let _: serde_json::Value = client::rpc_call(
@@ -1017,6 +1010,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            let session_id = validate_cli_session_id(&session_id)?;
             let clean_title = validate_cli_session_title(&title)?;
             let dir = default_state_dir(state_dir);
             let updated: ChatSessionRecord = client::rpc_call(
@@ -1125,6 +1119,7 @@ pub fn run_stats(state_dir: Option<PathBuf>, json: bool) -> Result<(), String> {
 
 /// Dispatches `srx models` (reads offline curated 42-provider catalog).
 pub fn run_models(provider: Option<String>, json: bool) -> Result<(), String> {
+    let provider = validate_cli_models_provider(provider.as_deref())?;
     let providers = [
         "anthropic",
         "openai",
@@ -3566,6 +3561,42 @@ fn validate_cli_auth_ident(raw: &str, field: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
+fn validate_cli_models_provider(provider: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = provider else {
+        return Ok(None);
+    };
+    if has_unsafe_cli_char(raw) {
+        return Err("provider contains invalid characters.".to_owned());
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err("provider must be 1..=64 ASCII [A-Za-z0-9._:-] characters.".to_owned());
+    }
+    Ok(Some(trimmed.to_ascii_lowercase()))
+}
+
+fn validate_cli_search_query(raw: Option<&str>, field: &str) -> Result<Option<String>, String> {
+    let Some(s) = raw else {
+        return Ok(None);
+    };
+    if has_unsafe_cli_char(s) {
+        return Err(format!("{field} contains invalid characters."));
+    }
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > 256 {
+        return Err(format!("{field} must be <= 256 safe characters."));
+    }
+    Ok(Some(trimmed.to_ascii_lowercase()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -4139,5 +4170,29 @@ mod tests {
         assert!(
             super::build_machine_layout_check_args(std::path::Path::new("--flag"), false).is_err()
         );
+    }
+
+    #[test]
+    fn wave30_cli_validates_models_provider_and_search_query_fail_closed() {
+        assert_eq!(super::validate_cli_models_provider(None), Ok(None));
+        assert_eq!(
+            super::validate_cli_models_provider(Some(" Anthropic ")),
+            Ok(Some("anthropic".to_owned()))
+        );
+        for bad in ["", "   ", "bad provider", "a/b", "x\u{202E}y"] {
+            assert!(super::validate_cli_models_provider(Some(bad)).is_err());
+        }
+
+        assert_eq!(super::validate_cli_search_query(None, "query"), Ok(None));
+        assert_eq!(
+            super::validate_cli_search_query(Some("   "), "query"),
+            Ok(None)
+        );
+        assert_eq!(
+            super::validate_cli_search_query(Some(" Build "), "query"),
+            Ok(Some("build".to_owned()))
+        );
+        assert!(super::validate_cli_search_query(Some("bad\u{202E}q"), "query").is_err());
+        assert!(super::validate_cli_search_query(Some(&"a".repeat(257)), "find").is_err());
     }
 }

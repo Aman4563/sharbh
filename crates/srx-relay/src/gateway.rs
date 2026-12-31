@@ -1103,6 +1103,13 @@ async fn handle_client(
     }
 
     if req.method == "GET" && req.path == "/api/v1/models" {
+        let provider_filter = match validate_gateway_models_query(&req.query) {
+            Ok(f) => f,
+            Err(msg) => {
+                let err = serde_json::json!({ "error": msg });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
         let providers: Vec<serde_json::Value> = [
             ("anthropic", "Cloud Frontier"),
             ("openai", "Cloud Frontier"),
@@ -1148,6 +1155,7 @@ async fn handle_client(
             ("gateway", "Router"),
         ]
         .into_iter()
+        .filter(|(id, _)| provider_filter.as_deref().is_none_or(|f| *id == f))
         .map(|(id, category)| serde_json::json!({ "id": id, "category": category }))
         .collect();
         let body = serde_json::json!({ "count": providers.len(), "providers": providers });
@@ -1572,6 +1580,14 @@ async fn handle_client(
     if req.method == "GET"
         && req.path == "/api/v1/diffs/comments"
         && let Err(msg) = validate_gateway_diff_comment_list_query(&req.query)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "GET"
+        && req.path == "/api/v1/chat/sessions"
+        && let Err(msg) = validate_gateway_chat_list_query(&req.query)
     {
         let err = serde_json::json!({ "error": msg });
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
@@ -2784,10 +2800,14 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
             Some((CMD_DEVICE_APPROVAL_CHECK, req.body.clone()))
         }
         ("GET", "/api/v1/chat/sessions") => {
-            let include_archived = matches!(
-                req.query.get("include_archived").map(String::as_str),
-                Some("1" | "true")
-            );
+            let include_archived = req
+                .query
+                .get("include_archived")
+                .map(String::as_str)
+                .is_some_and(|s| {
+                    let t = s.trim();
+                    t == "1" || t.eq_ignore_ascii_case("true")
+                });
             let bytes = if include_archived {
                 serde_json::to_vec(&ChatSessionListReq {
                     include_archived: true,
@@ -6686,6 +6706,42 @@ fn validate_gateway_approval_decide_body(body: &[u8]) -> Result<(), &'static str
     Ok(())
 }
 
+fn validate_gateway_chat_list_query(query: &BTreeMap<String, String>) -> Result<(), &'static str> {
+    if let Some(raw) = query.get("include_archived") {
+        if has_unsafe_gateway_field_char(raw) {
+            return Err("include_archived is invalid");
+        }
+        if !matches!(
+            raw.trim().to_ascii_lowercase().as_str(),
+            "" | "0" | "false" | "1" | "true"
+        ) {
+            return Err("include_archived is invalid");
+        }
+    }
+    Ok(())
+}
+
+fn validate_gateway_models_query(
+    query: &BTreeMap<String, String>,
+) -> Result<Option<String>, &'static str> {
+    let Some(raw) = query.get("provider") else {
+        return Ok(None);
+    };
+    if has_unsafe_gateway_field_char(raw) {
+        return Err("provider filter is invalid");
+    }
+    let p = raw.trim();
+    if p.is_empty()
+        || p.len() > 64
+        || !p
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err("provider filter is invalid");
+    }
+    Ok(Some(p.to_ascii_lowercase()))
+}
+
 #[cfg(test)]
 mod opencode_tests {
     use super::*;
@@ -9499,5 +9555,33 @@ mod opencode_tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn wave30_gateway_validates_chat_list_and_models_query_fail_closed() {
+        assert!(validate_gateway_chat_list_query(&BTreeMap::new()).is_ok());
+        for ok_val in ["", "0", "false", "FALSE", "1", "true", "TRUE"] {
+            let mut q = BTreeMap::new();
+            q.insert("include_archived".to_owned(), ok_val.to_owned());
+            assert!(validate_gateway_chat_list_query(&q).is_ok());
+        }
+        for bad_val in ["yes", "2", "true\u{202E}", "1\n"] {
+            let mut q = BTreeMap::new();
+            q.insert("include_archived".to_owned(), bad_val.to_owned());
+            assert!(validate_gateway_chat_list_query(&q).is_err());
+        }
+
+        assert_eq!(validate_gateway_models_query(&BTreeMap::new()), Ok(None));
+        let mut prov_ok = BTreeMap::new();
+        prov_ok.insert("provider".to_owned(), " OpenAI ".to_owned());
+        assert_eq!(
+            validate_gateway_models_query(&prov_ok),
+            Ok(Some("openai".to_owned()))
+        );
+        for bad_val in ["", "   ", "bad provider", "a/b", "x\u{202E}y"] {
+            let mut q = BTreeMap::new();
+            q.insert("provider".to_owned(), bad_val.to_owned());
+            assert!(validate_gateway_models_query(&q).is_err());
+        }
     }
 }
