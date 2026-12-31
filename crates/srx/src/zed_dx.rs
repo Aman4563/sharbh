@@ -25,6 +25,9 @@ use std::path::{Path, PathBuf};
 
 const MAX_CLI_ZED_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_CLI_ZED_THEME_FILES: usize = 64;
+const MAX_SNIPPET_PREVIEW_CHARS: usize = 4096;
+const MAX_TASK_ARGS: usize = 64;
+const MAX_IGNORED_UNSAFE_KEYS: usize = 256;
 
 /// Subcommands under `srx zed`.
 #[derive(Debug, Subcommand)]
@@ -290,7 +293,56 @@ struct ZedTasksReport {
     ignored_unsafe_keys: Vec<String>,
 }
 
+fn ensure_leaf_not_symlink(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+            "refusing symlink directory: {}",
+            sanitize_display_path(path)
+        )),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!(
+            "cannot inspect {}: {e}",
+            sanitize_display_path(path)
+        )),
+    }
+}
+
+fn sanitize_display_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_control() || srx_policy::is_invisible_format(ch) {
+            out.push_str(&format!("\\u{{{:04X}}}", ch as u32));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn sanitize_terminal_output(raw: &str, max_chars: usize, allow_newlines: bool) -> String {
+    use srx_policy::{LinearSecretMatcher, SecretMatcher};
+    let (redacted, _) = LinearSecretMatcher::new().redact(raw);
+    let mut out = String::new();
+    for (idx, ch) in redacted.chars().enumerate() {
+        if idx >= max_chars {
+            out.push_str("...");
+            break;
+        }
+        let keep_ws = allow_newlines && matches!(ch, '\n' | '\t');
+        if (!keep_ws && ch.is_control()) || srx_policy::is_invisible_format(ch) {
+            out.push_str(&format!("\\u{{{:04X}}}", ch as u32));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn inspect_zed_snippets(dir: &Path, prefix: Option<&str>) -> Result<ZedSnippetsReport, String> {
+    ensure_leaf_not_symlink(dir)?;
+    ensure_leaf_not_symlink(&dir.join(".zed"))?;
     let base = resolve_zed_dir(dir);
     let path = base.join("snippets.json");
     let catalog = match read_regular_capped(&path) {
@@ -301,9 +353,16 @@ fn inspect_zed_snippets(dir: &Path, prefix: Option<&str>) -> Result<ZedSnippetsR
         .entries()
         .iter()
         .map(|e| ZedSnippetSummary {
-            name: sanitize_err_token(&e.name),
-            prefixes: e.prefixes.iter().map(|p| sanitize_err_token(p)).collect(),
-            description: e.description.as_deref().map(sanitize_err_token),
+            name: sanitize_terminal_output(&e.name, 64, false),
+            prefixes: e
+                .prefixes
+                .iter()
+                .map(|p| sanitize_terminal_output(p, 64, false))
+                .collect(),
+            description: e
+                .description
+                .as_deref()
+                .map(|d| sanitize_terminal_output(d, 64, false)),
         })
         .collect::<Vec<_>>();
     let (expanded_name, expanded_preview) = match prefix.map(str::trim).filter(|q| !q.is_empty()) {
@@ -319,14 +378,18 @@ fn inspect_zed_snippets(dir: &Path, prefix: Option<&str>) -> Result<ZedSnippetsR
                 .ok_or_else(|| format!("unknown snippet: `{}`", sanitize_err_token(q)))?;
             let expanded = srx_editor::parse_and_expand_snippet(&entry.body);
             (
-                Some(sanitize_err_token(&entry.name)),
-                Some(expanded.text),
+                Some(sanitize_terminal_output(&entry.name, 64, false)),
+                Some(sanitize_terminal_output(
+                    &expanded.text,
+                    MAX_SNIPPET_PREVIEW_CHARS,
+                    true,
+                )),
             )
         }
         None => (None, None),
     };
     Ok(ZedSnippetsReport {
-        base_dir: base.display().to_string(),
+        base_dir: sanitize_display_path(&base),
         count: snippets.len(),
         snippets,
         expanded_name,
@@ -335,6 +398,8 @@ fn inspect_zed_snippets(dir: &Path, prefix: Option<&str>) -> Result<ZedSnippetsR
 }
 
 fn inspect_zed_tasks(dir: &Path) -> Result<ZedTasksReport, String> {
+    ensure_leaf_not_symlink(dir)?;
+    ensure_leaf_not_symlink(&dir.join(".zed"))?;
     let base = resolve_zed_dir(dir);
     let mut tasks = Vec::new();
     let mut debug_configs = Vec::new();
@@ -356,22 +421,28 @@ fn inspect_zed_tasks(dir: &Path) -> Result<ZedTasksReport, String> {
                 ) else {
                     continue;
                 };
-                if obj.contains_key("env") {
-                    ignored_unsafe_keys.push(format!("task:{}:env", sanitize_err_token(label)));
+                let safe_label = sanitize_terminal_output(label, 64, false);
+                for unsafe_key in ["env", "shell", "cwd"] {
+                    if obj.contains_key(unsafe_key)
+                        && ignored_unsafe_keys.len() < MAX_IGNORED_UNSAFE_KEYS
+                    {
+                        ignored_unsafe_keys.push(format!("task:{safe_label}:{unsafe_key}"));
+                    }
                 }
                 let args = obj
                     .get("args")
                     .and_then(serde_json::Value::as_array)
                     .map(|arr| {
                         arr.iter()
+                            .take(MAX_TASK_ARGS)
                             .filter_map(serde_json::Value::as_str)
-                            .map(sanitize_err_token)
+                            .map(|a| sanitize_terminal_output(a, 64, false))
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
                 tasks.push(ZedTaskSummary {
-                    label: sanitize_err_token(label),
-                    command: sanitize_err_token(command),
+                    label: safe_label,
+                    command: sanitize_terminal_output(command, 64, false),
                     args,
                     requires_workspace_trust: true,
                 });
@@ -381,21 +452,26 @@ fn inspect_zed_tasks(dir: &Path) -> Result<ZedTasksReport, String> {
 
     if let Some(raw) = read_regular_capped(&base.join("debug.json")) {
         let dbg = import_zed_debug_jsonc(&raw).map_err(|e| e.to_string())?;
-        ignored_unsafe_keys.extend(dbg.ignored_unsafe_keys);
+        for k in dbg.ignored_unsafe_keys {
+            if ignored_unsafe_keys.len() >= MAX_IGNORED_UNSAFE_KEYS {
+                break;
+            }
+            ignored_unsafe_keys.push(sanitize_terminal_output(&k, 128, false));
+        }
         debug_configs = dbg
             .configs
             .into_iter()
             .take(128)
             .map(|c| ZedDebugSummary {
-                label: sanitize_err_token(&c.label),
-                adapter: sanitize_err_token(&c.adapter),
+                label: sanitize_terminal_output(&c.label, 64, false),
+                adapter: sanitize_terminal_output(&c.adapter, 64, false),
                 requires_workspace_trust: c.requires_workspace_trust,
             })
             .collect();
     }
 
     Ok(ZedTasksReport {
-        base_dir: base.display().to_string(),
+        base_dir: sanitize_display_path(&base),
         tasks,
         debug_configs,
         ignored_unsafe_keys,
@@ -437,7 +513,7 @@ fn read_regular_capped(path: &Path) -> Option<String> {
 
 fn scan_zed_dir(base: &Path, scope: SettingScope) -> Result<ZedImportReport, String> {
     let mut report = ZedImportReport {
-        base_dir: base.display().to_string(),
+        base_dir: sanitize_display_path(base),
         scope: match scope {
             SettingScope::UserGlobal => "user".to_owned(),
             SettingScope::Workspace => "workspace".to_owned(),
@@ -552,7 +628,10 @@ pub fn run_zed(cmd: ZedCommand) -> i32 {
                 "user" | "global" => SettingScope::UserGlobal,
                 "workspace" => SettingScope::Workspace,
                 other => {
-                    eprintln!("ERROR: invalid --scope `{other}` (use workspace or user).");
+                    eprintln!(
+                        "ERROR: invalid --scope `{}` (use workspace or user).",
+                        sanitize_err_token(other)
+                    );
                     return 2;
                 }
             };
@@ -1044,7 +1123,9 @@ pub fn run_delta(cmd: DeltaCommand) -> i32 {
             } else {
                 println!(
                     "Recorded op #{} (patch={}): {}",
-                    resp.op_id, resp.patch_hash_hex, resp.summary
+                    resp.op_id,
+                    resp.patch_hash_hex,
+                    sanitize_terminal_output(&resp.summary, 512, false)
                 );
                 0
             }
@@ -1071,7 +1152,7 @@ pub fn run_delta(cmd: DeltaCommand) -> i32 {
                     println!(
                         "{mark} {} ({}) head={} thread={} files={}",
                         wt.id,
-                        wt.name,
+                        sanitize_terminal_output(&wt.name, 512, false),
                         wt.head_op_id,
                         wt.thread_id,
                         wt.active_files.len()
@@ -1112,10 +1193,10 @@ pub fn run_delta(cmd: DeltaCommand) -> i32 {
                         "#{} [{}] {}:{} ({}): {}",
                         c.id,
                         if c.resolved { "resolved" } else { "open" },
-                        c.file_path,
+                        sanitize_terminal_output(&c.file_path, 512, false),
                         c.line_1based,
-                        c.author,
-                        c.body
+                        sanitize_terminal_output(&c.author, 512, false),
+                        sanitize_terminal_output(&c.body, 512, false)
                     );
                 }
                 0
@@ -1582,6 +1663,85 @@ mod tests {
             .map_err(|e| e.to_string())?;
             let sym_res = inspect_zed_snippets(&link_dir, None)?;
             assert_eq!(sym_res.count, 0);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn zed_phase40_sanitizes_snippets_tasks_and_rejects_symlink_zed_dir() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("srx-zed-dx-harden-{}", std::process::id()));
+        let zed_dir = dir.join(".zed");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&zed_dir).map_err(|e| e.to_string())?;
+
+        fs::write(
+            zed_dir.join("snippets.json"),
+            r#"{"Danger":{"prefix":"dng","body":["\u001b[31m\u202esk-1234567890abcdefghijklmnop"]}}"#,
+        )
+        .map_err(|e| e.to_string())?;
+        assert!(inspect_zed_snippets(&dir, Some("dng")).is_err());
+
+        fs::write(
+            zed_dir.join("snippets.json"),
+            r#"{"Secret":{"prefix":"sec","body":["token=sk-1234567890abcdefghijklmnop"]}}"#,
+        )
+        .map_err(|e| e.to_string())?;
+        let expanded = inspect_zed_snippets(&dir, Some("sec"))?;
+        let preview = expanded.expanded_preview.unwrap_or_default();
+        assert!(!preview.contains("sk-1234567890abcdefghijklmnop"));
+
+        let sanitized =
+            sanitize_terminal_output("\x1b[31m\u{202E}sk-1234567890abcdefghijklmnop", 4096, true);
+        assert!(!sanitized.contains('\x1b'));
+        assert!(!sanitized.contains('\u{202E}'));
+        assert!(!sanitized.contains("sk-1234567890abcdefghijklmnop"));
+        assert!(sanitized.contains("\\u{001B}"));
+        assert!(sanitized.contains("\\u{202E}"));
+
+        let args_json = (0..80)
+            .map(|i| format!("\"arg-{i}\""))
+            .collect::<Vec<_>>()
+            .join(",");
+        fs::write(
+            zed_dir.join("tasks.json"),
+            format!(
+                r#"[{{"label":"Build","command":"cmd\u001b[32m","args":[{args_json}],"env":{{}},"shell":{{"program":"sh"}},"cwd":"/tmp"}}]"#
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        let tasks = inspect_zed_tasks(&dir)?;
+        assert_eq!(tasks.tasks[0].args.len(), MAX_TASK_ARGS);
+        assert!(!tasks.tasks[0].command.contains('\x1b'));
+        assert!(
+            tasks
+                .ignored_unsafe_keys
+                .iter()
+                .any(|k| k == "task:Build:env")
+        );
+        assert!(
+            tasks
+                .ignored_unsafe_keys
+                .iter()
+                .any(|k| k == "task:Build:shell")
+        );
+        assert!(
+            tasks
+                .ignored_unsafe_keys
+                .iter()
+                .any(|k| k == "task:Build:cwd")
+        );
+
+        #[cfg(unix)]
+        {
+            let target = dir.join("real-zed");
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            let link_ws = dir.join("link-ws");
+            fs::create_dir_all(&link_ws).map_err(|e| e.to_string())?;
+            std::os::unix::fs::symlink(&target, link_ws.join(".zed")).map_err(|e| e.to_string())?;
+            assert!(inspect_zed_snippets(&link_ws, None).is_err());
+            assert!(inspect_zed_tasks(&link_ws).is_err());
         }
 
         let _ = fs::remove_dir_all(&dir);
