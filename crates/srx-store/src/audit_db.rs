@@ -2879,6 +2879,9 @@ fn normalize_ext_jcs(raw: &str) -> Result<String, KernelError> {
     if canonical.contains(srx_kernel::TWIN_EXT_JCS_KEY) {
         srx_kernel::TwinExtV1::extract_from_ext_jcs(&canonical)?;
     }
+    if canonical.contains(srx_kernel::CONTEXT_RECEIPT_EXT_JCS_KEY) {
+        srx_kernel::ContextReceiptExtV1::extract_from_ext_jcs(&canonical)?;
+    }
     Ok(canonical)
 }
 

@@ -188,6 +188,9 @@ fn connector_enforces_strict_dns_broker_path_and_fail_closed_airgap_sources() {
         enabled: true,
         last_run_ns: None,
         created_ns: 100,
+        timezone: None,
+        last_scheduled_utc_ns: None,
+        max_usd_per_day_micro_usd: None,
     };
     store
         .upsert_local_automation(&auto)
@@ -357,6 +360,9 @@ fn deep_scrubber_importer_broker_imessage_memory_and_bidi_hardening() {
         enabled: true,
         last_run_ns: None,
         created_ns: 100,
+        timezone: None,
+        last_scheduled_utc_ns: None,
+        max_usd_per_day_micro_usd: None,
     };
     let mut gate = AutomationTriggerGate::new(0, 10).unwrap_or_else(|e| panic!("gate: {e}"));
     assert!(matches!(
@@ -583,6 +589,9 @@ fn broker_single_label_internal_hosts_and_airgap_automation_blocked() {
         enabled: true,
         last_run_ns: None,
         created_ns: 100,
+        timezone: None,
+        last_scheduled_utc_ns: None,
+        max_usd_per_day_micro_usd: None,
     };
     store
         .upsert_local_automation(&airgap_auto)

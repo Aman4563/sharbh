@@ -12,7 +12,8 @@ use crate::ddl::{
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, KERNEL_V17_DDL,
     KERNEL_V17_USER_VERSION, KERNEL_V18_DDL, KERNEL_V18_USER_VERSION, KERNEL_V19_DDL,
-    KERNEL_V19_USER_VERSION, apply_pragmas, is_invisible_format, open_db_nofollow,
+    KERNEL_V19_USER_VERSION, KERNEL_V20_DDL, KERNEL_V20_USER_VERSION, apply_pragmas,
+    is_invisible_format, open_db_nofollow,
     open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -27,10 +28,11 @@ use srx_kernel::{
     Oid, OutboxSeq, PluginFaultRecord, PortLease, PortLeaseRegistry, PressureLevel,
     REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo, ResourceGrant, ResourceLeaseBroker,
     ResourcePriority, ResourceRequest, ReviewProofExtV1, ReworkPolicy, Sha256Digest, SlotDecision,
-    SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore, TWIN_EXT_SCHEMA_VER,
-    TaskId, TaskLeaseStore, TaskSubmission, TwinExtV1, WORKER_ID_UI_EFFECTS, WorkerHealth,
-    WorkerId, WorkerState, advance_loop_generation, apply_plugin_fault, apply_worker_crash,
-    conflict_policy_as_str, has_cycle, parse_conflict_policy, to_jcs, validate_plugin_transition,
+    SilentCheckPredicate, StepFenceState, SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState,
+    SyncQueueStore, TWIN_EXT_SCHEMA_VER, TaskId, TaskLeaseStore, TaskSubmission, TwinExtV1,
+    WORKER_ID_UI_EFFECTS, WorkerHealth, WorkerId, WorkerState, advance_loop_generation,
+    apply_plugin_fault, apply_worker_crash, compute_step_fence_blake3, conflict_policy_as_str,
+    has_cycle, parse_conflict_policy, to_jcs, validate_plugin_transition,
     validate_sync_queue_entry, validate_workspace_env_ref,
 };
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
@@ -149,7 +151,7 @@ pub struct FileEditIntentRecord {
     pub created_ns: i64,
 }
 
-/// Persisted local automation row (`local_automations`).
+/// Persisted local automation row (`local_automations`, `KERNEL_V20`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalAutomationRecord {
     pub automation_id: [u8; 16],
@@ -161,6 +163,9 @@ pub struct LocalAutomationRecord {
     pub enabled: bool,
     pub last_run_ns: Option<i64>,
     pub created_ns: i64,
+    pub timezone: Option<String>,
+    pub last_scheduled_utc_ns: Option<i64>,
+    pub max_usd_per_day_micro_usd: Option<i64>,
 }
 
 /// Persisted self-hosted bot trigger row (`bot_triggers`, `user_version = 2`).
@@ -1967,6 +1972,11 @@ impl KernelStore {
             }
             if current_ver < KERNEL_V19_USER_VERSION
                 && let Err(e) = apply_v19_migration(&conn, backup_path_created.as_deref(), now_ns)
+            {
+                return restore_backup(conn, backup_path_created, e);
+            }
+            if current_ver < KERNEL_V20_USER_VERSION
+                && let Err(e) = apply_v20_migration(&conn, backup_path_created.as_deref(), now_ns)
             {
                 return restore_backup(conn, backup_path_created, e);
             }
@@ -4108,6 +4118,131 @@ impl PortLeaseRegistry for KernelStore {
         }
         Ok(out)
     }
+
+    fn allocate_block(
+        &self,
+        worktree_id: &str,
+        service: &str,
+        count: u8,
+        owner_pid: u32,
+        ttl_secs: u64,
+        now_ns: i64,
+    ) -> Result<Vec<PortLease>, KernelError> {
+        const PORT_POOL_MIN: u16 = 20_000;
+        const PORT_POOL_MAX: u16 = 29_999;
+        const MAX_HOST_ACTIVE_PORTS: usize = 100;
+
+        if !(1..=10).contains(&count) {
+            return Err(KernelError::Storage(
+                "allocate_block count must be in 1..=10".to_owned(),
+            ));
+        }
+        if owner_pid == 0 {
+            return Err(KernelError::Storage(
+                "allocate_block owner_pid must be > 0".to_owned(),
+            ));
+        }
+        if ttl_secs == 0 || ttl_secs > i64::MAX as u64 {
+            return Err(KernelError::Storage(
+                "allocate_block ttl_secs must be in 1..=i64::MAX".to_owned(),
+            ));
+        }
+        let svc_upper = service.trim().to_ascii_uppercase();
+        if svc_upper.is_empty()
+            || svc_upper.len() > 32
+            || !svc_upper
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(KernelError::Storage(
+                "allocate_block service must be 1..=32 ASCII [A-Z0-9_] chars".to_owned(),
+            ));
+        }
+        validate_clean_field("worktree_id", worktree_id, 256)?;
+
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| KernelError::Storage(format!("begin port block tx: {e}")))?;
+
+        let mut used = BTreeSet::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT port FROM worktree_ports WHERE released_ns IS NULL")
+                .map_err(|e| KernelError::Storage(format!("prepare active ports: {e}")))?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, i64>(0))
+                .map_err(|e| KernelError::Storage(format!("query active ports: {e}")))?;
+            for r in rows {
+                used.insert(r.map_err(|e| KernelError::Storage(format!("port row: {e}")))? as u16);
+            }
+        }
+        if used.len().saturating_add(usize::from(count)) > MAX_HOST_ACTIVE_PORTS {
+            return Err(KernelError::Storage("PORT_POOL_EXHAUSTED".to_owned()));
+        }
+
+        let mut chosen = Vec::with_capacity(usize::from(count));
+        for p in PORT_POOL_MIN..=PORT_POOL_MAX {
+            if chosen.len() == usize::from(count) {
+                break;
+            }
+            if used.contains(&p) {
+                continue;
+            }
+            if std::net::TcpListener::bind(("127.0.0.1", p)).is_ok() {
+                chosen.push(p);
+            }
+        }
+        if chosen.len() != usize::from(count) {
+            return Err(KernelError::Storage("PORT_POOL_EXHAUSTED".to_owned()));
+        }
+
+        let mut out = Vec::with_capacity(chosen.len());
+        for (idx, port) in chosen.into_iter().enumerate() {
+            let env_var = format!("SRX_{svc_upper}_PORT_{idx}");
+            let lease_id = LeaseId(Uuid::now_v7());
+            tx.execute(
+                "INSERT INTO worktree_ports (lease_id, worktree_id, port, env_var, allocated_ns, owner_pid, ttl_secs)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    lease_id.0.as_bytes().as_slice(),
+                    worktree_id,
+                    i64::from(port),
+                    env_var,
+                    now_ns,
+                    i64::from(owner_pid),
+                    ttl_secs as i64,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("insert port block lease: {e}")))?;
+            out.push(PortLease {
+                lease_id,
+                worktree_id: worktree_id.to_owned(),
+                port,
+                env_var,
+                allocated_ns: now_ns,
+                released_ns: None,
+            });
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit port block: {e}")))?;
+        Ok(out)
+    }
+
+    fn reap_expired_ports(&self, now_ns: i64) -> Result<u64, KernelError> {
+        let conn = self.lock()?;
+        let n = conn
+            .execute(
+                "UPDATE worktree_ports
+                 SET released_ns = ?1
+                 WHERE released_ns IS NULL
+                   AND ttl_secs IS NOT NULL
+                   AND (allocated_ns + (ttl_secs * 1000000000)) <= ?1",
+                params![now_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("reap_expired_ports: {e}")))?;
+        Ok(n as u64)
+    }
 }
 
 impl CheckpointCoordinator for KernelStore {
@@ -5511,12 +5646,20 @@ impl KernelStore {
                 "local_automations autonomy_mode or egress_tier out of range".to_owned(),
             ));
         }
+        if let Some(tz) = rec.timezone.as_deref() {
+            validate_clean_field("timezone", tz, 64)?;
+        }
+        if rec.max_usd_per_day_micro_usd.is_some_and(|v| v < 0) {
+            return Err(KernelError::Storage(
+                "local_automations max_usd_per_day_micro_usd must be >= 0".to_owned(),
+            ));
+        }
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO local_automations (
                 automation_id, repo_root, cron_expr, prompt_text, autonomy_mode, egress_tier,
-                enabled, last_run_ns, created_ns
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                enabled, last_run_ns, created_ns, timezone, last_scheduled_utc_ns, max_usd_per_day_micro_usd
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(automation_id) DO UPDATE SET
                 repo_root = excluded.repo_root,
                 cron_expr = excluded.cron_expr,
@@ -5524,7 +5667,10 @@ impl KernelStore {
                 autonomy_mode = excluded.autonomy_mode,
                 egress_tier = excluded.egress_tier,
                 enabled = excluded.enabled,
-                last_run_ns = excluded.last_run_ns",
+                last_run_ns = excluded.last_run_ns,
+                timezone = excluded.timezone,
+                last_scheduled_utc_ns = excluded.last_scheduled_utc_ns,
+                max_usd_per_day_micro_usd = excluded.max_usd_per_day_micro_usd",
             params![
                 rec.automation_id.as_slice(),
                 rec.repo_root,
@@ -5535,6 +5681,9 @@ impl KernelStore {
                 i64::from(rec.enabled),
                 rec.last_run_ns,
                 rec.created_ns,
+                rec.timezone,
+                rec.last_scheduled_utc_ns,
+                rec.max_usd_per_day_micro_usd,
             ],
         )
         .map_err(|e| KernelError::Storage(format!("upsert_local_automation failed: {e}")))?;
@@ -5547,7 +5696,8 @@ impl KernelStore {
         let mut stmt = conn
             .prepare(
                 "SELECT automation_id, repo_root, cron_expr, prompt_text, autonomy_mode,
-                        egress_tier, enabled, last_run_ns, created_ns
+                        egress_tier, enabled, last_run_ns, created_ns, timezone,
+                        last_scheduled_utc_ns, max_usd_per_day_micro_usd
                  FROM local_automations
                  ORDER BY created_ns ASC, automation_id ASC",
             )
@@ -5564,6 +5714,9 @@ impl KernelStore {
                     r.get::<_, i64>(6)?,
                     r.get::<_, Option<i64>>(7)?,
                     r.get::<_, i64>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, Option<i64>>(10)?,
+                    r.get::<_, Option<i64>>(11)?,
                 ))
             })
             .map_err(|e| KernelError::Storage(format!("query list_local_automations: {e}")))?;
@@ -5579,6 +5732,9 @@ impl KernelStore {
                 enabled,
                 last_run_ns,
                 created_ns,
+                timezone,
+                last_scheduled_utc_ns,
+                max_usd_per_day_micro_usd,
             ) = row.map_err(|e| KernelError::Storage(format!("row local_automations: {e}")))?;
             out.push(LocalAutomationRecord {
                 automation_id: *bytes_to_uuid(&aid)?.as_bytes(),
@@ -5590,6 +5746,9 @@ impl KernelStore {
                 enabled: enabled != 0,
                 last_run_ns,
                 created_ns,
+                timezone,
+                last_scheduled_utc_ns,
+                max_usd_per_day_micro_usd,
             });
         }
         Ok(out)
@@ -5618,7 +5777,8 @@ impl KernelStore {
         let mut stmt = conn
             .prepare(
                 "SELECT automation_id, repo_root, cron_expr, prompt_text, autonomy_mode,
-                        egress_tier, enabled, last_run_ns, created_ns
+                        egress_tier, enabled, last_run_ns, created_ns, timezone,
+                        last_scheduled_utc_ns, max_usd_per_day_micro_usd
                  FROM local_automations
                  WHERE automation_id = ?1",
             )
@@ -5635,6 +5795,9 @@ impl KernelStore {
                     r.get::<_, i64>(6)?,
                     r.get::<_, Option<i64>>(7)?,
                     r.get::<_, i64>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, Option<i64>>(10)?,
+                    r.get::<_, Option<i64>>(11)?,
                 ))
             })
             .map_err(|e| KernelError::Storage(format!("query get_local_automation: {e}")))?;
@@ -5651,6 +5814,9 @@ impl KernelStore {
             enabled,
             last_run_ns,
             created_ns,
+            timezone,
+            last_scheduled_utc_ns,
+            max_usd_per_day_micro_usd,
         ) = row.map_err(|e| KernelError::Storage(format!("row get_local_automation: {e}")))?;
         Ok(Some(LocalAutomationRecord {
             automation_id: *bytes_to_uuid(&aid)?.as_bytes(),
@@ -5662,6 +5828,9 @@ impl KernelStore {
             enabled: enabled != 0,
             last_run_ns,
             created_ns,
+            timezone,
+            last_scheduled_utc_ns,
+            max_usd_per_day_micro_usd,
         }))
     }
 
@@ -15042,6 +15211,774 @@ impl KernelStore {
     }
 }
 
+/// Runs the additive `v19 -> v20` migration (Multica v0.19.0 solo workflow parity, `ADR-0044`).
+fn apply_v20_migration(
+    conn: &Connection,
+    backup_path: Option<&Path>,
+    now_ns: i64,
+) -> Result<(), KernelError> {
+    conn.execute_batch("BEGIN IMMEDIATE;")
+        .map_err(|e| KernelError::Storage(format!("kernel v19->v20 begin failed: {e}")))?;
+    let inner = (|| -> Result<(), KernelError> {
+        let live_ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read user_version failed: {e}")))?;
+        if live_ver > KERNEL_SCHEMA_VERSION {
+            return Err(KernelError::Storage(format!(
+                "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+            )));
+        }
+        if live_ver == KERNEL_V19_USER_VERSION {
+            conn.execute_batch(KERNEL_V20_DDL)
+                .map_err(|e| KernelError::Storage(format!("kernel v19->v20 ddl failed: {e}")))?;
+            conn.execute_batch(&format!("PRAGMA user_version = {KERNEL_V20_USER_VERSION};"))
+                .map_err(|e| {
+                    KernelError::Storage(format!("kernel v19->v20 set user_version: {e}"))
+                })?;
+            if let Some(bpath) = backup_path {
+                let bstr = bpath.to_string_lossy().into_owned();
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration backup path: {e}")))?;
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                    params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                )
+                .map_err(|e| KernelError::Storage(format!("store migration completed_ns: {e}")))?;
+            }
+        }
+        Ok(())
+    })();
+    match inner {
+        Ok(()) => conn
+            .execute_batch("COMMIT;")
+            .map_err(|e| KernelError::Storage(format!("kernel v19->v20 commit failed: {e}"))),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK;");
+            Err(e)
+        }
+    }
+}
+
+/// Hard cap on active wakeup rules per workspace (`ADR-0044`).
+pub const MAX_ACTIVE_WAKEUP_RULES_PER_WORKSPACE: usize = 64;
+/// Hard cap on wakeup fires per fixed UTC hour per workspace (`ADR-0044`).
+pub const MAX_WAKEUP_FIRES_PER_HOUR: u32 = 20;
+/// `schema_meta` key persisting daemon reload generation.
+pub const RELOAD_GEN_META_KEY: &str = "srxd.reload_gen";
+
+/// Persisted wakeup rule row (`wakeup_rules`, `KERNEL_V20`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeupRuleRecord {
+    pub wakeup_id: [u8; 16],
+    pub workspace_id: [u8; 16],
+    pub task_id: [u8; 16],
+    pub trigger_kind: String,
+    pub predicate_jcs: String,
+    pub max_fires: u32,
+    pub cooldown_secs: u32,
+    pub deadline_ns: Option<i64>,
+    pub enabled: bool,
+    pub breaker_paused: bool,
+    pub last_eval_ns: i64,
+    pub last_decision_code: String,
+    pub consecutive_skips: u32,
+    pub pass_count: u32,
+    pub next_fire_ns: Option<i64>,
+    pub created_ns: i64,
+}
+
+/// Diagnostic snapshot returned by [`KernelStore::explain_wakeup_rule`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeupExplainSnapshot {
+    pub last_decision_code: String,
+    pub pass_count: u32,
+    pub workspace_hour_fires: u32,
+    pub breaker_paused: bool,
+}
+
+/// Diagnostic snapshot returned by [`KernelStore::explain_local_automation`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalAutomationExplain {
+    pub timezone: Option<String>,
+    pub last_scheduled_utc_ns: Option<i64>,
+    pub max_usd_per_day_micro_usd: Option<u64>,
+    pub paused_reason: Option<String>,
+}
+
+/// Batched in-memory skip update flushed to `wakeup_rules`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeupSkipUpdate {
+    pub wakeup_id: [u8; 16],
+    pub last_eval_ns: i64,
+    pub last_decision_code: String,
+    pub consecutive_skips: u32,
+}
+
+fn utc_hour_bucket(now_ns: i64) -> i64 {
+    now_ns.max(0) / 3_600_000_000_000_i64
+}
+
+fn validate_wakeup_predicate(trigger_kind: &str, predicate_jcs: &str) -> Result<String, KernelError> {
+    if !matches!(trigger_kind, "file_digest" | "task_state") {
+        return Err(KernelError::Storage(format!(
+            "INVALID_PREDICATE: unknown trigger_kind '{trigger_kind}'"
+        )));
+    }
+    let parsed: SilentCheckPredicate = serde_json::from_str(predicate_jcs)
+        .map_err(|e| KernelError::Storage(format!("INVALID_PREDICATE: {e}")))?;
+    if parsed.trigger_kind() != trigger_kind {
+        return Err(KernelError::Storage(
+            "INVALID_PREDICATE: trigger_kind mismatch".to_owned(),
+        ));
+    }
+    let val = serde_json::to_value(&parsed)
+        .map_err(|e| KernelError::Storage(format!("INVALID_PREDICATE: {e}")))?;
+    to_jcs(&val)
+}
+
+fn hex_encode_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn wakeup_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WakeupRuleRecord> {
+    let wid: Vec<u8> = r.get(0)?;
+    let ws: Vec<u8> = r.get(1)?;
+    let tid: Vec<u8> = r.get(2)?;
+    let to_16 = |b: Vec<u8>, col: usize| -> rusqlite::Result<[u8; 16]> {
+        b.try_into().map_err(|_| {
+            rusqlite::Error::FromSqlConversionFailure(
+                col,
+                rusqlite::types::Type::Blob,
+                "expected 16-byte BLOB".into(),
+            )
+        })
+    };
+    Ok(WakeupRuleRecord {
+        wakeup_id: to_16(wid, 0)?,
+        workspace_id: to_16(ws, 1)?,
+        task_id: to_16(tid, 2)?,
+        trigger_kind: r.get(3)?,
+        predicate_jcs: r.get(4)?,
+        max_fires: r.get::<_, i64>(5)?.max(0) as u32,
+        cooldown_secs: r.get::<_, i64>(6)?.max(0) as u32,
+        deadline_ns: r.get(7)?,
+        enabled: r.get::<_, i64>(8)? != 0,
+        breaker_paused: r.get::<_, i64>(9)? != 0,
+        last_eval_ns: r.get(10)?,
+        last_decision_code: r.get(11)?,
+        consecutive_skips: r.get::<_, i64>(12)?.max(0) as u32,
+        pass_count: r.get::<_, i64>(13)?.max(0) as u32,
+        next_fire_ns: r.get(14)?,
+        created_ns: r.get(15)?,
+    })
+}
+
+impl KernelStore {
+    /// Inserts or updates a `wakeup_rules` row enforcing caps, predicate validation, and breaker reset rules.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_wakeup_rule(
+        &self,
+        wakeup_id: [u8; 16],
+        workspace_id: [u8; 16],
+        task_id: [u8; 16],
+        trigger_kind: &str,
+        predicate_jcs: &str,
+        max_fires: u32,
+        cooldown_secs: u32,
+        deadline_ns: Option<i64>,
+        enabled: bool,
+        human_confirmed_reset: bool,
+        now_ns: i64,
+    ) -> Result<WakeupRuleRecord, KernelError> {
+        if cooldown_secs < 15 {
+            return Err(KernelError::Storage(
+                "INVALID_PREDICATE: cooldown_secs must be >= 15".to_owned(),
+            ));
+        }
+        let canonical_pred = validate_wakeup_predicate(trigger_kind, predicate_jcs)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin wakeup upsert: {e}")))?;
+
+        let existing_breaker: Option<(i64, i64)> = tx
+            .query_row(
+                "SELECT breaker_paused, enabled FROM wakeup_rules WHERE wakeup_id = ?1",
+                params![wakeup_id.as_slice()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read existing wakeup: {e}")))?;
+
+        let mut breaker_paused = 0i64;
+        if let Some((paused, _was_enabled)) = existing_breaker
+            && paused != 0
+        {
+            if enabled && !human_confirmed_reset {
+                return Err(KernelError::Storage("BREAKER_RESET_REQUIRED".to_owned()));
+            }
+            if !human_confirmed_reset {
+                breaker_paused = 1;
+            }
+        }
+
+        if enabled {
+            let active_count: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM wakeup_rules
+                     WHERE workspace_id = ?1 AND enabled = 1 AND wakeup_id != ?2",
+                    params![workspace_id.as_slice(), wakeup_id.as_slice()],
+                    |r| r.get(0),
+                )
+                .map_err(|e| KernelError::Storage(format!("count active wakeups: {e}")))?;
+            if active_count as usize >= MAX_ACTIVE_WAKEUP_RULES_PER_WORKSPACE {
+                return Err(KernelError::Storage("RULE_CAP_EXCEEDED".to_owned()));
+            }
+        }
+
+        let reset_pass = existing_breaker.is_some_and(|(p, _)| p != 0 && human_confirmed_reset);
+        tx.execute(
+            "INSERT INTO wakeup_rules (
+                wakeup_id, workspace_id, task_id, trigger_kind, predicate_jcs, max_fires,
+                cooldown_secs, deadline_ns, enabled, breaker_paused, last_eval_ns,
+                last_decision_code, consecutive_skips, pass_count, next_fire_ns, created_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 0, 'NeverRun', 0, 0, NULL, ?10)
+             ON CONFLICT(wakeup_id) DO UPDATE SET
+                workspace_id = excluded.workspace_id,
+                task_id = excluded.task_id,
+                trigger_kind = excluded.trigger_kind,
+                predicate_jcs = excluded.predicate_jcs,
+                max_fires = excluded.max_fires,
+                cooldown_secs = excluded.cooldown_secs,
+                deadline_ns = excluded.deadline_ns,
+                enabled = excluded.enabled,
+                breaker_paused = ?11,
+                pass_count = CASE WHEN ?12 = 1 THEN 0 ELSE wakeup_rules.pass_count END,
+                last_decision_code = CASE WHEN ?12 = 1 THEN 'NeverRun' ELSE wakeup_rules.last_decision_code END",
+            params![
+                wakeup_id.as_slice(),
+                workspace_id.as_slice(),
+                task_id.as_slice(),
+                trigger_kind,
+                canonical_pred,
+                i64::from(max_fires),
+                i64::from(cooldown_secs),
+                deadline_ns,
+                i64::from(enabled),
+                now_ns,
+                breaker_paused,
+                i64::from(reset_pass),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_wakeup_rule failed: {e}")))?;
+
+        let rec = tx
+            .query_row(
+                "SELECT wakeup_id, workspace_id, task_id, trigger_kind, predicate_jcs, max_fires,
+                        cooldown_secs, deadline_ns, enabled, breaker_paused, last_eval_ns,
+                        last_decision_code, consecutive_skips, pass_count, next_fire_ns, created_ns
+                 FROM wakeup_rules WHERE wakeup_id = ?1",
+                params![wakeup_id.as_slice()],
+                wakeup_from_row,
+            )
+            .map_err(|e| KernelError::Storage(format!("reload wakeup rule: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit wakeup upsert: {e}")))?;
+        Ok(rec)
+    }
+
+    /// Lists all wakeup rules belonging to `workspace_id`.
+    pub fn list_wakeup_rules(
+        &self,
+        workspace_id: [u8; 16],
+    ) -> Result<Vec<WakeupRuleRecord>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT wakeup_id, workspace_id, task_id, trigger_kind, predicate_jcs, max_fires,
+                        cooldown_secs, deadline_ns, enabled, breaker_paused, last_eval_ns,
+                        last_decision_code, consecutive_skips, pass_count, next_fire_ns, created_ns
+                 FROM wakeup_rules WHERE workspace_id = ?1 ORDER BY created_ns ASC, wakeup_id ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_wakeup_rules: {e}")))?;
+        let rows = stmt
+            .query_map(params![workspace_id.as_slice()], wakeup_from_row)
+            .map_err(|e| KernelError::Storage(format!("query list_wakeup_rules: {e}")))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| KernelError::Storage(format!("row wakeup_rules: {e}")))?);
+        }
+        Ok(out)
+    }
+
+    /// Reads one wakeup rule by ID.
+    pub fn get_wakeup_rule(
+        &self,
+        wakeup_id: [u8; 16],
+    ) -> Result<Option<WakeupRuleRecord>, KernelError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT wakeup_id, workspace_id, task_id, trigger_kind, predicate_jcs, max_fires,
+                    cooldown_secs, deadline_ns, enabled, breaker_paused, last_eval_ns,
+                    last_decision_code, consecutive_skips, pass_count, next_fire_ns, created_ns
+             FROM wakeup_rules WHERE wakeup_id = ?1",
+            params![wakeup_id.as_slice()],
+            wakeup_from_row,
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("get_wakeup_rule: {e}")))
+    }
+
+    /// Deletes one wakeup rule without deleting `wakeup_windows` hourly counters.
+    pub fn delete_wakeup_rule(&self, wakeup_id: [u8; 16]) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "DELETE FROM wakeup_rules WHERE wakeup_id = ?1",
+                params![wakeup_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("delete_wakeup_rule: {e}")))?;
+        Ok(changed > 0)
+    }
+
+    /// Returns diagnostic fields and current UTC hour fire count for one wakeup rule.
+    pub fn explain_wakeup_rule(
+        &self,
+        wakeup_id: [u8; 16],
+        now_ns: i64,
+    ) -> Result<Option<WakeupExplainSnapshot>, KernelError> {
+        let conn = self.lock()?;
+        let row: Option<(Vec<u8>, String, i64, i64)> = conn
+            .query_row(
+                "SELECT workspace_id, last_decision_code, pass_count, breaker_paused
+                 FROM wakeup_rules WHERE wakeup_id = ?1",
+                params![wakeup_id.as_slice()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("explain_wakeup_rule: {e}")))?;
+        let Some((ws, last_decision_code, pass_count, breaker_paused)) = row else {
+            return Ok(None);
+        };
+        let bucket = utc_hour_bucket(now_ns);
+        let fires: i64 = conn
+            .query_row(
+                "SELECT fire_count FROM wakeup_windows WHERE workspace_id = ?1 AND hour_bucket_utc = ?2",
+                params![ws.as_slice(), bucket],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read wakeup_windows: {e}")))?
+            .unwrap_or(0);
+        Ok(Some(WakeupExplainSnapshot {
+            last_decision_code,
+            pass_count: pass_count.max(0) as u32,
+            workspace_hour_fires: fires.max(0) as u32,
+            breaker_paused: breaker_paused != 0,
+        }))
+    }
+
+    /// Atomically evaluates cooldown, deadline, breaker, `max_fires`, and workspace hourly cap (`<= 20/h`),
+    /// returning the decision code (`"Fired"` when admitted).
+    pub fn try_fire_wakeup_rule(
+        &self,
+        wakeup_id: [u8; 16],
+        now_ns: i64,
+    ) -> Result<String, KernelError> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin try_fire_wakeup_rule: {e}")))?;
+        let rule = tx
+            .query_row(
+                "SELECT wakeup_id, workspace_id, task_id, trigger_kind, predicate_jcs, max_fires,
+                        cooldown_secs, deadline_ns, enabled, breaker_paused, last_eval_ns,
+                        last_decision_code, consecutive_skips, pass_count, next_fire_ns, created_ns
+                 FROM wakeup_rules WHERE wakeup_id = ?1",
+                params![wakeup_id.as_slice()],
+                wakeup_from_row,
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("load wakeup rule: {e}")))?
+            .ok_or_else(|| KernelError::Storage("NOT_FOUND".to_owned()))?;
+
+        let decision = if !rule.enabled || rule.max_fires == 0 {
+            "Disabled"
+        } else if rule.breaker_paused {
+            "BreakerPaused"
+        } else if rule.deadline_ns.is_some_and(|d| now_ns > d) {
+            "DeadlinePassed"
+        } else if rule.next_fire_ns.is_some_and(|n| now_ns < n) {
+            "Cooldown"
+        } else if rule.pass_count >= rule.max_fires {
+            "CapExceeded"
+        } else {
+            let bucket = utc_hour_bucket(now_ns);
+            let hour_fires: i64 = tx
+                .query_row(
+                    "SELECT fire_count FROM wakeup_windows WHERE workspace_id = ?1 AND hour_bucket_utc = ?2",
+                    params![rule.workspace_id.as_slice(), bucket],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| KernelError::Storage(format!("read hour bucket: {e}")))?
+                .unwrap_or(0);
+            if hour_fires as u32 >= MAX_WAKEUP_FIRES_PER_HOUR {
+                "CapExceeded"
+            } else {
+                tx.execute(
+                    "INSERT INTO wakeup_windows (workspace_id, hour_bucket_utc, fire_count, updated_ns)
+                     VALUES (?1, ?2, 1, ?3)
+                     ON CONFLICT(workspace_id, hour_bucket_utc) DO UPDATE SET
+                        fire_count = wakeup_windows.fire_count + 1,
+                        updated_ns = excluded.updated_ns",
+                    params![rule.workspace_id.as_slice(), bucket, now_ns],
+                )
+                .map_err(|e| KernelError::Storage(format!("inc wakeup_windows: {e}")))?;
+                let next_fire = now_ns.saturating_add(i64::from(rule.cooldown_secs).saturating_mul(1_000_000_000));
+                tx.execute(
+                    "UPDATE wakeup_rules
+                     SET last_eval_ns = ?1, last_decision_code = 'Fired', consecutive_skips = 0,
+                         pass_count = pass_count + 1, next_fire_ns = ?2
+                     WHERE wakeup_id = ?3",
+                    params![now_ns, next_fire, wakeup_id.as_slice()],
+                )
+                .map_err(|e| KernelError::Storage(format!("update fired wakeup: {e}")))?;
+                tx.commit()
+                    .map_err(|e| KernelError::Storage(format!("commit fired wakeup: {e}")))?;
+                return Ok("Fired".to_owned());
+            }
+        };
+
+        tx.execute(
+            "UPDATE wakeup_rules SET last_eval_ns = ?1, last_decision_code = ?2 WHERE wakeup_id = ?3",
+            params![now_ns, decision, wakeup_id.as_slice()],
+        )
+        .map_err(|e| KernelError::Storage(format!("update wakeup decision: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit wakeup decision: {e}")))?;
+        Ok(decision.to_owned())
+    }
+
+    /// Pauses a wakeup rule when its 3-pass breaker trips (`pass_count >= 3`).
+    pub fn record_wakeup_breaker_pause(
+        &self,
+        wakeup_id: [u8; 16],
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE wakeup_rules
+                 SET breaker_paused = 1, last_eval_ns = ?1, last_decision_code = 'BreakerPaused'
+                 WHERE wakeup_id = ?2 AND pass_count >= 3",
+                params![now_ns, wakeup_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("record_wakeup_breaker_pause: {e}")))?;
+        Ok(changed > 0)
+    }
+
+    /// Flushes a batch of in-memory skip counters to `wakeup_rules`.
+    pub fn flush_wakeup_skip_batch(&self, batch: &[WakeupSkipUpdate]) -> Result<usize, KernelError> {
+        if batch.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| KernelError::Storage(format!("begin flush_wakeup_skip_batch: {e}")))?;
+        let mut updated = 0usize;
+        for item in batch {
+            updated += tx
+                .execute(
+                    "UPDATE wakeup_rules
+                     SET last_eval_ns = ?1, last_decision_code = ?2, consecutive_skips = ?3
+                     WHERE wakeup_id = ?4",
+                    params![
+                        item.last_eval_ns,
+                        item.last_decision_code,
+                        i64::from(item.consecutive_skips),
+                        item.wakeup_id.as_slice(),
+                    ],
+                )
+                .map_err(|e| KernelError::Storage(format!("flush wakeup skip row: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit flush_wakeup_skip_batch: {e}")))?;
+        Ok(updated)
+    }
+
+    /// Reads the active [`StepFenceState`] for `task_id` from `plan_exec_links`.
+    pub fn get_step_fence(&self, task_id: [u8; 16]) -> Result<Option<StepFenceState>, KernelError> {
+        let conn = self.lock()?;
+        let row: Option<(i64, Option<String>, Option<Vec<u8>>)> = conn
+            .query_row(
+                "SELECT step_seq, expected_step, state_blake3
+                 FROM plan_exec_links
+                 WHERE task_id = ?1 AND link_state = 'Active'",
+                params![task_id.as_slice()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_step_fence: {e}")))?;
+        let Some((seq, expected_step, digest)) = row else {
+            return Ok(None);
+        };
+        let state_blake3 = match digest {
+            Some(bytes) => Some(
+                bytes
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("state_blake3 must be 32 bytes".to_owned()))?,
+            ),
+            None => None,
+        };
+        Ok(Some(StepFenceState {
+            step_seq: seq.max(0) as u64,
+            expected_step,
+            state_blake3,
+        }))
+    }
+
+    /// Verifies optional client Step Fence expectations against the active `plan_exec_links` row.
+    pub fn verify_step_fence(
+        &self,
+        task_id: [u8; 16],
+        expected_step_seq: Option<u64>,
+        expected_step: Option<&str>,
+        expected_state_blake3: Option<&str>,
+    ) -> Result<(), KernelError> {
+        if expected_step_seq.is_none() && expected_step.is_none() && expected_state_blake3.is_none()
+        {
+            return Ok(());
+        }
+        let Some(current) = self.get_step_fence(task_id)? else {
+            return Ok(());
+        };
+        let current_hex = current.state_blake3.as_ref().map(|d| hex_encode_lower(d));
+        let seq_ok = expected_step_seq.is_none_or(|e| e == current.step_seq);
+        let step_ok = expected_step.is_none_or(|e| current.expected_step.as_deref() == Some(e));
+        let hash_ok = expected_state_blake3.is_none_or(|e| current_hex.as_deref() == Some(e));
+        if seq_ok && step_ok && hash_ok {
+            return Ok(());
+        }
+        Err(KernelError::WorkflowStepMoved {
+            task_id: Uuid::from_bytes(task_id).to_string(),
+            current_step_seq: current.step_seq,
+            current_step: current.expected_step,
+            current_state_blake3_hex: current_hex,
+        })
+    }
+
+    /// Advances the active `plan_exec_links` Step Fence for `task_id` and recomputes `state_blake3`.
+    pub fn advance_step_fence(
+        &self,
+        task_id: [u8; 16],
+        next_step: Option<&str>,
+        task_status: &str,
+    ) -> Result<StepFenceState, KernelError> {
+        if let Some(s) = next_step {
+            validate_clean_field("expected_step", s, 256)?;
+        }
+        validate_clean_field("task_status", task_status, 64)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin advance_step_fence: {e}")))?;
+        let current_seq: i64 = tx
+            .query_row(
+                "SELECT step_seq FROM plan_exec_links WHERE task_id = ?1 AND link_state = 'Active'",
+                params![task_id.as_slice()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read step_seq: {e}")))?
+            .ok_or_else(|| KernelError::Storage("NOT_FOUND".to_owned()))?;
+        let next_seq = current_seq.saturating_add(1).max(0) as u64;
+        let digest = compute_step_fence_blake3(&task_id, next_seq, next_step, task_status);
+        tx.execute(
+            "UPDATE plan_exec_links
+             SET step_seq = ?1, expected_step = ?2, state_blake3 = ?3
+             WHERE task_id = ?4 AND link_state = 'Active'",
+            params![next_seq as i64, next_step, digest.as_slice(), task_id.as_slice()],
+        )
+        .map_err(|e| KernelError::Storage(format!("update step fence: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit advance_step_fence: {e}")))?;
+        Ok(StepFenceState {
+            step_seq: next_seq,
+            expected_step: next_step.map(str::to_owned),
+            state_blake3: Some(digest),
+        })
+    }
+
+    /// Updates `last_scheduled_utc_ns` for one local automation.
+    pub fn record_local_automation_scheduled(
+        &self,
+        automation_id: [u8; 16],
+        scheduled_utc_ns: i64,
+    ) -> Result<usize, KernelError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE local_automations SET last_scheduled_utc_ns = ?1 WHERE automation_id = ?2",
+            params![scheduled_utc_ns, automation_id.as_slice()],
+        )
+        .map_err(|e| KernelError::Storage(format!("record_local_automation_scheduled: {e}")))
+    }
+
+    /// Enqueues one `Draft` cron tick into `inbox_events` (`source='LocalTimer'`, `disposition='AwaitingApproval'`)
+    /// without dispatching live execution (`inv-3e`).
+    pub fn enqueue_draft_cron_tick(
+        &self,
+        automation_id: [u8; 16],
+        idempotency_key: [u8; 16],
+        scheduled_utc_ns: i64,
+        ttl_ns: i64,
+    ) -> Result<bool, KernelError> {
+        use sha2::{Digest, Sha256};
+
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin enqueue_draft_cron_tick: {e}")))?;
+        let prompt: Option<String> = tx
+            .query_row(
+                "SELECT prompt_text FROM local_automations WHERE automation_id = ?1",
+                params![automation_id.as_slice()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("load automation for draft tick: {e}")))?;
+        let Some(prompt_text) = prompt else {
+            return Err(KernelError::Storage("NOT_FOUND".to_owned()));
+        };
+        let digest = Sha256::digest(prompt_text.as_bytes());
+        let event_id = Uuid::now_v7();
+        let inserted = tx
+            .execute(
+                "INSERT OR IGNORE INTO inbox_events (
+                    event_id, idempotency_key, source, sender_id, tainted_external,
+                    payload_sha256, payload_ref, disposition, expires_ns, received_ns
+                 ) VALUES (?1, ?2, 'LocalTimer', ?3, 0, ?4, ?5, 'AwaitingApproval', ?6, ?7)",
+                params![
+                    event_id.as_bytes().as_slice(),
+                    idempotency_key.as_slice(),
+                    format!("automation:{}", hex_encode_lower(&automation_id)),
+                    digest.as_slice(),
+                    format!("draft:automation:{}", hex_encode_lower(&automation_id)),
+                    scheduled_utc_ns.saturating_add(ttl_ns.max(1)),
+                    scheduled_utc_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("insert draft inbox_event: {e}")))?;
+        tx.execute(
+            "UPDATE local_automations SET last_scheduled_utc_ns = ?1 WHERE automation_id = ?2",
+            params![scheduled_utc_ns, automation_id.as_slice()],
+        )
+        .map_err(|e| KernelError::Storage(format!("update last_scheduled_utc_ns: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit enqueue_draft_cron_tick: {e}")))?;
+        Ok(inserted > 0)
+    }
+
+    /// Explains one local automation's timezone, schedule cursor, budget cap, and pause reason.
+    pub fn explain_local_automation(
+        &self,
+        automation_id: [u8; 16],
+    ) -> Result<Option<LocalAutomationExplain>, KernelError> {
+        let Some(rec) = self.get_local_automation(automation_id)? else {
+            return Ok(None);
+        };
+        let paused_reason = match rec.timezone.as_deref() {
+            None | Some("") | Some("UTC") => None,
+            Some(tz) if is_fixed_utc_offset_tz(tz) => None,
+            Some(named) => Some(format!(
+                "unsupported named IANA timezone '{named}' (only UTC and ±HH:MM supported in v0.1.0)"
+            )),
+        };
+        Ok(Some(LocalAutomationExplain {
+            timezone: rec.timezone,
+            last_scheduled_utc_ns: rec.last_scheduled_utc_ns,
+            max_usd_per_day_micro_usd: rec.max_usd_per_day_micro_usd.map(|v| v.max(0) as u64),
+            paused_reason,
+        }))
+    }
+
+    /// Reads the persisted daemon reload generation from `schema_meta`.
+    pub fn read_reload_gen(&self) -> Result<u64, KernelError> {
+        let conn = self.lock()?;
+        let val: Option<String> = conn
+            .query_row(
+                "SELECT value FROM schema_meta WHERE key = ?1",
+                params![RELOAD_GEN_META_KEY],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read_reload_gen: {e}")))?;
+        Ok(val.and_then(|s| s.parse::<u64>().ok()).unwrap_or(0))
+    }
+
+    /// Atomically increments and returns the persisted daemon reload generation in `schema_meta`.
+    pub fn increment_reload_gen(&self) -> Result<u64, KernelError> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin increment_reload_gen: {e}")))?;
+        let current: u64 = tx
+            .query_row(
+                "SELECT value FROM schema_meta WHERE key = ?1",
+                params![RELOAD_GEN_META_KEY],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read reload_gen: {e}")))?
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        let next = current.saturating_add(1);
+        tx.execute(
+            "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+            params![RELOAD_GEN_META_KEY, next.to_string()],
+        )
+        .map_err(|e| KernelError::Storage(format!("write reload_gen: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit increment_reload_gen: {e}")))?;
+        Ok(next)
+    }
+}
+
+/// Returns `true` when `tz` is a strict `±HH:MM` fixed UTC offset (`-12:00..=+14:00`).
+pub fn is_fixed_utc_offset_tz(tz: &str) -> bool {
+    let bytes = tz.as_bytes();
+    if bytes.len() != 6 || !matches!(bytes[0], b'+' | b'-') || bytes[3] != b':' {
+        return false;
+    }
+    if !bytes[1].is_ascii_digit()
+        || !bytes[2].is_ascii_digit()
+        || !bytes[4].is_ascii_digit()
+        || !bytes[5].is_ascii_digit()
+    {
+        return false;
+    }
+    let hh = (bytes[1] - b'0') * 10 + (bytes[2] - b'0');
+    let mm = (bytes[4] - b'0') * 10 + (bytes[5] - b'0');
+    if mm >= 60 {
+        return false;
+    }
+    if bytes[0] == b'+' {
+        hh < 14 || (hh == 14 && mm == 0)
+    } else {
+        hh < 12 || (hh == 12 && mm == 0)
+    }
+}
+
 #[cfg(test)]
 mod local_automation_tests {
     use super::*;
@@ -15169,6 +16106,9 @@ mod local_automation_tests {
             enabled: true,
             last_run_ns: None,
             created_ns: 1_000,
+            timezone: None,
+            last_scheduled_utc_ns: None,
+            max_usd_per_day_micro_usd: None,
         };
         store.upsert_local_automation(&rec)?;
         let loaded = store.get_local_automation(aid)?;
@@ -15203,6 +16143,9 @@ mod local_automation_tests {
             enabled: true,
             last_run_ns: None,
             created_ns: 1_000,
+            timezone: None,
+            last_scheduled_utc_ns: None,
+            max_usd_per_day_micro_usd: None,
         };
         writer.upsert_local_automation(&rec)?;
 

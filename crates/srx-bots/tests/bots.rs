@@ -529,6 +529,9 @@ fn broker_isolation_imessage_interop_and_automation_gate() -> Result<(), Box<dyn
         enabled: true,
         last_run_ns: None,
         created_ns: 100,
+        timezone: None,
+        last_scheduled_utc_ns: None,
+        max_usd_per_day_micro_usd: None,
     };
     store.upsert_local_automation(&auto)?;
     store.upsert_bot_trigger(&BotTriggerRecord {

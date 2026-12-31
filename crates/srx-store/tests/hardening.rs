@@ -566,6 +566,9 @@ fn kernel_store_rejects_bidi_traversal_and_invalid_v2_v4_inputs() {
                 enabled: true,
                 last_run_ns: None,
                 created_ns: 1,
+                timezone: None,
+                last_scheduled_utc_ns: None,
+                max_usd_per_day_micro_usd: None,
             })
             .is_err()
     );
@@ -581,6 +584,9 @@ fn kernel_store_rejects_bidi_traversal_and_invalid_v2_v4_inputs() {
                 enabled: true,
                 last_run_ns: None,
                 created_ns: 1,
+                timezone: None,
+                last_scheduled_utc_ns: None,
+                max_usd_per_day_micro_usd: None,
             })
             .is_err()
     );

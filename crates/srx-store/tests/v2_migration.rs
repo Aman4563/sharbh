@@ -7,7 +7,7 @@
 use rusqlite::{Connection, params};
 use srx_store::{
     BotMemoryIndexRecord, BotTriggerRecord, FileEditIntentRecord, KERNEL_SCHEMA_VERSION,
-    KERNEL_V1_DDL, KERNEL_V1_USER_VERSION, KERNEL_V19_TABLE_COUNT, KernelStore,
+    KERNEL_V1_DDL, KERNEL_V1_USER_VERSION, KERNEL_V20_TABLE_COUNT, KernelStore,
     LocalAutomationRecord, LocalUsageEventRecord, MIGRATION_BACKUP_HOLD_NS, UnifiedLoopRunRecord,
     migration_backup_path,
 };
@@ -44,7 +44,7 @@ fn v1_to_v2_creates_vacuum_backup_and_holds_through_10s_boot_gate()
 
     let store = KernelStore::open_at(&db_path, t0)?;
     assert_eq!(store.user_version()?, KERNEL_SCHEMA_VERSION);
-    assert_eq!(store.table_count()?, KERNEL_V19_TABLE_COUNT);
+    assert_eq!(store.table_count()?, KERNEL_V20_TABLE_COUNT);
     assert!(bak_path.is_file());
 
     #[cfg(unix)]
@@ -199,6 +199,9 @@ fn v2_crud_file_edit_intents_automations_loop_and_usage() -> Result<(), Box<dyn 
         enabled: true,
         last_run_ns: None,
         created_ns: 10,
+        timezone: None,
+        last_scheduled_utc_ns: None,
+        max_usd_per_day_micro_usd: None,
     })?;
     assert_eq!(store.mark_local_automation_run(auto_id, 55)?, 1);
     let autos = store.list_local_automations()?;

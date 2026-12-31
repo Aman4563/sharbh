@@ -437,8 +437,11 @@ pub const KERNEL_V18_USER_VERSION: u32 = 18;
 /// `srx-kernel.db` schema version for causal incident reproducers (`RFC-C1`, `design/repro.md`).
 pub const KERNEL_V19_USER_VERSION: u32 = 19;
 
-/// Active `srx-kernel.db` schema version (`user_version = 19`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V19_USER_VERSION;
+/// `srx-kernel.db` schema version for Multica v0.19.0 solo workflow parity (`ADR-0044`, `design/multica.md`).
+pub const KERNEL_V20_USER_VERSION: u32 = 20;
+
+/// Active `srx-kernel.db` schema version (`user_version = 20`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V20_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -493,6 +496,9 @@ pub const KERNEL_V18_TABLE_COUNT: usize = 88;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 19` (`88 + 1`).
 pub const KERNEL_V19_TABLE_COUNT: usize = 89;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 20` (`89 + 2`).
+pub const KERNEL_V20_TABLE_COUNT: usize = 91;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1288,6 +1294,55 @@ CREATE INDEX idx_incident_reproducers_trace
 
 CREATE INDEX idx_incident_reproducers_turn
     ON incident_reproducers(linked_turn_id);
+"#;
+
+/// Additive `v19 -> v20` schema for Multica v0.19.0 solo workflow parity (`ADR-0044`).
+/// Intentionally omits `IF NOT EXISTS` so a corrupt pre-existing table fails the migration
+/// transaction and restores the backup intact.
+pub const KERNEL_V20_DDL: &str = r#"
+ALTER TABLE plan_exec_links ADD COLUMN step_seq INTEGER NOT NULL DEFAULT 0 CHECK (step_seq >= 0);
+ALTER TABLE plan_exec_links ADD COLUMN expected_step TEXT NULL;
+ALTER TABLE plan_exec_links ADD COLUMN state_blake3 BLOB NULL CHECK (state_blake3 IS NULL OR length(state_blake3) = 32);
+CREATE UNIQUE INDEX uq_plan_exec_active_task ON plan_exec_links (task_id) WHERE link_state = 'Active';
+
+ALTER TABLE local_automations ADD COLUMN timezone TEXT NULL;
+ALTER TABLE local_automations ADD COLUMN last_scheduled_utc_ns INTEGER NULL;
+ALTER TABLE local_automations ADD COLUMN max_usd_per_day_micro_usd INTEGER NULL
+    CHECK (max_usd_per_day_micro_usd IS NULL OR max_usd_per_day_micro_usd >= 0);
+
+ALTER TABLE worktree_ports ADD COLUMN owner_pid INTEGER NULL CHECK (owner_pid IS NULL OR owner_pid > 0);
+ALTER TABLE worktree_ports ADD COLUMN ttl_secs INTEGER NULL CHECK (ttl_secs IS NULL OR ttl_secs > 0);
+
+CREATE TABLE wakeup_rules (
+    wakeup_id          BLOB PRIMARY KEY CHECK (length(wakeup_id) = 16),
+    workspace_id       BLOB NOT NULL CHECK (length(workspace_id) = 16),
+    task_id            BLOB NOT NULL CHECK (length(task_id) = 16) REFERENCES dag_nodes(task_id) ON DELETE CASCADE,
+    trigger_kind       TEXT NOT NULL CHECK (trigger_kind IN ('file_digest','task_state')),
+    predicate_jcs      TEXT NOT NULL,
+    max_fires          INTEGER NOT NULL CHECK (max_fires >= 0),
+    cooldown_secs      INTEGER NOT NULL CHECK (cooldown_secs >= 15),
+    deadline_ns        INTEGER NULL,
+    enabled            INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    breaker_paused     INTEGER NOT NULL DEFAULT 0 CHECK (breaker_paused IN (0, 1)),
+    last_eval_ns       INTEGER NOT NULL DEFAULT 0,
+    last_decision_code TEXT NOT NULL DEFAULT 'NeverRun'
+        CHECK (last_decision_code IN ('NeverRun','Disabled','Cooldown','NoMatch','Fired','CapExceeded','BreakerPaused','DeadlinePassed')),
+    consecutive_skips  INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_skips >= 0),
+    pass_count         INTEGER NOT NULL DEFAULT 0 CHECK (pass_count >= 0),
+    next_fire_ns       INTEGER NULL,
+    created_ns         INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE wakeup_windows (
+    workspace_id    BLOB NOT NULL CHECK (length(workspace_id) = 16),
+    hour_bucket_utc INTEGER NOT NULL CHECK (hour_bucket_utc >= 0),
+    fire_count      INTEGER NOT NULL CHECK (fire_count BETWEEN 0 AND 20),
+    updated_ns      INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, hour_bucket_utc)
+) STRICT;
+
+CREATE INDEX idx_wakeup_rules_task_enabled ON wakeup_rules (task_id, enabled);
+CREATE INDEX idx_wakeup_rules_next_fire ON wakeup_rules (next_fire_ns) WHERE enabled = 1;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

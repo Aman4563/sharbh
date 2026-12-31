@@ -1261,6 +1261,9 @@ impl DaemonRuntime {
             enabled: req.enabled,
             last_run_ns: None,
             created_ns: now_ns,
+            timezone: None,
+            last_scheduled_utc_ns: None,
+            max_usd_per_day_micro_usd: None,
         };
         {
             let db = self
@@ -4028,6 +4031,9 @@ mod tests {
             enabled: true,
             last_run_ns: None,
             created_ns: 0,
+            timezone: None,
+            last_scheduled_utc_ns: None,
+            max_usd_per_day_micro_usd: None,
         };
         let at8 = LocalAutomationRecord {
             cron_expr: "30 8 * * *".to_owned(),
@@ -4085,6 +4091,9 @@ mod tests {
             enabled: true,
             last_run_ns: None,
             created_ns: 0,
+            timezone: None,
+            last_scheduled_utc_ns: None,
+            max_usd_per_day_micro_usd: None,
         };
         assert!(is_schedule_due_at(&cron_rec, wed_1215, 0, 0));
         assert!(!is_schedule_due_at(&cron_rec, wed_1215 + 60, 0, 0)); // 12:16 not due
