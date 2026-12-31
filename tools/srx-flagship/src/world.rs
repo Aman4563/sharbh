@@ -5,8 +5,9 @@ use crate::core::sim::{
     CrossMutator, CycleMutator, DashMutator, DefendMutator, DigMutator, DriftMutator, GolfMutator,
     HockeyMutator, HopMutator, InvadeMutator, JoustMutator, LanderMutator, LodeMutator,
     Match3Mutator, MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator,
-    RaidMutator, RollMutator, RunnerMutator, SliceMutator, SlideMutator, StackMutator, StarMutator,
-    TankMutator, TowerMutator, VialMutator, ViperMutator, VortexMutator, WorldPack,
+    RaidMutator, RollMutator, RoverMutator, RunnerMutator, SliceMutator, SlideMutator,
+    StackMutator, StarMutator, TankMutator, TowerMutator, VialMutator, ViperMutator, VortexMutator,
+    WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -162,6 +163,10 @@ impl WorldPack for SharbhWorld {
         "CYBER LODE"
     }
 
+    fn rover_title(self) -> &'static str {
+        "CYBER ROVER"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -308,6 +313,10 @@ impl WorldPack for SharbhWorld {
 
     fn lode_mutator(self) -> LodeMutator {
         LodeMutator::CedarLock
+    }
+
+    fn rover_mutator(self) -> RoverMutator {
+        RoverMutator::CedarShield
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -527,6 +536,10 @@ impl WorldPack for SharbhWorld {
 
     fn lode_caption_start(self) -> &'static str {
         "A/D run, W/S climb ladders, Space digs brick pits, B triggers Cedar Lock."
+    }
+
+    fn rover_caption_start(self) -> &'static str {
+        "A/D speed, W/Up jumps craters, Space fires dual plasma, B triggers Cedar Shield."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

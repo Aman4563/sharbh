@@ -675,6 +675,7 @@ fn page_shell_with_meta(
         "/learn/play/vial/" => Some(35u32),
         "/learn/play/raid/" => Some(36u32),
         "/learn/play/lode/" => Some(37u32),
+        "/learn/play/rover/" => Some(38u32),
         _ => None,
     };
     let (flagship_css_link, flagship_script_tag) = if target == SiteTarget::Website
@@ -2070,6 +2071,10 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         (
             "/learn/play/lode/",
             "Cyber Lode — 3D Containment Lab (WebGL2 PBR)",
+        ),
+        (
+            "/learn/play/rover/",
+            "Cyber Rover — 3D Containment Lab (WebGL2 PBR)",
         ),
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
@@ -4445,6 +4450,12 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "Cyber Lode (Flagship Lode Run)",
         "Tier-2 WebGL2 PBR 3D neon brick-digging platformer with ladders, monkey bars, gold vaults, sentries, and Cedar Lock.",
         &render_flagship_page("lode", &href_fn, flagship_on),
+    );
+    insert(
+        "/learn/play/rover/",
+        "Cyber Rover (Flagship Lunar Patrol)",
+        "Tier-2 WebGL2 PBR 3D side-scrolling lunar patrol buggy with crater jumps, boulders, saucers, twin cannons, and Cedar Shield.",
+        &render_flagship_page("rover", &href_fn, flagship_on),
     );
 
     let zed_body = render_zed_delta_page(resolver, &p, mode);

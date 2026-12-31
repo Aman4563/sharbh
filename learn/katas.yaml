@@ -74,3 +74,5 @@ kata: 36-canyon-bank-clamp|developer|beginner|rustc_test|main.rs|clamps_jet_x_an
 hint: 36-canyon-bank-clamp|Reject negative margins, compute min_x and max_x with checked arithmetic, return None if min_x >= max_x, and test x <= min_x or x >= max_x.
 kata: 37-pit-dig-target|developer|beginner|rustc_test|main.rs|validates_diagonal_brick_dig_target|Validate Diagonal Brick Dig Target|Return (px + dir, py + 1) when dir is -1 or 1, the side cell is empty (0), and the cell below it is brick (1).
 hint: 37-pit-dig-target|Reject invalid dir, zero cols, or mismatched grid length, then apply checked_add_signed and check bounds before reading both cells.
+kata: 38-rover-jump-clear|developer|beginner|rustc_test|main.rs|checks_rover_altitude_above_crater_span|Check Rover Crater Jump Clearance|Return true when crater_width <= 0, rover_y > 0, or rover_x lies outside [crater_start, crater_start + crater_width).
+hint: 38-rover-jump-clear|Return true early for crater_width <= 0 or rover_y > 0, then compute end with saturating_add and compare rover_x.
