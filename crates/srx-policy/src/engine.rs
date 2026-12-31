@@ -273,6 +273,16 @@ pub struct UpdateReleasePolicyContext {
     pub update_from_dir: bool,
 }
 
+/// Sidecar task environment attributes (`ADR-0044`, `design/multica.md`).
+///
+/// Defaults fail closed (`env_host_is_loopback = false`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskEnvPolicyContext {
+    #[serde(default)]
+    pub env_host_is_loopback: bool,
+}
+
 fn parse_https_origin_and_path(raw: &str) -> Result<(String, u16, String), PolicyError> {
     if raw.is_empty()
         || raw.len() > 2048
@@ -1427,6 +1437,7 @@ impl CedarPolicyEngine {
         contract: &ContractPolicyContext,
         repro: &ReproPolicyContext,
         update_release: Option<&UpdateReleasePolicyContext>,
+        task_env: &TaskEnvPolicyContext,
     ) -> Result<Context, PolicyError> {
         let active_slug =
             validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
@@ -1699,6 +1710,10 @@ impl CedarPolicyEngine {
                 "reproHasDeclassReceipt".to_owned(),
                 RestrictedExpression::new_bool(repro.has_declass_receipt),
             ),
+            (
+                "envHostIsLoopback".to_owned(),
+                RestrictedExpression::new_bool(task_env.env_host_is_loopback),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1730,6 +1745,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1757,6 +1773,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1784,6 +1801,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1814,6 +1832,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1841,6 +1860,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1868,6 +1888,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1895,6 +1916,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1922,6 +1944,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1949,6 +1972,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -1976,6 +2000,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -2003,6 +2028,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -2030,6 +2056,7 @@ impl CedarPolicyEngine {
             repro,
             None,
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -2057,6 +2084,7 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             Some(deep_link),
             None,
+            &TaskEnvPolicyContext::default(),
             now_ns,
         )
     }
@@ -2084,6 +2112,35 @@ impl CedarPolicyEngine {
             &ReproPolicyContext::default(),
             None,
             Some(update_release),
+            &TaskEnvPolicyContext::default(),
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with task environment attributes (`ADR-0044`).
+    pub fn evaluate_start_task_environment(
+        &self,
+        request: &PolicyRequest,
+        task_env: &TaskEnvPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
+            None,
+            None,
+            task_env,
             now_ns,
         )
     }
@@ -2106,6 +2163,7 @@ impl CedarPolicyEngine {
         repro: &ReproPolicyContext,
         deep_link: Option<&DeepLinkEntityAttrs>,
         update_release: Option<&UpdateReleasePolicyContext>,
+        task_env: &TaskEnvPolicyContext,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -2147,6 +2205,7 @@ impl CedarPolicyEngine {
             contract,
             repro,
             update_release,
+            task_env,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))

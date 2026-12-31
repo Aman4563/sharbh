@@ -229,6 +229,7 @@ bitflags! {
         const CHAT_STREAM_V1        = 1 << 48;
         const ASSURANCE_V1          = 1 << 49;
         const SUMMON_DISPATCH_V1    = 1 << 50;
+        const WORKFLOW_PARITY_V1    = 1 << 51;
     }
 }
 
@@ -489,6 +490,15 @@ pub mod rpc_kind {
     pub const SWARM_LOOP_START: u16 = 0x0139;
     pub const SWARM_EVENT_SUBSCRIBE: u16 = 0x013A;
     pub const SWARM_EVENT_PUSH: u16 = 0x013B;
+
+    // Multica v0.19.0 solo workflow parity RPCs (`ADR-0044`, `CapFlags::WORKFLOW_PARITY_V1 = 1 << 51`).
+    pub const CMD_DAEMON_DRAIN_RELOAD: u16 = 0x0140;
+    pub const CMD_WAKEUP_UPSERT: u16 = 0x0141;
+    pub const CMD_WAKEUP_LIST: u16 = 0x0142;
+    pub const CMD_WAKEUP_DELETE: u16 = 0x0143;
+    pub const CMD_WAKEUP_EXPLAIN: u16 = 0x0144;
+    pub const CMD_AUTOPILOT_EXPLAIN: u16 = 0x0145;
+    pub const CMD_ENV_CONTROL: u16 = 0x0146;
 
     pub const POLICY_RANGE_START: u16 = 0x0200;
     pub const PREVIEW_PROXY_START: u16 = 0x0210;

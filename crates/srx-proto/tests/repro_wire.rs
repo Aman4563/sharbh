@@ -30,8 +30,8 @@ fn ext_cap_repro_v1_round_trips_without_touching_cap_flags() {
             EXT_CAP_REPRO_V1,
         ]
     );
-    // Primary u64 CapFlags bits 51..=63 remain free (bit 50 is SUMMON_DISPATCH_V1 on main).
-    let reserved_high = !0u64 << 51;
+    // Primary u64 CapFlags bits 52..=63 remain free (bit 51 is WORKFLOW_PARITY_V1 on main).
+    let reserved_high = !0u64 << 52;
     assert_eq!(CapFlags::all().bits() & reserved_high, 0);
 }
 

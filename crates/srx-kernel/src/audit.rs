@@ -1206,6 +1206,114 @@ impl AssuranceExtV1 {
     }
 }
 
+/// JSON namespace key for versioned Context Receipt metadata inside `compute_receipts.ext_jcs`.
+pub const CONTEXT_RECEIPT_EXT_JCS_KEY: &str = "srx_context_receipt_v1";
+/// Supported schema version for [`ContextReceiptExtV1`].
+pub const CONTEXT_RECEIPT_EXT_SCHEMA_VER: u32 = 1;
+/// Maximum serialized byte size of the `"srx_context_receipt_v1"` sub-object (`2 KiB`).
+pub const MAX_CONTEXT_RECEIPT_EXT_JCS_BYTES: usize = 2048;
+
+/// Versioned scrubbed input digest metadata stored under `"srx_context_receipt_v1"` (`ADR-0044`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextReceiptExtV1 {
+    pub schema_ver: u32,
+    pub system_prompt_blake3: String,
+    pub context_bundle_blake3: String,
+    pub tool_schema_blake3: String,
+    pub input_bytes: u64,
+    pub redacted_fields: u32,
+}
+
+impl ContextReceiptExtV1 {
+    /// Validates schema version, lowercase 64-hex BLAKE3 digests, and the `2048`-byte sub-object cap.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.schema_ver != CONTEXT_RECEIPT_EXT_SCHEMA_VER {
+            return Err(KernelError::Storage(format!(
+                "unsupported srx_context_receipt_v1 schema_ver {}",
+                self.schema_ver
+            )));
+        }
+        for (name, hex) in [
+            ("system_prompt_blake3", self.system_prompt_blake3.as_str()),
+            ("context_bundle_blake3", self.context_bundle_blake3.as_str()),
+            ("tool_schema_blake3", self.tool_schema_blake3.as_str()),
+        ] {
+            if hex.len() != 64
+                || !hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(KernelError::Storage(format!(
+                    "srx_context_receipt_v1.{name} must be 64 lowercase hex chars"
+                )));
+            }
+        }
+        let value = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_context_receipt_v1: {e}")))?;
+        let encoded = crate::to_jcs(&value)?;
+        if encoded.len() > MAX_CONTEXT_RECEIPT_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_context_receipt_v1 exceeds {MAX_CONTEXT_RECEIPT_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Merges this receipt into an existing `ext_jcs` JSON object string, keeping sibling keys.
+    pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
+        self.validate()?;
+        let trimmed = existing_ext_jcs.trim();
+        let mut obj: serde_json::Map<String, serde_json::Value> = if trimmed.is_empty() {
+            serde_json::Map::new()
+        } else {
+            let v: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+            match v {
+                serde_json::Value::Object(m) => m,
+                _ => return Err(KernelError::Storage("ext_jcs must be a JSON object".into())),
+            }
+        };
+        let sub = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_context_receipt_v1: {e}")))?;
+        obj.insert(CONTEXT_RECEIPT_EXT_JCS_KEY.to_owned(), sub);
+        let merged = crate::to_jcs(&serde_json::Value::Object(obj))?;
+        if merged.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(merged)
+    }
+
+    /// Extracts and validates `"srx_context_receipt_v1"` if present in `ext_jcs`.
+    pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
+        if ext_jcs.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let v: serde_json::Value = serde_json::from_str(ext_jcs)
+            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+        let Some(raw) = v
+            .as_object()
+            .and_then(|m| m.get(CONTEXT_RECEIPT_EXT_JCS_KEY))
+        else {
+            return Ok(None);
+        };
+        let sub_jcs = crate::to_jcs(raw)?;
+        if sub_jcs.len() > MAX_CONTEXT_RECEIPT_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_context_receipt_v1 exceeds {MAX_CONTEXT_RECEIPT_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let parsed: Self = serde_json::from_value(raw.clone())
+            .map_err(|e| KernelError::Storage(format!("invalid srx_context_receipt_v1: {e}")))?;
+        parsed.validate()?;
+        Ok(Some(parsed))
+    }
+}
+
 #[cfg(test)]
 mod finops_tests {
     use super::*;

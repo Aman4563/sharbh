@@ -952,6 +952,7 @@ fn pilot_kit_cedar_addon_validates_strictly_and_enforces_forbid_rules() {
                 "reproHasDeclassReceipt".to_owned(),
                 serde_json::json!(false),
             );
+            map.insert("envHostIsLoopback".to_owned(), serde_json::json!(false));
         }
         Context::from_json_value(json, None).unwrap_or_else(|e| panic!("Context parse failed: {e}"))
     };
@@ -1014,4 +1015,128 @@ fn pilot_kit_cedar_addon_validates_strictly_and_enforces_forbid_rules() {
         &resp_pinned,
         "org-forbid-unpinned-egress-http"
     ));
+}
+
+#[test]
+fn start_task_environment_enforces_adr0044_invariants() {
+    let eng = engine();
+    let now_ns = 1_700_000_000_000_000_000_i64;
+
+    let base_req = |tainted: bool, voice: bool, biometric: bool, mode: AgentMode, ptype: &str| {
+        let mut context = base_ctx();
+        context.agent_mode = mode;
+        context.tainted_by_untrusted_read = tainted;
+        context.action_consumes_tainted_input = tainted;
+        context.source_trust_rank = if tainted {
+            TrustRank::UntrustedExternal
+        } else {
+            TrustRank::OperatorSigned
+        };
+        context.hardware_biometric_verified = biometric;
+        context.voice_confirmed = voice;
+        context.pinned_allowlist_match = false;
+        PolicyRequest {
+            principal_type: ptype.to_owned(),
+            principal_id: "p1".to_owned(),
+            action: "StartTaskEnvironment".to_owned(),
+            resource_type: "Tool".to_owned(),
+            resource_id: "dev-env".to_owned(),
+            context,
+        }
+    };
+
+    // Fail-closed: non-loopback under AirgapLocal denied by inv-env-1-airgap-loopback.
+    let d_loop = eng
+        .evaluate_start_task_environment(
+            &base_req(false, false, false, AgentMode::Build, "Agent"),
+            &TaskEnvPolicyContext::default(),
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("eval loopback default: {e}"));
+    assert_eq!(
+        d_loop.verdict,
+        PolicyVerdict::Forbid {
+            rule_id: "inv-env-1-airgap-loopback".to_owned()
+        }
+    );
+
+    // Clean loopback under AirgapLocal permitted.
+    let d_ok = eng
+        .evaluate_start_task_environment(
+            &base_req(false, false, false, AgentMode::Build, "Agent"),
+            &TaskEnvPolicyContext {
+                env_host_is_loopback: true,
+            },
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("eval loopback clean: {e}"));
+    assert_eq!(d_ok.verdict, PolicyVerdict::Permit);
+
+    // Tainted denied by inv-3b.
+    let d_taint = eng
+        .evaluate_start_task_environment(
+            &base_req(true, false, false, AgentMode::Build, "Agent"),
+            &TaskEnvPolicyContext {
+                env_host_is_loopback: true,
+            },
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("eval tainted: {e}"));
+    assert_eq!(
+        d_taint.verdict,
+        PolicyVerdict::Forbid {
+            rule_id: "inv-3b-tainted-exec-or-install".to_owned()
+        }
+    );
+
+    // Voice-only denied by inv-4.
+    let d_voice = eng
+        .evaluate_start_task_environment(
+            &base_req(false, true, false, AgentMode::Build, "Agent"),
+            &TaskEnvPolicyContext {
+                env_host_is_loopback: true,
+            },
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("eval voice: {e}"));
+    assert_eq!(
+        d_voice.verdict,
+        PolicyVerdict::Forbid {
+            rule_id: "inv-4-voice-only-mutation".to_owned()
+        }
+    );
+
+    // Peer without biometric denied by inv-8.
+    let d_peer = eng
+        .evaluate_start_task_environment(
+            &base_req(false, false, false, AgentMode::Build, "Peer"),
+            &TaskEnvPolicyContext {
+                env_host_is_loopback: true,
+            },
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("eval peer: {e}"));
+    assert!(
+        d_peer
+            .determining_policy_ids
+            .iter()
+            .any(|id| id == "inv-8-peer-biometric-required")
+    );
+
+    // Plan mode denied by inv-9.
+    let d_plan = eng
+        .evaluate_start_task_environment(
+            &base_req(false, false, false, AgentMode::Plan, "Agent"),
+            &TaskEnvPolicyContext {
+                env_host_is_loopback: true,
+            },
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("eval plan: {e}"));
+    assert!(
+        d_plan
+            .determining_policy_ids
+            .iter()
+            .any(|id| id == "inv-9-plan-explore-readonly")
+    );
 }

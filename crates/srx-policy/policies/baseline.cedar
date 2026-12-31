@@ -69,6 +69,7 @@ forbid (
     principal,
     action in [
         Srx::Action::"ExecCommand",
+        Srx::Action::"StartTaskEnvironment",
         Srx::Action::"InstallPlugin"
     ],
     resource
@@ -128,6 +129,7 @@ forbid (
     principal,
     action in [
         Srx::Action::"ExecCommand",
+        Srx::Action::"StartTaskEnvironment",
         Srx::Action::"InstallPlugin",
         Srx::Action::"EgressHttp",
         Srx::Action::"InjectSecret",
@@ -243,7 +245,8 @@ forbid (
         Srx::Action::"BundleImport",
         Srx::Action::"BundlePromote",
         Srx::Action::"ProximitySync",
-        Srx::Action::"UnfreezeAutoclear"
+        Srx::Action::"UnfreezeAutoclear",
+        Srx::Action::"StartTaskEnvironment"
     ],
     resource
 ) when {
@@ -258,6 +261,7 @@ forbid (
         Srx::Action::"WriteFile",
         Srx::Action::"InlineEdit",
         Srx::Action::"ExecCommand",
+        Srx::Action::"StartTaskEnvironment",
         Srx::Action::"ForcePush",
         Srx::Action::"InstallPlugin",
         Srx::Action::"ConfirmDestructive",
@@ -994,6 +998,17 @@ forbid (
     principal.surfaceKind == "TvKiosk" ||
     principal.role == "KioskViewer" ||
     principal.role == "Observer"
+};
+
+// ADR-0044 Invariant: Under AirgapLocal, StartTaskEnvironment requires a verified loopback host.
+@id("inv-env-1-airgap-loopback")
+forbid (
+    principal,
+    action == Srx::Action::"StartTaskEnvironment",
+    resource
+) when {
+    context.axes.egressTier == "AirgapLocal" &&
+    !context.envHostIsLoopback
 };
 
 // Baseline permit allowing safe operations unless a forbid invariant fires.

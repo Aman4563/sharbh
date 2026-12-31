@@ -82,7 +82,8 @@ pub use srx_sandbox_sys::{
     ChildProcessHandle, HostRadioProbe, HostSandboxProbe, JailPlan, MappedWeightFile,
     available_memory_bytes, current_euid, has_active_network_route_or_iface, listener_pid_for_port,
     probe_host_radio_advisory, probe_host_sandbox, proc_pidpath, scrub_child_env,
-    spawn_confined_process, terminate_process_group, total_memory_bytes,
+    scrub_child_env_allowlist, spawn_confined_process, terminate_process_group,
+    total_memory_bytes,
 };
 pub use ssrf::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_REDIRECTS, IpCidr, RedirectDecision, SsrfPolicy,

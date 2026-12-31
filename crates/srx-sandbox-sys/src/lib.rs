@@ -18,8 +18,8 @@ mod sbpl;
 mod wfp;
 
 pub use env::{
-    PROVIDER_API_KEY_ENV, is_blocked_env_key, scrub_child_env, unset_process_env,
-    unset_provider_secrets,
+    MAX_EXTRA_ENV_ALLOWLIST, MAX_EXTRA_ENV_KEY_BYTES, PROVIDER_API_KEY_ENV, is_blocked_env_key,
+    scrub_child_env, scrub_child_env_allowlist, unset_process_env, unset_provider_secrets,
 };
 #[cfg(feature = "keychain")]
 pub use keychain::{

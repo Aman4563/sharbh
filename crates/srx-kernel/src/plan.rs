@@ -63,6 +63,34 @@ pub trait PlanEngine: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DefaultPlanEngine;
 
+/// Single-node optimistic step fence persisted on `plan_exec_links` (`ADR-0044`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepFenceState {
+    pub step_seq: u64,
+    pub expected_step: Option<String>,
+    pub state_blake3: Option<[u8; 32]>,
+}
+
+/// Computes the canonical Step Fence digest:
+/// `BLAKE3(task_id || step_seq_le || expected_step || task_status)`.
+pub fn compute_step_fence_blake3(
+    task_id: &[u8; 16],
+    step_seq: u64,
+    expected_step: Option<&str>,
+    task_status: &str,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(task_id);
+    hasher.update(&step_seq.to_le_bytes());
+    let step_bytes = expected_step.unwrap_or("").as_bytes();
+    hasher.update(&(step_bytes.len() as u64).to_le_bytes());
+    hasher.update(step_bytes);
+    let status_bytes = task_status.as_bytes();
+    hasher.update(&(status_bytes.len() as u64).to_le_bytes());
+    hasher.update(status_bytes);
+    *hasher.finalize().as_bytes()
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TomlPlanMeta {

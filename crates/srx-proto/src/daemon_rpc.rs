@@ -524,6 +524,12 @@ pub struct TaskUpdateReq {
     pub task_id: String,
     pub status: OrchTaskStatus,
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_step_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_state_blake3: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -584,6 +590,12 @@ pub struct WorkerDoneReq {
     pub dispatch_id: String,
     pub outcome: OrchTaskStatus,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_step_seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_state_blake3: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -7547,4 +7559,217 @@ mod summon_dispatch_tests {
             Some(resp)
         );
     }
+
+    #[test]
+    fn workflow_parity_cap_and_opcodes_are_distinct() {
+        assert_eq!(CapFlags::WORKFLOW_PARITY_V1.bits(), 1 << 51);
+        assert!(!CapFlags::WORKFLOW_PARITY_V1.intersects(CapFlags::SUMMON_DISPATCH_V1));
+        assert_eq!(CMD_DAEMON_DRAIN_RELOAD, 0x0140);
+        assert_eq!(CMD_WAKEUP_UPSERT, 0x0141);
+        assert_eq!(CMD_WAKEUP_LIST, 0x0142);
+        assert_eq!(CMD_WAKEUP_DELETE, 0x0143);
+        assert_eq!(CMD_WAKEUP_EXPLAIN, 0x0144);
+        assert_eq!(CMD_AUTOPILOT_EXPLAIN, 0x0145);
+        assert_eq!(CMD_ENV_CONTROL, 0x0146);
+        assert_eq!(
+            crate::codec::SWARM_TRACE_KNOWN_TAGS.first().copied(),
+            Some(crate::version::EXT_TAG_TRACE_CTX)
+        );
+    }
+}
+
+// --- Multica v0.19.0 solo workflow parity RPCs (`ADR-0044`, `CapFlags::WORKFLOW_PARITY_V1`) ---
+
+pub const CMD_DAEMON_DRAIN_RELOAD: u16 = 0x0140;
+pub const CMD_WAKEUP_UPSERT: u16 = 0x0141;
+pub const CMD_WAKEUP_LIST: u16 = 0x0142;
+pub const CMD_WAKEUP_DELETE: u16 = 0x0143;
+pub const CMD_WAKEUP_EXPLAIN: u16 = 0x0144;
+pub const CMD_AUTOPILOT_EXPLAIN: u16 = 0x0145;
+pub const CMD_ENV_CONTROL: u16 = 0x0146;
+
+/// Bounds for `DrainReloadReq::deadline_ms` (`ADR-0044`).
+pub const MIN_RELOAD_DEADLINE_MS: u32 = 50;
+pub const DEFAULT_RELOAD_DEADLINE_MS: u32 = 150;
+pub const MAX_RELOAD_DEADLINE_MS: u32 = 5_000;
+
+/// Request payload for `CMD_DAEMON_DRAIN_RELOAD` (`0x0140`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrainReloadReq {
+    pub dry_run: bool,
+    pub deadline_ms: u32,
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// Response payload for `CMD_DAEMON_DRAIN_RELOAD` (`0x0140`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrainReloadResp {
+    pub instance_id: String,
+    pub reload_gen: u64,
+    pub active_ptys: u32,
+    pub resumable_leases: u32,
+    pub force_required: bool,
+}
+
+/// Request payload for `CMD_WAKEUP_UPSERT` (`0x0141`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WakeupUpsertReq {
+    #[serde(default)]
+    pub wakeup_id: Option<String>,
+    pub workspace_id: String,
+    pub task_id: String,
+    pub trigger_kind: String,
+    pub predicate_jcs: String,
+    pub max_fires: u32,
+    pub cooldown_secs: u32,
+    #[serde(default)]
+    pub deadline_ns: Option<i64>,
+    pub enabled: bool,
+    #[serde(default)]
+    pub human_confirmed_reset: bool,
+}
+
+/// Wire representation of one `wakeup_rules` row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WakeupRuleDto {
+    pub wakeup_id: String,
+    pub workspace_id: String,
+    pub task_id: String,
+    pub trigger_kind: String,
+    pub predicate_jcs: String,
+    pub max_fires: u32,
+    pub cooldown_secs: u32,
+    pub deadline_ns: Option<i64>,
+    pub enabled: bool,
+    pub breaker_paused: bool,
+    pub last_eval_ns: i64,
+    pub last_decision_code: String,
+    pub consecutive_skips: u32,
+    pub pass_count: u32,
+    pub next_fire_ns: Option<i64>,
+    pub created_ns: i64,
+}
+
+/// Request payload for `CMD_WAKEUP_LIST` (`0x0142`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WakeupListReq {
+    pub workspace_id: String,
+}
+
+/// Request payload for `CMD_WAKEUP_DELETE` (`0x0143`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WakeupDeleteReq {
+    pub wakeup_id: String,
+}
+
+/// Empty acknowledgment response DTO (`CMD_WAKEUP_DELETE`, `0x0143`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmptyOk {}
+
+/// Request payload for `CMD_WAKEUP_EXPLAIN` (`0x0144`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WakeupExplainReq {
+    pub wakeup_id: String,
+}
+
+/// Response payload for `CMD_WAKEUP_EXPLAIN` (`0x0144`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WakeupExplainDto {
+    pub wakeup_id: String,
+    pub last_decision_code: String,
+    pub pass_count: u32,
+    pub workspace_hour_fires: u32,
+    pub breaker_paused: bool,
+}
+
+/// Request payload for `CMD_AUTOPILOT_EXPLAIN` (`0x0145`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutopilotExplainReq {
+    pub automation_id: String,
+}
+
+/// Response payload for `CMD_AUTOPILOT_EXPLAIN` (`0x0145`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutopilotExplainDto {
+    pub automation_id: String,
+    pub timezone: Option<String>,
+    pub last_scheduled_utc_ns: Option<i64>,
+    pub max_usd_per_day_micro_usd: Option<u64>,
+    pub draft_only: bool,
+    pub paused_reason: Option<String>,
+}
+
+/// Action kind for `CMD_ENV_CONTROL` (`0x0146`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnvAction {
+    Approve,
+    Start,
+    Stop,
+    List,
+}
+
+/// Request payload for `CMD_ENV_CONTROL` (`0x0146`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvControlReq {
+    pub action: EnvAction,
+    pub workspace_id: String,
+    #[serde(default)]
+    pub env_name: Option<String>,
+    #[serde(default)]
+    pub manifest_blake3_hex: Option<String>,
+}
+
+/// One running or registered task environment summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvInstanceDto {
+    pub env_name: String,
+    pub approved: bool,
+    pub running: bool,
+    pub ports: Vec<u16>,
+    pub env_vars: Vec<String>,
+    pub owner_pid: Option<u32>,
+}
+
+/// Response payload for `CMD_ENV_CONTROL` (`0x0146`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvControlResp {
+    pub workspace_id: String,
+    pub envs: Vec<EnvInstanceDto>,
+}
+
+/// Structured error payload returned when a Step Fence rejects a stale update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepFenceMovedDto {
+    pub code: String,
+    pub task_id: String,
+    pub current_step_seq: u64,
+    pub current_step: Option<String>,
+    pub current_state_blake3_hex: Option<String>,
+}
+
+/// Status snapshot returned by `srx dag fence-status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepFenceStatusDto {
+    pub task_id: String,
+    pub step_seq: u64,
+    pub expected_step: Option<String>,
+    pub state_blake3_hex: Option<String>,
 }

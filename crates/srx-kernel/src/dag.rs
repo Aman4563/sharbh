@@ -125,6 +125,15 @@ pub enum KernelError {
     ConfigWeakenDenied(String),
     #[error("plan validation error: {0}")]
     PlanInvalid(String),
+    #[error("workflow step moved for task {task_id} (current_step_seq={current_step_seq})")]
+    WorkflowStepMoved {
+        task_id: String,
+        current_step_seq: u64,
+        current_step: Option<String>,
+        current_state_blake3_hex: Option<String>,
+    },
+    #[error("unsupported operation: {0}")]
+    Unsupported(String),
     #[error("storage fault: {0}")]
     Storage(String),
 }

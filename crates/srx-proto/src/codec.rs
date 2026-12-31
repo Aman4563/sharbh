@@ -413,6 +413,7 @@ pub const EXT_TAG_RUN_ID: u16 = 0x0013;
 
 /// Known extension TLV tag list for swarm trace correlation.
 pub const SWARM_TRACE_KNOWN_TAGS: &[u16] = &[
+    crate::version::EXT_TAG_TRACE_CTX,
     EXT_TAG_TRACE_ID,
     EXT_TAG_PARENT_SPAN_ID,
     EXT_TAG_CAMPAIGN_ID,

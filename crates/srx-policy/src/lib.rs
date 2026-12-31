@@ -46,7 +46,7 @@ pub use engine::{
     MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs, PolicyAuditSink,
     PolicyBundleAudit, PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest,
     PolicyVerdict, ReproPolicyContext, ReviewPolicyContext, SpacePolicyContext,
-    UpdateReleasePolicyContext, canonical_declassification_bytes, inspect_cedar_policies,
+    TaskEnvPolicyContext, UpdateReleasePolicyContext, canonical_declassification_bytes, inspect_cedar_policies,
     match_approved_mirror_origin, verify_declassification_receipt, verify_session_tier_override,
 };
 pub use gate::{

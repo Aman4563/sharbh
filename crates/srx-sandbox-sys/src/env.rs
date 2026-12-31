@@ -130,7 +130,116 @@ const BLOCKED_PREFIXES: &[&str] = &[
     "GIT_CONFIG_",
     "SRX_RECONNECT_",
     "SRX_MASTER_KEY",
+    "SRX_TOKEN_",
 ];
+
+/// Base 3-OS allowlist for task environment subprocesses (`ADR-0044`).
+/// Ambient `SRX_PORT*` is intentionally excluded; leased ports are injected via `pinned`.
+const TASK_ENV_BASE_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "LANG",
+    "TERM",
+    "TZ",
+    "NO_COLOR",
+    "HOME",
+    "TMPDIR",
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "SRX_HOST",
+];
+
+/// Extra proxy/linker/runtime injection keys rejected by [`scrub_child_env_allowlist`].
+const TASK_ENV_EXTRA_BLOCKED_EXACT: &[&str] = &[
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "SSL_CERT_FILE",
+    "OPENSSL_CONF",
+    "OPENSSL_ENGINES",
+    "SSLKEYLOGFILE",
+    "CURL_HOME",
+    "LOCALDOMAIN",
+    "RES_OPTIONS",
+    "JVM_OPTS",
+    "ELECTRON_RUN_AS_NODE",
+];
+
+/// Maximum entries permitted in `extra_allowlist` (`ADR-0044`).
+pub const MAX_EXTRA_ENV_ALLOWLIST: usize = 16;
+/// Maximum byte length for one `extra_allowlist` key (`ADR-0044`).
+pub const MAX_EXTRA_ENV_KEY_BYTES: usize = 64;
+
+fn is_valid_extra_allowlist_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_EXTRA_ENV_KEY_BYTES
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn is_task_env_blocked(key: &str) -> bool {
+    if is_blocked_env_key(key) {
+        return true;
+    }
+    let upper = key.to_ascii_uppercase();
+    if TASK_ENV_EXTRA_BLOCKED_EXACT.contains(&upper.as_str()) {
+        return true;
+    }
+    if upper.starts_with("CARGO_TARGET_") && upper.ends_with("_RUNNER") {
+        return true;
+    }
+    false
+}
+
+fn is_in_base_task_allowlist(key: &str) -> bool {
+    let upper = key.to_ascii_uppercase();
+    upper.starts_with("LC_") || TASK_ENV_BASE_ALLOWLIST.contains(&upper.as_str())
+}
+
+/// Filters `inherited` through the strict 3-OS base allowlist plus validated `extra_allowlist`,
+/// rejecting secret/proxy/linker keys and ambient `SRX_PORT*`, then applies `pinned` last so
+/// task manifests cannot override loopback bindings (`ADR-0044`).
+pub fn scrub_child_env_allowlist(
+    inherited: &[(String, String)],
+    extra_allowlist: &[&str],
+    pinned: &[(&str, &str)],
+) -> Vec<(String, String)> {
+    let mut allowed_extra: Vec<String> = Vec::new();
+    for key in extra_allowlist.iter().take(MAX_EXTRA_ENV_ALLOWLIST) {
+        if is_valid_extra_allowlist_key(key) && !is_task_env_blocked(key) {
+            allowed_extra.push(key.to_ascii_uppercase());
+        }
+    }
+
+    let mut out: BTreeMap<String, (String, String)> = BTreeMap::new();
+    for (k, v) in inherited {
+        if v.contains('\0') || is_task_env_blocked(k) {
+            continue;
+        }
+        let upper = k.to_ascii_uppercase();
+        if upper.starts_with("SRX_PORT") {
+            continue;
+        }
+        if is_in_base_task_allowlist(k) || allowed_extra.contains(&upper) {
+            out.insert(upper, (k.clone(), v.clone()));
+        }
+    }
+
+    for (k, v) in pinned {
+        if v.contains('\0') || k.is_empty() || k.contains('=') {
+            continue;
+        }
+        let upper = k.to_ascii_uppercase();
+        if !upper.starts_with("SRX_TOKEN_") {
+            out.insert(upper, ((*k).to_owned(), (*v).to_owned()));
+        }
+    }
+
+    out.into_values().collect()
+}
 
 /// Returns `true` when `key` matches a blocked secret, loader, or invalid variable name.
 pub fn is_blocked_env_key(key: &str) -> bool {

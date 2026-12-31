@@ -571,10 +571,204 @@ pub struct TasksManifest {
     pub version: u32,
     #[serde(default)]
     pub tasks: Vec<TaskSpec>,
+    #[serde(default)]
+    pub env: BTreeMap<String, TaskEnvConfig>,
 }
 
 const fn default_schema_ver() -> u32 {
     1
+}
+
+const fn default_env_port_count() -> u8 {
+    1
+}
+
+/// Pure in-process zero-token wakeup predicate stored in `wakeup_rules.predicate_jcs` (`ADR-0044`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SilentCheckPredicate {
+    FileDigestEquals {
+        path_rel: String,
+        blake3_hex: String,
+    },
+    TaskStateIn {
+        task_id_hex: String,
+        states: Vec<String>,
+    },
+}
+
+impl SilentCheckPredicate {
+    /// Returns the SQL `trigger_kind` discriminator string.
+    pub const fn trigger_kind(&self) -> &'static str {
+        match self {
+            Self::FileDigestEquals { .. } => "file_digest",
+            Self::TaskStateIn { .. } => "task_state",
+        }
+    }
+
+    /// Validates paths, hex digests, and allowed state strings.
+    pub fn validate(&self) -> Result<(), TaskError> {
+        match self {
+            Self::FileDigestEquals {
+                path_rel,
+                blake3_hex,
+            } => {
+                validate_relative_or_clean_path("path_rel", path_rel)?;
+                if blake3_hex.len() != 64
+                    || !blake3_hex
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(TaskError::InvalidField {
+                        field: "blake3_hex",
+                        reason: "must be 64 lowercase hex characters".to_owned(),
+                    });
+                }
+            }
+            Self::TaskStateIn {
+                task_id_hex,
+                states,
+            } => {
+                if task_id_hex.len() != 32
+                    || !task_id_hex
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(TaskError::InvalidField {
+                        field: "task_id_hex",
+                        reason: "must be 32 lowercase hex characters".to_owned(),
+                    });
+                }
+                if states.is_empty() || states.len() > 8 {
+                    return Err(TaskError::InvalidField {
+                        field: "states",
+                        reason: "must contain 1..=8 state names".to_owned(),
+                    });
+                }
+                const ALLOWED: &[&str] = &[
+                    "Pending",
+                    "Ready",
+                    "Leased",
+                    "Succeeded",
+                    "Failed",
+                    "Quarantined",
+                    "Cancelled",
+                    "Skipped",
+                ];
+                for st in states {
+                    if !ALLOWED.contains(&st.as_str()) {
+                        return Err(TaskError::InvalidField {
+                            field: "states",
+                            reason: format!("unknown dag_nodes state `{st}`"),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Validates a `[env.<name>]` HTTP readiness probe path (`ADR-0044`).
+pub fn validate_env_ready_path(path: &str) -> Result<(), TaskError> {
+    if !path.starts_with('/')
+        || path.len() > 256
+        || path.contains("..")
+        || path.contains('\r')
+        || path.contains('\n')
+        || has_bad_text(path)
+    {
+        return Err(TaskError::InvalidField {
+            field: "ready_path",
+            reason: "must start with '/', be <= 256 bytes, and contain no CRLF or '..'".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Per-task `[env.<name>]` configuration inside `.srx/tasks.toml` (`ADR-0044`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskEnvConfig {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default = "default_env_port_count")]
+    pub port_count: u8,
+    #[serde(default)]
+    pub ready_path: Option<String>,
+    pub ttl_secs: u64,
+    #[serde(default)]
+    pub env_allowlist: Vec<String>,
+}
+
+impl TaskEnvConfig {
+    /// Validates command, port count (`1..=10`), TTL, readiness path, and env allowlist.
+    pub fn validate(&self, name: &str) -> Result<(), TaskError> {
+        if name.is_empty()
+            || name.len() > 32
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(TaskError::InvalidField {
+                field: "env_name",
+                reason: "must be 1..=32 ASCII [A-Za-z0-9_-] characters".to_owned(),
+            });
+        }
+        if self.command.is_empty() || self.command.len() > 256 || has_bad_text(&self.command) {
+            return Err(TaskError::InvalidField {
+                field: "command",
+                reason: "must be 1..=256 clean bytes".to_owned(),
+            });
+        }
+        if !(1..=10).contains(&self.port_count) {
+            return Err(TaskError::InvalidField {
+                field: "port_count",
+                reason: "must be in 1..=10".to_owned(),
+            });
+        }
+        if self.ttl_secs == 0 || self.ttl_secs > 86_400 {
+            return Err(TaskError::InvalidField {
+                field: "ttl_secs",
+                reason: "must be in 1..=86400".to_owned(),
+            });
+        }
+        if let Some(ref p) = self.ready_path {
+            validate_env_ready_path(p)?;
+        }
+        if self.env_allowlist.len() > 16 {
+            return Err(TaskError::CapExceeded {
+                kind: "env_allowlist",
+                cap: 16,
+            });
+        }
+        for key in &self.env_allowlist {
+            if key.is_empty()
+                || key.len() > 64
+                || !key
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            {
+                return Err(TaskError::InvalidField {
+                    field: "env_allowlist",
+                    reason: format!("invalid allowlist key `{key}` (exact [A-Z0-9_], no wildcards)"),
+                });
+            }
+            if FORBIDDEN_TASK_ENV_KEYS
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(key))
+                || key.starts_with("SRX_TOKEN_")
+                || key.starts_with("SRX_PORT")
+            {
+                return Err(TaskError::InvalidField {
+                    field: "env_allowlist",
+                    reason: format!("forbidden env key `{key}`"),
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for TasksManifest {
@@ -582,6 +776,7 @@ impl Default for TasksManifest {
         Self {
             version: 1,
             tasks: Vec::new(),
+            env: BTreeMap::new(),
         }
     }
 }
@@ -617,6 +812,9 @@ impl TasksManifest {
                     reason: format!("duplicate task label `{}`", task.label),
                 });
             }
+        }
+        for (name, env_cfg) in &self.env {
+            env_cfg.validate(name)?;
         }
         Ok(())
     }
@@ -1001,7 +1199,11 @@ pub fn import_vscode_tasks_jsonc(raw: &str) -> Result<TasksManifest, TaskError> 
         tasks.push(spec);
     }
 
-    let manifest = TasksManifest { version: 1, tasks };
+    let manifest = TasksManifest {
+        version: 1,
+        tasks,
+        env: BTreeMap::new(),
+    };
     manifest.validate()?;
     Ok(manifest)
 }
@@ -1340,6 +1542,7 @@ pub struct TrustAuditEvent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkspaceTrustStore {
     decisions: BTreeMap<String, WorkspaceTrustDecision>,
+    env_approvals: BTreeMap<(String, String), [u8; 32]>,
     audit_log: Vec<TrustAuditEvent>,
 }
 
@@ -1412,6 +1615,35 @@ impl WorkspaceTrustStore {
             explicit_confirmation,
         });
         Ok(())
+    }
+
+    /// Approves an Environment Trust Card bound to the `.srx/tasks.toml` BLAKE3 digest (`ADR-0044`).
+    pub fn approve_env(
+        &mut self,
+        workspace_id: impl Into<String>,
+        env_name: impl Into<String>,
+        manifest_blake3: [u8; 32],
+    ) {
+        self.env_approvals
+            .insert((workspace_id.into(), env_name.into()), manifest_blake3);
+    }
+
+    /// Returns `true` only when `(workspace_id, env_name)` is approved for the exact `manifest_blake3`.
+    pub fn is_env_approved(
+        &self,
+        workspace_id: &str,
+        env_name: &str,
+        manifest_blake3: &[u8; 32],
+    ) -> bool {
+        self.env_approvals
+            .get(&(workspace_id.to_owned(), env_name.to_owned()))
+            .is_some_and(|saved| saved == manifest_blake3)
+    }
+
+    /// Revokes any Environment Trust Card approval for `(workspace_id, env_name)`.
+    pub fn revoke_env(&mut self, workspace_id: &str, env_name: &str) {
+        self.env_approvals
+            .remove(&(workspace_id.to_owned(), env_name.to_owned()));
     }
 
     /// Returns recorded trust transition audit events.
@@ -1712,7 +1944,11 @@ pub fn import_zed_tasks_jsonc(raw: &str) -> Result<TasksManifest, TaskError> {
         tasks.push(spec);
     }
 
-    let manifest = TasksManifest { version: 1, tasks };
+    let manifest = TasksManifest {
+        version: 1,
+        tasks,
+        env: BTreeMap::new(),
+    };
     manifest.validate()?;
     Ok(manifest)
 }

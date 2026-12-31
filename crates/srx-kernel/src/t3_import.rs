@@ -609,7 +609,11 @@ pub fn import_t3_json(
 
     Ok(T3ImportReport {
         trust,
-        manifest: TasksManifest { version: 1, tasks },
+        manifest: TasksManifest {
+            version: 1,
+            tasks,
+            env: Default::default(),
+        },
         lifecycle,
         scripts,
         warnings,

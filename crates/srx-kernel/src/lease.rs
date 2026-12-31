@@ -189,6 +189,28 @@ pub trait PortLeaseRegistry: Send + Sync {
     fn release_port(&self, lease_id: LeaseId, now_ns: i64) -> Result<(), KernelError>;
     fn release_worktree(&self, worktree_id: &str, now_ns: i64) -> Result<u64, KernelError>;
     fn list_active(&self, worktree_id: &str) -> Result<Vec<PortLease>, KernelError>;
+
+    /// Allocates `1..=10` distinct free loopback ports in `20000..=29999` namespaced per service
+    /// (`SRX_<SERVICE>_PORT_0..{n-1}`) with `<= 100` active leases host-wide (`ADR-0044`).
+    #[allow(clippy::too_many_arguments)]
+    fn allocate_block(
+        &self,
+        _worktree_id: &str,
+        _service: &str,
+        _count: u8,
+        _owner_pid: u32,
+        _ttl_secs: u64,
+        _now_ns: i64,
+    ) -> Result<Vec<PortLease>, KernelError> {
+        Err(KernelError::Unsupported(
+            "allocate_block not implemented".to_owned(),
+        ))
+    }
+
+    /// Releases port leases whose `ttl_secs` has expired as of `now_ns`.
+    fn reap_expired_ports(&self, _now_ns: i64) -> Result<u64, KernelError> {
+        Ok(0)
+    }
 }
 
 #[cfg(test)]
