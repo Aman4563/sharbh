@@ -168,6 +168,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/convergence.md](./design/convergence.md) — Sharbh Vyuha `v0.1.0` `44`-crate convergence architecture (`ADR-0040`).\n\
              * [design/reality.md](./design/reality.md) — Closed-loop reality-to-proof ADE architecture brief.\n\
              * [design/review.md](./design/review.md) — Review units with proof metadata (`RFC-A` / `B3-Review`).\n\
+             * [design/havo.md](./design/havo.md) — Non-normative Vyuha 18-capability and Lexicographic `HAVO` umbrella map (draft).\n\
              * [design/attention.md](./design/attention.md) — Lexicographic `HAVO`, `Lane 0` `Checkers-First`, and future-cost badges (`RFC-H1`).\n\
              * [design/storage.md](./design/storage.md) — Lean disk-bounded developer workflow across the four repositories.\n\
              * [design/switchblade.md](./design/switchblade.md) — Deep-link ingress and fast palette summon.\n\
@@ -296,6 +297,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Vyuha `v0.1.0` convergence (`ADR-0040`):** [design/convergence.md](./design/convergence.md)\n\
              * **Closed-loop reality-to-proof ADE:** [design/reality.md](./design/reality.md)\n\
              * **Review units with proof metadata:** [design/review.md](./design/review.md)\n\
+             * **Vyuha 18-capability `HAVO` umbrella map (draft):** [design/havo.md](./design/havo.md)\n\
              * **Lexicographic `HAVO` and future-cost badges (`RFC-H1`):** [design/attention.md](./design/attention.md)\n\
              * **Disk-bounded multi-repo workflow:** [design/storage.md](./design/storage.md)\n\
              * **Deep-link ingress and palette summon:** [design/switchblade.md](./design/switchblade.md)\n\

@@ -1198,6 +1198,7 @@ capabilities:
       - design/frontier.md
       - design/attention.md
       - design/bootstrap.md
+      - design/havo.md
     adrs:
       - ADR-0038
       - ADR-0042
