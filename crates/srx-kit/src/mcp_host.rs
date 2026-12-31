@@ -750,6 +750,20 @@ fn sanitize_single_line(s: &str) -> String {
     out
 }
 
+fn sanitize_telemetry_field(secrets: &LinearSecretMatcher, raw: &str) -> String {
+    let stripped = crate::secret_compat::strip_unsafe_before_redact(raw);
+    let collapsed = crate::components::strip_unsafe_ui_chars(&stripped);
+    let (clean, _) = secrets.redact(&collapsed);
+    let mut single = sanitize_single_line(&clean);
+    if matches!(
+        secrets.scan(single.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ) {
+        single = secrets.redact(&single).0;
+    }
+    single
+}
+
 impl UiTelemetrySink for SrxCapRing {
     fn record(&mut self, mut event: UiTelemetryEvent) {
         if event.category.len() > MAX_SRXCAP_RING_BYTES
@@ -757,26 +771,8 @@ impl UiTelemetrySink for SrxCapRing {
         {
             return;
         }
-        let stripped_category = crate::secret_compat::strip_unsafe_before_redact(&event.category);
-        let (clean_category, _) = self.secrets.redact(&stripped_category);
-        let mut single_category = sanitize_single_line(&clean_category);
-        if matches!(
-            self.secrets.scan(single_category.as_bytes()),
-            ScrubStatus::SecretFound { .. }
-        ) {
-            single_category = self.secrets.redact(&single_category).0;
-        }
-        event.category = single_category;
-        let stripped_detail = crate::secret_compat::strip_unsafe_before_redact(&event.detail);
-        let (clean_detail, _) = self.secrets.redact(&stripped_detail);
-        let mut single_detail = sanitize_single_line(&clean_detail);
-        if matches!(
-            self.secrets.scan(single_detail.as_bytes()),
-            ScrubStatus::SecretFound { .. }
-        ) {
-            single_detail = self.secrets.redact(&single_detail).0;
-        }
-        event.detail = single_detail;
+        event.category = sanitize_telemetry_field(&self.secrets, &event.category);
+        event.detail = sanitize_telemetry_field(&self.secrets, &event.detail);
         let cost = event
             .category
             .len()

@@ -2202,3 +2202,98 @@ fn m32_migrated_controls_and_split_tab_strip_bound_raw_scan_and_block_split_secr
     let progress = ProgressMeterModel::new(988, &huge, 5_000);
     assert_clean("progress.label", progress.label(), MAX_PROGRESS_LABEL_BYTES);
 }
+
+#[test]
+fn m33_a11y_tv_and_telemetry_bound_raw_scans_and_block_split_secret_smuggling() {
+    use srx_kit::{
+        MAX_SRXCAP_RING_BYTES, SrxCapRing, TvSanitizedView, UiTelemetryEvent, UiTelemetrySink,
+        is_unsafe_ui_char,
+    };
+
+    let core_payload = concat!(
+        "sk-\u{200B}m33leak1234567890 ",
+        "ghp_\u{200C}1234567890abcdefghij1234 ",
+        "Bea\u{202E}rer m33tok9876543210 ",
+        "sk-\nm33nlsecret123456 ",
+        "ghp_\r1234567890crlfsecret1234 ",
+        "sk-ant-\tm33tabsecret123456 ",
+        "\x1b[31m\u{0600}\u{1BCA0}\u{1D173}\u{E0041}"
+    );
+    let mut huge = core_payload.to_owned();
+    huge.push_str(&"x".repeat(128 * 1024));
+
+    let leaks = [
+        "m33leak1234567890",
+        "abcdefghij1234",
+        "m33tok9876543210",
+        "m33nlsecret123456",
+        "crlfsecret1234",
+        "m33tabsecret123456",
+    ];
+
+    let tv = TvSanitizedView::new(&huge, &huge, 5, 0, None);
+    for (name, field) in [
+        ("tv.title", tv.title.as_str()),
+        ("tv.status_badge", tv.status_badge.as_str()),
+    ] {
+        assert!(field.chars().count() <= 160, "{name} exceeded char cap");
+        assert!(
+            !field.chars().any(is_unsafe_ui_char),
+            "{name} leaked unsafe char"
+        );
+        for leak in leaks {
+            assert!(!field.contains(leak), "{name} leaked {leak}: {field:?}");
+        }
+    }
+
+    let mut telemetry = core_payload.to_owned();
+    telemetry.push_str(&"x".repeat(1_024));
+    let mut ring = SrxCapRing::new(MAX_SRXCAP_RING_BYTES);
+    ring.record(UiTelemetryEvent {
+        timestamp_sec: 100,
+        category: telemetry.clone(),
+        detail: telemetry,
+        pinned_startup: false,
+    });
+    let lines = ring
+        .export_lines()
+        .unwrap_or_else(|e| panic!("expected scrubbed telemetry lines: {e:?}"));
+    assert_eq!(lines.len(), 1);
+    assert!(!lines[0].chars().any(is_unsafe_ui_char));
+    for leak in leaks {
+        assert!(
+            !lines[0].contains(leak),
+            "srxcap ring leaked {leak}: {:?}",
+            lines[0]
+        );
+    }
+
+    #[cfg(feature = "editor")]
+    {
+        use srx_kit::{LiveRegionPoliteness, MAX_LIVE_REGION_BYTES, ThrottledA11yAdapter};
+
+        let mut a11y = ThrottledA11yAdapter::default();
+        let seq = a11y
+            .announce_live_region(LiveRegionPoliteness::Polite, &huge)
+            .unwrap_or_else(|| panic!("expected announcement seq"));
+        assert_eq!(seq, 1);
+        let msg = &a11y.live_announcements()[0].message;
+        assert!(msg.len() <= MAX_LIVE_REGION_BYTES);
+        assert!(!msg.chars().any(is_unsafe_ui_char));
+        for leak in leaks {
+            assert!(!msg.contains(leak), "live region leaked {leak}: {msg:?}");
+        }
+
+        let seq2 = a11y
+            .announce_live_region(
+                LiveRegionPoliteness::Polite,
+                "Build \x1b[32mghp_1234\x1b[0m567890abcdef\n\t  done",
+            )
+            .unwrap_or_else(|| panic!("expected prose announcement seq"));
+        assert_eq!(seq2, 2);
+        assert_eq!(
+            a11y.live_announcements()[1].message,
+            "Build [REDACTED:SRX] done"
+        );
+    }
+}

@@ -509,12 +509,16 @@ fn tarjan_scc_count(adj: &[Vec<usize>]) -> usize {
 }
 
 fn scrub_tv_text(matcher: &LinearSecretMatcher, raw: &str) -> String {
-    let cleaned = crate::secret_compat::strip_unsafe_before_redact(raw);
-    let (redacted, _) = matcher.redact(&cleaned);
+    let bounded =
+        crate::controls::truncate_utf8_prefix(raw, MAX_TV_TEXT_CHARS.saturating_mul(16).max(1_024));
+    let cleaned = crate::secret_compat::strip_unsafe_before_redact(bounded);
+    let collapsed = crate::components::strip_unsafe_ui_chars(&cleaned);
+    let (redacted, _) = matcher.redact(&collapsed);
     redacted
         .chars()
         .filter(|c| !('\u{E0000}'..='\u{E007F}').contains(c))
         .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !crate::components::is_unsafe_ui_char(*c))
         .take(MAX_TV_TEXT_CHARS)
         .collect()
 }

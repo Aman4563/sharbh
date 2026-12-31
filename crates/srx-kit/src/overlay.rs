@@ -837,16 +837,7 @@ impl ThrottledA11yAdapter {
         politeness: LiveRegionPoliteness,
         raw: &str,
     ) -> Option<u64> {
-        let bounded_raw = truncate_utf8(raw, MAX_LIVE_REGION_RAW_BYTES);
-        let stripped = strip_unsafe_before_redact(bounded_raw);
-        let (redacted, _) = self.secret_matcher.redact(&stripped);
-        let mut message = collapse_live_region_whitespace(&redacted);
-        if matches!(
-            self.secret_matcher.scan(message.as_bytes()),
-            ScrubStatus::SecretFound { .. }
-        ) {
-            message = self.secret_matcher.redact(&message).0;
-        }
+        let message = self.sanitize_a11y_text(raw);
         if message.is_empty() {
             return None;
         }
@@ -875,10 +866,14 @@ impl ThrottledA11yAdapter {
     pub fn drain_live_announcements(&mut self) -> Vec<LiveRegionAnnouncement> {
         self.live_announcements.drain(..).collect()
     }
-    fn sanitize_field(&self, raw: &str) -> String {
+
+    fn sanitize_a11y_text(&self, raw: &str) -> String {
         let bounded = truncate_utf8(raw, MAX_LIVE_REGION_RAW_BYTES);
         let stripped = strip_unsafe_before_redact(bounded);
-        let (redacted, _) = self.secret_matcher.redact(&stripped);
+        // Collapse \n, \r, and \t before redaction (Prangri M30/M33 parity) so
+        // control-split secrets cannot leak their body unredacted.
+        let collapsed = crate::components::strip_unsafe_ui_chars(&stripped);
+        let (redacted, _) = self.secret_matcher.redact(&collapsed);
         let mut cleaned = collapse_live_region_whitespace(&redacted);
         if matches!(
             self.secret_matcher.scan(cleaned.as_bytes()),
@@ -886,7 +881,13 @@ impl ThrottledA11yAdapter {
         ) {
             cleaned = self.secret_matcher.redact(&cleaned).0;
         }
-        cleaned
+        truncate_utf8(&cleaned, MAX_LIVE_REGION_BYTES)
+            .trim_end()
+            .to_owned()
+    }
+
+    fn sanitize_field(&self, raw: &str) -> String {
+        self.sanitize_a11y_text(raw)
     }
 }
 
@@ -1309,5 +1310,49 @@ mod overlay_phase8_tests {
             .target_hz(),
             1_000
         );
+    }
+
+    #[test]
+    fn m33_enqueue_semantic_block_bounds_and_redacts_split_secrets() {
+        let mut huge = concat!(
+            "sk-\u{200B}m33leak1234567890 ",
+            "ghp_\u{200C}1234567890abcdefghij1234 ",
+            "Bea\u{202E}rer m33tok9876543210 ",
+            "sk-\nm33nlsecret123456 ",
+            "ghp_\r1234567890crlfsecret1234 ",
+            "sk-ant-\tm33tabsecret123456 ",
+            "\x1b[31m\u{0600}\u{1BCA0}\u{1D173}\u{E0041}"
+        )
+        .to_owned();
+        huge.push_str(&"x".repeat(128 * 1024));
+
+        let mut adapter = ThrottledA11yAdapter::default();
+        adapter.enqueue_semantic_block(A11ySemanticBlock {
+            id: 42,
+            role: huge.clone(),
+            label: huge.clone(),
+            osc133_zone: Some('A'),
+            osc7501_state: Some(huge),
+            collapsed: false,
+        });
+        let block = adapter
+            .pending
+            .back()
+            .unwrap_or_else(|| panic!("expected pending semantic block"));
+        let osc = block.osc7501_state.as_deref().unwrap_or("");
+        for field in [block.role.as_str(), block.label.as_str(), osc] {
+            assert!(field.len() <= MAX_LIVE_REGION_BYTES);
+            assert!(!field.chars().any(crate::components::is_unsafe_ui_char));
+            for leak in [
+                "m33leak1234567890",
+                "abcdefghij1234",
+                "m33tok9876543210",
+                "m33nlsecret123456",
+                "crlfsecret1234",
+                "m33tabsecret123456",
+            ] {
+                assert!(!field.contains(leak), "leaked {leak} in: {field:?}");
+            }
+        }
     }
 }
