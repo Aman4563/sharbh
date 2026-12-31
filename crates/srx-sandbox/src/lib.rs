@@ -3,6 +3,7 @@
 
 //! Sandbox facade, SSRF guard, `PreviewProxy`, and feature-gated `srx-proxy` / `srx-jail`.
 
+pub mod bin_locks;
 pub mod broker;
 pub mod byok_guard;
 #[cfg(feature = "client-fetch")]
@@ -28,6 +29,11 @@ pub mod tls_dial;
 mod types;
 pub mod updater;
 
+pub use bin_locks::{
+    BIN_LOCKS_FILENAME, BIN_LOCKS_SCHEMA_VERSION, BinLockEntry, BinLockPolicy, BinLockStore,
+    MAX_BIN_LOCK_BINARY_BYTES, MAX_BIN_LOCK_ENTRIES, MAX_BIN_LOCKS_FILE_BYTES, MAX_TOOL_ID_BYTES,
+    PinVerifyOutcome, ToolProvenance, resolve_and_hash_binary, verify_canonical_binary_nofollow,
+};
 pub use broker::{
     BrokerSecretRef, BrokerSecretResolver, InMemoryBrokerResolver, MAX_BROKER_REF_BYTES,
     MAX_BROKER_SECRET_BYTES, parse_broker_secret_ref,

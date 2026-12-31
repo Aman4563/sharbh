@@ -333,6 +333,11 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify resolve-then-pin bin-locks.toml TOFU custody and drift rejection via srx-sandbox.
+    BinLocksCheck {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -1088,6 +1093,82 @@ fn run_oauth_check() -> Result<serde_json::Value, String> {
     }))
 }
 
+fn run_bin_locks_check() -> Result<serde_json::Value, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir =
+        std::env::temp_dir().join(format!("srx-bin-locks-chk-{}-{stamp}", std::process::id()));
+    let _ = srx_sys::remove_dir_all_nofollow(&dir, "bin-locks check dir");
+    let result = (|| -> Result<serde_json::Value, String> {
+        let bin_dir = srx_sys::ensure_clean_dir(&dir.join("bin"), "bin-locks check bin")
+            .map_err(|e| format!("mkdir bin: {e}"))?;
+        use srx_sys::OsFs;
+        srx_sys::NativeFs
+            .write_atomic_under(&bin_dir, "helper", b"bin-locks-v1")
+            .map_err(|e| format!("write helper: {e}"))?;
+        let real_bin = dir.join("bin").join("helper");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&real_bin, std::fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("chmod helper: {e}"))?;
+        }
+        let lock_path = dir.join("state").join(srx_sandbox::BIN_LOCKS_FILENAME);
+        let policy = srx_sandbox::BinLockPolicy {
+            tool_id: "lsp:check".to_owned(),
+            provenance: srx_sandbox::ToolProvenance::OperatorLocal,
+            read_only: true,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+        };
+        let mut store = srx_sandbox::BinLockStore::load(&lock_path).map_err(|e| e.to_string())?;
+        let first = store
+            .resolve_or_verify(&policy, &real_bin, 1)
+            .map_err(|e| format!("TOFU auto-pin failed: {e}"))?;
+        if !matches!(first, srx_sandbox::PinVerifyOutcome::AutoPinned(_)) {
+            return Err("expected AutoPinned outcome on first run".to_owned());
+        }
+        store
+            .save(&lock_path)
+            .map_err(|e| format!("save bin-locks.toml failed: {e}"))?;
+        let mut reloaded = srx_sandbox::BinLockStore::load(&lock_path)
+            .map_err(|e| format!("reload bin-locks.toml failed: {e}"))?;
+        let second = reloaded
+            .resolve_or_verify(&policy, &real_bin, 2)
+            .map_err(|e| format!("verify pinned binary failed: {e}"))?;
+        if !matches!(second, srx_sandbox::PinVerifyOutcome::Verified(_)) {
+            return Err("expected Verified outcome on reloaded store".to_owned());
+        }
+        let repo_policy = srx_sandbox::BinLockPolicy {
+            tool_id: "repo:untrusted".to_owned(),
+            provenance: srx_sandbox::ToolProvenance::RepoDeclared,
+            read_only: true,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+        };
+        if reloaded
+            .resolve_or_verify(&repo_policy, &real_bin, 3)
+            .is_ok()
+        {
+            return Err("bin-locks allowed unpinned repo-declared tool".to_owned());
+        }
+        srx_sys::NativeFs
+            .write_atomic_under(&bin_dir, "helper", b"bin-locks-v2-drift")
+            .map_err(|e| format!("overwrite helper: {e}"))?;
+        if reloaded.resolve_or_verify(&policy, &real_bin, 4).is_ok() {
+            return Err("bin-locks did not detect binary SHA-256 drift".to_owned());
+        }
+        Ok(serde_json::json!({
+            "status": "ok",
+            "schema_version": srx_sandbox::BIN_LOCKS_SCHEMA_VERSION,
+            "tofu_auto_pinned": true,
+            "repo_blocked": true,
+            "drift_blocked": true,
+        }))
+    })();
+    let _ = srx_sys::remove_dir_all_nofollow(&dir, "bin-locks check dir");
+    result
+}
+
 fn run_sarif_check() -> Result<serde_json::Value, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1307,6 +1388,28 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
             ok = false;
             checks.insert(
                 "oauth_21".to_owned(),
+                serde_json::json!({
+                    "status": "fail",
+                    "helper": "in-process",
+                    "detail": sanitize_probe_line(err.as_bytes()),
+                }),
+            );
+        }
+    }
+
+    match run_bin_locks_check() {
+        Ok(_) => {
+            passed = passed.saturating_add(1);
+            checks.insert(
+                "bin_locks".to_owned(),
+                serde_json::json!({ "status": "pass", "helper": "in-process" }),
+            );
+        }
+        Err(err) => {
+            failed = failed.saturating_add(1);
+            ok = false;
+            checks.insert(
+                "bin_locks".to_owned(),
                 serde_json::json!({
                     "status": "fail",
                     "helper": "in-process",
@@ -1609,6 +1712,19 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
                 args.push("--json".to_owned());
             }
             exec_sibling_helper("srx-llm", &args)
+        }
+        ProtocolsAction::BinLocksCheck { json } => {
+            let val = run_bin_locks_check()?;
+            let human = format!(
+                "srx protocols bin-locks-check: status={} schema={} tofu={} repo_blocked={} drift_blocked={}",
+                val["status"].as_str().unwrap_or("unknown"),
+                val["schema_version"].as_u64().unwrap_or(0),
+                val["tofu_auto_pinned"].as_bool().unwrap_or(false),
+                val["repo_blocked"].as_bool().unwrap_or(false),
+                val["drift_blocked"].as_bool().unwrap_or(false),
+            );
+            print_or_json(&val, json, &human)?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
@@ -2770,6 +2886,17 @@ mod tests {
         assert_eq!(oa["ssrf_blocked"], true);
         assert_eq!(oa["rfc9728_valid"], true);
         assert_eq!(oa["audience_bound"], true);
+        Ok(())
+    }
+
+    #[test]
+    fn bin_locks_in_process_check_passes() -> Result<(), String> {
+        let bl = run_bin_locks_check()?;
+        assert_eq!(bl["status"], "ok");
+        assert_eq!(bl["schema_version"], 1);
+        assert_eq!(bl["tofu_auto_pinned"], true);
+        assert_eq!(bl["repo_blocked"], true);
+        assert_eq!(bl["drift_blocked"], true);
         Ok(())
     }
 }

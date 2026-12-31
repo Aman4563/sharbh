@@ -566,7 +566,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     );
     let report: Value = serde_json::from_slice(&check_out.stdout).map_err(|e| e.to_string())?;
     assert_eq!(report["ok"], true);
-    assert_eq!(report["passed"], 13);
+    assert_eq!(report["passed"], 14);
     assert_eq!(report["failed"], 0);
     assert_eq!(report["missing"], 0);
     assert_eq!(report["checks"]["git3_reftable"]["status"], "pass");
@@ -574,10 +574,27 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     assert_eq!(report["checks"]["acp_bidir"]["status"], "pass");
     assert_eq!(report["checks"]["sarif_21"]["status"], "pass");
     assert_eq!(report["checks"]["oauth_21"]["status"], "pass");
+    assert_eq!(report["checks"]["bin_locks"]["status"], "pass");
     assert_eq!(report["checks"]["otlp"]["status"], "pass");
     assert_eq!(report["checks"]["lsp_scip"]["status"], "pass");
     assert_eq!(report["checks"]["mcp_2025"]["status"], "pass");
     assert_eq!(report["checks"]["llm_dialects"]["status"], "pass");
+
+    let bl_out = Command::new(srx_bin())
+        .args(["protocols", "bin-locks-check", "--json"])
+        .output()
+        .map_err(|e| format!("run bin-locks-check: {e}"))?;
+    assert!(
+        bl_out.status.success(),
+        "bin-locks-check failed: stderr={}",
+        String::from_utf8_lossy(&bl_out.stderr)
+    );
+    let bl_json: Value = serde_json::from_slice(&bl_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(bl_json["status"], "ok");
+    assert_eq!(bl_json["schema_version"], 1);
+    assert_eq!(bl_json["tofu_auto_pinned"], true);
+    assert_eq!(bl_json["repo_blocked"], true);
+    assert_eq!(bl_json["drift_blocked"], true);
 
     let llm_out = Command::new(srx_bin())
         .args(["protocols", "llm-check", "--json"])
