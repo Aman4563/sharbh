@@ -3938,7 +3938,7 @@ mod reply_cap_guard_tests {
         let big = serde_json::to_vec(
             &serde_json::json!({ "blob": "x".repeat(INLINE_PAYLOAD_CAP + 8192) }),
         )
-        .unwrap();
+        .unwrap_or_else(|e| panic!("serialize big json: {e}"));
         assert!(big.len() > INLINE_PAYLOAD_CAP);
         let req_id = encode_opt_req_id(Some(7));
         let item = OutboundFrame {
@@ -3951,18 +3951,20 @@ mod reply_cap_guard_tests {
             },
         };
         let frame = encode_client_reply_frame(SocketPlane::Client, &item, 0)
-            .expect("guard always returns a frame");
+            .unwrap_or_else(|e| panic!("guard always returns a frame: {e}"));
         assert!(
             frame.len() <= INLINE_PAYLOAD_CAP,
             "error frame itself must fit the cap, got {} bytes",
             frame.len()
         );
         let mut seq = StreamSeqTracker::new();
-        let (hdr, env) = decode_frame(&frame, false, &mut seq).expect("error frame decodes");
+        let (hdr, env) = decode_frame(&frame, false, &mut seq)
+            .unwrap_or_else(|e| panic!("error frame decodes: {e}"));
         assert!(hdr.flags.contains(FrameFlags::ERROR));
         assert_eq!(env.kind, CMD_CHAT_SESSION_GET);
         assert_eq!(env.ext_bytes, req_id, "request id correlation preserved");
-        let payload: ErrorPayload = serde_json::from_slice(&env.body_bytes).unwrap();
+        let payload: ErrorPayload = serde_json::from_slice(&env.body_bytes)
+            .unwrap_or_else(|e| panic!("deserialize error payload: {e}"));
         assert_eq!(payload.code, "reply_too_large");
     }
 
@@ -3978,9 +3980,10 @@ mod reply_cap_guard_tests {
             flags: FrameFlags::RESPONSE,
             env: env.clone(),
         };
-        let guarded = encode_client_reply_frame(SocketPlane::Client, &item, 0).unwrap();
-        let direct =
-            encode_frame(SocketPlane::Client, FrameFlags::RESPONSE, 0, &env, false).unwrap();
+        let guarded = encode_client_reply_frame(SocketPlane::Client, &item, 0)
+            .unwrap_or_else(|e| panic!("guard returns frame for normal reply: {e}"));
+        let direct = encode_frame(SocketPlane::Client, FrameFlags::RESPONSE, 0, &env, false)
+            .unwrap_or_else(|e| panic!("encode_frame failed: {e}"));
         assert_eq!(guarded, direct);
     }
 }

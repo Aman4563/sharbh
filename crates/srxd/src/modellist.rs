@@ -243,7 +243,9 @@ mod tests {
             {"name":"qwen2.5-coder:7b","remote_host":"example.com"},
             {"name":"mistral:7b"}
         ]}"#;
-        let got = parse_ollama_tags(body).unwrap();
+        let Some(got) = parse_ollama_tags(body) else {
+            panic!("parse_ollama_tags returned None");
+        };
         assert_eq!(
             got,
             vec!["llama3.2:latest".to_owned(), "mistral:7b".to_owned()]
@@ -253,14 +255,18 @@ mod tests {
     #[test]
     fn parse_ollama_tags_empty_when_only_cloud_or_embed() {
         let body = br#"{"models":[{"name":"gpt-oss:cloud"},{"name":"nomic-embed-text:latest"}]}"#;
-        assert_eq!(parse_ollama_tags(body).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            parse_ollama_tags(body).unwrap_or_else(|| panic!("parse_ollama_tags returned None")),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
     fn parse_openai_models_reads_ids_and_drops_embed() {
         let body = br#"{"object":"list","data":[{"id":"qwen2.5-coder-7b-instruct"},{"id":"text-embedding-3-small"}]}"#;
         assert_eq!(
-            parse_openai_models(body).unwrap(),
+            parse_openai_models(body)
+                .unwrap_or_else(|| panic!("parse_openai_models returned None")),
             vec!["qwen2.5-coder-7b-instruct".to_owned()]
         );
     }
@@ -279,21 +285,34 @@ mod tests {
     fn model_count_is_capped() {
         let names: Vec<String> = (0..20).map(|i| format!("{{\"name\":\"m{i}\"}}")).collect();
         let body = format!("{{\"models\":[{}]}}", names.join(",")).into_bytes();
-        assert_eq!(parse_ollama_tags(&body).unwrap().len(), MAX_MODELS);
+        let Some(parsed) = parse_ollama_tags(&body) else {
+            panic!("parse_ollama_tags returned None");
+        };
+        assert_eq!(parsed.len(), MAX_MODELS);
     }
 
     #[test]
     fn dechunk_decodes_a_simple_stream() {
         let body = b"19\r\n{\"models\":[{\"name\":\"x\"}]}\r\n0\r\n\r\n";
-        let decoded = dechunk(body).unwrap();
-        assert_eq!(parse_ollama_tags(&decoded).unwrap(), vec!["x".to_owned()]);
+        let Some(decoded) = dechunk(body) else {
+            panic!("dechunk returned None");
+        };
+        assert_eq!(
+            parse_ollama_tags(&decoded)
+                .unwrap_or_else(|| panic!("parse_ollama_tags returned None")),
+            vec!["x".to_owned()]
+        );
     }
 
     #[test]
     fn query_local_models_reads_a_live_loopback_ollama() {
         use std::net::TcpListener;
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let listener =
+            TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("bind loopback: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("local_addr: {e}"))
+            .port();
         let handle = std::thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut buf = [0u8; 1024];
@@ -318,8 +337,12 @@ mod tests {
     #[test]
     fn query_local_models_reports_empty_ollama() {
         use std::net::TcpListener;
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let listener =
+            TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|e| panic!("bind loopback: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("local_addr: {e}"))
+            .port();
         let handle = std::thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut buf = [0u8; 1024];

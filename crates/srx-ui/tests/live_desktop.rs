@@ -3071,8 +3071,8 @@ mod unix_desktop_tests {
         enum PingMode {
             #[default]
             Answer, // reply with uptime_ms
-            Silent, // never reply (client probe times out -> None)
-            Late,   // reply after the client probe timeout (client already gave up -> None)
+            Silent,   // never reply (client probe times out -> None)
+            Late,     // reply after the client probe timeout (client already gave up -> None)
             NoUptime, // reply without an uptime_ms field (-> None)
         }
 
@@ -3765,7 +3765,10 @@ mod unix_desktop_tests {
                 &dir,
                 vec![
                     ConnScript {
-                        events: vec![ev("t-1", ChatStreamEventKind::TextDelta { text: "a".into() })],
+                        events: vec![ev(
+                            "t-1",
+                            ChatStreamEventKind::TextDelta { text: "a".into() },
+                        )],
                         uptime_ms: 1_200,
                         ..Default::default()
                     },
@@ -3784,10 +3787,12 @@ mod unix_desktop_tests {
             );
             let (driver, received) = subscribe(&dir);
             let got = wait_until(&received, 6_000, |evs| {
-                evs.iter().any(|e| matches!(
-                    &e.kind,
-                    ChatStreamEventKind::TextDelta { text } if text == "after early restart"
-                ))
+                evs.iter().any(|e| {
+                    matches!(
+                        &e.kind,
+                        ChatStreamEventKind::TextDelta { text } if text == "after early restart"
+                    )
+                })
             });
             assert!(
                 got.iter().any(|e| matches!(
@@ -3827,7 +3832,9 @@ mod unix_desktop_tests {
                         ConnScript {
                             events: vec![ev(
                                 "t-1",
-                                ChatStreamEventKind::TextDelta { text: "first".into() },
+                                ChatStreamEventKind::TextDelta {
+                                    text: "first".into(),
+                                },
                             )],
                             uptime_ms: 50_000,
                             ping: mode,
@@ -3836,7 +3843,9 @@ mod unix_desktop_tests {
                         ConnScript {
                             events: vec![ev(
                                 "t-2",
-                                ChatStreamEventKind::TextDelta { text: "resumed".into() },
+                                ChatStreamEventKind::TextDelta {
+                                    text: "resumed".into(),
+                                },
                             )],
                             hang: true,
                             uptime_ms: 50_300,
@@ -3847,10 +3856,12 @@ mod unix_desktop_tests {
                 );
                 let (driver, received) = subscribe(&dir);
                 let got = wait_until(&received, 6_000, |evs| {
-                    evs.iter().any(|e| matches!(
-                        &e.kind,
-                        ChatStreamEventKind::TextDelta { text } if text == "resumed"
-                    ))
+                    evs.iter().any(|e| {
+                        matches!(
+                            &e.kind,
+                            ChatStreamEventKind::TextDelta { text } if text == "resumed"
+                        )
+                    })
                 });
                 assert!(
                     got.iter().any(|e| matches!(

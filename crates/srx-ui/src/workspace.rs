@@ -5286,9 +5286,9 @@ mod tests {
         let mk = |rel: &str, body: &[u8]| {
             let p = dir.join(rel);
             if let Some(parent) = p.parent() {
-                std::fs::create_dir_all(parent).expect("mkdir");
+                std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("mkdir: {e}"));
             }
-            std::fs::write(&p, body).expect("write");
+            std::fs::write(&p, body).unwrap_or_else(|e| panic!("write: {e}"));
         };
         mk(".gitignore", b"*.log\n");
         mk("src/app.rs", b"x\n");
@@ -5298,7 +5298,7 @@ mod tests {
         mk("pkg/keep.log", b"x\n");
         mk("pkg/dist/bundle.js", b"x\n");
 
-        let entries = WorkspaceExplorer::scan_dir(&dir).expect("scan");
+        let entries = WorkspaceExplorer::scan_dir(&dir).unwrap_or_else(|e| panic!("scan: {e}"));
         let names: std::collections::BTreeSet<String> =
             entries.iter().map(|e| e.rel_path.clone()).collect();
         assert!(names.contains("src/app.rs"), "{names:?}");

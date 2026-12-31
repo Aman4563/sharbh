@@ -21,16 +21,16 @@ fn temp_root(tag: &str) -> PathBuf {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&p);
-    std::fs::create_dir_all(&p).expect("mkdir root");
+    std::fs::create_dir_all(&p).unwrap_or_else(|e| panic!("mkdir root: {e}"));
     p
 }
 
 fn write_file(root: &Path, rel: &str, body: &str) {
     let p = root.join(rel);
     if let Some(parent) = p.parent() {
-        std::fs::create_dir_all(parent).expect("mkdir parent");
+        std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("mkdir parent: {e}"));
     }
-    std::fs::write(&p, body).expect("write file");
+    std::fs::write(&p, body).unwrap_or_else(|e| panic!("write file: {e}"));
 }
 
 // Load the matcher for a whole tree the same way the walk does: the root
@@ -86,7 +86,9 @@ fn git_ignored_set(root: &Path, paths: &[String]) -> BTreeSet<String> {
     cmd.current_dir(root)
         .args(["-c", "core.excludesFile=/dev/null", "check-ignore", "--"])
         .args(paths);
-    let out = cmd.output().expect("git check-ignore");
+    let out = cmd
+        .output()
+        .unwrap_or_else(|e| panic!("git check-ignore: {e}"));
     let code = out.status.code().unwrap_or(-1);
     assert!(
         code == 0 || code == 1,
@@ -117,7 +119,7 @@ fn oracle_matches_git_check_ignore() {
         .args(["-c", "init.defaultBranch=main", "init", "-q"])
         .current_dir(&root)
         .output()
-        .expect("git init");
+        .unwrap_or_else(|e| panic!("git init: {e}"));
     assert!(init.status.success(), "git init failed");
     // `.git/info/exclude` must apply at the lowest precedence.
     write_file(&root, ".git/info/exclude", "*.orig\n");
