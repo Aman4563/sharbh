@@ -76,3 +76,5 @@ kata: 37-pit-dig-target|developer|beginner|rustc_test|main.rs|validates_diagonal
 hint: 37-pit-dig-target|Reject invalid dir, zero cols, or mismatched grid length, then apply checked_add_signed and check bounds before reading both cells.
 kata: 38-rover-jump-clear|developer|beginner|rustc_test|main.rs|checks_rover_altitude_above_crater_span|Check Rover Crater Jump Clearance|Return true when crater_width <= 0, rover_y > 0, or rover_x lies outside [crater_start, crater_start + crater_width).
 hint: 38-rover-jump-clear|Return true early for crater_width <= 0 or rover_y > 0, then compute end with saturating_add and compare rover_x.
+kata: 39-cabin-board-cap|developer|beginner|rustc_test|main.rs|clamps_hostage_boarding_to_cabin_capacity|Clamp Hostage Boarding to Cabin Capacity|Return (boarded, remaining_waiting) capped at free cabin slots using saturating arithmetic; board 0 when onboard >= capacity.
+hint: 39-cabin-board-cap|Return (0, waiting) early if onboard >= capacity, then take free = capacity.saturating_sub(onboard) and boarded = waiting.min(free).

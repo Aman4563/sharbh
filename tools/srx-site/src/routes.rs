@@ -684,6 +684,7 @@ fn page_shell_with_meta(
         "/learn/play/raid/" => Some(36u32),
         "/learn/play/lode/" => Some(37u32),
         "/learn/play/rover/" => Some(38u32),
+        "/learn/play/heli/" => Some(39u32),
         _ => None,
     };
     let (flagship_css_link, flagship_script_tag) = if target == SiteTarget::Website
@@ -2131,6 +2132,10 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         (
             "/learn/play/rover/",
             "Cyber Rover — 3D Containment Lab (WebGL2 PBR)",
+        ),
+        (
+            "/learn/play/heli/",
+            "Cyber Heli — 3D Containment Lab (WebGL2 PBR)",
         ),
     ] {
         llms.push_str(&format!("- [{label}]({})\n", resolver.canonical(route)));
@@ -4519,6 +4524,12 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "Cyber Rover (Flagship Lunar Patrol)",
         "Tier-2 WebGL2 PBR 3D side-scrolling lunar patrol buggy with crater jumps, boulders, saucers, twin cannons, and Cedar Shield.",
         &render_flagship_page("rover", &href_fn, flagship_on),
+    );
+    insert(
+        "/learn/play/heli/",
+        "Cyber Heli (Flagship Choplifter)",
+        "Tier-2 WebGL2 PBR 3D side-view rescue helicopter with bunker cracking, hostage airlift, AA tanks, drones, and Cedar Flare.",
+        &render_flagship_page("heli", &href_fn, flagship_on),
     );
 
     let zed_body = render_zed_delta_page(resolver, &p, mode);
