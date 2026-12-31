@@ -2580,6 +2580,29 @@ fn page_shell_with_mesh_posture(
     )
 }
 
+/// Renders the six zero-JS supervision and RFC navigation buttons when a paired `session_token`
+/// input is active, or read-only GET links when unpaired.
+pub(crate) fn render_operator_supervision_nav(token_input: &str) -> String {
+    if token_input.is_empty() {
+        "<a href=\"/browser\">Browser</a><a href=\"/spaces\">Spaces</a><a href=\"/frontier\">Frontier</a>".to_owned()
+    } else {
+        format!(
+            "<form method=\"post\" action=\"/browser\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Browser</button></form>\
+<form method=\"post\" action=\"/spaces\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Spaces</button></form>\
+<form method=\"post\" action=\"/frontier\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>\
+<form method=\"post\" action=\"/review\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Review</button></form>\
+<form method=\"post\" action=\"/contracts\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Contracts</button></form>\
+<form method=\"post\" action=\"/repro\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Repro</button></form>"
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_shell(
     kind: ShellKind,
@@ -2641,31 +2664,16 @@ fn render_shell(
         String::new()
     };
     let primary_nav = if kind == ShellKind::Workspace {
-        let supervision_nav = if let Some(tok) = appearance.session_token {
-            let esc_tok = html_escape(tok);
-            format!(
-                "<form method=\"post\" action=\"/browser\">\
-<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
-<button type=\"submit\" class=\"nav-btn\">Browser</button></form>\
-<form method=\"post\" action=\"/spaces\">\
-<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
-<button type=\"submit\" class=\"nav-btn\">Spaces</button></form>\
-<form method=\"post\" action=\"/frontier\">\
-<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
-<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>\
-<form method=\"post\" action=\"/review\">\
-<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
-<button type=\"submit\" class=\"nav-btn\">Review</button></form>\
-<form method=\"post\" action=\"/contracts\">\
-<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
-<button type=\"submit\" class=\"nav-btn\">Contracts</button></form>\
-<form method=\"post\" action=\"/repro\">\
-<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
-<button type=\"submit\" class=\"nav-btn\">Repro</button></form>"
-            )
-        } else {
-            "<a href=\"/browser\">Browser</a><a href=\"/spaces\">Spaces</a><a href=\"/frontier\">Frontier</a>".to_owned()
-        };
+        let token_input = appearance
+            .session_token
+            .map(|tok| {
+                format!(
+                    "<input type=\"hidden\" name=\"session_token\" value=\"{}\">",
+                    html_escape(tok)
+                )
+            })
+            .unwrap_or_default();
+        let supervision_nav = render_operator_supervision_nav(&token_input);
         format!(
             "<nav class=\"nav-primary\" aria-label=\"Workspace navigation\">\
 {supervision_nav}\
@@ -10864,13 +10872,12 @@ fn render_quota_pool_card(
         } else {
             ("drain", "Drain")
         };
-        let reset_btn_lbl = if !matches!(eff_status, "active" | "healthy")
-            || acct.consecutive_faults > 0
-        {
-            "Test &amp; Restore"
-        } else {
-            "Reset"
-        };
+        let reset_btn_lbl =
+            if !matches!(eff_status, "active" | "healthy") || acct.consecutive_faults > 0 {
+                "Test &amp; Restore"
+            } else {
+                "Reset"
+            };
         let actions = if is_operator {
             let mut ring_options = String::new();
             for candidate in ["local", "org_zdr", "personal", "mesh"] {

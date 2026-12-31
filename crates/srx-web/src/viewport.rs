@@ -730,18 +730,7 @@ alt=\"Viewport frame for {esc_sid}\"><figcaption>Live {fmt_label} frame (seq {})
     ));
     body.push_str("</div></section>");
 
-    let supervision_nav = if has_operator {
-        format!(
-            "<form method=\"post\" action=\"/browser\">{token_input}\
-<button type=\"submit\" class=\"nav-btn\">Browser</button></form>\
-<form method=\"post\" action=\"/spaces\">{token_input}\
-<button type=\"submit\" class=\"nav-btn\">Spaces</button></form>\
-<form method=\"post\" action=\"/frontier\">{token_input}\
-<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>"
-        )
-    } else {
-        "<a href=\"/browser\">Browser</a><a href=\"/spaces\">Spaces</a><a href=\"/frontier\">Frontier</a>".to_owned()
-    };
+    let supervision_nav = crate::ui::render_operator_supervision_nav(&token_input);
 
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -853,8 +842,15 @@ mod tests {
         assert!(html.contains("Operator session active"));
         let needle =
             "<input type=\"hidden\" name=\"session_token\" value=\"tok-&quot;op&quot;&amp;1\">";
-        // 7 action forms (/browser/open, /browser/pull, 2x /browser/takeover, /browser/resume, /browser/close, /browser/input) + 3 nav forms (/browser, /spaces, /frontier)
-        assert_eq!(html.matches(needle).count(), 10);
+        // 7 action forms (/browser/open, /browser/pull, 2x /browser/takeover, /browser/resume, /browser/close, /browser/input) + 6 nav forms
+        assert_eq!(html.matches(needle).count(), 13);
+        for action in [
+            "action=\"/review\"",
+            "action=\"/contracts\"",
+            "action=\"/repro\"",
+        ] {
+            assert!(html.contains(action), "missing {action}");
+        }
     }
 
     fn test_qoi_with_all_ops() -> (Vec<u8>, Vec<[u8; 4]>) {

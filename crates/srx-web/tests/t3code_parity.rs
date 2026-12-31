@@ -640,7 +640,14 @@ fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
     assert!(html.contains("href=\"/assets/app.css\""));
     assert!(html.contains("Operator session active"));
     let tok_input = format!("<input type=\"hidden\" name=\"session_token\" value=\"{op_tok}\">");
-    assert_eq!(html.matches(&tok_input).count(), 10);
+    assert_eq!(html.matches(&tok_input).count(), 13);
+    for action in [
+        "action=\"/review\"",
+        "action=\"/contracts\"",
+        "action=\"/repro\"",
+    ] {
+        assert!(html.contains(action), "missing {action} on /browser");
+    }
 
     // Observer session_token on POST /browser omits Operator session_token.
     let op_bearer = format!("Bearer {op_tok}");
@@ -731,7 +738,17 @@ fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
     assert!(ok_page.contains("href=\"/assets/app.css\""));
     assert!(ok_page.contains("Operator session active"));
     assert!(ok_page.contains("requires connected srxd daemon"));
-    assert_eq!(ok_page.matches(&tok_input).count(), 10);
+    assert_eq!(ok_page.matches(&tok_input).count(), 13);
+    for action in [
+        "action=\"/review\"",
+        "action=\"/contracts\"",
+        "action=\"/repro\"",
+    ] {
+        assert!(
+            ok_page.contains(action),
+            "missing {action} on /browser/open"
+        );
+    }
 }
 
 #[test]
@@ -781,7 +798,7 @@ fn spaces_and_frontier_nav_and_form_session_token_enforce_operator_rbac() {
     let obs_tok = extract_hidden_token(&obs_html);
     let obs_form = format!("session_token={}", url_encode_simple(&obs_tok));
 
-    // POST /spaces with Operator token -> styled page with 8 hidden session_token inputs (5 action + 3 nav).
+    // POST /spaces with Operator token -> styled page with 11 hidden session_token inputs (5 action + 6 nav).
     let h = spawn_one_shot(Arc::clone(&server));
     let (sp_st, sp_page) = send_http(
         addr,
@@ -794,7 +811,14 @@ fn spaces_and_frontier_nav_and_form_session_token_enforce_operator_rbac() {
     assert_eq!(sp_st, 200);
     assert!(sp_page.contains("href=\"/assets/app.css\""));
     assert!(sp_page.contains("Operator session active"));
-    assert_eq!(sp_page.matches(&tok_input).count(), 8);
+    assert_eq!(sp_page.matches(&tok_input).count(), 11);
+    for action in [
+        "action=\"/review\"",
+        "action=\"/contracts\"",
+        "action=\"/repro\"",
+    ] {
+        assert!(sp_page.contains(action), "missing {action} on /spaces");
+    }
 
     // Observer and invalid tokens omit session_token on POST /spaces.
     for body in [obs_form.as_str(), "session_token=invalid-token"] {
@@ -841,9 +865,9 @@ fn spaces_and_frontier_nav_and_form_session_token_enforce_operator_rbac() {
     assert!(sp_ok_page.contains("href=\"/assets/app.css\""));
     assert!(sp_ok_page.contains("Operator session active"));
     assert!(sp_ok_page.contains("requires connected srxd daemon"));
-    assert_eq!(sp_ok_page.matches(&tok_input).count(), 8);
+    assert_eq!(sp_ok_page.matches(&tok_input).count(), 11);
 
-    // POST /frontier with Operator token -> styled page with 6 hidden session_token inputs (3 action + 3 nav).
+    // POST /frontier with Operator token -> styled page with 9 hidden session_token inputs (3 action + 6 nav).
     let h = spawn_one_shot(Arc::clone(&server));
     let (fr_st, fr_page) = send_http(
         addr,
@@ -856,7 +880,14 @@ fn spaces_and_frontier_nav_and_form_session_token_enforce_operator_rbac() {
     assert_eq!(fr_st, 200);
     assert!(fr_page.contains("href=\"/assets/app.css\""));
     assert!(fr_page.contains("Operator session active"));
-    assert_eq!(fr_page.matches(&tok_input).count(), 6);
+    assert_eq!(fr_page.matches(&tok_input).count(), 9);
+    for action in [
+        "action=\"/review\"",
+        "action=\"/contracts\"",
+        "action=\"/repro\"",
+    ] {
+        assert!(fr_page.contains(action), "missing {action} on /frontier");
+    }
 
     // Observer and invalid tokens omit session_token on POST /frontier.
     for body in [obs_form.as_str(), "session_token=invalid-token"] {
@@ -903,7 +934,7 @@ fn spaces_and_frontier_nav_and_form_session_token_enforce_operator_rbac() {
     assert!(fr_ok_page.contains("href=\"/assets/app.css\""));
     assert!(fr_ok_page.contains("Operator session active"));
     assert!(fr_ok_page.contains("requires connected srxd daemon"));
-    assert_eq!(fr_ok_page.matches(&tok_input).count(), 6);
+    assert_eq!(fr_ok_page.matches(&tok_input).count(), 9);
 }
 
 #[test]

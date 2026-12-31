@@ -190,18 +190,7 @@ shadow outbox triage, and local AST rule promotion with Operator RBAC.</p>",
     ));
     body.push_str("</div></section>");
 
-    let supervision_nav = if has_operator {
-        format!(
-            "<form method=\"post\" action=\"/browser\">{token_input}\
-<button type=\"submit\" class=\"nav-btn\">Browser</button></form>\
-<form method=\"post\" action=\"/spaces\">{token_input}\
-<button type=\"submit\" class=\"nav-btn\">Spaces</button></form>\
-<form method=\"post\" action=\"/frontier\">{token_input}\
-<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>"
-        )
-    } else {
-        "<a href=\"/browser\">Browser</a><a href=\"/spaces\">Spaces</a><a href=\"/frontier\">Frontier</a>".to_owned()
-    };
+    let supervision_nav = crate::ui::render_operator_supervision_nav(&token_input);
 
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -298,7 +287,14 @@ mod tests {
         assert!(html.contains("Operator session active"));
         let needle =
             "<input type=\"hidden\" name=\"session_token\" value=\"tok-&quot;op&quot;&amp;1\">";
-        // 3 action forms + 3 header nav forms
-        assert_eq!(html.matches(needle).count(), 6);
+        // 3 action forms + 6 header nav forms
+        assert_eq!(html.matches(needle).count(), 9);
+        for action in [
+            "action=\"/review\"",
+            "action=\"/contracts\"",
+            "action=\"/repro\"",
+        ] {
+            assert!(html.contains(action), "missing {action}");
+        }
     }
 }
