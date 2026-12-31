@@ -1584,6 +1584,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "repro" => Some("Guide &middot; Causal Incident Reproducers"),
         "twin" => Some("Guide &middot; Runtime Twins"),
         "multica" => Some("Guide &middot; Solo Task Parity"),
+        "ingress" => Some("Guide &middot; Edge Ingress &amp; Automation"),
         "switchblade" => Some("Guide &middot; Deep-Link &amp; Palette Summon"),
         "editorial" => Some("Guide &middot; Editorial Redesign"),
         "branding" => Some("Guide &middot; Brand Identity"),

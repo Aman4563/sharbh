@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Draft
 * **Standard:** ASD-STE100 Issue 9
-* **Supersedes (Proposed):** [Flagship Arcade](./flagship.md), [Arcade Design](./arcade.md), and [Cinema Optics Overhaul](./optics.md) (proposed `adr/0042-studios.md`)
+* **Supersedes (Proposed):** [Flagship Arcade](./flagship.md), [Arcade Design](./arcade.md), and [Cinema Optics Overhaul](./optics.md) (proposed `adr/0046-studios.md`)
 * **Ingested Brief:** `design/games.md` brainstorm snapshot (`6c4a55d84`)
 * **References:** [Flagship Arcade](./flagship.md) | [Arcade Design](./arcade.md) | [Cinema Optics Overhaul](./optics.md) | [Venture Strategy](./venture.md) | [Workspace Rules](../AGENTS.md)
 
@@ -70,7 +70,7 @@ Without a clean retirement and governance gate, future polish waves continue to 
 
 ## Open Questions
 
-* **Q1 (`pn-island` GPU stress payload cap):** Does the built-in GPU layout and glyph stress mode inside `pn-island` fit within `256 KiB` gzip WASM, or does `prangri` need a `512 KiB` studio cap in proposed `adr/0042-studios.md`?
+* **Q1 (`pn-island` GPU stress payload cap):** Does the built-in GPU layout and glyph stress mode inside `pn-island` fit within `256 KiB` gzip WASM, or does `prangri` need a `512 KiB` studio cap in proposed `adr/0046-studios.md`?
 * **Q2 (`BuildManifest` schema deprecation window):** Should `arcade_*` and `flagship_*` JSON fields stay zeroed for one release tag or be deleted in Phase 2?
 * **Q3 (Headless browser CI runner):** Which deterministic headless browser check best fits Linux CI runners (`srx-verify` CDP harness or a Playwright smoke step in `website.yml`)?
 
@@ -185,7 +185,7 @@ Replace `flagship.rs` and `arcade.rs` subcommands (and cross-repo `flagship sync
 
 * **Q1 — `pn-island` WASM gzip cap:**
   * *Option A (`256 KiB` uniform cap):* Keeps all three studios small and fast on mobile. Fails if software+GPU stress mode and font tables exceed `256 KiB` gz.
-  * *Option B (`512 KiB` `prangri`-only cap in `adr/0042-studios.md`):* Gives `pn-island` headroom for GPU layout/glyph stress shaders. Fails consistency if future studios request similar creep.
+  * *Option B (`512 KiB` `prangri`-only cap in `adr/0046-studios.md`):* Gives `pn-island` headroom for GPU layout/glyph stress shaders. Fails consistency if future studios request similar creep.
 * **Q2 — `BuildManifest` legacy fields (`arcade_*`, `flagship_*`):**
   * *Option A (Zeroed for one release cycle):* Preserves external scripts parsing `build-manifest.json`. Adds one cycle of dead JSON fields.
   * *Option B (Delete immediately in Phase 2):* Clean schema right away. Breaks any external consumer expecting those keys.
@@ -239,15 +239,15 @@ These alternatives were evaluated during the `/egm-brainstorm` review (`6c4a55d8
 
 #### A. `Tantrh/sharbh` (Phase 0 De-index, Phase 2 Removal & Studio Hardening)
 
-1. **`adr/0042-studios.md` (Create)**
+1. **`adr/0046-studios.md` (Create)**
    * **Type / Scope:** Architecture Decision Record.
    * **Proposed Changes:** Record the accepted retirement of `*-flagship*` and `*-arcade*` across the Trinity, the `xtask` governance caps, the `pn-island` cap decision (`Q1`), the `BuildManifest` deprecation window (`Q2`), and the headless CI runner decision (`Q3`).
 2. **`adr/0013-arcade.md`, `design/arcade.md`, `design/flagship.md`, `design/optics.md` (Modify)**
    * **Type / Scope:** Superseded governance and design records.
-   * **Proposed Changes:** Change header `Status:` to `Superseded` and add a top pointer to `./games.md` and `../adr/0042-studios.md`. Keep files on disk so ADR numbering and `verify_corpus_propagation` remain valid.
+   * **Proposed Changes:** Change header `Status:` to `Superseded` and add a top pointer to `./games.md` and `../adr/0046-studios.md`. Keep files on disk so ADR numbering and `verify_corpus_propagation` remain valid.
 3. **`design/README.md` and `adr/README.md` (Modify)**
    * **Type / Scope:** Documentation indexes.
-   * **Proposed Changes:** Update the `games.md`, `arcade.md`, `flagship.md`, and `optics.md` descriptions in `design/README.md`, and register `adr/0042-studios.md` in `adr/README.md`.
+   * **Proposed Changes:** Update the `games.md`, `arcade.md`, `flagship.md`, and `optics.md` descriptions in `design/README.md`, and register `adr/0046-studios.md` in `adr/README.md`.
 4. **`tools/srx-site/src/routes.rs` (Modify)**
    * **Type / Scope:** Route table, redirects, CSP headers, and `llms.txt`.
    * **Proposed Changes:** Remove `WEBSITE_HEADERS_PLAY_GAME_BLOCK` (`'wasm-unsafe-eval'` on `/learn/play/:game/*`), remove flagship/arcade route emitters and script-tag injection, replace `/games` and `/learn/play/<slug>/*` entries in `WEBSITE_REDIRECTS` with single-hop `301` rules to `/learn/`, and remove `/learn/play/metro/` and `/learn/play/vault/` from `build_llms_txt`.

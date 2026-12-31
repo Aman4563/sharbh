@@ -175,6 +175,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/repro.md](./design/repro.md) — Causal incident reproducers and counterfactual replay.\n\
              * [design/twin.md](./design/twin.md) — Stateful runtime twins via `Mandrh` `fork_world()` and scrubbed `OTLP` ingestion (`RFC-C2`).\n\
              * [design/multica.md](./design/multica.md) — Solo `v0.1.0` Multica `v0.19.0` clean-room parity design (`KERNEL_V19`).\n\
+             * [design/ingress.md](./design/ingress.md) — Edge ingress and external automation RFC (`v0.2.0`).\n\
              * [design/editorial.md](./design/editorial.md) — Five-site editorial redesign (draft).\n\
              * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.\n\
              * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).\n\
@@ -302,6 +303,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Causal incident reproducers:** [design/repro.md](./design/repro.md)\n\
              * **Stateful runtime twins (`RFC-C2`):** [design/twin.md](./design/twin.md)\n\
              * **Solo `v0.1.0` Multica parity (`KERNEL_V19`):** [design/multica.md](./design/multica.md)\n\
+             * **Edge ingress and external automation (`v0.2.0`):** [design/ingress.md](./design/ingress.md)\n\
              * **Five-site editorial redesign (draft):** [design/editorial.md](./design/editorial.md)\n\
              * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)\n\
              * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)\n\
