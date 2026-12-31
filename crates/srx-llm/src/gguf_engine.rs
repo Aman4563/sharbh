@@ -1964,6 +1964,87 @@ fn pick_argmax_masked(logits: &[f32], allow: impl Fn(u32) -> bool) -> Option<u32
     best_id
 }
 
+/// [`LoadedGgufModel`] bound to an exclusive [`crate::ResourceLease`].
+///
+/// Field declaration order guarantees `model` drops and frees weight buffers before `lease`
+/// releases the broker slot.
+pub struct LeasedGgufModel<
+    B: srx_kernel::ResourceLeaseBroker + ?Sized = dyn srx_kernel::ResourceLeaseBroker,
+> {
+    model: LoadedGgufModel,
+    lease: crate::ResourceLease<B>,
+}
+
+impl<B: srx_kernel::ResourceLeaseBroker + ?Sized> LeasedGgufModel<B> {
+    /// Acquires an exclusive broker lease and loads `path` with the env-selected [`KvBackend`].
+    pub fn load(
+        path: &Path,
+        broker: Arc<B>,
+        holder_id: srx_kernel::WorkerId,
+        required_bytes: u64,
+        ttl_ns: i64,
+        now_ns: i64,
+    ) -> Result<Self, LlmError> {
+        Self::load_with_backend_and_quant(
+            path,
+            selected_kv_backend(),
+            parse_kv_quant_env(),
+            broker,
+            holder_id,
+            required_bytes,
+            ttl_ns,
+            now_ns,
+        )
+    }
+
+    /// Acquires an exclusive broker lease before calling [`LoadedGgufModel::load_with_backend_and_quant`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_with_backend_and_quant(
+        path: &Path,
+        backend: KvBackend,
+        quant: KvQuant,
+        broker: Arc<B>,
+        holder_id: srx_kernel::WorkerId,
+        required_bytes: u64,
+        ttl_ns: i64,
+        now_ns: i64,
+    ) -> Result<Self, LlmError> {
+        let model_label = path.display().to_string();
+        let lease = crate::ResourceLease::acquire_local_weights(
+            broker,
+            holder_id,
+            model_label,
+            required_bytes,
+            ttl_ns,
+            now_ns,
+        )?;
+        let model = LoadedGgufModel::load_with_backend_and_quant(path, backend, quant)?;
+        Ok(Self { model, lease })
+    }
+
+    /// Returns a shared reference to the resident model.
+    pub fn model(&self) -> &LoadedGgufModel {
+        &self.model
+    }
+
+    /// Returns a mutable reference to the resident model.
+    pub fn model_mut(&mut self) -> &mut LoadedGgufModel {
+        &mut self.model
+    }
+
+    /// Returns the exclusive broker lease holding this model's slot.
+    pub fn lease(&self) -> &crate::ResourceLease<B> {
+        &self.lease
+    }
+
+    /// Drops the model buffers first and then releases the broker slot explicitly.
+    pub fn unload(self, now_ns: i64) -> Result<(), LlmError> {
+        let Self { model, lease } = self;
+        drop(model);
+        lease.release(now_ns)
+    }
+}
+
 #[cfg(test)]
 mod json_whitespace_tests {
     use super::compile_top_level_grammar;

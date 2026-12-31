@@ -63,6 +63,8 @@ pub use gateway::{
     check_pack_bulk_admission, evaluate_canary_response, parse_gateway_response_headers,
 };
 #[cfg(feature = "local-infer")]
+pub use gguf_engine::LeasedGgufModel;
+#[cfg(feature = "local-infer")]
 pub use gqa::{
     ArchSpec, GqaModel, GqaSpecVerifierSession, GqaStage, GqaStageSession, MoeGatingFunc,
     RopeScaling, StageWireOutput, gguf_tokenizer_sha256, validate_stage_plan,
@@ -73,8 +75,9 @@ pub use gqa::{
     serve_stage_session_listener, serve_stage_session_uds,
 };
 pub use guard::{
-    AirgapLlmGate, DEFAULT_SOFT_UNLOAD_MS, GrammarValidator, ModelResidencyRequest,
-    SPIKE_RESERVE_MIB, TWO_TIER_HYSTERESIS_MS, UNIFIED_16GB_MB, VramLeaseGuard,
+    AirgapLlmGate, DEFAULT_LOCAL_WEIGHT_LEASE_TTL_NS, DEFAULT_SOFT_UNLOAD_MS, GrammarValidator,
+    ModelResidencyRequest, ResourceLease, SPIKE_RESERVE_MIB, TWO_TIER_HYSTERESIS_MS,
+    UNIFIED_16GB_MB, VramLeaseGuard,
 };
 pub use http::{
     DEFAULT_HTTP_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS, EngineKind, HyperLocalClient,

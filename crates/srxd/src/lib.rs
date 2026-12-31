@@ -5978,10 +5978,11 @@ impl DaemonRuntime {
                         ));
                     }
                 };
-                // Server enforces single_gpu_cap on <= 16 GiB (or unknown-RAM) hosts.
-                let single_gpu_cap = self
-                    .host_total_bytes
-                    .is_none_or(|b| b <= 16 * 1024 * 1024 * 1024);
+                // Server enforces single_gpu_cap on <= 16 GiB (or unknown-RAM) hosts and honors explicit requests.
+                let single_gpu_cap = dto.single_gpu_cap
+                    || self
+                        .host_total_bytes
+                        .is_none_or(|b| b <= 16 * 1024 * 1024 * 1024);
                 let req = ResourceRequest {
                     holder_id: WorkerId(uuid::Uuid::from_bytes(dto.holder_id)),
                     task_id: dto.task_id.map(|b| TaskId(uuid::Uuid::from_bytes(b))),

@@ -2087,8 +2087,37 @@ mod serve_impl {
                 handle_inbound(st, frame).await;
             });
         }
+        release_resident_worker(&state).await;
         flush_receipts(&state).await;
         Ok(())
+    }
+
+    async fn stop_and_release_resident(state: &ServeState, old: ResidentWorker) {
+        clear_worker_telemetry(state);
+        let _: Result<serde_json::Value, _> = state
+            .client
+            .call_json(
+                CMD_SUP_STOP_WORKER,
+                &serde_json::json!({ "worker_id": old.worker_id, "grace_ms": 2000u64 }),
+            )
+            .await;
+        let _: Result<serde_json::Value, _> = state
+            .client
+            .call_json(
+                CMD_LEASE_RELEASE,
+                &serde_json::json!({ "grant_id": old.grant_id }),
+            )
+            .await;
+        if let Ok(mut g) = state.active_grants.lock() {
+            g.remove(&old.worker_id);
+        }
+    }
+
+    async fn release_resident_worker(state: &ServeState) {
+        let old = state.resident.lock().await.take();
+        if let Some(old) = old {
+            stop_and_release_resident(state, old).await;
+        }
     }
 
     async fn flush_receipts(state: &ServeState) {
@@ -3815,24 +3844,7 @@ mod serve_impl {
         }
 
         if let Some(old) = res_guard.take() {
-            clear_worker_telemetry(state);
-            let _: Result<serde_json::Value, _> = state
-                .client
-                .call_json(
-                    CMD_SUP_STOP_WORKER,
-                    &serde_json::json!({ "worker_id": old.worker_id, "grace_ms": 2000u64 }),
-                )
-                .await;
-            let _: Result<serde_json::Value, _> = state
-                .client
-                .call_json(
-                    CMD_LEASE_RELEASE,
-                    &serde_json::json!({ "grant_id": old.grant_id }),
-                )
-                .await;
-            if let Ok(mut g) = state.active_grants.lock() {
-                g.remove(&old.worker_id);
-            }
+            stop_and_release_resident(state, old).await;
         }
 
         let model_path_str = model_path.to_string_lossy().into_owned();

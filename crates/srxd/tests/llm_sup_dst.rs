@@ -818,3 +818,90 @@ async fn graceful_stop_local_does_not_record_crash() {
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&work_dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn cmd_lease_request_blocks_second_16gb_model_until_release() {
+    use srx_proto::rpc_kind::CMD_LEASE_RELEASE;
+    use srx_proto::{ResourceGrantDto, ResourceRequestDto};
+
+    const SIXTEEN_GIB: u64 = 16 * 1024 * 1024 * 1024;
+    let state_dir = temp_dir("q7-st");
+    let work_dir = temp_dir("q7-wk");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        work_dir.clone(),
+    ))
+    .unwrap_or_else(|e| panic!("open runtime: {e}"));
+
+    {
+        let kernel_arc = rt.kernel_store_arc();
+        let kernel = kernel_arc.lock().unwrap_or_else(|_| panic!("kernel lock"));
+        kernel.set_host_budget_bytes(SIXTEEN_GIB);
+    }
+
+    let make_req = |holder_id: [u8; 16]| RpcEnvelope {
+        proto_version: ProtoVersion::CURRENT,
+        kind: CMD_LEASE_REQUEST,
+        body_bytes: serde_json::to_vec(&ResourceRequestDto {
+            holder_id,
+            task_id: None,
+            priority: 2,
+            cpu_rss_bytes: 0,
+            gpu_vram_bytes: SIXTEEN_GIB,
+            codec_slots: 0,
+            ttl_ns: 300_000_000_000,
+            parent_grant_id: None,
+            enqueued_ns: 1_700_000_000_000_000_000,
+            pid: Some(std::process::id()),
+            single_gpu_cap: true,
+        })
+        .unwrap_or_else(|e| panic!("encode lease req: {e}")),
+        ext_bytes: Vec::new(),
+    };
+
+    let (resp_a_bytes, _) = rt
+        .handle_rpc(SocketPlane::Worker, &make_req([0xA1; 16]))
+        .unwrap_or_else(|e| panic!("lease A rpc: {e}"));
+    let grant_a: Option<ResourceGrantDto> =
+        serde_json::from_slice(&resp_a_bytes).unwrap_or_else(|e| panic!("decode grant A: {e}"));
+    let grant_a = grant_a.unwrap_or_else(|| panic!("expected model A lease to be granted"));
+
+    let (resp_b_denied_bytes, _) = rt
+        .handle_rpc(SocketPlane::Worker, &make_req([0xB2; 16]))
+        .unwrap_or_else(|e| panic!("lease B rpc: {e}"));
+    let grant_b_denied: Option<ResourceGrantDto> = serde_json::from_slice(&resp_b_denied_bytes)
+        .unwrap_or_else(|e| panic!("decode denied grant B: {e}"));
+    assert!(
+        grant_b_denied.is_none(),
+        "second 16 GiB model must be denied while A holds the lease"
+    );
+
+    let rel_env = RpcEnvelope {
+        proto_version: ProtoVersion::CURRENT,
+        kind: CMD_LEASE_RELEASE,
+        body_bytes: serde_json::to_vec(&serde_json::json!({ "grant_id": grant_a.grant_id }))
+            .unwrap_or_else(|e| panic!("encode release: {e}")),
+        ext_bytes: Vec::new(),
+    };
+    let (rel_bytes, _) = rt
+        .handle_rpc(SocketPlane::Worker, &rel_env)
+        .unwrap_or_else(|e| panic!("release A rpc: {e}"));
+    let rel_json: serde_json::Value =
+        serde_json::from_slice(&rel_bytes).unwrap_or_else(|e| panic!("decode release: {e}"));
+    assert_eq!(rel_json.get("released"), Some(&serde_json::json!(true)));
+
+    let (resp_b_ok_bytes, _) = rt
+        .handle_rpc(SocketPlane::Worker, &make_req([0xB2; 16]))
+        .unwrap_or_else(|e| panic!("lease B retry rpc: {e}"));
+    let grant_b: Option<ResourceGrantDto> =
+        serde_json::from_slice(&resp_b_ok_bytes).unwrap_or_else(|e| panic!("decode grant B: {e}"));
+    assert!(
+        grant_b.is_some(),
+        "model B lease must succeed after model A release"
+    );
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&work_dir);
+}

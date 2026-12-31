@@ -2,11 +2,16 @@
 
 use crate::{GrammarConstraint, LlmError, LlmTransport, ModelIntent};
 use serde_json::Value;
+use srx_kernel::{ResourceGrant, ResourceLeaseBroker, ResourcePriority, ResourceRequest, WorkerId};
 use srx_proto::EgressTier;
-use std::time::Duration;
+use std::fmt;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Default wait time in milliseconds for cooperative VRAM unload (`2 s`).
 pub const DEFAULT_SOFT_UNLOAD_MS: u64 = 2_000;
+/// Default TTL in nanoseconds for local-weight broker leases (`5 min`).
+pub const DEFAULT_LOCAL_WEIGHT_LEASE_TTL_NS: i64 = 300_000_000_000;
 /// Hysteresis window in milliseconds for Two-Tier Residency (`V-LLM-12`).
 pub const TWO_TIER_HYSTERESIS_MS: u64 = 30_000;
 /// Default unified-memory host threshold for `16 GiB` residency checks.
@@ -251,6 +256,131 @@ pub struct ModelResidencyRequest {
     pub kv_quant: String,
 }
 
+fn bytes_to_mib_ceil(bytes: u64) -> u32 {
+    u32::try_from(bytes.div_ceil(1_048_576)).unwrap_or(u32::MAX)
+}
+
+fn wall_clock_now_ns(fallback_ns: i64) -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(fallback_ns)
+}
+
+/// Exclusive RAII lease backed by [`ResourceLeaseBroker`] for local model weights (`Q7`).
+///
+/// Acquires a single-GPU-capped slot before weight loading and releases it on [`Self::release`]
+/// or [`Drop`].
+pub struct ResourceLease<B: ResourceLeaseBroker + ?Sized = dyn ResourceLeaseBroker> {
+    broker: Arc<B>,
+    grant: ResourceGrant,
+    model_label: String,
+    released: bool,
+}
+
+impl<B: ResourceLeaseBroker + ?Sized> fmt::Debug for ResourceLease<B> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResourceLease")
+            .field("grant_id", &self.grant.grant_id)
+            .field("model_label", &self.model_label)
+            .field("reserved_bytes", &self.reserved_bytes())
+            .field("released", &self.released)
+            .finish()
+    }
+}
+
+impl<B: ResourceLeaseBroker + ?Sized> ResourceLease<B> {
+    /// Requests an exclusive `single_gpu_cap` slot for `required_bytes` of local weights.
+    pub fn acquire_local_weights(
+        broker: Arc<B>,
+        holder_id: WorkerId,
+        model_label: impl Into<String>,
+        required_bytes: u64,
+        ttl_ns: i64,
+        now_ns: i64,
+    ) -> Result<Self, LlmError> {
+        if required_bytes == 0 || ttl_ns <= 0 {
+            return Err(LlmError::InsufficientMemory {
+                required_mb: 0,
+                budget_mb: 0,
+            });
+        }
+        let req = ResourceRequest {
+            holder_id,
+            task_id: None,
+            priority: ResourcePriority::Foreground,
+            cpu_rss_bytes: 0,
+            gpu_vram_bytes: required_bytes,
+            codec_slots: 0,
+            ttl_ns,
+            parent_grant_id: None,
+            enqueued_ns: now_ns,
+            pid: Some(std::process::id()),
+            single_gpu_cap: true,
+        };
+        match broker.request_slot(&req, now_ns) {
+            Ok(Some(grant)) => Ok(Self {
+                broker,
+                grant,
+                model_label: model_label.into(),
+                released: false,
+            }),
+            Ok(None) => Err(LlmError::InsufficientMemory {
+                required_mb: bytes_to_mib_ceil(required_bytes),
+                budget_mb: 0,
+            }),
+            Err(err) => Err(LlmError::TransportFailed {
+                detail: format!("resource lease broker: {err}"),
+            }),
+        }
+    }
+
+    /// Returns the underlying broker grant metadata.
+    pub fn grant(&self) -> &ResourceGrant {
+        &self.grant
+    }
+
+    /// Returns the raw 16-byte grant identifier for IPC wire payloads.
+    pub fn grant_id_bytes(&self) -> [u8; 16] {
+        *self.grant.grant_id.as_bytes()
+    }
+
+    /// Returns the model label bound to this lease.
+    pub fn model_label(&self) -> &str {
+        &self.model_label
+    }
+
+    /// Returns the total CPU and GPU bytes reserved by this lease.
+    pub fn reserved_bytes(&self) -> u64 {
+        self.grant
+            .cpu_rss_bytes
+            .saturating_add(self.grant.gpu_vram_bytes)
+    }
+
+    /// Explicitly releases the broker slot and surfaces any broker error.
+    pub fn release(mut self, now_ns: i64) -> Result<(), LlmError> {
+        self.released = true;
+        self.broker
+            .release_slot(self.grant.grant_id, now_ns)
+            .map_err(|e| LlmError::TransportFailed {
+                detail: format!("resource lease broker release: {e}"),
+            })
+    }
+}
+
+impl<B: ResourceLeaseBroker + ?Sized> Drop for ResourceLease<B> {
+    fn drop(&mut self) {
+        if !self.released {
+            self.released = true;
+            let _ = self.broker.release_slot(
+                self.grant.grant_id,
+                wall_clock_now_ns(self.grant.granted_ns),
+            );
+        }
+    }
+}
+
 /// Enforces cooperative `soft_unload` timeouts and `16 GiB` residency caps (`V-LLM-05`, `V-LLM-12`).
 #[derive(Clone, Debug)]
 pub struct VramLeaseGuard {
@@ -325,6 +455,48 @@ impl VramLeaseGuard {
         }
         self.last_transition_ns = Some(now_ns);
         Ok(())
+    }
+
+    /// Checks `req` against memory limits and acquires an exclusive [`ResourceLease`] slot.
+    ///
+    /// Restores the prior hysteresis timestamp if the broker denies the slot.
+    pub fn admit_and_lease<B: ResourceLeaseBroker + ?Sized>(
+        &mut self,
+        broker: Arc<B>,
+        holder_id: WorkerId,
+        req: &ModelResidencyRequest,
+        available_mib: u32,
+        now_ns: i64,
+    ) -> Result<ResourceLease<B>, LlmError> {
+        let prev_transition = self.last_transition_ns;
+        self.admit_model(req, available_mib, now_ns)?;
+        let required_mib = req.weights_mb.saturating_add(req.kv_cache_q8_mb);
+        let required_bytes = u64::from(required_mib).saturating_mul(1_048_576);
+        match ResourceLease::acquire_local_weights(
+            broker,
+            holder_id,
+            req.model_label.clone(),
+            required_bytes,
+            DEFAULT_LOCAL_WEIGHT_LEASE_TTL_NS,
+            now_ns,
+        ) {
+            Ok(lease) => Ok(lease),
+            Err(err) => {
+                self.last_transition_ns = prev_transition;
+                let budget_mb = available_mib
+                    .min(self.host_memory_mb)
+                    .saturating_sub(SPIKE_RESERVE_MIB);
+                Err(match err {
+                    LlmError::InsufficientMemory { required_mb, .. } => {
+                        LlmError::InsufficientMemory {
+                            required_mb,
+                            budget_mb,
+                        }
+                    }
+                    other => other,
+                })
+            }
+        }
     }
 
     /// Waits for `soft_unload` acknowledgment before it records a forced stop.
