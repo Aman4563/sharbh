@@ -2,14 +2,14 @@
 
 * **Author:** Sarvex ☠ Jatasra (@sarvex) <sarvex.jatasra@gmail.com>
 * **Version:** `0.0.1`
-* **Status:** Draft (`v0.3.0+` target; entry-gate prerequisites remain open)
+* **Status:** Implemented (`2883a02bc`, `4216cb0eb`, `dcc080f4c`, `346f65209`, `7b4c980ac`; [ADR-0045](../adr/0045-attention.md))
 * **Standard:** ASD-STE100 Issue 9
 
 ---
 
 ## Overview
 
-`RFC-H1` defines the Track A design for **Human Attention per Verified Outcome (`HAVO`)** inside Sharbh. It targets `v0.3.0+` and schema `KERNEL_V20_DDL` (`92` tables) after `RFC-B` (`v17`, landed at `7583cadf2`), `v18` (`371d9e53e`), and `RFC-C1` (`v19`, landed at `cf9599d30`). Implementation starts after the remaining entry-gate items in [2. Entry Gate Prerequisites (4 Items)](#2-entry-gate-prerequisites-4-items) close.
+`RFC-H1` defines the Track A design for **Human Attention per Verified Outcome (`HAVO`)** inside Sharbh. It landed on schema `KERNEL_V21_DDL` (`94` tables) after `RFC-B` (`v17`, `7583cadf2`), `v18` (`371d9e53e`), `RFC-C1` (`v19`, `cf9599d30`), and Multica (`v20`, `91` tables, [ADR-0044](../adr/0044-multica.md)). Commit receipts: Wave 1 `2883a02bc`, Wave 2 `4216cb0eb`, Wave 3 `dcc080f4c`, and Wave 4A `346f65209` / `7b4c980ac`. See [ADR-0045](../adr/0045-attention.md).
 
 `RFC-H1` delivers three Track A parts with zero new crates and zero upward Cargo edges:
 
@@ -27,7 +27,7 @@ Repository-wide SWOT, STRIDE, TCO, JTBD, FMEA, and GTM analyses appear in [sharb
 | :--- | :--- |
 | `ADEMark` | Sharbh benchmark harness and budget gates in [bench.rs](../crates/srx-verify/src/bench.rs) (`srxd < 50 MiB` idle RSS). |
 | `AST` | Abstract Syntax Tree produced by source parsers such as `tree-sitter` or `ast-grep-core`. |
-| `CapFlags` | Primary `u64` handshake bitmask in [version.rs](../crates/srx-proto/src/version.rs) (`51` of `64` bits used; `13` bits free). |
+| `CapFlags` | Primary `u64` handshake bitmask in [version.rs](../crates/srx-proto/src/version.rs) (`52` of `64` bits used; `12` bits free). |
 | `CAS` | Content-Addressed Storage keyed by `BLAKE3` digest (`2 GiB` LRU quota). |
 | `Checkers-First` | Requirement to have at least one active deterministic checker that covers the changed scope before a code edit. |
 | `CSRF` | Cross-Site Request Forgery token check on HTML `POST` forms. |
@@ -119,7 +119,7 @@ None. `RFC-H1` resolves all in-scope architectural choices. Deferred work appear
 
 ### H1-CUJ-1: Reversibility-First Prompt Gate and Taste Provenance
 
-* **Given:** A clean repository on `KERNEL_V20_DDL` with `EXT_CAP_HAVO_V1` active and `sessions.tainted == 0`.
+* **Given:** A clean repository on `KERNEL_V21_DDL` with `EXT_CAP_HAVO_V1` active and `sessions.tainted == 0`.
 * **When:** The agent encounters one AST-verified `FormatOnly` choice (`>= 3` accepts, `0` rejects, not forgotten) and six `HardToReverse` choices.
 * **Then:** `srxd` applies the `FormatOnly` default silently in `< 1 ms`, shows `UndoToast`, and batches the `HardToReverse` items (at most `5` per prompt batch). `srx taste show` lists active priors. `srx taste reset` clears counts and increments `org_policy_state.policy_epoch`. `srx --safe-mode` disables taste defaults.
 
@@ -147,7 +147,7 @@ flowchart LR
     WEB["srx-web (L3)"] -->|"0x0DF0, 0x0DF2, 0x0DD9"| DAEMON
     CLI -->|"0x0DF1, 0x0DF3, 0x0DF4, 0x0DF5 (Lane::Serial)"| DAEMON
     PROOF["RFC-A Proof Producer (L1/L2)"] -->|"batch files_churn_30d + SCIP"| BADGES["FutureCostBadgesV1 (RFC-A Bundle)"]
-    BADGES -->|"stored in ReviewProofBundleV1"| KDB["srx-kernel.db v20 (92 tables)"]
+    BADGES -->|"stored in ReviewProofBundleV1"| KDB["srx-kernel.db v21 (94 tables)"]
     DAEMON -->|"ReviewProofGetV2Resp (EXT_CAP_HAVO_V1)"| WEB
     DAEMON --> POLICY["srx-policy (L0 Cedar + JSON guard)"]
     DAEMON --> KDB
@@ -173,7 +173,7 @@ Close these items before `RFC-H1` Phase 1A starts (`RFC-B` is complete):
 
 ### 3. Wire Contract
 
-This contract updates `crates/srx-proto/src/version.rs`, `crates/srx-proto/src/havo.rs`, `crates/srxd/src/rpc_lanes.rs`, and `crates/srxd/src/server.rs`. `RFC-H1` uses zero primary `u64` bits in `CapFlags` (`51` of `64` bits are in use; `13` bits stay free). Peers negotiate one UTF-8 constant inside `EXT_TAG_CAP_EXT_V2 = 0x0009` in `crates/srxd/src/server.rs`:
+This contract updates `crates/srx-proto/src/version.rs`, `crates/srx-proto/src/havo.rs`, `crates/srxd/src/rpc_lanes.rs`, and `crates/srxd/src/server.rs`. `RFC-H1` uses zero primary `u64` bits in `CapFlags` (`52` of `64` bits are in use; `12` bits stay free). Peers negotiate one UTF-8 constant inside `EXT_TAG_CAP_EXT_V2 = 0x0009` in `crates/srxd/src/server.rs`:
 
 * `EXT_CAP_HAVO_V1 = "havo_v1"` — gates `0x0DF0..=0x0DF5` and `ReviewProofGetV2Resp` on `0x0DD9`.
 
@@ -215,9 +215,9 @@ Data Transfer Objects (`DTOs`) live in `crates/srx-proto/src/havo.rs` (`#![cfg_a
 | `TastePriorMutateReq` / `TastePriorMutateResp` | Req: `repo_root_hash: [u8; 32]`, `decision_key: Option<String>`, `pinned_rule_id: Option<String>`, `action: TasteMutateAction`, `expected_reset_epoch: u64`. Resp: `reset_epoch: u64`, `audit_event_id: [u8; 16]`. | `Forget` and `ResetAll` stay exempt from `sessions.tainted == 0`. `PinRule` derives `session_id` server-side and fails closed if unlinked. |
 | `FutureCostBadgesV1` / `ReviewProofGetV2Resp` | `FutureCostBadgesV1`: `reverse_fan_out: u32`, `reverse_truncated: bool`, `graph_completeness: GraphCompleteness`, `churn_30d: Option<u32>`. `ReviewProofGetV2Resp`: `v1: ReviewProofGetResp`, `future_cost: Option<FutureCostBadgesV1>`. | `srxd` leaves `ReviewProofGetResp` (`0x0DD9`) unchanged and dispatches `ReviewProofGetV2Resp` only when peers negotiate `EXT_CAP_HAVO_V1`. |
 
-### 4. Storage Contract (`KERNEL_V20_DDL` in `crates/srx-store/src/ddl.rs`)
+### 4. Storage Contract (`KERNEL_V21_DDL` in `crates/srx-store/src/ddl.rs`)
 
-Baseline before `RFC-H1`: `KERNEL_V16_USER_VERSION = 16` (`85` tables), `RFC-B` `v17` (`87` tables, landed at `7583cadf2`), `v18` (`88` tables, `371d9e53e` `best_effort_acknowledgments`), and `RFC-C1` `v19` (`89` tables, landed at `cf9599d30`). `RFC-H1` advances `KERNEL_SCHEMA_VERSION` to `KERNEL_V20_USER_VERSION = 20` (`KERNEL_V20_TABLE_COUNT = 92`: `+3` new `STRICT` tables, no `IF NOT EXISTS`) plus one trigger on current `org_policy_state` (`KERNEL_V8_DDL`). Keep `taste_diff_events` unchanged and read-only. All `*_ns` timestamps store positive nanoseconds since the Unix epoch. All `u64` columns enforce `<= i64::MAX` per `checked_i64` in `crates/srx-store/src/audit_db.rs:198`.
+Baseline before `RFC-H1`: `KERNEL_V16_USER_VERSION = 16` (`85` tables), `RFC-B` `v17` (`87` tables, `7583cadf2`), `v18` (`88` tables, `371d9e53e` `best_effort_acknowledgments`), `RFC-C1` `v19` (`89` tables, `cf9599d30`), and Multica `v20` (`91` tables, [ADR-0044](../adr/0044-multica.md)). `RFC-H1` advances `KERNEL_SCHEMA_VERSION` to `KERNEL_V21_USER_VERSION = 21` (`KERNEL_V21_TABLE_COUNT = 94`: `+3` new `STRICT` tables, no `IF NOT EXISTS`) plus one trigger on current `org_policy_state` (`KERNEL_V8_DDL`). Keep `taste_diff_events` unchanged and read-only. All `*_ns` timestamps store positive nanoseconds since the Unix epoch. All `u64` columns enforce `<= i64::MAX` per `checked_i64` in `crates/srx-store/src/audit_db.rs:198`.
 
 ```sql
 CREATE TABLE havo_attention_rollups (
@@ -442,7 +442,7 @@ Store `delivery_mode: DeliveryMode` (`Scratch | Verified`, default `Verified`) i
 | `Web 0 B JS` focus gap | `script-src 'none'` blocks idle-cutoff timers | Bias in median focus rollups | Set `surface_measured = 0` server-side on `HavoSurface::WebZeroJs`. Gate `interactive_coverage_ratio >= 0.80` on `Cli`, `Tui`, and `Desktop`. |
 | `Lane::Review` contention | Frequent `HAVO` reads share `2` permits | Slower review UI loads | Bound `MAX_*` page sizes and add `(repo_id, created_ns)` and `(review_id)` indexes. |
 | `Lane::Serial` pin latency | File write inside `0x0DF4` lock | Brief pause on serial writes | Use bounded temp file, `fsync`, and atomic rename inside `Lane::Serial` for rare manual pins. |
-| Migration rollback | Disk full or crash during `v19 -> v20` | Corrupt or unreadable kernel database | Keep `.pre-v20.bak` through CoW clone or `VACUUM INTO ?1` (`0600`, `sync_all()`, `>= 24 h`). |
+| Migration rollback | Disk full or crash during `v20 -> v21` | Corrupt or unreadable kernel database | Keep `.pre-v21.bak` through CoW clone or `VACUUM INTO ?1` (`0600`, `sync_all()`, `>= 24 h`). |
 
 ## Research Evidence Base
 
@@ -491,7 +491,7 @@ All changes stay inside the `44` Track A crates with zero upward Cargo edges and
 
 #### 6. `crates/srx-store/src/ddl.rs` (`Modify`), `crates/srx-store/src/kernel_db.rs` (`Modify`), `crates/srx-store/src/audit_db.rs` (`Modify`), and `crates/srx-store/src/lib.rs` (`Modify`)
 
-* **Proposed Changes:** Do not add `srx-policy` to `crates/srx-store/Cargo.toml`. In `ddl.rs`, advance `KERNEL_SCHEMA_VERSION` from `19` to `20` (`KERNEL_V20_USER_VERSION = 20`, `KERNEL_V20_TABLE_COUNT = 92`, no `IF NOT EXISTS`). Add `havo_attention_rollups`, `taste_priors`, `taste_event_dedup`, and `trg_org_policy_state_taste_monotonic`. In `kernel_db.rs`, update DDL concatenation for new databases. Add the `v19 -> v20` migration step in `KernelStore::init`. Implement the Section 4 `KernelStore` methods (map taste errors to `KernelError::PolicyDenied` or `KernelError::InvalidInput`). In `audit_db.rs`, update `normalize_ext_jcs` (`2855-2880`) and `append_idempotent` to call `srx_kernel::parse_json_no_duplicate_keys` with `srx_kernel::MAX_JSON_DEPTH`. Use top-level key lookup instead of `.contains(...)`. Validate `HAVO_EXT_JCS_KEY` and preserve non-colliding sibling keys generically. Leave `try_cow_clone_pre_ddl_backup`, `VACUUM INTO ?1`, `outbox.rs`, and `format_verify_receipt_pointer_ext_jcs` unchanged. Re-export `KERNEL_V20_DDL`, `KERNEL_V20_TABLE_COUNT`, `KERNEL_V20_USER_VERSION`, and new types in `lib.rs`.
+* **Landed Changes (`2883a02bc`):** Do not add `srx-policy` to `crates/srx-store/Cargo.toml`. In `ddl.rs`, advanced `KERNEL_SCHEMA_VERSION` from `20` to `21` (`KERNEL_V21_USER_VERSION = 21`, `KERNEL_V21_TABLE_COUNT = 94`, no `IF NOT EXISTS`). Added `havo_attention_rollups`, `taste_priors`, `taste_event_dedup`, and `trg_org_policy_state_taste_monotonic`. In `kernel_db.rs`, updated DDL concatenation for new databases. Added the `v20 -> v21` migration step in `KernelStore::init`. Implemented the Section 4 `KernelStore` methods (mapping taste errors to `KernelError::PolicyDenied` or `KernelError::InvalidInput`). In `audit_db.rs`, updated `normalize_ext_jcs` (`2855-2880`) and `append_idempotent` to call `srx_kernel::parse_json_no_duplicate_keys` with `srx_kernel::MAX_JSON_DEPTH`. Used top-level key lookup instead of `.contains(...)`. Validated `HAVO_EXT_JCS_KEY` and preserved non-colliding sibling keys generically. Left `try_cow_clone_pre_ddl_backup`, `VACUUM INTO ?1`, `outbox.rs`, and `format_verify_receipt_pointer_ext_jcs` unchanged. Re-exported `KERNEL_V21_DDL`, `KERNEL_V21_TABLE_COUNT`, `KERNEL_V21_USER_VERSION`, and new types in `lib.rs`.
 
 #### 7. `crates/srx-agent/src/decision.rs` (`Modify`) and `crates/srx-agent/src/lib.rs` (`Modify`)
 
@@ -521,22 +521,22 @@ All changes stay inside the `44` Track A crates with zero upward Cargo edges and
 
 #### 13. Test Suites (`Create` / `Modify`)
 
-* **Current pinned suites (`Modify` — update `KERNEL_V19_*` to `KERNEL_V20_*` = `92` tables):**
-  * `crates/srx-store/tests/schema_freeze.rs` (keep historical `v6` test name; add `KERNEL_V17..V20_USER_VERSION` assertions on line `32` and new tables in `required`)
-  * `crates/srx-store/tests/kernel_v16.rs` (update `PRAGMA user_version = 20` to `21` on line `96`, and `KERNEL_V16_*` in `migration_backup_path_for` on line `87` to `KERNEL_V20_*`)
+* **Current pinned suites (`Modify` — update `KERNEL_V20_*` to `KERNEL_V21_*` = `94` tables):**
+  * `crates/srx-store/tests/schema_freeze.rs` (keep historical `v6` test name; add `KERNEL_V17..V21_USER_VERSION` assertions on line `32` and new tables in `required`)
+  * `crates/srx-store/tests/kernel_v16.rs` (update `PRAGMA user_version = 20` to `22` on line `96`, and `KERNEL_V16_*` in `migration_backup_path_for` on line `87` to `KERNEL_V21_*`)
   * `crates/srx-store/tests/v2_migration.rs` (`TABLE_COUNT` only); `mesh_broker_v7.rs`, `quota_pool_v9.rs`, `opencode_v10.rs`, `ptc_checkpoints_v11.rs`, `roam_v12.rs`, `worktree_leases_v13.rs`, `kernel_v14.rs`, `kernel_v15.rs`, `kernel_v17.rs`, `kernel_v18.rs`, and `kernel_v19.rs` update both `USER_VERSION` and `TABLE_COUNT` (plus `migration_backup_path_for`)
   * `crates/srxd/src/rpc_lanes.rs` (`moved_commands_map_to_their_lanes`)
 * **New and extended tests:**
-  * `crates/srx-store/tests/kernel_v20.rs` (`Create`): Test the `v19 -> v20` migration, `VACUUM INTO ?1` fallback, and `trg_org_policy_state_taste_monotonic`. Test SQLite `CHECK` constraints (`override_kind`, `p0_p1_escape`, `obligation_kind`, `forgotten_ns`). Test that `ext_jcs` holds four keys and rejects duplicate keys.
+  * `crates/srx-store/tests/kernel_v21.rs` (`Create`): Test the `v20 -> v21` migration, `VACUUM INTO ?1` fallback, and `trg_org_policy_state_taste_monotonic`. Test SQLite `CHECK` constraints (`override_kind`, `p0_p1_escape`, `obligation_kind`, `forgotten_ns`). Test that `ext_jcs` holds four keys and rejects duplicate keys.
   * `crates/srx-store/tests/taste_priors.rs` (`Create`): Test `org_policy_state` bootstrap and `reset_epoch`. Check silent defaults off at `accept_count = 2` and on at `3`. Test that `reject_count` stays set on an alternate `default_value` `Accept`. Test `StaleDefault`, `forgotten_ns`, `LinearSecretMatcher` on write, `<!--`/`-->` rejection, deduplication, and `UndoToast` rollback.
   * `crates/srxd/tests/havo_rpc.rs` (`Create`): Test `Worker` denial on `0x0DF0..=0x0DF5` and `Admin`-only `0x0DF5` idempotency. Test `Agent | Plugin` denial on taste writes and `Peer` parity. Test that tainted sessions allow `Forget` and `ResetAll`. Test `ReviewProofGetV2Resp` vs `ReviewProofGetResp` framing on `0x0DD9`. Verify `inv-havo-1..3` and `inv-9-plan-explore-readonly`.
   * `crates/srx-verify/tests/checkers_first.rs` (`Create`): Test the `DeliveryMode` × `protected_path` × `TaskKind` matrix, session-lifetime `Scratch -> Verified` switch, and `VerifyError::CheckersFirstMissing`.
   * `crates/srx-telemetry/tests/havo_otlp.rs` (`Create`): Test the `5` `srx.havo.*` keys, the `intValue` string format, `+ 5` slot reservation, and the server-side stamp in `scrub_span_event_with_havo`.
   * `crates/srx-web/tests/review_web_e2e.rs` (`Modify`): Test `POST /review/taste/pin`, `POST /review/taste/forget`, CSRF checks, `read_only`, `document_headers()`, `303` redirects, and server-derived `surface_measured = 0`.
 
-#### 14. `design/attention.md` (`Modify`), `design/README.md` (`Modify`), `adr/0044-attention.md` (`Create`), `adr/0041-schema.md` (`Modify`), `adr/README.md` (`Modify`), and `.srx/ste-glossary.toml` (`Modify`)
+#### 14. `design/attention.md` (`Modify`), `design/README.md` (`Modify`), `adr/0045-attention.md` (`Create`), `adr/0041-schema.md` (`Modify`), `adr/README.md` (`Modify`), and `.srx/ste-glossary.toml` (`Modify`)
 
-* **Proposed Changes:** Align `design/attention.md` with the merged code. Register its updated status in `design/README.md`. Create `adr/0044-attention.md` with `Status: Accepted` (since `0042-bootstrap.md` and `0043-updater.md` already exist; pick the next unused ADR number if taken). Register the new ADR in `adr/README.md`. Add `v20` (`92` tables) to the schema-version table in `adr/0041-schema.md`. Register `HAVO`, `ADEMark`, `Checkers-First`, `TwoHalvesLivenessReceipt`, `CapFlags`, `Lane 0`, `Lane 1`, `Lane 2`, `Web 0 B JS`, and `Track B` in `.srx/ste-glossary.toml` (ASD-STE100 glossary file). Run `cargo xtask docs sync` before `cargo xtask docs check`.
+* **Landed Status:** Aligned `design/attention.md` and `design/README.md` with merged code (`2883a02bc`, `4216cb0eb`, `dcc080f4c`, `346f65209`, `7b4c980ac`). Created [adr/0045-attention.md](../adr/0045-attention.md) (`Status: Accepted`; `0044` was taken by Multica [ADR-0044](../adr/0044-multica.md)). Registered `ADR-0045` in `adr/README.md`. Added `v20` (`91` tables) and `v21` (`94` tables) to `adr/0041-schema.md`. Registered `HAVO`, `ADEMark`, `Checkers-First`, `TwoHalvesLivenessReceipt`, `CapFlags`, `Lane 0`, `Lane 1`, `Lane 2`, `Web 0 B JS`, and `Track B` in `.srx/ste-glossary.toml`.
 
 ### Verification Plan
 

@@ -285,6 +285,16 @@ technical_names = [
   "Reproducer",
   "ABI header",
   "Diagnostic code",
+  "HAVO",
+  "ADEMark",
+  "Checkers-First",
+  "TwoHalvesLivenessReceipt",
+  "CapFlags",
+  "Lane 0",
+  "Lane 1",
+  "Lane 2",
+  "Web 0 B JS",
+  "Track B",
 ]
 
 technical_verbs = [

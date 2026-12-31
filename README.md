@@ -87,7 +87,7 @@ gh attestation verify oci://ghcr.io/tantrh/sharbh:0.0.1 --owner Tantrh
 
 <!-- srx:sync:start:readme_status -->
 > [!NOTE]
-> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 44 ADRs (41 accepted, 3 proposed), and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [1182-tool audit](./dossiers/README.md), [548 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** the lean `CUJ 1` CLI/TUI ADE (`21` crates, `L0+L1`) with CoW worktrees, secret proxy, and signed `ADEMark` receipts. Desktop, mobile, web, and IDE parity wait for later layers.
+> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 45 ADRs (42 accepted, 3 proposed), and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [1182-tool audit](./dossiers/README.md), [548 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** the lean `CUJ 1` CLI/TUI ADE (`21` crates, `L0+L1`) with CoW worktrees, secret proxy, and signed `ADEMark` receipts. Desktop, mobile, web, and IDE parity wait for later layers.
 <!-- srx:sync:end:readme_status -->
 
 ---
@@ -323,7 +323,7 @@ Full budget details live in [design/architecture.md](./design/architecture.md).
 
 <!-- srx:sync:start:readme_adr_drawer -->
 <details>
-<summary><strong>Architecture Decisions (44 ADRs: 41 Accepted, 3 Proposed)</strong></summary>
+<summary><strong>Architecture Decisions (45 ADRs: 42 Accepted, 3 Proposed)</strong></summary>
 
 Each external library sits behind a first-party Sharbh trait in [adr/README.md](./adr/README.md):
 
@@ -373,6 +373,7 @@ Each external library sits behind a first-party Sharbh trait in [adr/README.md](
 | [ADR-0042](./adr/0042-bootstrap.md) | Self-Host Bootstrap Verifier Security (Checkpoint 0C) | External immutable `N-1` verifier bundle, `ed25519_dalek` `DSSE` v1.0 bootstrap manifests and eval receipts, unified `is_bootstrap_protected_path`, scrubbed Refinery/CI launcher, and zero-dependency tool boundary. |
 | [ADR-0043](./adr/0043-updater.md) | Release Code Signatures and Updater Rollback Architecture | OS release trust roots, `ReleaseTrustBundle`, `UpdateState`, `Boot Watchdog`, `UpdateRelease` Cedar policy, and non-rewindable SQLite rollback replay (`srx-proto`, `srx-policy`, `srx-store`, `srx-sys`, `srx-sandbox`, `srx`, `srxd`) |
 | [ADR-0044](./adr/0044-multica.md) | Multica v0.19.0 Solo v0.1.0 Workflow Parity | Single-node Step Fence, zero-token `Silent Check` Task Wakeups, `Draft` cron merge, `.srx/tasks.toml` environments, `scrub_child_env_allowlist`, `< 150 ms` `srxd` reload, and `"srx_context_receipt_v1"` (`srx-proto`, `srx-sandbox-sys`, `srx-sandbox`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-bots`, `srx-agent`, `srxd`, `srx`) |
+| [ADR-0045](./adr/0045-attention.md) | Lexicographic HAVO, Lane 0 Checkers-First, and Future-Cost Badges | `KERNEL_V21_DDL` (`94` tables), `EXT_CAP_HAVO_V1`, `HAVO_RANGE` (`0x0DF0..=0x0DF5`), `srx_havo_v1` audit `ext_jcs`, `inv-havo-1..3`, `Lane 0` `Checkers-First`, `FocusTimer`, CLI (`--delivery-mode`, `srx taste`), and `Web 0 B JS` review badges (`srx-proto`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-agent`, `srx-verify`, `srx-vcs`, `srx-telemetry`, `srx-kit`, `srxd`, `srx`, `srx-web`) |
 
 </details>
 <!-- srx:sync:end:readme_adr_drawer -->
@@ -512,7 +513,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 | [specs/README.md](./specs/README.md) | 10 normative Rust crate specifications, workspace DAG, and config map. |
 | [design/architecture.md](./design/architecture.md) | Master system architecture, CUJs, alternatives, NFRs, and file-by-file plan. |
 | [features/matrix.md](./features/matrix.md) | Cross-ADE feature matrix, token-overhead matrix, and auth-rotation matrix. |
-| [adr/README.md](./adr/README.md) | 44 Architecture Decision Records (41 accepted, 3 proposed) and exit triggers. |
+| [adr/README.md](./adr/README.md) | 45 Architecture Decision Records (42 accepted, 3 proposed) and exit triggers. |
 | [AGENTS.md](./AGENTS.md) | Clean-room rules, license allowlist, Mermaid standard, and ASD-STE100 rules. |
 <!-- srx:sync:end:readme_docs_table -->
 
