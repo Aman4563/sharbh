@@ -386,11 +386,15 @@ jobs:
           GATE_BIN="$RUNNER_TEMP/srx-gate"
           rm -rf "$GATE_SRC" "$GATE_BIN"
           mkdir -p "$GATE_SRC" "$GATE_BIN"
+          git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile=.srx/allowed_signers verify-commit "$MERGE_BASE"
           git --git-dir="$(git rev-parse --git-dir)" --work-tree="$GATE_SRC" checkout "$MERGE_BASE" -- .
           cargo build --manifest-path "$GATE_SRC/tools/srx-xtask/Cargo.toml" --target-dir "$GATE_TARGET"
           cargo build --manifest-path "$GATE_SRC/Cargo.toml" -p srx-verify --bin srx-verify --target-dir "$GATE_TARGET"
+          cargo build --manifest-path "$GATE_SRC/tools/srx-flow/Cargo.toml" --target-dir "$GATE_TARGET"
           cp "$GATE_TARGET/debug/srx-xtask" "$GATE_BIN/srx-xtask"
           cp "$GATE_TARGET/debug/srx-verify" "$GATE_BIN/srx-verify"
+          cp "$GATE_TARGET/debug/srx-flow" "$GATE_BIN/srx-flow"
+          sha256sum "$GATE_BIN/srx-xtask" "$GATE_BIN/srx-verify" "$GATE_BIN/srx-flow" | tee "$GATE_BIN/SHA256SUMS"
 
       - name: Run trusted Red-First replay judge
         if: github.ref != 'refs/heads/main'
@@ -402,7 +406,17 @@ jobs:
           SRX_REFACTOR_ONLY: ${{ contains(github.event.pull_request.labels.*.name, 'Refactor-Only') && '1' || '0' }}
         run: |
           set +e
-          "$RUNNER_TEMP/srx-gate/srx-xtask" tdd verify-range --base "$BASE_SHA"
+          env -i \
+            PATH="$PATH" \
+            HOME="$HOME" \
+            CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
+            RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+            TMPDIR="${TMPDIR:-/tmp}" \
+            RUNNER_TEMP="$RUNNER_TEMP" \
+            TDD_GATE_MODE="$TDD_GATE_MODE" \
+            SRX_GATE_VERIFY_BIN="$SRX_GATE_VERIFY_BIN" \
+            SRX_REFACTOR_ONLY="$SRX_REFACTOR_ONLY" \
+            "$RUNNER_TEMP/srx-gate/srx-xtask" tdd verify-range --base "$BASE_SHA"
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then

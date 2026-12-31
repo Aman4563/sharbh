@@ -612,6 +612,49 @@ fn stage_is_dirty(stage: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Validates candidate evaluation policy under Checkpoint `0C` self-host rules.
+///
+/// Rejects repo-supplied `--verify-cmd` whenever `self_host` is true or any changed path
+/// matches `is_bootstrap_protected_path`. Returns the sorted list of protected paths hit.
+pub fn validate_candidate_eval_policy(
+    changed_paths: &[String],
+    self_host: bool,
+    verify_cmd: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut hits: Vec<String> = changed_paths
+        .iter()
+        .filter(|p| crate::bootstrap::is_bootstrap_protected_path(p))
+        .cloned()
+        .collect();
+    hits.sort();
+    hits.dedup();
+    if verify_cmd.is_some() && (self_host || !hits.is_empty()) {
+        return Err(
+            "repo-supplied --verify-cmd is forbidden under SRX_SELF_HOST=1 or when bootstrap-protected paths change"
+                .to_owned(),
+        );
+    }
+    Ok(hits)
+}
+
+fn read_optional_bootstrap_receipt_trailer(repo: &Path) -> Result<Option<String>, String> {
+    if let Ok(raw) = env::var("SRX_BOOTSTRAP_RECEIPT_BLAKE3")
+        && !raw.trim().is_empty()
+    {
+        return Ok(Some(crate::bootstrap::format_bootstrap_receipt_trailer(&raw)?));
+    }
+    if let Ok(common) = common_git_dir(repo) {
+        let p = common.join("srx-flow").join("bootstrap-receipt.blake3");
+        if fs::symlink_metadata(&p).is_ok() {
+            let bytes = crate::bootstrap::open_and_verify_file_nofollow(&p, false, 256, None)?;
+            let raw = std::str::from_utf8(&bytes)
+                .map_err(|_| "bootstrap-receipt.blake3 is not valid UTF-8".to_owned())?;
+            return Ok(Some(crate::bootstrap::format_bootstrap_receipt_trailer(raw)?));
+        }
+    }
+    Ok(None)
+}
+
 fn eval_subset(
     repo: &Path,
     stage_path: &Path,
@@ -673,17 +716,47 @@ fn eval_subset(
         }
     }
 
+    let self_host = env::var("SRX_SELF_HOST").ok().as_deref() == Some("1");
+    let bootstrap_home_env = env::var_os("SRX_BOOTSTRAP_HOME").filter(|v| !v.is_empty());
+    if self_host || bootstrap_home_env.is_some() {
+        let home = crate::bootstrap::resolve_bootstrap_home(repo, None)
+            .map_err(|_| FailureAttribution::ToolchainFault)?;
+        crate::bootstrap::check_freeze(&home).map_err(|_| FailureAttribution::ToolchainFault)?;
+    }
+
+    let changed_paths: Vec<String> = git_output(stage, &["diff", "--name-only", base_oid, "HEAD"])
+        .map(|s| s.lines().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default();
+    let protected_hits = validate_candidate_eval_policy(&changed_paths, self_host, verify_cmd)
+        .map_err(|_| FailureAttribution::CodeDefect)?;
+    let use_external_n1 = self_host || !protected_hits.is_empty();
+    let n1_home = if use_external_n1 {
+        let (home, _state) = crate::bootstrap::verify_n1_bundle(repo, None, None)
+            .map_err(|_| FailureAttribution::ToolchainFault)?;
+        Some(home)
+    } else {
+        None
+    };
+
     let fold_report =
         fold_changelog_fragments(stage, false).map_err(|_| FailureAttribution::CodeDefect)?;
 
     if (fold_report.fragments_folded > 0 || should_sync_docs(stage, base_oid))
         && stage.join("tools/srx-xtask/Cargo.toml").is_file()
     {
-        let mut sync_cmd = Command::new("cargo");
-        sync_cmd
-            .args(["xtask", "docs", "sync"])
-            .env("CARGO_TARGET_DIR", &tools_target)
-            .current_dir(stage);
+        let mut sync_cmd = if let Some(ref home) = n1_home {
+            let mut c = Command::new(home.join("n-minus-1").join("srx-xtask"));
+            c.args(["docs", "sync"]);
+            c
+        } else {
+            let mut c = Command::new("cargo");
+            c.args(["xtask", "docs", "sync"]);
+            c
+        };
+        let extra_env = [("CARGO_TARGET_DIR", tools_target.to_string_lossy().into_owned())];
+        crate::bootstrap::apply_scrubbed_env(&mut sync_cmd, n1_home.as_deref(), &extra_env)
+            .map_err(|_| FailureAttribution::ToolchainFault)?;
+        sync_cmd.current_dir(stage);
         let sync_out = run_command_bounded(
             &mut sync_cmd,
             None,
@@ -695,11 +768,18 @@ fn eval_subset(
         if !sync_out.status.success() {
             return Err(FailureAttribution::CodeDefect);
         }
-        let mut check_cmd = Command::new("cargo");
-        check_cmd
-            .args(["xtask", "docs", "check"])
-            .env("CARGO_TARGET_DIR", &tools_target)
-            .current_dir(stage);
+        let mut check_cmd = if let Some(ref home) = n1_home {
+            let mut c = Command::new(home.join("n-minus-1").join("srx-xtask"));
+            c.args(["docs", "check"]);
+            c
+        } else {
+            let mut c = Command::new("cargo");
+            c.args(["xtask", "docs", "check"]);
+            c
+        };
+        crate::bootstrap::apply_scrubbed_env(&mut check_cmd, n1_home.as_deref(), &extra_env)
+            .map_err(|_| FailureAttribution::ToolchainFault)?;
+        check_cmd.current_dir(stage);
         let check_out = run_command_bounded(
             &mut check_cmd,
             None,
@@ -720,8 +800,14 @@ fn eval_subset(
 
     if let Some(cmd) = verify_cmd {
         let env_vars = build_env_for_stage_repo(&repo_id, &state_root, stage);
+        let extra: Vec<(&str, String)> = env_vars
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.clone()))
+            .collect();
         let mut verify = Command::new("sh");
-        verify.args(["-c", cmd]).current_dir(stage).envs(env_vars);
+        verify.args(["-c", cmd]).current_dir(stage);
+        crate::bootstrap::apply_scrubbed_env(&mut verify, n1_home.as_deref(), &extra)
+            .map_err(|_| FailureAttribution::ToolchainFault)?;
         let out = run_command_bounded(
             &mut verify,
             None,
@@ -776,6 +862,12 @@ pub fn step_queue(
     dry_run: bool,
     verify_cmd: Option<&str>,
 ) -> Result<StepReport, String> {
+    if env::var("SRX_SELF_HOST").ok().as_deref() == Some("1")
+        || env::var_os("SRX_BOOTSTRAP_HOME").is_some_and(|v| !v.is_empty())
+    {
+        let home = crate::bootstrap::resolve_bootstrap_home(repo, None)?;
+        crate::bootstrap::check_freeze(&home)?;
+    }
     let common = common_git_dir(repo)?;
     let _lock = FlowLock::acquire(&common)?;
     cleanup_legacy_verified_ref(repo);
@@ -1055,14 +1147,19 @@ fn collect_promote_data(repo: &Path) -> Result<PromoteData, String> {
 
 pub fn promote_manifest(repo: &Path, json: bool) -> Result<String, String> {
     let data = collect_promote_data(repo)?;
+    let bootstrap_trailer = read_optional_bootstrap_receipt_trailer(repo)?;
     if json {
         let commits_json: Vec<String> = data
             .commit_oids
             .iter()
             .map(|c| format!("\"{}\"", escape_json_str(c)))
             .collect();
+        let boot_field = match bootstrap_trailer {
+            Some(ref t) => format!(",\"bootstrap_receipt\":\"{}\"", escape_json_str(t)),
+            None => String::new(),
+        };
         return Ok(format!(
-            "{{\"verified_ref\":\"{}\",\"head_oid\":\"{}\",\"tree_oid\":\"{}\",\"base_oid\":\"{}\",\"changelog_blob\":\"{}\",\"manifest_sha256\":\"{}\",\"commits\":[{}]}}",
+            "{{\"verified_ref\":\"{}\",\"head_oid\":\"{}\",\"tree_oid\":\"{}\",\"base_oid\":\"{}\",\"changelog_blob\":\"{}\",\"manifest_sha256\":\"{}\"{boot_field},\"commits\":[{}]}}",
             escape_json_str(VERIFIED_REF),
             escape_json_str(&data.tip),
             escape_json_str(&data.tree),
@@ -1086,8 +1183,12 @@ pub fn promote_manifest(repo: &Path, json: bool) -> Result<String, String> {
         out.push_str(&format!("    - {line}\n"));
     }
     out.push_str("  sign_and_push:\n");
+    let extra_m = match bootstrap_trailer {
+        Some(ref t) => format!(" -m \"{t}\""),
+        None => String::new(),
+    };
     out.push_str(&format!(
-        "    PROMOTED=$(git commit-tree {} -p origin/main -S -m \"chore(wave): promote verified Refinery batch\" -m \"Signed-off-by: <Name> <email>\" -m \"Refinery-Attestation: sha256:{}\")\n",
+        "    PROMOTED=$(git commit-tree {} -p origin/main -S -m \"chore(wave): promote verified Refinery batch\" -m \"Signed-off-by: <Name> <email>\" -m \"Refinery-Attestation: sha256:{}\"{extra_m})\n",
         data.tree, data.manifest_sha256
     ));
     out.push_str("    git push origin \"$PROMOTED\":refs/heads/main\n");
@@ -1132,6 +1233,12 @@ pub fn promote_execute(
     message: Option<&str>,
     sign_off: Option<&str>,
 ) -> Result<String, String> {
+    if env::var("SRX_SELF_HOST").ok().as_deref() == Some("1")
+        || env::var_os("SRX_BOOTSTRAP_HOME").is_some_and(|v| !v.is_empty())
+    {
+        let home = crate::bootstrap::resolve_bootstrap_home(repo, None)?;
+        crate::bootstrap::check_freeze(&home)?;
+    }
     let common = common_git_dir(repo)?;
     let _lock = FlowLock::acquire(&common)?;
     let data = collect_promote_data(repo)?;
@@ -1161,6 +1268,7 @@ pub fn promote_execute(
         format!("Signed-off-by: {sob_value}")
     };
     let att_trailer = format!("Refinery-Attestation: sha256:{}", data.manifest_sha256);
+    let bootstrap_trailer = read_optional_bootstrap_receipt_trailer(repo)?;
 
     let mut commit_cmd = Command::new("git");
     commit_cmd
@@ -1178,8 +1286,11 @@ pub fn promote_execute(
             &sob_trailer,
             "-m",
             &att_trailer,
-        ])
-        .env_remove("GIT_CONFIG_PARAMETERS");
+        ]);
+    if let Some(ref bt) = bootstrap_trailer {
+        commit_cmd.args(["-m", bt]);
+    }
+    commit_cmd.env_remove("GIT_CONFIG_PARAMETERS");
     let commit_out = run_command_bounded(
         &mut commit_cmd,
         None,

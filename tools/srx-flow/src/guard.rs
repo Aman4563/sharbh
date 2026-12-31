@@ -1,3 +1,4 @@
+pub use crate::bootstrap::is_bootstrap_protected_path;
 use crate::lock::{FlowLock, now_epoch_secs, read_regular_utf8_capped};
 use crate::worktree::{
     GH_CMD_TIMEOUT, GIT_CMD_TIMEOUT, MAX_CMD_STDERR_BYTES, MAX_CMD_STDOUT_BYTES, PROBE_CMD_TIMEOUT,

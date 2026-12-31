@@ -112,13 +112,260 @@ pub fn is_tier2_crate(crate_name: &str) -> bool {
     TIER2_CRATES.contains(&crate_name)
 }
 
+fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn decode_base64_std(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !clean.len().is_multiple_of(4) {
+        return Err("invalid base64 length in bootstrap manifest".to_owned());
+    }
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.as_chunks::<4>().0 {
+        let a = val(chunk[0]).ok_or_else(|| "invalid base64 char".to_owned())?;
+        let b = val(chunk[1]).ok_or_else(|| "invalid base64 char".to_owned())?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2]).ok_or_else(|| "invalid base64 char".to_owned())?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3]).ok_or_else(|| "invalid base64 char".to_owned())?;
+                out.push((c << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return Err("invalid base64 padding".to_owned());
+        }
+    }
+    Ok(out)
+}
+
+fn extract_json_str_after(text: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let pos = text.find(&needle)?;
+    let rest = text[pos + needle.len()..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => return Some(out),
+            '\\' => {
+                let esc = chars.next()?;
+                match esc {
+                    '"' | '\\' | '/' => out.push(esc),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    _ => return None,
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    None
+}
+
+/// Verifies `binary_path`'s SHA-256 digest against the `binary_name` entry inside a DSSE bootstrap manifest.
+pub fn verify_binary_digest_against_bootstrap_manifest(
+    manifest_path: &Path,
+    binary_name: &str,
+    binary_path: &Path,
+) -> Result<(), String> {
+    let manifest_raw = read_regular_utf8_capped(manifest_path, 2 * 1024 * 1024)?;
+    let payload_b64 = extract_json_str_after(&manifest_raw, "payload")
+        .ok_or_else(|| "bootstrap manifest missing DSSE payload field".to_owned())?;
+    let payload_bytes = decode_base64_std(&payload_b64)?;
+    let payload = std::str::from_utf8(&payload_bytes)
+        .map_err(|_| "bootstrap manifest payload is not valid UTF-8".to_owned())?;
+
+    let bins_key = payload
+        .find("\"binaries\"")
+        .ok_or_else(|| "bootstrap manifest payload missing binaries array".to_owned())?;
+    let name_marker = format!("\"name\":\"{binary_name}\"");
+    let name_marker_sp = format!("\"name\": \"{binary_name}\"");
+    let slice = &payload[bins_key..];
+    let entry_start = slice
+        .find(&name_marker)
+        .or_else(|| slice.find(&name_marker_sp))
+        .ok_or_else(|| format!("bootstrap manifest missing binary entry '{binary_name}'"))?;
+    let entry_tail = &slice[entry_start..];
+    let entry_end = entry_tail.find('}').unwrap_or(entry_tail.len());
+    let expected_hex = extract_json_str_after(&entry_tail[..entry_end], "sha256_hex")
+        .ok_or_else(|| format!("bootstrap manifest missing sha256_hex for '{binary_name}'"))?
+        .to_ascii_lowercase();
+    if expected_hex.len() != 64 || !expected_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("invalid sha256_hex in manifest for '{binary_name}'"));
+    }
+    let actual_hex = crate::sha256::sha256_file(binary_path)
+        .map_err(|e| format!("failed to hash '{}': {e}", binary_path.display()))?
+        .to_ascii_lowercase();
+    if !ct_eq_bytes(actual_hex.as_bytes(), expected_hex.as_bytes()) {
+        return Err(format!(
+            "SHA-256 mismatch for '{binary_name}' against bootstrap manifest"
+        ));
+    }
+    Ok(())
+}
+
+/// Mirrors `crates/srx-policy/src/paths.rs::is_bootstrap_protected_path` with zero external crates.
 pub fn is_trust_sensitive_path(rel: &str) -> bool {
-    rel == ".cargo/config.toml"
-        || rel == "build.rs"
-        || rel.ends_with("/build.rs")
-        || rel.starts_with("tools/srx-xtask/")
-        || rel.starts_with("crates/srx-xtask/")
-        || rel.starts_with("crates/srx-verify/")
+    if rel.chars().any(crate::is_invisible_or_control) || rel.trim() != rel {
+        return true;
+    }
+    if rel.is_empty() || rel.contains('\0') || rel.contains('\\') || rel.contains(':') {
+        return true;
+    }
+    let mut normalized = rel;
+    while let Some(rest) = normalized
+        .strip_prefix("./")
+        .or_else(|| normalized.strip_prefix('/'))
+    {
+        normalized = rest;
+    }
+    if normalized.is_empty() {
+        return true;
+    }
+    let lower = normalized.to_ascii_lowercase();
+    let segments: Vec<&str> = lower.split('/').collect();
+    if segments
+        .iter()
+        .any(|s| s.is_empty() || *s == "." || *s == ".." || s.ends_with('.') || s.ends_with(' '))
+    {
+        return true;
+    }
+    let first = segments[0];
+    let last = segments[segments.len() - 1];
+    if first == "plan"
+        || segments.iter().any(|seg| {
+            matches!(
+                *seg,
+                ".srx"
+                    | ".cargo"
+                    | ".git"
+                    | ".githooks"
+                    | ".agents"
+                    | ".claude"
+                    | ".codex"
+                    | ".cursor"
+                    | ".gemini"
+                    | ".ssh"
+                    | ".gnupg"
+                    | ".aws"
+                    | ".kube"
+                    | ".vscode"
+                    | ".devcontainer"
+            )
+        })
+    {
+        return true;
+    }
+    if segments.len() >= 2
+        && first == ".github"
+        && matches!(
+            segments[1],
+            "workflows" | "actions" | "codeowners" | "dependabot.yml" | "dependabot.yaml"
+        )
+    {
+        return true;
+    }
+    if last.starts_with("rust-toolchain") || last == ".env" || last.starts_with(".env.") {
+        return true;
+    }
+    if segments.len() == 1 && last == "plugin.toml" {
+        return true;
+    }
+    if matches!(
+        last,
+        "cargo.toml"
+            | "cargo.lock"
+            | "ddl.rs"
+            | "deny.toml"
+            | "build.rs"
+            | "package.json"
+            | "pnpm-workspace.yaml"
+            | "pyproject.toml"
+            | "setup.py"
+            | "makefile"
+            | "justfile"
+            | "cmakelists.txt"
+            | ".envrc"
+            | ".npmrc"
+            | ".netrc"
+            | ".pypirc"
+            | ".yarnrc"
+            | ".yarnrc.yml"
+            | ".pip.conf"
+            | "dockerfile"
+            | "containerfile"
+            | "agents.md"
+            | "claude.md"
+            | "gemini.md"
+            | "design.md"
+            | "skill.md"
+            | "codeowners"
+            | ".mcp.json"
+    ) {
+        return true;
+    }
+    if segments
+        .iter()
+        .any(|seg| matches!(*seg, "migrations" | "auth"))
+    {
+        return true;
+    }
+    if segments.len() >= 2 {
+        const BOOTSTRAP_TOOLS: &[&str] = &["srx-xtask", "srx-flow", "srx-docgen"];
+        const PROTECTED_CRATES: &[&str] = &[
+            "srx-policy",
+            "srx-sandbox",
+            "srx-proto",
+            "srx-store",
+            "srx-vcs",
+            "srxd",
+            "srx-verify",
+            "srx-oracle",
+            "srx-kernel",
+            "srx-sys",
+            "srx-web",
+            "srx",
+            "srx-agent",
+            "srx-llm",
+            "srx-wasm",
+            "srx-proxy",
+            "srx-xtask",
+        ];
+        if (segments[0] == "tools" && BOOTSTRAP_TOOLS.contains(&segments[1]))
+            || (segments[0] == "crates" && PROTECTED_CRATES.contains(&segments[1]))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn is_doc_or_metadata_exempt(rel: &str) -> bool {
@@ -576,18 +823,51 @@ pub fn verify_range(repo_root: &Path, base: &str, offline: bool) -> Result<u8, S
         }
     }
 
+    let bootstrap_manifest = env::var("SRX_BOOTSTRAP_MANIFEST")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let verify_bin = find_trusted_verify_bin(repo_root, offline);
+    let mut manifest_verified = false;
+    if let (Some(manifest), Some(bin)) = (bootstrap_manifest.as_deref(), verify_bin.as_ref()) {
+        if let Err(err) =
+            verify_binary_digest_against_bootstrap_manifest(Path::new(manifest), "srx-verify", bin)
+        {
+            eprintln!(
+                "{}",
+                format_t1_report(
+                    "T1:TDD-INFRA",
+                    "srx-verify",
+                    &err,
+                    "restore signed N-1 srx-verify binary matching SRX_BOOTSTRAP_MANIFEST",
+                    &format!("cargo xtask tdd verify-range --base {base}"),
+                )
+            );
+            return Ok(EXIT_TDD_INFRA);
+        }
+        manifest_verified = true;
+    }
+
     if !trust_hits.is_empty() {
-        eprintln!(
-            "{}",
-            format_t1_report(
-                "T1:TRUST",
-                &trust_hits.join(", "),
-                "edits to build.rs, .cargo/config.toml, tools/srx-xtask/, or crates/srx-verify/ require maintainer review",
-                "request explicit maintainer approval before running fork CI",
-                &format!("cargo xtask tdd verify-range --base {base}"),
-            )
-        );
-        return Ok(EXIT_TRUST_REVIEW);
+        let allow_n1 = env::var("SRX_ALLOW_PROTECTED_WITH_N1").ok().as_deref() == Some("1");
+        if allow_n1 && manifest_verified {
+            println!(
+                "[T1:TRUST-N1] protected bootstrap paths verified under external N-1 manifest: {}",
+                trust_hits.join(", ")
+            );
+        } else {
+            eprintln!(
+                "{}",
+                format_t1_report(
+                    "T1:TRUST",
+                    &trust_hits.join(", "),
+                    "edits to bootstrap-protected paths require external N-1 evaluation and maintainer walkthrough",
+                    "request explicit maintainer approval or pass SRX_ALLOW_PROTECTED_WITH_N1=1 with verified SRX_BOOTSTRAP_MANIFEST",
+                    &format!("cargo xtask tdd verify-range --base {base}"),
+                )
+            );
+            return Ok(EXIT_TRUST_REVIEW);
+        }
     }
 
     if !any_non_exempt && !is_fix {
@@ -603,7 +883,6 @@ pub fn verify_range(repo_root: &Path, base: &str, offline: bool) -> Result<u8, S
     }
 
     let tmp_guard = TempDirGuard::new("srx-tdd-replay")?;
-    let verify_bin = find_trusted_verify_bin(repo_root, offline);
     if let Some(ref bin) = verify_bin {
         for cc in per_crate.values() {
             for (code, rel) in &cc.test_files {
@@ -1014,7 +1293,8 @@ mod tests {
         assert!(is_trust_sensitive_path("crates/srx-sys/build.rs"));
         assert!(is_trust_sensitive_path("tools/srx-xtask/src/tdd.rs"));
         assert!(is_trust_sensitive_path("crates/srx-verify/src/main.rs"));
-        assert!(!is_trust_sensitive_path("crates/srx-proto/src/lib.rs"));
+        assert!(is_trust_sensitive_path("crates/srx-proto/src/lib.rs"));
+        assert!(!is_trust_sensitive_path("crates/srx-kit/src/lib.rs"));
 
         assert!(is_doc_or_metadata_exempt("design/testing.md"));
         assert!(is_doc_or_metadata_exempt("Cargo.lock"));

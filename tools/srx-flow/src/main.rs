@@ -63,6 +63,9 @@ fn print_help() {
     );
     println!("  srx-flow agents <render|check|list> [--dry-run] [--repo <path>]  (alias: doors)");
     println!(
+        "  srx-flow bootstrap <status|verify|promote-slot|recover-n2|freeze> [--home <dir>] [--repo <path>]"
+    );
+    println!(
         "  srx-flow report prepare <bug|feature> [--surface <name>] [--crate <name>] [--repo <path>]"
     );
     println!("  srx-flow report schema <bug|feature>");
@@ -447,6 +450,7 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         "agents" | "doors" => dispatch_doors(args),
+        "bootstrap" => dispatch_bootstrap(args),
         "report" => dispatch_report(args),
         "issue" => dispatch_issue(args),
         "pr" => dispatch_pr(args),
@@ -959,6 +963,101 @@ fn dispatch_disk(args: &[String]) -> Result<ExitCode, String> {
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn dispatch_bootstrap(args: &[String]) -> Result<ExitCode, String> {
+    let sub = args
+        .first()
+        .map(String::as_str)
+        .ok_or_else(|| "bootstrap requires a subcommand: status|verify|promote-slot|recover-n2|freeze".to_owned())?;
+    let mut repo = default_repo()?;
+    let mut home: Option<PathBuf> = None;
+    let mut trust_root: Option<PathBuf> = None;
+    let mut source_dir: Option<PathBuf> = None;
+    let mut generation: Option<u64> = None;
+    let mut trust_root_version: u64 = 1;
+    let mut reason: Option<String> = None;
+    let mut confirm_override = false;
+    let mut i = 1usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo" => repo = resolve_repo_flag(next_val(args, &mut i, "--repo")?)?,
+            "--home" => home = Some(PathBuf::from(next_val(args, &mut i, "--home")?)),
+            "--trust-root" => {
+                trust_root = Some(PathBuf::from(next_val(args, &mut i, "--trust-root")?));
+            }
+            "--source-dir" => {
+                source_dir = Some(PathBuf::from(next_val(args, &mut i, "--source-dir")?));
+            }
+            "--generation" => {
+                generation = Some(
+                    next_val(args, &mut i, "--generation")?
+                        .parse::<u64>()
+                        .map_err(|e| format!("invalid --generation: {e}"))?,
+                );
+            }
+            "--trust-root-version" => {
+                trust_root_version = next_val(args, &mut i, "--trust-root-version")?
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --trust-root-version: {e}"))?;
+            }
+            "--reason" => reason = Some(next_val(args, &mut i, "--reason")?.to_owned()),
+            "--confirm-generation-override" => confirm_override = true,
+            other => return Err(format!("unknown bootstrap argument: {other}")),
+        }
+        i += 1;
+    }
+    match sub {
+        "status" => {
+            let line = srx_flow::bootstrap::cmd_bootstrap_status(&repo, home.as_deref())?;
+            println!("{line}");
+            Ok(ExitCode::SUCCESS)
+        }
+        "verify" => {
+            let (_resolved, state) = srx_flow::bootstrap::verify_n1_bundle(
+                &repo,
+                home.as_deref(),
+                trust_root.as_deref(),
+            )?;
+            println!(
+                "OK: verified N-1 bootstrap bundle gen={} trust_root_v={}",
+                state.min_generation, state.trust_root_version
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        "freeze" => {
+            let why = reason.as_deref().unwrap_or("operator freeze");
+            let freeze_path =
+                srx_flow::bootstrap::cmd_bootstrap_freeze(&repo, home.as_deref(), why)?;
+            println!("OK: froze self-host bootstrap at {}", freeze_path.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        "promote-slot" => {
+            let src = source_dir.ok_or_else(|| "promote-slot requires --source-dir".to_owned())?;
+            let gen_num = generation.ok_or_else(|| "promote-slot requires --generation".to_owned())?;
+            let state = srx_flow::bootstrap::cmd_bootstrap_promote_slot(
+                &repo,
+                home.as_deref(),
+                &src,
+                gen_num,
+                trust_root_version,
+            )?;
+            println!("OK: promoted N-1 bootstrap slot to gen={}", state.min_generation);
+            Ok(ExitCode::SUCCESS)
+        }
+        "recover-n2" => {
+            let why = reason.ok_or_else(|| "recover-n2 requires --reason".to_owned())?;
+            let state = srx_flow::bootstrap::cmd_bootstrap_recover_n2(
+                &repo,
+                home.as_deref(),
+                &why,
+                confirm_override,
+            )?;
+            println!("OK: recovered n-minus-2 into n-minus-1 (gen={})", state.min_generation);
+            Ok(ExitCode::SUCCESS)
+        }
+        other => Err(format!("unknown bootstrap subcommand: {other}")),
+    }
 }
 
 fn dispatch_doors(args: &[String]) -> Result<ExitCode, String> {
