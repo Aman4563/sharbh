@@ -1321,7 +1321,7 @@ mod hub_download_hardening_tests {
     #[test]
     fn validate_auth_bearer_rejects_empty_control_and_unicode_tag_tokens() {
         let base = HubDownloadPolicy {
-            egress_tier: EgressTier::Standard,
+            egress_tier: EgressTier::InternetRelay,
             allow_lan_rfc1918: false,
             allowlist: Vec::new(),
             redirect_host_allowlist: Vec::new(),
@@ -1329,6 +1329,7 @@ mod hub_download_hardening_tests {
             auth_bearer: Some(Zeroizing::new(String::new())),
             tls_config: None,
             tls_addr_override: None,
+            pqc_strict_tls: false,
         };
         assert!(matches!(
             validate_auth_bearer(&base),
