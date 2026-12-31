@@ -40,9 +40,10 @@ const TOKEN_PREFIXES: &[&str] = &[
     "eyJ",
 ];
 
-const CASE_INSENSITIVE_TOKEN_PREFIXES: &[&str] = &["SRX-PQC-SK1:", "SRX-PQC-WRAP1:", "SRX-RK1-"];
+const CASE_INSENSITIVE_TOKEN_PREFIXES: &[&str] =
+    &["SRX-PQC-SK1:", "SRX-PQC-WRAP1:", "SRX-RK1-", "SRX-SECRET:"];
 
-const BEARER_PREFIXES: &[&str] = &["Bearer ", "bearer ", "BEARER "];
+const BEARER_PREFIXES: &[&str] = &["Bearer ", "Bearer\t"];
 const PEM_BEGIN_PREFIX: &str = "-----BEGIN ";
 const PEM_END_PREFIX: &str = "-----END ";
 
@@ -270,7 +271,9 @@ impl StreamingTokenRedactor {
                 } => {
                     let rest = &bytes[pos..];
                     if !saw_end_marker {
-                        if let Some(rel) = find_subslice(rest, PEM_END_PREFIX.as_bytes()) {
+                        if let Some(rel) =
+                            find_subslice_ignore_ascii_case(rest, PEM_END_PREFIX.as_bytes())
+                        {
                             let step = rel + PEM_END_PREFIX.len();
                             pos += step;
                             discarded = discarded.saturating_add(step);
@@ -330,8 +333,18 @@ impl StreamingTokenRedactor {
     }
 }
 
+fn find_subslice_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle))
+}
+
 fn match_secret_prefix(slice: &[u8], prev: Option<u8>) -> Option<(&'static str, RedactMode)> {
-    if slice.starts_with(PEM_BEGIN_PREFIX.as_bytes()) {
+    let pem_b = PEM_BEGIN_PREFIX.as_bytes();
+    if slice.len() >= pem_b.len() && slice[..pem_b.len()].eq_ignore_ascii_case(pem_b) {
         return Some((
             PEM_BEGIN_PREFIX,
             RedactMode::PemBody {
@@ -341,8 +354,11 @@ fn match_secret_prefix(slice: &[u8], prev: Option<u8>) -> Option<(&'static str, 
         ));
     }
     for prefix in BEARER_PREFIXES {
-        let pb = prefix.as_bytes();
-        if slice.starts_with(pb) && has_left_boundary(prev, pb) {
+        let bearer_b = prefix.as_bytes();
+        if slice.len() >= bearer_b.len()
+            && slice[..bearer_b.len()].eq_ignore_ascii_case(bearer_b)
+            && has_left_boundary(prev, bearer_b)
+        {
             return Some((
                 prefix,
                 RedactMode::BearerHeader {
@@ -392,12 +408,16 @@ fn could_be_secret_prefix(slice: &[u8], prev: Option<u8>) -> bool {
     if slice.is_empty() {
         return false;
     }
-    if PEM_BEGIN_PREFIX.as_bytes().starts_with(slice) {
+    let pem_b = PEM_BEGIN_PREFIX.as_bytes();
+    if slice.len() <= pem_b.len() && pem_b[..slice.len()].eq_ignore_ascii_case(slice) {
         return true;
     }
     for prefix in BEARER_PREFIXES {
-        let pb = prefix.as_bytes();
-        if pb.starts_with(slice) && has_left_boundary(prev, pb) {
+        let bearer_b = prefix.as_bytes();
+        if slice.len() <= bearer_b.len()
+            && bearer_b[..slice.len()].eq_ignore_ascii_case(slice)
+            && has_left_boundary(prev, bearer_b)
+        {
             return true;
         }
     }
@@ -767,6 +787,36 @@ mod tests {
                 ),
                 "expected escaped secret detection for {escaped}"
             );
+        }
+    }
+
+    #[test]
+    fn stream_redactor_scrubs_split_lowercase_pem_mixed_bearer_and_srx_secret() {
+        for (sample, leaked) in [
+            (
+                "pre -----begin private key-----\nm34streampem\n-----end private key----- post",
+                "m34streampem",
+            ),
+            ("hdr BeArEr m34streambearer end", "m34streambearer"),
+            ("val srx-secret:m34streamsrx end", "m34streamsrx"),
+        ] {
+            for step in [1usize, 3usize] {
+                let mut redactor = StreamingTokenRedactor::new();
+                let mut out = String::new();
+                let bytes = sample.as_bytes();
+                for chunk in bytes.chunks(step) {
+                    out.push_str(&redactor.push_str(std::str::from_utf8(chunk).unwrap_or("")));
+                }
+                out.push_str(&redactor.finish());
+                assert!(
+                    out.contains(REDACTED_MARKER),
+                    "missing redaction marker for step={step} sample={sample:?}: {out:?}"
+                );
+                assert!(
+                    !out.contains(leaked),
+                    "leaked {leaked} for step={step}: {out:?}"
+                );
+            }
         }
     }
 }

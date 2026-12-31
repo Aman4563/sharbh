@@ -49,18 +49,25 @@ const WASM_SECRET_PREFIXES: &[&[u8]] = &[
     b"whsec_",
     b"sk_live_",
     b"rk_live_",
-    b"-----BEGIN ",
 ];
 
 #[cfg(any(target_arch = "wasm32", test))]
-const WASM_CASE_INSENSITIVE_SECRET_PREFIXES: &[&[u8]] =
-    &[b"srx-rk1-", b"srx-pqc-sk1:", b"srx-pqc-wrap1:"];
+const WASM_CASE_INSENSITIVE_SECRET_PREFIXES: &[&[u8]] = &[
+    b"srx-rk1-",
+    b"srx-pqc-sk1:",
+    b"srx-pqc-wrap1:",
+    b"srx-secret:",
+    b"-----begin ",
+    b"bearer ",
+    b"bearer\t",
+];
 
 #[cfg(any(target_arch = "wasm32", test))]
 fn wasm_has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
     if matched.eq_ignore_ascii_case(b"srx-rk1-")
         || matched.eq_ignore_ascii_case(b"srx-pqc-sk1:")
         || matched.eq_ignore_ascii_case(b"srx-pqc-wrap1:")
+        || matched.eq_ignore_ascii_case(b"srx-secret:")
     {
         return true;
     }
@@ -87,7 +94,7 @@ fn wasm_find_pem_end(bytes: &[u8], start: usize) -> usize {
     const MARKER: &[u8] = b"-----END ";
     if let Some(rel) = bytes[start..]
         .windows(MARKER.len())
-        .position(|w| w == MARKER)
+        .position(|w| w.eq_ignore_ascii_case(MARKER))
     {
         let after = start + rel + MARKER.len();
         if let Some(tail) = bytes[after..].windows(5).position(|w| w == b"-----") {
@@ -134,10 +141,17 @@ fn wasm_scan_rule(bytes: &[u8]) -> Option<&'static str> {
             || matched.eq_ignore_ascii_case(b"srx-pqc-wrap1:")
         {
             "srx-pqc-key"
+        } else if matched.eq_ignore_ascii_case(b"srx-secret:") {
+            "srx-secret"
+        } else if matched.eq_ignore_ascii_case(b"-----begin ") {
+            "private-key"
+        } else if matched.eq_ignore_ascii_case(b"bearer ")
+            || matched.eq_ignore_ascii_case(b"bearer\t")
+        {
+            "bearer-token"
         } else {
             match matched {
                 b"AKIA" | b"ASIA" => "aws-access-key",
-                b"-----BEGIN " => "private-key",
                 p if p.starts_with(b"gh") => "github-token",
                 _ => "api-key",
             }
@@ -170,8 +184,19 @@ fn wasm_redact(input: &str) -> (String, u32) {
         out.push_str(REDACTION_TOKEN);
         count = count.saturating_add(1);
 
-        if matched == b"-----BEGIN " {
+        if matched.eq_ignore_ascii_case(b"-----begin ") {
             cursor = wasm_find_pem_end(bytes, abs_end);
+        } else if matched.eq_ignore_ascii_case(b"bearer ")
+            || matched.eq_ignore_ascii_case(b"bearer\t")
+        {
+            let mut end = abs_end;
+            while end < bytes.len() && matches!(bytes[end], b' ' | b'\t') {
+                end += 1;
+            }
+            while end < bytes.len() && wasm_is_token_byte(bytes[end]) {
+                end += 1;
+            }
+            cursor = end.max(abs_end);
         } else {
             let mut end = abs_end;
             while end < bytes.len() && wasm_is_token_byte(bytes[end]) {
@@ -361,5 +386,15 @@ mod tests {
         let (redacted, count) = wasm_redact(clean);
         assert_eq!(count, 0);
         assert_eq!(redacted, clean);
+
+        let pem = "-----begin private key-----\nwasmbody\n-----end private key-----";
+        assert_eq!(wasm_scan_rule(pem.as_bytes()), Some("private-key"));
+        assert!(!wasm_redact(pem).0.contains("wasmbody"));
+        let srx = "srx-secret:abc123";
+        assert_eq!(wasm_scan_rule(srx.as_bytes()), Some("srx-secret"));
+        assert_eq!(wasm_redact(srx), ("[REDACTED:SRX]".to_owned(), 1));
+        let bearer = "BeArEr wasm_tok_123";
+        assert_eq!(wasm_scan_rule(bearer.as_bytes()), Some("bearer-token"));
+        assert_eq!(wasm_redact(bearer), ("[REDACTED:SRX]".to_owned(), 1));
     }
 }

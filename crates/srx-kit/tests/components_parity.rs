@@ -2297,3 +2297,30 @@ fn m33_a11y_tv_and_telemetry_bound_raw_scans_and_block_split_secret_smuggling() 
         );
     }
 }
+
+#[test]
+fn m34_k_inv_12_case_insensitive_pem_bearer_and_srx_secret_parity() {
+    use srx_kit::sanitize_bounded_ui_text;
+
+    for (raw, leaked) in [
+        (
+            "-----begin private key-----\nm34pemsecret\n-----end private key-----",
+            "m34pemsecret",
+        ),
+        (
+            "-----be\u{200B}gin private key-----\nm34splitpem\n-----end private key-----",
+            "m34splitpem",
+        ),
+        ("BeArEr m34bearertok1234", "m34bearertok1234"),
+        ("Be\u{202E}ArEr m34splitbearer", "m34splitbearer"),
+        ("SRX-SECRET:m34srxsecret123", "m34srxsecret123"),
+        ("srx-secret:m34srxlower123", "m34srxlower123"),
+        ("srx-\nsecret:m34splitsecret", "m34splitsecret"),
+    ] {
+        let cleaned = sanitize_bounded_ui_text(raw, 256);
+        assert!(
+            !cleaned.contains(leaked),
+            "leaked {leaked} from {raw:?}: {cleaned:?}"
+        );
+    }
+}

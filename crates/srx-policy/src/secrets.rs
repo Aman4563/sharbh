@@ -77,10 +77,6 @@ const SECRET_PREFIXES: &[&str] = &[
     "whsec_",
     "sk_live_",
     "rk_live_",
-    "-----BEGIN ",
-    "Bearer ",
-    "bearer ",
-    "BEARER ",
 ];
 
 const SECRET_PREFIX_RULE_IDS: &[&str] = &[
@@ -111,17 +107,25 @@ const SECRET_PREFIX_RULE_IDS: &[&str] = &[
     "SECRET_WEBHOOK_SECRET",
     "SECRET_STRIPE_SECRET",
     "SECRET_STRIPE_RESTRICTED",
-    "SECRET_PEM_HEADER",
-    "SECRET_BEARER_TOKEN",
-    "SECRET_BEARER_TOKEN",
-    "SECRET_BEARER_TOKEN",
 ];
 
-const CASE_INSENSITIVE_SECRET_PREFIXES: &[&str] = &["SRX-PQC-SK1:", "SRX-PQC-WRAP1:", "SRX-RK1-"];
+const CASE_INSENSITIVE_SECRET_PREFIXES: &[&str] = &[
+    "SRX-PQC-SK1:",
+    "SRX-PQC-WRAP1:",
+    "SRX-RK1-",
+    "SRX-SECRET:",
+    "-----BEGIN ",
+    "Bearer ",
+    "Bearer\t",
+];
 const CASE_INSENSITIVE_SECRET_RULE_IDS: &[&str] = &[
     "SECRET_SRX_PQC_SK1",
     "SECRET_SRX_PQC_WRAP1",
     "SECRET_SRX_RK1",
+    "SECRET_SRX_SECRET",
+    "SECRET_PEM_HEADER",
+    "SECRET_BEARER_TOKEN",
+    "SECRET_BEARER_TOKEN",
 ];
 
 const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
@@ -215,7 +219,7 @@ impl LinearSecretMatcher {
                 rule_id,
                 byte_offset: abs_start,
             });
-            if matched == b"-----BEGIN " {
+            if matched.eq_ignore_ascii_case(b"-----BEGIN ") {
                 cursor = find_pem_end(bytes, abs_end);
             } else {
                 let mut end = abs_end;
@@ -257,7 +261,7 @@ impl LinearSecretMatcher {
                 continue;
             }
             count = count.saturating_add(1);
-            if matched == b"-----BEGIN " {
+            if matched.eq_ignore_ascii_case(b"-----BEGIN ") {
                 cursor = find_pem_end(bytes, abs_end);
             } else {
                 let mut end = abs_end;
@@ -309,7 +313,7 @@ impl LinearSecretMatcher {
             out.push_str(REDACTION_TOKEN);
             count = count.saturating_add(1);
 
-            if matched == b"-----BEGIN " {
+            if matched.eq_ignore_ascii_case(b"-----BEGIN ") {
                 cursor = find_pem_end(bytes, abs_end);
             } else {
                 let mut end = abs_end;
@@ -328,6 +332,7 @@ fn has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
     if matched.eq_ignore_ascii_case(b"srx-rk1-")
         || matched.eq_ignore_ascii_case(b"srx-pqc-sk1:")
         || matched.eq_ignore_ascii_case(b"srx-pqc-wrap1:")
+        || matched.eq_ignore_ascii_case(b"srx-secret:")
     {
         return true;
     }
@@ -345,7 +350,7 @@ fn has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
 }
 
 fn is_bearer_prefix(matched: &[u8]) -> bool {
-    matches!(matched, b"Bearer " | b"bearer " | b"BEARER ")
+    matched.eq_ignore_ascii_case(b"Bearer ") || matched.eq_ignore_ascii_case(b"Bearer\t")
 }
 
 fn find_bearer_token_end(bytes: &[u8], after_prefix: usize) -> Option<usize> {
@@ -368,7 +373,7 @@ fn find_pem_end(bytes: &[u8], start: usize) -> usize {
     const MARKER: &[u8] = b"-----END ";
     if let Some(rel) = bytes[start..]
         .windows(MARKER.len())
-        .position(|w| w == MARKER)
+        .position(|w| w.eq_ignore_ascii_case(MARKER))
     {
         let after = start + rel + MARKER.len();
         if let Some(tail) = bytes[after..].windows(5).position(|w| w == b"-----") {
@@ -852,5 +857,42 @@ mod tests {
         let clean = "normal status ok";
         assert_eq!(matcher.scan(clean.as_bytes()), ScrubStatus::Clean);
         assert_eq!(matcher.redact(clean), (clean.to_owned(), 0));
+    }
+
+    #[test]
+    fn secret_matcher_closes_case_insensitive_pem_bearer_and_srx_secret_bypasses() {
+        let matcher = LinearSecretMatcher::new();
+        for (sample, leaked) in [
+            (
+                "-----begin private key-----\nm34pembody\n-----end private key----- tail",
+                "m34pembody",
+            ),
+            (
+                "-----BeGiN ec private key-----\nm34mixedpem\n-----EnD ec private key-----",
+                "m34mixedpem",
+            ),
+            ("BeArEr m34bearertok1234", "m34bearertok1234"),
+            ("bEaReR\tm34tabbearer5678", "m34tabbearer5678"),
+            ("SRX-SECRET:m34srxsecret123", "m34srxsecret123"),
+            ("embeddedsrx-secret:m34srxlower456", "m34srxlower456"),
+        ] {
+            assert!(
+                matches!(
+                    matcher.scan(sample.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                ),
+                "expected secret match for {sample:?}"
+            );
+            assert!(
+                !matcher.find_matches(sample.as_bytes()).is_empty(),
+                "expected match hit for {sample:?}"
+            );
+            let (redacted, count) = matcher.redact(sample);
+            assert!(count >= 1, "expected redaction for {sample:?}");
+            assert!(
+                !redacted.contains(leaked),
+                "leaked {leaked} in {redacted:?}"
+            );
+        }
     }
 }
