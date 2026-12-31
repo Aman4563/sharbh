@@ -298,6 +298,34 @@ pub enum MachineAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify a WSL 2 guest relay binary digest, vsock-only binding, and handshake via srx-remote.
+    WslCheck {
+        #[arg(long)]
+        distro: String,
+        #[arg(long)]
+        binary: PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long)]
+        cid: Option<u32>,
+        #[arg(long)]
+        port: Option<u32>,
+        #[arg(long)]
+        tcp_loopback: Option<u16>,
+        #[arg(long)]
+        tcp_any: Option<String>,
+        #[arg(long)]
+        login_shell: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate a declarative remote split-pane layout snapshot via srx-remote.
+    LayoutCheck {
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Subcommands for `srx skill` (read-only discovery and verification).
@@ -1654,6 +1682,108 @@ fn build_machine_env_clear_args(
     Ok(out)
 }
 
+fn validate_clean_helper_path(path: &std::path::Path, flag: &str) -> Result<String, String> {
+    let raw = path.to_string_lossy();
+    if raw.trim().is_empty()
+        || raw != raw.trim()
+        || raw.starts_with('-')
+        || raw.chars().any(srx_proto::is_invisible_or_control)
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(format!("invalid {flag} path"));
+    }
+    Ok(raw.into_owned())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_machine_wsl_check_args(
+    distro: &str,
+    binary: &std::path::Path,
+    sha256: &str,
+    cid: Option<u32>,
+    port: Option<u32>,
+    tcp_loopback: Option<u16>,
+    tcp_any: Option<&str>,
+    login_shell: bool,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    if distro.trim().is_empty()
+        || distro != distro.trim()
+        || distro.starts_with('-')
+        || distro.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("invalid --distro identifier".to_owned());
+    }
+    if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("invalid --sha256: expected 64 ASCII hex characters".to_owned());
+    }
+    let has_vsock = cid.is_some() || port.is_some();
+    let mode_count =
+        usize::from(has_vsock) + usize::from(tcp_loopback.is_some()) + usize::from(tcp_any.is_some());
+    if mode_count != 1 {
+        return Err(
+            "choose exactly one transport binding: --cid/--port, --tcp-loopback, or --tcp-any"
+                .to_owned(),
+        );
+    }
+    let mut out = vec![
+        "wsl-check".to_owned(),
+        "--distro".to_owned(),
+        distro.to_owned(),
+        "--binary".to_owned(),
+        validate_clean_helper_path(binary, "--binary")?,
+        "--sha256".to_owned(),
+        sha256.to_ascii_lowercase(),
+    ];
+    if let Some(c) = cid {
+        out.push("--cid".to_owned());
+        out.push(c.to_string());
+    }
+    if let Some(p) = port {
+        out.push("--port".to_owned());
+        out.push(p.to_string());
+    }
+    if let Some(p) = tcp_loopback {
+        out.push("--tcp-loopback".to_owned());
+        out.push(p.to_string());
+    }
+    if let Some(addr) = tcp_any {
+        if addr.trim().is_empty()
+            || addr != addr.trim()
+            || addr.starts_with('-')
+            || addr.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err("invalid --tcp-any address".to_owned());
+        }
+        out.push("--tcp-any".to_owned());
+        out.push(addr.to_owned());
+    }
+    if login_shell {
+        out.push("--login-shell".to_owned());
+    }
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+fn build_machine_layout_check_args(
+    file: &std::path::Path,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    let mut out = vec![
+        "layout-check".to_owned(),
+        "--file".to_owned(),
+        validate_clean_helper_path(file, "--file")?,
+    ];
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
 fn run_remote_helper(args: &[String]) -> Result<(), String> {
     let bin = srx_sys::resolve_helper_bin("srx-remote")
         .ok_or_else(|| "helper binary 'srx-remote' not found next to srx".to_owned())?;
@@ -1809,6 +1939,34 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
             json,
         } => {
             let args = build_machine_env_clear_args(&target, &state_dir, json)?;
+            run_remote_helper(&args)?;
+        }
+        MachineAction::WslCheck {
+            distro,
+            binary,
+            sha256,
+            cid,
+            port,
+            tcp_loopback,
+            tcp_any,
+            login_shell,
+            json,
+        } => {
+            let args = build_machine_wsl_check_args(
+                &distro,
+                &binary,
+                &sha256,
+                cid,
+                port,
+                tcp_loopback,
+                tcp_any.as_deref(),
+                login_shell,
+                json,
+            )?;
+            run_remote_helper(&args)?;
+        }
+        MachineAction::LayoutCheck { file, json } => {
+            let args = build_machine_layout_check_args(&file, json)?;
             run_remote_helper(&args)?;
         }
     }
@@ -3879,5 +4037,95 @@ mod tests {
         for bad in ["", "   ", "bad/provider", "bad id", "a\u{202E}b"] {
             assert!(super::validate_cli_auth_ident(bad, "provider").is_err());
         }
+    }
+
+    #[test]
+    fn machine_wsl_check_and_layout_check_arg_builders_fail_closed() {
+        let sha = "a".repeat(64);
+        let ok_wsl = super::build_machine_wsl_check_args(
+            "Ubuntu-24.04",
+            std::path::Path::new("/usr/local/bin/srx-wsl"),
+            &sha,
+            Some(2),
+            Some(7842),
+            None,
+            None,
+            false,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("valid wsl-check args failed: {e}"));
+        assert_eq!(ok_wsl[0], "wsl-check");
+        assert!(ok_wsl.contains(&"--json".to_owned()));
+
+        assert!(
+            super::build_machine_wsl_check_args(
+                "ubuntu",
+                std::path::Path::new("../escape"),
+                &sha,
+                Some(2),
+                Some(7842),
+                None,
+                None,
+                false,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_wsl_check_args(
+                "ubuntu",
+                std::path::Path::new("/usr/local/bin/srx-wsl"),
+                "not-hex",
+                Some(2),
+                Some(7842),
+                None,
+                None,
+                false,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_wsl_check_args(
+                "ubuntu",
+                std::path::Path::new("/usr/local/bin/srx-wsl"),
+                &sha,
+                Some(2),
+                Some(7842),
+                Some(7842),
+                None,
+                false,
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            super::build_machine_wsl_check_args(
+                "--inject",
+                std::path::Path::new("/usr/local/bin/srx-wsl"),
+                &sha,
+                Some(2),
+                Some(7842),
+                None,
+                None,
+                false,
+                false,
+            )
+            .is_err()
+        );
+
+        let ok_lay = super::build_machine_layout_check_args(
+            std::path::Path::new("/tmp/layout.json"),
+            true,
+        )
+        .unwrap_or_else(|e| panic!("valid layout-check args failed: {e}"));
+        assert_eq!(ok_lay, vec!["layout-check", "--file", "/tmp/layout.json", "--json"]);
+        assert!(
+            super::build_machine_layout_check_args(std::path::Path::new("../layout.json"), false)
+                .is_err()
+        );
+        assert!(
+            super::build_machine_layout_check_args(std::path::Path::new("--flag"), false).is_err()
+        );
     }
 }

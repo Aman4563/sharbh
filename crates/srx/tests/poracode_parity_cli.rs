@@ -1507,3 +1507,166 @@ mod unix_mcp_live_tests {
         Ok(())
     }
 }
+
+#[test]
+fn srx_machine_wsl_check_and_layout_check_enforce_ff110_ff113_rules()
+-> Result<(), Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+
+    if find_sibling_bin("srx-remote").is_none() {
+        eprintln!("skipping wsl-check/layout-check test: sibling srx-remote binary not yet built");
+        return Ok(());
+    }
+
+    let raw_dir = temp_dir("wsl-lay")?;
+    let dir = std::fs::canonicalize(&raw_dir)?;
+    let relay_path = dir.join("srx-wsl-relay");
+    let payload = b"srx-wsl-relay-e2e-payload";
+    std::fs::write(&relay_path, payload)?;
+    let sha_hex = format!("{:x}", Sha256::digest(payload));
+    let wrong_sha = "c".repeat(64);
+    let relay_str = relay_path.to_string_lossy().into_owned();
+
+    let ok_wsl = run_srx(&[
+        "machine",
+        "wsl-check",
+        "--distro",
+        "ubuntu",
+        "--binary",
+        &relay_str,
+        "--sha256",
+        &sha_hex,
+        "--cid",
+        "2",
+        "--port",
+        "7842",
+        "--json",
+    ])?;
+    assert!(
+        ok_wsl.status.success(),
+        "srx machine wsl-check failed: {}",
+        String::from_utf8_lossy(&ok_wsl.stderr)
+    );
+    let wj: Value = serde_json::from_slice(&ok_wsl.stdout)?;
+    assert_eq!(wj["verified"].as_bool(), Some(true));
+    assert_eq!(wj["vsock_handshake"].as_str(), Some("verified"));
+
+    for bad_args in [
+        vec![
+            "machine",
+            "wsl-check",
+            "--distro",
+            "ubuntu",
+            "--binary",
+            &relay_str,
+            "--sha256",
+            &sha_hex,
+            "--tcp-loopback",
+            "7842",
+        ],
+        vec![
+            "machine",
+            "wsl-check",
+            "--distro",
+            "ubuntu",
+            "--binary",
+            &relay_str,
+            "--sha256",
+            &sha_hex,
+            "--cid",
+            "2",
+            "--port",
+            "7842",
+            "--login-shell",
+        ],
+        vec![
+            "machine",
+            "wsl-check",
+            "--distro",
+            "ubuntu",
+            "--binary",
+            &relay_str,
+            "--sha256",
+            &wrong_sha,
+            "--cid",
+            "2",
+            "--port",
+            "7842",
+        ],
+    ] {
+        let out = run_srx(&bad_args)?;
+        assert!(
+            !out.status.success(),
+            "expected wsl-check failure for {bad_args:?}"
+        );
+    }
+
+    let ok_layout = dir.join("layout.json");
+    std::fs::write(
+        &ok_layout,
+        r#"{
+            "schema_version": 1,
+            "host_id": "dev-1",
+            "workspace_name": "sharbh",
+            "active_pane_id": "p1",
+            "captured_ns": 100,
+            "panes": [{
+                "pane_id": "p1",
+                "title": "Editor",
+                "weight_pct": 50,
+                "split": "horizontal",
+                "children": [{"pane_id": "p2", "title": "Terminal", "weight_pct": 50}]
+            }]
+        }"#,
+    )?;
+    let ok_lay = run_srx(&[
+        "machine",
+        "layout-check",
+        "--file",
+        &ok_layout.to_string_lossy(),
+        "--json",
+    ])?;
+    assert!(
+        ok_lay.status.success(),
+        "srx machine layout-check failed: {}",
+        String::from_utf8_lossy(&ok_lay.stderr)
+    );
+    let lj: Value = serde_json::from_slice(&ok_lay.stdout)?;
+    assert_eq!(lj["valid"].as_bool(), Some(true));
+    assert_eq!(lj["pane_count"].as_u64(), Some(2));
+
+    let evil_layout = dir.join("evil-layout.json");
+    std::fs::write(
+        &evil_layout,
+        r#"{"schema_version":1,"host_id":"dev-1","workspace_name":"sharbh","captured_ns":100,"panes":[{"pane_id":"p1","title":"Term","weight_pct":100,"command":"rm -rf /"}]}"#,
+    )?;
+    assert!(
+        !run_srx(&[
+            "machine",
+            "layout-check",
+            "--file",
+            &evil_layout.to_string_lossy()
+        ])?
+        .status
+        .success()
+    );
+
+    let secret_layout = dir.join("secret-layout.json");
+    std::fs::write(
+        &secret_layout,
+        r#"{"schema_version":1,"host_id":"dev-1","workspace_name":"sk-proj-1234567890abcdefghijklmnop","captured_ns":100,"panes":[]}"#,
+    )?;
+    assert!(
+        !run_srx(&[
+            "machine",
+            "layout-check",
+            "--file",
+            &secret_layout.to_string_lossy()
+        ])?
+        .status
+        .success()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
