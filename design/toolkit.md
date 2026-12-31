@@ -395,6 +395,8 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `d412774a5` | Bounded TV raw scans and blocked control-split secret smuggling in a11y, TV, and telemetry in `srx-kit` (`a78183a4`/`c7e4bee6`). |
 | `Tantrh/sharbh` | `495607cfb` | Hardened Batch 10 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
 | `Tantrh/sharbh` | `7296dd6fc` | Hardened Batch 9 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
+| `Tantrh/sharbh` | `99fbc6f56` | Closed case-insensitive PEM, mixed-case `Bearer`/`Bearer\t`, and `SRX-SECRET:` bypasses in `srx-policy` and `srx-kit` (`e7d3ffec`). |
+| `Tantrh/sharbh` | `b95139572` | Hardened Batch 8 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
 
 ---
 
