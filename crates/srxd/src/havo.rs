@@ -18,7 +18,7 @@ use srx_proto::{
 };
 use srx_store::format_taste_markdown_entry;
 use srx_sys::{OsClock, SystemClock};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::Path;
 use uuid::Uuid;
@@ -30,7 +30,17 @@ pub const TASTE_DEDUP_PRUNE_INTERVAL_NS: i64 = 86_400 * 1_000_000_000;
 /// Maximum byte length allowed when reading `.srx/taste.md` (`1 MiB`).
 const MAX_TASTE_MD_BYTES: usize = 1024 * 1024;
 const MAX_REPO_ID_BYTES: usize = 256;
+const MAX_TASTE_KEY_BYTES: usize = 256;
+const MAX_ESCAPE_REASON_BYTES: usize = 1024;
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
 
 /// Caller identity projected into `Cedar` `inv-havo-*` evaluation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,11 +92,29 @@ fn plane_label(plane: SocketPlane) -> &'static str {
 fn validate_repo_id(raw: &str) -> Result<(), DaemonError> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
+        || raw != trimmed
         || raw.len() > MAX_REPO_ID_BYTES
+        || raw.contains("..")
+        || raw.contains('\\')
         || raw.chars().any(is_invisible_or_control)
     {
         return Err(DaemonError::BadRequest(format!(
-            "repo_id must be 1..={MAX_REPO_ID_BYTES} bytes without control or invisible characters"
+            "repo_id must be 1..={MAX_REPO_ID_BYTES} trimmed bytes without traversal, backslash, control, or invisible characters"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_taste_identifier(raw: &str, label: &str) -> Result<(), DaemonError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || raw != trimmed
+        || raw.len() > MAX_TASTE_KEY_BYTES
+        || raw.contains('`')
+        || raw.chars().any(is_invisible_or_control)
+    {
+        return Err(DaemonError::BadRequest(format!(
+            "{label} must be 1..={MAX_TASTE_KEY_BYTES} trimmed bytes without backticks, control, or invisible characters"
         )));
     }
     Ok(())
@@ -149,19 +177,34 @@ fn ensure_not_symlink(path: &Path, label: &str) -> Result<(), DaemonError> {
     }
 }
 
-fn append_taste_markdown_atomic(workspace_root: &Path, entry_line: &str) -> Result<(), DaemonError> {
-    ensure_not_symlink(workspace_root, "workspace_root")?;
+fn ensure_ancestors_not_symlink(path: &Path, label: &str) -> Result<(), DaemonError> {
+    for ancestor in path.ancestors() {
+        if ancestor.as_os_str().is_empty() {
+            continue;
+        }
+        ensure_not_symlink(ancestor, label)?;
+    }
+    Ok(())
+}
+
+fn append_taste_markdown_atomic(
+    workspace_root: &Path,
+    entry_line: &str,
+) -> Result<(), DaemonError> {
+    ensure_ancestors_not_symlink(workspace_root, "workspace_root")?;
     let srx_dir = workspace_root.join(".srx");
     ensure_not_symlink(&srx_dir, ".srx dir")?;
-    if !srx_dir.exists() {
-        fs::create_dir(&srx_dir)
-            .map_err(|e| DaemonError::Io(format!("create .srx dir failed: {e}")))?;
-        ensure_not_symlink(&srx_dir, ".srx dir")?;
+    match fs::create_dir(&srx_dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(DaemonError::Io(format!("create .srx dir failed: {e}"))),
     }
     let dir_meta = fs::symlink_metadata(&srx_dir)
         .map_err(|e| DaemonError::Io(format!("stat .srx dir failed: {e}")))?;
-    if !dir_meta.file_type().is_dir() {
-        return Err(DaemonError::Policy(".srx is not a directory".to_owned()));
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return Err(DaemonError::Policy(
+            ".srx must be a non-symlink directory".to_owned(),
+        ));
     }
 
     let taste_path = srx_dir.join("taste.md");
@@ -188,6 +231,15 @@ fn append_taste_markdown_atomic(workspace_root: &Path, entry_line: &str) -> Resu
                     ".srx/taste.md is not a regular file".to_owned(),
                 ));
             }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() != 1 {
+                    return Err(DaemonError::Policy(
+                        ".srx/taste.md must not be hardlinked".to_owned(),
+                    ));
+                }
+            }
             if meta.len() > MAX_TASTE_MD_BYTES as u64 {
                 return Err(DaemonError::BadRequest(format!(
                     ".srx/taste.md exceeds {MAX_TASTE_MD_BYTES} bytes"
@@ -202,8 +254,9 @@ fn append_taste_markdown_atomic(workspace_root: &Path, entry_line: &str) -> Resu
                     ".srx/taste.md exceeds {MAX_TASTE_MD_BYTES} bytes"
                 )));
             }
-            existing = String::from_utf8(buf)
-                .map_err(|e| DaemonError::BadRequest(format!(".srx/taste.md invalid UTF-8: {e}")))?;
+            existing = String::from_utf8(buf).map_err(|e| {
+                DaemonError::BadRequest(format!(".srx/taste.md invalid UTF-8: {e}"))
+            })?;
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(DaemonError::Io(format!("open .srx/taste.md failed: {e}"))),
@@ -245,7 +298,14 @@ fn append_taste_markdown_atomic(workspace_root: &Path, entry_line: &str) -> Resu
         ensure_not_symlink(&taste_path, ".srx/taste.md")?;
         fs::rename(&tmp_path, &taste_path)
             .map_err(|e| DaemonError::Io(format!("rename taste temp file failed: {e}")))?;
-        if let Ok(dir_file) = File::open(&srx_dir) {
+        let mut dir_opts = fs::OpenOptions::new();
+        dir_opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            dir_opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW);
+        }
+        if let Ok(dir_file) = dir_opts.open(&srx_dir) {
             let _ = dir_file.sync_all();
         }
         Ok(())
@@ -503,6 +563,11 @@ impl DaemonRuntime {
                 rpc_kind::CMD_TASTE_PRIOR_LIST,
             ));
         }
+        if req.repo_root_hash == [0u8; 32] {
+            return Err(DaemonError::BadRequest(
+                "repo_root_hash must not be all zeros".to_owned(),
+            ));
+        }
         let now_ns = SystemClock.now_ns();
         let resource_id = hex_lower_32(&req.repo_root_hash);
         let permitted = self.evaluate_havo_cedar(
@@ -555,6 +620,14 @@ impl DaemonRuntime {
                 rpc_kind::CMD_TASTE_EVENT_RECORD,
             ));
         }
+        if req.repo_root_hash == [0u8; 32]
+            || req.source_event_id == [0u8; 16]
+            || req.session_id == [0u8; 16]
+        {
+            return Err(DaemonError::BadRequest(
+                "taste event IDs and repo_root_hash must not be all zeros".to_owned(),
+            ));
+        }
         let now_ns = SystemClock.now_ns();
         let session_tainted = {
             let db = self
@@ -577,7 +650,7 @@ impl DaemonRuntime {
         let derived_rev = if matches!(
             req.obligation_kind,
             Some(ObligationKind::FormatOnly | ObligationKind::DocsOnly)
-        ) && req.ast_category_ref.is_some()
+        ) && req.ast_category_ref.is_some_and(|r| r != [0u8; 32])
         {
             Reversibility::Reversible
         } else {
@@ -628,6 +701,11 @@ impl DaemonRuntime {
                 rpc_kind::CMD_TASTE_PRIOR_MUTATE,
             ));
         }
+        if req.repo_root_hash == [0u8; 32] {
+            return Err(DaemonError::BadRequest(
+                "repo_root_hash must not be all zeros".to_owned(),
+            ));
+        }
         let now_ns = SystemClock.now_ns();
         let resource_id = hex_lower_32(&req.repo_root_hash);
         match req.action {
@@ -659,21 +737,18 @@ impl DaemonRuntime {
                 let decision_key = req.decision_key.as_deref().ok_or_else(|| {
                     DaemonError::BadRequest("PinRule requires decision_key".to_owned())
                 })?;
-                if req
-                    .pinned_rule_id
-                    .as_deref()
-                    .is_none_or(|s| s.trim().is_empty())
-                {
-                    return Err(DaemonError::BadRequest(
-                        "PinRule requires pinned_rule_id".to_owned(),
-                    ));
-                }
-                let canonical_root = fs::canonicalize(&self.config.workspace_root).map_err(|e| {
-                    DaemonError::Io(format!("canonicalize workspace_root failed: {e}"))
+                validate_taste_identifier(decision_key, "decision_key")?;
+                let pinned_rule_id = req.pinned_rule_id.as_deref().ok_or_else(|| {
+                    DaemonError::BadRequest("PinRule requires pinned_rule_id".to_owned())
                 })?;
-                let expected_hash = *blake3::hash(canonical_root.to_string_lossy().as_bytes())
-                    .as_bytes();
-                if req.repo_root_hash != expected_hash {
+                validate_taste_identifier(pinned_rule_id, "pinned_rule_id")?;
+                let canonical_root =
+                    fs::canonicalize(&self.config.workspace_root).map_err(|e| {
+                        DaemonError::Io(format!("canonicalize workspace_root failed: {e}"))
+                    })?;
+                let expected_hash =
+                    *blake3::hash(canonical_root.to_string_lossy().as_bytes()).as_bytes();
+                if !ct_eq_32(&req.repo_root_hash, &expected_hash) {
                     return Err(DaemonError::Policy(
                         "PinRule repo_root_hash does not match workspace_root".to_owned(),
                     ));
@@ -687,7 +762,9 @@ impl DaemonRuntime {
                         .list_chat_sessions(128)
                         .map_err(|e| DaemonError::Store(e.to_string()))?;
                     let session = sessions.into_iter().next().ok_or_else(|| {
-                        DaemonError::Policy("PinRule requires a persisted linked session".to_owned())
+                        DaemonError::Policy(
+                            "PinRule requires a persisted linked session".to_owned(),
+                        )
                     })?;
                     if session.tainted {
                         return Err(DaemonError::Policy(
@@ -746,17 +823,29 @@ impl DaemonRuntime {
                         "Cedar policy denied MutateTastePrior".to_owned(),
                     ));
                 }
-                if LinearSecretMatcher::new().redact(&prior.default_value).1 > 0 {
+                validate_taste_identifier(&prior.decision_key, "prior.decision_key")?;
+                if prior.default_value.contains('`')
+                    || prior.default_value.chars().any(is_invisible_or_control)
+                {
                     return Err(DaemonError::Policy(
-                        "PinRule rejected secret material in default_value".to_owned(),
+                        "PinRule rejected unsafe characters in default_value".to_owned(),
+                    ));
+                }
+                let secret_matcher = LinearSecretMatcher::new();
+                if secret_matcher.redact(&prior.decision_key).1 > 0
+                    || secret_matcher.redact(&prior.default_value).1 > 0
+                {
+                    return Err(DaemonError::Policy(
+                        "PinRule rejected secret material in taste prior".to_owned(),
                     ));
                 }
                 let body = format!(
                     "- `{}`: `{}` (pinned)",
                     prior.decision_key, prior.default_value
                 );
-                let formatted = format_taste_markdown_entry(&body, proposed_rank, &prompt_input_ranks)
-                    .map_err(map_kernel_taste_err)?;
+                let formatted =
+                    format_taste_markdown_entry(&body, proposed_rank, &prompt_input_ranks)
+                        .map_err(map_kernel_taste_err)?;
                 append_taste_markdown_atomic(&canonical_root, &formatted)?;
                 let db = self
                     .kernel_db
@@ -790,6 +879,19 @@ impl DaemonRuntime {
             ));
         }
         validate_repo_id(&req.repo_id)?;
+        if req.review_id == [0u8; 16] {
+            return Err(DaemonError::BadRequest(
+                "review_id must not be all zeros".to_owned(),
+            ));
+        }
+        if req.reason.trim().is_empty()
+            || req.reason.len() > MAX_ESCAPE_REASON_BYTES
+            || req.reason.chars().any(is_invisible_or_control)
+        {
+            return Err(DaemonError::BadRequest(format!(
+                "reason must be 1..={MAX_ESCAPE_REASON_BYTES} bytes without control or invisible characters"
+            )));
+        }
         let now_ns = SystemClock.now_ns();
         let permitted = self.evaluate_havo_cedar(
             plane,

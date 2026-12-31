@@ -763,7 +763,8 @@ fn taste_pin_rule_requires_linked_clean_session_and_writes_taste_md() -> TestRes
 }
 
 #[tokio::test]
-async fn review_proof_get_negotiates_v1_vs_v2_and_decide_records_web_zero_js_sample() -> TestResult {
+async fn review_proof_get_negotiates_v1_vs_v2_and_decide_records_web_zero_js_sample() -> TestResult
+{
     let (rt, dir, _ws) = open_temp_daemon();
     let now_ns = SystemClock.now_ns();
     let review_id = *uuid::Uuid::now_v7().as_bytes();
@@ -798,7 +799,8 @@ async fn review_proof_get_negotiates_v1_vs_v2_and_decide_records_web_zero_js_sam
     }
 
     // Without EXT_CAP_HAVO_V1 -> V1 ReviewProofGetResp.
-    let (caps_v1, body_v1) = roundtrip_review_proof_over_uds(&client_sock, review_id, false).await?;
+    let (caps_v1, body_v1) =
+        roundtrip_review_proof_over_uds(&client_sock, review_id, false).await?;
     assert!(caps_v1.is_empty());
     let v1: ReviewProofGetResp = serde_json::from_slice(&body_v1)?;
     assert_eq!(v1.receipt.review_id, review_id);
@@ -864,6 +866,188 @@ async fn review_proof_get_negotiates_v1_vs_v2_and_decide_records_web_zero_js_sam
 
     shutdown.notify_waiters();
     let _ = tokio::time::timeout(std::time::Duration::from_secs(5), server_task).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn havo_hardening_rejects_zero_hashes_unsafe_ids_and_hardlinked_taste_md() -> TestResult {
+    let (rt, dir, ws) = open_temp_daemon();
+    let rh = repo_root_hash(&ws);
+    let now_ns = SystemClock.now_ns();
+    let sid = *uuid::Uuid::now_v7().as_bytes();
+    let n0 = *uuid::Uuid::now_v7().as_bytes();
+    {
+        let k_arc = rt.kernel_store_arc();
+        let db = k_arc.lock().unwrap_or_else(|_| panic!("lock"));
+        db.create_chat_session(
+            sid,
+            None,
+            "sharbh",
+            "harden-session",
+            "build",
+            "SupervisedWave",
+            "Tier2OsSandbox",
+            "AirgapLocal",
+            now_ns,
+        )?;
+        db.append_session_node(n0, sid, None, 0, 4, false, [0xBB; 32], now_ns)?;
+    }
+
+    // All-zero repo_root_hash rejected across list/record/mutate.
+    assert!(matches!(
+        rt.handle_taste_prior_list(
+            SocketPlane::Client,
+            &TastePriorListReq {
+                repo_root_hash: [0u8; 32],
+                include_forgotten: false,
+                limit: 10,
+            }
+        ),
+        Err(DaemonError::BadRequest(_))
+    ));
+    assert!(matches!(
+        rt.handle_taste_event_record(
+            SocketPlane::Client,
+            &TasteEventRecordReq {
+                repo_root_hash: [0u8; 32],
+                source_event_id: *uuid::Uuid::now_v7().as_bytes(),
+                session_id: sid,
+                decision_key: "fmt:comma".to_owned(),
+                default_value: "always".to_owned(),
+                obligation_kind: Some(ObligationKind::FormatOnly),
+                ast_category_ref: Some([0x44; 32]),
+                kind: TasteEventKind::Accept,
+                expected_reset_epoch: 0,
+            }
+        ),
+        Err(DaemonError::BadRequest(_))
+    ));
+    assert!(matches!(
+        rt.handle_taste_prior_mutate(
+            SocketPlane::Client,
+            &TastePriorMutateReq {
+                repo_root_hash: [0u8; 32],
+                decision_key: Some("fmt:comma".to_owned()),
+                pinned_rule_id: Some("rule-1".to_owned()),
+                action: TasteMutateAction::PinRule,
+                expected_reset_epoch: 0,
+            }
+        ),
+        Err(DaemonError::BadRequest(_))
+    ));
+
+    // All-zero ast_category_ref must NOT classify as Reversible.
+    rt.handle_taste_event_record(
+        SocketPlane::Client,
+        &TasteEventRecordReq {
+            repo_root_hash: rh,
+            source_event_id: *uuid::Uuid::now_v7().as_bytes(),
+            session_id: sid,
+            decision_key: "fmt:zero-ref".to_owned(),
+            default_value: "never".to_owned(),
+            obligation_kind: Some(ObligationKind::FormatOnly),
+            ast_category_ref: Some([0u8; 32]),
+            kind: TasteEventKind::Accept,
+            expected_reset_epoch: 0,
+        },
+    )?;
+    let priors = rt.handle_taste_prior_list(
+        SocketPlane::Client,
+        &TastePriorListReq {
+            repo_root_hash: rh,
+            include_forgotten: false,
+            limit: 16,
+        },
+    )?;
+    let zero_ref_prior = priors
+        .items
+        .iter()
+        .find(|p| p.decision_key == "fmt:zero-ref")
+        .ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "missing fmt:zero-ref prior")
+        })?;
+    assert_eq!(
+        zero_ref_prior.reversibility,
+        srx_proto::Reversibility::HardToReverse
+    );
+
+    // Unsafe repo_id, pinned_rule_id, and escape reason rejected.
+    for bad_repo in [" sharbh", "repo/../evil", "repo\\evil", "bad\u{202E}repo"] {
+        assert!(matches!(
+            rt.handle_havo_summary_get(
+                SocketPlane::Client,
+                &HavoSummaryReq {
+                    repo_id: bad_repo.to_owned(),
+                    window_days: 7,
+                }
+            ),
+            Err(DaemonError::BadRequest(_))
+        ));
+    }
+    assert!(matches!(
+        rt.handle_taste_prior_mutate(
+            SocketPlane::Client,
+            &TastePriorMutateReq {
+                repo_root_hash: rh,
+                decision_key: Some("fmt:ok".to_owned()),
+                pinned_rule_id: Some("bad\u{202E}rule".to_owned()),
+                action: TasteMutateAction::PinRule,
+                expected_reset_epoch: 0,
+            }
+        ),
+        Err(DaemonError::BadRequest(_))
+    ));
+    assert!(matches!(
+        rt.handle_havo_escape_record(
+            SocketPlane::Admin,
+            &HavoEscapeRecordReq {
+                source_event_id: *uuid::Uuid::now_v7().as_bytes(),
+                review_id: [0x11; 16],
+                repo_id: "sharbh".to_owned(),
+                severity: EscapeSeverity::P1,
+                reason: "bad\x1b[31mreason".to_owned(),
+                escape_incident_id: "inc-harden".to_owned(),
+            }
+        ),
+        Err(DaemonError::BadRequest(_))
+    ));
+
+    #[cfg(unix)]
+    {
+        rt.handle_taste_event_record(
+            SocketPlane::Client,
+            &TasteEventRecordReq {
+                repo_root_hash: rh,
+                source_event_id: *uuid::Uuid::now_v7().as_bytes(),
+                session_id: sid,
+                decision_key: "fmt:hardlink".to_owned(),
+                default_value: "always".to_owned(),
+                obligation_kind: Some(ObligationKind::FormatOnly),
+                ast_category_ref: Some([0x55; 32]),
+                kind: TasteEventKind::Accept,
+                expected_reset_epoch: 0,
+            },
+        )?;
+        let srx_dir = ws.join(".srx");
+        std::fs::create_dir_all(&srx_dir)?;
+        let taste_path = srx_dir.join("taste.md");
+        let decoy_path = ws.join("decoy.md");
+        std::fs::write(&decoy_path, "decoy\n")?;
+        std::fs::hard_link(&decoy_path, &taste_path)?;
+        let res = rt.handle_taste_prior_mutate(
+            SocketPlane::Client,
+            &TastePriorMutateReq {
+                repo_root_hash: rh,
+                decision_key: Some("fmt:hardlink".to_owned()),
+                pinned_rule_id: Some("rule-hl".to_owned()),
+                action: TasteMutateAction::PinRule,
+                expected_reset_epoch: 0,
+            },
+        );
+        assert!(matches!(res, Err(DaemonError::Policy(_))));
+    }
+
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
