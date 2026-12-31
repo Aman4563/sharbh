@@ -10,11 +10,13 @@ This folder holds print-flattened Register A vector masters for Sharbh. Every sh
 
 ## Files
 
-| File | Substrate | Format |
-| :--- | :--- | :--- |
-| `mark-dark.svg` | Dark fabrics and matte vinyl | Transparent `256x256` vector with solid wing blades and light crest. |
-| `mark-light.svg` | Light paper and light fabrics | Transparent `256x256` vector with solid wing blades and dark crest. |
-| `sticker-diecut.svg` | Die-cut laptop stickers | `300x300` vector with bleed margin and separate `cut-contour` layer. |
+<!-- srx:brand:start:inventory_print -->
+| Path | Bytes | SHA-256 |
+| :--- | ---: | :--- |
+| `brand/print/mark-dark.svg` | 1073 | `f1198ea07d08` |
+| `brand/print/mark-light.svg` | 1074 | `b3b808fc1f2a` |
+| `brand/print/sticker-diecut.svg` | 1342 | `f122726b85d2` |
+<!-- srx:brand:end:inventory_print -->
 
 ## Usage
 

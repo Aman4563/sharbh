@@ -7,6 +7,35 @@
 
 This directory stores desktop, ultrawide, and mobile wallpapers built from Sharbh (`sr`) artwork and the `Converging Trinity Banner`. The `srx-site` build publishes every image here on `sharbh.dev/brand/` automatically.
 
+## Generated Wallpapers
+
+<!-- srx:brand:start:inventory_wallpapers -->
+| Path | Class | Size | Bytes |
+| :--- | :--- | :--- | ---: |
+| `brand/wallpapers/desktop-sharbh-foundry-2560x1440.jpg` | generated | 2560x1440 | 228880 |
+| `brand/wallpapers/mobile-sharbh-foundry-1290x2796.jpg` | generated | 1290x2796 | 210369 |
+| `brand/wallpapers/ultrawide-sharbh-foundry-3440x1440.jpg` | generated | 3440x1440 | 264588 |
+| `brand/wallpapers/desktop-sharbh-2560x1440.jpg` | curated | 2560x1440 | 675742 |
+| `brand/wallpapers/desktop-sharbh-mandara-2560x1440.jpg` | curated | 2560x1440 | 514140 |
+| `brand/wallpapers/desktop-sharbh-obsidian-2560x1440.jpg` | curated | 2560x1440 | 640482 |
+| `brand/wallpapers/desktop-sharbh-vanguard-2560x1440.jpg` | curated | 2560x1440 | 638350 |
+| `brand/wallpapers/desktop-trinity-2560x1440.jpg` | curated | 2560x1440 | 611740 |
+| `brand/wallpapers/desktop-trinity-balanced-2560x1440.jpg` | curated | 2560x1440 | 671409 |
+| `brand/wallpapers/desktop-trinity-obsidian-2560x1440.jpg` | curated | 2560x1440 | 644278 |
+| `brand/wallpapers/mobile-sharbh-1290x2796.jpg` | curated | 1290x2796 | 305519 |
+| `brand/wallpapers/mobile-sharbh-crest-1290x2796.jpg` | curated | 1290x2796 | 458302 |
+| `brand/wallpapers/mobile-sharbh-mandara-1290x2796.jpg` | curated | 1290x2796 | 260949 |
+| `brand/wallpapers/mobile-sharbh-obsidian-1290x2796.jpg` | curated | 1290x2796 | 326116 |
+| `brand/wallpapers/mobile-sharbh-vanguard-1290x2796.jpg` | curated | 1290x2796 | 324482 |
+| `brand/wallpapers/mobile-trinity-1290x2796.jpg` | curated | 1290x2796 | 273185 |
+| `brand/wallpapers/mobile-trinity-balanced-1290x2796.jpg` | curated | 1290x2796 | 339777 |
+| `brand/wallpapers/mobile-trinity-obsidian-1290x2796.jpg` | curated | 1290x2796 | 326981 |
+| `brand/wallpapers/ultrawide-sharbh-3440x1440.jpg` | curated | 3440x1440 | 691289 |
+| `brand/wallpapers/ultrawide-trinity-3440x1440.jpg` | curated | 3440x1440 | 626687 |
+<!-- srx:brand:end:inventory_wallpapers -->
+
+## Curated Wallpapers
+
 | Device | File | Format and Size | Source Artwork |
 | :--- | :--- | :--- | :--- |
 | Desktop (`16:9`) | `desktop-trinity-2560x1440.jpg` | JPEG, `2560×1440` | `Converging Trinity Banner` |

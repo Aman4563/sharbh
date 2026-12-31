@@ -53,7 +53,7 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 * Equip every pillar with innovative, distinct arsenals across all `8` hands (and `Sharbh`'s `6` raised front lion legs): `Khatvanga`, `Urumi`, `Katar`, `Pata`, `Tomara`, `Bhindipala`, `Musala`, `Pinaka`, `Trishula`, `Parashu`, `Vajra`, `Ankusha`, `Pasha`, `Chakram`, `Khadga`, `Damaru`, and blazing `Kapala`.
 * Pass continuous limb-attachment QA: trace every arm from shoulder through elbow to wrist/hand (`8` arms) and every lion leg from chest or haunch through knee to paw (`8` legs on `Sharbh`), with zero detached forearms, crossing wrists, or floating weapons.
 
-> **Finalized artwork note:** All three harmonized Trika heroes (`Sharbh v1`, `Shulni Fresh v6`, `Prangri Fresh v7`), harmonized `trinity-banner.jpg`, and three `3:4` hellfire face cards (`brand/assets/face.jpg`) are finalized. Pillar-specific visual assets and drafts live inside `./prangri/brand/` (`Tantrh/prangri`) and `./shulni/brand/` (`Tantrh/shulni`). Sharbh and shared Trika drafts remain under `brand/drafts/`. The archive keeps former `containment.jpg` at `brand/drafts/containment_legacy.jpg`.
+> **Finalized artwork note:** All three harmonized Trika heroes (`Sharbh v1`, `Shulni Fresh v6`, `Prangri Fresh v7`), harmonized `trinity-banner.jpg`, and three `3:4` hellfire face cards (`brand/assets/face.jpg`) are finalized. Pillar-specific visual assets live inside `./prangri/brand/` (`Tantrh/prangri`) and `./shulni/brand/` (`Tantrh/shulni`). Stage candidate renders in gitignored `.srx/brand-drafts/` and install active masters through `srx-brand sync --master <path>`.
 
 ### Hard Prohibitions
 
@@ -92,7 +92,27 @@ Color tokens work in both dark-mode and light-mode shells. Contrast ratios meet 
 
 ## 3. Brand Asset Suite and Sizing Contract
 
-Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store Sharbh and Trika iteration drafts in `brand/drafts/`. Store social media platform assets for X, YouTube, Instagram, Threads, and LinkedIn in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters (`mark-dark.svg`, `mark-light.svg`, `sticker-diecut.svg`) in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets and drafts reside in `prangri/brand/` (`Tantrh/prangri`) and `shulni/brand/` (`Tantrh/shulni`). Do not link external image hosts for core brand marks.
+Store active Sharbh and shared Trika assets in `brand/assets/` per `brand/manifest.yaml`. Stage candidate renders in gitignored `.srx/brand-drafts/`. Store active Register A social exports in `brand/social/` (see [brand/social/README.md](./social/README.md)). Store desktop, ultrawide, and mobile wallpapers in `brand/wallpapers/` (see [brand/wallpapers/README.md](./wallpapers/README.md)). Store print-flattened Register A vector masters (`mark-dark.svg`, `mark-light.svg`, `sticker-diecut.svg`) in `brand/print/` (see [brand/print/README.md](./print/README.md)). Pillar-specific assets reside in `prangri/brand/` (`Tantrh/prangri`) and `shulni/brand/` (`Tantrh/shulni`). Do not link external image hosts for core brand marks.
+
+<!-- srx:brand:start:inventory_assets -->
+| Path | Size | Bytes | SHA-256 |
+| :--- | :--- | ---: | :--- |
+| `brand/assets/apple-touch-icon.png` | 180x180 | 29039 | `baedfa48c0a4` |
+| `brand/assets/favicon-32x32.png` | 32x32 | 1723 | `36de3577db75` |
+| `brand/assets/favicon.ico` | 32x32 | 1745 | `552870fb7dc0` |
+| `brand/assets/foundry-hero.jpg` | 1344x756 | 82899 | `1c39de6974b8` |
+| `brand/assets/icon.jpg` | 512x512 | 42498 | `b0b84ba4c3a7` |
+| `brand/assets/lockup-dark.svg` | vector | 25309 | `abbb05fbbc57` |
+| `brand/assets/lockup-light.svg` | vector | 25310 | `0cd4fd43162d` |
+| `brand/assets/mark-light.svg` | vector | 1430 | `ec1aa8a86f71` |
+| `brand/assets/mark-sm.svg` | vector | 1161 | `dc57714365e2` |
+| `brand/assets/mark.svg` | vector | 1430 | `6ad3a7929e68` |
+| `brand/assets/mono.svg` | vector | 1071 | `9746645a841f` |
+| `brand/assets/social-banner.jpg` | 1200x630 | 76463 | `5e4d4deaa5cc` |
+| `brand/assets/social-preview.png` | 1280x640 | 335458 | `707d48bca284` |
+| `brand/assets/trinity-lockup-dark.svg` | vector | 45093 | `1c927d45748c` |
+| `brand/assets/trinity-lockup-light.svg` | vector | 45094 | `2844cc05899e` |
+<!-- srx:brand:end:inventory_assets -->
 
 | Asset File | Format and Ratio | Register | Role | Sizing and Clear-Space Rule |
 | :--- | :--- | :--- | :--- | :--- |
@@ -104,8 +124,8 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 | `./assets/trinity-lockup-light.svg` | SVG, `960×220` | `Register A` | Converging Trinity lockup (`Shulni · Sharbh · Prangri`) for light backgrounds. | Keep `20%` clear-space margin. Do not crop any wing. |
 | `./assets/face.jpg` | JPEG, `3:4` | `Register B` | `Sharbh` dark-oil close-up face card portrait. | Centered portrait card (`864×1152`). Dark frame only. |
 | `./assets/trinity-banner.jpg` | JPEG, `16:9` | `Register B` | Converging hellfire Trinity banner (`Shulni · Sharbh · Prangri`). | Full container width (`100%`). Dark frame only. |
-| `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Minimalist triad icon social and OpenGraph banner. | Social card width (`1200×630` safe crop). |
-| `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card and default `sharbh.dev` `og:image` / `twitter:image` (Hybrid Wave 5 + Cobra foundry render with matching squircle icon). | Upload in repository social settings. |
+| `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Minimalist triad icon social banner and default `sharbh.dev` `og:image` / `twitter:image`. | Social card width (`1200×630` safe crop). |
+| `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card (lossless Foundry master plate with matching squircle icon, `< 900 KB`). | Upload in repository social settings. |
 | `./assets/emblem.jpg` | JPEG, `1:1` | `Register B` | Detailed `Sharbh` crest artwork and social cards. | Render at `96–160 px` with `20%` obsidian margin. |
 | `./assets/icon.jpg` | JPEG, `512×512` (`1:1`) | `Register A` | Hybrid Wave 5 + Cobra app icon, `sharbh.dev` navbar (`30×30`) and hero (`72×72` desktop, `52×52` mobile) mark, and source for derived favicons (`favicon.ico`, `favicon-32x32.png`, `apple-touch-icon.png`). `brand/assets/mark.svg` stays the Register A vector and print mark. | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
 | `./assets/mark.svg` | SVG, `256×256` | `Register A` | Minimalist `Sharbh` geometric vector mark (Trishula, crescent, emerald left and sapphire right wing blades). | Scale cleanly at `16`, `24`, `32`, `64`, `128`, and `512 px`. |
@@ -121,7 +141,7 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 
 ### Monochrome Tray Variant
 
-[Asset Manifest](./manifest.yaml) locks all `15` Foundry assets: master (`1344×756`), icon (`512×512`), favicons (`32×32` PNG and ICO, `180×180` touch icon), social preview (`1280×640`), avatar (`512×512`), banners (`1500×500`, `1584×396`, `2560×1440`, `1200×630`, `1500×500` Trinity lockup), and wallpapers (`2560×1440`, `3440×1440`, `1290×2796`).
+[Asset Manifest](./manifest.yaml) locks all active schema v2 assets derived from `brand/masters/foundry-subject.png` (`2560×2560` lossless RGBA8 plate) and Register A vector plates under `brand/plates/`.
 
 * Render `mono.svg` in `currentColor` for the macOS menu bar and Linux system tray.
 * Keep at least `20%` empty clear space around the outer silhouette.
