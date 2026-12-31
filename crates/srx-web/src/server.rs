@@ -1860,6 +1860,19 @@ fn dispatch(
             handle_repro_run_post(id_seg, req, cfg, auth, now_ns)
         }
         ("POST", "/repro/shadow") => handle_repro_shadow_post(req, cfg, auth, now_ns),
+        ("GET", "/twin") => handle_twin_status_get(req, cfg, auth, now_ns),
+        ("POST", path)
+            if path
+                .strip_prefix("/twin/")
+                .and_then(|s| s.strip_suffix("/stop"))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path
+                .strip_prefix("/twin/")
+                .and_then(|s| s.strip_suffix("/stop"))
+                .unwrap_or("");
+            handle_twin_stop_post(id_seg, req, cfg, auth, now_ns)
+        }
         ("GET", "/contracts") => handle_contracts_list_get(req, cfg, auth, now_ns),
         ("POST", "/contracts") => handle_rfc_nav_post("/contracts", req, cfg, auth, now_ns),
         ("GET", path)
@@ -28776,6 +28789,100 @@ fn handle_contracts_revert_post(
         }
     }
     HttpResponse::see_other(format!("/contracts/{id_seg}?notice=reverted"))
+}
+
+fn allowlisted_twin_notice(raw: Option<&str>) -> Option<String> {
+    match raw {
+        Some("stopped") => Some("Live incident twin stopped.".to_owned()),
+        Some("stop_failed") => Some("Failed to stop live incident twin.".to_owned()),
+        _ => None,
+    }
+}
+
+fn handle_twin_status_get(
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let csrf_token = match auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.mint_review_csrf_token(&token, now_ns))
+    {
+        Ok(tok) => tok,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let html = crate::twin::render_twin_status_page(&crate::twin::TwinStatusPageModel {
+        items: Vec::new(),
+        csrf_token,
+        notice: allowlisted_twin_notice(req.query.get("notice").map(String::as_str)),
+        read_only: session.role != "Operator",
+    });
+    let mut headers = document_headers();
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token)
+    {
+        headers.push(("Set-Cookie", set_cookie));
+    }
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers,
+        body: html.into_bytes(),
+    }
+}
+
+fn handle_twin_stop_post(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let twin_id = match parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let payload = srx_proto::TwinTeardownReq {
+        twin_id,
+        reason: "web operator stop".to_owned(),
+        force_sigkill: true,
+    };
+    let notice = if crate::daemon::twin_teardown(state_dir, &payload).is_ok() {
+        "stopped"
+    } else {
+        "stop_failed"
+    };
+    HttpResponse::see_other(format!("/twin?notice={notice}"))
 }
 
 fn handle_repro_list_get(

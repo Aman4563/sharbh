@@ -6,15 +6,18 @@
 
 use clap::Subcommand;
 use srx_proto::{
-    ReproBundleIngestReq, ReproInspectResp, ReproOutcome, ReproRunOfflineReq, ReproShadowReplayReq,
-    ReproShadowReplayResp, ScrubMode, SocketPlane, rpc_kind,
+    EXT_CAP_TWIN_V1, EgressTier, MAX_TWIN_SKELETON_BYTES, ReproBundleIngestReq, ReproInspectResp,
+    ReproOutcome, ReproRunOfflineReq, ReproShadowReplayReq, ReproShadowReplayResp, ScrubMode,
+    SocketPlane, TwinBackendKind, TwinReplayStepReq, TwinReplayStepResp, TwinSnapshotDiffReq,
+    TwinSnapshotDiffResp, TwinSpawnReq, TwinSpawnResp, TwinTeardownReq, TwinTeardownResp,
+    is_invisible_or_control, rpc_kind,
 };
 use std::fs;
 use std::path::PathBuf;
 use uuid::Uuid;
 
 #[cfg(unix)]
-use crate::client::rpc_call_structured;
+use crate::client::{rpc_call_structured, rpc_call_structured_with_ext_caps};
 #[cfg(unix)]
 use crate::{default_state_dir, print_or_json};
 
@@ -83,6 +86,77 @@ pub enum TwinAction {
     /// Show the first replay mismatch point (*"Why Did It Not Fail?"*).
     DiffDivergence {
         repro_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Scrub an exported `OTLP` JSON error batch into a `<= 4 KiB` live incident twin skeleton.
+    Ingest {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Spawn a sealed `AirgapLocal` live incident twin (`CMD_MN_TWIN_SPAWN`).
+    Spawn {
+        #[arg(long)]
+        repro: String,
+        #[arg(long)]
+        skeleton: PathBuf,
+        #[arg(long, default_value = "auto")]
+        backend: String,
+        #[arg(long, default_value_t = 512)]
+        memory_mib: u32,
+        #[arg(long, default_value = "sharbh")]
+        repo: String,
+        #[arg(long)]
+        base: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run one bounded replay step inside a live incident twin (`CMD_MN_TWIN_REPLAY_STEP`).
+    Step {
+        twin_id: String,
+        #[arg(long, default_value_t = 1)]
+        step_seq: u64,
+        #[arg(long)]
+        command: String,
+        #[arg(long = "arg")]
+        args: Vec<String>,
+        #[arg(long, default_value_t = 10_000)]
+        timeout_ms: u32,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Diff base and candidate live incident twin snapshots (`CMD_MN_TWIN_SNAPSHOT_DIFF`).
+    Diff {
+        #[arg(long)]
+        base_twin: String,
+        #[arg(long)]
+        candidate_twin: String,
+        #[arg(long)]
+        skeleton_blake3: String,
+        #[arg(long)]
+        repro: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop and tear down a live incident twin (`CMD_MN_TWIN_TEARDOWN`).
+    Stop {
+        twin_id: String,
+        #[arg(long, default_value = "operator requested stop")]
+        reason: String,
+        #[arg(long)]
+        force: bool,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -331,6 +405,75 @@ pub fn cmd_reproduce(
     }
 }
 
+fn parse_twin_backend(raw: &str) -> Result<TwinBackendKind, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Ok(TwinBackendKind::Auto),
+        "mandrh" => Ok(TwinBackendKind::Mandrh),
+        "tier1" | "tier1microvm" | "microvm" => Ok(TwinBackendKind::Tier1MicroVm),
+        other => Err(format!(
+            "unsupported twin backend '{other}' (expected auto, mandrh, or tier1)"
+        )),
+    }
+}
+
+/// Scrubs raw `OTLP` JSON text into a `<= 4 KiB` twin skeleton using `L0` policy scrubbers.
+pub fn scrub_twin_skeleton_json(raw: &str) -> Result<(String, [u8; 32], usize), String> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("invalid OTLP JSON: {e}"))?;
+    let mut redactions = 0u32;
+    let scrubbed = srx_policy::redact_json_with(&val, &mut |s| {
+        let (clean, hits) = srx_policy::scrub_text_value(s);
+        redactions = redactions.saturating_add(hits as u32);
+        (clean, hits as u32)
+    })
+    .0;
+    let out = serde_json::to_string(&scrubbed).map_err(|e| format!("encode skeleton: {e}"))?;
+    if out.len() > MAX_TWIN_SKELETON_BYTES {
+        return Err(format!(
+            "scrubbed live incident twin skeleton ({} bytes) exceeds {MAX_TWIN_SKELETON_BYTES} bytes",
+            out.len()
+        ));
+    }
+    if out.chars().any(is_invisible_or_control) {
+        return Err("scrubbed skeleton contains forbidden control or invisible chars".to_owned());
+    }
+    let matcher = srx_policy::LinearSecretMatcher::new();
+    if !matcher.find_matches(out.as_bytes()).is_empty() {
+        return Err("scrubbed skeleton still contains secret material".to_owned());
+    }
+    let digest = *blake3::hash(out.as_bytes()).as_bytes();
+    Ok((out, digest, redactions as usize))
+}
+
+fn hex_32_lower(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Formats a twin snapshot diff summary in Developer Vocabulary or engine terms.
+pub fn format_twin_diff(resp: &TwinSnapshotDiffResp, verbose: bool) -> String {
+    let status = if verbose {
+        resp.verdict.as_str()
+    } else {
+        resp.verdict.dev_label()
+    };
+    format!(
+        "live incident twin diff: {status}\ndigest: {}\nproof decayed: {}\nchanged keys: {}",
+        hex_32_lower(&resp.counterfactual_diff_digest),
+        if resp.proof_decayed {
+            "assumption changed"
+        } else {
+            "intact"
+        },
+        resp.changed_keys.join(", ")
+    )
+}
+
 /// Executes `srx twin`.
 pub fn cmd_twin(action: TwinAction, global_json: bool, verbose: bool) -> Result<(), String> {
     match action {
@@ -349,6 +492,206 @@ pub fn cmd_twin(action: TwinAction, global_json: bool, verbose: bool) -> Result<
             global_json,
             verbose,
         ),
+        TwinAction::Ingest { input, out, json } => {
+            let raw =
+                fs::read_to_string(&input).map_err(|e| format!("read '{}': {e}", input.display()))?;
+            let (skeleton, digest, redactions) = scrub_twin_skeleton_json(&raw)?;
+            if let Some(dest) = &out {
+                fs::write(dest, &skeleton)
+                    .map_err(|e| format!("write '{}': {e}", dest.display()))?;
+            }
+            let digest_hex = hex_32_lower(&digest);
+            let val = serde_json::json!({
+                "label": "live incident twin",
+                "skeleton_blake3": digest_hex,
+                "bytes": skeleton.len(),
+                "redactions": redactions,
+                "output": out.as_ref().map(|p| p.display().to_string()),
+            });
+            let human = format!(
+                "live incident twin skeleton scrubbed\nblake3: {digest_hex}\nbytes: {}\nredactions: {redactions}",
+                skeleton.len()
+            );
+            print_or_json(&val, global_json || json, &human)
+        }
+        TwinAction::Spawn {
+            repro,
+            skeleton,
+            backend,
+            memory_mib,
+            repo,
+            base,
+            state_dir,
+            json,
+        } => {
+            #[cfg(not(unix))]
+            {
+                let _ = (repro, skeleton, backend, memory_mib, repo, base, state_dir, json);
+                return Err("srx twin spawn requires Unix domain sockets".to_owned());
+            }
+            #[cfg(unix)]
+            {
+                let raw = fs::read_to_string(&skeleton)
+                    .map_err(|e| format!("read skeleton '{}': {e}", skeleton.display()))?;
+                let (clean_skel, digest, _) = scrub_twin_skeleton_json(&raw)?;
+                let req = TwinSpawnReq {
+                    repro_id: crate::review::parse_hex_or_uuid_16(&repro, "repro_id")?,
+                    skeleton_blake3: digest,
+                    skeleton_json: Some(clean_skel),
+                    backend: parse_twin_backend(&backend)?,
+                    memory_mib,
+                    egress_tier: EgressTier::AirgapLocal,
+                    repo_id: repo,
+                    base_oid: base,
+                };
+                req.validate().map_err(|e| e.to_string())?;
+                let dir = state_dir.unwrap_or_else(default_state_dir);
+                let (resp, _caps): (TwinSpawnResp, Vec<String>) = rpc_call_structured_with_ext_caps(
+                    &dir,
+                    SocketPlane::Client,
+                    rpc_kind::CMD_MN_TWIN_SPAWN,
+                    &req,
+                    &[EXT_CAP_TWIN_V1],
+                )
+                .map_err(|e| e.to_string())?;
+                let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
+                let human = format!(
+                    "live incident twin spawned: {}\nbackend: {}\nmemory: {} MiB\nprng reseeded: {}",
+                    Uuid::from_bytes(resp.twin_id),
+                    resp.backend_used.as_str(),
+                    resp.memory_mib,
+                    resp.prng_reseeded
+                );
+                print_or_json(&val, global_json || json, &human)
+            }
+        }
+        TwinAction::Step {
+            twin_id,
+            step_seq,
+            command,
+            args,
+            timeout_ms,
+            state_dir,
+            json,
+        } => {
+            #[cfg(not(unix))]
+            {
+                let _ = (twin_id, step_seq, command, args, timeout_ms, state_dir, json);
+                return Err("srx twin step requires Unix domain sockets".to_owned());
+            }
+            #[cfg(unix)]
+            {
+                let req = TwinReplayStepReq {
+                    twin_id: crate::review::parse_hex_or_uuid_16(&twin_id, "twin_id")?,
+                    step_seq,
+                    command,
+                    args,
+                    timeout_ms,
+                };
+                req.validate().map_err(|e| e.to_string())?;
+                let dir = state_dir.unwrap_or_else(default_state_dir);
+                let (resp, _caps): (TwinReplayStepResp, Vec<String>) =
+                    rpc_call_structured_with_ext_caps(
+                        &dir,
+                        SocketPlane::Client,
+                        rpc_kind::CMD_MN_TWIN_REPLAY_STEP,
+                        &req,
+                        &[EXT_CAP_TWIN_V1],
+                    )
+                    .map_err(|e| e.to_string())?;
+                let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
+                let human = format!(
+                    "live incident twin step {}: exit={} infra_diverged={} detail={}",
+                    resp.step_seq, resp.exit_code, resp.infra_diverged, resp.detail
+                );
+                print_or_json(&val, global_json || json, &human)
+            }
+        }
+        TwinAction::Diff {
+            base_twin,
+            candidate_twin,
+            skeleton_blake3,
+            repro,
+            state_dir,
+            json,
+        } => {
+            #[cfg(not(unix))]
+            {
+                let _ = (base_twin, candidate_twin, skeleton_blake3, repro, state_dir, json);
+                return Err("srx twin diff requires Unix domain sockets".to_owned());
+            }
+            #[cfg(unix)]
+            {
+                let req = TwinSnapshotDiffReq {
+                    base_twin_id: crate::review::parse_hex_or_uuid_16(&base_twin, "base_twin")?,
+                    candidate_twin_id: crate::review::parse_hex_or_uuid_16(
+                        &candidate_twin,
+                        "candidate_twin",
+                    )?,
+                    repro_id: repro
+                        .as_deref()
+                        .map(|r| crate::review::parse_hex_or_uuid_16(r, "repro_id"))
+                        .transpose()?,
+                    skeleton_blake3: parse_hex_32(&skeleton_blake3, "skeleton_blake3")?,
+                };
+                req.validate().map_err(|e| e.to_string())?;
+                let dir = state_dir.unwrap_or_else(default_state_dir);
+                let (resp, _caps): (TwinSnapshotDiffResp, Vec<String>) =
+                    rpc_call_structured_with_ext_caps(
+                        &dir,
+                        SocketPlane::Client,
+                        rpc_kind::CMD_MN_TWIN_SNAPSHOT_DIFF,
+                        &req,
+                        &[EXT_CAP_TWIN_V1],
+                    )
+                    .map_err(|e| e.to_string())?;
+                let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
+                print_or_json(&val, global_json || json, &format_twin_diff(&resp, verbose))
+            }
+        }
+        TwinAction::Stop {
+            twin_id,
+            reason,
+            force,
+            state_dir,
+            json,
+        } => {
+            #[cfg(not(unix))]
+            {
+                let _ = (twin_id, reason, force, state_dir, json);
+                return Err("srx twin stop requires Unix domain sockets".to_owned());
+            }
+            #[cfg(unix)]
+            {
+                let req = TwinTeardownReq {
+                    twin_id: crate::review::parse_hex_or_uuid_16(&twin_id, "twin_id")?,
+                    reason,
+                    force_sigkill: force,
+                };
+                req.validate().map_err(|e| e.to_string())?;
+                let dir = state_dir.unwrap_or_else(default_state_dir);
+                let (resp, _caps): (TwinTeardownResp, Vec<String>) =
+                    rpc_call_structured_with_ext_caps(
+                        &dir,
+                        SocketPlane::Client,
+                        rpc_kind::CMD_MN_TWIN_TEARDOWN,
+                        &req,
+                        &[EXT_CAP_TWIN_V1],
+                    )
+                    .map_err(|e| e.to_string())?;
+                let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
+                let status = if verbose {
+                    resp.terminated_state.as_str()
+                } else {
+                    resp.terminated_state.dev_label()
+                };
+                let human = format!(
+                    "live incident twin stopped: {status} (released_lease={}, unpinned_cas={})",
+                    resp.released_lease, resp.unpinned_cas
+                );
+                print_or_json(&val, global_json || json, &human)
+            }
+        }
     }
 }
 
@@ -391,5 +734,32 @@ mod tests {
         assert!(eng.contains("TapeDiverged"));
         assert!(eng.contains("PseudonymizedEphemeral"));
         assert!(eng.contains("proof_decayed=true"));
+    }
+
+    #[test]
+    fn twin_skeleton_scrub_and_diff_vocabulary() -> Result<(), Box<dyn std::error::Error>> {
+        let (clean, digest, hits) =
+            scrub_twin_skeleton_json(r#"{"msg":"sk-1234567890abcdefghijklmnop"}"#)?;
+        assert!(hits >= 1);
+        assert!(!clean.contains("sk-1234567890abcdefghijklmnop"));
+        assert_ne!(digest, [0u8; 32]);
+
+        let huge = format!(r#"{{"pad":"{}"}}"#, "x".repeat(MAX_TWIN_SKELETON_BYTES + 32));
+        assert!(scrub_twin_skeleton_json(&huge).is_err());
+
+        let diff = TwinSnapshotDiffResp {
+            verdict: srx_proto::TwinDiffVerdict::TwinInfraDiverged,
+            counterfactual_diff_digest: [7u8; 32],
+            base_digest: [1u8; 32],
+            candidate_digest: [2u8; 32],
+            proof_decayed: true,
+            changed_keys: vec!["vm.gen".to_owned()],
+            detail: "infra".to_owned(),
+        };
+        let dev = format_twin_diff(&diff, false);
+        assert!(dev.contains("live incident twin diff: infra diverged"));
+        assert!(dev.contains("assumption changed"));
+        assert!(format_twin_diff(&diff, true).contains("TwinInfraDiverged"));
+        Ok(())
     }
 }

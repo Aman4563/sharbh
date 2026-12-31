@@ -704,6 +704,9 @@ impl SharbhDesktopView {
             ),
             ("Repro: Open Incident Replay", "Repro", "refresh"),
             ("Repro: Run Offline Replay", "Repro", "play"),
+            ("Twin: Spawn Live Incident Twin", "Twin", "play"),
+            ("Twin: Diff Snapshots", "Twin", "diff"),
+            ("Twin: Stop Live Incident Twin", "Twin", "stop"),
         ];
         let mut out = Vec::new();
         for &(label, hint, glyph) in commands {
@@ -852,6 +855,16 @@ impl SharbhDesktopView {
             }
             "Repro: Run Offline Replay" => {
                 self.status_message = "Incident replay queued (offline airgap-only).".to_owned();
+            }
+            "Twin: Spawn Live Incident Twin" => {
+                self.status_message =
+                    "Live incident twin spawn queued (AirgapLocal).".to_owned();
+            }
+            "Twin: Diff Snapshots" => {
+                self.status_message = "Live incident twin snapshot diff requested.".to_owned();
+            }
+            "Twin: Stop Live Incident Twin" => {
+                self.status_message = "Live incident twin stop requested.".to_owned();
             }
             "Open Plan & Board" => {
                 self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Plan));

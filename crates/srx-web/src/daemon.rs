@@ -7657,6 +7657,27 @@ pub fn space_daemon_member_remove(
     call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_MEMBER_REMOVE, Some(req))
 }
 
+/// Calls `CMD_MN_TWIN_TEARDOWN` (`0x0D9C`) on `srxd` after negotiating `EXT_CAP_TWIN_V1`.
+pub fn twin_teardown(
+    state_dir: &Path,
+    req: &srx_proto::TwinTeardownReq,
+) -> Result<srx_proto::TwinTeardownResp, WebError> {
+    #[cfg(unix)]
+    {
+        let body = serde_json::to_vec(req)
+            .map_err(|e| WebError::BadRequest(format!("twin teardown encode error: {e}")))?;
+        let mut client = unix::connect_with_ext_caps(state_dir, &[srx_proto::EXT_CAP_TWIN_V1])?;
+        unix::call_json(&mut client, srx_proto::rpc_kind::CMD_MN_TWIN_TEARDOWN, &body)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::BadRequest(
+            "Daemon IPC is unavailable on this platform.".to_owned(),
+        ))
+    }
+}
+
 /// Calls a HAVO JSON RPC on `srxd` Client plane after negotiating `EXT_CAP_HAVO_V1`.
 fn call_daemon_havo_json<Req, Resp>(
     state_dir: &Path,

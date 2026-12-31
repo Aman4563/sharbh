@@ -28,6 +28,8 @@ pub mod server;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod spaces;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod twin;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ui;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewport;
@@ -51,6 +53,8 @@ pub use contract::{
     ContractDetailPageModel, ContractListPageModel, render_contract_detail_page,
     render_contract_list_page,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use twin::{TwinStatusPageModel, render_twin_status_page};
 pub use csp::{
     DOCUMENT_CSP, EDITOR_DOCUMENT_CSP, FORBIDDEN_WASM_RUNTIME_TOKENS, MAX_RELAY_URL_BYTES,
     STATIC_NO_JS_CSP, build_worker_csp, validate_bundle_hygiene, validate_relay_url,
@@ -68,6 +72,7 @@ pub use daemon::{
     kill_daemon_subagent, list_daemon_customizations, list_daemon_gates, list_daemon_graph_pages,
     list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plugin_slots,
     list_daemon_plugins, list_daemon_schedules, list_daemon_subagents, message_daemon_subagent,
+    twin_teardown,
     parse_frontier_hex_16, parse_frontier_hex_32, patch_daemon_outliner_file,
     query_daemon_blob_surface, query_daemon_graph_backlinks, query_daemon_graph_neighbors,
     query_daemon_graph_status, query_daemon_mcp_grants, query_daemon_mcp_status,
