@@ -1441,6 +1441,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Implements RFC-C1 causal incident reproducers with L0 wire contract, TwinExtV1, KERNEL_V19_DDL, causal trace slicer, FPP scrubber, shadow diff, oracle runner, srxd RPCs, CLI, 0 B JS /repro, and TUI/GPUI actions (929f48c08, 27d7ebf7b, 34fc0daba, 290fae5f9), unifies dark-theme srx-web shell (6d8f02880), specifies RFC-C2 runtime twins (5319398d6), adds inline vault raster assets (356639e15), and expands nightly-mutants to 60 shards (cdc8610c0).",
         local_cmd: "cargo test -p srx-verify --lib",
     },
+    Act1ProofAnchor {
+        title: "548 Verified Papers, 1,182 Dossiers, 45 ADRs, & Wave 32 Rover Quartet (152 Games)",
+        commit_ref: "861bbe55c",
+        anchor_rel: "research/catalog.yaml",
+        boundary: "Admits 12 peer-reviewed T1 threat DOIs reaching 548 verified research papers (336 peer-reviewed, 668 claims, >=42 papers and >=8 threat per domain, 861bbe55c), reaches 1,182 clean-room dossiers (d4e471fea) and 45 ADRs (ADR-0044 5b27d31bd, ADR-0045 78656ed41), and seals 152-game, 152-kata Wave 32 Rover quartet parity (Cyber Rover, Forge Rover, Prism Rover, Summit Rover).",
+        local_cmd: "cargo xtask research check",
+    },
+    Act1ProofAnchor {
+        title: "Multica v0.19.0 Solo Parity (ADR-0044), Encrypted Restore Points, & Checkpoint 0C",
+        commit_ref: "bb0c8d0fc",
+        anchor_rel: "adr/0044-multica.md",
+        boundary: "Wires Multica v0.19.0 solo parity runtime, CLI, and Tier 1 tests (bb0c8d0fc, e63a5fd85, 39be99016, 5fdb73c09), encrypts srxd Restore Point pre-images at rest with symlink-ancestor, 0600 fd, constant-time digest, and zeroization guards (eec0713a2, 3c3e1ef94, 802d65292), and enforces Checkpoint 0C N-1 launcher, scrubbed env, pinned binary locks, and Ed25519 DSSE schemas (4f79df316, 5a68e59be, 7be4016bd).",
+        local_cmd: "cargo test -p srx-agent --lib",
+    },
+    Act1ProofAnchor {
+        title: "RFC-H1 HAVO Attention Engine (ADR-0045), Wave 6O GGUF, & Remote MCP/Zed Surfaces",
+        commit_ref: "2883a02bc",
+        anchor_rel: "adr/0045-attention.md",
+        boundary: "Ships RFC-H1 HAVO wire contract, KERNEL_V21_DDL, Cedar policy, reversibility gate, Checkers-First, FocusTimer, taste CLI, and 0 B JS web badges (2883a02bc, 4216cb0eb, dcc080f4c, 346f65209, 78656ed41, 623c4e0d2), Wave 6O native plamo3/arctic/chatglm GGUF (e055462d9), secret-safe outliner export (90c9f3595), Delta ops timeline rewind (164eab7d8), passive .zed inspection and /zed TUI lookup (fc138774b, 7c9cc4f80, 607e05092), and srx mcp remote (8bff8f1b2).",
+        local_cmd: "cargo test -p srx-verify --lib",
+    },
+    Act1ProofAnchor {
+        title: "14-Commit srx-policy & srx-kit Security Sweep, OpenCode Wave 29, & Jail Confinement",
+        commit_ref: "59fdce678",
+        anchor_rel: "crates/srx-kit/src/lib.rs",
+        boundary: "Lands 7 srx-policy fixes blocking weak Ed25519 keys, Unicode Tag/ANSI-split secrets, nested .github/gitfile escapes, and duplicate quorum aliases (356005f50..39409ff70), 7 srx-kit fixes hardening recovery-kit redaction, LocaleTag, DockState, UiSlotTree, and LayoutTree focus (f33970155..59fdce678), OpenCode Wave 29 (3f9ebc126), debugger jail confinement (b5dd53760), and K-INV-15 online-update feature gating (03795ebdd).",
+        local_cmd: "cargo test -p srx-kit --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1487,7 +1515,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 204);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 208);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1752,6 +1780,10 @@ mod tests {
             "ApprovalGate",
             "ADR-0043",
             "RFC-C1 causal incident reproducers",
+            "548 verified research papers",
+            "Multica v0.19.0",
+            "RFC-H1",
+            "srx mcp remote",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
