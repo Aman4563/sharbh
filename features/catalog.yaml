@@ -707,6 +707,7 @@ capabilities:
       - design/multica.md
     adrs:
       - ADR-0041
+      - ADR-0044
     specs:
       - specs/kernel.md
       - features/orchestration.md
@@ -1195,6 +1196,8 @@ capabilities:
       - design/frontier.md
       - design/attention.md
       - design/bootstrap.md
+    adrs:
+      - ADR-0038
     specs:
       - specs/verify.md
       - features/frontier.md
