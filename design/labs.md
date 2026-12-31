@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-28
 * **Version:** `0.0.1`
-* **Status:** Implemented (All Stages Complete; 924 Verified SharbhLabs Snapshots Across All 16 Tracks; 282 Offline Bundles; Kernel Read-Deny & Multi-Runtime Hooks Active)
+* **Status:** Implemented (All Stages Complete; 924 Verified SharbhLabs Snapshots Across All 16 Tracks; 292 Offline Bundles; Kernel Read-Deny & Multi-Runtime Hooks Active)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Sovereignty Defense](./sovereignty.md) | [P-01 Clean-Room](../principles/cleanroom.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0023](../adr/0023-benchmarks.md) | [ADR-0033](../adr/0033-mandrh.md) | [Dossier Catalog](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
 
@@ -388,6 +388,10 @@ Execution runs in two stages: Stage `1` locks down `SharbhLabs`, builds `SharbhL
   * Hardened `SharbhLabs/corpus` `labs-sync` (`62e6f7d`, `14/14` tests, `clippy -D warnings`) to sleep until reset and retry on mid-repo HTTP 403 core rate-limit errors when `--wait-rate-limit` is active. Added retries for transient `HTTP 500`/`502`/`503` and truncated JSON responses.
   * Expanded `SharbhLabs/corpus` (`a4d8ff5`) with `10` newly landed active OSS dossiers (`cargo-chef`, `cargo-hack`, `cargo-mutants`, `cargo-zigbuild`, `git-cliff`, `lychee`, `release-plz`, `sigstore-rs`, `typos`, `switchblade`; `7` skipped: `artiphishell`, `agentless`, `devpod`, `lmql`, `plandex`, and `smol-developer` stale, plus `git-appraise` archived; `4` excluded pre-intake: duplicate `pi-roam`, source-available `multica`, unverified `raijin`, archived `atuin-desktop`; `0` failed; `924` total).
   * Verified all `10/10` new snapshots via `labs-sync sync --all --offset 914 --verify --wait-rate-limit --json` (`"ok":true,"count":10`, zero drift, `ahead_by=0`, `branches=1`, `actions_enabled=false`, `has_issues=false`).
+* **Disk-guarded bundle archival (`--min-free-gib 20`, Complete):**
+  * Upgraded `SharbhLabs/corpus` `labs-sync bundle` (`98df8ff`, `15/15` tests, `clippy -D warnings`) with `--offset N`, `--limit M`, and POSIX `df -kP`-backed `--min-free-gib N` safety halt (`halted_low_disk`, `halted_at`).
+  * Archived all `10/10` catch-up snapshots (`--offset 914 --limit 10 --min-free-gib 20`, `"ok":true`, `0` failed; **`292`** total `.bundle` + `292` `.bundle.sha256` sidecars, `45G` total in `$SRX_ROOM_A_DIR/bundles/`).
+  * Wave 1 `Interop` bundle batch (`--offset 282 --limit 173 --min-free-gib 20`) halted cleanly before `a2a` when free disk dipped to `19 GiB` (`"ok":true,"halted_low_disk":true,"halted_at":"a2a"`, zero partial writes; `36G` free afterward).
 
 ---
 
