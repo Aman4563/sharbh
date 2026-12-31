@@ -322,11 +322,15 @@ fn probe_linux() -> HostSandboxProbe {
     use std::os::unix::fs::OpenOptionsExt;
     let kernel_version = read_probe_file_bounded("/proc/version", MAX_PROBE_SYS_FILE_BYTES)
         .map(|s| s.trim().to_owned());
+    #[cfg(miri)]
+    let kvm_flags = libc::O_CLOEXEC;
+    #[cfg(not(miri))]
+    let kvm_flags = libc::O_NONBLOCK | libc::O_CLOEXEC;
     let has_kvm = std::path::Path::new("/dev/kvm").exists()
         && std::fs::OpenOptions::new()
             .read(true)
             .write(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .custom_flags(kvm_flags)
             .open("/dev/kvm")
             .is_ok();
     let landlock_abi = detect_landlock_abi();

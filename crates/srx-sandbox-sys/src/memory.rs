@@ -485,6 +485,19 @@ fn is_system_root_symlink(path: &Path) -> bool {
 }
 
 #[cfg(unix)]
+const fn weight_open_flags() -> libc::c_int {
+    // Miri supports `O_NOFOLLOW` and `O_CLOEXEC` but rejects `O_NONBLOCK` (`0x800` on Linux x86_64).
+    #[cfg(miri)]
+    {
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC
+    }
+    #[cfg(not(miri))]
+    {
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC
+    }
+}
+
+#[cfg(unix)]
 impl MappedWeightFile {
     /// Opens a regular non-empty file with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` and maps it read-only.
     pub fn open_readonly(path: &Path) -> Result<Self, SandboxSysError> {
@@ -534,12 +547,7 @@ impl MappedWeightFile {
             .map_err(|_| SandboxSysError::SpawnFailed("weight path contains NUL byte".into()))?;
         // SAFETY: `c_path` is a valid NUL-terminated path string; flags prevent symlink follow, FIFO hang, and exec leak.
         #[allow(unsafe_code)]
-        let raw_fd = unsafe {
-            libc::open(
-                c_path.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
-            )
-        };
+        let raw_fd = unsafe { libc::open(c_path.as_ptr(), weight_open_flags()) };
         if raw_fd < 0 {
             return Err(SandboxSysError::SpawnFailed(format!(
                 "open weight file failed: {}",
@@ -826,5 +834,17 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base);
         Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn weight_open_flags_include_nofollow_cloexec_and_gate_nonblock_for_miri() {
+        let flags = weight_open_flags();
+        assert_ne!(flags & libc::O_NOFOLLOW, 0);
+        assert_ne!(flags & libc::O_CLOEXEC, 0);
+        #[cfg(miri)]
+        assert_eq!(flags & libc::O_NONBLOCK, 0);
+        #[cfg(not(miri))]
+        assert_ne!(flags & libc::O_NONBLOCK, 0);
     }
 }
