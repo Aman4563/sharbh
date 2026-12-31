@@ -93,7 +93,7 @@ use thiserror::Error;
 pub const PROTO_MAJOR: u16 = 1;
 
 /// Current wire protocol minor version.
-pub const PROTO_MINOR: u16 = 0;
+pub const PROTO_MINOR: u16 = 1;
 
 /// Frame magic bytes ("SRX\x01").
 pub const FRAME_MAGIC: [u8; 4] = [b'S', b'R', b'X', 0x01];

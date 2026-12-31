@@ -6802,7 +6802,7 @@ mod validate_hardening_tests {
         let drift_cases: &[(&str, &str, &str)] = &[
             (
                 "crates/srx-proto/src/version.rs",
-                "pub const PROTO_MAJOR: u16 = 2;\npub const PROTO_MINOR: u16 = 0;\n",
+                "pub const PROTO_MAJOR: u16 = 2;\npub const PROTO_MINOR: u16 = 1;\n",
                 "PROTO_MAJOR/PROTO_MINOR",
             ),
             (
