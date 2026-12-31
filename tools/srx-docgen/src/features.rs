@@ -1271,7 +1271,10 @@ pub fn validate_catalog(
         names.sort();
         for name in names {
             let rel = format!("design/{name}");
-            let text = crate::read_regular_utf8_capped(&design_dir.join(&name), 16 * 1024)?;
+            let text = crate::read_regular_utf8_capped(
+                &design_dir.join(&name),
+                crate::MAX_DOC_FILE_BYTES,
+            )?;
             if is_auto_skipped_design_doc(&text) {
                 continue;
             }
