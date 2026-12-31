@@ -2730,6 +2730,7 @@ impl MultiCursorState {
                     | TextCodecOp::QueryStringToJson
                     | TextCodecOp::JsonToQueryString
                     | TextCodecOp::AsciiFold
+                    | TextCodecOp::StripPunctuation
             );
         if full_buf_fallback {
             if total > 0 {
@@ -3670,6 +3671,146 @@ impl MultiCursorState {
         } else {
             false
         }
+    }
+
+    /// Selects each touched line's non-whitespace content (excluding leading spaces/tabs and EOL).
+    pub fn select_line_contents(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        let line_count = buf.len_lines() as usize;
+        if line_count == 0 {
+            return Ok(false);
+        }
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let total_chars = buf.len_chars().0 as usize;
+        let mut next = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let start_line = buf.byte_to_line(sb)? as usize;
+            let end_line = buf.byte_to_line(eb)? as usize;
+            let line_start = buf.rope.line_to_char(start_line);
+            let start_line_end = line_end_excluding_eol(buf, start_line, total_chars);
+            let mut first_non_ws = line_start;
+            while first_non_ws < start_line_end && matches!(buf.rope.char(first_non_ws), ' ' | '\t')
+            {
+                first_non_ws += 1;
+            }
+            let start_ch = if first_non_ws == start_line_end {
+                line_start
+            } else {
+                first_non_ws
+            };
+            let end_ch = line_end_excluding_eol(buf, end_line, total_chars);
+            next.push(CursorSelection {
+                anchor: CharOffset(start_ch as u64),
+                head: CharOffset(end_ch as u64),
+                preferred_col: None,
+            });
+        }
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Extends each selection head to end of line (`to_end`) or smart beginning of line.
+    pub fn select_to_line_boundary(
+        &mut self,
+        buf: &RopeBuffer,
+        to_end: bool,
+    ) -> Result<bool, BufferError> {
+        let line_count = buf.len_lines() as usize;
+        if line_count == 0 {
+            return Ok(false);
+        }
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let total_chars = buf.len_chars().0 as usize;
+        for sel in &mut self.selections {
+            let head_clamped = (sel.head.0 as usize).min(total_chars);
+            let head_byte = buf.char_to_byte(CharOffset(head_clamped as u64))?;
+            let head_line = buf.byte_to_line(head_byte)? as usize;
+            let line_start = buf.rope.line_to_char(head_line);
+            let line_end = line_end_excluding_eol(buf, head_line, total_chars);
+            let new_head = if to_end {
+                line_end
+            } else {
+                let mut first_non_ws = line_start;
+                while first_non_ws < line_end && matches!(buf.rope.char(first_non_ws), ' ' | '\t') {
+                    first_non_ws += 1;
+                }
+                if head_clamped > first_non_ws {
+                    first_non_ws
+                } else {
+                    line_start
+                }
+            };
+            sel.head = CharOffset(new_head as u64);
+            sel.preferred_col = None;
+        }
+        let changed = self.selections != before_sels || self.primary != before_primary;
+        if changed {
+            self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        }
+        Ok(changed)
+    }
+
+    /// Duplicates each non-empty non-overlapping selection inline right after itself,
+    /// placing the resulting selections on the inserted duplicates.
+    pub fn build_duplicate_selections_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut raw: Vec<(u64, u64, bool)> = self
+            .selections
+            .iter()
+            .filter_map(|sel| {
+                let (sc, ec) = sel.ordered();
+                (sc != ec).then_some((sc.0, ec.0, sel.head >= sel.anchor))
+            })
+            .collect();
+        if raw.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        raw.sort_by_key(|&(sc, ec, _)| (sc, ec));
+        let mut items: Vec<(u64, u64, bool)> = Vec::with_capacity(raw.len());
+        for (sc, ec, forward_sel) in raw {
+            if let Some(&(_, prev_ec, _)) = items.last()
+                && sc < prev_ec
+            {
+                continue;
+            }
+            items.push((sc, ec, forward_sel));
+        }
+        let mut edits = Vec::with_capacity(items.len());
+        let mut after_sels = Vec::with_capacity(items.len());
+        let mut delta: i128 = 0;
+        for (sc, ec, forward_sel) in items {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            let slice = buf.slice_utf8(sb..eb)?;
+            let len_chars = ec.saturating_sub(sc);
+            let dup_start = (ec as i128 + delta).max(0) as u64;
+            let dup_end = dup_start.saturating_add(len_chars);
+            delta = delta.saturating_add(len_chars as i128);
+            edits.push(TextEdit {
+                range: eb..eb,
+                replacement: slice,
+            });
+            after_sels.push(CursorSelection {
+                anchor: CharOffset(if forward_sel { dup_start } else { dup_end }),
+                head: CharOffset(if forward_sel { dup_end } else { dup_start }),
+                preferred_col: None,
+            });
+        }
+        let primary = self.primary.min(after_sels.len().saturating_sub(1));
+        Ok((
+            edits,
+            Self {
+                selections: after_sels,
+                primary,
+            },
+        ))
     }
 
     /// Computes line, word, character, and byte counts across merged non-empty selections,
@@ -6130,6 +6271,10 @@ pub enum LinePermuteOp {
     SortNaturalDesc,
     QuoteLinesBacktick,
     JoinLinesSpace,
+    SortNumericDesc,
+    SortByWordCount,
+    KeepUniqueOnly,
+    JoinLinesTab,
 }
 
 /// Pure-Rust text encoding/decoding operations supported by [`apply_text_codec`].
@@ -6169,6 +6314,12 @@ pub enum TextCodecOp {
     BinToDec,
     AsciiFold,
     CsvEscape,
+    CsvUnescape,
+    DecToOct,
+    OctToDec,
+    SqlEscape,
+    SqlUnescape,
+    StripPunctuation,
 }
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -7092,7 +7243,69 @@ pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
         }
         TextCodecOp::AsciiFold => Some(ascii_fold_str(input)),
         TextCodecOp::CsvEscape => Some(format!("\"{}\"", input.replace('"', "\"\""))),
+        TextCodecOp::CsvUnescape => unescape_doubled_quote(input, '"'),
+        TextCodecOp::DecToOct => parse_signed_radix(input, 10, None).map(|n| {
+            if n < 0 {
+                format!("-0o{:o}", n.unsigned_abs())
+            } else {
+                format!("0o{:o}", n.unsigned_abs())
+            }
+        }),
+        TextCodecOp::OctToDec => {
+            parse_signed_radix(input, 8, Some(("0o", "0O"))).map(|n| n.to_string())
+        }
+        TextCodecOp::SqlEscape => Some(format!("'{}'", input.replace('\'', "''"))),
+        TextCodecOp::SqlUnescape => unescape_doubled_quote(input, '\''),
+        TextCodecOp::StripPunctuation => Some(
+            input
+                .chars()
+                .filter(|c| !c.is_ascii_punctuation())
+                .collect(),
+        ),
     }
+}
+
+fn line_end_excluding_eol(buf: &RopeBuffer, line_idx: usize, total_chars: usize) -> usize {
+    let line_count = buf.len_lines() as usize;
+    let raw_end = if line_idx + 1 < line_count {
+        buf.rope.line_to_char(line_idx + 1)
+    } else {
+        total_chars
+    };
+    let mut end = raw_end.min(total_chars);
+    let line_start = buf.rope.line_to_char(line_idx);
+    if end > line_start && buf.rope.char(end - 1) == '\n' {
+        end -= 1;
+    }
+    if end > line_start && buf.rope.char(end - 1) == '\r' {
+        end -= 1;
+    }
+    end
+}
+
+fn unescape_doubled_quote(input: &str, quote: char) -> Option<String> {
+    let mut chars = input.chars();
+    if chars.next() != Some(quote) {
+        return None;
+    }
+    if !input.ends_with(quote) || input.len() < 2 * quote.len_utf8() {
+        return None;
+    }
+    let inner = &input[quote.len_utf8()..input.len() - quote.len_utf8()];
+    let mut out = String::with_capacity(inner.len());
+    let mut it = inner.chars();
+    while let Some(ch) = it.next() {
+        if ch == quote {
+            if it.next() == Some(quote) {
+                out.push(quote);
+            } else {
+                return None;
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    Some(out)
 }
 
 fn parse_signed_radix(input: &str, radix: u32, prefixes: Option<(&str, &str)>) -> Option<i128> {
@@ -8014,6 +8227,21 @@ pub fn permute_lines_edits(
                 replacement: out,
             }]);
         }
+        LinePermuteOp::JoinLinesTab => {
+            let joined: Vec<&str> = body
+                .split('\n')
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let mut out = joined.join("\t");
+            if trailing_nl && !joined.is_empty() {
+                out.push('\n');
+            }
+            return Ok(vec![TextEdit {
+                range,
+                replacement: out,
+            }]);
+        }
         LinePermuteOp::QuoteLinesSingle => {
             let quoted: Vec<String> = body
                 .split('\n')
@@ -8262,6 +8490,32 @@ pub fn permute_lines_edits(
         LinePermuteOp::SortNaturalDesc => {
             lines.sort_by(|a, b| natural_line_cmp(b, a));
         }
+        LinePermuteOp::SortNumericDesc => {
+            lines.sort_by(
+                |a, b| match (parse_leading_number(a), parse_leading_number(b)) {
+                    (Some(na), Some(nb)) => nb.total_cmp(&na).then_with(|| a.cmp(b)),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                },
+            );
+        }
+        LinePermuteOp::SortByWordCount => {
+            lines.sort_by(|a, b| {
+                a.split_whitespace()
+                    .count()
+                    .cmp(&b.split_whitespace().count())
+                    .then_with(|| a.cmp(b))
+            });
+        }
+        LinePermuteOp::KeepUniqueOnly => {
+            let mut counts: std::collections::BTreeMap<&str, usize> =
+                std::collections::BTreeMap::new();
+            for &line in &lines {
+                *counts.entry(line).or_insert(0) += 1;
+            }
+            lines.retain(|l| counts.get(l).copied().unwrap_or(0) == 1);
+        }
         LinePermuteOp::TrimLines
         | LinePermuteOp::NumberLines
         | LinePermuteOp::StripLineNumbers
@@ -8270,6 +8524,7 @@ pub fn permute_lines_edits(
         | LinePermuteOp::QuoteLinesBacktick
         | LinePermuteOp::JoinLinesComma
         | LinePermuteOp::JoinLinesSpace
+        | LinePermuteOp::JoinLinesTab
         | LinePermuteOp::SplitOnComma
         | LinePermuteOp::UnquoteLines
         | LinePermuteOp::SplitOnWhitespace
@@ -11284,6 +11539,143 @@ mod wave5h_tests {
             multi2.selections[0].ordered(),
             (CharOffset(8), CharOffset(11))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wave6c_sorts_unique_tab_csv_oct_sql_punct_and_line_select_dup() -> Result<(), BufferError> {
+        // 1. SortNumericDesc, SortByWordCount, KeepUniqueOnly, JoinLinesTab.
+        let mut s1 = RopeBuffer::from_str("2 apples\n10 pears\nfoo\n1 fig\n");
+        let e1 = permute_lines_edits(
+            &s1,
+            ByteOffset(0)..s1.len_bytes(),
+            LinePermuteOp::SortNumericDesc,
+        )?;
+        s1.apply_batch(s1.rev(), &e1)?;
+        assert_eq!(
+            s1.slice_utf8(ByteOffset(0)..s1.len_bytes())?,
+            "10 pears\n2 apples\n1 fig\nfoo\n"
+        );
+
+        let mut s2 = RopeBuffer::from_str("one two three\na\nx y\n");
+        let e2 = permute_lines_edits(
+            &s2,
+            ByteOffset(0)..s2.len_bytes(),
+            LinePermuteOp::SortByWordCount,
+        )?;
+        s2.apply_batch(s2.rev(), &e2)?;
+        assert_eq!(
+            s2.slice_utf8(ByteOffset(0)..s2.len_bytes())?,
+            "a\nx y\none two three\n"
+        );
+
+        let mut uq = RopeBuffer::from_str("a\nb\na\nc\nb\n");
+        let euq = permute_lines_edits(
+            &uq,
+            ByteOffset(0)..uq.len_bytes(),
+            LinePermuteOp::KeepUniqueOnly,
+        )?;
+        uq.apply_batch(uq.rev(), &euq)?;
+        assert_eq!(uq.slice_utf8(ByteOffset(0)..uq.len_bytes())?, "c\n");
+
+        let mut jt = RopeBuffer::from_str(" one\n\n two \nthree\n");
+        let ejt = permute_lines_edits(
+            &jt,
+            ByteOffset(0)..jt.len_bytes(),
+            LinePermuteOp::JoinLinesTab,
+        )?;
+        jt.apply_batch(jt.rev(), &ejt)?;
+        assert_eq!(
+            jt.slice_utf8(ByteOffset(0)..jt.len_bytes())?,
+            "one\ttwo\tthree\n"
+        );
+
+        // 2. Codecs: CsvUnescape, DecToOct, OctToDec, SqlEscape, SqlUnescape, StripPunctuation.
+        assert_eq!(
+            apply_text_codec("\"a, \"\"b\"\"\"", TextCodecOp::CsvUnescape).as_deref(),
+            Some("a, \"b\"")
+        );
+        assert_eq!(
+            apply_text_codec("\"bad\"quote\"", TextCodecOp::CsvUnescape),
+            None
+        );
+        assert_eq!(
+            apply_text_codec("64", TextCodecOp::DecToOct).as_deref(),
+            Some("0o100")
+        );
+        assert_eq!(
+            apply_text_codec("-16", TextCodecOp::DecToOct).as_deref(),
+            Some("-0o20")
+        );
+        assert_eq!(
+            apply_text_codec("-0o20", TextCodecOp::OctToDec).as_deref(),
+            Some("-16")
+        );
+        assert_eq!(apply_text_codec("0o89", TextCodecOp::OctToDec), None);
+        assert_eq!(
+            apply_text_codec("O'Reilly", TextCodecOp::SqlEscape).as_deref(),
+            Some("'O''Reilly'")
+        );
+        assert_eq!(
+            apply_text_codec("'O''Reilly'", TextCodecOp::SqlUnescape).as_deref(),
+            Some("O'Reilly")
+        );
+        assert_eq!(apply_text_codec("'bad's'", TextCodecOp::SqlUnescape), None);
+        assert_eq!(
+            apply_text_codec("hi, world! (ok?)", TextCodecOp::StripPunctuation).as_deref(),
+            Some("hi world ok")
+        );
+
+        // 3. select_line_contents (CRLF + indentation) & select_to_line_boundary (smart BOL + EOL).
+        let lbuf = RopeBuffer::from_str("  alpha  \r\n  beta");
+        let mut lc = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(4),
+            head: CharOffset(4),
+            preferred_col: None,
+        });
+        assert!(lc.select_line_contents(&lbuf)?);
+        assert_eq!(lc.selections[0].ordered(), (CharOffset(2), CharOffset(9)));
+
+        let mut sb = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(6),
+            head: CharOffset(6),
+            preferred_col: None,
+        });
+        assert!(sb.select_to_line_boundary(&lbuf, false)?);
+        assert_eq!(sb.selections[0].anchor, CharOffset(6));
+        assert_eq!(sb.selections[0].head, CharOffset(2));
+        assert!(sb.select_to_line_boundary(&lbuf, false)?);
+        assert_eq!(sb.selections[0].head, CharOffset(0));
+        assert!(sb.select_to_line_boundary(&lbuf, true)?);
+        assert_eq!(sb.selections[0].head, CharOffset(9));
+
+        // 4. duplicate_selections preserving direction across multiple cursors.
+        let mut dbuf = RopeBuffer::from_str("ab cd");
+        let dcur = MultiCursorState {
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(2),
+                    head: CharOffset(0),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(3),
+                    head: CharOffset(5),
+                    preferred_col: None,
+                },
+            ],
+            primary: 0,
+        };
+        let (de, dafter) = dcur.build_duplicate_selections_edits(&dbuf)?;
+        dbuf.apply_batch(dbuf.rev(), &de)?;
+        assert_eq!(
+            dbuf.slice_utf8(ByteOffset(0)..dbuf.len_bytes())?,
+            "abab cdcd"
+        );
+        assert_eq!(dafter.selections[0].anchor, CharOffset(4));
+        assert_eq!(dafter.selections[0].head, CharOffset(2));
+        assert_eq!(dafter.selections[1].anchor, CharOffset(7));
+        assert_eq!(dafter.selections[1].head, CharOffset(9));
         Ok(())
     }
 }

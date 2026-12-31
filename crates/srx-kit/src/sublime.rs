@@ -301,6 +301,20 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "expand_selections" => Some("editor.expand_selections"),
         "keep_first_cursor" => Some("editor.keep_first_cursor"),
         "keep_last_cursor" => Some("editor.keep_last_cursor"),
+        "sort_lines_numeric_desc" => Some("editor.sort_lines_numeric_desc"),
+        "sort_lines_by_word_count" => Some("editor.sort_lines_by_word_count"),
+        "keep_unique_only" => Some("editor.keep_unique_only"),
+        "join_lines_tab" => Some("editor.join_lines_tab"),
+        "csv_unescape" => Some("editor.csv_unescape"),
+        "dec_to_oct" => Some("editor.dec_to_oct"),
+        "oct_to_dec" => Some("editor.oct_to_dec"),
+        "sql_escape" => Some("editor.sql_escape"),
+        "sql_unescape" => Some("editor.sql_unescape"),
+        "strip_punctuation" => Some("editor.strip_punctuation"),
+        "select_line_contents" => Some("editor.select_line_contents"),
+        "select_to_bol" => Some("editor.select_to_bol"),
+        "select_to_eol" => Some("editor.select_to_eol"),
+        "duplicate_selections" => Some("editor.duplicate_selections"),
         _ => None,
     }
 }
@@ -575,6 +589,20 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.expand_selections"
             | "editor.keep_first_cursor"
             | "editor.keep_last_cursor"
+            | "editor.sort_lines_numeric_desc"
+            | "editor.sort_lines_by_word_count"
+            | "editor.keep_unique_only"
+            | "editor.join_lines_tab"
+            | "editor.csv_unescape"
+            | "editor.dec_to_oct"
+            | "editor.oct_to_dec"
+            | "editor.sql_escape"
+            | "editor.sql_unescape"
+            | "editor.strip_punctuation"
+            | "editor.select_line_contents"
+            | "editor.select_to_bol"
+            | "editor.select_to_eol"
+            | "editor.duplicate_selections"
     )
 }
 
@@ -3241,6 +3269,43 @@ command = "editor.add_next_match"
             import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.dec_to_hex");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
+    }
+
+    #[test]
+    fn wave6c_sorts_unique_tab_csv_oct_sql_punct_and_line_select_dup_mappings() {
+        let cases = [
+            ("sort_lines_numeric_desc", "editor.sort_lines_numeric_desc"),
+            (
+                "sort_lines_by_word_count",
+                "editor.sort_lines_by_word_count",
+            ),
+            ("keep_unique_only", "editor.keep_unique_only"),
+            ("join_lines_tab", "editor.join_lines_tab"),
+            ("csv_unescape", "editor.csv_unescape"),
+            ("dec_to_oct", "editor.dec_to_oct"),
+            ("oct_to_dec", "editor.oct_to_dec"),
+            ("sql_escape", "editor.sql_escape"),
+            ("sql_unescape", "editor.sql_unescape"),
+            ("strip_punctuation", "editor.strip_punctuation"),
+            ("select_line_contents", "editor.select_line_contents"),
+            ("select_to_bol", "editor.select_to_bol"),
+            ("select_to_eol", "editor.select_to_eol"),
+            ("duplicate_selections", "editor.duplicate_selections"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "sql_escape" },
+            { "keys": ["escape"], "command": "duplicate_selections" },
+            { "keys": ["super+alt+o"], "command": "dec_to_oct" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.dec_to_oct");
         assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }
