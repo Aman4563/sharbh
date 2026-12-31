@@ -38,6 +38,27 @@ fn sanitize_err_token(raw: &str) -> String {
     out
 }
 
+fn is_macos_launch_psn_arg(raw: &str) -> bool {
+    cfg!(target_os = "macos")
+        && raw.starts_with("-psn_")
+        && raw.len() > 5
+        && raw.len() <= 32
+        && raw.as_bytes()[5..]
+            .iter()
+            .all(|b| b.is_ascii_digit() || *b == b'_')
+}
+
+#[cfg(any(feature = "gpui-native", test))]
+fn resolve_default_workspace(
+    workspace_root: Option<PathBuf>,
+    cwd: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    workspace_root
+        .or_else(|| cwd.filter(|dir| dir.parent().is_some()))
+        .or_else(|| home.filter(|dir| !dir.as_os_str().is_empty()))
+}
+
 fn validate_cli_value(raw: &str, flag: &str) -> Result<(), String> {
     if raw.is_empty()
         || raw.len() > MAX_CLI_VALUE_BYTES
@@ -299,6 +320,7 @@ fn run_with_args(args: &[String]) -> Result<(), String> {
                 srxcap_dir = Some(PathBuf::from(dir));
                 i += 1;
             }
+            other if is_macos_launch_psn_arg(other) => {}
             other => {
                 return Err(format!("unknown argument: {}", sanitize_err_token(other)));
             }
@@ -362,7 +384,11 @@ fn run_with_args(args: &[String]) -> Result<(), String> {
     let explicit_headless = smoke_render || headless_bench || live_status;
     #[cfg(feature = "gpui-native")]
     if open_window || !explicit_headless {
-        let ws = workspace_root.or_else(|| std::env::current_dir().ok());
+        let ws = resolve_default_workspace(
+            workspace_root,
+            std::env::current_dir().ok(),
+            std::env::var_os("HOME").map(PathBuf::from),
+        );
         let state_dir = state_dir.or_else(srx_ui::default_ui_state_dir);
         if let (Some(dir), Some(ws_path)) = (state_dir.as_deref(), ws.as_deref()) {
             let _ = srx_ui::ensure_desktop_daemon_running(dir, ws_path);
@@ -683,5 +709,39 @@ mod tests {
                 .any(|c| c.is_control() || is_bidi_or_invisible(c))
         );
         assert!(err.contains("\\u{e0041}"));
+    }
+
+    #[test]
+    fn macos_launch_psn_and_root_cwd_fallback() {
+        assert_eq!(
+            is_macos_launch_psn_arg("-psn_0_123456"),
+            cfg!(target_os = "macos")
+        );
+        assert!(!is_macos_launch_psn_arg("-psn_"));
+        assert!(!is_macos_launch_psn_arg("-psn_0_bad"));
+        assert!(!is_macos_launch_psn_arg("-psn_0_\u{202E}12"));
+        assert!(!is_macos_launch_psn_arg(
+            "-psn_0_123456789012345678901234567890"
+        ));
+
+        let explicit = PathBuf::from("/Users/test/repo");
+        let non_root = PathBuf::from("/Users/test/work");
+        let home = PathBuf::from("/Users/test");
+        assert_eq!(
+            resolve_default_workspace(
+                Some(explicit.clone()),
+                Some(PathBuf::from("/")),
+                Some(home.clone())
+            ),
+            Some(explicit)
+        );
+        assert_eq!(
+            resolve_default_workspace(None, Some(non_root.clone()), Some(home.clone())),
+            Some(non_root)
+        );
+        assert_eq!(
+            resolve_default_workspace(None, Some(PathBuf::from("/")), Some(home.clone())),
+            Some(home)
+        );
     }
 }
