@@ -19114,6 +19114,8 @@ fn dispatch(
             let parsed: Result<PairCreateReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid pair create JSON: {e}")));
             match parsed.and_then(|req_body| {
+                validate_web_pair_create_request(&req_body)
+                    .map_err(|msg| WebError::BadRequest(msg.to_owned()))?;
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -20039,6 +20041,8 @@ fn dispatch(
             let parsed: Result<PairRevokeReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid pair revoke JSON: {e}")));
             match parsed.and_then(|req_body| {
+                validate_web_pair_revoke_request(&req_body)
+                    .map_err(|msg| WebError::BadRequest(msg.to_owned()))?;
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -20092,6 +20096,8 @@ fn dispatch(
             let parsed: Result<PairApproveReq, WebError> = serde_json::from_slice(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid pair approve JSON: {e}")));
             match parsed.and_then(|body| {
+                validate_web_pair_approve_request(&body)
+                    .map_err(|msg| WebError::BadRequest(msg.to_owned()))?;
                 let sd = cfg
                     .state_dir
                     .as_deref()
@@ -30046,6 +30052,52 @@ mod editor_web_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn wave28_web_validates_pair_create_revoke_and_approve_fail_closed() {
+        assert!(
+            validate_web_pair_create_request(&PairCreateReq {
+                surface: "ios".to_owned(),
+                ttl_secs: Some(60),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_pair_create_request(&PairCreateReq {
+                surface: "ios&admin=1".to_owned(),
+                ttl_secs: Some(60),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_pair_revoke_request(&PairRevokeReq {
+                device_id: "d1".to_owned(),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_pair_revoke_request(&PairRevokeReq {
+                device_id: "bad id".to_owned(),
+            })
+            .is_err()
+        );
+        assert!(
+            validate_web_pair_approve_request(&PairApproveReq {
+                device_id: "d1".to_owned(),
+                approve: true,
+                actor: "operator".to_owned(),
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_web_pair_approve_request(&PairApproveReq {
+                device_id: "d1".to_owned(),
+                approve: true,
+                actor: "   ".to_owned(),
+            })
+            .is_err()
+        );
+    }
 }
 
 fn extract_outliner_page_title(content: &str, is_org: bool, fallback: &str) -> String {
@@ -30579,6 +30631,48 @@ fn validate_web_pin_sync_request(req: &PinSyncReq) -> Result<(), &'static str> {
         {
             return Err("session_id is invalid.");
         }
+    }
+    Ok(())
+}
+
+fn validate_web_pair_create_request(req: &PairCreateReq) -> Result<(), &'static str> {
+    let surface = req.surface.trim();
+    if has_unsafe_web_form_char(&req.surface)
+        || surface.is_empty()
+        || surface.len() > 32
+        || !surface
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("pair surface is invalid.");
+    }
+    Ok(())
+}
+
+fn validate_web_pair_revoke_request(req: &PairRevokeReq) -> Result<(), &'static str> {
+    let did = req.device_id.trim();
+    if did.is_empty()
+        || did.chars().count() > 128
+        || did.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.device_id)
+    {
+        return Err("device_id is invalid.");
+    }
+    Ok(())
+}
+
+fn validate_web_pair_approve_request(req: &PairApproveReq) -> Result<(), &'static str> {
+    let did = req.device_id.trim();
+    if did.is_empty()
+        || did.chars().count() > 128
+        || did.chars().any(char::is_whitespace)
+        || has_unsafe_web_form_char(&req.device_id)
+    {
+        return Err("device_id is invalid.");
+    }
+    let actor = req.actor.trim();
+    if actor.is_empty() || actor.chars().count() > 128 || has_unsafe_web_form_char(&req.actor) {
+        return Err("actor is invalid.");
     }
     Ok(())
 }

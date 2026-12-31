@@ -2178,9 +2178,16 @@ impl OrchestrationStore {
         req: &PairCreateReq,
         require_approval: bool,
     ) -> Result<PairedDeviceRecord, DaemonError> {
-        if req.surface.trim().is_empty() || req.surface.chars().any(char::is_control) {
+        let surface = req.surface.trim();
+        if has_control_or_bidi(&req.surface)
+            || surface.is_empty()
+            || surface.len() > 32
+            || !surface
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
             return Err(DaemonError::BadRequest(
-                "pair surface must be non-empty and free of control characters".to_owned(),
+                "pair surface must be 1..=32 ASCII [A-Za-z0-9._-] characters".to_owned(),
             ));
         }
         let ttl = req.ttl_secs.unwrap_or(120).clamp(30, 120);
@@ -2195,7 +2202,7 @@ impl OrchestrationStore {
         let approved = !require_approval;
         let rec = PairedDeviceRecord {
             id,
-            surface: req.surface.clone(),
+            surface: surface.to_owned(),
             ticket_code,
             revoked: false,
             approved,
@@ -2459,18 +2466,26 @@ impl OrchestrationStore {
     }
 
     pub fn pair_approve(&self, req: &PairApproveReq) -> Result<PairedDeviceRecord, DaemonError> {
+        let device_id = req.device_id.trim();
+        if device_id.is_empty()
+            || device_id.chars().count() > 128
+            || device_id.chars().any(char::is_whitespace)
+            || has_control_or_bidi(&req.device_id)
+        {
+            return Err(DaemonError::BadRequest("invalid device_id".to_owned()));
+        }
         validate_t3_text("actor", &req.actor, 128)?;
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let changed = if req.approve {
             conn.execute(
                 "UPDATE paired_devices SET approved = 1 WHERE id = ?1 AND revoked = 0",
-                params![req.device_id],
+                params![device_id],
             )
             .map_err(store_err)?
         } else {
             conn.execute(
                 "UPDATE paired_devices SET approved = 0, revoked = 1 WHERE id = ?1",
-                params![req.device_id],
+                params![device_id],
             )
             .map_err(store_err)?
         };
@@ -3126,17 +3141,24 @@ impl OrchestrationStore {
     }
 
     pub fn pair_revoke(&self, req: &PairRevokeReq) -> Result<(), DaemonError> {
+        let device_id = req.device_id.trim();
+        if device_id.is_empty()
+            || device_id.chars().count() > 128
+            || device_id.chars().any(char::is_whitespace)
+            || has_control_or_bidi(&req.device_id)
+        {
+            return Err(DaemonError::BadRequest("invalid device_id".to_owned()));
+        }
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         let changed = conn
             .execute(
                 "UPDATE paired_devices SET revoked = 1 WHERE id = ?1",
-                params![req.device_id],
+                params![device_id],
             )
             .map_err(store_err)?;
         if changed == 0 {
             return Err(DaemonError::BadRequest(format!(
-                "paired device not found: {}",
-                req.device_id
+                "paired device not found: {device_id}"
             )));
         }
         Ok(())

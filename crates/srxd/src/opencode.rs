@@ -213,6 +213,18 @@ fn is_destructive_voice_command(text: &str) -> bool {
     .any(|kw| lower.contains(kw))
 }
 
+fn validate_worker_ident(raw: &str, field: &str) -> Result<(), DaemonError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 128
+        || trimmed.chars().any(char::is_whitespace)
+        || has_unsafe_opencode_field_char(raw)
+    {
+        return Err(DaemonError::BadRequest(format!("invalid {field}")));
+    }
+    Ok(())
+}
+
 fn has_unsafe_opencode_field_char(s: &str) -> bool {
     s.chars().any(srx_proto::is_invisible_or_control)
 }
@@ -1386,6 +1398,32 @@ impl DaemonRuntime {
         &self,
         req: &srx_proto::ChatWorkerTurnStartReq,
     ) -> Result<bool, DaemonError> {
+        validate_worker_ident(&req.session_id, "session_id")?;
+        validate_worker_ident(&req.turn_id, "turn_id")?;
+        validate_worker_ident(&req.backend_profile_id, "backend_profile_id")?;
+        let mode = req.mode.trim();
+        if mode.is_empty() || mode.chars().count() > 64 || has_unsafe_opencode_field_char(&req.mode)
+        {
+            return Err(DaemonError::BadRequest("invalid worker mode".to_owned()));
+        }
+        if let Some(model_id) = req.model_id.as_deref().filter(|s| !s.trim().is_empty()) {
+            validate_worker_ident(model_id, "model_id")?;
+        }
+        if let Some(digest) = req
+            .prompt_cas_digest
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            let d = digest.trim();
+            if d.len() > 128
+                || has_unsafe_opencode_field_char(digest)
+                || !d.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(DaemonError::BadRequest(
+                    "invalid prompt_cas_digest".to_owned(),
+                ));
+            }
+        }
         self.chat_workers.start_turn(&req.session_id, &req.turn_id);
         Ok(true)
     }
@@ -1395,6 +1433,8 @@ impl DaemonRuntime {
         &self,
         req: &srx_proto::ChatWorkerCancelReq,
     ) -> Result<bool, DaemonError> {
+        validate_worker_ident(&req.session_id, "session_id")?;
+        validate_worker_ident(&req.turn_id, "turn_id")?;
         self.chat_workers.cancel_turn(&req.session_id, &req.turn_id);
         let ev = srx_proto::ChatStreamEvent {
             seq: 0,
@@ -1414,6 +1454,8 @@ impl DaemonRuntime {
         &self,
         req: &srx_proto::ChatWorkerEventReq,
     ) -> Result<u64, DaemonError> {
+        validate_worker_ident(&req.event.session_id, "session_id")?;
+        validate_worker_ident(&req.event.turn_id, "turn_id")?;
         if matches!(
             req.event.kind,
             srx_proto::ChatStreamEventKind::TurnCompleted { .. }
@@ -5287,6 +5329,149 @@ mod tests {
                 Err(DaemonError::BadRequest(_))
             ));
         }
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn wave28_daemon_validates_pair_lifecycle_and_chat_worker_rpcs_fail_closed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = std::env::temp_dir().join(format!("srxd-w28-val-{}", uuid::Uuid::now_v7()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws).ok();
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let ok_pair = rt.orch.pair_create(&PairCreateReq {
+            surface: " ios ".to_owned(),
+            ttl_secs: Some(60),
+        })?;
+        assert_eq!(ok_pair.surface, "ios");
+        assert!(
+            rt.orch
+                .pair_create(&PairCreateReq {
+                    surface: "tv-kiosk".to_owned(),
+                    ttl_secs: Some(60),
+                })
+                .is_ok()
+        );
+        let long_surface = "a".repeat(33);
+        for bad_surface in ["", "   ", "ios&admin=1", "ios\u{202E}1", &long_surface] {
+            assert!(matches!(
+                rt.orch.pair_create(&PairCreateReq {
+                    surface: bad_surface.to_owned(),
+                    ttl_secs: Some(60),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        for bad_id in ["", "   ", "bad id", "dev\u{202E}1"] {
+            assert!(matches!(
+                rt.orch.pair_approve(&srx_proto::PairApproveReq {
+                    device_id: bad_id.to_owned(),
+                    approve: true,
+                    actor: "operator".to_owned(),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+            assert!(matches!(
+                rt.orch.pair_revoke(&srx_proto::PairRevokeReq {
+                    device_id: bad_id.to_owned(),
+                }),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+
+        assert!(
+            rt.handle_chat_worker_turn_start(&srx_proto::ChatWorkerTurnStartReq {
+                session_id: "s-w28".to_owned(),
+                turn_id: "t-w28".to_owned(),
+                prompt_inline: Some("hello".to_owned()),
+                prompt_cas_digest: Some("ab".repeat(32)),
+                backend_profile_id: "local-ollama-11434".to_owned(),
+                model_id: Some("local-qwen".to_owned()),
+                mode: "Agent".to_owned(),
+                egress_tier: srx_proto::EgressTier::AirgapLocal,
+            })?
+        );
+        for bad_start in [
+            srx_proto::ChatWorkerTurnStartReq {
+                session_id: "bad sid".to_owned(),
+                turn_id: "t-1".to_owned(),
+                prompt_inline: None,
+                prompt_cas_digest: None,
+                backend_profile_id: "local-1".to_owned(),
+                model_id: None,
+                mode: "Agent".to_owned(),
+                egress_tier: srx_proto::EgressTier::AirgapLocal,
+            },
+            srx_proto::ChatWorkerTurnStartReq {
+                session_id: "s-1".to_owned(),
+                turn_id: "t\u{202E}1".to_owned(),
+                prompt_inline: None,
+                prompt_cas_digest: None,
+                backend_profile_id: "local-1".to_owned(),
+                model_id: None,
+                mode: "Agent".to_owned(),
+                egress_tier: srx_proto::EgressTier::AirgapLocal,
+            },
+            srx_proto::ChatWorkerTurnStartReq {
+                session_id: "s-1".to_owned(),
+                turn_id: "t-1".to_owned(),
+                prompt_inline: None,
+                prompt_cas_digest: Some("not-hex!".to_owned()),
+                backend_profile_id: "local-1".to_owned(),
+                model_id: None,
+                mode: "Agent".to_owned(),
+                egress_tier: srx_proto::EgressTier::AirgapLocal,
+            },
+            srx_proto::ChatWorkerTurnStartReq {
+                session_id: "s-1".to_owned(),
+                turn_id: "t-1".to_owned(),
+                prompt_inline: None,
+                prompt_cas_digest: None,
+                backend_profile_id: "bad profile".to_owned(),
+                model_id: None,
+                mode: "Agent".to_owned(),
+                egress_tier: srx_proto::EgressTier::AirgapLocal,
+            },
+            srx_proto::ChatWorkerTurnStartReq {
+                session_id: "s-1".to_owned(),
+                turn_id: "t-1".to_owned(),
+                prompt_inline: None,
+                prompt_cas_digest: None,
+                backend_profile_id: "local-1".to_owned(),
+                model_id: None,
+                mode: "Bad\u{202E}Mode".to_owned(),
+                egress_tier: srx_proto::EgressTier::AirgapLocal,
+            },
+        ] {
+            assert!(matches!(
+                rt.handle_chat_worker_turn_start(&bad_start),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+        assert!(matches!(
+            rt.handle_chat_worker_cancel(&srx_proto::ChatWorkerCancelReq {
+                session_id: "   ".to_owned(),
+                turn_id: "t-1".to_owned(),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            rt.handle_chat_worker_event(&srx_proto::ChatWorkerEventReq {
+                event: srx_proto::ChatStreamEvent {
+                    seq: 1,
+                    session_id: "s-1".to_owned(),
+                    turn_id: "bad turn".to_owned(),
+                    trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                    kind: srx_proto::ChatStreamEventKind::TurnCancelled,
+                },
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())

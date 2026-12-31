@@ -1380,6 +1380,14 @@ async fn handle_client(
     }
 
     if req.method == "POST"
+        && req.path == "/api/v1/auth/pool/action"
+        && let Err(msg) = validate_gateway_pool_action_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
         && req.path == "/api/v1/machines"
         && let Err(msg) = validate_gateway_machine_body(&req.body)
     {
@@ -1532,6 +1540,30 @@ async fn handle_client(
     if req.method == "POST"
         && req.path == "/api/v1/pairs/revoke"
         && let Err(msg) = validate_gateway_pair_revoke_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/pairs"
+        && let Err(msg) = validate_gateway_pair_create_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/pairs/approve"
+        && let Err(msg) = validate_gateway_pair_approve_body(&req.body)
+    {
+        let err = serde_json::json!({ "error": msg });
+        return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+    }
+
+    if req.method == "POST"
+        && req.path == "/api/v1/approvals/device-check"
+        && let Err(msg) = validate_gateway_device_approval_check_body(&req.body)
     {
         let err = serde_json::json!({ "error": msg });
         return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
@@ -6475,6 +6507,111 @@ fn validate_gateway_approval_decide_signed_req(
     Ok(())
 }
 
+fn validate_gateway_pair_create_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PairCreateReq =
+        serde_json::from_slice(body).map_err(|_| "invalid pair create payload")?;
+    let surface = req.surface.trim();
+    if has_unsafe_gateway_field_char(&req.surface)
+        || surface.is_empty()
+        || surface.len() > 32
+        || !surface
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("pair surface is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_pair_approve_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PairApproveReq =
+        serde_json::from_slice(body).map_err(|_| "invalid pair approve payload")?;
+    let did = req.device_id.trim();
+    if did.is_empty()
+        || did.chars().count() > 128
+        || did.chars().any(char::is_whitespace)
+        || has_unsafe_gateway_field_char(&req.device_id)
+    {
+        return Err("device_id is invalid");
+    }
+    let actor = req.actor.trim();
+    if actor.is_empty() || actor.chars().count() > 128 || has_unsafe_gateway_field_char(&req.actor)
+    {
+        return Err("actor is invalid");
+    }
+    Ok(())
+}
+
+fn validate_gateway_device_approval_check_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::DeviceApprovalCheckReq =
+        serde_json::from_slice(body).map_err(|_| "invalid device approval check payload")?;
+    if req.sig_der.is_empty() || req.sig_der.len() > 128 {
+        return Err("sig_der length is invalid");
+    }
+    if req.device_id.iter().all(|&b| b == 0)
+        || req.request_id.iter().all(|&b| b == 0)
+        || req.nonce.iter().all(|&b| b == 0)
+    {
+        return Err("device approval identifiers and nonce must not be all-zero");
+    }
+    Ok(())
+}
+
+fn validate_gateway_pool_action_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::PoolActionReq =
+        serde_json::from_slice(body).map_err(|_| "invalid pool action payload")?;
+    if has_unsafe_gateway_field_char(&req.action) {
+        return Err("pool action is invalid");
+    }
+    let action = req.action.trim().to_ascii_lowercase();
+    if !matches!(
+        action.as_str(),
+        "reset" | "drain" | "undrain" | "set_ring" | "switch" | "advance_epoch"
+    ) {
+        return Err("unknown pool action");
+    }
+    let provider = req.provider.trim();
+    if has_unsafe_gateway_field_char(&req.provider)
+        || provider.is_empty()
+        || provider.len() > 64
+        || !provider
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err("provider is invalid");
+    }
+    let fp = req.account_fp.trim();
+    if has_unsafe_gateway_field_char(&req.account_fp)
+        || fp.is_empty()
+        || fp.len() > 32
+        || !fp
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+    {
+        return Err("account_fp is invalid");
+    }
+    if action == "set_ring" {
+        let Some(raw_ring) = req.trust_ring.as_deref() else {
+            return Err("trust_ring is required");
+        };
+        if has_unsafe_gateway_field_char(raw_ring)
+            || !matches!(
+                raw_ring.trim().to_ascii_lowercase().as_str(),
+                "local" | "org_zdr" | "personal" | "mesh"
+            )
+        {
+            return Err("trust_ring is invalid");
+        }
+    }
+    if let Some(surface) = req.surface_kind.as_deref() {
+        let s = surface.trim();
+        if s.is_empty() || s.len() > 32 || has_unsafe_gateway_field_char(surface) {
+            return Err("surface_kind is invalid");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod opencode_tests {
     use super::*;
@@ -9165,5 +9302,82 @@ mod opencode_tests {
         let mut bad_nonce = ok_sig;
         bad_nonce.nonce = "bad nonce".to_owned();
         assert!(validate_gateway_approval_decide_signed_req(&bad_nonce).is_err());
+    }
+
+    #[test]
+    fn wave28_gateway_validates_pair_create_approve_device_check_and_pool_action_fail_closed() {
+        assert!(validate_gateway_pair_create_body(br#"{"surface":"ios"}"#).is_ok());
+        assert!(validate_gateway_pair_create_body(br#"{"surface":"tv-kiosk"}"#).is_ok());
+        assert!(validate_gateway_pair_create_body(br#"{"surface":"ios&admin=1"}"#).is_err());
+        assert!(validate_gateway_pair_create_body(br#"{"surface":"   "}"#).is_err());
+
+        assert!(
+            validate_gateway_pair_approve_body(
+                br#"{"device_id":"d1","approve":true,"actor":"operator"}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_pair_approve_body(
+                br#"{"device_id":"bad id","approve":true,"actor":"operator"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_pair_approve_body(
+                br#"{"device_id":"d1","approve":true,"actor":"   "}"#
+            )
+            .is_err()
+        );
+
+        let ok_check = serde_json::to_vec(&srx_proto::DeviceApprovalCheckReq {
+            device_id: [1u8; 16],
+            request_id: [2u8; 16],
+            nonce: [3u8; 32],
+            sig_der: vec![0x30, 0x06],
+        })
+        .unwrap_or_default();
+        assert!(validate_gateway_device_approval_check_body(&ok_check).is_ok());
+        let bad_check = serde_json::to_vec(&srx_proto::DeviceApprovalCheckReq {
+            device_id: [0u8; 16],
+            request_id: [2u8; 16],
+            nonce: [3u8; 32],
+            sig_der: vec![0x30, 0x06],
+        })
+        .unwrap_or_default();
+        assert!(validate_gateway_device_approval_check_body(&bad_check).is_err());
+        let empty_sig = serde_json::to_vec(&srx_proto::DeviceApprovalCheckReq {
+            device_id: [1u8; 16],
+            request_id: [2u8; 16],
+            nonce: [3u8; 32],
+            sig_der: Vec::new(),
+        })
+        .unwrap_or_default();
+        assert!(validate_gateway_device_approval_check_body(&empty_sig).is_err());
+
+        assert!(
+            validate_gateway_pool_action_body(
+                br#"{"action":"set_ring","provider":"openai","account_fp":"fp1","trust_ring":"org_zdr"}"#
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_gateway_pool_action_body(
+                br#"{"action":"set_ring","provider":"openai","account_fp":"fp1"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_pool_action_body(
+                br#"{"action":"drop","provider":"openai","account_fp":"fp1"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_pool_action_body(
+                br#"{"action":"reset","provider":"bad/provider","account_fp":"fp1"}"#
+            )
+            .is_err()
+        );
     }
 }

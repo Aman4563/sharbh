@@ -1856,6 +1856,7 @@ pub fn run_pair_qr(
     ttl_secs: u32,
     state_dir: Option<PathBuf>,
 ) -> Result<(), String> {
+    let surface = validate_cli_pair_surface(&surface)?;
     let dir = default_state_dir(state_dir);
     let rec: PairedDeviceRecord = client::rpc_call(
         &dir,
@@ -3190,6 +3191,20 @@ fn validate_cli_diff_list_file(file: Option<&str>) -> Result<Option<String>, Str
     }
 }
 
+fn validate_cli_pair_surface(surface: &str) -> Result<String, String> {
+    let trimmed = surface.trim();
+    if has_unsafe_cli_char(surface)
+        || trimmed.is_empty()
+        || trimmed.len() > 32
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("Pair surface must be 1..=32 ASCII [A-Za-z0-9._-] characters.".to_owned());
+    }
+    Ok(trimmed.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -3623,5 +3638,21 @@ mod tests {
         assert!(super::validate_cli_diff_list_file(Some("../etc/passwd")).is_err());
         assert!(super::validate_cli_diff_list_file(Some("/abs/path")).is_err());
         assert!(super::validate_cli_diff_list_file(Some("src\\lib.rs")).is_err());
+    }
+
+    #[test]
+    fn wave28_cli_pair_surface_validator_fail_closed() {
+        assert_eq!(
+            super::validate_cli_pair_surface(" ios ").ok().as_deref(),
+            Some("ios")
+        );
+        assert_eq!(
+            super::validate_cli_pair_surface("tv-kiosk").ok().as_deref(),
+            Some("tv-kiosk")
+        );
+        let too_long = "a".repeat(33);
+        for bad in ["", "   ", "ios&admin=1", "ios\u{202E}1", &too_long] {
+            assert!(super::validate_cli_pair_surface(bad).is_err());
+        }
     }
 }

@@ -1787,6 +1787,43 @@ fn validate_tui_voice_transcript(raw: &str) -> Result<String, &'static str> {
     Ok(tx.to_owned())
 }
 
+fn validate_tui_pair_surface(raw: &str) -> Result<String, &'static str> {
+    let surface = raw.trim();
+    if has_unsafe_tui_field_char(raw)
+        || surface.is_empty()
+        || surface.len() > 32
+        || !surface
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("pair surface must be 1 to 32 ASCII [A-Za-z0-9._-] characters");
+    }
+    Ok(surface.to_owned())
+}
+
+fn validate_tui_opencode_id(raw: &str) -> Result<String, &'static str> {
+    let id = raw.trim();
+    if id.is_empty()
+        || id.chars().count() > 128
+        || id.chars().any(char::is_whitespace)
+        || has_unsafe_tui_field_char(raw)
+    {
+        return Err("identifier must be 1 to 128 safe non-whitespace characters");
+    }
+    Ok(id.to_owned())
+}
+
+fn validate_tui_pin_ids(ids: &[&str]) -> Result<Vec<String>, &'static str> {
+    if ids.len() > 128 {
+        return Err("too many pinned sessions (max 128)");
+    }
+    let mut out = Vec::with_capacity(ids.len());
+    for raw in ids {
+        out.push(validate_tui_opencode_id(raw)?);
+    }
+    Ok(out)
+}
+
 pub fn sanitize_tui_diff_comment_path(raw: &str) -> Option<String> {
     let mut trimmed = raw.trim();
     while let Some(rest) = trimmed.strip_prefix("./") {
@@ -3223,7 +3260,14 @@ pub fn dispatch_submitted_line(
                         app.push_chat_line("[diff-comments] Usage: /diff-comments resolve <id>");
                         return TuiLoopAction::Continue;
                     };
-                    match b.resolve_diff_comment(aid, true) {
+                    let aid = match validate_tui_opencode_id(aid) {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            app.push_chat_line(&format!("[diff-comments] Refused: {msg}."));
+                            return TuiLoopAction::Continue;
+                        }
+                    };
+                    match b.resolve_diff_comment(&aid, true) {
                         Ok(r) => app.push_chat_line(&format!(
                             "[diff-comments] resolved {} (updated={})",
                             app.scrub_text(&r.annotation_id),
@@ -3237,7 +3281,14 @@ pub fn dispatch_submitted_line(
                         app.push_chat_line("[diff-comments] Usage: /diff-comments reopen <id>");
                         return TuiLoopAction::Continue;
                     };
-                    match b.resolve_diff_comment(aid, false) {
+                    let aid = match validate_tui_opencode_id(aid) {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            app.push_chat_line(&format!("[diff-comments] Refused: {msg}."));
+                            return TuiLoopAction::Continue;
+                        }
+                    };
+                    match b.resolve_diff_comment(&aid, false) {
                         Ok(r) => app.push_chat_line(&format!(
                             "[diff-comments] reopened {} (updated={})",
                             app.scrub_text(&r.annotation_id),
@@ -3614,8 +3665,18 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[cancel-inbox] inbox_id must be an integer.");
                 return TuiLoopAction::Continue;
             };
+            if inbox_id <= 0 {
+                app.push_chat_line("[cancel-inbox] Refused: inbox_id must be positive.");
+                return TuiLoopAction::Continue;
+            }
             let session_id = if let Some(explicit) = parts.next() {
-                explicit.to_owned()
+                match validate_tui_opencode_id(explicit) {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[cancel-inbox] Refused: {msg}."));
+                        return TuiLoopAction::Continue;
+                    }
+                }
             } else {
                 match b.list_chat_sessions() {
                     Ok(rows) => match resolve_active_chat_session(app, &rows) {
@@ -4010,12 +4071,25 @@ pub fn dispatch_submitted_line(
             let req = if parts.is_empty() {
                 srx_proto::PinSyncReq::default()
             } else if parts[0] == "toggle" && parts.len() == 2 {
+                let target = match validate_tui_opencode_id(parts[1]) {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[pins] Refused: {msg}."));
+                        return TuiLoopAction::Continue;
+                    }
+                };
                 srx_proto::PinSyncReq {
                     action: srx_proto::PinSyncAction::Toggle,
-                    session_ids: vec![parts[1].to_owned()],
+                    session_ids: vec![target],
                 }
             } else if (parts[0] == "up" || parts[0] == "down") && parts.len() == 2 {
-                let target = parts[1];
+                let target = match validate_tui_opencode_id(parts[1]) {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[pins] Refused: {msg}."));
+                        return TuiLoopAction::Continue;
+                    }
+                };
                 let mut ids = match b.sync_pins(&srx_proto::PinSyncReq::default()) {
                     Ok(r) => r.pinned_ids,
                     Err(e) => {
@@ -4023,7 +4097,7 @@ pub fn dispatch_submitted_line(
                         return TuiLoopAction::Continue;
                     }
                 };
-                if let Some(pos) = ids.iter().position(|id| id == target) {
+                if let Some(pos) = ids.iter().position(|id| id == &target) {
                     if parts[0] == "up" && pos > 0 {
                         ids.swap(pos - 1, pos);
                     } else if parts[0] == "down" && pos + 1 < ids.len() {
@@ -4035,9 +4109,16 @@ pub fn dispatch_submitted_line(
                     session_ids: ids,
                 }
             } else {
+                let session_ids = match validate_tui_pin_ids(&parts) {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[pins] Refused: {msg}."));
+                        return TuiLoopAction::Continue;
+                    }
+                };
                 srx_proto::PinSyncReq {
                     action: srx_proto::PinSyncAction::Replace,
-                    session_ids: parts.into_iter().map(str::to_owned).collect(),
+                    session_ids,
                 }
             };
             match b.sync_pins(&req) {
@@ -4300,13 +4381,20 @@ pub fn dispatch_submitted_line(
                 app.push_chat_line("[pair] Offline: connect with `--state-dir <path>`.");
                 return TuiLoopAction::Continue;
             };
-            let surface = if rest.is_empty() { "ios" } else { rest };
-            match b.create_pair_ticket(surface, 120) {
+            let raw_surface = if rest.trim().is_empty() { "ios" } else { rest };
+            let surface = match validate_tui_pair_surface(raw_surface) {
+                Ok(v) => v,
+                Err(msg) => {
+                    app.push_chat_line(&format!("[pair] Refused: {msg}."));
+                    return TuiLoopAction::Continue;
+                }
+            };
+            match b.create_pair_ticket(&surface, 120) {
                 Ok(rec) => app.push_chat_line(&format!(
                     "[pair] sharbh://pair?device_id={}&code={}&surface={}",
                     app.scrub_text(&rec.id),
                     app.scrub_text(&rec.ticket_code),
-                    app.scrub_text(surface)
+                    app.scrub_text(&surface)
                 )),
                 Err(e) => app.push_chat_line(&format!("[pair] {e}")),
             }
@@ -11223,6 +11311,30 @@ mod sublime_runtime_tests {
         assert!(validate_tui_voice_transcript("status check").is_ok());
         assert!(validate_tui_voice_transcript("   ").is_err());
         assert!(validate_tui_voice_transcript(&"a".repeat(4_097)).is_err());
+    }
+
+    #[test]
+    fn wave28_tui_pair_surface_id_and_pins_validators_fail_closed() {
+        assert_eq!(
+            validate_tui_pair_surface(" ios ").ok().as_deref(),
+            Some("ios")
+        );
+        assert_eq!(
+            validate_tui_pair_surface("tv-kiosk").ok().as_deref(),
+            Some("tv-kiosk")
+        );
+        let too_long = "a".repeat(33);
+        for bad in ["", "   ", "ios&admin=1", "ios\u{202E}1", &too_long] {
+            assert!(validate_tui_pair_surface(bad).is_err());
+        }
+        assert_eq!(validate_tui_opencode_id(" s1 ").ok().as_deref(), Some("s1"));
+        for bad in ["", "   ", "bad id", "s\u{202E}1"] {
+            assert!(validate_tui_opencode_id(bad).is_err());
+        }
+        assert!(validate_tui_pin_ids(&["s1", "s2"]).is_ok());
+        assert!(validate_tui_pin_ids(&["s1", "bad id"]).is_err());
+        let too_many: Vec<&str> = vec!["s1"; 129];
+        assert!(validate_tui_pin_ids(&too_many).is_err());
     }
 
     #[test]
