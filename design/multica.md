@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-31
 * **Version:** `0.0.1`
-* **Status:** Draft (Rebased onto `origin/main` `KERNEL_V19`)
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Sharbh Concept Brief](./sharbh.md) | [Master Architecture](./architecture.md) | [Release Roadmap](./roadmap.md) | [Swarm Design](./swarm.md) | [Workflows](./workflows.md) | [Outliner Design](./outliner.md) | [Workbench RFC](./workbench.md) | [Code Mode Design](./codemode.md) | [Hardening Design](./hardening.md) | [Settings](./settings.md) | [Multica Dossier](../dossiers/multica/README.md) | [Feature Freeze](../features/freeze.md) | [Kernel Spec](../specs/kernel.md) | [Proto Spec](../specs/proto.md) | [Sandbox Spec](../specs/sandbox.md) | [Compute Spec](../specs/compute.md) | [ADR Index](../adr/README.md) | [Workspace Rules](../AGENTS.md)
 
@@ -52,6 +52,15 @@ This revision limits `design/multica.md` to the solo `v0.1.0` Minimum Viable Arc
 This document defines clean-room `Apache-2.0` solo `v0.1.0` workflow parity with Multica `v0.19.0`. All changes stay inside the `44` frozen Track A crates (`38` `v0.1.0` + `3` `v0.2.0` + `0` `v0.3.0` + `3` `v0.4.0`) with zero Track B dependencies. Sharbh copies zero code, prompts, templates, or schemas from Multica (`NOASSERTION`).
 
 Multica `v0.19.0` offers step-fenced runs, silent-check wakeups, per-task port environments, and digest receipts. It also runs an unsandboxed daemon process as the user on raw `$HOME` and requires central PostgreSQL. This design builds those solo controls with current Sharbh primitives, `AirgapLocal` defaults, `Cedar`, and `srx-audit.db`.
+
+### Delivery Status
+
+All four phases of the solo `v0.1.0` core are implemented and verified on `origin/main`:
+
+* **Phase 0 (`5b27d31bd`):** Landed `ADR-0044` and updated [specs/kernel.md](../specs/kernel.md), [specs/proto.md](../specs/proto.md), [specs/sandbox.md](../specs/sandbox.md), and [design/settings.md](./settings.md).
+* **Phase 1 (`fde974ed0`, `4e8d980a6`, `5c071fdea`, `baf7cf63d`, `4a3251db6`):** Landed `CapFlags::WORKFLOW_PARITY_V1` (`1 << 51`), opcodes `0x0140..=0x0146`, `StartTaskEnvironment` Cedar rules, `scrub_child_env_allowlist`, `TasksManifest` `[env.*]`, `ContextReceiptExtV1`, and `KERNEL_V20` store tables and methods.
+* **Phase 2 (`bb0c8d0fc`):** Landed `srx-agent` `K-INV-12` context receipts, `srxd` `workflow_parity` handlers and reload drain, and `srx` CLI commands.
+* **Phase 3 (`e63a5fd85`, `5fdb73c09`):** Landed Tier 1 external tests (`env_allowlist.rs` `1/1`, `step_fence_wakeup.rs` `3/3`, `multica_mva_schema.rs` `2/2`, `reload_and_receipts.rs` `4/4`, `context_receipt.rs` `1/1`) and hardened `SilentCheckPredicate`, `TaskEnvConfig`, `scrub_child_env_allowlist`, and `validate_wakeup_predicate`.
 
 ---
 
