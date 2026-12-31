@@ -38,10 +38,10 @@ pub struct AssuranceBannerViewModel {
 }
 
 fn sanitize_banner_text(input: &str) -> String {
-    input
-        .chars()
-        .filter(|&c| !srx_proto::is_invisible_or_control(c))
-        .collect()
+    crate::controls::sanitize_scrubbed_bounded(
+        input,
+        crate::catalog_batch4_composites::MAX_ALERT_TEXT_BYTES,
+    )
 }
 
 fn trust_rank_label(rank: TrustRank) -> &'static str {
@@ -113,5 +113,30 @@ mod tests {
             sanitize_banner_text("ok\u{00AD}\u{180E}\u{3164}\u{FFA0}\u{202E}\u{E0061}txt"),
             "oktxt"
         );
+    }
+
+    #[test]
+    fn m34_assurance_banner_bounds_raw_scan_and_redacts_split_secrets() {
+        let padding = "x".repeat(128 * 1024);
+        let hostile = format!("Alert \x1b[31mghp_1234\n567890abcdef\u{202E}\u{0600} {padding}");
+        let ext = AssuranceCardExtV1 {
+            schema_ver: ASSURANCE_CARD_EXT_SCHEMA_VER,
+            source_trust_rank: TrustRank::UntrustedExternal,
+            taint_origin_label: hostile.clone(),
+        };
+        let model = format_assurance_banner(AssuranceBannerTone::Blocked, &hostile, Some(&ext));
+        assert!(model.detail.len() <= crate::catalog_batch4_composites::MAX_ALERT_TEXT_BYTES);
+        assert!(!model.detail.contains("567890abcdef"));
+        assert!(!model.detail.chars().any(crate::is_unsafe_ui_char));
+        let taint = model
+            .taint_label
+            .as_deref()
+            .unwrap_or_else(|| panic!("expected taint_label"));
+        let taint_body = taint
+            .strip_prefix("UntrustedExternal: ")
+            .unwrap_or_else(|| panic!("expected trust rank prefix: {taint:?}"));
+        assert!(taint_body.len() <= crate::catalog_batch4_composites::MAX_ALERT_TEXT_BYTES);
+        assert!(!taint_body.contains("567890abcdef"));
+        assert!(!taint_body.chars().any(crate::is_unsafe_ui_char));
     }
 }

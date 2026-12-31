@@ -2324,3 +2324,54 @@ fn m34_k_inv_12_case_insensitive_pem_bearer_and_srx_secret_parity() {
         );
     }
 }
+
+#[test]
+fn m34_assurance_and_text_field_bound_raw_scans_and_block_split_secrets() {
+    use srx_kit::{
+        AssuranceBannerTone, MAX_ALERT_TEXT_BYTES, MAX_TEXT_FIELD_META_BYTES, TextFieldModel,
+        format_assurance_banner, is_unsafe_ui_char,
+    };
+    use srx_proto::{ASSURANCE_CARD_EXT_SCHEMA_VER, AssuranceCardExtV1, TrustRank};
+
+    let huge = format!(
+        "head \x1b[31msk-m34\nsecret999999\u{202E}\u{0600} {}",
+        "a".repeat(128 * 1024)
+    );
+    let ext = AssuranceCardExtV1 {
+        schema_ver: ASSURANCE_CARD_EXT_SCHEMA_VER,
+        source_trust_rank: TrustRank::UntrustedExternal,
+        taint_origin_label: huge.clone(),
+    };
+    let banner = format_assurance_banner(AssuranceBannerTone::Blocked, &huge, Some(&ext));
+    assert!(banner.detail.len() <= MAX_ALERT_TEXT_BYTES);
+    assert!(!banner.detail.contains("secret999999"));
+    assert!(!banner.detail.chars().any(is_unsafe_ui_char));
+    let taint = banner
+        .taint_label
+        .as_deref()
+        .unwrap_or_else(|| panic!("expected taint_label"));
+    let taint_body = taint
+        .strip_prefix("UntrustedExternal: ")
+        .unwrap_or_else(|| panic!("expected trust rank prefix: {taint:?}"));
+    assert!(taint_body.len() <= MAX_ALERT_TEXT_BYTES);
+    assert!(!taint_body.contains("secret999999"));
+    assert!(!taint_body.chars().any(is_unsafe_ui_char));
+
+    let mut field = TextFieldModel::new(990, &huge, &huge, 128);
+    assert!(field.label().len() <= MAX_TEXT_FIELD_META_BYTES);
+    assert!(field.placeholder().len() <= MAX_TEXT_FIELD_META_BYTES);
+    assert!(!field.label().contains("secret999999"));
+    assert!(!field.placeholder().contains("secret999999"));
+    assert!(!field.label().chars().any(is_unsafe_ui_char));
+    assert!(!field.placeholder().chars().any(is_unsafe_ui_char));
+
+    let zw_flood = format!("{}tail_after_cap", "\u{200B}".repeat(45_000));
+    let _ = field.insert_str(&zw_flood);
+    assert!(!field.text().contains("tail_after_cap"));
+    assert!(!field.display_text().chars().any(is_unsafe_ui_char));
+
+    let preedit_flood = format!("ok\u{202E}\u{0600}{}", "x".repeat(128 * 1024));
+    assert!(field.set_preedit(&preedit_flood, &[]));
+    assert!(field.display_preedit().len() <= 128);
+    assert!(!field.display_preedit().chars().any(is_unsafe_ui_char));
+}
