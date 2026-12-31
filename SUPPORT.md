@@ -93,6 +93,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Cross-repo contracts:** [design/contracts.md](./design/contracts.md)
 * **Causal incident reproducers:** [design/repro.md](./design/repro.md)
 * **Stateful runtime twins (`RFC-C2`):** [design/twin.md](./design/twin.md)
+* **Solo `v0.1.0` Multica parity (`KERNEL_V19`):** [design/multica.md](./design/multica.md)
 * **Five-site editorial redesign (draft):** [design/editorial.md](./design/editorial.md)
 * **Five-website zero-JS architecture:** [design/websites.md](./design/websites.md)
 * **Pure-canvas minimalistic interface:** [design/minimal.md](./design/minimal.md)

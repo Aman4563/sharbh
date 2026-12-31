@@ -605,6 +605,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/contracts.md](./design/contracts.md) — Cross-repo contracts and expand-migrate-contract DAGs.
 * [design/repro.md](./design/repro.md) — Causal incident reproducers and counterfactual replay.
 * [design/twin.md](./design/twin.md) — Stateful runtime twins via `Mandrh` `fork_world()` and scrubbed `OTLP` ingestion (`RFC-C2`).
+* [design/multica.md](./design/multica.md) — Solo `v0.1.0` Multica `v0.19.0` clean-room parity design (`KERNEL_V19`).
 * [design/editorial.md](./design/editorial.md) — Five-site editorial redesign (draft).
 * [design/websites.md](./design/websites.md) — Five-website polish, parity, and zero-JS static generator architecture.
 * [design/minimal.md](./design/minimal.md) — Pure-canvas ephemeral chrome across six surfaces (`ChromePosture::Canvas` default).

@@ -703,6 +703,8 @@ capabilities:
       - web
     parity_pages:
       - /workflows/
+    design_docs:
+      - design/multica.md
     adrs:
       - ADR-0041
     specs:
