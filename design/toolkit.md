@@ -397,6 +397,8 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `7296dd6fc` | Hardened Batch 9 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
 | `Tantrh/sharbh` | `99fbc6f56` | Closed case-insensitive PEM, mixed-case `Bearer`/`Bearer\t`, and `SRX-SECRET:` bypasses in `srx-policy` and `srx-kit` (`e7d3ffec`). |
 | `Tantrh/sharbh` | `b95139572` | Hardened Batch 8 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
+| `Tantrh/sharbh` | `f6622c59f` | Hardened assurance banner with bounded K-INV-12 sanitization and added M34 `TextFieldModel` raw-scan parity tests (`9ae79412`/`3a2d2b80`). |
+| `Tantrh/sharbh` | `b34291b95` | Hardened Batch 7 presenters across `srx-tui`, `srx-web`, and `srx-mobile` against ANSI, BiDi, and unbounded items. |
 
 ---
 
