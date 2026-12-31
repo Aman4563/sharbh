@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Ready for Implementation (`v0.4.0+` Phase 3 target)
+* **Status:** Implemented (Waves 1–4A: `6e1a97608`, `e29b2ccd4`, `536a77e69`, `8a15c886a`, [ADR-0048](../adr/0048-twin.md))
 * **Date:** `2026-12-31`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Predecessor Brief:** [Closed-Loop Reality-to-Proof ADE](./reality.md)
@@ -18,7 +18,7 @@ This specification defines **`RFC-C2` (`v0.4.0+` Phase 3 Twin)**, the fourth sli
 
 Upstream `OTLP` spans pass through [srx-telemetry](../crates/srx-telemetry/src/lib.rs) before a twin accepts them. The scrubber drops secrets, raw bodies, and sensitive headers before storage. Every twin stays sealed inside `AirgapLocal`, reseeds `VMGenID` and `PRNG` state after fork, and tears down cleanly on exit or `SIGKILL`.
 
-This design adds `0` new Track A crates (`44` unchanged) and `0` upward `L0`–`L4` edges. It allocates `4` opcodes in the free tail of `MANDRH_RANGE` (`0x0D99..=0x0D9C`) and leaves `0x0D9D..=0x0D9F` free. It negotiates `EXT_CAP_TWIN_V1 = "twin_v1"` in `EXT_TAG_CAP_EXT_V2 = 0x0009` and leaves `CapFlags` bits `51..=63` free. It adds `0` new `srx-kernel.db` tables by reusing `CAS`, `cas_pins` (`owner_kind = "runtime_twin"`), and `worktree_leases`. It keeps `srx-audit.db` frozen at `user_version = 1` with existing `ext_jcs` key `"srx_twin_v1"`.
+This design adds `0` new Track A crates (`44` unchanged) and `0` upward `L0`–`L4` edges. It allocates `4` opcodes in the free tail of `MANDRH_RANGE` (`0x0D99..=0x0D9C`) and leaves `0x0D9D..=0x0D9F` free. It negotiates `EXT_CAP_TWIN_V1 = "twin_v1"` in `EXT_TAG_CAP_EXT_V2 = 0x0009` and leaves `CapFlags` bits `52..=63` free. It adds `0` new `srx-kernel.db` tables by reusing `CAS`, `cas_pins` (`owner_kind = "runtime_twin"`), and `worktree_leases`. It keeps `srx-audit.db` frozen at `user_version = 1` with existing `ext_jcs` key `"srx_twin_v1"`.
 
 ### Key Terms and Acronyms
 
@@ -306,3 +306,10 @@ Ship `RFC-C2` in `v0.4.0+` as an opt-in power feature after `RFC-C1` adoption pr
 2. **Scrub and redaction tests:** Run `cargo test -p srx-telemetry --test twin_scrub`. Confirm secrets, raw bodies, and payloads over `4 KiB` fail closed.
 3. **Isolation and lifecycle tests:** Confirm `VMGenID` updates, `PRNG` reseed barrier, `AirgapLocal` `cagebench` (`24/24` probes, `0` canary leaks), `Lane::Control` teardown under stuck `Lane::Sandbox`, and `SIGKILL` lease reclamation.
 4. **Architecture and docs checks:** Run `cargo xtask arch check --strict`, `cargo xtask docs sync`, `cargo xtask docs check`, and `cargo xtask research check`. Confirm `44` crates, `0` upward edges, and `srxd` idle RSS `< 50 MiB`.
+
+## Implementation Status
+
+* **Wave 1 (`6e1a97608`):** `srx-proto` (`EXT_CAP_TWIN_V1`, `0x0D99..=0x0D9C`, `twin.rs`, `twin_wire.rs`), `srx-policy` (`TwinPolicyContext`, `inv-twin-*`, `twin_policy.rs`), `srx-kernel` (`TwinExtV1` actions), and `srx-store` (`CAS_OWNER_RUNTIME_TWIN`, `pin/unpin_runtime_twin_cas`, `reap_stale_runtime_twin_leases`).
+* **Wave 2 (`e29b2ccd4`):** `srx-sandbox` (`RuntimeTwinProvider`, `twin_provider.rs`), `srx-telemetry` (`blake3`, `ingest_otlp_error_skeleton`, `twin_scrub.rs`), and `srx-verify` (`build_twin_snapshot_diff`, `twin_diff.rs`).
+* **Wave 3 (`536a77e69`):** `srxd` (`rpc_lanes.rs`, `mandrh_rpc.rs`, `twin.rs`, `lib.rs`, `twin_rpc_e2e.rs`) and `RUNTIME_TWIN_LEASE_PREFIX = "/runtime-twin/"`.
+* **Wave 4A (`8a15c886a`):** `srx` (`TwinAction`), `srx-tui` (`TwinStatusBadgeState`), `srx-ui` (palette commands), and `srx-web` (`0 B JS` `/twin`, CSRF `POST /twin/<id>/stop`, `twin_web_e2e.rs`).

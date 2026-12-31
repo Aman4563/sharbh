@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 47 (44 Accepted, 3 Proposed) | **Version:** `0.0.1`
+* **Records:** 48 (45 Accepted, 3 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -60,6 +60,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0045](./0045-attention.md) | Lexicographic HAVO, Lane 0 Checkers-First, and Future-Cost Badges | **Accepted** | `KERNEL_V21_DDL` (`94` tables), `EXT_CAP_HAVO_V1`, `HAVO_RANGE` (`0x0DF0..=0x0DF5`), `srx_havo_v1` audit `ext_jcs`, `inv-havo-1..3`, `Lane 0` `Checkers-First`, `FocusTimer`, CLI (`--delivery-mode`, `srx taste`), and `Web 0 B JS` review badges (`srx-proto`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-agent`, `srx-verify`, `srx-vcs`, `srx-telemetry`, `srx-kit`, `srxd`, `srx`, `srx-web`) |
 | [ADR-0046](./0046-ingress.md) | Edge Ingress, ScheduledGrantV1, and Managed CLI Catalog | **Accepted** | `KERNEL_V22_DDL` (`95` tables), `EXT_CAP_EDGE_INGRESS_V1`, `EDGE_INGRESS_RANGE` (`0x0148..=0x014F`), `srx_scheduled_grant_v1` audit `ext_jcs`, `inv-sched-1..5`, `srx-bots.db` v3, `RFC 9728`/`RFC 8707` custody boundary, `FF-037` `ManagedCliCatalog`, and `jiff` timezone gate (`srx-proto`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-bots`, `srx-mcp`, `srx-sandbox`, `srx-agent`, `srx-sys`, `srxd`, `srx`) |
 | [ADR-0047](./0047-studios.md) | Retire WebGL2 Game Crates and Retain Pure-Rust Island Studios | **Proposed** | `Trika` web portals (`sharbh`, `shulni`, `prangri`), `tools/srx-site`, `tools/srx-island`, `crates/sn-island`, `crates/pn-island`, and Phase `0`–`2` retirement of `*-flagship*` and `*-arcade*` crates (supersedes `adr/0013-arcade.md`, `design/flagship.md`, `design/arcade.md`, and `design/optics.md`) |
+| [ADR-0048](./0048-twin.md) | Stateful Runtime Twins via Mandrh `fork_world()` and Scrubbed OTLP Ingestion (`RFC-C2`) | **Accepted** | `EXT_CAP_TWIN_V1`, `MANDRH_RANGE` `0x0D99..=0x0D9C`, `inv-twin-*` Cedar invariants, `RuntimeTwinProvider`, `4 KiB` OTLP skeleton scrubbing, snapshot diffing, `srxd` lane isolation, stale-lease reaping, and six-surface parity (`srx-proto`, `srx-policy`, `srx-kernel`, `srx-store`, `srx-sandbox`, `srx-telemetry`, `srx-verify`, `srxd`, `srx`, `srx-tui`, `srx-ui`, `srx-web`). |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -119,6 +120,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0043](./0043-updater.md) | Release Code Signatures and Updater Rollback Architecture | **Accepted** | Disjoint `2-of-3` Release Root, `ReleaseTrustBundle`, `UpdateState`, `Boot Watchdog`, `UpdateRelease`, 5-table rollback replay | `Apache-2.0` | [design/updater.md](../design/updater.md) |
 | [ADR-0044](./0044-multica.md) | Multica v0.19.0 Solo v0.1.0 Workflow Parity | **Accepted** | Step Fence, `Silent Check` Task Wakeups, `Draft` cron merge, `KERNEL_V20_DDL` (`91` tables), `WORKFLOW_PARITY_V1` (`1 << 51`), `0x0140..=0x0146` | `Apache-2.0` | [design/multica.md](../design/multica.md) |
 | [ADR-0045](./0045-attention.md) | Lexicographic HAVO, Lane 0 Checkers-First, and Future-Cost Badges | **Accepted** | `KERNEL_V21_DDL` (`94` tables), `EXT_CAP_HAVO_V1`, `0x0DF0..=0x0DF5`, `srx_havo_v1`, `inv-havo-1..3`, `Checkers-First`, `Web 0 B JS` badges | `Apache-2.0` | [design/attention.md](../design/attention.md) |
+| [ADR-0048](./0048-twin.md) | Stateful Runtime Twins via Mandrh `fork_world()` and Scrubbed OTLP Ingestion (`RFC-C2`) | **Accepted** | `EXT_CAP_TWIN_V1`, `0x0D99..=0x0D9C`, `inv-twin-*`, `RuntimeTwinProvider`, `4 KiB` OTLP scrub, `0` new tables, `0 B JS` `/twin` | `Apache-2.0` | [design/twin.md](../design/twin.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -169,6 +171,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0043](./0043-updater.md) | Release signing requires offline `2-of-3` root keys; rollback skips `srx-audit.db` | Disjoint Release Root, sidecar `.srx-update-state.toml`, `security-rollback-journal.bin`, `UpdateRelease` Cedar gate | `srx-proto`, `srx-policy`, `srx-store`, `srx-sys`, `srx-sandbox`, `srx`, `srxd` | `v0.2.x` pure-Rust archive crates and `v0.3.0` `ocpatch-v1` delta updates |
 | [ADR-0044](./0044-multica.md) | Solo task fences and wakeups add `KERNEL_V20_DDL` tables and `< 150 ms` reload checks | Step Fence CAS guard, zero-token `Silent Check`, Loop Breaker cap, `scrub_child_env_allowlist` | `srx-proto`, `srx-sandbox-sys`, `srx-sandbox`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-bots`, `srx-agent`, `srxd`, `srx` | `v0.2.0` external webhook ingress (`design/ingress.md`) |
 | [ADR-0045](./0045-attention.md) | Lexicographic `HAVO` and `Lane 0` checkers add `KERNEL_V21_DDL` (`94` tables) and `0x0DF0..=0x0DF5` | `inv-havo-1..3` Cedar guards, `srx_havo_v1` `ext_jcs`, `FocusTimer`, zero-JS web review badges | `srx-proto`, `srx-kernel`, `srx-policy`, `srx-store`, `srx-agent`, `srx-verify`, `srx-vcs`, `srx-telemetry`, `srx-kit`, `srxd`, `srx`, `srx-web` | `RFC-H1B` speculative drafts and `RFC-H1C` `.wasm` checker lifecycle |
+| [ADR-0048](./0048-twin.md) | Unconfigured hosts lack live `Mandrh` or `Tier1MicroVm` drivers; `<= 1` laptop VM twin | Fail-closed `TwinInfraDiverged`, `RFC-C1` default fast path, `Lane::Control` teardown, startup lease reap | `srx-proto`, `srx-policy`, `srx-kernel`, `srx-store`, `srx-sandbox`, `srx-telemetry`, `srx-verify`, `srxd`, `srx`, `srx-tui`, `srx-ui`, `srx-web` | Live `Mandrh` CI VM-fork runners and `srx-cluster` twin pools |
 
 ## Dependency Map to Normative Specs
 
@@ -219,6 +222,7 @@ flowchart LR
     ADR43["ADR-0043: Release Signatures & Updater Rollback"] --> S43["ReleaseTrustBundle + UpdateState + 5-table replay"]
     ADR44["ADR-0044: Multica Solo Workflow Parity"] --> S44["KERNEL_V20 (91) + Step Fence + Wakeups"]
     ADR45["ADR-0045: Lexicographic HAVO & Checkers-First"] --> S45["KERNEL_V21 (94) + EXT_CAP_HAVO_V1 + 0x0DF0..0x0DF5"]
+    ADR48["ADR-0048: Stateful Runtime Twins (RFC-C2)"] --> S48["EXT_CAP_TWIN_V1 + 0x0D99..0x0D9C + inv-twin-*"]
 ```
 
 ## Cross-References

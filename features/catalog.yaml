@@ -1171,6 +1171,8 @@ capabilities:
       - design/twin.md
       - design/reality.md
       - design/review.md
+    adrs:
+      - ADR-0048
     specs:
       - specs/verify.md
       - features/assurance.md
