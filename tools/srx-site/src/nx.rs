@@ -792,32 +792,31 @@ pub fn render_ed_stage(aria_label: &str, tag: &str, tabs: &[EdStageTab<'_>]) -> 
     for (idx, _) in tabs.iter().take(4).enumerate() {
         let n = idx + 1;
         let chk = if idx == 0 { " checked" } else { "" };
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "<input class=\"nx-sr-in\" type=\"radio\" name=\"ed-st\" id=\"ed-st-{n}\"{chk}>"
+            "<input class=\"nx-sr-in ed-st-{n}\" type=\"radio\" name=\"ed-stage\" id=\"ed-st-{n}\"{chk}>"
         );
     }
-    out.push_str("<div class=\"ed-stage-tabs\" role=\"tablist\">");
+    out.push_str("\n<div class=\"ed-stage-bar\"><div class=\"ed-stage-tabs\" role=\"group\">");
     for (idx, t) in tabs.iter().take(4).enumerate() {
         let n = idx + 1;
         let _ = write!(
             out,
-            "<label class=\"ed-stage-tab\" for=\"ed-st-{n}\" role=\"tab\">{}</label>",
+            "<label class=\"ed-stage-tab ed-st-l{n}\" for=\"ed-st-{n}\">{}</label>",
             esc(t.label)
         );
     }
     let _ = writeln!(
         out,
-        "<span class=\"ed-stage-tag\">{}</span></div>",
+        "</div><span class=\"ed-stage-tag\">{}</span></div>",
         esc(tag)
     );
     for (idx, t) in tabs.iter().take(4).enumerate() {
         let n = idx + 1;
         let _ = write!(
             out,
-            "<div class=\"ed-stage-pane ed-stage-pane--{n}\"><div class=\"ed-stage-info\">\
-<span class=\"ed-stage-badge\">{}</span><h3>{}</h3><p>{}</p><div class=\"ed-stage-links\">",
-            esc(t.badge),
+            "<div class=\"ed-stage-pane ed-st-p{n}\"><div class=\"ed-stage-copy\">\
+<h3>{}</h3><p>{}</p><div class=\"ed-stage-links\">",
             esc(t.title),
             esc(t.body)
         );
@@ -837,6 +836,38 @@ pub fn render_ed_stage(aria_label: &str, tag: &str, tabs: &[EdStageTab<'_>]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ed_stage_matches_nx_css_selectors() {
+        let html = render_ed_stage(
+            "Test stage",
+            "0 B JS",
+            &[
+                EdStageTab {
+                    label: "One",
+                    badge: "OK",
+                    title: "First",
+                    body: "Body one.",
+                    code: "ok 1",
+                    links: &[("/docs/", "Docs")],
+                },
+                EdStageTab {
+                    label: "Two",
+                    badge: "OK",
+                    title: "Second",
+                    body: "Body two.",
+                    code: "ok 2",
+                    links: &[],
+                },
+            ],
+        );
+        assert!(html.contains("class=\"nx-sr-in ed-st-1\""));
+        assert!(html.contains("class=\"ed-stage-bar\""));
+        assert!(html.contains("class=\"ed-stage-tab ed-st-l1\""));
+        assert!(html.contains("class=\"ed-stage-pane ed-st-p1\""));
+        assert!(html.contains("class=\"ed-stage-copy\""));
+        assert_clean_html(&html);
+    }
 
     fn assert_clean_html(html: &str) {
         let lower = html.to_ascii_lowercase();

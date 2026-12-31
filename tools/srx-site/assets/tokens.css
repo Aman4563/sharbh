@@ -17,6 +17,21 @@
 :root {
   color-scheme: light dark;
   interpolate-size: allow-keywords;
+  /* Forge Gold + Warm Obsidian pillar hooks for nx.css v3.1 */
+  --nx-p-bg-l: #FFFFFF;
+  --nx-p-band-l: #FAF8F5;
+  --nx-p-acc-l: #B45309;
+  --nx-p-acc-hi-l: #92400E;
+  --nx-p-acc-ink-l: #FFFFFF;
+  --nx-p-acc-soft-l: #FFFBEB;
+  --nx-p-bg-d: #0A0B0D;
+  --nx-p-band-d: #121419;
+  --nx-p-panel-d: #161920;
+  --nx-p-elev-d: #1C2029;
+  --nx-p-acc-d: #F59E0B;
+  --nx-p-acc-hi-d: #FBBF24;
+  --nx-p-acc-ink-d: #0A0B0D;
+  --nx-p-acc-soft-d: #2B1C06;
   --srx-syn-kw: #F9A8D4;
   --srx-syn-ty: #FDE68A;
   --srx-syn-fn: #7DD3FC;
@@ -1628,7 +1643,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
   display: grid;
   gap: 0;
   border: 1px solid var(--srx-border-strong);
-  border-radius: 6px;
+  border-radius: var(--nx-r-md);
   overflow: hidden;
   background: var(--srx-band);
 }
@@ -1703,15 +1718,15 @@ table code { overflow-wrap: normal; white-space: nowrap; }
   background: var(--srx-border);
   gap: 1px;
   border: 1px solid var(--srx-border);
-  border-radius: 6px;
+  border-radius: var(--nx-r-md);
   overflow: hidden;
 }
 @media (min-width: 768px) {
   .ed-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .ed-cell {
-  background: var(--srx-bg);
-  padding: 1.5rem;
+  background: var(--srx-panel);
+  padding: var(--nx-pad-card);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -1751,7 +1766,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
   background: var(--srx-border);
   gap: 1px;
   border: 1px solid var(--srx-border);
-  border-radius: 6px;
+  border-radius: var(--nx-r-md);
   overflow: hidden;
 }
 @media (min-width: 768px) {

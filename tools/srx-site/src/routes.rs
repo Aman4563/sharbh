@@ -1577,6 +1577,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "switchblade" => Some("Guide &middot; Deep-Link &amp; Palette Summon"),
         "editorial" => Some("Guide &middot; Editorial Redesign"),
         "branding" => Some("Guide &middot; Brand Identity"),
+        "bootstrap" => Some("Guide &middot; Bootstrap &amp; Recovery"),
         "games" => Some("Guide &middot; Games Rationalization"),
         "updater" => Some("Guide &middot; Release Signatures &amp; Rollback"),
         "minimal" => Some("Guide &middot; Minimalistic Interface"),
