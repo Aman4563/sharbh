@@ -1449,6 +1449,9 @@ done\n",
                 task_id: task.id.clone(),
                 status: OrchTaskStatus::Blocked,
                 note: Some("waiting on gate".to_owned()),
+                expected_step_seq: None,
+                expected_step: None,
+                expected_state_blake3: None,
             }))
             .unwrap_or_else(|e| panic!("UpdateTask: {e}"))
         {
@@ -1553,6 +1556,9 @@ done\n",
                 dispatch_id: disp.dispatch_id.clone(),
                 outcome: OrchTaskStatus::Completed,
                 summary: "all green".to_owned(),
+                expected_step_seq: None,
+                expected_step: None,
+                expected_state_blake3: None,
             }))
             .unwrap_or_else(|e| panic!("FinishWorker: {e}"))
         {
@@ -1591,6 +1597,9 @@ done\n",
                 task_id: task.id.clone(),
                 status: OrchTaskStatus::Completed,
                 note: None,
+                expected_step_seq: None,
+                expected_step: None,
+                expected_state_blake3: None,
             })),
             Err(SurfaceError::TvKioskReadOnly)
         ));
@@ -1613,6 +1622,9 @@ done\n",
                 dispatch_id: disp.dispatch_id,
                 outcome: OrchTaskStatus::Completed,
                 summary: String::new(),
+                expected_step_seq: None,
+                expected_step: None,
+                expected_state_blake3: None,
             })),
             Err(SurfaceError::TvKioskReadOnly)
         ));

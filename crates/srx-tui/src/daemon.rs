@@ -5614,6 +5614,9 @@ pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String>
         dispatch_id: dispatch_id.to_owned(),
         outcome,
         summary,
+        expected_step_seq: None,
+        expected_step: None,
+        expected_state_blake3: None,
     })
 }
 
@@ -5695,6 +5698,9 @@ pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String>
         task_id: task_id.to_owned(),
         status,
         note,
+        expected_step_seq: None,
+        expected_step: None,
+        expected_state_blake3: None,
     })
 }
 

@@ -224,6 +224,9 @@ impl SharbhDesktopView {
                 task_id,
                 status,
                 note,
+                expected_step_seq: None,
+                expected_step: None,
+                expected_state_blake3: None,
             }))?;
         let DesktopLiveResult::Task(rec) = result else {
             return Err(SurfaceError::Platform(
@@ -366,6 +369,9 @@ impl SharbhDesktopView {
                 dispatch_id,
                 outcome,
                 summary,
+                expected_step_seq: None,
+                expected_step: None,
+                expected_state_blake3: None,
             }))?;
         let DesktopLiveResult::Dispatch(rec) = result else {
             return Err(SurfaceError::Platform(
