@@ -186,7 +186,7 @@ use std::time::Instant;
 use thiserror::Error;
 
 /// Current wire protocol version spoken by `srxd`.
-pub const DAEMON_PROTO_VERSION: ProtoVersion = ProtoVersion { major: 1, minor: 0 };
+pub const DAEMON_PROTO_VERSION: ProtoVersion = ProtoVersion::CURRENT;
 
 /// Runtime startup configuration for `srxd`.
 #[derive(Clone, Debug, PartialEq, Eq)]

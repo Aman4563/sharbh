@@ -40,7 +40,7 @@ mod unix_tests {
             return;
         }
         // `ServerHello`: version 1.0, daemon nonce, no reconnect MAC, no caps.
-        let mut body_bytes = vec![1u8, 0u8];
+        let mut body_bytes = vec![srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8];
         body_bytes.extend_from_slice(&[9u8; 32]);
         body_bytes.extend_from_slice(&[0u8, 0u8]);
         let hello = RpcEnvelope {

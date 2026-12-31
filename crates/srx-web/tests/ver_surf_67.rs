@@ -2523,7 +2523,7 @@ fn plan_mutate_routes_enforce_operator_role_zero_js_and_audit() {
                 continue;
             }
             let mut sh_bytes = Vec::with_capacity(36);
-            sh_bytes.extend_from_slice(&[1u8, 0u8]);
+            sh_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
             sh_bytes.extend_from_slice(&[5u8; 32]);
             sh_bytes.extend_from_slice(&[0u8, 0u8]);
             let sh = RpcEnvelope {

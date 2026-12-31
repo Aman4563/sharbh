@@ -842,7 +842,7 @@ mod unix_tui_opencode_tests {
         // Canonical postcard bytes for ServerHello { negotiated: 1.0, daemon_nonce: [9; 32],
         // requires_reconnect_mac: false, session_caps: 0 }.
         let mut sh_bytes = Vec::with_capacity(36);
-        sh_bytes.extend_from_slice(&[1u8, 0u8]);
+        sh_bytes.extend_from_slice(&[srx_proto::PROTO_MAJOR as u8, srx_proto::PROTO_MINOR as u8]);
         sh_bytes.extend_from_slice(&[9u8; 32]);
         sh_bytes.extend_from_slice(&[0u8, 0u8]);
         let sh = RpcEnvelope {
